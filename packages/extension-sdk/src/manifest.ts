@@ -28,32 +28,32 @@ export const SUPPORTED_EXTENSION_CAPABILITIES = [
  */
 export const RESERVED_ROUTE_NAMESPACES = new Set([
   'access-reviews', 'accounting', 'action-intents', 'admin', 'agent-versions', 'agent-ws',
-  'agents', 'ai', 'alert-templates', 'alerts', 'analytics', 'api-keys',
+  'agents', 'agreements', 'ai', 'alert-templates', 'alerts', 'analytics', 'api-keys',
   'approvals', 'audit-baselines', 'audit-logs', 'auth', 'authenticator', 'automations', 'autopay',
-  'backup', 'billing', 'billing-profiles', 'browser-security', 'c2c', 'catalog', 'changes',
-  'cis',
-  'client-ai', 'config', 'configuration-policies', 'contracts',
+  'backup', 'billing', 'billing-profiles', 'browser-security', 'business-calendars', 'c2c', 'catalog', 'changes',
+  'circuits', 'cis',
+  'client-ai', 'config', 'configuration-policies', 'connection-health', 'contracts',
   'custom-fields', 'deliverable-templates', 'deployments', 'desktop-ws', 'dev', 'device-groups',
-  'devices', 'discovery', 'dns-security', 'docs', 'dr', 'enrollment-keys',
-  'events', 'ext', 'extensions', 'filters', 'fix-memory', 'fleet', 'google', 'groups', 'helper',
+  'devices', 'discovery', 'dns-security', 'docs', 'dr', 'edr', 'email', 'endpoint-messages', 'enrollment-keys',
+  'events', 'ext', 'extensions', 'filters', 'fix-memory', 'fleet', 'flows', 'google', 'groups', 'helper',
   'huntress',
   'incidents', 'installer', 'integrations', 'internal', 'invoices', 'logs',
-  'm365', 'maintenance', 'mcp', 'me', 'metrics', 'mobile', 'monitor-definitions',
-  'monitoring', 'monitors', 'network', 'notifications', 'oauth', 'office-addin',
+  'm365', 'maintenance', 'mcp', 'me', 'metrics', 'migration-windows', 'mobile', 'monitor-definitions',
+  'monitoring', 'monitors', 'network', 'notifications', 'oauth', 'oem-updates', 'office-addin',
   'onedrive', 'orgs',
   'pam', 'partner', 'partner-api', 'partner-service-principals', 'partners',
   'patch-policies', 'patches', 'pax8',
   'peripherals', 'permissions', 'playbooks', 'plugins', 'policies',
   'portal', 'pre-assignment', 'psa', 'quotes', 'reliability', 'remediation-suggestions',
-  'remote', 'reports', 'roles', 's', 's1', 'script-library', 'scripts',
-  'search', 'security', 'sensitive-data', 'service-principals', 'settings',
+  'remote', 'reports', 'roles', 's', 's1', 'scim', 'script-library', 'scripts',
+  'search', 'security', 'sensitive-data', 'service-catalog', 'service-principals', 'settings',
   'snmp', 'software',
   'software-inventory', 'software-policies', 'sso', 'support',
   'system', 'system-tools', 'tags', 'tenant-variables', 'third-party-catalog',
-  'ticket-categories', 'ticket-checklist-templates', 'ticket-config', 'ticket-forms',
-  'ticket-response-templates', 'tickets', 'time-entries', 'time-status', 'tool-sources', 'topology', 'tunnel-http', 'tunnel-ws',
-  'tunnels', 'unifi', 'update-rings', 'user-risk', 'users', 'viewers',
-  'vnc-exchange', 'vnc-viewer', 'vulnerabilities', 'webhooks',
+  'ticket-approval-requests', 'ticket-categories', 'ticket-checklist-templates', 'ticket-config', 'ticket-forms', 'ticket-imports',
+  'ticket-response-templates', 'ticket-routing-rules', 'ticketing', 'tickets', 'time-entries', 'time-status', 'tool-sources', 'topology', 'trust', 'trust-page-template', 'tunnel-http', 'tunnel-ws',
+  'tunnels', 'unifi', 'update-rings', 'user-risk', 'users', 'verify', 'viewers',
+  'vnc-exchange', 'vnc-viewer', 'vulnerabilities', 'webhooks', 'wisp',
 ]);
 
 export const SHARED_TABLE_ALLOWLIST: ReadonlySet<string> = new Set(['memory_blocks']);
@@ -98,6 +98,19 @@ const absoluteWebPath = z
   .string()
   .regex(/^\/[a-zA-Z0-9\-_./]*$/, { message: 'must be an absolute web path' })
   .refine((value) => !value.split('/').includes('..'), { message: 'must not traverse parent paths' });
+/**
+ * A `web.pages[].path` or `web.navigation[].path`. It is relative to the
+ * extension: `/sources` is served at `/extensions/<name>/sources`, and the
+ * host adds the `/extensions/<name>` prefix itself (sidebar links) or strips
+ * it (the page route). A path whose first segment is `extensions` repeats
+ * that prefix, so it is rejected (#13372).
+ */
+const extensionRelativeWebPath = absoluteWebPath.refine(
+  (value) => value.split('/')[1] !== 'extensions',
+  {
+    message: 'must be relative to the extension (e.g. "/dashboard"); the host adds the /extensions/<name> prefix',
+  },
+);
 
 function uniqueBy<T>(values: readonly T[], key: (value: T) => string | undefined): boolean {
   const seen = new Set<string>();
@@ -186,14 +199,14 @@ const tenancySchema = z.object({
 
 const pageSchema = z.object({
   id: identifier.optional(),
-  path: absoluteWebPath,
+  path: extensionRelativeWebPath,
   element: z.string().regex(CUSTOM_ELEMENT_RE),
 }).strict();
 
 const navigationSchema = z.object({
   id: identifier.optional(),
   label: nonemptyString,
-  path: absoluteWebPath,
+  path: extensionRelativeWebPath,
   order: z.number().int().finite().optional(),
 }).strict();
 

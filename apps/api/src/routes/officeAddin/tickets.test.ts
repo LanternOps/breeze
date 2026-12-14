@@ -24,6 +24,7 @@ const { authRef, mockDb, hoisted } = vi.hoisted(() => ({
     findLinkByMessageId: vi.fn(),
     resolveConfirmedContact: vi.fn(),
     findPortalUserByEmail: vi.fn(),
+    matchContactByEmail: vi.fn(),
     insertEmailAuthoredComment: vi.fn(),
     ticketThreadAnchor: vi.fn(),
     writeAuditEvent: vi.fn(),
@@ -83,6 +84,7 @@ vi.mock('../../db/schema', () => ({
     priority: 'tickets.priority',
     updatedAt: 'tickets.updated_at',
     submitterEmail: 'tickets.submitter_email',
+    ticketType: 'tickets.ticket_type',
     emailThreadKey: 'tickets.email_thread_key',
     emailMessageId: 'tickets.email_message_id',
     deletedAt: 'tickets.deleted_at',
@@ -142,7 +144,12 @@ vi.mock('../../services/ticketService', async (importOriginal) => ({
   },
 }));
 
-vi.mock('../../services/inboundEmail/emailComments', () => ({
+vi.mock('../../services/contacts/crud', () => ({
+  matchContactByEmail: hoisted.matchContactByEmail,
+}));
+
+vi.mock('../../services/inboundEmail/emailComments', async (importOriginal) => ({
+  emailAuthorRole: (await importOriginal<typeof import('../../services/inboundEmail/emailComments')>()).emailAuthorRole,
   insertEmailAuthoredComment: hoisted.insertEmailAuthoredComment,
 }));
 
@@ -300,6 +307,9 @@ function ticketRow(overrides: Record<string, unknown> = {}) {
     priority: 'normal',
     updatedAt: new Date('2026-08-15T00:00:00Z'),
     submitterEmail: 'customer@acme.com',
+    submittedBy: null,
+    requesterContactId: null,
+    ticketType: 'incident',
     ...overrides,
   };
 }
@@ -332,6 +342,7 @@ beforeEach(() => {
   hoisted.createTicket.mockResolvedValue(ticketRow());
   hoisted.claimMessageLink.mockResolvedValue({ created: true, link: { id: 'link-1' } });
   hoisted.findPortalUserByEmail.mockResolvedValue(null);
+  hoisted.matchContactByEmail.mockResolvedValue({ kind: 'no-match' });
   hoisted.insertEmailAuthoredComment.mockResolvedValue({ commentId: 'comment-1' });
   hoisted.addTicketComment.mockResolvedValue({ comment: { id: 'comment-1' }, firstResponseStamped: false });
   process.env.ANTHROPIC_API_KEY = 'test-key';
@@ -640,6 +651,8 @@ describe('POST /tickets/from-email', () => {
     expect(hoisted.createTicket.mock.calls[0]![0].description).toBe(
       'Re: T-2026-0001 (continued)\n\nSmoke everywhere.'
     );
+    // #8883 W5 (Gate B14): explicit continuation provenance — routing is skipped.
+    expect(hoisted.createTicket.mock.calls[0]![0].continuationOfTicketId).toBe(CLOSED_TICKET_ID);
     expect(updateSets[0]).toEqual({
       emailMessageId: MSG_ID,
       emailThreadKey: '<ticket-old@tickets.example.com>',
@@ -725,7 +738,7 @@ describe('POST /tickets/:id/link-email', () => {
   };
 
   it('links a public email: insertEmailAuthoredComment, no firstResponseAt stamp, ledger row', async () => {
-    ticketSelectQueue.push([ticketRow()]); // loadTicket(NEW_TICKET_ID)
+    ticketSelectQueue.push([ticketRow({ submittedBy: PORTAL_USER_ID })]); // loadTicket(NEW_TICKET_ID)
     hoisted.findPortalUserByEmail.mockResolvedValue({ id: PORTAL_USER_ID, name: 'Stored Name' });
     hoisted.insertEmailAuthoredComment.mockResolvedValue({ commentId: 'comment-42' });
 
@@ -737,7 +750,7 @@ describe('POST /tickets/:id/link-email', () => {
     expect(hoisted.findPortalUserByEmail).toHaveBeenCalledWith(ORG_A, 'customer@acme.com');
     expect(hoisted.insertEmailAuthoredComment).toHaveBeenCalledWith({
       ticketId: NEW_TICKET_ID,
-      orgId: ORG_A,
+      authorRole: 'requester',
       senderPortalUserId: PORTAL_USER_ID,
       authorName: 'Stored Name', // stored portal-user name preferred over the spoofable display name
       content: `From: Customer Person <customer@acme.com>\nSubject: Printer is on fire\n\nSmoke everywhere.`,
@@ -762,6 +775,27 @@ describe('POST /tickets/:id/link-email', () => {
       expect.anything(),
       expect.objectContaining({ action: 'office_addin.ticket.email_linked', resourceId: NEW_TICKET_ID })
     );
+  });
+
+  it.each([
+    ['tech@partner.example', 'technician'],
+    ['unknown@acme.com', 'participant'],
+  ])('links mail from %s as %s', async (email, authorRole) => {
+    ticketSelectQueue.push([ticketRow()]);
+    const res = await postLink(NEW_TICKET_ID, { ...linkBody, from: { email } });
+    expect(res.status).toBe(201);
+    expect(hoisted.insertEmailAuthoredComment).toHaveBeenCalledWith(expect.objectContaining({ authorRole }));
+  });
+
+  it('uses a matching requester contact only for the role', async () => {
+    ticketSelectQueue.push([ticketRow({ requesterContactId: CONTACT_ID })]);
+    hoisted.matchContactByEmail.mockResolvedValue({ kind: 'contact', contactId: CONTACT_ID });
+    const res = await postLink(NEW_TICKET_ID, linkBody);
+    expect(res.status).toBe(201);
+    expect(hoisted.matchContactByEmail).toHaveBeenCalledWith(mockDb, ORG_A, linkBody.from.email);
+    const [comment] = hoisted.insertEmailAuthoredComment.mock.calls[0]!;
+    expect(comment.authorRole).toBe('requester');
+    expect(comment).not.toHaveProperty('senderContactId');
   });
 
   it('links an internal note via addTicketComment as a technician-authored comment', async () => {
@@ -831,6 +865,8 @@ describe('POST /tickets/:id/link-email', () => {
     const body = await res.json();
     expect(body.error).toBe('message_linked_elsewhere');
     expect(body.ticket.id).toBe(OTHER_TICKET_ID);
+    expect(body.ticket).not.toHaveProperty('submittedBy');
+    expect(body.ticket).not.toHaveProperty('requesterContactId');
     expect(hoisted.insertEmailAuthoredComment).not.toHaveBeenCalled();
     expect(hoisted.addTicketComment).not.toHaveBeenCalled();
   });
@@ -911,7 +947,12 @@ describe('POST /tickets/draft', () => {
     const res = await postDraft(draftBody);
 
     expect(res.status).toBe(402);
-    expect(await res.json()).toEqual({ error: 'AI budget unavailable' });
+    // #9450: only the credit gate is coded; caps and ai_disabled keep the plain body.
+    expect(await res.json()).toEqual(
+      reason === 'credits_exhausted'
+        ? { error: 'AI budget unavailable', code: 'credits_exhausted' }
+        : { error: 'AI budget unavailable' },
+    );
     expect(hoisted.checkBudgetDetailed).toHaveBeenCalledWith(ORG_A, 'platform');
     expect(hoisted.getOrgPolicy).not.toHaveBeenCalled();
     expect(hoisted.applyDlp).not.toHaveBeenCalled();
@@ -1392,5 +1433,29 @@ describe('POST /tickets/draft', () => {
       expect(hoisted.reserveAiBudget).toHaveBeenCalledTimes(1);
       expect(hoisted.draftTicketFromEmail).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// #7900 / #8592 W01: ticketType on the add-in surface (additive).
+describe('POST /tickets/from-email — ticketType', () => {
+  it('forwards an explicit ticketType to createTicket and returns it on the summary', async () => {
+    hoisted.createTicket.mockResolvedValueOnce(ticketRow({ ticketType: 'service_request' }));
+    const res = await post({ ...baseBody, ticketType: 'service_request' });
+    expect(res.status).toBe(201);
+    expect(hoisted.createTicket.mock.calls[0]![0]).toMatchObject({ source: 'email', ticketType: 'service_request' });
+    expect((await res.json()).ticket.ticketType).toBe('service_request');
+  });
+
+  it('sends no ticketType when the add-in omits it (the service defaults to incident)', async () => {
+    const res = await post(baseBody);
+    expect(res.status).toBe(201);
+    expect(hoisted.createTicket.mock.calls[0]![0]).not.toHaveProperty('ticketType');
+    expect((await res.json()).ticket.ticketType).toBe('incident');
+  });
+
+  it('400s on an unknown ticketType', async () => {
+    const res = await post({ ...baseBody, ticketType: 'outage' });
+    expect(res.status).toBe(400);
+    expect(hoisted.createTicket).not.toHaveBeenCalled();
   });
 });

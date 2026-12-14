@@ -5,7 +5,6 @@ import { db } from '../../db';
 import { devices, patches } from '../../db/schema';
 import * as enrichmentModule from '../../services/thirdPartyEnrichment';
 import * as auditEvents from '../../services/auditEvents';
-import * as wingetWorker from '../../jobs/wingetReleaseTestWorker';
 import { patchesRoutes, fillUnsetSeverity } from './patches';
 
 const AGENT_ID = 'agent-001';
@@ -46,6 +45,11 @@ const tables = vi.hoisted(() => ({
     installedVersion: 'devicePatches.installedVersion',
     availableVersion: 'devicePatches.availableVersion',
     scope: 'devicePatches.scope',
+    reportedSeverity: 'devicePatches.reportedSeverity',
+    reportedSeveritySource: 'devicePatches.reportedSeveritySource',
+    reportedCategory: 'devicePatches.reportedCategory',
+    reportedUpdateType: 'devicePatches.reportedUpdateType',
+    reportedUpdateOwner: 'devicePatches.reportedUpdateOwner',
     updatedAt: 'devicePatches.updatedAt',
   },
 }));
@@ -92,12 +96,15 @@ vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
 }));
 
-vi.mock('../../jobs/wingetReleaseTestWorker', () => ({
-  enqueueWingetReleaseTest: vi.fn(async () => ({
-    testId: 'queued',
-    alreadyExisted: false,
-  })),
+// Every export the release-test module has had, as spies: a device patch scan
+// must never queue, claim or run a release test (#12962).
+const releaseTestSpies = vi.hoisted(() => ({
+  enqueueWingetReleaseTest: vi.fn(async () => ({ testId: 'queued', alreadyExisted: false })),
+  claimReleaseTest: vi.fn(),
+  settleStrandedReleaseTests: vi.fn(),
+  executeWingetReleaseTest: vi.fn(),
 }));
+vi.mock('../../jobs/wingetReleaseTestWorker', () => releaseTestSpies);
 
 vi.mock('../../services/thirdPartyEnrichment', () => ({
   enrichFromCatalog: vi.fn(async (input: {
@@ -155,6 +162,8 @@ function mockDeviceLookup(osType = 'linux') {
 function mockPatchInsertTx() {
   const insertedRows: Array<Record<string, unknown>> = [];
   const devicePatchValues: Array<Record<string, unknown>> = [];
+  const devicePatchConflictSets: Array<Record<string, unknown>> = [];
+  const patchConflictSets: Array<Record<string, unknown>> = [];
   const tx = {
     update: vi.fn(() => ({
       set: vi.fn(() => ({
@@ -163,26 +172,27 @@ function mockPatchInsertTx() {
     })),
     // No existing device_patches row in these generic fixtures — the
     // installed-path version-aware flip (#2736) falls back to the global
-    // patches.version, which these tests don't exercise directly.
+    // patches.version, which these tests don't exercise directly. No existing
+    // catalog row either, so the batch pre-read (#13150) finds nothing.
     select: vi.fn(() => ({
       from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([]),
-        })),
+        where: vi.fn(() => selectRows([])),
       })),
     })),
     insert: vi.fn((table) => ({
       values: vi.fn((values) => ({
-        onConflictDoUpdate: vi.fn(() => {
+        onConflictDoUpdate: vi.fn((config?: { set?: Record<string, unknown> }) => {
           if (table === patches) {
             const row = { id: PATCH_ID, ...values };
             insertedRows.push(row);
+            patchConflictSets.push(config?.set ?? {});
             return {
               returning: vi.fn().mockResolvedValue([row]),
             };
           }
 
           devicePatchValues.push(values as Record<string, unknown>);
+          devicePatchConflictSets.push(config?.set ?? {});
           return {
             returning: vi.fn().mockResolvedValue([]),
           };
@@ -190,7 +200,7 @@ function mockPatchInsertTx() {
       })),
     })),
   };
-  return { tx, insertedRows, devicePatchValues };
+  return { tx, insertedRows, devicePatchValues, devicePatchConflictSets, patchConflictSets };
 }
 
 type MockSqlFragment = {
@@ -310,6 +320,12 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
             where: vi.fn().mockResolvedValue(undefined),
           })),
         })),
+        // Catalog pre-read (#13150) and device_patches lookups find nothing.
+        select: vi.fn(() => ({
+          from: vi.fn(() => ({
+            where: vi.fn(() => selectRows([])),
+          })),
+        })),
         insert: vi.fn((table) => ({
           values: vi.fn((values) => ({
             onConflictDoUpdate: vi.fn(({ set }) => {
@@ -355,30 +371,20 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
 
     expect(res.status).toBe(200);
 
-    const [persistedPatch] = await db
-      .select()
-      .from(patches)
-      .where(eq(patches.packageId, 'Mozilla.Firefox'));
-
-    expect(persistedPatch).toEqual(expect.objectContaining({
-      vendor: 'Mozilla',
-      packageId: 'Mozilla.Firefox',
-      source: 'third_party',
-    }));
     // `patches` is a global, un-tenanted catalog row, so an uncurated (raw
-    // agent) report may only FILL the identity columns, never rewrite them: the
-    // conflict update has to render as COALESCE(existing, incoming) rather than
-    // a bare assignment. The real SQL semantics are proven against Postgres in
-    // patches.integration.test.ts; this only pins the generated shape.
-    expect(patchUpsertSet?.packageId).toEqual(expect.objectContaining({
-      op: 'sql',
-      strings: ['COALESCE(', ', ', ')'],
-      values: ['patches.packageId', 'Mozilla.Firefox'],
-    }));
+    // agent) report never writes the package id or vendor there: they are this
+    // device's report and land on its own device_patches row. The real SQL
+    // semantics are proven against Postgres in patches.integration.test.ts;
+    // this only pins the generated shape.
+    expect(patchUpsertSet?.packageId).toBeUndefined();
     expect(patchUpsertSet?.vendor).toEqual(expect.objectContaining({
       op: 'sql',
-      strings: ['COALESCE(', ', ', ')'],
-      values: ['patches.vendor', 'Mozilla'],
+      values: ['patches.vendor'],
+    }));
+    expect(devicePatchValues).toEqual(expect.objectContaining({
+      reportedPackageId: 'Mozilla.Firefox',
+      reportedVendor: 'Mozilla',
+      reportedTitle: 'Mozilla Firefox',
     }));
     // Title is not rewritten at all without curation — it keeps the stored value.
     expect(patchUpsertSet?.title).toEqual(expect.objectContaining({
@@ -412,18 +418,107 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     });
 
     expect(res.status).toBe(200);
+    // The curated entry is looked up by the row's key (here the composed
+    // external id), not by the device's package id.
     expect(enrichmentModule.enrichFromCatalog).toHaveBeenCalledWith(expect.objectContaining({
       source: 'third_party',
-      packageId: 'Mozilla.Firefox',
+      packageId: 'third_party:firefox:121.0',
       title: 'firefox',
     }));
     expect(patchUpsertSet).toEqual(expect.objectContaining({
       title: 'Mozilla Firefox',
       vendor: 'Mozilla',
+      curatedCatalogId: 'cat-1',
     }));
     expectFillUnsetSeverityFragment(patchUpsertSet?.severity, 'important');
 
     vi.mocked(enrichmentModule.enrichFromCatalog).mockRestore();
+  });
+
+  it('an installed report that matches the curated catalog rewrites the shared title and vendor, as a pending report does', async () => {
+    vi.mocked(enrichmentModule.enrichFromCatalog).mockResolvedValue({
+      title: 'Mozilla Firefox',
+      vendor: 'Mozilla',
+      severity: null,
+      category: 'application',
+      matchedCatalogId: 'cat-1',
+    });
+
+    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patches: [],
+        installed: [{ name: 'firefox', source: 'third_party', packageId: 'Mozilla.Firefox', version: '121.0' }],
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    // Readers trust the shared title and vendor once the row is curated, so
+    // the row that becomes curated carries the curated values, not the first
+    // reporter's.
+    expect(patchUpsertSet).toEqual(expect.objectContaining({
+      title: 'Mozilla Firefox',
+      vendor: 'Mozilla',
+      curatedCatalogId: 'cat-1',
+    }));
+
+    vi.mocked(enrichmentModule.enrichFromCatalog).mockRestore();
+  });
+
+  it('an installed report that matches no curated entry keeps the stored title and vendor', async () => {
+    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patches: [],
+        installed: [{ name: 'firefox', source: 'third_party', packageId: 'Mozilla.Firefox', vendor: 'Mozilla', version: '121.0' }],
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(patchUpsertSet?.title).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.title'] }));
+    expect(patchUpsertSet?.vendor).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.vendor'] }));
+  });
+
+  // Writer side of patchReportedAttributes.ts's uncurated fallbacks: what one
+  // tenant's agent can put in the shared title/vendor, and why another tenant
+  // never reads it there.
+  it('an uncurated report inserts the shared row with no vendor and rewrites neither title nor vendor of a stored row', async () => {
+    for (const body of [
+      { patches: [{ name: 'Acme Tool', source: 'third_party', packageId: 'Acme.Tool', vendor: 'Acme', version: '1.0' }] },
+      { patches: [], installed: [{ name: 'Acme Tool', source: 'third_party', packageId: 'Acme.Tool', vendor: 'Acme', version: '1.0' }] },
+    ]) {
+      patchRows = [];
+      patchUpsertSet = undefined;
+      const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      // Assigned by the mocked transaction, which control-flow analysis does not see.
+      const inserted = patchRows[0] as Record<string, unknown> | undefined;
+      const upsertSet = patchUpsertSet as Record<string, unknown> | undefined;
+      expect(inserted?.vendor).toBeNull();
+      expect(upsertSet?.title).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.title'] }));
+      expect(upsertSet?.vendor).toEqual(expect.objectContaining({ op: 'sql', values: ['patches.vendor'] }));
+    }
+  });
+
+  it('refuses a reported update without a name, so every device row an agent writes carries its own title', async () => {
+    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patches: [{ source: 'third_party', packageId: 'Acme.Tool', version: '1.0' }] }),
+    });
+    expect(res.status).toBe(400);
+    const blank = await app.request(`/agents/${AGENT_ID}/patches`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patches: [], installed: [{ name: '', source: 'third_party', packageId: 'Acme.Tool', version: '1.0' }] }),
+    });
+    expect(blank.status).toBe(400);
   });
 
   it('never lets an uncurated agent report set severity/category, not even on first insert', async () => {
@@ -520,7 +615,7 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     );
   });
 
-  it('only fills patches.version and stores the reported version on device_patches', async () => {
+  it('stores the reported version on device_patches only', async () => {
     const res = await app.request(`/agents/${AGENT_ID}/patches`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -538,11 +633,7 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(patchUpsertSet?.version).toEqual({
-      op: 'sql',
-      strings: ['COALESCE(', ', ', ')'],
-      values: [tables.patches.version, '121.0.1'],
-    });
+    expect(patchUpsertSet?.version).toBeUndefined();
     expect(devicePatchValues).toEqual(expect.objectContaining({
       availableVersion: '121.0.1',
     }));
@@ -565,11 +656,7 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(patchUpsertSet?.version).toEqual({
-      op: 'sql',
-      strings: ['', ''],
-      values: [tables.patches.version],
-    });
+    expect(patchUpsertSet?.version).toBeUndefined();
     expect(devicePatchValues).toEqual(expect.objectContaining({
       availableVersion: null,
     }));
@@ -594,10 +681,6 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
       severity: 'important',
       category: 'application',
       matchedCatalogId: 'cat-1',
-    });
-    vi.mocked(wingetWorker.enqueueWingetReleaseTest).mockResolvedValue({
-      testId: 'queued',
-      alreadyExisted: false,
     });
     app = new Hono();
     // Simulate agentAuthMiddleware setting the main-agent credential so the
@@ -633,6 +716,12 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
             where: vi.fn().mockResolvedValue(undefined),
           })),
         })),
+        // Catalog pre-read (#13150) and device_patches lookups find nothing.
+        select: vi.fn(() => ({
+          from: vi.fn(() => ({
+            where: vi.fn(() => selectRows([])),
+          })),
+        })),
         insert: vi.fn(() => ({
           values: vi.fn((values) => ({
             onConflictDoUpdate: vi.fn(() => ({
@@ -665,31 +754,40 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
     ],
   };
 
-  it('does NOT enqueue release test when ENABLE_AI_PATCH_TESTING is unset', async () => {
+  async function submitAndSettle() {
     const res = await app.request(`/agents/${AGENT_ID}/patches`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    // The old enqueue was fire-and-forget; let any such call land before asserting.
+    await new Promise((r) => setTimeout(r, 0));
+    return res;
+  }
+
+  function expectNoReleaseTestCalls() {
+    for (const spy of Object.values(releaseTestSpies)) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+  }
+
+  it('does not queue a release test when ENABLE_AI_PATCH_TESTING is unset', async () => {
+    const res = await submitAndSettle();
 
     expect(res.status).toBe(200);
-    expect(wingetWorker.enqueueWingetReleaseTest).not.toHaveBeenCalled();
+    expectNoReleaseTestCalls();
   });
 
-  it('enqueues release test when ENABLE_AI_PATCH_TESTING is set', async () => {
+  // #12962: the scan used to insert a `queued` row that nothing ever ran and
+  // that blocked the manual test. Automatic testing is an open product call.
+  it('does not queue a release test even with ENABLE_AI_PATCH_TESTING set and a matched catalog entry', async () => {
     process.env.ENABLE_AI_PATCH_TESTING = '1';
 
-    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const res = await submitAndSettle();
 
     expect(res.status).toBe(200);
-    expect(wingetWorker.enqueueWingetReleaseTest).toHaveBeenCalledWith({
-      catalogId: 'cat-1',
-      version: '121.0',
-    });
+    expect(enrichmentModule.enrichFromCatalog).toHaveBeenCalled();
+    expectNoReleaseTestCalls();
   });
 });
 
@@ -730,7 +828,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 0, rejected: 0, deferred: 0 });
     expect(tx.update).toHaveBeenCalledWith(tables.devicePatches);
     expect(tx.insert).not.toHaveBeenCalled();
 
@@ -754,7 +852,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 0, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });
@@ -780,7 +878,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, installed: 1, ignored: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, installed: 1, ignored: 0, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).toHaveBeenCalledWith(tables.patches);
     expect(tx.insert).toHaveBeenCalledWith(tables.devicePatches);
@@ -807,7 +905,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, installed: 0, ignored: 1, rejected: 0 });
+    expect(body).toEqual({ success: true, installed: 0, ignored: 1, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });
@@ -858,7 +956,7 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 1, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 1, rejected: 0, deferred: 0 });
 
     expect(tx.update).toHaveBeenCalledTimes(1);
     expect(tx.update).toHaveBeenCalledWith(tables.devicePatches);
@@ -957,6 +1055,191 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     expect(devicePatchValues[0]).toMatchObject({ scope: 'user' });
   });
 
+  // #9387 gap 2: the agent derives a Windows severity when MSRC sends none and
+  // says so. The provenance is stored beside this device's reported severity
+  // and moves with it, so a later real rating can never sit next to a stale
+  // 'derived' flag.
+  describe('reported severity provenance (#9387)', () => {
+    async function submit(patch: Record<string, unknown>) {
+      const mocks = mockPatchInsertTx();
+      vi.mocked(db.transaction).mockImplementation(async (fn) => fn(mocks.tx as unknown as Parameters<typeof fn>[0]));
+      const res = await mountAgentPatchRoutes().request(`/agents/${AGENT_ID}/patches/pending`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'microsoft',
+          patches: [{ name: 'Cumulative Update', source: 'microsoft', externalId: 'KB5127001', ...patch }],
+        }),
+      });
+      expect(res.status).toBe(200);
+      return mocks;
+    }
+
+    it('stores a derived severity with its derived flag on the device row only', async () => {
+      const { insertedRows, devicePatchValues, devicePatchConflictSets } = await submit({
+        severity: 'important',
+        severitySource: 'derived',
+      });
+
+      expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: 'derived' });
+      expect(devicePatchConflictSets[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: 'derived' });
+      // The shared, un-tenanted row is never graded by a derived (or any
+      // uncurated) agent report.
+      expect(insertedRows[0]).toMatchObject({ severity: 'unknown' });
+    });
+
+    it('stores a vendor rating as vendor', async () => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({
+        severity: 'critical',
+        severitySource: 'vendor',
+      });
+
+      expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'critical', reportedSeveritySource: 'vendor' });
+      expect(devicePatchConflictSets[0]).toMatchObject({ reportedSeveritySource: 'vendor' });
+    });
+
+    it('clears the flag when a scan reports a severity without provenance (older agent)', async () => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({ severity: 'important' });
+
+      expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: null });
+      // Explicit NULL, not "keep the stored value": the stored flag described
+      // the previous severity, not this one.
+      expect(devicePatchConflictSets[0]).toHaveProperty('reportedSeveritySource', null);
+    });
+
+    it('never flags an unknown severity as derived', async () => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({
+        severity: 'unknown',
+        severitySource: 'derived',
+      });
+
+      expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'unknown', reportedSeveritySource: null });
+      expect(devicePatchConflictSets[0]).toHaveProperty('reportedSeveritySource', null);
+    });
+
+    it('ignores an unrecognised provenance value instead of rejecting the scan', async () => {
+      const { devicePatchValues } = await submit({ severity: 'important', severitySource: 'msrc-cvrf' });
+
+      expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: null });
+    });
+
+    it('does not reject the scan over a malformed provenance value', async () => {
+      const { devicePatchValues } = await submit({ severity: 'important', severitySource: 'x'.repeat(200) });
+      expect(devicePatchValues[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: null });
+
+      const numeric = await submit({ severity: 'important', severitySource: 7 });
+      expect(numeric.devicePatchValues[0]).toMatchObject({ reportedSeverity: 'important', reportedSeveritySource: null });
+    });
+
+    it('keeps the stored severity and flag together when a scan carries no severity', async () => {
+      const { devicePatchConflictSets } = await submit({});
+
+      const set = devicePatchConflictSets[0] ?? {};
+      expect(JSON.stringify(set.reportedSeverity)).toContain(tables.devicePatches.reportedSeverity);
+      expect(JSON.stringify(set.reportedSeveritySource)).toContain(tables.devicePatches.reportedSeveritySource);
+    });
+  });
+
+  // #11073: what this device says the update is. It decides what Breeze patch jobs
+  // leave to a vendor lane on THIS device, so it must never reach the shared row.
+  describe('reported update type (#11073)', () => {
+    async function submit(patch: Record<string, unknown>) {
+      const mocks = mockPatchInsertTx();
+      vi.mocked(db.transaction).mockImplementation(async (fn) => fn(mocks.tx as unknown as Parameters<typeof fn>[0]));
+      const res = await mountAgentPatchRoutes().request(`/agents/${AGENT_ID}/patches/pending`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'microsoft',
+          patches: [{ name: 'Dell Inc. - Display', source: 'microsoft', externalId: 'wu-driver-1', ...patch }],
+        }),
+      });
+      expect(res.status).toBe(200);
+      return mocks;
+    }
+
+    it.each(['driver', 'firmware', 'quality', 'feature', 'definition', 'other'])(
+      'a scan writes device_patches.reported_update_type: %s',
+      async (value) => {
+        const { devicePatchValues, devicePatchConflictSets } = await submit({ reportedUpdateType: value });
+
+        expect(devicePatchValues[0]).toMatchObject({ reportedUpdateType: value });
+        expect(devicePatchConflictSets[0]).toHaveProperty('reportedUpdateType', value);
+      },
+    );
+
+    it('never writes to patches, so one tenant cannot influence another', async () => {
+      const { insertedRows, patchConflictSets } = await submit({ reportedUpdateType: 'driver', reportedUpdateOwner: 'dell' });
+
+      expect(insertedRows[0]).not.toHaveProperty('reportedUpdateType');
+      expect(patchConflictSets[0]).not.toHaveProperty('reportedUpdateType');
+      expect(JSON.stringify(insertedRows[0])).not.toContain('reportedUpdateType');
+      expect(JSON.stringify(patchConflictSets[0])).not.toContain('reportedUpdateType');
+      expect(JSON.stringify(insertedRows[0])).not.toContain('reportedUpdateOwner');
+      expect(JSON.stringify(patchConflictSets[0])).not.toContain('reportedUpdateOwner');
+    });
+
+    it('absent stays null, and a later scan without it keeps the stored value', async () => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({});
+
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateType', null);
+      expect(JSON.stringify(devicePatchConflictSets[0]?.reportedUpdateType)).toContain(tables.devicePatches.reportedUpdateType);
+    });
+
+    // The value is refused, not the scan: as with severitySource above, a label from
+    // a newer agent must not cost the device its whole patch inventory. It replaces a
+    // stored type with null: the agent has said this is no longer what we recorded,
+    // and null leaves the patch with Windows Update.
+    it.each([
+      ['an unknown value', 'driver-ish'],
+      ['the wrong case', 'DRIVER'],
+      ['a category name that is not a type', 'security'],
+    ])('an unknown value is rejected: %s is not stored and the scan still lands', async (_label, value) => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({ reportedUpdateType: value, reportedUpdateOwner: 'dell' });
+
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateType', null);
+      expect(devicePatchConflictSets[0]).toHaveProperty('reportedUpdateType', null);
+      expect(devicePatchConflictSets[0]).toHaveProperty('reportedUpdateOwner', null);
+    });
+
+    it.each([
+      ['an oversized value', 'x'.repeat(200)],
+      ['a number', 7],
+    ])('malformed is as good as absent: %s', async (_label, value) => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({ reportedUpdateType: value });
+
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateType', null);
+      expect(JSON.stringify(devicePatchConflictSets[0]?.reportedUpdateType)).toContain(tables.devicePatches.reportedUpdateType);
+    });
+
+    it.each(['dell', 'surface', 'hp', 'lenovo'])('stores the owner the agent reports: %s', async (owner) => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({ reportedUpdateType: 'driver', reportedUpdateOwner: owner });
+
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateOwner', owner);
+      expect(devicePatchConflictSets[0]).toHaveProperty('reportedUpdateOwner', owner);
+    });
+
+    it('a type reported without an owner clears a stored owner, since they describe one report', async () => {
+      const { devicePatchValues, devicePatchConflictSets } = await submit({ reportedUpdateType: 'driver' });
+
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateOwner', null);
+      expect(devicePatchConflictSets[0]).toHaveProperty('reportedUpdateOwner', null);
+    });
+
+    it('an unknown owner is refused and never trips the CHECK', async () => {
+      const { devicePatchValues } = await submit({ reportedUpdateType: 'driver', reportedUpdateOwner: 'acer' });
+
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateType', 'driver');
+      expect(devicePatchValues[0]).toHaveProperty('reportedUpdateOwner', null);
+    });
+
+    it('a scan with no type keeps the stored pair', async () => {
+      const { devicePatchConflictSets } = await submit({});
+
+      expect(JSON.stringify(devicePatchConflictSets[0]?.reportedUpdateOwner)).toContain(tables.devicePatches.reportedUpdateOwner);
+    });
+  });
+
   it('full scan with empty coveredSources tombstones nothing', async () => {
     const { tx } = mockPatchInsertTx();
     vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
@@ -973,7 +1256,7 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, pending: 0, rejected: 0 });
+    expect(body).toEqual({ success: true, pending: 0, rejected: 0, deferred: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });
@@ -1024,8 +1307,9 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
         })),
       })),
       select: vi.fn(() => ({
-        from: vi.fn(() => ({
-          where: vi.fn(() => ({
+        from: vi.fn((table) => ({
+          // The catalog pre-read (#13150) finds no existing `patches` row.
+          where: vi.fn(() => (table === patches ? selectRows([]) : {
             limit: vi.fn().mockResolvedValue(
               existingAvailableVersion === null ? [] : [{ availableVersion: existingAvailableVersion }],
             ),
@@ -1102,8 +1386,18 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
     // device_patch_status enum is covered by patches.integration.test.ts.
     const statusText = (set.status as { strings: string[] }).strings.join('<col>');
     expect(statusText).toBe("CASE WHEN <col> = 'pending' THEN <col> ELSE 'installed' END");
-    // installedAt is likewise preserved for pending rows.
-    expect((set.installedAt as { values: unknown[] }).values).toContain(tables.devicePatches.installedAt);
+    // installedAt is likewise preserved for pending rows, while the installed
+    // version is unchanged (#9723): the THEN branch is the version-guarded
+    // keep of the stored column, not the reported value.
+    const keepStored = {
+      op: 'sql',
+      strings: ['CASE WHEN ', ' IS NOT DISTINCT FROM ', '::varchar THEN ', ' ELSE NULL::timestamp END'],
+      values: [tables.devicePatches.installedVersion, '2.51.0.2', tables.devicePatches.installedAt],
+    };
+    const installedAtCase = set.installedAt as { strings: string[]; values: unknown[] };
+    expect(installedAtCase.strings.join('<v>')).toBe("CASE WHEN <v> = 'pending' THEN <v> ELSE <v> END");
+    expect(installedAtCase.values[0]).toBe(tables.devicePatches.status);
+    expect(installedAtCase.values[1]).toEqual(keepStored);
     // installedVersion still updates — it reports the currently-installed
     // version whether or not an upgrade is pending.
     expect(set.installedVersion).toBe('2.51.0.2');
@@ -1129,11 +1423,48 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
     // The version-aware flip bypasses the pending-preserving CASE entirely:
     // it writes the plain 'installed' literal, not a conditional expression.
     expect(set.status).toBe('installed');
-    // ...and installedAt takes the plain installedAtParam value (NULL::timestamp
-    // here, since the payload has no installedAt), not the CASE that would
-    // otherwise reference the stored column.
-    expect(set.installedAt).toEqual({ op: 'sql', strings: ['NULL::timestamp'], values: [] });
+    // ...and installedAt takes the plain installedAtParam value, not the
+    // pending-preserving CASE. The payload has no installedAt, so that value
+    // keeps the stored date while the installed version is unchanged rather
+    // than writing NULL over it (#9723). Real execution of the version guard
+    // is covered by patches.integration.test.ts.
+    expect(set.installedAt).toEqual({
+      op: 'sql',
+      strings: ['CASE WHEN ', ' IS NOT DISTINCT FROM ', '::varchar THEN ', ' ELSE NULL::timestamp END'],
+      values: [tables.devicePatches.installedVersion, '2.51.0.2', tables.devicePatches.installedAt],
+    });
     expect(set.installedVersion).toBe('2.51.0.2');
+  });
+
+  it('writes a reported installedAt on conflict, so a reinstall moves the date (#9723)', async () => {
+    const { tx, devicePatchUpserts } = mockTxCapturingDevicePatchUpserts(undefined, '2.51.0.2');
+    vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
+
+    const res = await mountAgentPatchRoutes().request(`/agents/${AGENT_ID}/patches/installed`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        installed: [
+          {
+            name: 'Git',
+            source: 'third_party',
+            externalId: 'Git.Git',
+            packageId: 'Git.Git',
+            version: '2.51.0.2',
+            installedAt: '2026-01-05T10:20:30Z',
+          },
+        ],
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const { values, set } = devicePatchUpserts[0]!;
+    expect(values.installedAt).toEqual(new Date('2026-01-05T10:20:30Z'));
+    expect(set.installedAt).toEqual({
+      op: 'sql',
+      strings: ['', '::timestamp'],
+      values: ['2026-01-05T10:20:30.000Z'],
+    });
   });
 
   it('uses this device\'s own available_version, not a stale global patches.version, so a differently-stale catalog row cannot prematurely flip a still-pending row (#2736)', async () => {

@@ -19,6 +19,7 @@ export type BackupPolicySchedule = {
   dayOfMonth?: number;
   windowStart?: string;
   windowEnd?: string;
+  runMissedBackupsOnConnect?: boolean;
 };
 
 export type BackupPolicyRetention = {
@@ -105,7 +106,7 @@ export type BackupSnapshot = {
   immutabilityEnforcement?: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement?: 'application' | 'provider' | null;
   immutabilityFallbackReason?: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'immutable_until' | null;
+  retentionBlockedReason?: 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
 };
 
 export type SnapshotTreeItem = {
@@ -138,9 +139,6 @@ export type RestoreJob = {
 
 export type BackupVerificationType = 'integrity' | 'test_restore';
 export type BackupVerificationStatus = 'pending' | 'running' | 'passed' | 'failed' | 'partial';
-
-/** In-flight (pending/running) verifications older than this are failed by the timeout job. */
-export const VERIFICATION_TIMEOUT_MS = 30 * 60 * 1000;
 
 export function normalizeBackupVerificationType(value?: string | null): BackupVerificationType {
   return value === 'integrity' ? 'integrity' : 'test_restore';

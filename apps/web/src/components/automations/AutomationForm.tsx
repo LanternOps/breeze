@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -28,6 +28,7 @@ import ActionsEditor, {
   type SoftwareCatalogItem,
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
+import { useChannelTypeLabel } from './channelTypeLabel';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
@@ -149,6 +150,12 @@ type AutomationFormProps = {
   softwareCatalog?: SoftwareCatalogItem[];
   /** Show the ownership-scope selector (create-only, partner-scope users). */
   showOwnerScope?: boolean;
+  /**
+   * The org that owns this automation (the org-switcher org on create, the
+   * stored org on edit). Scopes the group picker: an org-owned automation can
+   * only target groups of its own org. Ignored for partner-wide automations.
+   */
+  ownerOrgId?: string;
 };
 
 const getTriggerTypeOptions = (t: ScriptsT): { value: TriggerType; label: string; description: string; icon: typeof Clock }[] => [
@@ -178,9 +185,11 @@ const getTriggerTypeOptions = (t: ScriptsT): { value: TriggerType; label: string
   }
 ];
 
-const getEventTypeOptions = (t: ScriptsT) => [
+/** The event types a Job (and a hand-built flow, flows completion W01e) can trigger on. */
+export const getEventTypeOptions = (t: ScriptsT) => [
   { value: 'device.online', label: t('automationForm.eventTypes.deviceOnline') },
   { value: 'device.offline', label: t('automationForm.eventTypes.deviceOffline') },
+  { value: 'device.enrolled', label: t('automationForm.eventTypes.deviceEnrolled') },
   { value: 'alert.triggered', label: t('automationForm.eventTypes.alertTriggered') },
   { value: 'alert.resolved', label: t('automationForm.eventTypes.alertResolved') },
   { value: 'script.completed', label: t('automationForm.eventTypes.scriptCompleted') },
@@ -226,9 +235,11 @@ export default function AutomationForm({
   scripts = [],
   notificationChannels = [],
   softwareCatalog = [],
-  showOwnerScope = false
+  showOwnerScope = false,
+  ownerOrgId
 }: AutomationFormProps) {
   const { t } = useTranslation('scripts');
+  const channelTypeLabel = useChannelTypeLabel();
   const [conditionsExpanded, setConditionsExpanded] = useState(true);
   const [conditionMode, setConditionMode] = useState<'simple' | 'advanced'>(
     defaultValues?.targetConfig ? 'advanced' : 'simple'
@@ -278,11 +289,42 @@ export default function AutomationForm({
     name: 'conditions'
   });
 
+  const watchOwnerScope = watch('ownerScope');
+  const partnerWide = watchOwnerScope === 'partner';
+  // Selected group ids the partner-group picker does not list (an organization
+  // group stored on the target): reported by DeviceTargetSelector.
+  const [unavailableGroupIds, setUnavailableGroupIds] = useState<string[]>([]);
+  // A device id, or an organization group's id, belongs to exactly one org, so
+  // the server rejects them on a partner-wide automation (INVALID_TARGET). The
+  // picker offers the partner's own groups instead; block saving a stored or
+  // leftover devices target, or a groups target naming a group not among them.
+  const partnerIdTargetBlocked = partnerWide
+    && conditionMode === 'advanced'
+    && (automationTargetConfig.type === 'devices'
+      || (automationTargetConfig.type === 'groups' && unavailableGroupIds.length > 0));
+
+  // Group ids belong to one owner: a change of owner clears the selected groups
+  // (organization groups are never a partner-wide target, and the reverse).
+  const previousOwnerScope = useRef(watchOwnerScope);
+  useEffect(() => {
+    if (previousOwnerScope.current === watchOwnerScope) return;
+    previousOwnerScope.current = watchOwnerScope;
+    setUnavailableGroupIds([]);
+    setAutomationTargetConfig((current) =>
+      current.type === 'groups' ? { type: 'groups', groupIds: [] } : current);
+  }, [watchOwnerScope]);
   const watchTriggerType = watch('triggerType');
+  const watchEventType = watch('eventType');
   const watchCronExpression = watch('cronExpression');
   const watchOnFailure = watch('onFailure');
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  // The server refuses a groups target with no group (either owner); say so
+  // before saving rather than after.
+  const emptyGroupsTargetBlocked = conditionMode === 'advanced'
+    && automationTargetConfig.type === 'groups'
+    && (automationTargetConfig.groupIds?.length ?? 0) === 0;
+  const submitDisabled = isLoading || partnerIdTargetBlocked || emptyGroupsTargetBlocked;
 
   const cronDescription = useMemo(() => {
     if (!watchCronExpression) return '';
@@ -468,6 +510,10 @@ export default function AutomationForm({
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('eventType')}
               >
+                {/* A stored event type the list does not offer stays selectable, so opening and saving cannot drop it. */}
+                {watchEventType && !eventTypeOptions.some(opt => opt.value === watchEventType) && (
+                  <option value={watchEventType}>{watchEventType}</option>
+                )}
                 {eventTypeOptions.map(opt => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -676,12 +722,36 @@ export default function AutomationForm({
                 </button>
               </div>
             ) : (
-              <DeviceTargetSelector
-                value={automationTargetConfig}
-                onChange={setAutomationTargetConfig}
-                modes={['all', 'filter']}
-                showPreview={true}
-              />
+              <>
+                <DeviceTargetSelector
+                  value={automationTargetConfig}
+                  onChange={setAutomationTargetConfig}
+                  modes={['all', 'groups', 'filter']}
+                  showPreview={true}
+                  orgId={partnerWide ? undefined : ownerOrgId}
+                  groupOwnerScope={partnerWide ? 'partner' : 'organization'}
+                  onUnavailableGroupsChange={setUnavailableGroupIds}
+                  executionTarget
+                />
+                {partnerIdTargetBlocked && (
+                  <div
+                    role="alert"
+                    data-testid="automation-target-partner-blocked"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  >
+                    {t('automationForm.partnerTargetBlocked')}
+                  </div>
+                )}
+                {emptyGroupsTargetBlocked && (
+                  <div
+                    role="alert"
+                    data-testid="automation-target-groups-empty"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  >
+                    {t('automationForm.groupsTargetEmpty')}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -740,7 +810,7 @@ export default function AutomationForm({
               <option value="">{t('automationForm.placeholders.selectChannel')}</option>
               {notificationChannels.map(channel => (
                 <option key={channel.id} value={channel.id}>
-                  {channel.name} ({channel.type})
+                  {channel.name} ({channelTypeLabel(channel.type)})
                 </option>
               ))}
             </select>
@@ -759,7 +829,7 @@ export default function AutomationForm({
         </button>
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={submitDisabled}
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
         >
           {isLoading ? t('common:states.saving') : resolvedSubmitLabel}

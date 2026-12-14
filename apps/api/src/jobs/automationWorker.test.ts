@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { devices, organizations } from '../db/schema';
+import { automationRuns, devices, organizations } from '../db/schema';
+import { metricsRegistry } from '../services/metricsRegistry';
 
-const { selectMock, createRunMock, addMock } = vi.hoisted(() => ({
+const { selectMock, createRunMock, addMock, targetIncludesMock, withDbTransactionMock } = vi.hoisted(() => ({
+  targetIncludesMock: vi.fn(),
+  withDbTransactionMock: vi.fn((fn: () => unknown) => fn()),
   selectMock: vi.fn(),
   createRunMock: vi.fn(),
   addMock: vi.fn(async () => ({ id: 'queued-job' })),
@@ -12,10 +15,14 @@ vi.mock('../db', () => ({
   db: { select: selectMock },
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransaction: withDbTransactionMock,
 }));
 vi.mock('../services/automationRuntime', async () => ({
   isCronDue: (await import('../services/cronDue')).isCronDue,
   normalizeAutomationTrigger: vi.fn((trigger: unknown) => trigger),
+  automationTargetIncludesDevice: targetIncludesMock,
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createRunMock,
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -30,6 +37,37 @@ vi.mock('../services/monitors/conversion/workflows', () => ({ policyWorkflowAppl
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
 import { resolveAutomationsForDeviceWithPolicy, resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from '../services/featureConfigResolver';
 vi.mock('../services/monitors/episodeService', () => ({ recordEpisodeResponse: vi.fn() }));
+// #5221 B2 — the ledger reads are mocked (no conversion by default, so every
+// pre-existing case below runs today's path); the preference rule and the
+// error class are the real ones.
+vi.mock('../services/flows/conversion/claims', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/flows/conversion/claims')>()),
+  currentConversionForAutomation: vi.fn(async () => null),
+  claimOccurrence: vi.fn(async () => ({ ok: true })),
+  loadSwitchedConvertedAutomations: vi.fn(async () => []),
+  reportOccurrenceAnomaly: vi.fn(),
+}));
+import {
+  claimOccurrence,
+  currentConversionForAutomation,
+  loadSwitchedConvertedAutomations,
+  reportOccurrenceAnomaly,
+} from '../services/flows/conversion/claims';
+// #5221 B4 — the shadow writes are mocked; the trigger comparison is the real one.
+vi.mock('../services/flows/conversion/shadow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/flows/conversion/shadow')>()),
+  recordShadow: vi.fn(async () => true),
+  observeShadowRun: vi.fn(async () => undefined),
+}));
+import { observeShadowRun, recordShadow } from '../services/flows/conversion/shadow';
+// The managed branch reads the triggering alert's row; here it is an open
+// alert of the event's device.
+vi.mock('../services/automationTriggerAlert', () => ({
+  loadOpenTriggerAlert: vi.fn(async (alertId: unknown) => (
+    typeof alertId === 'string' ? { id: alertId, severity: 'critical', ruleId: null } : null
+  )),
+}));
+
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -41,6 +79,12 @@ vi.mock('bullmq', () => ({
   },
   Worker: class {},
 }));
+// Every device is in its automation's target unless a test says otherwise.
+beforeEach(() => {
+  targetIncludesMock.mockReset();
+  targetIncludesMock.mockResolvedValue({ included: true, warnings: [], problems: [], targetNotes: [] });
+});
+
 import {
   __testOnly,
   queueEventTriggers,
@@ -48,6 +92,16 @@ import {
   shouldTriggerEventAutomation,
   shouldTriggerScheduleAutomation,
 } from './automationWorker';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-09T03:00:30.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 describe('automationWorker trigger helpers', () => {
   it('matches due schedule slots using cron + timezone', () => {
@@ -183,6 +237,7 @@ describe('processTriggerEvent device binding', () => {
     automationId: automation.id,
     eventType: 'alert.triggered',
     eventId: 'event-1',
+    eventOrgId: orgId,
     eventTimestamp: '2026-09-15T12:00:00Z',
     eventPayload,
   });
@@ -215,7 +270,150 @@ describe('processTriggerEvent device binding', () => {
     expect(lookup.from).toHaveBeenCalledWith(devices);
     expect(lookup.innerJoin).toHaveBeenCalledWith(organizations, eq(devices.orgId, organizations.id));
     expect(lookup.where).toHaveBeenCalledWith(eq(devices.id, deviceId));
-    expect(selectMock).toHaveBeenLastCalledWith({ orgId: devices.orgId, partnerId: organizations.partnerId, siteId: devices.siteId });
+    expect(selectMock).toHaveBeenLastCalledWith({ id: devices.id, orgId: devices.orgId, partnerId: organizations.partnerId, siteId: devices.siteId });
+    expect(targetIncludesMock).toHaveBeenCalledExactlyOnceWith(automation, { deviceId, orgId });
+    expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ targetDiagnostics: { warnings: [], problems: [] } }));
+  });
+
+  it('runs on the device id as stored and carries the target warnings into the run', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    targetIncludesMock.mockResolvedValue({ included: true, warnings: ['one group was excluded'], problems: [], targetNotes: [] });
+
+    expect(await __testOnly.processTriggerEvent(event({ deviceId: deviceId.toUpperCase() }))).toEqual({ runId: 'run-1' });
+    expect(targetIncludesMock).toHaveBeenCalledExactlyOnceWith(automation, { deviceId, orgId });
+    expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({
+      boundDeviceIds: [deviceId],
+      targetDiagnostics: { warnings: ['one group was excluded'], problems: [] },
+    }));
+  });
+
+  it('skipped when the event\'s device is not in the target: no run, nothing queued', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    selectRows([]);
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+
+    expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_device_outside_automation_target' });
+    expect(createRunMock).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('event_device_outside_automation_target'));
+  });
+
+  it('skipped when the target cannot be resolved, with the problems in the log line', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    selectRows([]);
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: ['Target device group(s) g1 no longer exist'], targetNotes: [] });
+
+    expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_automation_target_unresolvable' });
+    expect(createRunMock).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/event_automation_target_unresolvable.*g1 no longer exist/));
+  });
+
+  it('a replayed event whose run was already committed queues that run again for its device instead of skipping', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    const lookup = selectRows([{ id: 'run-committed' }]);
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+
+    expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ runId: 'run-committed' });
+    expect(lookup.from).toHaveBeenCalledWith(automationRuns);
+    expect(createRunMock).not.toHaveBeenCalled();
+    expect(addMock).toHaveBeenCalledWith('execute-run', expect.objectContaining({ runId: 'run-committed', targetDeviceIds: [deviceId] }), expect.any(Object));
+  });
+
+  it('the skip log line carries the target\'s reasons, so a refused inline filter reads differently from a non-match', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    selectRows([]);
+    targetIncludesMock.mockResolvedValue({
+      included: false,
+      warnings: [],
+      problems: [],
+      targetNotes: ['This inline filter target was refused because it matches on agent-reported field(s) (hostname) that the device reports about itself.'],
+    });
+
+    expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_device_outside_automation_target' });
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/event_device_outside_automation_target.*refused.*\(hostname\)/));
+  });
+
+  it('the skip log line of an ordinary non-match names no reason', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    selectRows([]);
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+
+    await __testOnly.processTriggerEvent(event({ deviceId }));
+    expect(console.warn).toHaveBeenCalledWith(`[AutomationWorker] Skipping automation ${automation.id}: event_device_outside_automation_target (device ${deviceId})`);
+  });
+
+  it('the skip log line of an unresolvable target carries its problems and warnings', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    selectRows([]);
+    targetIncludesMock.mockResolvedValue({
+      included: false,
+      warnings: ['Device group g2 was excluded from this execution target because its rules match on agent-reported field(s) (hostname)'],
+      problems: ['Every target device group was refused as an execution target; nothing was run'],
+      targetNotes: [],
+    });
+
+    await __testOnly.processTriggerEvent(event({ deviceId }));
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/event_automation_target_unresolvable.*Every target device group was refused.*g2 was excluded.*hostname/));
+  });
+
+  describe('a transient failure of the target check', () => {
+    const transient = () => Object.assign(new Error('deadlock detected'), { code: '40P01' });
+    const timedOut = () => new Error('filter query cancelled', { cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }) });
+
+    it.each([
+      ['a lost lock race', transient],
+      ['a statement timeout', timedOut],
+    ])('%s once: the check is tried again in its own savepoint and the event runs once', async (_label, failure) => {
+      selectRows([automation]);
+      selectRows([{ id: deviceId, orgId, partnerId }]);
+      targetIncludesMock.mockRejectedValueOnce(failure());
+
+      expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ runId: 'run-1' });
+      expect(targetIncludesMock).toHaveBeenCalledTimes(2);
+      expect(withDbTransactionMock).toHaveBeenCalledTimes(2);
+      expect(createRunMock).toHaveBeenCalledTimes(1);
+      expect(addMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('every attempt failing fails the event: three attempts, no run, no skip', async () => {
+      selectRows([automation]);
+      selectRows([{ id: deviceId, orgId, partnerId }]);
+      targetIncludesMock.mockRejectedValue(transient());
+
+      await expect(__testOnly.processTriggerEvent(event({ deviceId }))).rejects.toThrow('deadlock detected');
+      expect(targetIncludesMock).toHaveBeenCalledTimes(3);
+      expect(createRunMock).not.toHaveBeenCalled();
+      expect(addMock).not.toHaveBeenCalled();
+      expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('Skipping automation'));
+    });
+
+    it('any other error fails the event at once, with no retry and no skip', async () => {
+      selectRows([automation]);
+      selectRows([{ id: deviceId, orgId, partnerId }]);
+      targetIncludesMock.mockRejectedValue(Object.assign(new Error('column does not exist'), { code: '42703' }));
+
+      await expect(__testOnly.processTriggerEvent(event({ deviceId }))).rejects.toThrow('column does not exist');
+      expect(targetIncludesMock).toHaveBeenCalledTimes(1);
+      expect(createRunMock).not.toHaveBeenCalled();
+      expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('Skipping automation'));
+    });
+  });
+
+  it('an event with no id is skipped without looking for a committed run', async () => {
+    selectRows([automation]);
+    selectRows([{ id: deviceId, orgId, partnerId }]);
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+
+    expect(await __testOnly.processTriggerEvent({ ...event({ deviceId }), eventId: undefined }))
+      .toEqual({ skipped: 'event_device_outside_automation_target' });
+    expect(selectMock).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -226,19 +424,48 @@ describe('processTriggerEvent device binding', () => {
     selectRows(device ? [device] : []);
 
     expect(await __testOnly.processTriggerEvent(event({ deviceId }))).toEqual({ skipped: 'event_device_outside_automation_scope' });
+    expect(targetIncludesMock).not.toHaveBeenCalled();
     expect(createRunMock).not.toHaveBeenCalled();
     expect(addMock).not.toHaveBeenCalled();
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('event_device_outside_automation_scope'));
   });
 
-  it.each([undefined, 123])('keeps static-condition fallback without a string deviceId (%s)', async (value) => {
-    selectRows([automation]);
-
-    await __testOnly.processTriggerEvent(event(value === undefined ? {} : { deviceId: value }));
-
-    expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ automation }));
-    expect(createRunMock.mock.calls[0]![0]).not.toHaveProperty('boundDeviceIds');
+  it.each([
+    ['org alert automation', { ...automation, conditions: null }],
+    ['partner-wide alert automation', { ...automation, orgId: null, partnerId, conditions: null }],
+    ['automation with explicit device targets', { ...automation, conditions: { type: 'devices', deviceIds: [deviceId] } }],
+  ])('skips an %s for a device-less alert', async (_label, row) => {
+    selectRows([row]);
+    const metric = metricsRegistry.getSingleMetric('alert_device_consumer_skipped_total');
+    const before = (await metric?.get())?.values.find(v => v.labels.consumer === 'automation')?.value ?? 0;
+    const result = await __testOnly.processTriggerEvent(event({
+      alertId: 'alert-1', deviceId: null, owner: { kind: 'backup_workload', ref: 'workload-1' },
+    }));
+    expect(result).toEqual({ skipped: 'alert_has_no_device' });
+    expect(createRunMock).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
     expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(automation.id), expect.objectContaining({
+      reason: 'alert_has_no_device', alertId: 'alert-1', eventId: 'event-1', orgId,
+      owner: { kind: 'backup_workload', ref: 'workload-1' },
+    }));
+    expect((await metricsRegistry.getSingleMetric('alert_device_consumer_skipped_total')?.get())?.values
+      .find(v => v.labels.consumer === 'automation')?.value).toBe(before + 1);
+  });
+
+  it.each([undefined, 123])('skips an alert without a string deviceId (%s)', async (value) => {
+    selectRows([automation]);
+    expect(await __testOnly.processTriggerEvent(event(value === undefined ? {} : { deviceId: value })))
+      .toEqual({ skipped: 'alert_has_no_device' });
+    expect(createRunMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps static-condition fallback for non-alert events', async () => {
+    const row = { ...automation, trigger: { type: 'event', eventType: 'backup.completed' } };
+    selectRows([row]);
+    await __testOnly.processTriggerEvent({ ...event({}), eventType: 'backup.completed' });
+    expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ automation: row }));
+    expect(createRunMock.mock.calls[0]?.[0]).not.toHaveProperty('boundDeviceIds');
   });
 
   it.each([true, false])('checks partner ownership for partner-wide automations (matches: %s)', async (matches) => {
@@ -261,15 +488,16 @@ describe('processTriggerEvent device binding', () => {
     selectRows([{ ...automation, managedByAgentId: 'agent-1' }]);
     await __testOnly.processTriggerEvent(event({ deviceId, alertId: 'alert-1', severity: 'critical' }));
     expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(targetIncludesMock).not.toHaveBeenCalled();
     expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ boundDeviceIds: [deviceId] }));
     expect(addMock).toHaveBeenCalledWith('execute-run', expect.objectContaining({
       triggerContext: { alertId: 'alert-1', eventId: 'event-1', severity: 'critical', ruleId: null },
     }), expect.any(Object));
   });
 
-  it('preserves the managed missing-device skip', async () => {
+  it('uses the alert missing-device skip for managed automations', async () => {
     selectRows([{ ...automation, managedByAgentId: 'agent-1' }]);
-    expect(await __testOnly.processTriggerEvent(event({}))).toEqual({ skipped: 'managed_automation_event_has_no_device' });
+    expect(await __testOnly.processTriggerEvent(event({}))).toEqual({ skipped: 'alert_has_no_device' });
     expect(createRunMock).not.toHaveBeenCalled();
   });
 });
@@ -309,11 +537,19 @@ describe('rehomed policy workflow events', () => {
     expect(createRunMock).not.toHaveBeenCalled();
   });
   it('executes on the triggering device after removing only assignment metadata', async () => {
-    rows([workflow]); rows([{ orgId: 'org', partnerId: 'partner' }]);
+    rows([workflow]); rows([{ id: 'device', orgId: 'org', partnerId: 'partner' }]);
     expect(await __testOnly.processTriggerEvent(job)).toEqual({ runId: 'run' });
     expect(createRunMock).toHaveBeenCalledWith(expect.objectContaining({ boundDeviceIds: ['device'] }));
+    // The workflow's own target, if an operator set one, applies after the assignment check.
+    expect(targetIncludesMock).toHaveBeenCalledExactlyOnceWith(workflow, { deviceId: 'device', orgId: 'org' });
     rows([workflow]);
     expect(await __testOnly.processTriggerEvent({ ...job, eventPayload: { ...payload, severity: 'low' } })).toEqual({ skipped: 'filter_mismatch' });
+  });
+  it('a workflow whose target leaves the device out runs nothing for it', async () => {
+    targetIncludesMock.mockResolvedValue({ included: false, warnings: [], problems: [], targetNotes: [] });
+    rows([workflow]); rows([{ id: 'device', orgId: 'org', partnerId: 'partner' }]); rows([]);
+    expect(await __testOnly.processTriggerEvent(job)).toEqual({ skipped: 'event_device_outside_automation_target' });
+    expect(createRunMock).not.toHaveBeenCalled();
   });
   it.each(['maintenance', 'lookup failure', 'missing device'])('suppresses queue and execution for %s', async (reason) => {
     if (reason === 'maintenance') {
@@ -329,5 +565,314 @@ describe('rehomed policy workflow events', () => {
     rows([workflow]);
     expect(await __testOnly.processTriggerEvent({ ...job, eventPayload: p })).toHaveProperty('skipped');
     expect(createRunMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('occurrence claims across the cutover (#5221 B2)', () => {
+  const ORG = '22222222-2222-4222-8222-222222222222';
+  const AUTO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const CONV = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const EVENT_UUID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const FLOW_RUN = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const switchAt = new Date('2026-09-15T12:00:00Z');
+  const switched = { id: CONV, state: 'switched' as const, switchAt };
+  const standalone = {
+    id: AUTO, orgId: ORG, partnerId: null, createdBy: null, managedByAgentId: null, managedByMonitorId: null,
+    trigger: { type: 'event', eventType: 'device.offline' }, conditions: {},
+  };
+  const job = (over: Record<string, unknown> = {}) => ({
+    type: 'trigger-event' as const, automationId: AUTO, eventType: 'device.offline', eventId: EVENT_UUID,
+    eventTimestamp: '2026-09-15T12:00:30.000Z', eventPayload: {}, ...over,
+  });
+  function rows(result: unknown[]) {
+    const q: any = {
+      from: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue(result), then: (yes: any, no: any) => Promise.resolve(result).then(yes, no),
+    };
+    selectMock.mockReturnValueOnce(q);
+    return q;
+  }
+  /** createAutomationRunRecord, with its onCreated hook run the way the real one runs it: inside its transaction, after the insert. */
+  function runRecordCallingHook(runId = 'run-1') {
+    createRunMock.mockImplementation(async (options: { onCreated?: (tx: unknown, run: { id: string }) => Promise<void> }) => {
+      if (options.onCreated) await options.onCreated({ tx: true }, { id: runId });
+      return { run: { id: runId }, targetDeviceIds: [], reused: false };
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    createRunMock.mockReset();
+    vi.mocked(currentConversionForAutomation).mockReset().mockResolvedValue(null);
+    vi.mocked(claimOccurrence).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(loadSwitchedConvertedAutomations).mockReset().mockResolvedValue([]);
+    vi.mocked(reportOccurrenceAnomaly).mockReset();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('job enqueued while unswitched is admitted after the switch when unclaimed', async () => {
+    rows([standalone]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue(switched);
+    runRecordCallingHook();
+
+    // No enqueuedWhileUnswitched on the job: an older job, or one the fan-out
+    // enqueued while the row was unswitched. Its instant is after switch_at.
+    expect(await __testOnly.processTriggerEvent(job())).toEqual({ runId: 'run-1' });
+    expect(claimOccurrence).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(claimOccurrence).mock.calls[0]![1]).toEqual({
+      automationId: AUTO,
+      owner: { orgId: ORG, partnerId: null },
+      keys: [`event:${EVENT_UUID}`],
+      engine: 'legacy',
+      conversionId: CONV,
+      legacyRunId: 'run-1',
+      occurrenceAt: new Date('2026-09-15T12:00:30.000Z'),
+    });
+    // The claim ran on createAutomationRunRecord's transaction handle.
+    expect(vi.mocked(claimOccurrence).mock.calls[0]![0]).toEqual({ tx: true });
+    expect(addMock).toHaveBeenCalledWith('execute-run', expect.objectContaining({ runId: 'run-1' }), expect.any(Object));
+  });
+
+  it('post-switch event fanned out after the switch is not attempted by legacy', async () => {
+    const switchedRow = { ...standalone, enabled: false };
+    // Fan-out: the event org, no ordinary candidates, the switched row through the widened read.
+    rows([{ partnerId: 'partner', type: 'customer' }]);
+    rows([]);
+    vi.mocked(loadSwitchedConvertedAutomations).mockResolvedValue([{ automation: switchedRow as never, conversion: switched }]);
+    const event = (timestamp: string) => ({
+      id: EVENT_UUID, orgId: ORG, type: 'device.offline', payload: {}, metadata: { timestamp },
+    });
+    await queueEventTriggers(event('2026-09-15T12:00:00.000Z') as never);
+    expect(addMock).not.toHaveBeenCalled();
+
+    // Before switch_at legacy still owns it, and says so on the job.
+    rows([{ partnerId: 'partner', type: 'customer' }]);
+    rows([]);
+    await queueEventTriggers(event('2026-09-15T11:59:59.000Z') as never);
+    expect(addMock).toHaveBeenCalledWith('trigger-event', expect.objectContaining({ automationId: AUTO, enqueuedWhileUnswitched: false }), expect.any(Object));
+
+    // Admission re-decides from the state it locks: a post-switch instant on a
+    // job enqueued after the switch is never attempted.
+    rows([switchedRow]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue(switched);
+    expect(await __testOnly.processTriggerEvent(job({ enqueuedWhileUnswitched: false }))).toEqual({ skipped: 'occurrence_not_preferred' });
+    expect(createRunMock).not.toHaveBeenCalled();
+    expect(claimOccurrence).not.toHaveBeenCalled();
+  });
+
+  it('legacy skips an occurrence the flow claimed', async () => {
+    rows([standalone]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue({ id: CONV, state: 'shadow', switchAt: null });
+    const existing = { engine: 'flow' as const, legacyRunId: null, flowRunId: FLOW_RUN };
+    vi.mocked(claimOccurrence).mockResolvedValue({ ok: false, existing });
+    runRecordCallingHook();
+
+    expect(await __testOnly.processTriggerEvent(job())).toEqual({ skipped: 'occurrence_claimed', claimedBy: existing });
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('a schedule occurrence claims the UTC ISO minute of its slot', async () => {
+    rows([{ ...standalone, trigger: { type: 'schedule', cronExpression: '0 3 * * *', timezone: 'UTC' } }]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue({ id: CONV, state: 'shadow', switchAt: null });
+    runRecordCallingHook();
+
+    const result = await __testOnly.processTriggerSchedule({
+      type: 'trigger-schedule', automationId: AUTO, slotKey: '202701090300', scanAt: '2027-01-09T03:00:04.000Z',
+    });
+    expect(result).toEqual({ runId: 'run-1' });
+    expect(createRunMock.mock.calls[0]![0]).toMatchObject({ occurrenceKey: 'schedule:202701090300' });
+    expect(vi.mocked(claimOccurrence).mock.calls[0]![1]).toMatchObject({
+      keys: ['schedule:2027-01-09T03:00Z'], engine: 'legacy', occurrenceAt: new Date('2027-01-09T03:00:00Z'),
+    });
+  });
+
+  it('a row with no conversion keeps today\'s admission byte-for-byte', async () => {
+    rows([standalone]);
+    createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: [] });
+    expect(await __testOnly.processTriggerEvent(job())).toEqual({ runId: 'run-1' });
+    expect(createRunMock.mock.calls[0]![0]).not.toHaveProperty('onCreated');
+    expect(claimOccurrence).not.toHaveBeenCalled();
+  });
+
+  it('classes M, A and P never consult the conversion ledger', async () => {
+    createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: ['device'] });
+    vi.mocked(policyWorkflowApplies).mockResolvedValue(true);
+    vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValue(null);
+    const payload = { deviceId: 'device', alertId: 'alert', severity: 'critical' };
+    // A (agent-managed), M (monitor-compiled, no subject), P (policy workflow).
+    rows([{ ...standalone, trigger: { type: 'event', eventType: 'alert.triggered' }, managedByAgentId: 'agent' }]);
+    await __testOnly.processTriggerEvent(job({ eventType: 'alert.triggered', eventPayload: payload }));
+    rows([{ ...standalone, trigger: { type: 'event', eventType: 'alert.triggered' }, managedByMonitorId: 'monitor' }]);
+    rows([]);
+    await __testOnly.processTriggerEvent(job({ eventType: 'alert.triggered', eventPayload: payload }));
+    rows([{ ...standalone, trigger: { type: 'event', eventType: 'alert.triggered', filter: { _policyWorkflow: { policyId: 'p', sourceId: 's' } } } }]);
+    rows([{ id: 'device', orgId: ORG, partnerId: 'partner', siteId: 'site' }]);
+    await __testOnly.processTriggerEvent(job({ eventType: 'alert.triggered', eventPayload: payload }));
+
+    expect(createRunMock).toHaveBeenCalledTimes(3);
+    for (const [options] of createRunMock.mock.calls) expect(options).not.toHaveProperty('onCreated');
+    expect(currentConversionForAutomation).not.toHaveBeenCalled();
+    expect(claimOccurrence).not.toHaveBeenCalled();
+  });
+
+  it('a converted row whose event id is not a uuid is admitted without a claim and reported', async () => {
+    rows([standalone]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue({ id: CONV, state: 'shadow', switchAt: null });
+    createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: [] });
+    expect(await __testOnly.processTriggerEvent(job({ eventId: 'event-1' }))).toEqual({ runId: 'run-1' });
+    expect(createRunMock.mock.calls[0]![0]).not.toHaveProperty('onCreated');
+    expect(reportOccurrenceAnomaly).toHaveBeenCalledWith('flow_conversion_event_key_unbuildable', 'legacy', expect.any(String));
+  });
+
+  it('a converted row with a missing event timestamp is preferred by legacy and reported', async () => {
+    rows([{ ...standalone, enabled: false }]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue(switched);
+    runRecordCallingHook();
+    expect(await __testOnly.processTriggerEvent(job({ eventTimestamp: 'not-a-time', enqueuedWhileUnswitched: false }))).toEqual({ runId: 'run-1' });
+    expect(vi.mocked(claimOccurrence).mock.calls[0]![1]).toMatchObject({ occurrenceAt: null });
+    expect(reportOccurrenceAnomaly).toHaveBeenCalledWith('flow_conversion_event_instant_missing', 'legacy', `event:${EVENT_UUID}`);
+  });
+});
+
+describe('shadow hooks (#5221 B4)', () => {
+  const ORG = '22222222-2222-4222-8222-222222222222';
+  const AUTO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const CONV = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const EVENT_UUID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const DEVICE = '11111111-1111-4111-8111-111111111111';
+  const DIGEST = 'd'.repeat(64);
+  const shadowState = { id: CONV, state: 'shadow' as const, switchAt: null };
+  const standalone = {
+    id: AUTO, orgId: ORG, partnerId: null, createdBy: null, managedByAgentId: null, managedByMonitorId: null, enabled: true,
+    trigger: { type: 'event', eventType: 'device.offline', filter: { 'device.siteId': 'site-legacy' } }, conditions: {},
+  };
+  const flowTrigger = { type: 'event', event: 'device.offline', filter: { 'device.siteId': 'site-flow' } };
+  function rows(result: unknown[]) {
+    const q: any = {
+      from: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue(result), then: (yes: any, no: any) => Promise.resolve(result).then(yes, no),
+    };
+    selectMock.mockReturnValueOnce(q);
+    return q;
+  }
+  const event = (payload: Record<string, unknown>) => ({
+    id: EVENT_UUID, orgId: ORG, type: 'device.offline', payload, metadata: { timestamp: '2027-01-09T03:00:00.000Z' },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    createRunMock.mockReset();
+    vi.mocked(currentConversionForAutomation).mockReset().mockResolvedValue(null);
+    vi.mocked(claimOccurrence).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(loadSwitchedConvertedAutomations).mockReset().mockResolvedValue([]);
+    vi.mocked(recordShadow).mockReset().mockResolvedValue(true);
+    vi.mocked(observeShadowRun).mockReset().mockResolvedValue(undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shadow fan-out records a flow-only match', async () => {
+    rows([{ partnerId: 'partner', type: 'customer' }]);
+    rows([standalone]);
+    vi.mocked(loadSwitchedConvertedAutomations).mockResolvedValue([
+      { automation: standalone as never, conversion: shadowState, shadow: { documentDigest: DIGEST, flowTrigger } },
+    ] as never);
+
+    await queueEventTriggers(event({ device: { siteId: 'site-flow' } }) as never);
+
+    // The fan-out's existing converted-row read is the gate: it is asked for shadow rows too.
+    expect(loadSwitchedConvertedAutomations).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(loadSwitchedConvertedAutomations).mock.calls[0]![2]).toEqual({ withShadow: true });
+    expect(recordShadow).toHaveBeenCalledTimes(1);
+    expect(recordShadow).toHaveBeenCalledWith(CONV, expect.objectContaining({
+      divergent: true, kind: 'trigger_mismatch', documentDigest: DIGEST,
+    }));
+    // Shadow never executes anything: the Job did not match, so nothing is enqueued.
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it('a legacy match the flow does not share is recorded once, and legacy still runs it', async () => {
+    rows([{ partnerId: 'partner', type: 'customer' }]);
+    rows([standalone]);
+    vi.mocked(loadSwitchedConvertedAutomations).mockResolvedValue([
+      { automation: standalone as never, conversion: shadowState, shadow: { documentDigest: DIGEST, flowTrigger } },
+    ] as never);
+    await queueEventTriggers(event({ device: { siteId: 'site-legacy' } }) as never);
+    expect(recordShadow).toHaveBeenCalledTimes(1);
+    expect(recordShadow).toHaveBeenCalledWith(CONV, expect.objectContaining({ kind: 'trigger_mismatch' }));
+    expect(addMock).toHaveBeenCalledWith('trigger-event', expect.objectContaining({ automationId: AUTO }), expect.any(Object));
+    // The shadow row is an ordinary candidate: its job carries no switch marker.
+    expect((addMock.mock.calls[0] as unknown[])[1]).not.toHaveProperty('enqueuedWhileUnswitched');
+  });
+
+  it('rows without a conversion do no shadow work at the fan-out', async () => {
+    rows([{ partnerId: 'partner', type: 'customer' }]);
+    rows([{ ...standalone, trigger: { type: 'event', eventType: 'device.offline' } }]);
+    await queueEventTriggers(event({}) as never);
+    expect(addMock).toHaveBeenCalledTimes(1);
+    expect(recordShadow).not.toHaveBeenCalled();
+  });
+
+  it('after run creation a shadow row is observed with the legacy target set', async () => {
+    rows([{ ...standalone, trigger: { type: 'event', eventType: 'device.offline' } }]);
+    rows([{ id: DEVICE, orgId: ORG, partnerId: 'partner', siteId: 'site' }]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue(shadowState);
+    createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: [DEVICE] });
+
+    const result = await __testOnly.processTriggerEvent({
+      type: 'trigger-event', automationId: AUTO, eventType: 'device.offline', eventId: EVENT_UUID,
+      eventTimestamp: '2027-01-09T03:00:00.000Z', eventPayload: { deviceId: DEVICE },
+    });
+    expect(result).toEqual({ runId: 'run-1' });
+    expect(observeShadowRun).toHaveBeenCalledTimes(1);
+    expect(observeShadowRun).toHaveBeenCalledWith({
+      conversionId: CONV,
+      automation: { id: AUTO, orgId: ORG, partnerId: null },
+      run: { kind: 'event', eventType: 'device.offline', payload: { deviceId: DEVICE } },
+      legacyTargetIds: [DEVICE],
+    });
+  });
+
+  it('shadow hook failure never fails the legacy run', async () => {
+    rows([{ ...standalone, trigger: { type: 'schedule', cronExpression: '0 3 * * *', timezone: 'UTC' } }]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue(shadowState);
+    createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: [DEVICE] });
+    vi.mocked(observeShadowRun).mockRejectedValue(new Error('shadow exploded'));
+
+    const result = await __testOnly.processTriggerSchedule({
+      type: 'trigger-schedule', automationId: AUTO, slotKey: '202701090300', scanAt: '2027-01-09T03:00:04.000Z',
+    });
+    expect(result).toEqual({ runId: 'run-1' });
+    expect(addMock).toHaveBeenCalledWith('execute-run', expect.objectContaining({ runId: 'run-1' }), expect.any(Object));
+    expect(observeShadowRun).toHaveBeenCalledWith(expect.objectContaining({
+      conversionId: CONV, run: { kind: 'schedule', at: new Date('2027-01-09T03:00:00Z') },
+    }));
+  });
+
+  it('a replayed job that gets its first run back is not observed twice', async () => {
+    rows([{ ...standalone, trigger: { type: 'schedule', cronExpression: '0 3 * * *', timezone: 'UTC' } }]);
+    vi.mocked(currentConversionForAutomation).mockResolvedValue(shadowState);
+    createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: [DEVICE], reused: true });
+    expect(await __testOnly.processTriggerSchedule({
+      type: 'trigger-schedule', automationId: AUTO, slotKey: '202701090300', scanAt: '2027-01-09T03:00:04.000Z',
+    })).toEqual({ runId: 'run-1' });
+    expect(observeShadowRun).not.toHaveBeenCalled();
+  });
+
+  it('switched, reverted and unconverted rows are never observed after run creation', async () => {
+    for (const conversion of [null, { id: CONV, state: 'reverted' as const, switchAt: new Date() }]) {
+      rows([{ ...standalone, trigger: { type: 'event', eventType: 'device.offline' } }]);
+      vi.mocked(currentConversionForAutomation).mockResolvedValue(conversion);
+      createRunMock.mockResolvedValue({ run: { id: 'run-1' }, targetDeviceIds: [] });
+      await __testOnly.processTriggerEvent({
+        type: 'trigger-event', automationId: AUTO, eventType: 'device.offline', eventId: EVENT_UUID,
+        eventTimestamp: '2027-01-09T03:00:00.000Z', eventPayload: {},
+      });
+    }
+    expect(observeShadowRun).not.toHaveBeenCalled();
   });
 });

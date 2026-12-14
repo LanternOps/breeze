@@ -6,6 +6,9 @@ sidebar:
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="ai_for_office" />
 
 AI for Office puts a branded, policy-controlled AI assistant directly inside Microsoft Office for your customers' **end-users** -- in Excel, Word, PowerPoint, and Outlook. It's primarily a co-pilot your clients use in their own documents, governed by the same policy and data-protection controls as the rest of Breeze. In Outlook, the same add-in also has a **technician side** -- see [Working tickets from Outlook](#working-tickets-from-outlook-technicians).
 
@@ -26,16 +29,28 @@ Once your partner is entitled, you configure AI for Office per customer organiza
 | Enabled | Master on/off for this organization |
 | User access | Everyone in the customer's Microsoft tenant, or a selected list of users |
 | Write mode | Whether the assistant can edit documents (read/write) or only read and inspect (read-only) |
-| Write approval | Whether each edit must be approved by the user, or applies automatically |
+| Write approval | Whether each edit must be approved by the user, or the user may switch the pane to apply edits automatically. See [Write approval](#write-approval) for when a change takes effect and what it does and does not control |
 | Data-loss protection | Redaction rules that strip sensitive data (such as PII) before it leaves the document |
 | Budgets | Optional daily and monthly spend caps |
 | Rate limits | Per-user and per-organization message limits |
-| Retention | How long chat history is kept |
+| Retention | How long chat history is kept after a conversation's last activity. Blank keeps it. A nightly job removes the content of older conversations and keeps a stub (who, when, cost, and each tool call with its input and output replaced by a marker); flagged conversations are held. The job is report-only until `AI_TRANSCRIPT_RETENTION_ENFORCE=true`; see [AI conversation retention](/features/ai/#conversation-retention-preview) |
 | Branding | A display name and logo shown to end-users |
+
+### Write approval
+
+Write approval is a control in the add-in's task pane. Breeze stores the setting and tells the pane the current value when a conversation starts or resumes, when the pane reconnects, at the start of each message and with each edit the assistant proposes. When the pane sees that approval is now required, it switches automatic edits off at once, tells the user, and does not make an automatic edit it had accepted but not yet made; the assistant is told and can propose that edit again for approval. Breeze does not refuse an edit that the pane applies without an approval card: the edit is made in the user's own document by the add-in, under the user's own sign-in. Write mode (read-only) is enforced by Breeze itself.
+
+Each approval card names its target as it was when the edit was proposed (the worksheet and range, the slide, the selected shapes or text, or the open email), and the edit is made to exactly that target:
+
+- **Excel**: the edit goes to the worksheet the card names, even if the user switches sheets before applying it, and undoing a change restores that same worksheet. If the worksheet was deleted, renamed or moved to another tab position, the card is refused, and undoing a change to a worksheet that was deleted or renamed does nothing.
+- **PowerPoint**: a text box goes to the slide the card names, even if the selection moves or slides are added before it. A formatting change applies only if the same shapes are still selected. If the slide was deleted or the selection changed, the card is refused.
+- **Word** and **Outlook**: an edit to the selection or a reply to the open email is refused if the selection or the open email changed since the card appeared.
+
+When a card is refused, nothing is changed, the pane tells the user why, and the assistant proposes the edit again for the current target.
 
 ### Mapping the Customer's Microsoft Tenant
 
-Each customer organization must be mapped to its **Microsoft Entra tenant** so sign-ins resolve to the right org. This mapping is the foundation of tenant isolation and is set once per organization. Creating or changing a tenant mapping requires multi-factor authentication.
+Each customer organization must be mapped to its **Microsoft Entra tenant** so sign-ins resolve to the right org. This mapping is the foundation of tenant isolation and is set once per organization. Creating or changing a tenant mapping requires multi-factor authentication and a user without a site restriction.
 
 <Steps>
 1. Open the AI for Office admin area and select the customer organization.
@@ -87,6 +102,8 @@ On an open received message, the pane shows, top to bottom:
 3. Sign in with the technician's Breeze email, password, and MFA code. The account must have an **authenticator app (TOTP)** factor — SMS or passkey-only accounts are refused with an "MFA enrollment required" message and the technician is asked to enrol a TOTP factor in Breeze first.
 </Steps>
 
+This sign-in follows the same rules as signing in to Breeze. Wrong passwords count toward the account's sign-in lockout (`LOGIN_ACCOUNT_LOCKOUT_MAX`), a locked account is refused, and the partner's SSO requirement and IP allowlist apply. A wrong password, a locked account, an account that is not a technician, a suspended partner and a partner that requires SSO all get the same "invalid credentials" answer, after the same minimum response time as sign-in; the audit log records the actual reason. Verification codes are limited per account as at sign-in (five per five minutes).
+
 <Aside type="caution" title="Upgrading to v0.112.0: every technician binding is revoked">
   Bindings created before v0.112.0 do not record the MFA state they were created under, so the upgrade revokes all of them. The next time a bound technician opens the pane it reports the binding as revoked; they simply repeat the sign-in above once (with a TOTP code) to relink. A binding is also revoked automatically from now on whenever the technician's MFA factor is reset or their password/session epoch changes.
 </Aside>
@@ -110,11 +127,15 @@ Manage the links at **Settings → Outlook Add-in Bindings**. The list shows eac
 
 ## Permissions
 
-Viewing AI for Office configuration requires organization read access; changing org policies and templates requires organization write access. Tenant-mapping changes additionally require multi-factor authentication. The per-partner entitlement is operator-only.
+Viewing AI for Office configuration requires organization read access; changing org policies or the tenant mapping requires organization write access and multi-factor authentication. Because the policy and the tenant mapping apply to the whole organization, a user restricted to specific sites cannot change them, or flag and unflag end-user sessions for review, and receives a `403` asking an unrestricted administrator to make the change. The per-partner entitlement is operator-only.
+
+**Prompt templates have their own permissions** (v0.122.1). The template manager needs `client_ai_templates:read` to view templates and `client_ai_templates:write` to create, edit or delete them; creating, editing and deleting also require MFA when your MFA policy requires it. Users restricted to specific sites can view and use templates but cannot create, edit or delete them. The **Templates** tab is hidden from users without read access, and its edit controls are hidden from users without write access.
+
+On upgrade, every role that held organization read access receives `client_ai_templates:read`, and every role that held organization write access receives `client_ai_templates:write`. Among the built-in roles, Partner Technician, Partner Viewer and Partner Security Approver can view templates; Org Admin can view and manage them (new for that role); Org Technician and Org Viewer can do neither; Partner Admin has full access. Adjust custom roles under **Settings → Roles**. See [Users and Roles](/reference/users-and-roles/#permission-model).
 
 ## Related
 
-- [AI Assistant](/features/ai/) -- the in-dashboard AI for your technicians
+- [Breeze AI](/features/breeze-ai/) -- the in-dashboard AI for your technicians
 - [Identity Console](/features/identity-console/) -- manage Microsoft 365 and Google Workspace identities
 - [Customer Portal](/features/portal/) -- other end-user-facing capabilities
 - [Ticketing](/features/ticketing/) -- the service desk the Outlook technician pane writes into

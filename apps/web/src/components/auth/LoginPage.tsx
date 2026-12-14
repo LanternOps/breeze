@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LoginForm from './LoginForm';
 import MFAVerifyForm from './MFAVerifyForm';
@@ -11,12 +12,16 @@ import {
   apiSendSmsMfaCode,
   fetchAndApplyPreferences
 } from '../../stores/auth';
-import type { MfaChallenge, MfaMethod } from '../../stores/auth';
+import type { MfaChallenge, MfaMethod, Tokens, User } from '../../stores/auth';
+import { waitForPartnerPreviews } from '../../stores/featuresStore';
+import { useAvatarBlobUrl } from '../../lib/avatarBlobCache';
 import { navigateTo } from '../../lib/navigation';
+import { postLoginDestination } from '../../lib/purchaseHandoff';
 import { getSafeNext } from '../../lib/authNext';
 import { getLoginContext } from '../../lib/loginContext';
 import { discoverOrgSso, type SsoDiscoveryProvider } from '../../lib/ssoDiscovery';
 import { parseMfaChallengeResponse } from '../../lib/mfaChallenge';
+import { AUTH_BINDING_BOOTSTRAP_PATH, bootstrapBrowserAuthBinding } from '../../lib/authBinding';
 // Initializes the shared i18next singleton. This page's layout has no Sidebar
 // (which is what pulls i18n in elsewhere), so without this every t() call here
 // renders its raw key.
@@ -144,13 +149,11 @@ function buildApiUrl(path: string): string {
   return `${apiHost}/api/v1${path}`;
 }
 
+// The SSO and Cloudflare Access redirects need the binding before they leave
+// the page, so unlike the password form (stores/auth.ts apiLogin) a failed
+// bootstrap stops them.
 async function bootstrapThenNavigate(url: string): Promise<void> {
-  const response = await fetch(buildApiUrl('/auth/browser-binding/bootstrap'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!response.ok) throw new Error('Authentication bootstrap failed');
+  await bootstrapBrowserAuthBinding(buildApiUrl(AUTH_BINDING_BOOTSTRAP_PATH));
   window.location.assign(url);
 }
 
@@ -164,6 +167,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
   const { t } = useTranslation('auth');
   const safeNext = getSafeNext(next);
   const [error, setError] = useState<string>();
+  const [welcomeUser, setWelcomeUser] = useState<User | null>(null);
   const registrationNotice = getRegistrationDisabledNotice(t);
   const ssoLoginNotice = getSsoLoginNotice(t);
   // An SSO bounce carries the more specific, more actionable copy — when both
@@ -204,6 +208,25 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
   const discoverySeq = useRef(0);
 
   const login = useAuthStore((state) => state.login);
+  const welcomeAvatarUrl = useAvatarBlobUrl(welcomeUser?.avatarUrl);
+
+  const completeSignIn = async (user: User, tokens: Tokens, requiresSetup?: boolean) => {
+    setWelcomeUser(user);
+    login(user, tokens);
+    fetchAndApplyPreferences();
+    const destination = postLoginDestination(requiresSetup, safeNext);
+    try {
+      // #13604: the web server serves a partner's preview page only when the preview hint cookie
+      // lists it, and that cookie is written by the partner previews read. Going to the requested
+      // page, give the read a moment (bounded, never rejects) so the page does not answer 404 once.
+      if (safeNext !== '/' && destination === safeNext) await waitForPartnerPreviews();
+      await navigateTo(destination);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' }));
+      setWelcomeUser(null);
+      setLoading(false);
+    }
+  };
 
   // Partner SSO: the (memoized) login context tells us whether this deployment
   // resolves to a single partner with an active SSO provider — or, on a
@@ -293,10 +316,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     }
 
     if (result.user && result.tokens) {
-      login(result.user, result.tokens);
-      fetchAndApplyPreferences();
-      // Setup wizard wins over `next` — user can't do anything useful before setup completes.
-      await navigateTo(result.requiresSetup ? '/setup' : safeNext);
+      await completeSignIn(result.user, result.tokens, result.requiresSetup);
       return;
     }
 
@@ -319,10 +339,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
 
     if (result.user && result.tokens) {
       setMfaChallenge(undefined);
-      login(result.user, result.tokens);
-      fetchAndApplyPreferences();
-      // Setup wizard wins over `next` — user can't do anything useful before setup completes.
-      await navigateTo(result.requiresSetup ? '/setup' : safeNext);
+      await completeSignIn(result.user, result.tokens, result.requiresSetup);
       return;
     }
 
@@ -345,9 +362,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
 
     if (result.user && result.tokens) {
       setMfaChallenge(undefined);
-      login(result.user, result.tokens);
-      fetchAndApplyPreferences();
-      await navigateTo(result.requiresSetup ? '/setup' : safeNext);
+      await completeSignIn(result.user, result.tokens, result.requiresSetup);
       return;
     }
 
@@ -418,6 +433,32 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
       setSsoBootstrapping(false);
     }
   };
+
+  if (welcomeUser) {
+    const displayName = welcomeUser.name.trim() || welcomeUser.email;
+    return (
+      <div data-testid="login-welcome" className="py-2">
+        <p className="text-center text-xl font-medium text-muted-foreground">{t('login.eyebrow', { defaultValue: 'Welcome back' })}</p>
+        <div className="mt-6 flex items-center justify-center gap-6">
+          <div className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-4xl font-semibold text-primary-foreground">
+            {welcomeAvatarUrl ? (
+              <img src={welcomeAvatarUrl} alt="" width={144} height={144} className="h-full w-full object-cover" />
+            ) : (
+              displayName.charAt(0).toUpperCase()
+            )}
+          </div>
+          <div className="min-w-0 max-w-full">
+            <p className="truncate text-xl font-bold tracking-tight">{displayName}</p>
+            <p className="mt-1 truncate text-sm text-muted-foreground">{welcomeUser.email}</p>
+          </div>
+        </div>
+        <div role="status" aria-live="polite" className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          {t('login.signingIn', { defaultValue: 'Signing in...' })}
+        </div>
+      </div>
+    );
+  }
 
   // While the CF Access config check is in flight, render an empty placeholder
   // so the user doesn't see the password form flash before a redirect kicks in.

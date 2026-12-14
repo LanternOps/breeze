@@ -21,6 +21,8 @@ const { mockDb } = vi.hoisted(() => ({
     select: vi.fn(),
     update: vi.fn(),
     insert: vi.fn(),
+    // A nested db.transaction is a savepoint; the mock hands back the same db.
+    transaction: vi.fn(async (cb: (tx: unknown) => unknown) => cb(mockDb)),
   },
 }));
 
@@ -34,6 +36,11 @@ vi.mock('bullmq', () => ({
 vi.mock('../db', () => ({
   db: mockDb,
   withSystemDbAccessContext: undefined,
+}));
+
+// Placement reconciliation on auto-link is covered by services/assetPlacement.test.ts.
+vi.mock('../services/assetPlacement', () => ({
+  reconcilePlacementOnLinkOrThrow: vi.fn(async () => 'noop'),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -113,6 +120,14 @@ vi.mock('../services/networkBaseline', () => ({ buildEventFingerprint: vi.fn(() 
 vi.mock('./networkBaselineWorker', () => ({
   enqueueBaselineComparison: vi.fn(async () => 'enqueued'),
   getNetworkBaselineQueue: vi.fn(),
+}));
+// Learned networks (#12369 W03a): processResults verifies under the site lock first. The lock is a no-op and the
+// site reads as not gated, so these unrestricted results are accepted exactly as before.
+vi.mock('../services/learnedNetworks/siteLock', () => ({ lockSitesForNetworkGate: vi.fn(async () => {}) }));
+vi.mock('../services/learnedNetworks/siteNetworks', () => ({
+  loadSiteGateState: vi.fn(async () => ({ gated: false, assignedNetworkIds: [] })),
+  loadNetworkSiteId: vi.fn(async () => null),
+  loadNetworkGateways: vi.fn(async () => []),
 }));
 
 import { buildApprovalDecision } from '../services/assetApproval';
@@ -200,7 +215,7 @@ describe('processResults — asset identity is (org, ip), site is owned by moves
 
   const seedSelects = (rows: unknown[][]) => {
     selectQueue = [
-      [{ status: 'pending' }],   // [0]
+      [{ status: 'running', orgId: 'org-1', siteId: JOB_SITE, profileId: null }],   // [0] job row
       [],                        // [1]
       [{ partnerId: null }],     // [2]
       [],                        // [3] scanned-existing — replaced by the site-aware mock below

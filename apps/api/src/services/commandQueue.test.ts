@@ -15,10 +15,15 @@ import {
   queueCommandForExecution,
   rearmIdempotentCommandForDelivery,
   resolveCommandCreatedBy,
+  enqueueWatchdogCommand,
+  terminalCommandProvenance,
+  type DeviceCommandReport,
 } from './commandQueue';
+import { withDeviceCommandReports } from './deviceCommandReports';
 import { db } from '../db';
 import { createAuditLogAsync } from './auditService';
 import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { agentReachability, dispatchCommandToAgent } from './agentCommandRelay';
 import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
@@ -29,6 +34,8 @@ import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
+import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
@@ -78,6 +85,12 @@ vi.mock('../db', () => ({
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
+// #13624 — the requester-authority rule is covered in
+// scriptRequesterAuthority.test.ts; this file pins only the executeCommand wiring.
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
 vi.mock('./auditService', () => ({
   createAuditLogAsync: vi.fn().mockResolvedValue(undefined),
 }));
@@ -87,6 +100,27 @@ vi.mock('../routes/agentWs', () => ({
   isAgentConnected: vi.fn(),
 }));
 
+// #4142: commandQueue reaches agents through the relay facade. The facade mock
+// bridges over the agentWs mock above (a local socket send), so the transport
+// tests read as "the send succeeded / failed"; the facade-outcome tests below
+// drive these mocks directly. The real mapping is pinned in agentCommandRelay.test.ts.
+vi.mock('./agentCommandRelay', async () => {
+  const ws = await import('../routes/agentWs');
+  return {
+    dispatchCommandToAgent: vi.fn(async (agentId: string, frame: unknown) => (
+      vi.mocked(ws.sendCommandToAgent)(agentId, frame as never)
+        ? { status: 'sent', via: 'local' }
+        : { status: 'offline' }
+    )),
+    agentReachability: vi.fn(async (agentId: string) => (
+      vi.mocked(ws.isAgentConnected)(agentId) ? 'connected' : 'absent'
+    )),
+    dispatchDisposition: (o: { status: string }) => (
+      o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered'
+    ),
+  };
+});
+
 vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(),
   releaseClaimedCommandDelivery: vi.fn(),
@@ -95,6 +129,13 @@ vi.mock('./commandDispatch', () => ({
 
 vi.mock('./sentry', () => ({
   captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+
+// #12169 — the minimum-OS read is its own unit (agentOsFloorCommands.test.ts);
+// here it is a seam the dispatch gate consults. Default: no refusal.
+vi.mock('./agentOsFloorCommands', () => ({
+  agentOsFloorRefusal: vi.fn(async () => null),
 }));
 
 vi.mock('./backupMetrics', () => ({
@@ -123,6 +164,7 @@ describe('command queue service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
     partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockImplementation(
       async (_deviceId, type) => {
         if (type === 'script') {
@@ -222,6 +264,102 @@ describe('command queue service', () => {
     expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
   });
 
+  describe('tenant that is not active', () => {
+    const usersRead = () =>
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'u1' }]),
+          }),
+        }),
+      } as any);
+
+    it.each([
+      ['suspended organization or non-active partner', null],
+      ['offboarding (draining) tenant', 'draining'],
+    ] as const)('queueCommand refuses a non-removal command for a %s and inserts nothing', async (_label, state) => {
+      tenantStateByDevice.set('d-off', state);
+      usersRead();
+      for (const type of ['refresh_inventory', 'collect_software', 'reboot']) {
+        await expect(queueCommand('d-off', type, {}, 'u1')).rejects.toMatchObject({
+          name: 'TenantInactiveCommandRefusedError',
+          code: 'TENANT_INACTIVE',
+          status: 409,
+        });
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+    });
+
+    it('queueCommand still queues removal and teardown for such a tenant', async () => {
+      tenantStateByDevice.set('d-off', null);
+      usersRead();
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-removal' }]),
+        }),
+      } as any);
+      await expect(queueCommand('d-off', 'self_uninstall', {}, 'u1')).resolves.toMatchObject({ id: 'cmd-removal' });
+      await expect(queueCommand('d-off', 'terminal_stop', {}, 'u1')).resolves.toMatchObject({ id: 'cmd-removal' });
+    });
+
+    it('queueCommand is unchanged for an active tenant', async () => {
+      tenantStateByDevice.set('d-on', 'active');
+      usersRead();
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-active' }]),
+        }),
+      } as any);
+      await expect(queueCommand('d-on', 'refresh_inventory', {}, 'u1')).resolves.toMatchObject({ id: 'cmd-active' });
+    });
+
+    it('executeCommand answers a failed result for such a tenant and inserts nothing', async () => {
+      tenantStateByDevice.set('d-off', null);
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'd-off', status: 'online', orgId: 'org-1' }]),
+          }),
+        }),
+      } as any);
+
+      for (const type of ['list_services', 'update_agent']) {
+        const result = await executeCommand('d-off', type, {});
+        expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('not active'), refusal: 'tenant_inactive' });
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+    });
+
+    it('executeCommand lets a failed tenant read reject, as a failed device or holding-org read does, and inserts nothing', async () => {
+      tenantReadErrorByDevice.set('d-err', new Error('status read failed'));
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'd-err', status: 'online', orgId: 'org-1' }]),
+          }),
+        }),
+      } as any);
+      await expect(executeCommand('d-err', 'list_services', {})).rejects.toThrow('status read failed');
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+    });
+
+    it('executeCommand answers not-found for a device outside the expected organization before the tenant check', async () => {
+      tenantStateByDevice.set('d-off', null);
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'd-off', status: 'online', orgId: 'org-2' }]),
+          }),
+        }),
+      } as any);
+      const result = await executeCommand('d-off', 'list_services', {}, { expectedOrgId: 'org-1' });
+      expect(result).toMatchObject({ status: 'failed', error: 'Device not found' });
+    });
+  });
+
   it('queueCommand never persists an inline storage destination in plaintext', async () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
@@ -278,6 +416,9 @@ describe('command queue service', () => {
     await expect(queueCommandForExecution('d1', 'script', {})).resolves.toMatchObject({
       error: 'TRUST_PROBATION',
       trust: { reason: 'probation_default_deny' },
+      // #8022: the refusal class rides beside the message, so a caller can
+      // report WHY without shipping the (scrubbed) error text.
+      refusal: 'trust_denied',
     });
   });
 
@@ -369,6 +510,118 @@ describe('command queue service', () => {
       commandId, deviceId, type: 'desktop_stream_stop', payload,
     })).resolves.toEqual({ delivered: false, reason: 'command_cancelled' });
     expect(sendCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  it('re-arms and pushes to the agent id read in the claim, not the one read before it (#8318 §6.4)', async () => {
+    const commandId = '11111111-1111-4111-8111-111111111111';
+    const deviceId = '22222222-2222-4222-8222-222222222222';
+    const payload = { sessionId: '33333333-3333-4333-8333-333333333333', finalizationId: commandId };
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: commandId, deviceId, type: 'desktop_stream_stop', targetRole: 'agent', payload,
+            }]),
+          }),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          // Read before the claim.
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ agentId: 'agent-1' }]) }),
+        }),
+      } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    // A reattach / re-enroll committed between that read and the claim.
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+      status: 'claimed', id: commandId, executedAt: new Date(), agentId: 'agent-after-reattach',
+    });
+    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+
+    await expect(rearmIdempotentCommandForDelivery({
+      commandId, deviceId, type: 'desktop_stream_stop', payload,
+    })).resolves.toEqual({ delivered: true });
+    expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
+    expect(sendCommandToAgent).toHaveBeenCalledWith('agent-after-reattach', {
+      id: commandId, type: 'desktop_stream_stop', payload,
+    });
+  });
+
+  describe('rearm through the relay facade (#4142 W1.T3)', () => {
+    const commandId = '11111111-1111-4111-8111-111111111111';
+    const deviceId = '22222222-2222-4222-8222-222222222222';
+    const payload = { sessionId: '33333333-3333-4333-8333-333333333333', finalizationId: commandId };
+    const executedAt = new Date('2026-11-08T12:00:00Z');
+    function rigRearm() {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{
+                id: commandId, deviceId, type: 'desktop_stream_stop', targetRole: 'agent', payload,
+              }]),
+            }),
+          }),
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ agentId: 'agent-1' }]) }),
+          }),
+        } as any);
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+      } as any);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'claimed', id: commandId, executedAt, agentId: 'agent-1',
+      });
+    }
+
+    it('rearm: indeterminate keeps the claim and reports delivery_indeterminate', async () => {
+      rigRearm();
+      vi.mocked(agentReachability).mockResolvedValueOnce('connected');
+      vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'indeterminate' });
+
+      await expect(rearmIdempotentCommandForDelivery({
+        commandId, deviceId, type: 'desktop_stream_stop', payload,
+      })).resolves.toEqual({ delivered: false, reason: 'delivery_indeterminate' });
+      expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+    });
+
+    it('rearm: an agent on another instance is not agent_disconnected; a relayed send delivers', async () => {
+      rigRearm();
+      vi.mocked(agentReachability).mockResolvedValueOnce('connected');
+      vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' });
+
+      await expect(rearmIdempotentCommandForDelivery({
+        commandId, deviceId, type: 'desktop_stream_stop', payload,
+      })).resolves.toEqual({ delivered: true });
+    });
+
+    it('rearm: unreadable presence proceeds to the claim; a not-delivered answer releases', async () => {
+      rigRearm();
+      vi.mocked(agentReachability).mockResolvedValueOnce('unknown');
+      vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'offline' });
+
+      await expect(rearmIdempotentCommandForDelivery({
+        commandId, deviceId, type: 'desktop_stream_stop', payload,
+      })).resolves.toEqual({ delivered: false, reason: 'delivery_failed' });
+      expect(claimPendingCommandForDelivery).toHaveBeenCalled();
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith(commandId, executedAt);
+    });
+
+    it('rearm: an absent lease is agent_disconnected without a claim', async () => {
+      rigRearm();
+      vi.mocked(agentReachability).mockResolvedValueOnce('absent');
+
+      await expect(rearmIdempotentCommandForDelivery({
+        commandId, deviceId, type: 'desktop_stream_stop', payload,
+      })).resolves.toEqual({ delivered: false, reason: 'agent_disconnected' });
+      expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
+    });
   });
 
   it('should queue a command for a device', async () => {
@@ -646,7 +899,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(100);
     const result = await promise;
 
-    expect(result).toEqual(completed);
+    expect(result).toEqual({ ...completed, provenance: 'agent_result' });
     expect(limitMock).toHaveBeenCalledTimes(2);
   });
 
@@ -671,7 +924,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(100);
     const result = await promise;
 
-    expect(result).toEqual(cancelled);
+    expect(result).toEqual({ ...cancelled, provenance: 'server_outcome' });
     expect(limitMock).toHaveBeenCalledTimes(2);
     // Never overwritten with a timeout.
     expect(updateSet).not.toHaveBeenCalled();
@@ -713,11 +966,62 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(300);
     const result = await promise;
 
-    expect(result).toEqual(timedOut);
+    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome' });
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       result: expect.objectContaining({ status: 'timeout' })
     }));
+  });
+
+  // #12956 W02: `run_script` waits through `waitForCommandResult`, never through
+  // `aiExecuteCommand`, so the Wisp disposition of a script hears the agent's
+  // answer only from this report.
+  it('reports an agent-failed terminal row into the open device-command report scope', async () => {
+    const failed = {
+      id: 'cmd-agent-failed',
+      status: 'failed',
+      result: { status: 'failed', exitCode: 1, stderr: 'Access is denied.' },
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([failed]) }) }),
+    } as any);
+    const reports: DeviceCommandReport[] = [];
+
+    await withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-agent-failed', 1000, 100));
+
+    expect(reports).toEqual([{ provenance: 'agent_result', status: 'failed', commandId: 'cmd-agent-failed' }]);
+  });
+
+  it('reports the server timeout it wrote as a server outcome', async () => {
+    vi.useFakeTimers();
+    const pending = { id: 'cmd-server-timeout', status: 'pending', type: 'script' };
+    const timedOut = {
+      id: 'cmd-server-timeout',
+      status: 'failed',
+      result: { status: 'timeout', error: 'Command timed out after 250ms', timedOutBy: 'server' },
+    };
+    const limitMock = vi.fn()
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([timedOut]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: limitMock }) }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-server-timeout', status: 'failed' }]),
+        }),
+      }),
+    } as any);
+    const reports: DeviceCommandReport[] = [];
+
+    const promise = withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-server-timeout', 250, 100));
+    await vi.advanceTimersByTimeAsync(300);
+    await promise;
+
+    expect(reports).toEqual([{ provenance: 'server_outcome', status: 'failed', commandId: 'cmd-server-timeout' }]);
   });
 
   it('should return failed when device does not exist', async () => {
@@ -770,7 +1074,7 @@ describe('command queue service', () => {
 
     // executeCommand attaches the device_commands row id so callers can
     // reference the persisted result (#2401).
-    expect(result).toEqual({ ...completed.result, commandId: completed.id });
+    expect(result).toEqual({ ...completed.result, commandId: completed.id, provenance: 'agent_result' });
   });
 
   // Wave 3b (#3824): device_commands.created_by FK-references users(id), but
@@ -1004,6 +1308,53 @@ describe('command queue service', () => {
     }));
   });
 
+  // Registry reads run on the device under devices:execute, so each one leaves
+  // a dispatch audit row naming the device and the hive and path read. Pinned
+  // per type because AUDITED_COMMANDS is module-private.
+  it.each([
+    [CommandTypes.REGISTRY_KEYS, { hive: 'HKLM', path: 'SOFTWARE\\Vendor' }],
+    [CommandTypes.REGISTRY_VALUES, { hive: 'HKLM', path: 'SOFTWARE\\Vendor' }],
+    [CommandTypes.REGISTRY_GET, { hive: 'HKCU', path: 'Software\\App', name: 'Setting' }],
+  ])('writes an audit log naming the device, hive and path for %s', async (type, payload) => {
+    const auditValues = vi.fn().mockResolvedValue(undefined);
+    const schema = await import('../db/schema');
+    // Keyed by table rather than queued with mockReturnValueOnce, so a missing
+    // audit insert cannot leave a queued mock behind for the next case.
+    vi.mocked(db.insert).mockImplementation(((table: unknown) => (
+      table === schema.auditLogs
+        ? { values: auditValues }
+        : { values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'reg-cmd-1' }]) }) }
+    )) as any);
+    vi.mocked(db.select).mockImplementation((() => ({
+      from: vi.fn((table: unknown) => ({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(
+            table === schema.devices
+              ? [{ orgId: 'org-7', hostname: 'host-7' }]
+              : [{ id: 'user-7' }],
+          ),
+        }),
+      })),
+    })) as any);
+
+    await queueCommand('dev-7', type, payload, 'user-7');
+
+    await vi.waitFor(() => expect(auditValues).toHaveBeenCalled());
+    expect(auditValues).toHaveBeenCalledWith(expect.objectContaining({
+      action: `agent.command.${type}`,
+      actorId: 'user-7',
+      resourceType: 'device',
+      resourceId: 'dev-7',
+      resourceName: 'host-7',
+      orgId: 'org-7',
+      result: 'dispatched',
+      details: expect.objectContaining({
+        type,
+        payload: expect.objectContaining({ hive: payload.hive, path: payload.path }),
+      }),
+    }));
+  });
+
   it('should return pending commands for a device', async () => {
     const commands = [{ id: 'cmd-5' }, { id: 'cmd-6' }];
     vi.mocked(db.select).mockReturnValue({
@@ -1104,6 +1455,7 @@ describe('command queue service', () => {
         status: 'claimed',
         id: 'cmd-x',
         executedAt: new Date(),
+        agentId: 'agent-1',
       });
       vi.mocked(releaseClaimedCommandDelivery).mockResolvedValue(undefined);
     }
@@ -1138,6 +1490,41 @@ describe('command queue service', () => {
       expect(db.insert).not.toHaveBeenCalled();
       expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #13624 — the executeCommand lane's twin of dispatchDeviceCommand's gate.
+    it('refuses a script command whose requester holds no authority over the device, before any row', async () => {
+      const authority = await import('./scriptRequesterAuthority');
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              { id: 'dev-online', status: 'online', agentId: 'agent-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1' },
+            ]),
+          }),
+        }),
+      } as any);
+      vi.mocked(authority.findDevicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['dev-online']));
+
+      const result = await executeCommand('dev-online', CommandTypes.SCRIPT, {}, { userId: 'user-1' });
+
+      expect(result).toMatchObject({
+        status: 'failed',
+        error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+        provenance: 'no_row',
+      });
+      expect(authority.findDevicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(
+        'user-1',
+        [expect.objectContaining({ id: 'dev-online', orgId: 'org-1', siteId: 'site-1' })],
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('does not ask about the requester of a non-script command', async () => {
+      const authority = await import('./scriptRequesterAuthority');
+      setupOnlineDeviceMocks();
+      await executeCommand('dev-online', CommandTypes.PATCH_SCAN, {}, { userId: 'user-1' });
+      expect(authority.findDevicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
     });
 
     it('does NOT fast-fail non-interactive commands when WS is dead', async () => {
@@ -1200,6 +1587,128 @@ describe('command queue service', () => {
       expect(result.error).toBe(DEVICE_UNREACHABLE_ERROR);
     });
 
+    describe('relay facade outcomes (#4142 W1.T3)', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('interactive command does not fast-fail when the agent is connected to another instance', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(false); // no local socket
+        vi.mocked(agentReachability).mockResolvedValueOnce('connected'); // a lease on another instance
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' });
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
+        expect(result.status).toBe('completed');
+        expect(dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+        expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+      });
+
+      it('interactive command does not fast-fail when presence cannot be read', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(false);
+        vi.mocked(agentReachability).mockResolvedValueOnce('unknown');
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' });
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(db.insert).toHaveBeenCalled();
+        expect(result.status).toBe('completed');
+      });
+
+      it('retries only on offline and stops on indeterminate without releasing', async () => {
+        vi.useFakeTimers();
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent)
+          .mockResolvedValueOnce({ status: 'offline' })
+          .mockResolvedValueOnce({ status: 'indeterminate' });
+
+        const promise = executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+        await vi.advanceTimersByTimeAsync(2000);
+        const result = await promise;
+
+        expect(dispatchCommandToAgent).toHaveBeenCalledTimes(2);
+        // Same command id on both attempts.
+        const ids = vi.mocked(dispatchCommandToAgent).mock.calls.map((c) => (c[1] as { id: string }).id);
+        expect(new Set(ids).size).toBe(1);
+        expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+        expect(result.status).toBe('completed');
+      });
+
+      it('indeterminate on an interactive command polls instead of returning DEVICE_UNREACHABLE_ERROR', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'indeterminate' });
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+        expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+        expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
+        expect(result.status).toBe('completed');
+      });
+
+      it('a rejected dispatch is uncertain: claim kept, no retry, polls', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent).mockRejectedValueOnce(new Error('facade contract violated'));
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+        expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+        expect(result.status).toBe('completed');
+      });
+
+      it.each(['expired', 'owner_mismatch'] as const)('%s is final: one attempt, one release', async (status) => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status });
+
+        await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+        expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+      });
+
+      it('infrastructure_error releases once and does not retry', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({
+          status: 'infrastructure_error', message: 'relay refused inside a held DB context',
+        });
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(dispatchCommandToAgent).toHaveBeenCalledTimes(1);
+        expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+        expect(result.status).toBe('failed');
+        expect(result.error).toBe(DEVICE_UNREACHABLE_ERROR);
+      });
+    });
+
+    it('pushes every attempt to the agent id read in the claim, not the device row read before it (#8318 §6.4)', async () => {
+      vi.useFakeTimers();
+      setupOnlineDeviceMocks(); // the device row read before the claim says agent-1
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      // A reattach / re-enroll committed between that read and the claim.
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'claimed', id: 'cmd-x', executedAt: new Date(), agentId: 'agent-after-reattach',
+      });
+      vi.mocked(sendCommandToAgent).mockReturnValueOnce(false).mockReturnValueOnce(true);
+
+      const promise = executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(sendCommandToAgent).toHaveBeenCalledTimes(2);
+      for (const call of vi.mocked(sendCommandToAgent).mock.calls) expect(call[0]).toBe('agent-after-reattach');
+      expect(result.status).toBe('completed');
+    });
+
     it('skips dispatch entirely when the push claim reports not_claimable', async () => {
       // Simulates another worker (or the heartbeat path) having already
       // claimed the command. The send path must be a no-op so we don't
@@ -1247,8 +1756,33 @@ describe('command queue service', () => {
       const result = await queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' });
 
       expect(result.error).toBe(cancelledCommandError('requester_inactive'));
+      expect(result.refusal).toBe('cancelled');
       expect(result.command?.status).toBe('cancelled');
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #12956 W02: `remediate_vulnerability` is a queueing tool (wispDisposition.ts,
+    // WISP_DEVICE_WORK_QUEUEING_TOOLS): a released Wisp remediation is
+    // completed/indeterminate only because the queue path it uses makes NO
+    // device-command report. A report here would decide every such release.
+    it('queueCommandForExecution makes no device-command report, queued or refused', async () => {
+      const reports: unknown[] = [];
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      const queued = await withDeviceCommandReports((r) => reports.push(r), () =>
+        queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' }));
+      expect(queued.command).toBeTruthy();
+
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'cancelled', id: 'cmd-x', reason: 'requester_inactive',
+      });
+      const cancelled = await withDeviceCommandReports((r) => reports.push(r), () =>
+        queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' }));
+      expect(cancelled.refusal).toBe('cancelled');
+
+      expect(reports).toEqual([]);
     });
 
     it('reports a command the heartbeat cancelled while we waited as failed with its reason', async () => {
@@ -1716,6 +2250,27 @@ describe('command queue service', () => {
       expect(insertValues).not.toHaveBeenCalled();
     });
 
+    it('refuses update_agent to a build above the Mac\'s minimum OS (#12169), before any row is written', async () => {
+      const { agentOsFloorRefusal } = await import('./agentOsFloorCommands');
+      vi.mocked(agentOsFloorRefusal).mockResolvedValueOnce('os_below_minimum');
+      const insertValues = mockDevice({ ...strandedDevice, agentEdition: 'self-host', agentVersion: '0.108.0', watchdogVersion: '0.108.0' });
+
+      const result = await executeCommand(
+        'dev-stranded',
+        'update_agent',
+        { version: '0.140.0' },
+        { userId: 'user-1', targetRole: 'watchdog' },
+      );
+
+      expect(result.status).toBe('failed');
+      expect(result.error).toBe('os_below_minimum');
+      expect(agentOsFloorRefusal).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ type: 'update_agent', deviceId: 'dev-stranded', payload: { version: '0.140.0' } }),
+      );
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
     it('allows update_agent when the device reports its edition (transition-capable build)', async () => {
       const insertValues = mockDevice({ ...strandedDevice, agentEdition: 'self-host', agentVersion: '0.108.0', watchdogVersion: '0.108.0' });
 
@@ -1728,6 +2283,33 @@ describe('command queue service', () => {
 
       expect(result.status).toBe('completed');
       expect(insertValues).toHaveBeenCalled();
+    });
+
+    it("gates on the WATCHDOG's own reported edition, read by the device SELECT (#4297)", async () => {
+      // Main agent silent inside the check band — the agent_edition proxy
+      // alone would refuse — but the watchdog, the binary that downloads,
+      // reported its own edition.
+      const insertValues = mockDevice({
+        ...strandedDevice,
+        agentEdition: null,
+        agentVersion: '0.105.1',
+        watchdogVersion: '0.108.0',
+        watchdogEdition: 'self-host',
+      });
+
+      const result = await executeCommand(
+        'dev-stranded',
+        'update_agent',
+        { version: '0.109.0' },
+        { userId: 'user-1', targetRole: 'watchdog' },
+      );
+
+      expect(result.status).toBe('completed');
+      expect(insertValues).toHaveBeenCalled();
+      // The real SELECT must project the column, or the gate silently reads
+      // undefined and drops back to the proxy on every dispatch.
+      const projection = vi.mocked(db.select).mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+      expect(projection).toHaveProperty('watchdogEdition');
     });
 
     it('allows update_agent for a pre-check build (< 0.105.0) with no reported edition', async () => {
@@ -1932,6 +2514,42 @@ describe('command queue service', () => {
       expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'mssql_backup' }));
     });
 
+    it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', backupMethod: 'checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupIntegrityProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      const result = await executeCommand('dev-sql', 'hyperv_restore', { snapshotId: 'snap-1', vmName: 'vm', backupKind: 'hyperv_checkpoint' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('lets an export Hyper-V backup through to a helper reporting checkpoint capability 0 (#13125 W05a)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
+    it('lets a Hyper-V backup with a staging location through to a protocol-2 helper (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
     it('lets a backup through for a device that has not reported its helper yet (delivery waits for the report)', async () => {
       const insertValues = mockDevice({ ...device, backupReadProtocolVersion: null, backupWriteProtocolVersion: null });
       await executeCommand('dev-sql', 'hyperv_backup', backupPayload, { userId: 'user-1', timeoutMs: 10 });
@@ -1989,6 +2607,7 @@ describe('command queue service', () => {
 
       // Matches the adjacent "Device not found" contract — no info leak.
       expect(result.error).toBe('Device not found');
+      expect(result.refusal).toBe('device_not_found');
       // Must not have proceeded to queue the command.
       expect(db.insert).not.toHaveBeenCalled();
     });
@@ -2006,6 +2625,7 @@ describe('command queue service', () => {
       );
 
       expect(result.error).toBe('Device is offline, cannot execute command');
+      expect(result.refusal).toBe('device_offline');
     });
 
     it('is unaffected when expectedOrgId is omitted (existing callers)', async () => {
@@ -2445,6 +3065,28 @@ describe('ai.command.executed (#5022 W01)', () => {
     );
   });
 
+  // Tool catalog W04 (#5219), Decision 16: a flow-origin command is audited as
+  // system automation carrying its run — never as the flow's synthetic user id
+  // with actorType 'user', and never as an AI decision.
+  it('audits a flow origin as system automation with its run id', async () => {
+    mockQueueCommandDb();
+
+    await queueCommand('dev-1', 'get_processes', {}, 'flow-1', {
+      aiOrigin: { kind: 'flow', flowRunId: 'flow-run-1' },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(createAuditLogAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ai.command.executed',
+        actorType: 'system',
+        actorId: '00000000-0000-0000-0000-000000000000',
+        initiatedBy: 'automation',
+        details: expect.objectContaining({ aiInitiatorKind: 'flow', flowRunId: 'flow-run-1' }),
+      }),
+    );
+  });
+
   it('writes no ai.command.executed row when there is no AI origin', async () => {
     mockQueueCommandDb();
 
@@ -2554,5 +3196,253 @@ describe('ai.command.executed — the executeCommand path (#5022 W01)', () => {
 
     const actions = vi.mocked(createAuditLogAsync).mock.calls.map((c) => c[0]!.action);
     expect(actions).not.toContain('ai.command.executed');
+  });
+});
+
+// #9234 step 1 — the device-page "Restart agent" button. Same precheck and the
+// same row as executeCommand(..., { targetRole: 'watchdog' }), but it returns as
+// soon as the row exists: the watchdog polls every ~30s, so a request that
+// waited (and, on timeout, marked the row failed) would cancel restarts the
+// watchdog had not yet had a chance to claim.
+describe('enqueueWatchdogCommand', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
+    partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockResolvedValue(undefined);
+  });
+
+  function mockDevice(device: Record<string, unknown>) {
+    const limit = vi.fn().mockResolvedValue([device]);
+    vi.mocked(db.select).mockImplementation(() => ({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit }),
+      }),
+    }) as any);
+    return limit;
+  }
+
+  const silentDevice = {
+    id: 'dev-silent',
+    status: 'offline',
+    agentId: 'agent-silent',
+    orgId: 'org-1',
+    hostname: 'host-silent',
+    watchdogLastSeen: new Date(),
+  };
+
+  it('writes a watchdog-targeted row and returns without waiting for a result', async () => {
+    const deviceLookup = mockDevice(silentDevice);
+    const insertValues = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'cmd-w', type: 'restart_agent', status: 'pending' }]),
+      execute: vi.fn().mockResolvedValue(undefined),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'restart_agent', {
+      userId: 'user-1',
+      expectedOrgId: 'org-1',
+    });
+
+    expect(result).toEqual({ status: 'queued', commandId: 'cmd-w' });
+    expect(insertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deviceId: 'dev-silent',
+        type: 'restart_agent',
+        payload: {},
+        status: 'pending',
+        targetRole: 'watchdog',
+      }),
+    );
+    // Same delivery clock as executeCommand's reject rows (no deliver_by).
+    expect(insertValues.mock.calls[0]![0]).toMatchObject({ deliverBy: null });
+    // No WS push, and no poll. Had it polled, every read returns the device
+    // row (no terminal status), so the call would spin until its 30s timeout
+    // (past this test's) and then write the timeout marker below.
+    expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
+    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(deviceLookup).toHaveBeenCalled();
+    // Never marks the row failed on a timeout it did not wait for.
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses before inserting when the watchdog is not reporting', async () => {
+    mockDevice({ ...silentDevice, watchdogLastSeen: new Date(Date.now() - 60 * 60 * 1000) });
+    const insertValues = vi.fn();
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'start_agent', { userId: 'user-1' });
+
+    expect(result).toMatchObject({ status: 'failed', reason: 'refused' });
+    expect(result.status === 'failed' && result.error).toMatch(/watchdog is not reporting/i);
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it('refuses a device parked in a holding org', async () => {
+    mockDevice(silentDevice);
+    parkedDeviceIds.add('dev-silent');
+    const insertValues = vi.fn();
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'restart_agent', { userId: 'user-1' });
+
+    expect(result).toMatchObject({ status: 'failed', reason: 'refused' });
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it('names a tenant that is not active as its own reason, and keeps parked and watchdog refusals as refused', async () => {
+    mockDevice(silentDevice);
+    tenantStateByDevice.set('dev-silent', null);
+    const insertValues = vi.fn();
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'restart_agent', { userId: 'user-1' });
+
+    expect(result).toMatchObject({ status: 'failed', reason: 'tenant_inactive', error: expect.stringContaining('not active') });
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it('reports insert_failed when the INSERT returns no row', async () => {
+    mockDevice(silentDevice);
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+    } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'restart_agent', { userId: 'user-1' });
+
+    expect(result).toEqual({ status: 'failed', reason: 'insert_failed', error: 'Failed to create command' });
+  });
+
+  it('refuses a device that left the deciding organization', async () => {
+    mockDevice({ ...silentDevice, orgId: 'org-other' });
+    const insertValues = vi.fn();
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'restart_agent', {
+      userId: 'user-1',
+      expectedOrgId: 'org-1',
+    });
+
+    expect(result).toEqual({ status: 'failed', reason: 'not_found', error: 'Device not found' });
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it('carries a partner-trust denial back to the caller', async () => {
+    mockDevice(silentDevice);
+    partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockRejectedValue(
+      new TrustDeniedError('TRUST_PROBATION', 'probation_default_deny', 'dev-silent', 'start_agent'),
+    );
+    const insertValues = vi.fn();
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+
+    const result = await enqueueWatchdogCommand('dev-silent', 'start_agent', { userId: 'user-1' });
+
+    expect(result).toMatchObject({
+      status: 'failed',
+      reason: 'trust_denied',
+      error: 'TRUST_PROBATION',
+      trust: { capability: 'device_execute' },
+    });
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+});
+
+// #12956 W02 review: a parked row (commandResultProcessingFailure.ts) keeps the
+// agent's own answer as `agentStatus`; it is an agent answer, not a server outcome.
+describe('terminalCommandProvenance — a row parked after its result could not be recorded', () => {
+  const parked = (agentStatus: unknown, extra: Record<string, unknown> = {}) => ({
+    status: 'failed',
+    result: {
+      status: 'result_processing_failed',
+      agentStatus,
+      processingFailedAt: '2026-12-01T10:00:00.000Z',
+      processingError: 'The agent reported a result, but the server could not record it. Run the command again.',
+      exitCode: 1,
+      stderr: 'access denied',
+      error: 'access denied',
+      ...extra,
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
+    partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockResolvedValue(undefined);
+    vi.mocked(db.select).mockReset();
+  });
+
+  it('a parked agent `failed` answer is agent_result', () => {
+    expect(terminalCommandProvenance(parked('failed'))).toBe('agent_result');
+  });
+
+  it('a parked agent `completed` answer is agent_result', () => {
+    expect(terminalCommandProvenance(parked('completed'))).toBe('agent_result');
+  });
+
+  it('a parked row with no valid agent status is server_outcome', () => {
+    expect(terminalCommandProvenance(parked(null))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked('timeout'))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked(undefined))).toBe('server_outcome');
+  });
+
+  it('a parked row with another server marker, or without its stamp, is server_outcome', () => {
+    expect(terminalCommandProvenance(parked('failed', { timedOutBy: 'wait_deadline' }))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked('failed', { processingFailedAt: undefined }))).toBe('server_outcome');
+    expect(terminalCommandProvenance({ ...parked('failed'), status: 'completed' })).toBe('server_outcome');
+  });
+
+  it('`agentStatus` on a result that is not parked is server_outcome', () => {
+    expect(terminalCommandProvenance({ status: 'failed', result: { status: 'failed', agentStatus: 'failed' } }))
+      .toBe('server_outcome');
+  });
+
+  it('executeCommand returns the agent\'s own status as agentStatus (status unchanged) and agent_result for a parked row', async () => {
+    for (const agentStatus of ['failed', 'completed'] as const) {
+      const row = { id: `cmd-parked-${agentStatus}`, ...parked(agentStatus) };
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'dev-p', status: 'online' }]) }),
+          }),
+        } as any)
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }) }),
+        } as any);
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: row.id }]) }),
+      } as any);
+
+      const result = await executeCommand('dev-p', 'list_services');
+
+      expect({ status: result.status, agentStatus: result.agentStatus, provenance: result.provenance, commandId: result.commandId })
+        .toEqual({ status: row.result.status, agentStatus, provenance: 'agent_result', commandId: row.id });
+    }
+  });
+});
+
+// #12321 — the BitLocker-suspend key may only ever be added by the server's own
+// restart rules. Both insert lanes refuse a caller payload that carries it,
+// before any read, so no route or AI tool can write such a row.
+describe('#12321 suspendBitLocker fence', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('queueCommand refuses a payload carrying suspendBitLocker before any read or insert', async () => {
+    await expect(queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1')).rejects.toBeInstanceOf(
+      RestartSuspendKeyRefusedError,
+    );
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('executeCommand refuses a payload carrying suspendBitLocker with no row written', async () => {
+    const result = await executeCommand('d1', 'reboot', { suspendBitLocker: false });
+    expect(result).toMatchObject({ status: 'failed', provenance: 'no_row' });
+    expect(result.error).toMatch(/suspendBitLocker/);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

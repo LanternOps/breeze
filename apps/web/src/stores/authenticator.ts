@@ -6,7 +6,7 @@ import {
 } from '@simplewebauthn/browser';
 import { fetchWithAuth } from './auth';
 import { mintStepUpGrant, StepUpMintError } from '../lib/mfaStepUp';
-import type { AssertionProof } from '@breeze/shared';
+import type { ApprovalBatchScope, AssertionProof } from '@breeze/shared';
 
 /**
  * Browser-approver (Breeze Authenticator Phase 2) client helpers.
@@ -55,7 +55,10 @@ export interface ApproverDevice {
 export type RegisterReauth =
   | { method: 'passkey' }
   | { method: 'totp'; code: string }
-  | { method: 'password'; password: string };
+  | { method: 'password'; password: string }
+  // #9007: a passwordless account's SSO re-auth grant, exchanged once at
+  // register-grant for a `register_approver_device` grant.
+  | { method: 'sso'; ssoReauthGrantId: string };
 
 class RegisterStepError extends Error {
   status?: number;
@@ -96,20 +99,29 @@ async function jsonOrThrow(response: Response, fallback: string): Promise<any> {
 
 /**
  * Mint a single-use register_approver_device grant with whichever re-auth
- * factor the caller proved (#2707 — spec: strongest available factor; the
- * password endpoint 403s `stronger_factor_required` if TOTP/passkey exist).
+ * factor the caller proved (#2707 — spec: strongest available factor;
+ * register-grant 403s `stronger_factor_required` if TOTP/passkey exist).
  */
 async function mintRegisterGrant(reauth: RegisterReauth): Promise<string> {
-  if (reauth.method === 'password') {
+  if (reauth.method === 'password' || reauth.method === 'sso') {
+    // POST /authenticator/register-grant takes exactly one proof: the current
+    // password, or (#9007, passwordless accounts) the SSO re-auth grant. A
+    // rejected proof answers 400 with a stable `code` (`invalid_credentials`,
+    // `enrollment_grant_expired`) or the bare `enrollment_proof_required`
+    // token; 401 means only that the bearer is dead.
+    const body = reauth.method === 'password'
+      ? { currentPassword: reauth.password }
+      : { ssoReauthGrantId: reauth.ssoReauthGrantId };
+    // #9007: no `skipUnauthorizedRetry` any more (the #4470 move
+    // `apiEnableTotpMfa` made). It dates from #2707, when this route answered
+    // a wrong password with 401 and a replay would just resubmit it. A 401 is
+    // now only the auth middleware refusing the bearer, before the body is
+    // read, so refreshing and replaying is safe on both roads, and it keeps a
+    // still-valid single-use SSO grant from costing a fresh IdP round-trip.
     const data = await jsonOrThrow(
       await fetchWithAuth('/authenticator/register-grant', {
         method: 'POST',
-        body: JSON.stringify({ currentPassword: reauth.password }),
-        // A 401 here means "wrong password", not "stale access token" — unlike
-        // most fetchWithAuth callers, replaying after a token refresh would
-        // just resubmit the same bad password and fail again. Same rationale
-        // as the single-use webauthn assertion in intentApprovals.ts.
-        skipUnauthorizedRetry: true,
+        body: JSON.stringify(body),
       }),
       'Verification failed.'
     );
@@ -125,8 +137,9 @@ async function mintRegisterGrant(reauth: RegisterReauth): Promise<string> {
   try {
     return await mintStepUpGrant({ operation: 'register_approver_device', reauth });
   } catch (err) {
-    // The store's callers branch on RegisterStepError (and read `.status` to
-    // map 401/403/429), so keep that contract across the delegation.
+    // The store's callers branch on RegisterStepError (and read `.status` /
+    // `.code` to map 400/401/403/429), so keep that contract across the
+    // delegation.
     throw new RegisterStepError(
       err instanceof Error ? err.message : 'Verification failed.',
       err instanceof StepUpMintError ? err.status : undefined,
@@ -135,13 +148,28 @@ async function mintRegisterGrant(reauth: RegisterReauth): Promise<string> {
   }
 }
 
+export interface RegisterApproverDeviceHooks {
+  /**
+   * #9007: the re-auth proof has been spent and a register grant minted. For
+   * the SSO road this is the moment the single-use SSO grant is consumed
+   * server-side, so the caller stops advertising it. It fires before the
+   * WebAuthn ceremony, so a dismissed Touch ID / Hello prompt still counts.
+   */
+  onRegisterGrantMinted?: () => void;
+}
+
 /**
  * Register the current browser/platform authenticator as an approver device.
  * re-auth mint → options (validates the grant) → Windows Hello / Touch ID
  * registration ceremony → verify (consumes the grant).
  */
-export async function registerApproverDevice(label: string, reauth: RegisterReauth): Promise<void> {
+export async function registerApproverDevice(
+  label: string,
+  reauth: RegisterReauth,
+  hooks: RegisterApproverDeviceHooks = {},
+): Promise<void> {
   const registerGrantId = await mintRegisterGrant(reauth);
+  hooks.onRegisterGrantMinted?.();
 
   const optionsData = await jsonOrThrow(
     await fetchWithAuth('/authenticator/devices/webauthn/options', {
@@ -212,12 +240,29 @@ export class AssertionChallengeError extends Error {
    *  entirely). Without carrying this through, only the deny path could ever
    *  tell the inbox which cards to deselect. */
   offending?: string[];
-  constructor(message: string, status: number, token?: string, offending?: string[]) {
+  /** The body's machine `code`, when the refusal carries one beside a prose
+   *  `error` (the second-factor refusal: `code: 'MFA_REQUIRED'`). */
+  code?: string;
+  /** #13572: a refused challenge's parsed body (undefined when it was not
+   *  JSON), so a caller can read fields beyond the token — e.g. the
+   *  single-card route's 410 for a request whose target was removed names
+   *  `reason: 'target_removed'`, as the decide route does. */
+  body?: unknown;
+  constructor(
+    message: string,
+    status: number,
+    token?: string,
+    offending?: string[],
+    code?: string,
+    body?: unknown,
+  ) {
     super(message);
     this.name = 'AssertionChallengeError';
     this.status = status;
     this.token = token;
     this.offending = offending;
+    this.code = code;
+    this.body = body;
   }
 }
 
@@ -244,11 +289,14 @@ async function completeAssertionCeremony(
     const offending = Array.isArray(challengeData?.offending)
       ? challengeData.offending.filter((id: unknown): id is string => typeof id === 'string')
       : undefined;
+    const code = typeof challengeData?.code === 'string' ? challengeData.code : undefined;
     throw new AssertionChallengeError(
       token ?? `Could not start verification (${challengeResponse.status}).`,
       challengeResponse.status,
       token,
       offending,
+      code,
+      challengeData ?? undefined,
     );
   }
   // A 2xx whose body isn't a usable challenge (empty body, truncated proxy
@@ -327,11 +375,18 @@ export async function getBatchApprovalAssertion(
   basePath: string,
   ids: string[],
   decision: 'approved' | 'denied',
+  /** `cross_org` must reach the server here AND on the decide call: the scope
+   *  is folded into the challenge key, so a proof minted under one scope never
+   *  verifies under the other. Sent only when cross-org, so every same-org
+   *  request body stays exactly what it was before scopes existed. */
+  scope?: ApprovalBatchScope,
 ): Promise<AssertionProof> {
+  const body: Record<string, unknown> = { approvalRequestIds: ids, decision };
+  if (scope === 'cross_org') body.scope = scope;
   return completeAssertionCeremony(
     await fetchWithAuth(`${basePath}/batch/assertion-challenge`, {
       method: 'POST',
-      body: JSON.stringify({ approvalRequestIds: ids, decision }),
+      body: JSON.stringify(body),
     }),
   );
 }

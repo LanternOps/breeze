@@ -8,15 +8,27 @@ import {
   Clock,
   Radio,
   Hand,
+  AlertTriangle,
 } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
+import { useFeatureReadOnly } from "./featureEditing";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
+import HashLink from "@/components/shared/HashLink";
+import AutomationRunHistory, {
+  type RunHistorySource,
+} from "@/components/automations/AutomationRunHistory";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import {
+  POLICY_AUTOMATION_EVENT_TYPES,
+  type PolicyAutomationEventType,
+} from "@breeze/shared";
 type TriggerType = "schedule" | "event" | "manual";
 type ActionType =
   | "run_script"
@@ -35,6 +47,8 @@ type Action = {
   catalogId?: string;
 };
 type AutomationItem = {
+  /** Assigned by the API when the item is first saved; names its run history. */
+  itemKey?: string;
   name: string;
   enabled: boolean;
   triggerType: TriggerType;
@@ -147,32 +161,73 @@ const cronPresets = [
     value: "0 0 * * 0",
   },
 ];
-const eventTypes = [
-  {
-    value: "device.offline",
-    labelKey: "configurationPolicies.featureTabs.automationTab.deviceOffline",
+// Offered event types come from the shared published-only list (#12710); the
+// Record type makes a new entry there fail to compile until it has a label.
+const eventTypeLabelKeys: Record<PolicyAutomationEventType, string> = {
+  "device.offline":
+    "configurationPolicies.featureTabs.automationTab.deviceOffline",
+  "device.online":
+    "configurationPolicies.featureTabs.automationTab.deviceOnline",
+  "device.enrolled":
+    "configurationPolicies.featureTabs.automationTab.deviceEnrolled",
+  "alert.triggered":
+    "configurationPolicies.featureTabs.automationTab.alertTriggered",
+  "alert.resolved":
+    "configurationPolicies.featureTabs.automationTab.alertResolved",
+};
+const eventTypes = POLICY_AUTOMATION_EVENT_TYPES.map((value) => ({
+  value,
+  labelKey: eventTypeLabelKeys[value],
+}));
+// The field each action type must carry; mirrors the API's save-time check
+// (normalizeAutomationActions), so a gap here is a 400 there (#13623).
+const requiredActionField: Record<
+  ActionType,
+  { key: keyof Action; labelKey: string }
+> = {
+  run_script: {
+    key: "scriptId",
+    labelKey: "configurationPolicies.featureTabs.automationTab.script",
   },
-  {
-    value: "device.online",
-    labelKey: "configurationPolicies.featureTabs.automationTab.deviceOnline",
+  send_notification: {
+    key: "notificationChannelId",
+    labelKey: "configurationPolicies.featureTabs.automationTab.notificationChannel",
   },
-  {
-    value: "alert.triggered",
-    labelKey: "configurationPolicies.featureTabs.automationTab.alertTriggered",
+  create_alert: {
+    key: "alertMessage",
+    labelKey: "configurationPolicies.featureTabs.automationTab.message",
   },
-  {
-    value: "alert.resolved",
-    labelKey: "configurationPolicies.featureTabs.automationTab.alertResolved",
+  execute_command: {
+    key: "command",
+    labelKey: "configurationPolicies.featureTabs.automationTab.command",
   },
-  {
-    value: "compliance.failed",
-    labelKey: "configurationPolicies.featureTabs.automationTab.complianceFailed",
+  deploy_software: {
+    key: "catalogId",
+    labelKey: "configurationPolicies.featureTabs.automationTab.software",
   },
-  {
-    value: "patch.available",
-    labelKey: "configurationPolicies.featureTabs.automationTab.patchAvailable",
-  },
-];
+};
+// Spellings the API also accepts for a stored action (written via the API or AI
+// tools); the form only authors the canonical key.
+const actionFieldAliases: Partial<Record<ActionType, string[]>> = {
+  run_script: ["script_id"],
+  send_notification: ["channelId", "notification_channel_id"],
+  create_alert: ["message"],
+  deploy_software: ["catalog_id"],
+};
+function isActionIncomplete(action: Action): boolean {
+  const required = requiredActionField[action.type];
+  if (!required) return false;
+  // The API accepts a restart_service command without a command string.
+  if (
+    action.type === "execute_command" &&
+    (action as { kind?: unknown }).kind === "restart_service"
+  )
+    return false;
+  const record = action as Record<string, unknown>;
+  return ![required.key as string, ...(actionFieldAliases[action.type] ?? [])].some(
+    (key) => typeof record[key] === "string" && (record[key] as string).trim() !== "",
+  );
+}
 function normalizeItem(item: AutomationItem): AutomationItem {
   if (!Array.isArray(item.actions))
     return { ...item, actions: [...defaultItem.actions] };
@@ -205,21 +260,38 @@ function triggerSummary(item: AutomationItem): string {
   if (item.triggerType === "event") return item.eventType || "No event";
   return "Manual";
 }
+// The API's refusal code for a save that adds or changes a device-acting
+// automation without devices:execute (automationExecuteGate.ts).
+const EXECUTE_REQUIRED = "AUTOMATION_EXECUTE_REQUIRED";
 export default function AutomationTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   const { t } = useTranslation("policies");
-  const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const { save, remove, saving, error, errorDetail, clearError } =
+    useFeatureLink(policyId);
+  // An automation that runs a script or command or deploys software needs
+  // devices:execute + MFA; the API decides and this tab explains its refusal.
+  const executeRequired = errorDetail?.code === EXECUTE_REQUIRED;
+  // Which write the refusal answers: a Reset to parent / Remove is refused when
+  // it would revert to the parent's device-acting automations (#13622), and
+  // the save copy ("you can still remove them") would contradict that.
+  const [lastWrite, setLastWrite] = useState<"save" | "remove">("save");
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [items, setItems] = useState<AutomationItem[]>(() =>
     loadItems(effectiveLink),
   );
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  // Set by a Save that was blocked by an incomplete action (#13623).
+  const [showValidation, setShowValidation] = useState(false);
+  const [historySource, setHistorySource] = useState<RunHistorySource | null>(null);
+  // A read-only viewer's body sits in a disabled fieldset, so the expand toggle
+  // cannot be pressed: show every automation's details unconditionally (#12469).
+  const readOnly = useFeatureReadOnly();
   const nameInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setItems(loadItems(existingLink ?? parentLink));
@@ -306,6 +378,16 @@ export default function AutomationTab({
   };
   const handleSave = async () => {
     clearError();
+    setLastWrite("save");
+    const firstInvalid = items.findIndex(
+      (item) => item.actions.length === 0 || item.actions.some(isActionIncomplete),
+    );
+    if (firstInvalid !== -1) {
+      setShowValidation(true);
+      setExpandedIndex(firstInvalid);
+      return;
+    }
+    setShowValidation(false);
     const result = await save(existingLink?.id ?? null, {
       featureType: "automation",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
@@ -315,42 +397,68 @@ export default function AutomationTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
+    setLastWrite("remove");
     const ok = await remove(existingLink.id);
     if (ok) onLinkChanged(null, "automation");
-  };
-  const handleOverride = async () => {
-    clearError();
-    const result = await save(null, {
-      featureType: "automation",
-      featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: { items },
-    });
-    if (result) onLinkChanged(result, "automation");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
+    setLastWrite("remove");
     const ok = await remove(existingLink.id);
     if (ok) onLinkChanged(null, "automation");
   };
+  // Run history is a read, so it is an anchor: a viewer's body is a disabled
+  // fieldset, which disables buttons but not links.
+  const historyLink = (
+    source: RunHistorySource,
+    label: string,
+    testId: string,
+    ariaLabel?: string,
+  ) => (
+    <HashLink
+      hash="automation"
+      data-testid={testId}
+      data-feature-dirty-ignore
+      aria-label={ariaLabel}
+      // Vetoes the navigation: the link opens a dialog on this tab.
+      onClick={(event) => {
+        event.preventDefault();
+        setHistorySource(source);
+      }}
+      className="pointer-events-auto shrink-0 text-xs font-medium text-primary hover:underline"
+    >
+      {label}
+    </HashLink>
+  );
   const meta = FEATURE_META.automation;
   return (
+    <>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
       icon={<Zap className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={error}
+      error={executeRequired ? undefined : error}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
+      {executeRequired && (
+        <div
+          role="alert"
+          data-testid="automation-execute-required"
+          className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            {lastWrite === "remove"
+              ? t("configurationPolicies.featureTabs.automationTab.revertExecuteRequired")
+              : t("configurationPolicies.featureTabs.automationTab.executeRequired")}
+          </p>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -365,6 +473,14 @@ export default function AutomationTab({
             </span>
           )}
         </div>
+        <div className="flex items-center gap-3">
+          {policyId &&
+            !!effectiveLink &&
+            historyLink(
+              { kind: "config_policy", policyId },
+              t("configurationPolicies.featureTabs.automationTab.allRuns"),
+              "automation-all-runs",
+            )}
         <button
           type="button"
           onClick={addItem}
@@ -375,6 +491,7 @@ export default function AutomationTab({
             "policies:configurationPolicies.featureTabs.automationTab.addAutomation",
           )}
         </button>
+        </div>
       </div>
 
       {/* Empty state */}
@@ -402,7 +519,7 @@ export default function AutomationTab({
       {/* Item cards */}
       <div className="mt-3 space-y-2">
         {items.map((item, index) => {
-          const isExpanded = expandedIndex === index;
+          const isExpanded = readOnly || expandedIndex === index;
           return (
             <div key={index} className="rounded-md border bg-muted/10">
               {/* Collapsed header.
@@ -454,6 +571,18 @@ export default function AutomationTab({
                     </span>
                   )}
                 </button>
+                {policyId && item.itemKey &&
+                  historyLink(
+                    {
+                      kind: "config_policy_item",
+                      policyId,
+                      itemKey: item.itemKey,
+                      itemName: item.name,
+                    },
+                    t("configurationPolicies.featureTabs.automationTab.runHistory"),
+                    `automation-item-run-history-${index}`,
+                    `${t("configurationPolicies.featureTabs.automationTab.runHistory")}: ${item.name}`,
+                  )}
                 <button
                   type="button"
                   onClick={() => deleteItem(index)}
@@ -624,6 +753,12 @@ export default function AutomationTab({
                             "policies:configurationPolicies.featureTabs.automationTab.selectEvent",
                           )}
                         </option>
+                        {item.eventType &&
+                          !eventTypes.some((e) => e.value === item.eventType) && (
+                            <option value={item.eventType}>
+                              {item.eventType}
+                            </option>
+                          )}
                         {eventTypes.map((e) => (
                           <option key={e.value} value={e.value}>
                             {t(/* i18n-dynamic */ e.labelKey)}
@@ -865,6 +1000,13 @@ export default function AutomationTab({
                                   </p>
                                 </div>
                               )}
+                              {showValidation && isActionIncomplete(action) && (
+                                <p role="alert" className="text-xs text-destructive">
+                                  {t("configurationPolicies.featureTabs.automationTab.actionFieldRequired", {
+                                    field: t(/* i18n-dynamic */ requiredActionField[action.type].labelKey),
+                                  })}
+                                </p>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -877,6 +1019,11 @@ export default function AutomationTab({
                           </div>
                         </div>
                       ))}
+                      {showValidation && item.actions.length === 0 && (
+                        <p role="alert" className="text-xs text-destructive">
+                          {t("configurationPolicies.featureTabs.automationTab.actionsRequired")}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -924,5 +1071,14 @@ export default function AutomationTab({
         })}
       </div>
     </FeatureTabShell>
+    {/* Outside the shell, so filtering the history never marks the tab changed. */}
+    {historySource && (
+      <AutomationRunHistory
+        source={historySource}
+        isOpen
+        onClose={() => setHistorySource(null)}
+      />
+    )}
+    </>
   );
 }

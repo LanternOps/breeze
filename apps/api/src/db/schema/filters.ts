@@ -10,5 +10,7 @@ export const savedFilters = pgTable('saved_filters', {
   conditions: jsonb('conditions').notNull(),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull()
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  /** Set when the conversion job made this row a device group with the same id (#13184 C7). */
+  convertedAt: timestamp('converted_at', { withTimezone: true })
 });

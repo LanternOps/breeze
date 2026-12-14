@@ -29,7 +29,8 @@ import {
   type GrantHealth,
 } from '../services/m365ControlPlane/connectionService';
 import { buildM365ConsentBindingCookie } from '../services/m365ControlPlane/browserBinding';
-import { isM365CustomerGraphReadOnboardingEnabledForOrg } from '../services/m365ControlPlane/runtimeConfig';
+import type { M365Availability } from '../services/m365ControlPlane/availability';
+import { isM365CustomerGraphReadOnboardingEnabledForOrg, m365CustomerGraphReadOnboardingAvailability } from '../services/m365ControlPlane/runtimeConfig';
 import {
   canManagePartnerWidePolicies,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
@@ -45,8 +46,7 @@ import { ON_DEMAND_SYNC_DOMAINS, requestOnDemandSync } from '../services/m365Syn
 import { consumeOnDemandSyncSlot, releaseOnDemandSyncSlot } from '../services/m365Sync/onDemandLimiter';
 import { loadSyncSummary, type M365SyncSummary } from '../services/m365Sync/summary';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 const PROFILE_ID = 'customer-graph-read' as const;
 const PROFILE_DISPLAY_NAME = 'Customer Graph Read';
 const profileManifest = M365_PERMISSION_PROFILES[PROFILE_ID];
@@ -111,6 +111,7 @@ export interface CustomerGraphReadEnvelope {
     requiredGrants: M365ApplicationGrant[];
   };
   onboardingEnabled: boolean;
+  onboardingAvailability: M365Availability;
   connection: CustomerGraphReadConnectionDto | null;
   /** W05: tenant sync is available in this deployment. Gates the Sync now button. */
   syncEnabled: boolean;
@@ -159,6 +160,8 @@ async function envelope(
       requiredGrants: [...(profileManifest.applicationPermissionAssignments ?? [])],
     },
     onboardingEnabled: isM365CustomerGraphReadOnboardingEnabledForOrg(orgId),
+    // Which switch is off (#9319); onboardingEnabled stays for compatibility.
+    onboardingAvailability: m365CustomerGraphReadOnboardingAvailability(orgId),
     connection: connection ? toConnectionDto(connection) : null,
     syncEnabled,
     // Envelope-level, not on the connection DTO (W01 owns that shape). Read on
@@ -262,8 +265,11 @@ m365CustomerGraphReadRoutes.post(
     const resolved = mutationOrg(c);
     if (resolved instanceof Response) return resolved;
     if (!('orgId' in resolved)) return c.json({ error: 'Connection not found' }, 404);
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(resolved.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(resolved.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     if (!isM365CustomerGraphReadOnboardingEnabledForOrg(resolved.orgId)) {
       return c.json({ error: 'Customer Graph Read onboarding is not enabled' }, 404);
     }
@@ -348,8 +354,11 @@ m365CustomerGraphReadRoutes.post(
   async (c) => {
     const resolved = confirmTenantGate(c);
     if (resolved instanceof Response) return resolved;
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(resolved.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(resolved.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const auth = c.get('auth');
     try {
       const continued = await continueCustomerGraphReadConsent({
@@ -434,6 +443,8 @@ m365CustomerGraphReadRoutes.post(
     const resolved = mutationOrg(c);
     if (resolved instanceof Response) return resolved;
     if (!('orgId' in resolved)) return c.json({ error: 'Connection not found' }, 404);
+    const managedOrg = await managedOrgRefusal(resolved.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const { id } = c.req.valid('param');
     try {
       const correlationId = randomUUID();

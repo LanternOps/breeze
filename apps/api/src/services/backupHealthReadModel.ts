@@ -24,10 +24,12 @@
  * proxy. Nothing here opens a system context.
  */
 
-import { and, eq, ilike, inArray, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gt, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import {
+  BACKUP_CRITICAL_AFTER_HOURS,
   deriveBackupHealth,
+  saasWorkloadLabel,
   type BackupHealth,
   type BackupHealthRow,
   type BackupHealthSummary,
@@ -59,6 +61,7 @@ import {
   fillHistoryWindow,
   foldBackupHealthSummary,
   foldJobsIntoDays,
+  foldProviderLedgerIntoDays,
   emptyBackupHealthSummary,
   invertBackupJobStatus,
   isConnectionStale,
@@ -130,7 +133,7 @@ const providerKeyExpr = sql<string>`('provider:' || ${backupProviderDevices.id}:
  * subqueries (latestJobSubquery/latestSuccessSubquery) — this one is neither
  * joined nor awaited, only referenced inside the WHERE clause.
  */
-const notLinkedToProviderDevice = sql`not exists (select 1 from ${backupProviderDevices} where ${backupProviderDevices.breezeDeviceId} = ${devices.id})`;
+const notLinkedToProviderDevice = sql`not exists (select 1 from ${backupProviderDevices} where ${backupProviderDevices.breezeDeviceId} = ${devices.id} and ${backupProviderDevices.accountType} not in ('m365', 'gws'))`;
 
 /**
  * `ORDER BY lower(name) COLLATE "C", key COLLATE "C"` — byte order, which is
@@ -206,6 +209,37 @@ function latestSuccessSubquery(orgIds: string[]) {
     .as('bh_last_success');
 }
 
+// Device-wide health and RPO use the same open selection. Never let a new
+// selection mask a stalled or older seed, or multiply the device's page rows.
+// Resolve grace only for open seeds, with the worker's org clamps on groups.
+export function openSeedSql(orgId: SQL, deviceId: SQL, now: Date) {
+  return sql<BackupHealthRow['seed']>`(
+    select jsonb_build_object(
+      'phase', s.phase, 'hold', s.hold, 'holdReason', s.hold_reason,
+      'filesInventoried', s.files_inventoried, 'bytesInventoried', s.bytes_inventoried,
+      'inventoryComplete', s.inventory_complete, 'filesCovered', s.files_covered,
+      'bytesCovered', s.bytes_covered, 'outstandingFiles', s.outstanding_files,
+      'unknownSubtrees', s.unknown_subtrees, 'liveRoots', s.live_roots,
+      'lastCheckpointAt', s.last_advance_at, 'stalled', s.hold is not distinct from 'stalled',
+      'overdue', ${now.toISOString()}::timestamptz >= s.opened_at + interval '24 hours' * coalesce((
+        select min(c.seed_overdue_grace_days) from backup_sla_configs c
+        where c.org_id = s.org_id and c.is_active and (
+          c.target_devices @> jsonb_build_array(s.device_id) or exists (
+            select 1 from device_group_memberships m
+            join device_groups g on g.id = m.group_id and g.org_id = s.org_id
+            where m.org_id = s.org_id and m.device_id = s.device_id
+              and c.target_groups @> jsonb_build_array(g.id)
+          )
+        )
+      ), 30)
+    )
+    from backup_seed_series s
+    where s.org_id = ${orgId} and s.device_id = ${deviceId} and s.closed_at is null
+    order by (s.hold is not distinct from 'stalled') desc, s.opened_at, s.id
+    limit 1
+  )`;
+}
+
 function buildBreezeLeg(
   scope: BackupHealthScope,
   opts: BackupHealthListOptions,
@@ -268,6 +302,7 @@ function buildBreezeLeg(
       computerName: devices.hostname,
       deviceRole: devices.deviceRole,
       deviceStatus: devices.status,
+      seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
@@ -275,6 +310,30 @@ function buildBreezeLeg(
       totalSize: latest.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
+      // Newest REAL test restore (a simulated run proves nothing). Correlated
+      // on org_id + device_id so backup_verify_org_device_idx serves it.
+      lastTestRestoreAt: sql<Date | null>`(
+        select max(coalesce(bv.completed_at, bv.started_at))
+        from backup_verifications bv
+        where bv.org_id = ${devices.orgId}
+          and bv.device_id = ${devices.id}
+          and bv.verification_type = 'test_restore'
+          and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+            and j.id = bv.backup_job_id and j.status = 'checkpointed')
+          and coalesce(bv.details->>'simulated', 'false') <> 'true'
+      )`.as('lastTestRestoreAt'),
+      lastTestRestoreStatus: sql<string | null>`(
+        select bv.status
+        from backup_verifications bv
+        where bv.org_id = ${devices.orgId}
+          and bv.device_id = ${devices.id}
+          and bv.verification_type = 'test_restore'
+          and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+            and j.id = bv.backup_job_id and j.status = 'checkpointed')
+          and coalesce(bv.details->>'simulated', 'false') <> 'true'
+        order by coalesce(bv.completed_at, bv.started_at) desc nulls last
+        limit 1
+      )`.as('lastTestRestoreStatus'),
     })
     .from(devices)
     .innerJoin(organizations, eq(organizations.id, devices.orgId))
@@ -300,6 +359,7 @@ function buildProviderLeg(
     // that is in one of their sites. An unlinked row has no site to attribute,
     // so it is withheld rather than shown to everyone.
     conditions.push(isNotNull(backupProviderDevices.breezeDeviceId));
+    conditions.push(sql`${backupProviderDevices.accountType} not in ('m365', 'gws')`);
     conditions.push(inArray(devices.siteId, scope.siteIds));
   }
 
@@ -338,7 +398,7 @@ function buildProviderLeg(
       selectedBytes: backupProviderDevices.selectedBytes,
       usedBytes: backupProviderDevices.usedBytes,
       errorsCount: backupProviderDevices.errorsCount,
-      breezeDeviceId: backupProviderDevices.breezeDeviceId,
+      breezeDeviceId: sql<string | null>`case when ${backupProviderDevices.accountType} in ('m365', 'gws') then null else ${backupProviderDevices.breezeDeviceId} end`.as('breezeDeviceId'),
       deviceStatus: sql<string | null>`${devices.status}`.as('deviceStatus'),
       deviceSiteId: sql<string | null>`${devices.siteId}`.as('deviceSiteId'),
       // LEFT JOIN, and NULL here means "invisible under this caller's RLS", not
@@ -348,10 +408,13 @@ function buildProviderLeg(
       connectionIsActive: sql<boolean | null>`${backupProviderConnections.isActive}`.as('connectionIsActive'),
       connectionLastSyncAt: sql<Date | null>`${backupProviderConnections.lastSyncAt}`.as('connectionLastSyncAt'),
       connectionSyncIntervalMinutes: sql<number | null>`${backupProviderConnections.syncIntervalMinutes}`.as('connectionSyncIntervalMinutes'),
+      verifiedBootableAt: backupProviderDevices.verifiedBootableAt,
+      verifiedBootable: backupProviderDevices.verifiedBootable,
+      verifiedBootableFailedChecks: backupProviderDevices.verifiedBootableFailedChecks,
     })
     .from(backupProviderDevices)
     .innerJoin(organizations, eq(organizations.id, backupProviderDevices.orgId))
-    .leftJoin(devices, eq(devices.id, backupProviderDevices.breezeDeviceId))
+    .leftJoin(devices, and(eq(devices.id, backupProviderDevices.breezeDeviceId), sql`${backupProviderDevices.accountType} not in ('m365', 'gws')`))
     .leftJoin(backupProviderConnections, eq(backupProviderConnections.id, backupProviderDevices.connectionId))
     .where(and(...conditions))
     .orderBy(...orderExprs(providerNameExpr, providerKeyExpr))
@@ -386,12 +449,13 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
             ),
           ),
     providerIds.length === 0
-      ? Promise.resolve([] as Array<{ providerDeviceId: string; day: string; status: ExternalBackupStatus }>)
+      ? Promise.resolve([] as Array<{ providerDeviceId: string; day: string; status: ExternalBackupStatus; lastSuccessAt: Date | string | null }>)
       : db
           .select({
             providerDeviceId: backupProviderDeviceHistory.providerDeviceId,
             day: sql<string>`to_char(${backupProviderDeviceHistory.day}, 'YYYY-MM-DD')`.as('day'),
             status: backupProviderDeviceHistory.status,
+            lastSuccessAt: backupProviderDeviceHistory.lastSuccessAt,
           })
           .from(backupProviderDeviceHistory)
           .where(
@@ -409,18 +473,22 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
     byDevice.set(job.deviceId, list);
   }
 
-  const byProvider = new Map<string, Map<string, ExternalBackupStatus>>();
+  const byProvider = new Map<string, Array<{ day: string; status: ExternalBackupStatus; lastSuccessAt: Date | string | null }>>();
   for (const row of ledgerRows) {
-    const days = byProvider.get(row.providerDeviceId) ?? new Map<string, ExternalBackupStatus>();
-    days.set(row.day, row.status);
-    byProvider.set(row.providerDeviceId, days);
+    const list = byProvider.get(row.providerDeviceId) ?? [];
+    list.push(row);
+    byProvider.set(row.providerDeviceId, list);
   }
 
+  const today = window[window.length - 1]!;
   for (const row of rows) {
     const observed =
       row.source === 'breeze'
         ? foldJobsIntoDays(byDevice.get(row.deviceId!) ?? [])
-        : (byProvider.get(row.key.slice('provider:'.length)) ?? new Map<string, ExternalBackupStatus>());
+        : foldProviderLedgerIntoDays(byProvider.get(row.key.slice('provider:'.length)) ?? [], {
+            lastSuccessAt: row.lastSuccessAt,
+            today,
+          });
     row.history28d = fillHistoryWindow(window, observed);
   }
 }
@@ -549,6 +617,7 @@ export async function getProviderCoverageForDevices(
   const rows = await db
     .select({
       breezeDeviceId: backupProviderDevices.breezeDeviceId,
+      accountType: backupProviderDevices.accountType,
       status: backupProviderDevices.status,
       lastSuccessAt: backupProviderDevices.lastSuccessAt,
       errorsCount: backupProviderDevices.errorsCount,
@@ -561,13 +630,14 @@ export async function getProviderCoverageForDevices(
     .where(
       and(
         eq(backupProviderDevices.orgId, orgId),
+        sql`${backupProviderDevices.accountType} not in ('m365', 'gws')`,
         inArray(backupProviderDevices.breezeDeviceId, deviceIds),
       ),
     );
 
   const now = opts.now ?? new Date();
   for (const row of rows) {
-    if (!row.breezeDeviceId) continue;
+    if (!row.breezeDeviceId || row.accountType === 'm365' || row.accountType === 'gws') continue;
     const stale = isConnectionStale(
       {
         isActive: row.connectionIsActive,
@@ -598,8 +668,8 @@ export async function getFirstPartyCoverageForDevices(
   orgId: string,
   deviceIds: string[],
   opts: { now?: Date } = {},
-): Promise<Map<string, { covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>> {
-  const out = new Map<string, { covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>();
+): Promise<Map<string, { seeding?: boolean; covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>> {
+  const out = new Map<string, { seeding?: boolean; covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>();
   if (deviceIds.length === 0) return out;
 
   const latest = latestJobSubquery([orgId]);
@@ -607,6 +677,7 @@ export async function getFirstPartyCoverageForDevices(
   const rows = await db
     .select({
       deviceId: devices.id,
+      seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       errorsCount: latest.errorCount,
@@ -629,16 +700,20 @@ export async function getFirstPartyCoverageForDevices(
         computerName: null,
         deviceRole: null,
         deviceStatus: 'offline',
+        seed: row.seed,
         jobStatus: row.jobStatus,
         lastSessionAt: null,
         lastSuccessAt: row.lastSuccessAt,
         totalSize: null,
         errorsCount: row.errorsCount,
         hasJobs: row.jobStatus != null,
+        lastTestRestoreAt: null,
+        lastTestRestoreStatus: null,
       },
       { now },
     );
     out.set(row.deviceId, {
+      ...(projected.seed ? { seeding: true } : {}),
       covered: projected.covered,
       health: projected.health,
       status: projected.status,
@@ -650,6 +725,29 @@ export async function getFirstPartyCoverageForDevices(
 
 // ── attention items ────────────────────────────────────────────────────────
 
+/**
+ * Up to `opts.limit` critical provider rows for one org, for the dashboard's
+ * attention list.
+ *
+ * #12677: the cap has to apply to CRITICAL items, not to candidate rows. The
+ * old read took `limit * 4` unordered rows and classified them afterwards, so
+ * an org with more healthy rows than that could lose a failed device, depending
+ * on which rows Postgres happened to return. Now:
+ *   - SQL skips the one population it can prove is not critical: a completed
+ *     run whose last success is inside the critical window. It only narrows;
+ *     other non-critical rows (paused, unknown, ...) still come back, and every
+ *     row it keeps still goes through isConnectionStale + deriveBackupHealth,
+ *     which make the final call.
+ *   - The rest is read in id order, keyset-paged, until `opts.limit` critical
+ *     items are found or the rows run out.
+ *   - At most BACKUP_HEALTH_MAX_BATCHES pages per call, the same ceiling the
+ *     health-filtered list scan uses, so an org with thousands of paused or
+ *     stale rows cannot make one dashboard load walk the whole table. Reaching
+ *     it is logged with the org id; the caller still gets the items found.
+ *
+ * Tenant scoping is the org predicate (and, for a site-restricted caller, the
+ * device-id predicate) on every page, on the ambient RLS request transaction.
+ */
 export async function getProviderAttentionItems(
   orgId: string,
   opts: { allowedDeviceIds: string[] | null; limit: number; now?: Date },
@@ -658,6 +756,7 @@ export async function getProviderAttentionItems(
   if (opts.allowedDeviceIds) {
     // Site-restricted: only rows attributable to a device this caller may see.
     // `allowedSiteIds` was already resolved into device ids by the route.
+    conditions.push(sql`${backupProviderDevices.accountType} not in ('m365', 'gws')`);
     conditions.push(
       opts.allowedDeviceIds.length > 0
         ? inArray(backupProviderDevices.breezeDeviceId, opts.allowedDeviceIds)
@@ -665,10 +764,27 @@ export async function getProviderAttentionItems(
     );
   }
 
-  const rows = await db
+  const now = opts.now ?? new Date();
+  // deriveBackupHealth calls a completed row critical once its last success is
+  // >= BACKUP_CRITICAL_AFTER_HOURS old, so SQL keeps every row at or past that
+  // age. The extra millisecond covers Postgres microseconds that a JS Date
+  // truncates: a success 0.5 ms inside the window reads back as exactly 48 h
+  // old, which the classifier calls critical, so SQL must keep it too.
+  const recentSuccessCutoff = new Date(now.getTime() - BACKUP_CRITICAL_AFTER_HOURS * 3_600_000 + 1);
+  conditions.push(
+    or(
+      ne(backupProviderDevices.status, 'completed'),
+      isNull(backupProviderDevices.lastSuccessAt),
+      lt(backupProviderDevices.lastSuccessAt, recentSuccessCutoff),
+    ),
+  );
+
+  const readPage = (afterId: string | null) => db
     .select({
       id: backupProviderDevices.id,
       name: backupProviderDevices.vendorDeviceName,
+      accountType: backupProviderDevices.accountType,
+      dataSources: backupProviderDevices.dataSources,
       // Partner-axis LEFT JOIN: null under an org token (D-11).
       customerName: sql<string | null>`${backupProviderCustomers.vendorCustomerName}`.as('customerName'),
       orgName: organizations.name,
@@ -683,34 +799,50 @@ export async function getProviderAttentionItems(
     .innerJoin(organizations, eq(organizations.id, backupProviderDevices.orgId))
     .leftJoin(backupProviderCustomers, eq(backupProviderCustomers.id, backupProviderDevices.customerId))
     .leftJoin(backupProviderConnections, eq(backupProviderConnections.id, backupProviderDevices.connectionId))
-    .where(and(...conditions))
-    .limit(opts.limit * 4);
+    .where(and(...conditions, afterId ? gt(backupProviderDevices.id, afterId) : undefined))
+    .orderBy(backupProviderDevices.id)
+    .limit(BACKUP_HEALTH_SCAN_BATCH);
 
-  const now = opts.now ?? new Date();
   const items: Array<{ id: string; title: string; description: string; severity: 'critical' }> = [];
-  for (const row of rows) {
-    const stale = isConnectionStale(
-      {
-        isActive: row.connectionIsActive,
-        lastSyncAt: row.connectionLastSyncAt,
-        syncIntervalMinutes: row.connectionSyncIntervalMinutes,
-      },
-      now,
-    );
-    const health = stale
-      ? 'unknown'
-      : deriveBackupHealth({ status: row.status, lastSuccessAt: row.lastSuccessAt, errorsCount: row.errorsCount, now }).health;
-    if (health !== 'critical') continue;
-    items.push({
-      id: `provider:${row.id}`,
-      title: `${row.name}: external backup needs attention`,
-      // D-11: the customer name is partner-axis, so it is null for an org
-      // token. The mapped org's name is the faithful stand-in — it IS the
-      // customer, spelled the way Breeze spells it.
-      description: `${row.name} (${row.customerName ?? row.orgName}) — ${row.status}`,
-      severity: 'critical',
-    });
-    if (items.length >= opts.limit) break;
+  let afterId: string | null = null;
+  for (let batch = 0; batch < BACKUP_HEALTH_MAX_BATCHES; batch += 1) {
+    const rows = await readPage(afterId);
+    for (const row of rows) {
+      const stale = isConnectionStale(
+        {
+          isActive: row.connectionIsActive,
+          lastSyncAt: row.connectionLastSyncAt,
+          syncIntervalMinutes: row.connectionSyncIntervalMinutes,
+        },
+        now,
+      );
+      const health = stale
+        ? 'unknown'
+        : deriveBackupHealth({ status: row.status, lastSuccessAt: row.lastSuccessAt, errorsCount: row.errorsCount, now }).health;
+      if (health !== 'critical') continue;
+      const saas = row.accountType === 'm365' || row.accountType === 'gws';
+      const customer = row.customerName ?? row.orgName;
+      const workload = saasWorkloadLabel(row.dataSources?.[0] ?? row.accountType);
+      items.push({
+        id: `provider:${row.id}`,
+        title: saas ? `${customer} — ${workload} backup needs attention` : `${row.name}: external backup needs attention`,
+        // D-11: the customer name is partner-axis, so it is null for an org
+        // token. The mapped org's name is the faithful stand-in — it IS the
+        // customer, spelled the way Breeze spells it.
+        description: saas ? `${customer} — ${workload} backup — ${row.status}` : `${row.name} (${customer}) — ${row.status}`,
+        severity: 'critical',
+      });
+      if (items.length >= opts.limit) return items;
+    }
+    // A short page is the end of the rows.
+    if (rows.length < BACKUP_HEALTH_SCAN_BATCH) return items;
+    afterId = rows[rows.length - 1]!.id;
   }
+
+  // Logged so a partial attention list can be traced to its org. "May": a last
+  // full page can also be exactly the end of the rows.
+  console.warn(
+    `[backupHealthReadModel] provider attention scan for org ${orgId}${opts.allowedDeviceIds ? ' (site-restricted)' : ''} stopped after ${BACKUP_HEALTH_MAX_BATCHES} batches of ${BACKUP_HEALTH_SCAN_BATCH} rows with ${items.length} of ${opts.limit} items; later provider rows may not have been checked`,
+  );
   return items;
 }

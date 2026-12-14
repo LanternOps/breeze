@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceActions from './DeviceActions';
 import type { Device } from './DeviceList';
@@ -64,17 +64,51 @@ const remoteToolsDeniedPolicy = {
 
 // Native disabled buttons aren't reported as disabled via getByRole's name in
 // every jsdom case, so query the DOM element directly and read its props.
-const button = (name: RegExp) => screen.getByRole('button', { name });
+// Menu items and the Power trigger use aria-disabled (so the reason stays
+// keyboard-reachable); header buttons keep the native attribute.
+const expectUnavailable = (el: HTMLElement) =>
+  expect(el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true').toBe(true);
+const button = (name: RegExp) =>
+  screen.queryByRole('menuitem', { name }) ?? screen.getByRole('button', { name });
 
 it.each(['power', 'menu'])('labels an active lease as exit in the %s menu after a heartbeat reports online', async (menu) => {
   const onAction = vi.fn();
   render(<DeviceActions device={{ ...onlineDevice, maintenanceUntil: new Date(Date.now() + 3600000).toISOString() }} onAction={onAction} />);
   await userEvent.click(menu === 'power' ? button(/^power$/i) : screen.getByTestId('device-actions-menu'));
-  const action = button(/^exit maintenance$/i);
-  expect(screen.queryByRole('button', { name: /^enter maintenance$/i })).not.toBeInTheDocument();
+  const action = button(/^disable maintenance$/i);
+  expect(screen.queryByRole('button', { name: /^enable maintenance$/i })).not.toBeInTheDocument();
   await userEvent.click(action);
   expect(onAction).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: 'Exit Maintenance Mode' })).toBeInTheDocument();
+});
+
+// #10922 — the device header forwards the detail endpoint's tool list to the
+// real Connect Desktop button, which turns it into a split button.
+describe('DeviceActions — Connect Desktop tool menu (#10922)', () => {
+  it('forwards the device\'s remote tools so Connect Desktop offers the menu', async () => {
+    render(
+      <DeviceActions
+        device={{
+          ...onlineDevice,
+          remoteAccessProviders: [
+            { id: 'rustdesk', label: 'RustDesk', kind: 'protocol' },
+            { id: 'anydesk', label: 'AnyDesk', kind: 'protocol' },
+          ],
+          remoteAccessDefaultProviderId: 'rustdesk',
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /choose how to connect/i }));
+    expect(screen.getByRole('menuitem', { name: 'AnyDesk' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Built-in viewer' })).toBeInTheDocument();
+  });
+
+  it('shows the plain button when the device has no remote tools', () => {
+    render(<DeviceActions device={onlineDevice} />);
+
+    expect(screen.queryByRole('button', { name: /choose how to connect/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('DeviceActions — offline gating (issue #2013)', () => {
@@ -87,7 +121,7 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
       render(<DeviceActions device={onlineDevice} />);
 
       expect(button(/run script/i)).not.toBeDisabled();
-      expect(button(/^connect desktop$/i)).not.toBeDisabled();
+      expect(button(/^connect desktop/i)).not.toBeDisabled();
       expect(button(/remote tools/i)).not.toBeDisabled();
       expect(button(/^power$/i)).not.toBeDisabled();
     });
@@ -102,8 +136,8 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
     it('disables Connect Desktop with the "Device is offline" tooltip', () => {
       render(<DeviceActions device={offlineDevice} />);
 
-      const connect = button(/^connect desktop$/i);
-      expect(connect).toBeDisabled();
+      const connect = button(/^connect desktop/i);
+      expectUnavailable(connect);
       expect(connect).toHaveAttribute('title', 'Device is offline');
     });
 
@@ -111,24 +145,21 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
       render(<DeviceActions device={offlineDevice} />);
 
       const power = button(/^power$/i);
-      expect(power).toBeDisabled();
+      expectUnavailable(power);
       expect(power).toHaveAttribute('title', 'Device is offline');
     });
 
     // Remote Tools is a live session — disabled-when-offline is CORRECT.
-    // Run Script is a queued command and would be delivered on reconnect, so
-    // disabling it here is stricter than the API requires (#2426). That gate is
-    // deliberately deferred to a maintainer decision (PR #2457), not endorsed;
-    // this test pins the status quo so a change to it is a conscious one.
-    it('keeps Run Script and Remote Tools disabled with the offline tooltip (status quo — Run Script gate is stricter than the API, see #2426)', () => {
+    // Run Script is a queued command delivered on reconnect, so it stays
+    // enabled and says it will wait (#13116; DeviceActions.queuedRunScript.test.tsx).
+    it('keeps Remote Tools disabled with the offline tooltip, while Run Script queues', () => {
       render(<DeviceActions device={offlineDevice} />);
 
-      const runScript = button(/run script/i);
-      expect(runScript).toBeDisabled();
-      expect(runScript).toHaveAttribute('title', 'Device is offline');
+      const runScript = button(/run script when online/i);
+      expect(runScript).not.toHaveAttribute('aria-disabled');
 
       const remoteTools = button(/remote tools/i);
-      expect(remoteTools).toBeDisabled();
+      expectUnavailable(remoteTools);
       expect(remoteTools).toHaveAttribute('title', 'Device is offline');
     });
 
@@ -152,23 +183,24 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
   // (Connect Desktop, Remote Terminal, Remote Tools) only. QUEUED COMMANDS
   // (Run Script, Reboot, Shutdown, Refresh) are inserted as pending
   // `device_commands` and claimed on the agent's next poll — the API refuses
-  // them only for `decommissioned`. So for the queued commands these gates are
-  // stricter than the API requires; the tests below pin existing behaviour, they
-  // do not certify it as correct. See the category note in DeviceActions.tsx.
+  // them only for `decommissioned`. So for the power/refresh commands these
+  // gates are stricter than the API requires; the tests below pin existing
+  // behaviour, they do not certify it as correct. Run Script now queues for
+  // these statuses (#13116). See the category note in DeviceActions.tsx.
   describe('intermediate (non-online, non-offline) statuses — issue #2078', () => {
-    it('disables session/command buttons for a device in maintenance mode', () => {
+    it('disables session/command buttons for a device in maintenance mode, while Run Script queues', () => {
       render(<DeviceActions device={maintenanceDevice} />);
 
-      expect(button(/run script/i)).toBeDisabled();
-      expect(button(/^connect desktop$/i)).toBeDisabled();
-      expect(button(/remote tools/i)).toBeDisabled();
-      expect(button(/^power$/i)).toBeDisabled();
+      expect(button(/run script when online/i)).not.toHaveAttribute('aria-disabled');
+      expectUnavailable(button(/^connect desktop/i));
+      expectUnavailable(button(/remote tools/i));
+      expectUnavailable(button(/^power$/i));
     });
 
     it('uses a status-accurate tooltip (not "Device is offline") for maintenance', () => {
       render(<DeviceActions device={maintenanceDevice} />);
 
-      const connect = button(/^connect desktop$/i);
+      const connect = button(/^connect desktop/i);
       expect(connect).toHaveAttribute('title', 'Device is in maintenance mode');
       expect(button(/^power$/i)).toHaveAttribute('title', 'Device is in maintenance mode');
     });
@@ -176,8 +208,12 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
     it('uses a status-accurate tooltip for an updating device', () => {
       render(<DeviceActions device={updatingDevice} />);
 
-      expect(button(/run script/i)).toBeDisabled();
-      expect(button(/run script/i)).toHaveAttribute('title', 'Device is updating');
+      expectUnavailable(button(/^power$/i));
+      expect(button(/^power$/i)).toHaveAttribute('title', 'Device is updating');
+      expect(button(/run script/i)).toHaveAttribute(
+        'title',
+        'Device is updating. The script is queued and runs when the device next checks in.',
+      );
     });
 
     it('does not render the Wake button for a non-offline unavailable status', () => {
@@ -185,8 +221,8 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
 
       // Wake is Wake-on-LAN — only meaningful for a genuinely offline device.
       expect(screen.queryByRole('button', { name: /^wake$/i })).toBeNull();
-      expect(button(/run script/i)).toBeDisabled();
-      expect(button(/run script/i)).toHaveAttribute('title', 'Device is quarantined');
+      expectUnavailable(button(/^power$/i));
+      expect(button(/^power$/i)).toHaveAttribute('title', 'Device is quarantined');
     });
   });
 
@@ -201,7 +237,7 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
       render(<DeviceActions device={device} />);
 
       const remoteTools = button(/remote tools/i);
-      expect(remoteTools).toBeDisabled();
+      expectUnavailable(remoteTools);
       expect(remoteTools).toHaveAttribute('title', 'Remote tools disabled by policy "Locked Down"');
     });
 
@@ -210,7 +246,7 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
       render(<DeviceActions device={device} />);
 
       const remoteTools = button(/remote tools/i);
-      expect(remoteTools).toBeDisabled();
+      expectUnavailable(remoteTools);
       expect(remoteTools).toHaveAttribute('title', 'Device is in maintenance mode');
     });
   });
@@ -224,8 +260,8 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
       // Only the MoreHorizontal trigger is rendered until the menu opens.
       fireEvent.click(screen.getByRole('button'));
 
-      const connect = button(/^connect desktop$/i);
-      expect(connect).toBeDisabled();
+      const connect = button(/^connect desktop/i);
+      expectUnavailable(connect);
       expect(connect).toHaveAttribute('title', 'Device is offline');
 
       const wake = button(/^wake$/i);
@@ -238,7 +274,7 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
 
       fireEvent.click(screen.getByRole('button'));
 
-      expect(button(/^connect desktop$/i)).not.toBeDisabled();
+      expect(button(/^connect desktop/i)).not.toBeDisabled();
     });
 
     // `offline` satisfies BOTH the old `=== 'offline'` and the new
@@ -250,9 +286,10 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
 
       fireEvent.click(screen.getByRole('button'));
 
-      expect(button(/run script/i)).toBeDisabled();
-      const connect = button(/^connect desktop$/i);
-      expect(connect).toBeDisabled();
+      expectUnavailable(button(/^reboot$/i));
+      expect(button(/run script when online/i)).not.toHaveAttribute('aria-disabled');
+      const connect = button(/^connect desktop/i);
+      expectUnavailable(connect);
       expect(connect).toHaveAttribute('title', 'Device is in maintenance mode');
       expect(screen.queryByRole('button', { name: /^wake$/i })).toBeNull();
     });
@@ -388,7 +425,7 @@ describe('DeviceActions — maintenance mode in the Power menu (#4936)', () => {
     // The pre-existing "…" entry is untouched — this PR adds a second path, it
     // does not move the only one.
     await user.click(screen.getByTestId('device-actions-menu'));
-    expect(await screen.findByText('Enter Maintenance')).toBeInTheDocument();
+    expect(await screen.findByText('Enable maintenance')).toBeInTheDocument();
   });
 
   // The Power BUTTON keeps its pre-existing `!online` gate (pinned by #2013 /
@@ -401,10 +438,10 @@ describe('DeviceActions — maintenance mode in the Power menu (#4936)', () => {
     const onAction = vi.fn();
     render(<DeviceActions device={maintenanceDevice} onAction={onAction} />);
 
-    expect(button(/^power$/i)).toBeDisabled();
+    expectUnavailable(button(/^power$/i));
 
     await user.click(screen.getByTestId('device-actions-menu'));
-    await user.click(await screen.findByText('Exit Maintenance'));
+    await user.click(await screen.findByText('Disable maintenance'));
 
     expect(await screen.findByText('Exit Maintenance Mode')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Exit Maintenance' }));
@@ -442,6 +479,196 @@ describe('DeviceActions — Move to Organization entry (device move-org D5)', ()
   });
 });
 
+describe('DeviceActions — one primary, uniform height, reachable reasons (#9026)', () => {
+  const headerButtons = () =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-testid="device-header-actions"] button'));
+  const isFilled = (el: HTMLElement) => /(^|\s)bg-primary(\s|$)/.test(el.className);
+  const filled = () => headerButtons().filter(isFilled);
+
+  it('online: Run Script is the only filled primary', () => {
+    render(<DeviceActions device={onlineDevice} />);
+    expect(filled()).toHaveLength(1);
+    expect(filled()[0]).toHaveTextContent(/run script/i);
+  });
+
+  it('offline: Wake is the only filled primary and the disabled Run Script drops to outline', () => {
+    render(<DeviceActions device={offlineDevice} />);
+    expect(filled()).toHaveLength(1);
+    expect(filled()[0]).toHaveTextContent(/^wake$/i);
+    const runScript = button(/run script/i);
+    expect(isFilled(runScript)).toBe(false);
+    expect(runScript.className).toMatch(/(^|\s)border(\s|$)/);
+  });
+
+  it('every header button is h-9', () => {
+    render(<DeviceActions device={offlineDevice} />);
+    const buttons = headerButtons();
+    expect(buttons.length).toBeGreaterThanOrEqual(4);
+    for (const el of buttons) expect(el.className).toMatch(/(^|\s)h-9(\s|$)/);
+  });
+
+  it('keeps a disabled header button focusable with its reason wired through aria-describedby', () => {
+    render(<DeviceActions device={offlineDevice} />);
+    for (const name of [/remote tools/i, /^power$/i, /^connect desktop/i]) {
+      const el = button(name);
+      expect(el).not.toHaveAttribute('disabled');
+      expect(el).toHaveAttribute('aria-disabled', 'true');
+      const describedBy = el.getAttribute('aria-describedby');
+      expect(describedBy).toBeTruthy();
+      expect(document.getElementById(describedBy!)).toHaveTextContent('Device is offline');
+    }
+  });
+
+  it('at md and up an offline device shows all six header buttons', () => {
+    render(<DeviceActions device={offlineDevice} />);
+    expect(headerButtons()).toHaveLength(6);
+  });
+
+  it('swallows activation of an aria-disabled Run Script', async () => {
+    const onAction = vi.fn();
+    render(<DeviceActions device={{ ...offlineDevice, status: 'decommissioned' }} onAction={onAction} />);
+    await userEvent.click(button(/run script/i));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceActions — menu placement and labels (#9030)', () => {
+  it('portals the "…" menu below its trigger, wide enough that items never wrap', async () => {
+    render(<DeviceActions device={onlineDevice} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    const menu = screen.getByRole('menu');
+    expect(screen.getByTestId('device-header-actions').contains(menu)).toBe(false);
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.className).toContain('fixed');
+    expect(menu.className).toContain('min-w-[14rem]');
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item.className).toContain('whitespace-nowrap');
+    }
+  });
+
+  it('keeps the portalled menu open when an item is pressed, and closes on an outside press', async () => {
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    const menuBefore = screen.getByRole('menu');
+    // A press inside the portalled popup is not an outside press.
+    fireEvent.mouseDown(screen.getByRole('menuitem', { name: /deploy software/i }));
+    expect(screen.getByRole('menu')).toBe(menuBefore);
+    await userEvent.click(screen.getByRole('menuitem', { name: /deploy software/i }));
+    expect(onAction).toHaveBeenCalledWith('deploy-software', onlineDevice);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('Tab from a portalled menu item closes it and hands focus back to the trigger', async () => {
+    render(<DeviceActions device={onlineDevice} />);
+    const trigger = screen.getByTestId('device-actions-menu');
+    await userEvent.click(trigger);
+    fireEvent.keyDown(screen.getAllByRole('menuitem')[0]!, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('says Connect Desktop opens a new window', () => {
+    render(<DeviceActions device={onlineDevice} />);
+    expect(screen.getByRole('button', { name: /connect desktop/i })).toHaveAccessibleName(
+      /opens in a new window/i,
+    );
+  });
+
+  it('gives Refresh a short visible description instead of a long hover-only title', async () => {
+    render(<DeviceActions device={onlineDevice} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    const refresh = screen.getByRole('menuitem', { name: /refresh/i });
+    expect(refresh).not.toHaveAttribute('title');
+    expect(refresh).toHaveTextContent('Collect fresh inventory now');
+  });
+});
+
+describe('DeviceActions — phone width (#9028)', () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+  const headerButtons = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="device-header-actions"] > button, [data-testid="device-header-actions"] > div > button'),
+    );
+
+  it('online: one primary (Run Script) plus an Actions button — nothing else in the row', () => {
+    render(<DeviceActions device={onlineDevice} />);
+    const buttons = headerButtons();
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Run script', 'Actions']);
+    expect(buttons[0]!.className).toMatch(/(^|\s)bg-primary(\s|$)/);
+    expect(screen.getByTestId('device-actions-sheet-trigger')).toHaveAttribute('aria-haspopup', 'menu');
+  });
+
+  it('offline: Wake is the primary; the sheet lists every other action with the same disabled reasons', async () => {
+    render(<DeviceActions device={offlineDevice} />);
+    expect(headerButtons().map((b) => b.textContent?.trim())).toEqual(['Wake', 'Actions']);
+    await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
+    const sheet = screen.getByTestId('device-actions-sheet');
+    const runScript = screen.getByRole('menuitem', { name: /run script when online/i });
+    expect(sheet.contains(runScript)).toBe(true);
+    expect(runScript).not.toHaveAttribute('aria-disabled');
+    const reboot = screen.getByRole('menuitem', { name: /^reboot\s*device is offline$/i });
+    expect(reboot).toHaveAttribute('aria-disabled', 'true');
+    for (const name of [/connect desktop/i, /remote tools/i, /^reboot/i, /shut ?down/i, /edit details/i, /remove/i]) {
+      expect(screen.getAllByRole('menuitem', { name }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('an unavailable primary shows its reason as visible text (no hover on touch)', () => {
+    render(<DeviceActions device={{ ...baseDevice, status: 'decommissioned' }} />);
+    expect(headerButtons().map((b) => b.textContent?.trim())).toEqual(['Run script', 'Actions']);
+    expect(screen.getByTestId('device-phone-primary-reason')).toHaveTextContent('Device is removed');
+  });
+
+  it('shows no reason line when the primary is available', () => {
+    render(<DeviceActions device={onlineDevice} />);
+    expect(screen.queryByTestId('device-phone-primary-reason')).toBeNull();
+  });
+
+  it('sheet items run their action when enabled and do nothing when disabled', async () => {
+    const onAction = vi.fn();
+    const { unmount } = render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+    await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
+    await userEvent.click(screen.getByRole('menuitem', { name: /remote tools/i }));
+    expect(onAction).toHaveBeenCalledWith('remote-tools', onlineDevice);
+    expect(screen.queryByTestId('device-actions-sheet')).toBeNull();
+    // Reboot confirms first, from the sheet too.
+    await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^reboot$/i }));
+    expect(screen.getByRole('heading', { name: /reboot/i })).toBeInTheDocument();
+    unmount();
+
+    onAction.mockClear();
+    render(<DeviceActions device={offlineDevice} onAction={onAction} />);
+    await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^refresh\s*device is offline$/i }));
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('device-actions-sheet')).toBeInTheDocument();
+  });
+
+  it('the sheet closes on Escape and returns focus to the Actions button', async () => {
+    render(<DeviceActions device={onlineDevice} />);
+    const trigger = screen.getByTestId('device-actions-sheet-trigger');
+    await userEvent.click(trigger);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('device-actions-sheet')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
 // #7215: write actions are now gated on the caller's permissions. These suites
 // exercise the actions themselves, so grant everything; the role-aware
 // behaviour is covered in the *.permissions.test.tsx suites.
@@ -449,3 +676,62 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
   hasPermission: () => true,
 }));
+
+// #10838 W02 — the server decides whether Wake shows (`wakeAvailability`);
+// the client only honours an explicit `show: false`.
+describe('DeviceActions — wake availability gating (#10838)', () => {
+  const hidden = { show: false, mode: 'verified', state: 'not_configured', testWakeAllowed: false, flaggedTimeouts: false } as const;
+  const noPolicy = { show: true, mode: 'none', state: 'no_data', testWakeAllowed: false, flaggedTimeouts: false } as const;
+  const wakeButtons = () => screen.queryAllByRole('button', { name: /^wake$/i })
+    .concat(screen.queryAllByRole('menuitem', { name: /^wake$/i }));
+
+  it('shows Wake for an offline device with no policy (mode none, show true)', () => {
+    render(<DeviceActions device={{ ...offlineDevice, wakeAvailability: noPolicy }} />);
+    expect(wakeButtons().length).toBeGreaterThan(0);
+  });
+
+  it('shows Wake when the API predates wakeAvailability (field absent)', () => {
+    render(<DeviceActions device={offlineDevice} />);
+    expect(wakeButtons().length).toBeGreaterThan(0);
+  });
+
+  it('hides Wake from the action bar when show is false', () => {
+    render(<DeviceActions device={{ ...offlineDevice, wakeAvailability: hidden }} />);
+    expect(wakeButtons()).toHaveLength(0);
+  });
+
+  it('hides Wake from the overflow menu when show is false', async () => {
+    render(<DeviceActions device={{ ...offlineDevice, wakeAvailability: hidden }} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    expect(wakeButtons()).toHaveLength(0);
+  });
+
+  it('hides Wake from the compact menu when show is false', () => {
+    render(<DeviceActions device={{ ...offlineDevice, wakeAvailability: hidden }} compact />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument(); // the menu is open
+    expect(wakeButtons()).toHaveLength(0);
+  });
+
+  it('shows no WOL prompt or warning text on the device header', () => {
+    const { container } = render(<DeviceActions device={{ ...offlineDevice, wakeAvailability: hidden }} />);
+    expect(container.textContent ?? '').not.toMatch(/wake-on-lan|wake on lan|wol/i);
+  });
+});
+
+// The overflow item that opened the retired Device Settings modal now emits
+// "edit-details" (DeviceDetailPage reveals the Details tab). The pages are
+// tested by firing that string from stubs, so pin that the real menu emits it.
+describe('DeviceActions — "Edit details" in the overflow menu', () => {
+  it('emits edit-details with the device', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<DeviceActions device={onlineDevice} onAction={onAction} />);
+
+    await user.click(screen.getByTestId('device-actions-menu'));
+    await user.click(screen.getByRole('menuitem', { name: /^edit details$/i }));
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith('edit-details', onlineDevice);
+  });
+});

@@ -9,6 +9,8 @@ import {
   incidents,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { incidentAccessConditions, scopeIncidentsForCaller } from '../services/incidentAccess';
+import { withoutServerResultKeys } from '../services/incidentActionPlacement';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
@@ -50,16 +52,10 @@ incidentActionRoutes.post(
     }
 
     const transactionResult = await db.transaction(async (tx) => {
-      const conditions: SQL[] = [eq(incidents.id, id)];
-      const orgCondition = auth.orgCondition(incidents.orgId);
-      if (orgCondition) {
-        conditions.push(orgCondition);
-      }
-
       const [incident] = await tx
         .select()
         .from(incidents)
-        .where(and(...conditions))
+        .where(and(...incidentAccessConditions(id, auth)))
         .limit(1);
 
       if (!incident) {
@@ -93,7 +89,8 @@ incidentActionRoutes.post(
           description: data.description,
           executedBy: data.executedBy ?? 'user',
           status: actionStatus,
-          result: data.result,
+          // Recorded by hand: no command, device or site from the request.
+          result: withoutServerResultKeys(data.result),
           reversible: data.reversible ?? false,
           approvalRef: data.approvalRef,
           executedAt,
@@ -165,7 +162,8 @@ incidentActionRoutes.post(
     });
 
     return c.json({
-      incident: updatedIncident,
+      // The incident's device ids and timeline as the caller may see them.
+      incident: (await scopeIncidentsForCaller(auth, [updatedIncident]))[0],
       action,
     });
   }

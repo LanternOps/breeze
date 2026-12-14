@@ -9,17 +9,22 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 const (
-	patchScanTimeout      = 2 * time.Minute
-	patchListTimeout      = 2 * time.Minute
-	patchMutateTimeout    = 30 * time.Minute
-	patchScannerLimit     = 1024 * 1024
-	patchOutputLimit      = 16 * 1024
-	patchFieldLimit       = 256
-	patchDescriptionLimit = 1024
-	patchResultItemLimit  = 5000
+	patchScanTimeout   = 2 * time.Minute
+	patchListTimeout   = 2 * time.Minute
+	patchMutateTimeout = 30 * time.Minute
+	// yumSecurityLookupTimeout bounds the best-effort `updateinfo list
+	// --security` lookup that follows check-update in a dnf/yum scan.
+	yumSecurityLookupTimeout = 45 * time.Second
+	patchScannerLimit        = 1024 * 1024
+	patchOutputLimit         = 16 * 1024
+	patchFieldLimit          = 256
+	patchDescriptionLimit    = 1024
+	patchResultItemLimit     = 5000
 )
 
 var validAptPkgName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:@~-]{0,127}$`)
@@ -30,7 +35,7 @@ func commandOutputWithTimeout(timeout time.Duration, name string, args ...string
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := procspawn.CommandContext(ctx, name, args...)
 	output, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%s timed out: %w", name, ctx.Err())
@@ -42,7 +47,7 @@ func runCmdOutputWithTimeout(cmd *exec.Cmd, timeout time.Duration) ([]byte, erro
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	timeoutCmd := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
+	timeoutCmd := procspawn.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
 	timeoutCmd.Env = cmd.Env
 	timeoutCmd.Dir = cmd.Dir
 	output, err := timeoutCmd.Output()
@@ -56,7 +61,7 @@ func commandCombinedOutputWithTimeout(timeout time.Duration, name string, args .
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := procspawn.CommandContext(ctx, name, args...)
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%s timed out: %w", name, ctx.Err())
@@ -68,7 +73,7 @@ func runCmdCombinedOutputWithTimeout(cmd *exec.Cmd, timeout time.Duration) ([]by
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	timeoutCmd := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
+	timeoutCmd := procspawn.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
 	timeoutCmd.Env = cmd.Env
 	timeoutCmd.Dir = cmd.Dir
 	output, err := timeoutCmd.CombinedOutput()
@@ -92,6 +97,16 @@ func truncatePatchOutput(output []byte) string {
 	return strings.TrimSpace(text[:patchOutputLimit]) + "... [truncated]"
 }
 
+// tailPatchOutput keeps the END of output, where apt and dpkg print the error
+// that ended the run.
+func tailPatchOutput(output []byte) string {
+	text := strings.TrimSpace(string(output))
+	if len(text) <= patchOutputLimit {
+		return text
+	}
+	return "[truncated] ..." + strings.TrimSpace(text[len(text)-patchOutputLimit:])
+}
+
 func truncatePatchField(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) <= patchFieldLimit {
@@ -108,8 +123,13 @@ func truncatePatchDescription(value string) string {
 	return strings.TrimSpace(value[:patchDescriptionLimit]) + "... [truncated]"
 }
 
+// validateAptPackageName rejects anything apt-get could read as other than a
+// literal package name: a leading "-" is an option, and a trailing "-" is apt's
+// "remove this package" modifier even inside `install` (so "libc6-" would
+// remove libc6). A trailing "+" is left alone: real names end in it (g++), and
+// apt matches an existing literal name before reading the modifier.
 func validateAptPackageName(name string) error {
-	if !validAptPkgName.MatchString(name) || strings.HasPrefix(name, "-") {
+	if !validAptPkgName.MatchString(name) || strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-") {
 		return fmt.Errorf("invalid package name: %q", name)
 	}
 	return nil

@@ -165,6 +165,22 @@ async function createPasswordlessUser(opts: { partnerId: string; orgId?: string 
   return row;
 }
 
+/**
+ * Callback URL for a sign-in in flight: the provider's own address, which is
+ * where a provider created after per-provider addresses returns. Falls back to
+ * the shared address when no session row exists (already consumed or never
+ * created), which the callback refuses the same way either address.
+ */
+async function callbackUrl(state: string): Promise<string> {
+  const [row] = await getTestDb()
+    .select({ providerId: ssoSessions.providerId })
+    .from(ssoSessions)
+    .where(eq(ssoSessions.state, state))
+    .limit(1);
+  const query = `code=idp-auth-code&state=${state}`;
+  return row ? `/sso/callback/${row.providerId}?${query}` : `/sso/callback?${query}`;
+}
+
 function extractStateFromLocation(location: string): string {
   const url = new URL(location);
   const state = url.searchParams.get('state');
@@ -288,7 +304,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
       name: user.name ?? 'Tech',
     });
 
-    const callbackRes = await app.request(`/sso/callback?code=idp-auth-code&state=${state}`, {
+    const callbackRes = await app.request(await callbackUrl(state), {
       headers: { cookie: extractCookiePair(setCookie!) },
     });
     expect(callbackRes.status).toBe(302);
@@ -317,7 +333,12 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     expect(payload.partnerId).toBe(partner.id);
     expect(payload.orgId).toBeNull();
     expect(payload.roleId).toBe(role.id);
-    expect(payload.mfa).toBe(false);
+    // The tech holds no Breeze factor and this partner does not require MFA,
+    // so the SSO session is policy-admitted exactly like a password login
+    // (#11889). Before the fix it was mfa:false, and every MFA-gated route
+    // answered 403 MFA_REQUIRED until an IdP MFA assertion was configured.
+    expect(payload.mfa).toBe(true);
+    expect(payload.mfa_src).toBe('policy');
     expect(payload.sub).toBe(user.id);
 
     // The identity link + last-login stamp were persisted under system
@@ -349,7 +370,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-org-bound', orgBoundUser.email, state.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-org-bound', email: orgBoundUser.email, name: 'Org Bound' });
 
-    const callbackRes = await app.request(`/sso/callback?code=idp-auth-code&state=${state.state}`, {
+    const callbackRes = await app.request(await callbackUrl(state.state), {
       headers: { cookie: state.cookiePair },
     });
     expect(callbackRes.status).toBe(302);
@@ -385,7 +406,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-mint-gate', orgBoundUser.email, state.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-mint-gate', email: orgBoundUser.email, name: 'Mint Gate' });
 
-    const callbackRes = await app.request(`/sso/callback?code=idp-auth-code&state=${state.state}`, {
+    const callbackRes = await app.request(await callbackUrl(state.state), {
       headers: { cookie: state.cookiePair },
     });
     expect(callbackRes.status).toBe(302);
@@ -421,7 +442,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-v', passwordUser.email, firstLogin.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-v', email: passwordUser.email, name: 'V Tech' });
 
-    const firstCallback = await app.request(`/sso/callback?code=idp-auth-code&state=${firstLogin.state}`, {
+    const firstCallback = await app.request(await callbackUrl(firstLogin.state), {
       headers: { cookie: firstLogin.cookiePair },
     });
     expect(firstCallback.status).toBe(302);
@@ -484,7 +505,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-v', passwordUser.email, linkSessionRow!.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-v', email: passwordUser.email, name: 'V Tech' });
 
-    const linkCallbackRes = await app.request(`/sso/callback?code=idp-auth-code&state=${linkState}`, {
+    const linkCallbackRes = await app.request(await callbackUrl(linkState), {
       headers: { cookie: extractCookiePair(linkSetCookie!) },
     });
     expect(linkCallbackRes.status).toBe(302);
@@ -504,7 +525,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-v', passwordUser.email, secondLogin.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-v', email: passwordUser.email, name: 'V Tech' });
 
-    const secondCallback = await app.request(`/sso/callback?code=idp-auth-code&state=${secondLogin.state}`, {
+    const secondCallback = await app.request(await callbackUrl(secondLogin.state), {
       headers: { cookie: secondLogin.cookiePair },
     });
     expect(secondCallback.status).toBe(302);
@@ -553,7 +574,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-w', user.email, first.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-w', email: user.email, name: 'W Tech' });
 
-    const cbRes = await app.request(`/sso/callback?code=idp-auth-code&state=${first.state}`, {
+    const cbRes = await app.request(await callbackUrl(first.state), {
       headers: { cookie: first.cookiePair },
     });
     expect(cbRes.status).toBe(302);
@@ -622,7 +643,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     const second = await initiatePartnerLogin(app, partner.id);
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-w', user.email, second.nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-w', email: user.email, name: 'W Tech' });
-    const cb2 = await app.request(`/sso/callback?code=idp-auth-code&state=${second.state}`, {
+    const cb2 = await app.request(await callbackUrl(second.state), {
       headers: { cookie: second.cookiePair },
     });
     expect(cb2.status).toBe(302);
@@ -703,7 +724,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-org', user.email, nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-org', email: user.email, name: 'Org User' });
 
-    const callbackRes = await app.request(`/sso/callback?code=idp-auth-code&state=${state}`, {
+    const callbackRes = await app.request(await callbackUrl(state), {
       headers: { cookie: buildTestSsoStateCookie(state) },
     });
     expect(callbackRes.status).toBe(302);
@@ -862,7 +883,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor('external-sub-org-e2e', user.email, nonce));
     vi.mocked(getUserInfo).mockResolvedValue({ sub: 'external-sub-org-e2e', email: user.email, name: 'Org User' });
 
-    const callbackRes = await app.request(`/sso/callback?code=idp-auth-code&state=${state}`, {
+    const callbackRes = await app.request(await callbackUrl(state), {
       headers: { cookie: cookiePair },
     });
     expect(callbackRes.status).toBe(302);
@@ -878,7 +899,8 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
     const payload = decodeJwt((await exchangeRes.json()).accessToken);
     expect(payload.scope).toBe('organization');
     expect(payload.orgId).toBe(org.id);
-    expect(payload.partnerId).toBeNull();
+    // #12246: the org session carries its org's owning partner, like password login.
+    expect(payload.partnerId).toBe(partner.id);
     expect(payload.sub).toBe(user.id);
   });
 
@@ -903,7 +925,7 @@ describe('SSO partner-axis login + Connect SSO link — real-DB e2e (#2183)', ()
       const { state, nonce, cookiePair } = await initiatePartnerLogin(app, partner.id);
       vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaimsFor(externalSub, user.email, nonce));
       vi.mocked(getUserInfo).mockResolvedValue({ sub: externalSub, email: user.email, name: 'Tech' });
-      const res = await app.request(`/sso/callback?code=idp-auth-code&state=${state}`, {
+      const res = await app.request(await callbackUrl(state), {
         headers: { cookie: cookiePair },
       });
       expect(res.status).toBe(302);

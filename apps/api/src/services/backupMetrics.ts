@@ -21,6 +21,8 @@ type BackupMetricsRecorder = {
   onConditionalWriteProbe: (outcome: string, reason: string, count?: number) => void;
   onSnapshotPublishRefused: (reason: string, count?: number) => void;
   onRestoreIntegrity: (commandType: string, status: string, reason: string, count?: number) => void;
+  onSnapshotFileIndex: (event: string, outcome: string, count?: number) => void;
+  onSnapshotIndexDeltaRatio: (ratio: number) => void;
 };
 
 const noop = () => {};
@@ -44,6 +46,8 @@ let recorder: BackupMetricsRecorder = {
   onConditionalWriteProbe: noop,
   onSnapshotPublishRefused: noop,
   onRestoreIntegrity: noop,
+  onSnapshotFileIndex: noop,
+  onSnapshotIndexDeltaRatio: noop,
 };
 
 export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | null | undefined): void {
@@ -66,6 +70,8 @@ export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | 
     onConditionalWriteProbe: next?.onConditionalWriteProbe ?? noop,
     onSnapshotPublishRefused: next?.onSnapshotPublishRefused ?? noop,
     onRestoreIntegrity: next?.onRestoreIntegrity ?? noop,
+    onSnapshotFileIndex: next?.onSnapshotFileIndex ?? noop,
+    onSnapshotIndexDeltaRatio: next?.onSnapshotIndexDeltaRatio ?? noop,
   };
 }
 
@@ -119,7 +125,7 @@ export function recordBackupReadDispatch(
 }
 
 /** Backup-helper protocols a device reports (routes/agents/heartbeat.ts). */
-export type BackupHelperCapability = 'read' | 'integrity' | 'write';
+export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint';
 
 /**
  * A device's backup helper reported a LOWER protocol version than the one
@@ -137,6 +143,7 @@ export type StorageSessionScope = 'snapshot_read' | 'snapshot_write';
 /** Agent-facing storage-session operations (routes/agents/storageSessions.ts). */
 export type StorageSessionOp =
   | 'resolve'
+  | 'head'
   | 'renew'
   | 'object'
   | 'resume'
@@ -146,8 +153,8 @@ export type StorageSessionOp =
   | 'list'
   | 'delete';
 
-/** How a presigned storage-session object URL may be used. */
-export type StorageSessionObjectMethod = 'GET' | 'PUT' | 'UPLOAD_PART';
+/** Method for a returned object URL or metadata result. */
+export type StorageSessionObjectMethod = 'GET' | 'PUT' | 'UPLOAD_PART' | 'HEAD';
 
 /**
  * One agent call to a storage-session endpoint, by the HTTP status it was
@@ -158,7 +165,7 @@ export function recordStorageSessionCall(scope: StorageSessionScope, op: Storage
   recorder.onStorageSessionCall(scope, op, status, count);
 }
 
-/** Presigned object URLs handed out by storage-session calls. */
+/** Presigned URLs and HEAD metadata returned by storage-session calls. */
 export function recordStorageSessionObjects(
   scope: StorageSessionScope,
   method: StorageSessionObjectMethod,
@@ -283,6 +290,27 @@ export function recordBackupWriteJanitor(action: BackupWriteJanitorAction, outco
  * `refused` are reserved for when restores are gated on it.
  */
 export type RestoreIntegrityMetricStatus = 'attested' | 'unattested' | 'absent' | 'override' | 'refused';
+
+/**
+ * A snapshot's file index (#11026). `inline_dropped`: a result arrived without
+ * its file list because the list did not fit (outcome `dropped`). `hydration`:
+ * a run building the index from the manifest ended, by `complete`, `skipped`
+ * or a HydrationFailure code. `statistics` (#11209): a large publish refreshed
+ * the table's planner statistics, by `analyzed`, `busy` or `error`. The outcome
+ * is a closed set, never free text.
+ *
+ * `publish` (#12741): one per successful publish, by the format it wrote
+ * (`rows`, `delta`, or `checkpoint` when it wrote a new checkpoint), counting
+ * the rows it wrote to the table that format fills.
+ */
+export function recordSnapshotFileIndex(event: 'inline_dropped' | 'hydration' | 'statistics' | 'publish', outcome: string, count = 1): void {
+  recorder.onSnapshotFileIndex(event, outcome, count);
+}
+
+/** `(adds + tombstones) / checkpoint entries` of one delta publish: how far the tree drifted from its checkpoint (#12741). */
+export function recordSnapshotIndexDeltaRatio(ratio: number): void {
+  recorder.onSnapshotIndexDeltaRatio(ratio);
+}
 
 export function recordRestoreIntegrity(
   commandType: string,

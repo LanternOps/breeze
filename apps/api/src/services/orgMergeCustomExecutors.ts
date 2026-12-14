@@ -61,7 +61,11 @@ import { sql, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { extractRowCount } from '../db/rowCount';
 import { buildRepoint, keyExpr } from './orgMergeExecutors';
+import { expireEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { moveBindings, resolveBindingMerge } from './callerVerification/merge';
+import { expireUnactuatedElevationRequests } from './pamDeviceMoveGuard';
+import { learnedNetworkFoldDropCount, resolveLearnedNetworks } from './learnedNetworks/orgMerge';
+import { WISP_PILOT_OP_KEY } from '@breeze/shared';
 
 export interface MergeTableOutcome {
   moved: number;
@@ -235,6 +239,13 @@ const resolveDiscoveredAssets: CustomMergeExecutor = async (loser, survivor) => 
 /** discovered_assets, MOVE half — whatever the resolve pass left behind. */
 const moveDiscoveredAssets: CustomMergeExecutor = async (loser, survivor) => ({
   moved: await run(buildRepoint('discovered_assets', loser, survivor)),
+  dropped: 0,
+  notes: [],
+});
+
+/** learned_networks (#12369 W01a), MOVE half — every network the resolve fold kept under the loser. */
+const moveLearnedNetworks: CustomMergeExecutor = async (loser, survivor) => ({
+  moved: await run(buildRepoint('learned_networks', loser, survivor)),
   dropped: 0,
   notes: [],
 });
@@ -657,6 +668,85 @@ const fenceScriptProposals: CustomMergeExecutor = async (loser) => {
 const moveScriptProposals: CustomMergeExecutor = async () => ({ moved: 0, dropped: 0, notes: [] });
 
 // ---------------------------------------------------------------------------
+// wisp_operation_promotions — REVOKE the survivor's, leave the loser's
+// (#12956 W03a, plan D9).
+//
+// A promotion is earned on one org's own proven Wisp record. A merge changes
+// the survivor's record (the loser's devices, and their history of attempts,
+// arrive in it), so every unrevoked survivor promotion is revoked inside the
+// merge transaction; re-promotion needs new credited evidence after the merge.
+// The loser's rows are not touched: their org_id is trigger-immutable
+// (wisp_operation_promotions_guard), and they are erased with the loser shell.
+//
+// It runs in the RESOLVE phase so the revocation is in place before any table
+// moves. In system scope (how the merge's Phase B runs) the guard admits a
+// revocation with revoked_via = 'org_merge', which is what this writes; it
+// also admits an operator revoke there that names the person
+// (revoked_via = 'operator' with revoked_by_user_id set). Only unrevoked rows
+// are touched, so an operator's earlier revocation is left as it was.
+//
+// A grant in flight is revoked too. Before the UPDATE this takes the
+// survivor's per-operation lock (`wisp-operation:<survivor>:<op>`) for every
+// operation a promotion can name (the pilot only; the table's CHECK allows no
+// other), the lock the promotion executor holds from before its eligibility
+// read until its commit. A grant that has inserted but not committed finishes
+// first, and the UPDATE (a new statement, so a new snapshot) then sees and
+// revokes it; a grant that starts later waits for the merge to commit. Lock
+// order: every holder of this lock (the executor, a Wisp attempt's terminal
+// transition, the verdict, the acknowledgement, the stale-attempt reaper)
+// takes it first in its transaction and then writes only rows of tables this
+// merge leaves for erasure or does not reach before this point (action
+// intents, evidence, fix watches, graduation, agent rows, audit, promotions),
+// none of them a partner-export-locked table and none a row the merge has
+// locked by now (the org rows are FOR NO KEY UPDATE, which their foreign-key
+// KEY SHARE does not wait on; the locked devices are the loser's). So waiting
+// here, while holding the merge's earlier locks, inverts no order.
+//
+// The reason is exported with the survivor's data, so it names neither org.
+// ---------------------------------------------------------------------------
+export const WISP_PROMOTABLE_OP_KEYS: readonly string[] = [WISP_PILOT_OP_KEY];
+
+const WISP_MERGE_REVOKED_REASON =
+  'Ended by an organization merge: another organization was merged into this one, so the record this promotion rested on changed.';
+
+const revokeSurvivorWispPromotions: CustomMergeExecutor = async (_loser, survivor) => {
+  // Loaded here, not at the top: the key builder's module pulls in the command
+  // dispatch graph, which this module does not otherwise need (as the stale
+  // Wisp reaper loads it).
+  const { wispOperationLockKey } = await import('./wisp/effectIdentity');
+  for (const opKey of WISP_PROMOTABLE_OP_KEYS) {
+    await dbModule.db.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(survivor, opKey)}, 0))`,
+    );
+  }
+  const revoked = await run(sql`
+    UPDATE wisp_operation_promotions
+       SET revoked_at = clock_timestamp(),
+           revoked_via = 'org_merge',
+           revoked_reason = ${WISP_MERGE_REVOKED_REASON}
+     WHERE org_id = ${uuid(survivor)}
+       AND revoked_at IS NULL`);
+
+  return {
+    moved: 0,
+    dropped: 0,
+    notes: revoked > 0
+      ? [
+        `wisp_operation_promotions: revoked ${revoked} Wisp promotion(s) of the surviving organization. `
+        + 'A promotion rests on one organization\'s own record, and the merge changes that record; '
+        + 'two people can promote again once Wisp has new proven results after the merge.',
+      ]
+      : [],
+  };
+};
+
+/**
+ * wisp_operation_promotions, MOVE half — a no-op. The resolve half revoked the
+ * survivor's promotions; the loser's stay put and are erased with the loser.
+ */
+const moveWispOperationPromotions: CustomMergeExecutor = async () => ({ moved: 0, dropped: 0, notes: [] });
+
+// ---------------------------------------------------------------------------
 // diagnostic_access_grants — FENCE, then leave for erasure.
 //
 // A grant is one source-org administrator's approval of read-only file access
@@ -701,6 +791,44 @@ const fenceDiagnosticAccessGrants: CustomMergeExecutor = async (loser) => {
 
 /** diagnostic_access_grants, MOVE half — a no-op; the resolve half did the disposition. */
 const moveDiagnosticAccessGrants: CustomMergeExecutor = async () => ({ moved: 0, dropped: 0, notes: [] });
+
+// ---------------------------------------------------------------------------
+// elevation_requests — EXPIRE live un-actuated requests (OD4), then let the
+// devices repoint carry the un-actuated ones (PAM ownership epochs W6, #8208,
+// spec §8 merge row).
+//
+// Resolve: every pending/approved/auto_approved/actuating request of the loser
+// that no pam_actuations row references is expired with reason
+// ownership_changed — its approval was made under the loser's policy and must
+// not authorize anything in the survivor (same reasoning as
+// diagnostic_access_grants above).
+//
+// Move: nothing. When the walk repoints the loser's devices (cause org_merge,
+// armed by executeOrgMerge), devices_restamp_unactuated_elevation_requests
+// moves each device's un-actuated requests AND their elevation_audit rows into
+// the survivor, and breeze_pam_chain_epoch_guard re-anchors them to the
+// device's survivor epoch. Actuated requests (epoch-frozen evidence) and
+// requests whose device had already left the loser stay behind with the loser
+// shell, under an evidence hold (writeEvidenceHold). A plain repoint here
+// would 42501 on an actuated row and 23514 on a left-behind one.
+// ---------------------------------------------------------------------------
+const resolveElevationRequests: CustomMergeExecutor = async (loser) => {
+  const expired = await expireUnactuatedElevationRequests(dbModule.db, { orgId: loser });
+  return {
+    moved: 0,
+    dropped: 0,
+    notes: expired > 0
+      ? [
+        `elevation_requests: expired ${expired} pending or approved privileged-access request(s) of the merged-away `
+        + 'org that never reached the device (reason ownership_changed). Their approvals were made under that '
+        + 'org\'s policy and do not carry over; request elevation again under the surviving organization.',
+      ]
+      : [],
+  };
+};
+
+/** elevation_requests, MOVE half — a no-op; the devices restamp trigger moves the un-actuated rows. */
+const moveElevationRequests: CustomMergeExecutor = async () => ({ moved: 0, dropped: 0, notes: [] });
 
 // ---------------------------------------------------------------------------
 // plugin_installations — `plugin_installations_org_catalog_unique (org_id,
@@ -967,6 +1095,26 @@ const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
 };
 
 // ---------------------------------------------------------------------------
+// trust_pages — UNIQUE(org_id) and a page is an org's PUBLIC identity (spec
+// trust-center §9 "Merge"). The loser's page is ALWAYS retired, even when the
+// survivor has none: repointing would publish org A's history under org B's
+// name. Children (snapshots, document links) are ON DELETE CASCADE. The
+// survivor's last_evaluated_at is cleared so the next hourly refresh rebuilds
+// its snapshot: its fleet just changed.
+// ---------------------------------------------------------------------------
+const mergeTrustPages: CustomMergeExecutor = async (loser, survivor) => {
+  const dropped = await run(sql`DELETE FROM trust_pages WHERE org_id = ${uuid(loser)}`);
+  await run(sql`UPDATE trust_pages SET last_evaluated_at = NULL, updated_at = now() WHERE org_id = ${uuid(survivor)}`);
+  return {
+    moved: 0,
+    dropped,
+    notes: dropped > 0
+      ? [`trust_pages: retired the merged-away org's public trust page (${dropped}); its snapshots and document links were removed with it. The surviving page will be rebuilt on the next hourly refresh.`]
+      : [],
+  };
+};
+
+// ---------------------------------------------------------------------------
 // audit_baselines — no unique index at all, but `auditBaselineJobs.ts` joins
 // devices to baselines on (org_id, os_type) WHERE is_active, so two active
 // baselines for one (org, os_type) would silently double-evaluate every
@@ -1136,19 +1284,47 @@ const mergeApiKeys: CustomMergeExecutor = async (loser, survivor) => {
   };
 };
 
+const TOKEN_EXPIRY_NOTE = (n: number) =>
+  `installer_bootstrap_tokens: expired ${n} installer token belonging to the merged-away org — an installer downloaded for it must not enroll devices into the survivor; download a new installer if needed`;
+
+// enrollment_keys runs first in the walk (it is the parent table). It expires
+// the loser's installer bootstrap tokens AND keys through the shared
+// expireEnrollmentCredentialsForOrgIds, tokens first, under the same parent-key
+// row lock an installer redemption holds, so a redemption in flight cannot
+// commit a child key that this misses and the repoint below then moves into
+// the survivor as a live key. The repoint runs after, so the predicate keys on
+// the loser and the survivor's own credentials are never touched.
 const mergeEnrollmentKeys: CustomMergeExecutor = async (loser, survivor) => {
-  const expired = await run(sql`
-    UPDATE enrollment_keys
-       SET expires_at = now()
-     WHERE org_id = ${uuid(loser)}
-       AND (expires_at IS NULL OR expires_at > now())`);
+  const { enrollmentKeysExpired, installerTokensExpired } = await expireEnrollmentCredentialsForOrgIds([loser]);
   const moved = await run(buildRepoint('enrollment_keys', loser, survivor));
+  const notes: string[] = [];
+  if (enrollmentKeysExpired > 0) {
+    notes.push(`enrollment_keys: expired ${enrollmentKeysExpired} enrollment key belonging to the merged-away org — a still-valid key must not be able to enroll devices into the survivor; mint a new one if needed`);
+  }
+  if (installerTokensExpired > 0) notes.push(TOKEN_EXPIRY_NOTE(installerTokensExpired));
+  return { moved, dropped: 0, notes };
+};
+
+// installer_bootstrap_tokens — the same rule as enrollment_keys, for the same
+// reason. Redemption deliberately ignores the parent key's expiry and mints a
+// fresh child key in the token's org_id, so a repointed live token would enroll
+// devices into the survivor. mergeEnrollmentKeys has already expired the
+// loser's tokens; this expiry is the backstop for one minted since, and it
+// runs BEFORE the repoint, keyed on the loser. Every unexpired token goes,
+// exhausted ones included: a cancelled install refunds a slot, which would
+// reopen an exhausted token in the survivor. The new expiry is computed in SQL
+// so the `expires_at > created_at` CHECK holds for a token minted moments ago.
+const mergeInstallerBootstrapTokens: CustomMergeExecutor = async (loser, survivor) => {
+  const expired = await run(sql`
+    UPDATE installer_bootstrap_tokens
+       SET expires_at = GREATEST(now(), created_at + interval '1 millisecond')
+     WHERE org_id = ${uuid(loser)}
+       AND expires_at > now()`);
+  const moved = await run(buildRepoint('installer_bootstrap_tokens', loser, survivor));
   return {
     moved,
     dropped: 0,
-    notes: expired > 0
-      ? [`enrollment_keys: expired ${expired} enrollment key belonging to the merged-away org — a still-valid key must not be able to enroll devices into the survivor; mint a new one if needed`]
-      : [],
+    notes: expired > 0 ? [TOKEN_EXPIRY_NOTE(expired)] : [],
   };
 };
 
@@ -1730,10 +1906,19 @@ const mergeAutomationResourceBindings: CustomMergeExecutor = async (loser, survi
 // review, `last_error = 'name_not_addressable'` — rather than truncated into a
 // name that no longer splits back to a real source.
 // ---------------------------------------------------------------------------
+/**
+ * The in-grammar collision slug `mergeToolSources` gives a loser source. Shared
+ * with `resolveFlows`, which must predict the rename to rewrite flow step tool
+ * references before the move phase performs it.
+ */
+function toolSourceMergeSlugSql(slug: SQL, loser: string): SQL {
+  return sql`left(${slug}, 20) || 'm' || substr(replace(${uuid(loser)}::text, '-', ''), 1, 3)`;
+}
+
 const mergeToolSources: CustomMergeExecutor = async (loser, survivor) => {
   const renamed = await run(sql`
     UPDATE tool_sources AS t
-       SET slug = left(t.slug, 20) || 'm' || substr(replace(${uuid(loser)}::text, '-', ''), 1, 3),
+       SET slug = ${toolSourceMergeSlugSql(sql`t.slug`, loser)},
            updated_at = now()
      WHERE t.org_id = ${uuid(loser)}
        AND EXISTS (
@@ -1778,6 +1963,234 @@ const mergeToolSourceTools: CustomMergeExecutor = async (loser, survivor) => ({
   notes: [],
 });
 
+// ---------------------------------------------------------------------------
+// flows — Tool Catalog W03 (#5215 / #5218).
+//
+// `flows_org_slug_uq (org_id, slug) WHERE org_id IS NOT NULL` lets two orgs
+// each own a flow with the same slug, so a plain repoint aborts the merge on
+// 23505 and a dedupe-DELETE would silently destroy a draft. The RESOLVE half
+// renames a colliding loser flow `<slug>_m<n>` (length-aware, trailing `_`
+// stripped so no `__` forms, retried until free against the survivor's flows,
+// the survivor partner's partner-wide flows, and every other loser flow).
+//
+// It also rewrites step tool references (quorum risk 1): `mergeToolSources`
+// renames a loser source whose slug collides with a survivor source, so a
+// moved flow step `hudu__get_asset` would otherwise resolve to the
+// SURVIVOR's different `hudu` integration. Resolve completes for every table
+// before move starts for any, so the slugs read here are still the
+// pre-rename ones and `toolSourceMergeSlugSql` predicts the new ones — no
+// dependence on walk order. The MOVE half is a plain repoint; partner-wide
+// rows (org_id NULL) are never merge participants.
+//
+// W04 (#5219 A3): the resolve half also pauses an enabled flow whose tools it
+// rewrites (`org_merged`) and cancels the loser org's active runs
+// (`cancelLoserFlowRuns`). Publications (`flow_versions`) are a plain
+// REPOINT_TABLES entry and move with their flow in the move phase; the
+// DEFERRED owner guard compares each publication with its flow at commit.
+// ---------------------------------------------------------------------------
+const FLOW_SLUG_MAX = 48;
+
+/**
+ * Rows out of a driver result. Deliberately NOT lenient (same rule as
+ * db/rowCount.ts): degrading an unexpected shape to [] would make resolveFlows
+ * skip the tool-reference rewrite silently.
+ */
+function resultRows<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  const rows = (result as { rows?: unknown } | null)?.rows;
+  if (Array.isArray(rows)) return rows as T[];
+  throw new Error('[orgMerge] unexpected driver result shape (no rows array)');
+}
+
+/** `<base>_m<n>` within 48 chars; the cut base loses trailing `_` so no `__` forms. */
+export function flowMergeSlugCandidate(slug: string, n: number): string {
+  const suffix = `_m${n}`;
+  const base = slug.slice(0, FLOW_SLUG_MAX - suffix.length).replace(/_+$/, '');
+  return `${base}${suffix}`;
+}
+
+/** Rewrites `<old>__<name>` step tools per the source rename map; null when unchanged. */
+export function rewriteFlowStepTools(
+  definition: unknown,
+  renames: ReadonlyMap<string, string>,
+): Record<string, unknown> | null {
+  if (renames.size === 0 || !definition || typeof definition !== 'object' || Array.isArray(definition)) return null;
+  const doc = definition as Record<string, unknown>;
+  if (!Array.isArray(doc.steps)) return null;
+  let changed = false;
+  const steps = doc.steps.map((step) => {
+    if (!step || typeof step !== 'object') return step;
+    const tool = (step as { tool?: unknown }).tool;
+    if (typeof tool !== 'string') return step;
+    const sep = tool.indexOf('__');
+    if (sep <= 0) return step;
+    const next = renames.get(tool.slice(0, sep));
+    if (!next) return step;
+    changed = true;
+    return { ...(step as Record<string, unknown>), tool: `${next}${tool.slice(sep)}` };
+  });
+  return changed ? { ...doc, steps } : null;
+}
+
+/**
+ * Cancels the loser org's active flow runs (Tool Catalog W04, #5219 A3).
+ *
+ * Runs are `leave-for-erasure` (`flow_runs.org_id` is trigger-immutable), so
+ * they stay on the loser shell; this only stops them. It covers every run
+ * executing in the loser org — runs of the loser's own flows AND of the
+ * partner's partner-wide flows — so it does not depend on the loser owning a
+ * flow.
+ *
+ * Same rule as `cancelFlowRun` / `disableFlow`: `cancel_requested_at` is set
+ * first, on every active run. Then a parked run (`queued`, `waiting`,
+ * `awaiting_approval`) that no slice holds a live lease on ends `cancelled`
+ * (`org_merged`) at once, clearing `wake_at` and the lease as the
+ * `flow_runs_waiting_chk` / `flow_runs_lease_pair_chk` CHECKs require, and its
+ * `awaiting_approval` step is closed with it. A `running` run, or a parked run
+ * a resuming slice currently leases, is never written `cancelled` here: the
+ * slice owns it and stops at its next `cancel_requested_at` check. The pending
+ * intents of a cancelled run stay with the loser (action_intents is
+ * leave-for-erasure) — a later approval hits the dispatch claim's
+ * `run_terminal`.
+ */
+async function cancelLoserFlowRuns(loser: string): Promise<string[]> {
+  const active = await run(sql`
+    UPDATE flow_runs
+       SET cancel_requested_at = COALESCE(cancel_requested_at, now()),
+           updated_at = now()
+     WHERE org_id = ${uuid(loser)}
+       AND status IN ('queued', 'running', 'waiting', 'awaiting_approval')`);
+  const [cancelledRow] = resultRows<{ n: number | string }>(
+    await dbModule.db.execute(sql`
+      WITH cancelled AS (
+        UPDATE flow_runs
+           SET status = 'cancelled',
+               error_code = 'org_merged',
+               error = 'The organization this run executed in was merged into another organization.',
+               cancel_requested_at = COALESCE(cancel_requested_at, now()),
+               finished_at = now(),
+               wake_at = NULL,
+               lease_token = NULL,
+               lease_expires_at = NULL,
+               updated_at = now()
+         WHERE org_id = ${uuid(loser)}
+           AND status IN ('queued', 'waiting', 'awaiting_approval')
+           AND (lease_expires_at IS NULL OR lease_expires_at <= now())
+        RETURNING id, org_id
+      ), closed_steps AS (
+        UPDATE flow_run_steps AS s
+           SET status = 'cancelled',
+               error_code = 'cancelled',
+               finished_at = now()
+          FROM cancelled AS c
+         WHERE s.run_id = c.id
+           AND s.org_id = c.org_id
+           AND s.status = 'awaiting_approval'
+        RETURNING s.id
+      )
+      SELECT (SELECT count(*) FROM cancelled)::int AS n`),
+  );
+  const cancelled = Number(cancelledRow?.n ?? 0);
+  const stillRunning = active - cancelled;
+  const notes: string[] = [];
+  if (cancelled > 0) {
+    notes.push(`flows: cancelled ${cancelled} parked run(s) in the merged-away org (error_code org_merged); their history and any pending approvals stay with that org`);
+  }
+  if (stillRunning > 0) {
+    notes.push(`flows: ${stillRunning} running run(s) in the merged-away org (including any parked run a worker slice currently holds) were asked to cancel and stop at their next checkpoint`);
+  }
+  return notes;
+}
+
+const resolveFlows: CustomMergeExecutor = async (loser, survivor) => {
+  const runNotes = await cancelLoserFlowRuns(loser);
+
+  const loserFlows = resultRows<{ id: string; slug: string; status: string; definition: unknown }>(
+    await dbModule.db.execute(sql`
+      SELECT id, slug, status, definition FROM flows
+       WHERE org_id = ${uuid(loser)}
+       ORDER BY created_at, id
+         FOR UPDATE`),
+  );
+  if (loserFlows.length === 0) return { moved: 0, dropped: 0, notes: runNotes };
+
+  const takenRows = resultRows<{ slug: string }>(
+    await dbModule.db.execute(sql`
+      SELECT f.slug FROM flows AS f
+       WHERE f.org_id = ${uuid(survivor)}
+          OR (f.org_id IS NULL AND f.partner_id = (SELECT o.partner_id FROM organizations AS o WHERE o.id = ${uuid(survivor)}))`),
+  );
+  const survivorSlugs = new Set(takenRows.map((r) => r.slug));
+  const taken = new Set<string>([...survivorSlugs, ...loserFlows.map((f) => f.slug)]);
+
+  const renameRows = resultRows<{ old_slug: string; new_slug: string }>(
+    await dbModule.db.execute(sql`
+      SELECT t.slug AS old_slug, ${toolSourceMergeSlugSql(sql`t.slug`, loser)} AS new_slug
+        FROM tool_sources AS t
+       WHERE t.org_id = ${uuid(loser)}
+         AND EXISTS (SELECT 1 FROM tool_sources AS s WHERE s.org_id = ${uuid(survivor)} AND s.slug = t.slug)`),
+  );
+  const sourceRenames = new Map(renameRows.map((r) => [r.old_slug, r.new_slug]));
+
+  let renamed = 0;
+  let rewritten = 0;
+  let paused = 0;
+  for (const flow of loserFlows) {
+    let slug = flow.slug;
+    if (survivorSlugs.has(flow.slug)) {
+      let n = 1;
+      let candidate = flowMergeSlugCandidate(flow.slug, n);
+      while (taken.has(candidate)) candidate = flowMergeSlugCandidate(flow.slug, ++n);
+      taken.add(candidate);
+      slug = candidate;
+      renamed += 1;
+    }
+    const nextDefinition = rewriteFlowStepTools(flow.definition, sourceRenames);
+    if (slug === flow.slug && !nextDefinition) continue;
+    if (nextDefinition) rewritten += 1;
+    // An ENABLED flow whose step tools were rewritten no longer matches its
+    // live publication (flow_versions still names the old qualified tool), so
+    // it pauses org_merged in this same statement and must be re-enabled —
+    // which publishes a new row. It keeps enabled_publication_seq
+    // (flows_enabled_publication_chk pairs paused with a publication). Only
+    // `enabled` pauses: a draft cannot be paused (no publication), and an
+    // already paused or disabled flow needs a re-enable anyway. The row is
+    // locked FOR UPDATE above, so the status read is current.
+    const pause = nextDefinition !== null && flow.status === 'enabled';
+    if (pause) paused += 1;
+    await run(sql`
+      UPDATE flows
+         SET slug = ${slug},
+             definition = ${nextDefinition ? sql`${JSON.stringify(nextDefinition)}::jsonb` : sql`definition`},
+             definition_version = definition_version + ${nextDefinition ? sql.raw('1') : sql.raw('0')},${pause ? sql.raw(`
+             status = 'paused',
+             paused_reason = 'org_merged',`) : sql.raw('')}
+             updated_at = GREATEST(now(), webhook_secret_rotated_at + interval '1 millisecond')
+       WHERE id = ${flow.id}::uuid`);
+    // updated_at is set strictly after the webhook secret's rotated_at: a
+    // definition rewrite must never look like "no edit since the mint" (#10270,
+    // flows/versions.ts webhookSecretSurvivesEnable). GREATEST ignores the NULL.
+  }
+
+  const notes: string[] = [...runNotes];
+  if (renamed > 0) {
+    notes.push(`flows: renamed ${renamed} flow(s) from the merged-away org whose slug already existed under the survivor (suffixed _m<n>; nothing deleted)`);
+  }
+  if (rewritten > 0) {
+    notes.push(`flows: rewrote step tool references in ${rewritten} flow(s) to follow renamed external tool sources`);
+  }
+  if (paused > 0) {
+    notes.push(`flows: paused ${paused} enabled flow(s) whose step tool references were rewritten (paused_reason org_merged); re-enable each to publish the rewritten definition`);
+  }
+  return { moved: 0, dropped: 0, notes };
+};
+
+const mergeFlows: CustomMergeExecutor = async (loser, survivor) => ({
+  moved: await run(buildRepoint('flows', loser, survivor)),
+  dropped: 0,
+  notes: [],
+});
+
 /**
  * The `move`-phase half of every `custom` table (which, for all but one of
  * them, is the whole executor).
@@ -1788,8 +2201,10 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   automation_resource_bindings: mergeAutomationResourceBindings,
   tool_sources: mergeToolSources,
   tool_source_tools: mergeToolSourceTools,
+  flows: mergeFlows,
   contacts: mergeContacts,
   backup_configs: mergeBackupConfigs,
+  trust_pages: mergeTrustPages,
   audit_baselines: mergeAuditBaselines,
   service_deliverables: mergeServiceDeliverables,
   ticket_checklist_templates: mergeTicketChecklistTemplates,
@@ -1799,7 +2214,9 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   organization_users: mergeOrganizationUsers,
   api_keys: mergeApiKeys,
   enrollment_keys: mergeEnrollmentKeys,
+  installer_bootstrap_tokens: mergeInstallerBootstrapTokens,
   discovered_assets: moveDiscoveredAssets,
+  learned_networks: moveLearnedNetworks,
   plugin_installations: mergePluginInstallations,
   playbook_definitions: mergePlaybookDefinitions,
   custom_field_definitions: mergeCustomFieldDefinitions,
@@ -1811,7 +2228,9 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   ai_run_artifacts: moveAiRunArtifacts,
   script_executions: moveScriptExecutionsDetachingAiOrigin,
   script_proposals: moveScriptProposals,
+  wisp_operation_promotions: moveWispOperationPromotions,
   diagnostic_access_grants: moveDiagnosticAccessGrants,
+  elevation_requests: moveElevationRequests,
   m365_sync_state: moveM365SnapshotTable,
   m365_users: moveM365SnapshotTable,
   m365_intune_devices: moveM365SnapshotTable,
@@ -1834,10 +2253,16 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
  * contract test asserts that.
  */
 export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
+  // Must run in resolve: predicts mergeToolSources' move-phase slug renames to
+  // rewrite flow step tool references (and renames colliding flow slugs).
+  flows: resolveFlows,
   // Must run in resolve: both colliding identities are revoked before the
   // move pass repoints, so the canonical partial unique indexes cannot 23505.
   caller_verification_subject_bindings: resolveBindingMerge,
   discovered_assets: resolveDiscoveredAssets,
+  // Must run in resolve: identical fingerprints are folded while every row is still under the loser, so the
+  // move-phase repoint of learned_network_gateways cannot hit its (org_id, gateway_mac, gateway_address) unique.
+  learned_networks: resolveLearnedNetworks,
   ticket_drafts: resolveTicketDrafts,
   // Must run in resolve, not move: ai_agents is a PARENT of ai_operator_tasks
   // and would otherwise repoint first. See fenceAiOperatorTasks' header.
@@ -1845,9 +2270,14 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
   // Must run in resolve, not move: `devices` repoints in the move phase and a
   // live proposal targeting one of them would still be consumable.
   script_proposals: fenceScriptProposals,
+  // Resolve, so the survivor's promotions are revoked before any table moves.
+  wisp_operation_promotions: revokeSurvivorWispPromotions,
   // Must run in resolve: `devices` repoints in the move phase and its trigger
   // restamps grants into the survivor org.
   diagnostic_access_grants: fenceDiagnosticAccessGrants,
+  // Must run in resolve (OD4): the devices repoint in the move phase carries
+  // un-actuated requests into the survivor; a live approval must not arrive.
+  elevation_requests: resolveElevationRequests,
   // Must run in resolve: m365_sync_state's composite FK targets
   // m365_connections (repoint-dedupe) and m365_intune_devices's targets
   // devices (plain repoint) — both parents move in the `move` phase.
@@ -1868,7 +2298,8 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
  * loss column is `wouldDrop` sees `api_keys: 4 rows, 0 dropped` and reasonably
  * concludes the merge is non-destructive for their integrations, when in fact
  * all four are about to stop authenticating. Each predicate MUST stay identical
- * to its executor's above (`mergeApiKeys`, `mergeEnrollmentKeys`).
+ * to its executor's above (`mergeApiKeys`, `mergeEnrollmentKeys`,
+ * `mergeInstallerBootstrapTokens`).
  */
 export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string) => SQL>> = {
   api_keys: (loser) => sql`
@@ -1879,6 +2310,10 @@ export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string)
     SELECT count(*)::int AS n FROM enrollment_keys
      WHERE org_id = ${uuid(loser)}
        AND (expires_at IS NULL OR expires_at > now())`,
+  installer_bootstrap_tokens: (loser) => sql`
+    SELECT count(*)::int AS n FROM installer_bootstrap_tokens
+     WHERE org_id = ${uuid(loser)}
+       AND expires_at > now()`,
   // Mirrors fenceAiOperatorTasks' WHERE exactly. Fencing is neither a drop nor
   // a repoint, but it IS an irreversible stop of live automation, so it belongs
   // in the preview beside the other revocations rather than nowhere.
@@ -1897,6 +2332,31 @@ export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string)
 };
 
 /**
+ * The same, for executors that revoke rows of the SURVIVING organization, for
+ * `previewOrgMerge`, which pushes `note(n)` for each entry whose count is
+ * above zero. Keyed by table; `count` takes the survivor's id and MUST stay
+ * identical to its executor's WHERE.
+ */
+export interface SurvivorRevokePreview {
+  count: (survivor: string) => SQL;
+  note: (n: number) => string;
+}
+
+export const CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS: Readonly<Record<string, SurvivorRevokePreview>> = {
+  // revokeSurvivorWispPromotions: every unrevoked promotion of the survivor.
+  wisp_operation_promotions: {
+    count: (survivor) => sql`
+      SELECT count(*)::int AS n FROM wisp_operation_promotions
+       WHERE org_id = ${uuid(survivor)}
+         AND revoked_at IS NULL`,
+    note: (n) =>
+      `this merge will REVOKE ${n} Wisp promotion of the surviving organization — a promotion rests on one `
+      + 'organization\'s own record of proven fixes and the merge changes that record; two people can promote '
+      + 'again once Wisp has new proven results after the merge',
+  },
+};
+
+/**
  * Read-only `SELECT count(*)` mirrors of every custom executor that DELETEs,
  * for `previewOrgMerge`. Tables absent from this map drop nothing, so preview
  * reports `wouldDrop: 0` for them (`contacts`, `backup_configs`,
@@ -1906,9 +2366,16 @@ export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string)
  * `ticket_drafts` drops EVERY loser-org row unconditionally (no collision
  * key), unlike the others below — its mirror is just `loserRows`, matching
  * `resolveTicketDrafts`'s unconditional DELETE.
+ *
+ * `wisp_operation_promotions` is the one entry whose executor deletes nothing:
+ * the loser's rows cannot move and are erased with the loser shell in Phase C,
+ * so they are a loss all the same and are counted here as `loserRows`.
  */
 export const CUSTOM_WOULD_DROP_COUNTS: Readonly<Record<string, (loser: string, survivor: string) => SQL>> = {
   ticket_drafts: (loser) => sql`SELECT count(*)::int AS n FROM ticket_drafts WHERE org_id = ${uuid(loser)}`,
+  // mergeTrustPages deletes the loser's page unconditionally (no collision
+  // key), so the mirror is plain loserRows, like ticket_drafts.
+  trust_pages: (loser) => sql`SELECT count(*)::int AS n FROM trust_pages WHERE org_id = ${uuid(loser)}`,
   // m365 tenant-sync snapshots: resolveM365SnapshotTable deletes EVERY
   // loser-org row unconditionally, so the mirror is plain loserRows.
   m365_sync_state: (loser) => sql`SELECT count(*)::int AS n FROM m365_sync_state WHERE org_id = ${uuid(loser)}`,
@@ -1916,7 +2383,12 @@ export const CUSTOM_WOULD_DROP_COUNTS: Readonly<Record<string, (loser: string, s
   m365_intune_devices: (loser) => sql`SELECT count(*)::int AS n FROM m365_intune_devices WHERE org_id = ${uuid(loser)}`,
   m365_ca_policies: (loser) => sql`SELECT count(*)::int AS n FROM m365_ca_policies WHERE org_id = ${uuid(loser)}`,
   m365_license_skus: (loser) => sql`SELECT count(*)::int AS n FROM m365_license_skus WHERE org_id = ${uuid(loser)}`,
+  // The loser's Wisp promotions never move (org_id is trigger-immutable); they
+  // are erased with the loser shell, so every loser row is a loss, not a move.
+  wisp_operation_promotions: (loser) => sql`SELECT count(*)::int AS n FROM wisp_operation_promotions WHERE org_id = ${uuid(loser)}`,
   discovered_assets: collidingRowCount('discovered_assets', DISCOVERED_ASSET_KEY),
+  // Folded gateways plus merged networks, from the same fingerprint pairing resolveLearnedNetworks uses.
+  learned_networks: learnedNetworkFoldDropCount,
   plugin_installations: collidingRowCount('plugin_installations', ['catalog_id']),
   playbook_definitions: collidingRowCount('playbook_definitions', ['lower({name})']),
   // Without this entry previewOrgMerge would report `custom_field_definitions:

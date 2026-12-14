@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/patching"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 // updateAttempt mirrors uninstallAttempt — each is a single package-manager
@@ -205,6 +206,9 @@ func updateSoftwareLinux(name, version string) error {
 	if isProtectedLinuxPackage(name) {
 		return fmt.Errorf("refusing to update protected package %q", name)
 	}
+	if err := validateLinuxPackageTarget(name); err != nil {
+		return err
+	}
 
 	if err := runUpdateAttempts(name, buildLinuxUpdateAttempts(name, version)); err != nil {
 		return err
@@ -258,8 +262,8 @@ func buildLinuxUpdateAttempts(name, version string) []updateAttempt {
 			// downgrade path (pin older-than installed). runUpdateAttempts tries
 			// each in order until one succeeds; the upgrade verb is a clean no-op
 			// when a downgrade is needed, so the downgrade attempt follows it.
-			{command: "apt-get", args: []string{"install", "--only-upgrade", "-y", aptTarget}},
-			{command: "apt-get", args: []string{"install", "--allow-downgrades", "-y", aptTarget}},
+			aptGetAttempt([]string{"install", "--only-upgrade"}, aptTarget),
+			aptGetAttempt([]string{"install", "--allow-downgrades"}, aptTarget),
 			{command: "dnf", args: []string{"upgrade", "-y", rpmTarget}},
 			{command: "dnf", args: []string{"downgrade", "-y", rpmTarget}},
 			{command: "yum", args: []string{"update", "-y", rpmTarget}},
@@ -272,7 +276,7 @@ func buildLinuxUpdateAttempts(name, version string) []updateAttempt {
 	return []updateAttempt{
 		// apt-get install --only-upgrade is the documented way to bump
 		// a single package; plain `upgrade` is whole-system.
-		{command: "apt-get", args: []string{"install", "--only-upgrade", "-y", name}},
+		aptGetAttempt([]string{"install", "--only-upgrade"}, name),
 		{command: "dnf", args: []string{"upgrade", "-y", name}},
 		{command: "yum", args: []string{"update", "-y", name}},
 		{command: "zypper", args: []string{"update", "-y", name}},
@@ -351,7 +355,7 @@ func installedVersionMatchesPin(installed, pin string) bool {
 func queryInstalledLinuxVersion(name string) (string, error) {
 	if _, err := exec.LookPath("dpkg-query"); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		out, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", name).Output()
+		out, err := procspawn.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", name).Output()
 		cancel()
 		if err == nil {
 			if v := strings.TrimSpace(string(out)); v != "" {
@@ -362,7 +366,7 @@ func queryInstalledLinuxVersion(name string) (string, error) {
 
 	if _, err := exec.LookPath("rpm"); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		out, err := exec.CommandContext(ctx, "rpm", "-q", "--queryformat", "%{VERSION}-%{RELEASE}", name).Output()
+		out, err := procspawn.CommandContext(ctx, "rpm", "-q", "--queryformat", "%{VERSION}-%{RELEASE}", name).Output()
 		cancel()
 		if err == nil {
 			v := strings.TrimSpace(string(out))
@@ -388,8 +392,7 @@ func runUpdateAttempts(softwareName string, attempts []updateAttempt) error {
 
 		attempted++
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		cmd := exec.CommandContext(ctx, attempt.command, attempt.args...)
-		output, err := cmd.CombinedOutput()
+		output, err := attemptCommand(ctx, attempt).CombinedOutput()
 		cancel()
 		sanitizedOutput, outputTruncated := sanitizeUninstallOutput(string(output))
 		lowerOutput := strings.ToLower(sanitizedOutput)

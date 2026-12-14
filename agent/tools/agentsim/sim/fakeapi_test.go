@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,17 +28,34 @@ type fakeAPI struct {
 
 	mu          sync.Mutex
 	counts      map[string]int
-	tokens      map[string]string // agentId -> bearer token
-	devices     map[string]string // deviceId -> agentId
-	sockets     map[string]*fakeSocket
-	pending     map[string][]heartbeat.Command // agentId -> commands for the next heartbeat response
-	results     map[string]string              // commandId -> "ws" | "http"
-	pongCount   int
-	enroll429   int
-	rejectWS    bool
-	pingEvery   time.Duration
-	nextAgent   int
-	nextCommand int
+	crawlPaths  []string // raw request paths that keyed to RouteCrawlConfig
+	crawlStatus int      // crawl-config answer; 0 = 404 (module not loaded)
+	crawlBody   string   // body of a 200 crawl-config answer
+	// unifiCollectors is how many collector configs unifi-collectors returns;
+	// unifiHint adds configUpdate.unifi_collectors_assigned=true to heartbeats.
+	unifiCollectors int
+	unifiHint       bool
+	tokens          map[string]string // agentId -> bearer token
+	devices         map[string]string // deviceId -> agentId
+	sockets         map[string]*fakeSocket
+	pending         map[string][]heartbeat.Command // agentId -> commands for the next heartbeat response
+	results         map[string]string              // commandId -> "ws" | "http"
+	pongCount       int
+	enroll429       int
+	rejectWS        bool
+	pingEvery       time.Duration
+	nextAgent       int
+	nextCommand     int
+	// holdHeartbeat, when set, blocks every heartbeat until it is closed.
+	holdHeartbeat chan struct{}
+	// /metrics/scrape: 401 unless "Bearer scrapeToken", else scrapeBody.
+	scrapeToken, scrapeBody string
+}
+
+func (f *fakeAPI) setScrape(token, body string) {
+	f.mu.Lock()
+	f.scrapeToken, f.scrapeBody = token, body
+	f.mu.Unlock()
 }
 
 type fakeSocket struct {
@@ -78,9 +96,24 @@ func pathSegment(path string, i int) string {
 }
 
 func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/metrics/scrape" { // not agent traffic: never counted
+		f.mu.Lock()
+		tok, body := f.scrapeToken, f.scrapeBody
+		f.mu.Unlock()
+		if tok == "" || r.Header.Get("Authorization") != "Bearer "+tok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		_, _ = io.WriteString(w, body)
+		return
+	}
 	route := RouteKey(r.Method, r.URL.Path)
 	f.mu.Lock()
 	f.counts[route]++
+	if route == RouteCrawlConfig {
+		f.crawlPaths = append(f.crawlPaths, r.URL.Path)
+	}
 	f.mu.Unlock()
 	switch {
 	case route == RouteEnroll:
@@ -98,7 +131,23 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(route, "POST /devices/"):
 		f.dispatch(w, r)
 	case route == RouteCrawlConfig:
-		http.NotFound(w, r) // workspace module not loaded
+		f.mu.Lock()
+		status := f.crawlStatus
+		f.mu.Unlock()
+		if status == 0 {
+			http.NotFound(w, r) // workspace module not loaded
+			return
+		}
+		if status == http.StatusOK {
+			f.mu.Lock()
+			body := f.crawlBody
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+			return
+		}
+		writeJSON(w, status, map[string]any{"error": "crawl-config test answer"})
 	case route == RouteWSUpgrade:
 		f.upgrade(w, r)
 	case !f.authorized(r):
@@ -106,7 +155,14 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case route == RouteHeartbeat:
 		f.heartbeat(w, r)
 	case route == RouteUnifi:
-		writeJSON(w, http.StatusOK, map[string]any{"collectors": []any{}})
+		f.mu.Lock()
+		n := f.unifiCollectors
+		f.mu.Unlock()
+		collectors := make([]any, n)
+		for i := range collectors {
+			collectors[i] = map[string]any{"id": "c"}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"collectors": collectors})
 	case route == RouteCommandResult:
 		f.mu.Lock()
 		f.results[pathSegment(r.URL.Path, 5)] = "http"
@@ -172,10 +228,21 @@ func (f *fakeAPI) heartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	agentID := pathSegment(r.URL.Path, 3)
 	f.mu.Lock()
+	hold := f.holdHeartbeat
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	f.mu.Lock()
 	cmds := f.pending[agentID]
 	delete(f.pending, agentID)
+	hint := f.unifiHint
 	f.mu.Unlock()
-	writeJSON(w, http.StatusOK, heartbeat.HeartbeatResponse{Commands: cmds})
+	resp := heartbeat.HeartbeatResponse{Commands: cmds}
+	if hint {
+		resp.ConfigUpdate = map[string]any{"unifi_collectors_assigned": true}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
@@ -288,12 +355,22 @@ func (f *fakeAPI) dropSockets() {
 	}
 }
 
-func (f *fakeAPI) count(route string) int       { f.mu.Lock(); defer f.mu.Unlock(); return f.counts[route] }
+func (f *fakeAPI) count(route string) int { f.mu.Lock(); defer f.mu.Unlock(); return f.counts[route] }
+func (f *fakeAPI) crawlConfigPaths() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.crawlPaths)
+}
 func (f *fakeAPI) result(id string) string      { f.mu.Lock(); defer f.mu.Unlock(); return f.results[id] }
 func (f *fakeAPI) pongs() int                   { f.mu.Lock(); defer f.mu.Unlock(); return f.pongCount }
 func (f *fakeAPI) setRejectWS(v bool)           { f.mu.Lock(); f.rejectWS = v; f.mu.Unlock() }
 func (f *fakeAPI) setPingEvery(d time.Duration) { f.mu.Lock(); f.pingEvery = d; f.mu.Unlock() }
 func (f *fakeAPI) setEnroll429(n int)           { f.mu.Lock(); f.enroll429 = n; f.mu.Unlock() }
+func (f *fakeAPI) setHoldHeartbeat(c chan struct{}) {
+	f.mu.Lock()
+	f.holdHeartbeat = c
+	f.mu.Unlock()
+}
 func (f *fakeAPI) socketFor(agentID string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -317,6 +394,7 @@ func testConfig(f *fakeAPI, dir string) Config {
 	cfg.Retry = httputil.RetryConfig{MaxRetries: 0, InitialDelay: 10 * ms, MaxDelay: 10 * ms, BackoffFactor: 2}
 	cfg.RequestTimeout = 2 * time.Second
 	cfg.CommandDelay = 5 * ms
+	cfg.wsPaceScale = 0.001 // shipped reconnect waits are seconds; tests pace in milliseconds
 	return cfg
 }
 

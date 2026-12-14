@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Bot, Link2 } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
 import AutomationForm, { type ActionFormValues, type AutomationFormValues } from './AutomationForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
@@ -17,6 +17,9 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
+import { conversionErrorMessage } from './conversion/conversionApi';
+import { AutomationSaveWarnings } from './AutomationSaveWarnings';
+import { parseGroupTargetWarnings } from '@/lib/groupExecutionVerdicts';
 
 type Site = { id: string; name: string };
 type Group = { id: string; name: string };
@@ -178,16 +181,33 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // over the agent-managed notice below since a monitor-compiled automation
   // is never also agent-owned in practice.
   const [managedByMonitorId, setManagedByMonitorId] = useState<string | null>(null);
+  // #5221 W06: a Job switched to a flow is frozen (the API 409s
+  // `automation_converted`); show where it lives now instead of the editor.
+  const [movedToFlowId, setMovedToFlowId] = useState<string | null>(null);
+  // #8599: the stored owner org (null/undefined for a partner-wide automation).
+  // Scopes the group picker and decides which target modes are offered.
+  const [storedOwnerOrgId, setStoredOwnerOrgId] = useState<string>();
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [scripts, setScripts] = useState<Script[]>([]);
   const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>([]);
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
+  // #13871: a save answered with warnings (a chosen group runs on no device)
+  // stays on the page to show them instead of returning to the list.
+  const [savedWarnings, setSavedWarnings] = useState<{ warnings: string[]; groupIds: string[] } | null>(null);
 
   // Ownership axis (#2133, mirrors software/ComplianceDashboard #2126):
   // partner-scope creators may own an automation partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  // JWT claims exist only in the browser, so the server always renders the
+  // claims-less (org-scope) markup. Reveal the partner-only owner selector after
+  // mount so the first client render matches it and hydration stays clean (#12601).
+  // The ownerScope default also feeds markup (partner-wide narrows the target
+  // modes), so it is held at the server value until mount and the form is
+  // remounted (key) with the real default; nothing is typed yet at that point.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const fetchAutomation = useCallback(async () => {
     if (!automationId || isNew) return;
@@ -203,6 +223,11 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const automation = data.automation ?? data;
       setManagedByAgentId(asString(automation.managedByAgentId) ?? null);
       setManagedByMonitorId(asString(automation.managedByMonitorId) ?? null);
+      const conversion = isPlainRecord(automation.conversion) ? automation.conversion : null;
+      setMovedToFlowId(
+        conversion && conversion.state === 'switched' ? asString(conversion.flowId) ?? null : null,
+      );
+      setStoredOwnerOrgId(asString(automation.orgId));
 
       const trigger = isPlainRecord(automation.trigger)
         ? automation.trigger
@@ -236,6 +261,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         : [{ type: 'run_script' as const }];
 
       setDefaultValues({
+        // orgId NULL = partner-wide (#2133). Only an explicit null counts: a
+        // payload without the field is treated as org-owned.
+        ownerScope: automation.orgId === null ? 'partner' : 'organization',
         name: asString(automation.name) ?? '',
         description: asString(automation.description),
         triggerType,
@@ -385,12 +413,33 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const url = isNew ? '/automations' : `/automations/${automationId}`;
       const method = isNew ? 'POST' : 'PUT';
 
-      await runAction({
+      const warnings = await runAction({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
+        parseSuccess: parseGroupTargetWarnings,
         errorFallback: t('automationEditPage.errors.save'),
         successMessage: t('common:states.saved'),
+        // #8599: the API names the offending groups/devices; put that behind a
+        // sentence that says what is wrong rather than a bare id list.
+        // PARTNER_GROUP_TARGET_UNSUPPORTED has an `errors:` text written for
+        // configuration policies, which runAction puts in `message`; on this
+        // form the server's own `error` is the true reason.
+        friendly: (code, message, body) => {
+          if (code === 'INVALID_TARGET') return t('automationEditPage.errors.invalidTarget', { detail: message });
+          if (code === 'PARTNER_GROUP_TARGET_UNSUPPORTED') {
+            const serverError = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+            return t('automationEditPage.errors.invalidTarget', {
+              detail: typeof serverError === 'string' && serverError ? serverError : message,
+            });
+          }
+          return conversionErrorMessage(code);
+        },
       });
 
+      if (warnings.length > 0) {
+        const target = payload.conditions as Partial<DeploymentTargetConfig> | undefined;
+        setSavedWarnings({ warnings, groupIds: target?.type === 'groups' ? target.groupIds ?? [] : [] });
+        return;
+      }
       void navigateTo('/jobs');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -463,7 +512,29 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       )}
 
-      {managedByMonitorId ? (
+      {savedWarnings ? (
+        <AutomationSaveWarnings
+          warnings={savedWarnings.warnings}
+          groupIds={savedWarnings.groupIds}
+          groupName={(id) => groups.find((group) => group.id === id)?.name}
+          onDone={handleCancel}
+        />
+      ) : movedToFlowId ? (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
+          <div className="flex items-center gap-2">
+            <ArrowRightLeft className="h-5 w-5 text-primary" />
+            <h2 className="text-sm font-semibold">{t('flows:conversion.state.switched')}</h2>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">{t('flows:conversion.panel.switchedNote')}</p>
+          <a
+            href={`/flows/${movedToFlowId}`}
+            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            data-testid="automation-moved-flow-link"
+          >
+            {t('flows:conversion.panel.openFlow')}
+          </a>
+        </div>
+      ) : managedByMonitorId ? (
         <div
           className="rounded-lg border border-blue-500/40 bg-blue-500/10 p-6"
           data-testid="automation-managed-notice"
@@ -500,11 +571,13 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : (
         <AutomationForm
+          key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
-          defaultValues={isNew ? { ownerScope: defaultOwnerScope, ...defaultValues } : defaultValues}
+          defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
-          showOwnerScope={isNew && isPartnerScope}
+          showOwnerScope={isNew && isPartnerScope && mounted}
+          ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
           loading={saving}
           sites={sites}

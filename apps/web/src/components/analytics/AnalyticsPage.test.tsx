@@ -9,6 +9,7 @@ vi.mock('../../stores/auth', () => ({
     statusText: 'OK',
     json: vi.fn().mockResolvedValue({ data: [] }),
   }),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 import AnalyticsPage from './AnalyticsPage';
@@ -17,5 +18,13 @@ describe('AnalyticsPage date-range select accessible name (#7156)', () => {
   it('gives the date-range select a real accessible name', async () => {
     render(<AnalyticsPage />);
     expect(await screen.findByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
+  });
+});
+
+describe('AnalyticsPage maturity label', () => {
+  it('the heading carries the analytics Beta badge', async () => {
+    render(<AnalyticsPage />);
+    const badge = await screen.findByTestId('maturity-badge-analytics');
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(badge);
   });
 });

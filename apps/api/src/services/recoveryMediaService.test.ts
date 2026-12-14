@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // stack at module load; none of it is exercised by resolveBackupBinary.
 // `safeFetch` (now on the download path) calls `assertOutsideHeldDbContext`,
 // so the `../db` mock has to expose it or the import fails at call time.
+const redirectInits = vi.hoisted(() => [] as unknown[]);
 vi.mock('../db', () => ({ db: {}, assertOutsideHeldDbContext: vi.fn() }));
 vi.mock('./recoveryBootstrap', () => ({
   asRecord: (v: unknown) => (v && typeof v === 'object' ? v : {}),
@@ -24,7 +25,10 @@ vi.mock('./recoveryBootstrap', () => ({
 // `recoveryMediaService.redirect.test.ts` + `urlSafety.test.ts`.
 vi.mock('./urlSafety', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./urlSafety')>()),
-  safeFetchFollowingRedirects: (url: string) => globalThis.fetch(url),
+  safeFetchFollowingRedirects: (url: string, init?: unknown) => {
+    redirectInits.push(init);
+    return globalThis.fetch(url);
+  },
 }));
 vi.mock('./recoverySigning', () => ({
   getRecoverySigningKey: () => null,
@@ -32,7 +36,7 @@ vi.mock('./recoverySigning', () => ({
   signRecoveryArtifact: vi.fn(),
 }));
 
-import { resolveBackupBinary } from './recoveryMediaService';
+import { resolveBackupBinary, uploadRecoveryArtifactFile, downloadRecoveryArtifactFile } from './recoveryMediaService';
 
 function makeSignedBackupManifest(assetName: string, assetBuffer: Buffer) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -107,6 +111,26 @@ describe('resolveBackupBinary (github mode, spec 3d)', () => {
       sha256: createHash('sha256').update(bytes).digest('hex'),
       manifestVersion: 'v1.2.3',
     });
+  });
+
+  it('leaves the binary download to the size-scaled default bound, not a fixed total (#12788)', async () => {
+    // The binary's size is only known from the response (the manifest is read
+    // after the download), so the download sets no fixed `deadlineMs`: the
+    // default bound gives the body time for its Content-Length at 64 KiB/s
+    // (urlSafety.overallDeadline.test.ts), where a fixed 10 min would cut off a
+    // large binary on a slow link. A declared size counts only up to
+    // `maxBytes`, so the download must pass one.
+    const bytes = Buffer.from('backup binary bytes');
+    const signed = makeSignedBackupManifest('breeze-backup-linux-amd64', bytes);
+    process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+    stubFetch('breeze-backup-linux-amd64', bytes, signed);
+    redirectInits.length = 0;
+
+    await resolveBackupBinary('linux', 'amd64', workingDir);
+    // The first call is the binary download; the manifest pair follows it.
+    const init = redirectInits[0] as { deadlineMs?: number; maxBytes?: number } | undefined;
+    expect(init?.deadlineMs).toBeUndefined();
+    expect(init?.maxBytes).toBe(512 * 1024 * 1024);
   });
 
   it('fails closed when the downloaded bytes do not match the manifest hash', async () => {
@@ -248,5 +272,30 @@ describe('buildLaunchScript / buildBundleReadme (binary signature verification)'
     });
     expect(readme).toMatch(/minisign/i);
     expect(readme).toMatch(/verif/i);
+  });
+});
+
+
+describe('API-host local recovery artifact I/O', () => {
+  it('requires operator approval and permits bounded artifact publication/download', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'breeze-media-local-'));
+    const destination = join(root, 'org-1', 'destination');
+    const input = join(root, 'input');
+    const output = join(root, 'output');
+    await mkdir(destination, { recursive: true });
+    await writeFile(input, 'artifact');
+    const storage = { provider: 'local' as const, orgId: 'org-1', configId: 'destination', rootPath: destination, storageKey: 'recovery/new/artifact', downloadFilename: 'artifact' };
+    try {
+      vi.stubEnv('BACKUP_LOCAL_ROOT', '');
+      await expect(uploadRecoveryArtifactFile(storage, input)).rejects.toThrow('unavailable');
+      await expect(downloadRecoveryArtifactFile(storage, output)).rejects.toThrow('unavailable');
+      vi.stubEnv('BACKUP_LOCAL_ROOT', root);
+      await uploadRecoveryArtifactFile(storage, input);
+      await downloadRecoveryArtifactFile(storage, output);
+      expect(await readFile(output, 'utf8')).toBe('artifact');
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

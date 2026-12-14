@@ -2,6 +2,10 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { endOfLocalDayIso, localDateInputValue } from '@/lib/localDate';
+import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
+import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
+import McpToolListModeField from '../shared/McpToolListModeField';
 
 export type ApiKeyScope = {
   id: string;
@@ -31,6 +35,10 @@ export type ApiKeyFormValues = {
   expiresAt: string | null;
   rateLimit: number | null;
   scopes: string[];
+  /** MCP tool areas (B-W02 #6156). `null` = every tool; always `null` unless an `ai:*` scope is checked. */
+  mcpDomains: McpGrantableDomain[] | null;
+  /** MCP tool list mode (#12429). `null` = inherit; absent unless an `ai:*` scope is checked. */
+  mcpToolListMode?: McpToolListMode | null;
   /** Target org, set by the in-form selector when no org context is active. */
   orgId?: string;
 };
@@ -44,6 +52,8 @@ type ApiKeyFormProps = {
   description?: string;
   initialValues?: Partial<ApiKeyFormValues>;
   isAdmin?: boolean;
+  /** What a key with no mode of its own is shown (#12429). */
+  mcpToolListDefault?: McpToolListMode;
   /** When set, the form requires picking a target org (fleet view: no org
    * context to inherit — keys are org-scoped objects). */
   organizations?: Array<{ id: string; name: string }>;
@@ -176,9 +186,11 @@ export default function ApiKeyForm({
   description = 'Create a new API key with specific permissions.',
   initialValues,
   isAdmin = false,
+  mcpToolListDefault = 'full',
   organizations
 }: ApiKeyFormProps) {
   const { t } = useTranslation('settings');
+  const { t: tc } = useTranslation('common');
   const [name, setName] = useState(initialValues?.name ?? '');
   const [expiresAt, setExpiresAt] = useState(initialValues?.expiresAt ?? '');
   const [neverExpires, setNeverExpires] = useState(!initialValues?.expiresAt);
@@ -186,9 +198,15 @@ export default function ApiKeyForm({
     initialValues?.rateLimit?.toString() ?? ''
   );
   const [scopes, setScopes] = useState<string[]>(initialValues?.scopes ?? []);
+  const [mcpDomains, setMcpDomains] = useState<McpGrantableDomain[] | null>(initialValues?.mcpDomains ?? null);
+  const [mcpToolListMode, setMcpToolListMode] = useState<McpToolListMode | null>(initialValues?.mcpToolListMode ?? null);
   const [orgId, setOrgId] = useState(initialValues?.orgId ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const needsOrgPick = !!organizations && organizations.length > 0;
+  // Tool domains only mean something for the AI/MCP interface, so the picker
+  // (and a non-null selection) exists only while an `ai:*` scope is checked.
+  const hasAiScope = scopes.some(s => s.startsWith('ai:'));
+  const mcpDomainsValid = !hasAiScope || isMcpDomainSelectionValid(mcpDomains);
 
   const handleScopeToggle = (scopeId: string) => {
     setScopes(prev =>
@@ -214,8 +232,18 @@ export default function ApiKeyForm({
       newErrors.name = 'Name must be 100 characters or less';
     }
 
-    if (!neverExpires && !expiresAt) {
-      newErrors.expiresAt = 'Expiration date is required when not set to never expire';
+    if (!neverExpires) {
+      if (!expiresAt) {
+        newErrors.expiresAt = 'Expiration date is required when not set to never expire';
+      } else {
+        // Sent as the end of the picked day in the user's timezone (#9654).
+        const iso = endOfLocalDayIso(expiresAt);
+        if (!iso) {
+          newErrors.expiresAt = 'Enter a valid expiration date';
+        } else if (new Date(iso).getTime() <= Date.now()) {
+          newErrors.expiresAt = 'Expiration date must be today or later';
+        }
+      }
     }
 
     if (rateLimit && (isNaN(Number(rateLimit)) || Number(rateLimit) < 1)) {
@@ -237,13 +265,16 @@ export default function ApiKeyForm({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!validate()) return;
+    if (!validate() || !mcpDomainsValid) return;
 
     await onSubmit({
       name: name.trim(),
-      expiresAt: neverExpires ? null : expiresAt || null,
+      // validate() guarantees a parseable date here when a date is required.
+      expiresAt: neverExpires ? null : endOfLocalDayIso(expiresAt),
       rateLimit: rateLimit ? Number(rateLimit) : null,
       scopes,
+      mcpDomains: hasAiScope ? mcpDomains : null,
+      ...(hasAiScope ? { mcpToolListMode } : {}),
       ...(needsOrgPick ? { orgId } : {})
     });
   };
@@ -307,7 +338,7 @@ export default function ApiKeyForm({
 
           {/* Expiration */}
           <div className="space-y-2">
-            <label className="text-sm font-medium">{t('apiKeyForm.expiration')}</label>
+            <label htmlFor="api-key-expires-at" className="text-sm font-medium">{t('apiKeyForm.expiration')}</label>
             <div className="flex items-center gap-4">
               <label className="flex items-center gap-2 text-sm">
                 <input
@@ -320,10 +351,12 @@ export default function ApiKeyForm({
             </div>
             {!neverExpires && (
               <input
+                id="api-key-expires-at"
+                data-testid="api-key-expires-at"
                 type="date"
                 value={expiresAt}
                 onChange={e => setExpiresAt(e.target.value)}
-                min="2024-01-15"
+                min={localDateInputValue()}
                 className={cn(
                   'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring',
                   errors.expiresAt && 'border-destructive focus:ring-destructive'
@@ -411,6 +444,32 @@ export default function ApiKeyForm({
             {errors.scopes && <p className="text-xs text-destructive">{errors.scopes}</p>}
           </div>
 
+          {/* MCP tool areas — only relevant when the key can reach the AI/MCP interface */}
+          {hasAiScope && (
+            <div className="space-y-2" data-testid="api-key-mcp-domains-section">
+              <McpDomainPicker
+                idPrefix="api-key"
+                value={mcpDomains}
+                onChange={setMcpDomains}
+                disabled={loading}
+              />
+              <p className="text-xs text-muted-foreground">{tc('longTail.mcpDomains.apiKeyHint')}</p>
+            </div>
+          )}
+
+          {/* MCP tool list — presentation only, same relevance rule as the areas above */}
+          {hasAiScope && (
+            <McpToolListModeField
+              idPrefix="api-key"
+              variant="key"
+              value={mcpToolListMode}
+              effective={null}
+              deploymentDefault={mcpToolListDefault}
+              onChange={setMcpToolListMode}
+              disabled={loading}
+            />
+          )}
+
           {/* Actions */}
           <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
             <button
@@ -421,7 +480,7 @@ export default function ApiKeyForm({
               {t('apiKeyForm.cancel')}</button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !mcpDomainsValid}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? t('apiKeyForm.creating') : t('apiKeyForm.createKey')}

@@ -9,18 +9,22 @@ import {
   softwarePolicies,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { managedSoftwarePolicyRefusal } from '../services/securityAgents/managedSoftwarePolicyGuard';
 import { writeRouteAudit } from '../services/auditEvents';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import {
+  cleanupSoftwarePolicyElevations,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
 } from '../services/softwarePolicyService';
 import { computeInstallPreviewEligibleDeviceCount } from '../services/softwarePolicyInstallPreview';
+import { getSoftwarePolicyCoverage } from '../services/softwarePolicyCoverage';
 import {
   MAX_REMEDIATION_DEVICES,
   implicitRemediationConditions,
   queryRemediationPreview,
+  remediationCoveredDeviceIds,
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -28,7 +32,6 @@ import { assertMayArmInstall } from '../services/softwarePolicyAuthorization';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
-import { requestPamCleanup } from '../services/pamActuationLifecycle';
 
 export const softwarePoliciesRoutes = new Hono();
 const requireSoftwarePolicyRead = requirePermission(
@@ -104,6 +107,13 @@ const listPoliciesQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
+// #6960: only the security_agents generator sets managed_by_link_id. Named in
+// both write schemas so a client that sends it gets a 400 instead of a silent
+// strip that would look like it took effect.
+const managedByLinkIdNotSettable = z
+  .never({ error: 'managedByLinkId is set only by a configuration policy and cannot be written here' })
+  .optional();
+
 const createPolicySchema = z.object({
   orgId: z.string().guid().optional(),
   // Ownership axis (#2126, mirroring config policies #1724). 'organization'
@@ -118,6 +128,7 @@ const createPolicySchema = z.object({
   rules: softwareRulesSchema,
   enforceMode: z.boolean().optional(),
   remediationOptions: remediationOptionsSchema.optional(),
+  managedByLinkId: managedByLinkIdNotSettable,
 });
 
 const updatePolicySchema = z.object({
@@ -128,6 +139,7 @@ const updatePolicySchema = z.object({
   isActive: z.boolean().optional(),
   enforceMode: z.boolean().optional(),
   remediationOptions: remediationOptionsSchema.optional(),
+  managedByLinkId: managedByLinkIdNotSettable,
 });
 
 const violationsQuerySchema = z.object({
@@ -191,50 +203,17 @@ function softwarePolicyAccessCondition(auth: AuthContext): SQL | undefined {
   return orgCond;
 }
 
-type SoftwarePolicyTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-export async function cleanupSoftwarePolicyElevations(
-  tx: SoftwarePolicyTx,
-  policyId: string,
-): Promise<number> {
-  const result = await tx.execute<{ id: string }>(sql`
-    WITH matching AS (
-      SELECT id
-      FROM elevation_requests
-      WHERE metadata->>'software_policy_match_id' = ${policyId}
-        AND status IN ('approved', 'auto_approved', 'actuating')
-      FOR UPDATE
-    )
-    UPDATE elevation_requests AS request
-    SET status = 'revoked',
-        revoked_at = now(),
-        revision = request.revision + 1,
-        updated_at = now()
-    FROM matching
-    WHERE request.id = matching.id
-      AND request.status IN ('approved', 'auto_approved', 'actuating')
-    RETURNING request.id
-  `);
-  const rows = (result as { rows?: Array<{ id: string }> }).rows ?? [];
-  for (const row of rows) {
-    await requestPamCleanup(tx, {
-      elevationRequestId: row.id,
-      cause: 'policy_removed',
-    });
-  }
-  return rows.length;
-}
-
-async function getPolicyWithAccess(policyId: string, auth: AuthContext) {
+async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?: { forUpdate?: boolean }) {
   const conditions: SQL[] = [eq(softwarePolicies.id, policyId)];
   const accessCondition = softwarePolicyAccessCondition(auth);
   if (accessCondition) conditions.push(accessCondition);
 
-  const [policy] = await db
+  const query = db
     .select()
     .from(softwarePolicies)
     .where(and(...conditions))
     .limit(1);
+  const [policy] = options?.forUpdate ? await query.for('update') : await query;
 
   return policy ?? null;
 }
@@ -617,6 +596,36 @@ softwarePoliciesRoutes.get(
   }
 );
 
+// #9635 — which devices this policy actually governs. A device follows ONE
+// software policy (closest assignment, then priority, then age), so a policy
+// can be assigned yet govern no device; the web shows "applies to 0 devices /
+// overridden by X" from this. Read-only, same gates as install-preview.
+softwarePoliciesRoutes.get(
+  '/:id/coverage',
+  requireSoftwarePolicyRead,
+  zValidator('param', policyIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const { id } = c.req.valid('param');
+
+    const policy = await getPolicyWithAccess(id, auth);
+    if (!policy) {
+      return c.json({ error: 'Policy not found' }, 404);
+    }
+
+    let opts: { restrictToDeviceIds?: string[] } = {};
+    if (perms?.allowedSiteIds && auth.orgId) {
+      if (perms.allowedSiteIds.length === 0) {
+        return c.json({ data: { assignedDeviceCount: 0, appliesToDeviceCount: 0, overriddenBy: [] } });
+      }
+      opts = { restrictToDeviceIds: (await resolveSiteAllowedDeviceIds(auth.orgId, perms)) ?? [] };
+    }
+
+    return c.json({ data: await getSoftwarePolicyCoverage(policy.id, opts) });
+  }
+);
+
 softwarePoliciesRoutes.patch(
   '/:id',
   requireSoftwarePolicyWrite,
@@ -631,7 +640,10 @@ softwarePoliciesRoutes.patch(
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
 
-    const policy = await getPolicyWithAccess(id, auth);
+    // Locked for the rest of the request transaction: every gate below judges
+    // the policy as it stands when this update lands, not an earlier version
+    // a concurrent edit (e.g. adding executable rules) has since replaced.
+    const policy = await getPolicyWithAccess(id, auth, { forUpdate: true });
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
@@ -642,6 +654,10 @@ softwarePoliciesRoutes.patch(
     if (policy.orgId === null && !canManagePartnerWidePolicies(auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
+
+    // #6960: a generated (security_agents) policy is owned by its config policy.
+    const managed = await managedSoftwarePolicyRefusal(policy);
+    if (managed) return c.json(managed, 409);
 
     // #5505 D3: evaluated over the POST-WRITE merged state — the stored row
     // overlaid with this body — so editing an ALREADY-armed policy is gated
@@ -664,15 +680,16 @@ softwarePoliciesRoutes.patch(
       }
     }
 
-    // PAM authority (#5480): setting/changing rules.executable[], or
-    // switching mode on a policy that carries executable[], feeds the PAM
+    // PAM authority (#5480): setting/changing rules.executable[], switching
+    // mode on a policy that carries executable[], or setting such a policy
+    // active again (an inactive or deleted one) feeds the PAM
     // auto-approve/auto-deny bridge — needs pam.manage_policy on top of the
     // devices:write this route already carries.
     const storedRules = policy.rules as { executable?: unknown[] } | null | undefined;
     const execRulesDenied = await assertMayManageExecutableRules(
       c,
-      { mode: policy.mode, executable: storedRules?.executable },
-      { mode: payload.mode, executable: normalizedRules?.executable }
+      { mode: policy.mode, executable: storedRules?.executable, isActive: policy.isActive },
+      { mode: payload.mode, executable: normalizedRules?.executable, isActive: payload.isActive }
     );
     if (execRulesDenied) return execRulesDenied;
 
@@ -776,6 +793,10 @@ softwarePoliciesRoutes.delete(
     if (policy.orgId === null && !canManagePartnerWidePolicies(auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
+
+    // #6960: removed by deleting or editing its config policy, never directly.
+    const managed = await managedSoftwarePolicyRefusal(policy);
+    if (managed) return c.json(managed, 409);
 
     try {
       await db.transaction(async (tx) => {
@@ -987,6 +1008,11 @@ softwarePoliciesRoutes.post(
       return c.json({ error: 'Policy not found' }, 404);
     }
 
+    // #6960: manual remediation authorizes uninstall independently of the
+    // policy's own autoUninstall, which a generated policy never sets.
+    const managed = await managedSoftwarePolicyRefusal(policy);
+    if (managed) return c.json(managed, 409);
+
     if (policy.mode === 'audit') {
       return c.json({ error: 'Remediation is not available for audit-only policies' }, 400);
     }
@@ -1003,6 +1029,8 @@ softwarePoliciesRoutes.post(
     }
 
     let targetDeviceIds = parsed.data.deviceIds ?? [];
+    /** Named devices in the caller's scope that the policy does not cover when this runs. */
+    let notCovered = 0;
 
     // Site is an app-layer-only authz axis (RLS does not defend it). A
     // site-restricted org user must not remediate devices in sites outside
@@ -1033,7 +1061,9 @@ softwarePoliciesRoutes.post(
         .select({ id: devices.id })
         .from(devices)
         .where(and(...deviceConditions));
-      targetDeviceIds = allowedDevices.map((device) => device.id);
+      // Only devices the policy covers when this runs (the preview selected the same way).
+      targetDeviceIds = await remediationCoveredDeviceIds(policy.id, allowedDevices.map((device) => device.id));
+      notCovered = allowedDevices.length - targetDeviceIds.length;
     } else {
       // Legacy empty-body path: the server resolves the set on its own. The
       // web UI no longer uses it (#3616) — it previews via GET
@@ -1042,6 +1072,7 @@ softwarePoliciesRoutes.post(
         policy.id,
         auth.orgCondition(devices.orgId),
         siteAllowedDeviceIds,
+        await remediationCoveredDeviceIds(policy.id),
       );
       if (!complianceConditions) {
         return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
@@ -1058,7 +1089,7 @@ softwarePoliciesRoutes.post(
     }
 
     if (targetDeviceIds.length === 0) {
-      return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
+      return c.json({ message: 'No matching violating devices found for remediation', queued: 0, notCovered });
     }
 
     let queued: number;
@@ -1104,6 +1135,7 @@ softwarePoliciesRoutes.post(
       actorId: auth.user.id,
       details: {
         requestedCount: targetDeviceIds.length,
+        notCovered,
         queued,
       },
     }).catch((err) => {
@@ -1118,6 +1150,7 @@ softwarePoliciesRoutes.post(
       resourceName: policy.name,
       details: {
         requestedCount: targetDeviceIds.length,
+        notCovered,
         queued,
       },
     });
@@ -1126,6 +1159,7 @@ softwarePoliciesRoutes.post(
       message: `Remediation scheduled for ${queued} device(s)`,
       queued,
       deviceIds: targetDeviceIds,
+      notCovered,
     });
   }
 );

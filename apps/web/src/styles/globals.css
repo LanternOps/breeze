@@ -21,21 +21,22 @@
 @import '@fontsource/plus-jakarta-sans/latin-ext-600.css';
 @import '@fontsource/plus-jakarta-sans/latin-ext-700.css';
 
-/* Condensed document theme fonts (Task 12) — Barlow Condensed for headings,
-   DM Sans for body copy, scoped to [data-doc-theme='condensed'] documents
-   only (see the rule near the end of this file). Declared unconditionally,
-   same as the app fonts above: a browser only fetches a face when a matched
-   element actually uses it, so a 'classic' document downloads nothing. Plain
-   @import (no `layer(base)`) for the same cascade-ordering reason as above. */
-@import '@fontsource/barlow-condensed/600.css';
-@import '@fontsource/dm-sans/400.css';
-@import '@fontsource/dm-sans/500.css';
-@import '@fontsource/dm-sans/700.css';
+/* @breeze/document-ui/document.css — the customer-document paper and its
+   fonts (Hanken Grotesk, Literata, Barlow Condensed, DM Sans). Imported here,
+   above tailwindcss, for the same reason as the faces above: Vite's
+   postcss-import drops any @import that isn't first. Plain @import (no
+   `layer(...)`) for the same cascade-ordering reason. */
+@import '@breeze/document-ui/document.css';
 
 @import 'tailwindcss';
 
 @plugin '@tailwindcss/forms';
 @plugin '@tailwindcss/typography';
+
+/* Tailwind v4 does not scan workspace packages on its own: the document-ui
+   components' utilities (and the probe class the built-CSS test looks for)
+   would otherwise never be emitted. */
+@source '../../../../packages/document-ui/src/**/*.{ts,tsx}';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -77,6 +78,13 @@
   --color-warning: hsl(var(--warning));
   --color-warning-foreground: hsl(var(--warning-foreground));
   --color-warning-strong: hsl(var(--warning-strong));
+
+  /* Semantic ink: small text on the card or on the hue's own tint (see the
+     --*-ink notes in :root below). */
+  --color-primary-ink: hsl(var(--primary-ink));
+  --color-success-ink: hsl(var(--success-ink));
+  --color-warning-ink: hsl(var(--warning-ink));
+  --color-destructive-ink: hsl(var(--destructive-ink));
 
   /* web-only vs portal: the info color pair (portal has no --color-info).
      The sans family is intentionally NOT mapped here — see the NB below. */
@@ -148,6 +156,12 @@
 @utility animate-in {
   /* Entrance animation — fade up from below */
   animation: fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility bell-ring {
+  /* Header bell swing when a new notification arrives */
+  animation: bell-ring 0.8s ease-in-out 2;
+  transform-origin: 50% 10%;
 }
 
 @utility slide-in-right {
@@ -34260,6 +34274,9 @@
 
     /* Warm slate-blue primary — not default Tailwind blue */
     --primary: 225 62% 48%;
+    /* The light primary, kept in the light block only: the document paper stays
+       white in dark mode, so @breeze/document-ui paints its accent from this. */
+    --paper-primary: 225 62% 48%;
     --primary-foreground: 0 0% 100%;
 
     /* Warm-tinted neutrals */
@@ -34284,6 +34301,16 @@
        ~2.3:1 against a light card — below the 3:1 non-text minimum — so thin
        affordances like the unsaved-edit ring use this darker amber (~4.6:1). */
     --warning-strong: 30 85% 38%;
+    /* Semantic INK: small text set on the card or on the hue's own 10–20%
+       tint (status and SLA chips, internal-note labels). The fills above are
+       tuned for fills and white labels, and --warning-strong for non-text
+       indicators; as text-xs on their own tint they measured 1.8–4.0:1. Each
+       ink clears WCAG AA 4.5:1 on that tint, including under a selected or
+       hovered queue row (components/tickets/ticketChipContrast.test.tsx). */
+    --primary-ink: 225 62% 48%;
+    --success-ink: 152 60% 26%;
+    --warning-ink: 30 85% 30%;
+    --destructive-ink: 4 76% 38%;
     /* Info — a clear sky-blue, distinct from the slate-blue primary so an
        "info"/"updating" state never reads as a primary action. */
     --info: 205 85% 38%;
@@ -34343,6 +34370,12 @@
     --warning-foreground: 28 60% 10%;
     /* Bright amber already clears 3:1 on dark cards — indicator == warning here. */
     --warning-strong: 40 90% 52%;
+    /* Semantic ink (see :root): lifted above the dark fills, which sit at or
+       under 4.5:1 as text on their own tint. */
+    --primary-ink: 225 70% 70%;
+    --success-ink: 152 52% 48%;
+    --warning-ink: 40 92% 58%;
+    --destructive-ink: 4 80% 70%;
     --info: 205 80% 62%;
     --info-foreground: 210 60% 10%;
 
@@ -34428,6 +34461,28 @@
     }
   }
 
+  @keyframes bell-ring {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    15% {
+      transform: rotate(18deg);
+    }
+    30% {
+      transform: rotate(-16deg);
+    }
+    45% {
+      transform: rotate(12deg);
+    }
+    60% {
+      transform: rotate(-8deg);
+    }
+    75% {
+      transform: rotate(4deg);
+    }
+  }
+
   @keyframes dialog-backdrop-in {
     from {
       opacity: 0;
@@ -34443,6 +34498,9 @@
 
   /* Respect reduced motion preference */
   @media (prefers-reduced-motion: reduce) {
+    .bell-ring {
+      animation: none !important;
+    }
     .animate-in,
     .slide-in-right,
     .stagger-1,
@@ -34523,11 +34581,11 @@
 /* Compact ------------------------------------------------------------------ */
 
 /* Main content wrapper: p-4 md:p-6 → p-3 md:p-4 */
-[data-density='compact'] main.flex-1 {
+[data-density='compact'] main.flex-1:not([data-document-root], [data-document-root] *) {
   padding: 0.75rem !important;
 }
 @media (min-width: 768px) {
-  [data-density='compact'] main.flex-1 {
+  [data-density='compact'] main.flex-1:not([data-document-root], [data-document-root] *) {
     padding: 1rem !important;
   }
 }
@@ -34536,132 +34594,119 @@
    Sidebar, dialogs, and Toasts keep their tuned spacing — only page
    body content tightens. The p-/px-/py- utilities are the same Tailwind
    atomic classes the components already emit, so no component edits. */
-[data-density='compact'] main .p-8 { padding: 1.25rem !important; }
-[data-density='compact'] main .p-6 { padding: 1rem !important; }
-[data-density='compact'] main .p-5 { padding: 0.875rem !important; }
-[data-density='compact'] main .p-4 { padding: 0.75rem !important; }
-[data-density='compact'] main .p-3 { padding: 0.5rem !important; }
-[data-density='compact'] main .p-2 { padding: 0.375rem !important; }
+[data-density='compact'] main .p-8:not([data-document-root], [data-document-root] *) { padding: 1.25rem !important; }
+[data-density='compact'] main .p-6:not([data-document-root], [data-document-root] *) { padding: 1rem !important; }
+[data-density='compact'] main .p-5:not([data-document-root], [data-document-root] *) { padding: 0.875rem !important; }
+[data-density='compact'] main .p-4:not([data-document-root], [data-document-root] *) { padding: 0.75rem !important; }
+[data-density='compact'] main .p-3:not([data-document-root], [data-document-root] *) { padding: 0.5rem !important; }
+[data-density='compact'] main .p-2:not([data-document-root], [data-document-root] *) { padding: 0.375rem !important; }
 
-[data-density='compact'] main .px-8 { padding-left: 1.25rem !important; padding-right: 1.25rem !important; }
-[data-density='compact'] main .px-6 { padding-left: 1rem !important; padding-right: 1rem !important; }
-[data-density='compact'] main .px-4 { padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
-[data-density='compact'] main .px-3 { padding-left: 0.5rem !important; padding-right: 0.5rem !important; }
-[data-density='compact'] main .px-2 { padding-left: 0.375rem !important; padding-right: 0.375rem !important; }
+[data-density='compact'] main .px-8:not([data-document-root], [data-document-root] *) { padding-left: 1.25rem !important; padding-right: 1.25rem !important; }
+[data-density='compact'] main .px-6:not([data-document-root], [data-document-root] *) { padding-left: 1rem !important; padding-right: 1rem !important; }
+[data-density='compact'] main .px-4:not([data-document-root], [data-document-root] *) { padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
+[data-density='compact'] main .px-3:not([data-document-root], [data-document-root] *) { padding-left: 0.5rem !important; padding-right: 0.5rem !important; }
+[data-density='compact'] main .px-2:not([data-document-root], [data-document-root] *) { padding-left: 0.375rem !important; padding-right: 0.375rem !important; }
 
-[data-density='compact'] main .py-16 { padding-top: 2.5rem !important; padding-bottom: 2.5rem !important; }
-[data-density='compact'] main .py-12 { padding-top: 1.75rem !important; padding-bottom: 1.75rem !important; }
-[data-density='compact'] main .py-8 { padding-top: 1.25rem !important; padding-bottom: 1.25rem !important; }
-[data-density='compact'] main .py-6 { padding-top: 1rem !important; padding-bottom: 1rem !important; }
-[data-density='compact'] main .py-4 { padding-top: 0.75rem !important; padding-bottom: 0.75rem !important; }
-[data-density='compact'] main .py-3 { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; }
-[data-density='compact'] main .py-2 { padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }
+[data-density='compact'] main .py-16:not([data-document-root], [data-document-root] *) { padding-top: 2.5rem !important; padding-bottom: 2.5rem !important; }
+[data-density='compact'] main .py-12:not([data-document-root], [data-document-root] *) { padding-top: 1.75rem !important; padding-bottom: 1.75rem !important; }
+[data-density='compact'] main .py-8:not([data-document-root], [data-document-root] *) { padding-top: 1.25rem !important; padding-bottom: 1.25rem !important; }
+[data-density='compact'] main .py-6:not([data-document-root], [data-document-root] *) { padding-top: 1rem !important; padding-bottom: 1rem !important; }
+[data-density='compact'] main .py-4:not([data-document-root], [data-document-root] *) { padding-top: 0.75rem !important; padding-bottom: 0.75rem !important; }
+[data-density='compact'] main .py-3:not([data-document-root], [data-document-root] *) { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; }
+[data-density='compact'] main .py-2:not([data-document-root], [data-document-root] *) { padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }
 
 /* Section gaps and stacks — the workhorses on every page */
-[data-density='compact'] main .gap-8 { gap: 1.25rem !important; }
-[data-density='compact'] main .gap-6 { gap: 1rem !important; }
-[data-density='compact'] main .gap-4 { gap: 0.75rem !important; }
-[data-density='compact'] main .gap-3 { gap: 0.5rem !important; }
-[data-density='compact'] main .gap-2 { gap: 0.375rem !important; }
+[data-density='compact'] main .gap-8:not([data-document-root], [data-document-root] *) { gap: 1.25rem !important; }
+[data-density='compact'] main .gap-6:not([data-document-root], [data-document-root] *) { gap: 1rem !important; }
+[data-density='compact'] main .gap-4:not([data-document-root], [data-document-root] *) { gap: 0.75rem !important; }
+[data-density='compact'] main .gap-3:not([data-document-root], [data-document-root] *) { gap: 0.5rem !important; }
+[data-density='compact'] main .gap-2:not([data-document-root], [data-document-root] *) { gap: 0.375rem !important; }
 
-[data-density='compact'] main .space-y-8 > * + * { margin-top: 1.25rem !important; }
-[data-density='compact'] main .space-y-6 > * + * { margin-top: 1rem !important; }
-[data-density='compact'] main .space-y-5 > * + * { margin-top: 0.875rem !important; }
-[data-density='compact'] main .space-y-4 > * + * { margin-top: 0.75rem !important; }
-[data-density='compact'] main .space-y-3 > * + * { margin-top: 0.5rem !important; }
-[data-density='compact'] main .space-y-2 > * + * { margin-top: 0.375rem !important; }
+[data-density='compact'] main .space-y-8 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 1.25rem !important; }
+[data-density='compact'] main .space-y-6 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 1rem !important; }
+[data-density='compact'] main .space-y-5 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.875rem !important; }
+[data-density='compact'] main .space-y-4 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.75rem !important; }
+[data-density='compact'] main .space-y-3 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.5rem !important; }
+[data-density='compact'] main .space-y-2 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.375rem !important; }
 
 /* Block margins commonly used around headings + section spacers */
-[data-density='compact'] main .mt-6 { margin-top: 1rem !important; }
-[data-density='compact'] main .mt-4 { margin-top: 0.75rem !important; }
-[data-density='compact'] main .mt-3 { margin-top: 0.5rem !important; }
-[data-density='compact'] main .mb-6 { margin-bottom: 1rem !important; }
-[data-density='compact'] main .mb-4 { margin-bottom: 0.75rem !important; }
-[data-density='compact'] main .mb-3 { margin-bottom: 0.5rem !important; }
+[data-density='compact'] main .mt-6:not([data-document-root], [data-document-root] *) { margin-top: 1rem !important; }
+[data-density='compact'] main .mt-4:not([data-document-root], [data-document-root] *) { margin-top: 0.75rem !important; }
+[data-density='compact'] main .mt-3:not([data-document-root], [data-document-root] *) { margin-top: 0.5rem !important; }
+[data-density='compact'] main .mb-6:not([data-document-root], [data-document-root] *) { margin-bottom: 1rem !important; }
+[data-density='compact'] main .mb-4:not([data-document-root], [data-document-root] *) { margin-bottom: 0.75rem !important; }
+[data-density='compact'] main .mb-3:not([data-document-root], [data-document-root] *) { margin-bottom: 0.5rem !important; }
 
 /* Header — slightly shorter */
-[data-density='compact'] header.h-16 {
+[data-density='compact'] header.h-16:not([data-document-root], [data-document-root] *) {
   height: 3.5rem !important;
 }
 
 /* Sidebar nav rows: px-3 py-2 → px-2 py-1.5 */
-[data-density='compact'] .sidebar-nav a {
+[data-density='compact'] .sidebar-nav a:not([data-document-root], [data-document-root] *) {
   padding-top: 0.375rem !important;
   padding-bottom: 0.375rem !important;
 }
 
 /* Dense -------------------------------------------------------------------- */
 
-[data-density='dense'] main.flex-1 {
+[data-density='dense'] main.flex-1:not([data-document-root], [data-document-root] *) {
   padding: 0.5rem !important;
 }
 @media (min-width: 768px) {
-  [data-density='dense'] main.flex-1 {
+  [data-density='dense'] main.flex-1:not([data-document-root], [data-document-root] *) {
     padding: 0.75rem !important;
   }
 }
 
-[data-density='dense'] main .p-8 { padding: 0.875rem !important; }
-[data-density='dense'] main .p-6 { padding: 0.75rem !important; }
-[data-density='dense'] main .p-5 { padding: 0.625rem !important; }
-[data-density='dense'] main .p-4 { padding: 0.5rem !important; }
-[data-density='dense'] main .p-3 { padding: 0.375rem !important; }
-[data-density='dense'] main .p-2 { padding: 0.25rem !important; }
+[data-density='dense'] main .p-8:not([data-document-root], [data-document-root] *) { padding: 0.875rem !important; }
+[data-density='dense'] main .p-6:not([data-document-root], [data-document-root] *) { padding: 0.75rem !important; }
+[data-density='dense'] main .p-5:not([data-document-root], [data-document-root] *) { padding: 0.625rem !important; }
+[data-density='dense'] main .p-4:not([data-document-root], [data-document-root] *) { padding: 0.5rem !important; }
+[data-density='dense'] main .p-3:not([data-document-root], [data-document-root] *) { padding: 0.375rem !important; }
+[data-density='dense'] main .p-2:not([data-document-root], [data-document-root] *) { padding: 0.25rem !important; }
 
-[data-density='dense'] main .px-8 { padding-left: 0.875rem !important; padding-right: 0.875rem !important; }
-[data-density='dense'] main .px-6 { padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
-[data-density='dense'] main .px-4 { padding-left: 0.5rem !important; padding-right: 0.5rem !important; }
-[data-density='dense'] main .px-3 { padding-left: 0.375rem !important; padding-right: 0.375rem !important; }
-[data-density='dense'] main .px-2 { padding-left: 0.25rem !important; padding-right: 0.25rem !important; }
+[data-density='dense'] main .px-8:not([data-document-root], [data-document-root] *) { padding-left: 0.875rem !important; padding-right: 0.875rem !important; }
+[data-density='dense'] main .px-6:not([data-document-root], [data-document-root] *) { padding-left: 0.75rem !important; padding-right: 0.75rem !important; }
+[data-density='dense'] main .px-4:not([data-document-root], [data-document-root] *) { padding-left: 0.5rem !important; padding-right: 0.5rem !important; }
+[data-density='dense'] main .px-3:not([data-document-root], [data-document-root] *) { padding-left: 0.375rem !important; padding-right: 0.375rem !important; }
+[data-density='dense'] main .px-2:not([data-document-root], [data-document-root] *) { padding-left: 0.25rem !important; padding-right: 0.25rem !important; }
 
-[data-density='dense'] main .py-16 { padding-top: 1.75rem !important; padding-bottom: 1.75rem !important; }
-[data-density='dense'] main .py-12 { padding-top: 1.25rem !important; padding-bottom: 1.25rem !important; }
-[data-density='dense'] main .py-8 { padding-top: 0.875rem !important; padding-bottom: 0.875rem !important; }
-[data-density='dense'] main .py-6 { padding-top: 0.75rem !important; padding-bottom: 0.75rem !important; }
-[data-density='dense'] main .py-4 { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; }
-[data-density='dense'] main .py-3 { padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }
-[data-density='dense'] main .py-2 { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; }
+[data-density='dense'] main .py-16:not([data-document-root], [data-document-root] *) { padding-top: 1.75rem !important; padding-bottom: 1.75rem !important; }
+[data-density='dense'] main .py-12:not([data-document-root], [data-document-root] *) { padding-top: 1.25rem !important; padding-bottom: 1.25rem !important; }
+[data-density='dense'] main .py-8:not([data-document-root], [data-document-root] *) { padding-top: 0.875rem !important; padding-bottom: 0.875rem !important; }
+[data-density='dense'] main .py-6:not([data-document-root], [data-document-root] *) { padding-top: 0.75rem !important; padding-bottom: 0.75rem !important; }
+[data-density='dense'] main .py-4:not([data-document-root], [data-document-root] *) { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; }
+[data-density='dense'] main .py-3:not([data-document-root], [data-document-root] *) { padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }
+[data-density='dense'] main .py-2:not([data-document-root], [data-document-root] *) { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; }
 
-[data-density='dense'] main .gap-8 { gap: 0.875rem !important; }
-[data-density='dense'] main .gap-6 { gap: 0.75rem !important; }
-[data-density='dense'] main .gap-4 { gap: 0.5rem !important; }
-[data-density='dense'] main .gap-3 { gap: 0.375rem !important; }
-[data-density='dense'] main .gap-2 { gap: 0.25rem !important; }
+[data-density='dense'] main .gap-8:not([data-document-root], [data-document-root] *) { gap: 0.875rem !important; }
+[data-density='dense'] main .gap-6:not([data-document-root], [data-document-root] *) { gap: 0.75rem !important; }
+[data-density='dense'] main .gap-4:not([data-document-root], [data-document-root] *) { gap: 0.5rem !important; }
+[data-density='dense'] main .gap-3:not([data-document-root], [data-document-root] *) { gap: 0.375rem !important; }
+[data-density='dense'] main .gap-2:not([data-document-root], [data-document-root] *) { gap: 0.25rem !important; }
 
-[data-density='dense'] main .space-y-8 > * + * { margin-top: 0.875rem !important; }
-[data-density='dense'] main .space-y-6 > * + * { margin-top: 0.75rem !important; }
-[data-density='dense'] main .space-y-5 > * + * { margin-top: 0.625rem !important; }
-[data-density='dense'] main .space-y-4 > * + * { margin-top: 0.5rem !important; }
-[data-density='dense'] main .space-y-3 > * + * { margin-top: 0.375rem !important; }
-[data-density='dense'] main .space-y-2 > * + * { margin-top: 0.25rem !important; }
+[data-density='dense'] main .space-y-8 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.875rem !important; }
+[data-density='dense'] main .space-y-6 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.75rem !important; }
+[data-density='dense'] main .space-y-5 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.625rem !important; }
+[data-density='dense'] main .space-y-4 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.5rem !important; }
+[data-density='dense'] main .space-y-3 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.375rem !important; }
+[data-density='dense'] main .space-y-2 > * + *:not([data-document-root], [data-document-root] *) { margin-top: 0.25rem !important; }
 
-[data-density='dense'] main .mt-6 { margin-top: 0.75rem !important; }
-[data-density='dense'] main .mt-4 { margin-top: 0.5rem !important; }
-[data-density='dense'] main .mt-3 { margin-top: 0.375rem !important; }
-[data-density='dense'] main .mb-6 { margin-bottom: 0.75rem !important; }
-[data-density='dense'] main .mb-4 { margin-bottom: 0.5rem !important; }
-[data-density='dense'] main .mb-3 { margin-bottom: 0.375rem !important; }
+[data-density='dense'] main .mt-6:not([data-document-root], [data-document-root] *) { margin-top: 0.75rem !important; }
+[data-density='dense'] main .mt-4:not([data-document-root], [data-document-root] *) { margin-top: 0.5rem !important; }
+[data-density='dense'] main .mt-3:not([data-document-root], [data-document-root] *) { margin-top: 0.375rem !important; }
+[data-density='dense'] main .mb-6:not([data-document-root], [data-document-root] *) { margin-bottom: 0.75rem !important; }
+[data-density='dense'] main .mb-4:not([data-document-root], [data-document-root] *) { margin-bottom: 0.5rem !important; }
+[data-density='dense'] main .mb-3:not([data-document-root], [data-document-root] *) { margin-bottom: 0.375rem !important; }
 
-[data-density='dense'] header.h-16 {
+[data-density='dense'] header.h-16:not([data-document-root], [data-document-root] *) {
   height: 3rem !important;
 }
 
-[data-density='dense'] .sidebar-nav a {
+[data-density='dense'] .sidebar-nav a:not([data-document-root], [data-document-root] *) {
   padding-top: 0.25rem !important;
   padding-bottom: 0.25rem !important;
-}
-
-/* Condensed document theme (Task 12) — plain CSS vars/selectors, deliberately
-   NOT @theme tokens (see the @theme inline self-reference NB near the top of
-   this file: a --font-sans self-reference there resolves to an invalid empty
-   value). Scoped to [data-doc-theme='condensed'], stamped by QuoteDocument.tsx
-   on the rendered proposal root, so it never touches the rest of the app. */
-[data-doc-theme='condensed'] {
-  font-family: 'DM Sans', var(--font-sans, system-ui), sans-serif;
-}
-[data-doc-theme='condensed'] :is(h1, h2, h3, h4, th) {
-  font-family: 'Barlow Condensed', 'DM Sans', sans-serif;
-  letter-spacing: 0.01em;
 }
 
 /* Toast bottom anchor (#2151). ToastContainer reads --breeze-toast-bottom; a
@@ -34677,4 +34722,17 @@
   html[data-toast-rail] {
     --breeze-toast-bottom: 6rem;
   }
+}
+
+/* Wisp companion layout (W01 #10211). The Wisp home and thread page are one
+   conversation that fills the content area, composer at the bottom. <main>
+   becomes a flex column only on those pages so the shell takes exactly the
+   space left under whatever stacks above it (the domain-accent strip, the MFA
+   or trust banners) instead of a fixed `h-full` that those banners would push
+   below the fold. The shell sits directly under <main> (its astro-island is
+   display: contents). */
+main:has(> * > [data-wisp-shell]),
+main:has(> [data-wisp-shell]) {
+  display: flex;
+  flex-direction: column;
 }

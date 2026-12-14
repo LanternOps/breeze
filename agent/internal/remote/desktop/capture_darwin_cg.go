@@ -43,8 +43,14 @@ int initCaptureCG(int displayIndex) {
     uint32_t displayCount = 0;
 
     CGError err = CGGetActiveDisplayList(maxDisplays, displays, &displayCount);
-    if (err != kCGErrorSuccess || displayCount == 0) {
+    if (err != kCGErrorSuccess) {
         return 1; // failed to get display list
+    }
+    // Zero active displays: nothing attached, or attached but asleep
+    // (#10874). Reported as code 11, like ScreenCaptureKit, not as a
+    // display-list failure.
+    if (displayCount == 0) {
+        return 11;
     }
 
     uint32_t idx = (uint32_t)displayIndex;
@@ -152,7 +158,11 @@ type darwinCGCapturer struct {
 
 // newCGCapturer creates a CoreGraphics-based capturer (macOS 12-13 fallback).
 func newCGCapturer(config CaptureConfig) (ScreenCapturer, error) {
-	slog.Warn("using CoreGraphics screen capture; ScreenCaptureKit is unavailable (macOS 12-13), failed to initialise, or was found unable to capture on this host",
+	// Debug, not Warn: since #8058 every permission check (the TCC loop, up
+	// to every 2 minutes) captures through CoreGraphics. The callers that
+	// pick CoreGraphics for a session log why (newPlatformCapturer, the
+	// probe plan's fallback).
+	slog.Debug("opening CoreGraphics screen capture",
 		"darwinVersion", macOSMajorVersion, "displayIndex", config.DisplayIndex,
 		"sckCaptureUnhealthy", sckCaptureUnhealthy.Load())
 	darwinCaptureMu.Lock()

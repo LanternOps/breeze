@@ -94,6 +94,10 @@ export const logCorrelationRules = pgTable('log_correlation_rules', {
   alertOnMatch: boolean('alert_on_match').notNull().default(true),
   isActive: boolean('is_active').notNull().default(true),
   lastMatchedAt: timestamp('last_matched_at'),
+  // Runs in a row whose pattern hit the detection time limit, and the last
+  // one; the rule sweep backs off from these and a completed run resets them.
+  consecutiveTimeouts: integer('consecutive_timeouts').notNull().default(0),
+  lastTimeoutAt: timestamp('last_timeout_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   orgIdIdx: index('log_correlation_rules_org_id_idx').on(table.orgId),
@@ -125,7 +129,9 @@ export const logCorrelations = pgTable('log_correlations', {
   occurrences: integer('occurrences').notNull(),
   affectedDevices: jsonb('affected_devices').$type<LogCorrelationAffectedDevice[]>().notNull(),
   sampleLogs: jsonb('sample_logs').$type<LogCorrelationSampleLog[]>(),
-  alertId: uuid('alert_id').references(() => alerts.id),
+  // ON DELETE SET NULL (2027-01-23-102000, #4342 W3): history that outlives
+  // the alert, which closed-alert retention may delete.
+  alertId: uuid('alert_id').references(() => alerts.id, { onDelete: 'set null' }),
   status: logCorrelationStatusEnum('status').notNull().default('active'),
   resolvedAt: timestamp('resolved_at'),
   resolvedBy: uuid('resolved_by').references(() => users.id),

@@ -20,7 +20,7 @@ import {
 import { recordFailedLogin } from '../../services/anomalyMetrics';
 import { enqueuePasswordResetRequest } from '../../services/authEmailQueue';
 import { captureException } from '../../services/sentry';
-import { createHash } from 'crypto';
+import { consumePasswordResetGrant } from '../../services/passwordResetGrant';
 import { ENABLE_2FA, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema } from './schemas';
 import {
   getClientRateLimitKey,
@@ -37,52 +37,12 @@ import {
   revokeAllRefreshFamilies,
   runPostCommitCleanup,
 } from '../../services/authLifecycle';
+import { cancelPendingEmailChange } from '../../services/pendingEmailCancellation';
 import { terminateUserRemoteSessions, TEARDOWN_FAILED } from '../../services/remoteSessionTeardown';
 
 const { db, withSystemDbAccessContext } = dbModule;
 
 export const passwordRoutes = new Hono();
-
-// SR2-08: the reset token's Redis value is a JSON envelope binding the token
-// to the generation (password_reset_epoch) and the exact normalized email it
-// was issued for. Only the newest generation, bound to the address it was
-// issued for, can redeem — an older/superseded token fails closed even if
-// unexpired (closes the sibling-token account-takeover window).
-interface ResetTokenEnvelope {
-  userId: string;
-  passwordResetEpoch: number;
-  email: string;
-}
-
-async function consumePasswordResetToken(
-  redis: ReturnType<typeof getRedis>,
-  tokenHash: string,
-): Promise<string | null> {
-  if (!redis) return null;
-
-  const key = `reset:${tokenHash}`;
-  const redisWithGetDel = redis as typeof redis & {
-    getdel?: (key: string) => Promise<string | null>;
-    eval?: (script: string, keyCount: number, ...keys: string[]) => Promise<unknown>;
-  };
-
-  if (typeof redisWithGetDel.getdel === 'function') {
-    return redisWithGetDel.getdel(key);
-  }
-
-  if (typeof redisWithGetDel.eval === 'function') {
-    const raw = await redisWithGetDel.eval(`
-      local value = redis.call('GET', KEYS[1])
-      if value then
-        redis.call('DEL', KEYS[1])
-      end
-      return value
-    `, 1, key);
-    return typeof raw === 'string' ? raw : null;
-  }
-
-  throw new Error('Redis client does not support atomic password reset token consumption');
-}
 
 // Forgot password — SR2-22.
 //
@@ -145,6 +105,12 @@ passwordRoutes.post('/forgot-password', zValidator('json', forgotPasswordSchema)
   return c.json(GENERIC_ACCEPTED);
 });
 
+// The one body for every reset link the API will not honour (unknown, used,
+// expired, superseded, not issued by it, or ineligible), so the client can only
+// learn "this link is dead". Clients key their "request a new link" offer on
+// `code`, never on the wording.
+const RESET_LINK_INVALID = { error: 'Invalid or expired reset token', code: 'reset_link_invalid' } as const;
+
 // Reset password
 passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), async (c) => {
   const { token, password } = c.req.valid('json');
@@ -159,19 +125,28 @@ passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), 
   if (!redis) {
     return c.json({ error: 'Password reset unavailable. Please try again later.' }, 503);
   }
-  const tokenHash = createHash('sha256').update(token).digest('hex');
-  const raw = await consumePasswordResetToken(redis, tokenHash);
-
-  if (!raw) {
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+  // The grant binds the token to the generation (password_reset_epoch)
+  // and the exact normalized email it was issued for, and the API seals it
+  // (services/passwordResetGrant.ts). It leaves the store on this read whatever
+  // happens next (single use). Only a grant the API sealed for THIS token is
+  // honoured; any other value under the key — including an unsealed grant
+  // written by a release before sealing — is refused exactly like an unknown
+  // token, and the user requests a new link.
+  const consumed = await consumePasswordResetGrant(redis, token);
+  if (consumed.status === 'missing') {
+    return c.json(RESET_LINK_INVALID, 400);
   }
-
-  let envelope: ResetTokenEnvelope;
-  try {
-    envelope = JSON.parse(raw);
-  } catch {
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+  if (consumed.status === 'refused') {
+    // The value names no account we can trust, so the audit row carries none.
+    writeAuthAudit(c, {
+      action: 'user.password.reset',
+      result: 'denied',
+      reason: 'reset_grant_unverified',
+      details: { refusal: consumed.reason },
+    });
+    return c.json(RESET_LINK_INVALID, 400);
   }
+  const envelope = consumed.grant;
   const userId = envelope.userId;
 
   // SR2-08: reload the live generation + email and require BOTH to match
@@ -188,7 +163,7 @@ passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), 
       live.email.toLowerCase() !== envelope.email.toLowerCase()) {
     // A newer reset was issued, the password already changed, or the address
     // moved — only the newest generation bound to the current address wins.
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+    return c.json(RESET_LINK_INVALID, 400);
   }
 
   // Re-evaluate eligibility at consumption time — if the partner was
@@ -223,7 +198,7 @@ passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), 
     // For all other ineligible reasons (tenant_inactive, user_disabled,
     // unknown_user) surface the same generic error as an expired token
     // — never leak partner-status to the client.
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+    return c.json(RESET_LINK_INVALID, 400);
   }
 
   // Hash new password
@@ -257,6 +232,7 @@ passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), 
           { auth: true, passwordReset: true, credential: true },
           { passwordResetEpoch: envelope.passwordResetEpoch, email: live.email },
         );
+        await cancelPendingEmailChange(tx, userId);
         await revokeAllRefreshFamilies(tx, userId, 'password-reset');
       })
     );
@@ -265,7 +241,7 @@ passwordRoutes.post('/reset-password', zValidator('json', resetPasswordSchema), 
     // The password write above is in the same transaction and was rolled back.
     // Treat a generation/email change during hashing exactly like any other
     // superseded reset artifact; never disclose which authorizing fact moved.
-    return c.json({ error: 'Invalid or expired reset token' }, 400);
+    return c.json(RESET_LINK_INVALID, 400);
   }
 
   // Invalidate all sessions — separate legacy mechanism, not absorbed by the
@@ -399,6 +375,7 @@ passwordRoutes.post('/change-password', authMiddleware, zValidator('json', chang
         { auth: true, passwordReset: true, credential: true },
         { authEpoch: expectedAuthEpoch },
       );
+      await cancelPendingEmailChange(tx, auth.user.id);
       await revokeAllRefreshFamilies(tx, auth.user.id, 'password-change');
     });
   } catch (error) {

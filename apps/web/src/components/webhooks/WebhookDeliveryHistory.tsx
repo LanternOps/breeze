@@ -8,11 +8,15 @@ export type WebhookDeliveryStatus = 'success' | 'failed' | 'pending';
 
 export type WebhookDelivery = {
   id: string;
+  orgId?: string | null;
+  orgName?: string | null;
   timestamp: string;
   event: string;
   status: WebhookDeliveryStatus;
   responseCode?: number | null;
   attempt?: number;
+  /** The stored short reason of the last failed attempt, if any. */
+  errorMessage?: string | null;
 };
 
 /**
@@ -32,11 +36,16 @@ export function normalizeDelivery(raw: Record<string, unknown>): WebhookDelivery
   const responseCode = raw.responseCode ?? raw.responseStatus;
   return {
     id: String(raw.id),
+    orgId: typeof raw.orgId === 'string' ? raw.orgId : null,
+    orgName: typeof raw.orgName === 'string' ? raw.orgName : null,
     timestamp: String(raw.timestamp ?? raw.createdAt ?? ''),
     event: String(raw.event ?? raw.eventType ?? ''),
     status: mapped,
     responseCode: typeof responseCode === 'number' ? responseCode : null,
     attempt: typeof raw.attempt === 'number' ? raw.attempt : undefined,
+    errorMessage: typeof raw.errorMessage === 'string' && raw.errorMessage.trim() !== ''
+      ? raw.errorMessage
+      : null,
   };
 }
 
@@ -44,6 +53,7 @@ type WebhookDeliveryHistoryProps = {
   deliveries: WebhookDelivery[];
   onRetry?: (delivery: WebhookDelivery) => void | Promise<void>;
   timezone?: string;
+  showOrganization?: boolean;
 };
 
 const statusStyles: Record<WebhookDeliveryStatus, string> = {
@@ -58,6 +68,29 @@ const statusIcons: Record<WebhookDeliveryStatus, typeof CheckCircle> = {
   pending: Clock
 };
 
+/**
+ * The Response cell: the status code, the failure reason, or both. An HTTP
+ * failure's reason already starts with "HTTP <code>" ("HTTP 503: Upstream is
+ * overloaded."), so the code is not repeated above it. A transport failure
+ * has no code, only its reason ("the connection was refused").
+ */
+function ResponseCell({ delivery }: { delivery: WebhookDelivery }) {
+  const code = delivery.responseCode ? `HTTP ${delivery.responseCode}` : null;
+  const reason = delivery.errorMessage ?? null;
+  if (!code && !reason) return <>—</>;
+  const showCode = code !== null && !(reason !== null && reason.startsWith(code));
+  return (
+    <div className="space-y-0.5">
+      {showCode && <div>{code}</div>}
+      {reason && (
+        <div className="max-w-xs break-words text-xs" data-testid="webhook-delivery-reason">
+          {reason}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function formatTimestamp(value: string, timezone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -67,7 +100,8 @@ function formatTimestamp(value: string, timezone?: string) {
 export default function WebhookDeliveryHistory({
   deliveries,
   onRetry,
-  timezone
+  timezone,
+  showOrganization = false
 }: WebhookDeliveryHistoryProps) {
   const { t } = useTranslation('common');
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -97,15 +131,16 @@ export default function WebhookDeliveryHistory({
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('longTail.webhooks.WebhookDeliveryHistory.headers.timestamp')}</th>
               <th className="px-4 py-3">{t('longTail.webhooks.WebhookDeliveryHistory.headers.event')}</th>
+              {showOrganization && <th className="px-4 py-3">{t('longTail.webhooks.ownership.organization')}</th>}
               <th className="px-4 py-3">{t('common:labels.status')}</th>
               <th className="px-4 py-3">{t('longTail.webhooks.WebhookDeliveryHistory.headers.response')}</th>
-              <th className="px-4 py-3 text-right">{t('longTail.webhooks.WebhookDeliveryHistory.headers.action')}</th>
+              {onRetry && <th className="px-4 py-3 text-right">{t('longTail.webhooks.WebhookDeliveryHistory.headers.action')}</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
             {deliveries.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-12 text-center">
+                <td colSpan={4 + Number(Boolean(onRetry)) + Number(showOrganization)} className="px-4 py-12 text-center">
                   <p className="text-sm text-muted-foreground">{t('longTail.webhooks.WebhookDeliveryHistory.empty')}</p>
                 </td>
               </tr>
@@ -120,6 +155,11 @@ export default function WebhookDeliveryHistory({
                       {formatTimestamp(delivery.timestamp, timezone)}
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">{delivery.event}</td>
+                    {showOrganization && (
+                      <td className="px-4 py-3 text-sm text-muted-foreground">
+                        {delivery.orgId ? delivery.orgName ?? delivery.orgId : t('longTail.webhooks.ownership.test')}
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-sm">
                       <span
                         className={cn(
@@ -132,19 +172,21 @@ export default function WebhookDeliveryHistory({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {delivery.responseCode ? `HTTP ${delivery.responseCode}` : '—'}
+                      <ResponseCell delivery={delivery} />
                     </td>
+                    {onRetry && (
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
                         onClick={() => handleRetry(delivery)}
-                        disabled={delivery.status !== 'failed' || !onRetry || isRetrying}
+                        disabled={delivery.status !== 'failed' || isRetrying}
                         className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         {isRetrying ? t('longTail.webhooks.WebhookDeliveryHistory.retrying') : t('common:actions.retry')}
                       </button>
                     </td>
+                    )}
                   </tr>
                 );
               })

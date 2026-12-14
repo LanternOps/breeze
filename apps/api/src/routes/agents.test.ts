@@ -64,20 +64,31 @@ vi.mock('../services/filesystemAnalysis', () => ({
   upsertFilesystemScanState: vi.fn(() => Promise.resolve({ deviceId: 'device-123' })),
 }));
 
-const defaultSelectChain = () => ({
-  from: vi.fn(() => ({
-    where: vi.fn(() => Object.assign(Promise.resolve([]), {
-      limit: vi.fn(() => Promise.resolve([])),
-      // `.orderBy()` must be BOTH awaitable and `.limit()`-chainable: the
-      // enrollment colliding-device lookup (#2764) awaits `.orderBy(...)`
-      // directly (it deliberately has no `.limit`), while other resolvers
-      // still order-then-limit.
-      orderBy: vi.fn(() => Object.assign(Promise.resolve([]), {
-        limit: vi.fn(() => Promise.resolve([]))
-      }))
-    }))
+const emptyWhere = () => vi.fn(() => Object.assign(Promise.resolve([]), {
+  limit: vi.fn(() => Promise.resolve([])),
+  // `.orderBy()` must be BOTH awaitable and `.limit()`-chainable: the
+  // enrollment colliding-device lookup (#2764) awaits `.orderBy(...)`
+  // directly (it deliberately has no `.limit`), while other resolvers
+  // still order-then-limit.
+  orderBy: vi.fn(() => Object.assign(Promise.resolve([]), {
+    limit: vi.fn(() => Promise.resolve([]))
   }))
+}));
+// `.innerJoin()` chains to itself, so a joined read (the config-policy
+// compliance probe read, #11976) also resolves to [] by default.
+const joinableFrom = (): { where: ReturnType<typeof emptyWhere>; innerJoin: ReturnType<typeof vi.fn>; leftJoin: ReturnType<typeof vi.fn> } => ({
+  where: emptyWhere(),
+  innerJoin: vi.fn(() => joinableFrom()),
+  leftJoin: vi.fn(() => joinableFrom()),
 });
+const defaultSelectChain = () => ({
+  from: vi.fn(() => joinableFrom())
+});
+
+// The heartbeat's own-row read is `.limit(1).for('no key update')` (#8318 §6.4,
+// selectOwnDeviceRowForUpdate); every other read awaits `.limit()` directly.
+const lockableRows = (rows: unknown) => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) });
+const lockableLimit = (rows: unknown) => vi.fn(() => lockableRows(rows));
 
 const defaultInsertChain = () => ({
   values: vi.fn(() => ({
@@ -130,6 +141,7 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
+  runAfterDbContextCommit: vi.fn(),
   // #8053 W1a-1: DeferredCacheFills consults these.
   hasDbAccessContext: () => false,
   getCurrentDbAccessContext: () => ({ scope: 'system' }),
@@ -139,7 +151,17 @@ vi.mock('../db', () => ({
   SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
 }));
 
+// #9521: the enrollment transaction takes the org's partner-export lock via
+// tx.execute; the transaction mock here hands over the bare db mock, which has
+// no execute. The lock's own behaviour is covered by enrollment.test.ts and
+// enrollmentDeadlock.integration.test.ts.
+vi.mock('../db/partnerExportLock', () => ({
+  lockPartnerExportOrg: vi.fn(async () => undefined),
+}));
+
 vi.mock('../db/schema', () => ({
+  deviceReliability: { deviceId: 'deviceId', details: 'details', reliabilityScore: 'reliabilityScore', trendDirection: 'trendDirection' },
+  deviceReliabilityBaselines: { id: 'id', deviceId: 'deviceId', baselineAt: 'baselineAt', createdAt: 'createdAt', clearedAt: 'clearedAt', reason: 'reason', source: 'source' },
   devices: {},
   deviceHardware: {},
   deviceNetwork: {},
@@ -186,6 +208,9 @@ vi.mock('../db/schema', () => ({
   backupConfigs: { orgId: 'orgId' },
   securityPolicies: { orgId: 'orgId' },
   configurationPolicies: {},
+  // #11976: the policy probe build also reads config-policy compliance rules.
+  configPolicyComplianceRules: {},
+  configPolicyEffectiveFeatureLinks: {},
   deviceGroupMemberships: {},
   maintenanceWindows: {},
   softwarePolicies: {},
@@ -240,6 +265,7 @@ vi.mock('../services/topology/flags', () => ({
 
 vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 vi.mock('./backup/verificationService', () => ({
@@ -276,6 +302,7 @@ vi.mock('../middleware/auth', () => ({
 vi.mock('../middleware/agentAuth', () => ({
   agentAuthMiddleware: vi.fn((c: any, next: any) => {
     c.set('agent', {
+      installIncarnation: 1,
       deviceId: 'device-123',
       agentId: 'agent-123',
       orgId: 'org-123',
@@ -295,6 +322,7 @@ import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext }
 import {
   devices as devicesTable,
   automationPolicies as automationPoliciesTable,
+  configPolicyComplianceRules as configPolicyComplianceRulesTable,
 } from '../db/schema';
 import { saveFilesystemSnapshot } from '../services/filesystemAnalysis';
 import { queueCommandForExecution } from '../services/commandQueue';
@@ -325,19 +353,24 @@ describe('agent routes', () => {
 
   describe('GET /agents/install.sh', () => {
     it('serves public install and uninstall scripts without agent-token auth', async () => {
+      vi.stubEnv('PUBLIC_API_URL', 'https://rmm.example.com');
       const installRes = await app.request('/agents/install.sh');
+      const windowsInstallRes = await app.request('/agents/install.ps1');
       const uninstallRes = await app.request('/agents/uninstall.sh');
 
       expect(installRes.status).toBe(200);
+      expect(windowsInstallRes.status).toBe(200);
       expect(uninstallRes.status).toBe(200);
       expect(await uninstallRes.text()).toContain('case "$uname_s"');
       expect(agentAuthMiddleware).not.toHaveBeenCalled();
     });
 
-    it('does not apply script auth bypasses to nested paths', async () => {
+    it('does not apply script auth bypasses to nested or lookalike paths', async () => {
       await app.request('/agents/install.sh/heartbeat');
+      await app.request('/agents/install.ps1/heartbeat');
+      await app.request('/agents/install.ps1x/heartbeat');
 
-      expect(agentAuthMiddleware).toHaveBeenCalledTimes(1);
+      expect(agentAuthMiddleware).toHaveBeenCalledTimes(3);
     });
 
     it('requires Linux agent checksum metadata verification before install', async () => {
@@ -807,7 +840,7 @@ describe('agent routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
+            limit: lockableLimit([{
               id: 'device-123',
               agentId: 'agent-123',
               orgId: 'org-123'
@@ -839,7 +872,7 @@ describe('agent routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
+              limit: lockableLimit([{
                 id: 'device-123',
                 agentId: 'agent-123'
               }])
@@ -913,9 +946,9 @@ describe('agent routes', () => {
       // resolvers await it directly).
       const rowsChain = (rows: unknown[]) => ({
         where: vi.fn(() => Object.assign(Promise.resolve(rows), {
-          limit: vi.fn(() => Promise.resolve(rows)),
+          limit: vi.fn(() => lockableRows(rows)),
           orderBy: vi.fn(() => Object.assign(Promise.resolve(rows), {
-            limit: vi.fn(() => Promise.resolve(rows))
+            limit: vi.fn(() => lockableRows(rows))
           }))
         }))
       });
@@ -931,6 +964,16 @@ describe('agent routes', () => {
           rules: [
             { type: 'registry_check', registry_path: 'HKLM\\SOFTWARE\\Policies\\Alpha', registry_value_name: 'Flag' },
             { type: 'config_check', configFilePath: '/etc/ssh/sshd_config', configKey: 'PermitRootLogin' }
+          ]
+        }
+      ];
+      // Config-policy compliance rules (#11976): one new probe, one duplicate
+      // of an automation-policy probe (case-insensitive) that must collapse.
+      const complianceRuleRows = [
+        {
+          rules: [
+            { type: 'registry_check', registryPath: 'HKLM\\SOFTWARE\\Policies\\Power', registryValueName: 'ACSettingIndex' },
+            { type: 'registry_check', registryPath: 'hklm\\software\\policies\\zeta', registryValueName: 'enabled' }
           ]
         }
       ];
@@ -952,6 +995,12 @@ describe('agent routes', () => {
           }
           if (table === automationPoliciesTable) {
             return rowsChain(probePolicyRows);
+          }
+          // #11976: configuration-policy compliance rules feed the same
+          // probe list (joined read: innerJoin → innerJoin → leftJoin → where).
+          if (table === configPolicyComplianceRulesTable) {
+            const joined = { innerJoin: vi.fn(() => joined), leftJoin: vi.fn(() => joined), ...rowsChain(complianceRuleRows) };
+            return joined;
           }
           // default chain's from() ignores its argument (vi.fn with no params)
           return defaultSelectChain().from();
@@ -988,24 +1037,31 @@ describe('agent routes', () => {
       const body = await res.json();
       expect(body.configUpdate).toEqual({
         backup_server_url: '',
+        ech_enabled: true,
+        tpm_attestation_enabled: false,
         event_log_settings: {
           max_events_per_cycle: 100,
           collect_categories: ['security', 'hardware', 'application', 'system'],
           minimum_level: 'info',
           collection_interval_minutes: 15,
+          application_providers: [],
         },
         policy_registry_state_probes: [
           { registry_path: 'HKLM\\SOFTWARE\\Policies\\Alpha', value_name: 'Flag' },
+          { registry_path: 'HKLM\\SOFTWARE\\Policies\\Power', value_name: 'ACSettingIndex' },
           { registry_path: 'HKLM\\SOFTWARE\\Policies\\Zeta', value_name: 'Enabled' }
         ],
         policy_config_state_probes: [
           { file_path: '/etc/ssh/sshd_config', config_key: 'PermitRootLogin' }
         ],
         patch_source_settings: { exclusiveWindowsUpdate: false },
+        feature_update_settings: { mode: 'block' },
         hardware_monitoring_settings: { enabled: true, poll_interval_minutes: 10, disk_health_interval_minutes: 60 },
         // #5511 W02: a resolved absent warranty policy delivers an explicit
         // false (the revoke-on-unassign contract), exactly like patch_source.
-        warranty_settings: { hp_cmsl_enabled: false },
+        warranty_settings: { hp_cmsl_enabled: false, hp_cmsl_mode: 'off', hp_cmsl_tiers: [] },
+        // #10838: no wake_on_lan policy resolves to an explicit enabled false.
+        wake_on_lan_settings: { enabled: false, configure_settings: false, firmware_writes: [], observe_vendors: [] },
         // Security remediation Wave 6, Task 9 — always sent (true or false),
         // mirroring AGENT_REQUIRE_MANIFEST_SIGNING_KEY_ID. Sending the explicit
         // false is what makes the switch reversible: an omitted key is a no-op
@@ -1020,7 +1076,7 @@ describe('agent routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
+            limit: lockableLimit([])
           })
         })
       } as any);
@@ -1049,7 +1105,7 @@ describe('agent routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
+              limit: lockableLimit([{
                 id: 'device-123',
                 agentId: 'agent-123',
                 orgId: 'org-123',
@@ -1062,7 +1118,7 @@ describe('agent routes', () => {
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
               orderBy: vi.fn().mockReturnValue({
-                limit: vi.fn().mockResolvedValue([])
+                limit: lockableLimit([])
               })
             })
           })
@@ -1071,7 +1127,7 @@ describe('agent routes', () => {
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
               orderBy: vi.fn().mockReturnValue({
-                limit: vi.fn().mockResolvedValue([])
+                limit: lockableLimit([])
               })
             })
           })
@@ -1116,17 +1172,22 @@ describe('agent routes', () => {
       expect(body.commands[0].type).toBe('filesystem_analysis');
       expect(body.configUpdate).toEqual({
         backup_server_url: '',
+        ech_enabled: true,
+        tpm_attestation_enabled: false,
         event_log_settings: {
           max_events_per_cycle: 100,
           collect_categories: ['security', 'hardware', 'application', 'system'],
           minimum_level: 'info',
           collection_interval_minutes: 15,
+          application_providers: [],
         },
         policy_registry_state_probes: [],
         policy_config_state_probes: [],
         patch_source_settings: { exclusiveWindowsUpdate: false },
+        feature_update_settings: { mode: 'block' },
         hardware_monitoring_settings: { enabled: true, poll_interval_minutes: 10, disk_health_interval_minutes: 60 },
-        warranty_settings: { hp_cmsl_enabled: false },
+        warranty_settings: { hp_cmsl_enabled: false, hp_cmsl_mode: 'off', hp_cmsl_tiers: [] },
+        wake_on_lan_settings: { enabled: false, configure_settings: false, firmware_writes: [], observe_vendors: [] },
         require_manifest_signing_key_id: false
       });
       expect(insertValues).toHaveBeenCalledWith(
@@ -1177,6 +1238,7 @@ describe('agent routes', () => {
     it('rejects a watchdog credential through the primary-agent role gate', async () => {
       vi.mocked(agentAuthMiddleware).mockImplementationOnce((c: any, next: any) => {
         c.set('agent', {
+          installIncarnation: 1,
           deviceId: 'device-123',
           agentId: 'agent-123',
           orgId: 'org-123',
@@ -1530,12 +1592,13 @@ describe('agent routes', () => {
         // No existing device_patches row for this device+patch — the
         // installed-path version-aware flip (#2736) falls back to the global
         // patches.version, which this fixture (installedAt-null handling) does
-        // not otherwise exercise.
+        // not otherwise exercise. Awaited directly, the same `where` is the
+        // catalog pre-read (#13150), which finds no existing row.
         select: vi.fn().mockReturnValue({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue(Object.assign(Promise.resolve([]), {
               limit: vi.fn().mockResolvedValue([])
-            })
+            }))
           })
         }),
         insert: vi.fn()

@@ -1,8 +1,11 @@
-import { and, eq } from 'drizzle-orm';
-import { db, getCurrentDbAccessContext, runAfterDbContextExit } from '../db';
-import { deploymentResults, deviceFilesystemCleanupRuns } from '../db/schema';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
+import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
+import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
+// Type-only: this module stays a leaf at runtime (see the header comment).
+import type { ClaimCancelReason } from './commandClaimEligibility';
 import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExecutionTerminal';
 
 /**
@@ -34,7 +37,34 @@ export type DeviceCommandCancelSubject = {
   id: string;
   type: string;
   payload: Record<string, unknown> | null;
+  /** Reason for the owning `patch_job_results` rows; default `cancelled` (#12493). */
+  patchCancelReason?: ClaimCancelReason;
+  /**
+   * The claim-time re-check's reason, for a type whose claim cancel is
+   * audited: named in the message the deployment result and the automation
+   * action show (see {@link cancelledMessage}).
+   */
+  claimCancelReason?: ClaimCancelReason;
 };
+
+const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
+
+/** Plain words for the claim-time reasons a requester re-check gives. */
+const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
+  scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
+  requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+};
+
+/**
+ * The text a cancelled command leaves on what it owned. A claim-time re-check
+ * of the requester names its reason, so the operator reading the run or the
+ * deployment sees why; every other cancel keeps the generic text (its reason
+ * is on the command's own result).
+ */
+export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string {
+  const text = claimCancelReason ? CLAIM_CANCEL_REASON_TEXT[claimCancelReason] : undefined;
+  return text ? `${CANCELLED_BEFORE_DELIVERY}: ${text} (${claimCancelReason})` : CANCELLED_BEFORE_DELIVERY;
+}
 
 /**
  * Bulk sibling of `propagateCancelledDeviceCommand` for the cancel-on-event
@@ -54,8 +84,127 @@ export async function propagateCancelledDeviceCommands(
       payload: row.payload,
       completedAt,
       executor,
+      ...(row.patchCancelReason ? { patchCancelReason: row.patchCancelReason } : {}),
+      ...(row.claimCancelReason ? { claimCancelReason: row.claimCancelReason } : {}),
     });
   }
+}
+
+/**
+ * The ONE way a bulk path (tenant offboarding, abuse suspension, device
+ * uninstall drain, ...) flips device commands to `cancelled` (#9719): performs
+ * the UPDATE, then runs the per-command-type hook for every row it actually
+ * flipped. A bare `UPDATE ... SET status='cancelled'` strands the owning
+ * script execution / patch job / deployment result / incident action `pending`
+ * forever, because the reaper never revisits a terminal command.
+ *
+ * `where` must already scope to the rows to cancel, including a non-terminal
+ * status guard. The rows are read first (FOR UPDATE) and the UPDATE is bounded
+ * to that read set, so a row that appears in between is left for the next
+ * sweep rather than flipped without its payload; only rows the UPDATE returns
+ * get hooks (a row that lost a race to a concurrent claim is not ours).
+ *
+ * Failure semantics (`isolateFailures`):
+ *  - `false` (default inside a caller transaction): a hook failure propagates
+ *    and rolls the cancel back, atomic with the caller (single user cancel,
+ *    device restore).
+ *  - `true` (security-critical or bulk callers, and the default on a bare pool
+ *    with no executor and no DB access context): each hook runs in its own
+ *    savepoint / transaction, so a failing hook is rolled back alone, logged
+ *    with its command id and sent to Sentry, and neither the remaining hooks
+ *    nor the caller's other writes (e.g. an abuse suspension's user disable and
+ *    session revocation) are affected. The owner of a failed hook stays
+ *    unterminalised; that is surfaced via the log + Sentry, not swallowed.
+ */
+export async function cancelDeviceCommands(params: {
+  where: SQL;
+  result: Record<string, unknown>;
+  completedAt?: Date;
+  executor?: DbExecutor;
+  isolateFailures?: boolean;
+  /**
+   * The reason recorded on an owning `patch_job_results` row (#8909, e.g.
+   * `ring_deleted`). Omitted → the generic `cancelled`.
+   */
+  patchCancelReason?: string;
+  /** Override the per-command hook (tests). */
+  propagate?: typeof propagateCancelledDeviceCommand;
+}): Promise<DeviceCommandCancelSubject[]> {
+  const executor: DbExecutor = params.executor ?? db;
+  const completedAt = params.completedAt ?? new Date();
+  const propagate = params.propagate ?? propagateCancelledDeviceCommand;
+  // `db` is an ALS proxy: with a DB access context active it IS the request /
+  // system transaction, so "bare pool" means no executor AND no context.
+  const isolateFailures =
+    params.isolateFailures ??
+    (params.executor === undefined && getCurrentDbAccessContext() === undefined);
+
+  // Read type + payload BEFORE the UPDATE: `terminalPayloadErasureSet()` nulls
+  // the payload, `returning()` reflects post-update values, and the hooks key on
+  // `payload.executionId` / `batchId` / `runId`.
+  const before = await executor
+    .select({ id: deviceCommands.id, type: deviceCommands.type, payload: deviceCommands.payload })
+    .from(deviceCommands)
+    .where(params.where)
+    .for('update');
+  if (before.length === 0) return [];
+  const beforeById = new Map(before.map((row) => [row.id, row]));
+
+  const flipped = await executor
+    .update(deviceCommands)
+    .set({
+      status: 'cancelled',
+      completedAt,
+      result: params.result,
+      ...terminalPayloadErasureSet(),
+    })
+    .where(and(params.where, inArray(deviceCommands.id, [...beforeById.keys()]))!)
+    .returning({ id: deviceCommands.id, type: deviceCommands.type });
+
+  const subjects: DeviceCommandCancelSubject[] = flipped.map((row) => {
+    const payload = beforeById.get(row.id)?.payload;
+    return {
+      id: row.id,
+      type: row.type,
+      payload:
+        payload && typeof payload === 'object' && !Array.isArray(payload)
+          ? (payload as Record<string, unknown>)
+          : null,
+    };
+  });
+
+  for (const subject of subjects) {
+    const run = (hookExecutor: DbExecutor) =>
+      propagate({
+        commandId: subject.id,
+        type: subject.type,
+        payload: subject.payload,
+        completedAt,
+        executor: hookExecutor,
+        ...(params.patchCancelReason ? { patchCancelReason: params.patchCancelReason } : {}),
+      });
+    if (!isolateFailures) {
+      await run(executor);
+      continue;
+    }
+    try {
+      // Own savepoint (nested) / transaction (pool): a failed statement inside
+      // the hook aborts only that unit, never the caller's transaction.
+      await executor.transaction(async (hookTx) => run(hookTx as unknown as DbExecutor));
+    } catch (err) {
+      console.error('[commandCancelPropagation] cancelDeviceCommands: hook failed for a cancelled command', {
+        commandId: subject.id,
+        type: subject.type,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+        source: 'cancelDeviceCommands',
+        commandType: subject.type,
+        commandId: subject.id,
+      });
+    }
+  }
+  return subjects;
 }
 
 export async function propagateCancelledDeviceCommand(params: {
@@ -71,10 +220,14 @@ export async function propagateCancelledDeviceCommand(params: {
    * with a `script_executions` / `deployment_results` row still `pending`.
    */
   executor?: DbExecutor;
+  /** Reason for the owning `patch_job_results` row; default `cancelled` (#8909). */
+  patchCancelReason?: string;
+  /** A claim-time re-check's reason, named in the message (see {@link cancelledMessage}). */
+  claimCancelReason?: ClaimCancelReason;
 }): Promise<void> {
   const { commandId, type, payload, completedAt } = params;
   const executor: DbExecutor = params.executor ?? db;
-  const errorMessage = 'Cancelled before the device received it';
+  const errorMessage = cancelledMessage(params.claimCancelReason);
 
   if (type === 'script') {
     const executionId =
@@ -119,7 +272,7 @@ export async function propagateCancelledDeviceCommand(params: {
     await finalizePatchDeviceForCommand({
       commandId,
       payload,
-      terminal: { kind: 'cancelled', reason: 'cancelled' },
+      terminal: { kind: 'cancelled', reason: params.patchCancelReason ?? 'cancelled' },
       completedAt,
       executor,
     });
@@ -184,6 +337,50 @@ export async function propagateCancelledDeviceCommand(params: {
     }
   }
 
+  // #9662 — a cancelled execute_containment leaves its incident action
+  // `in_progress` forever otherwise. DYNAMIC import, like the branches above,
+  // to keep this module a leaf. Not try/caught, for the same reason: a
+  // failure rolls the caller's cancel back with it.
+  // Ownership, rather than the payload string, distinguishes W1 episodes from
+  // the existing AI network-isolation action. Cancelling delivery cannot prove absence.
+  if (type === 'execute_containment' || type === 'release_containment') {
+    const episode = (payload?.actionType === 'network_isolation' || type === 'release_containment')
+      ? await (await import('./networkIsolation/episodeStore')).findEpisodeByCommand(executor, commandId) : null;
+    if (episode) {
+      const { journalIsolationEvent } = await import('./networkIsolation/reconcile');
+      await journalIsolationEvent(executor, episode, 'isolate_command_cancelled', completedAt);
+      console.warn('[isolation] command cancelled; heartbeat intent retained', { commandId, deviceId: episode.deviceId, isolationId: episode.id });
+    } else if (type === 'execute_containment') {
+      const { finalizeContainmentAction } = await import('./incidentContainmentResults');
+      await finalizeContainmentAction({ commandId, payload, outcome: { kind: 'cancelled', error: errorMessage }, completedAt, executor });
+    }
+  }
+
+  // #6263 W05 — a cancelled security_scan leaves its scan row waiting
+  // forever otherwise: no result will ever arrive for a command the agent
+  // never received. Bound by `security_scans.command_id` (stamped at
+  // dispatch), never by the payload, which the cancel has just erased.
+  // `queued` covers a manual Scan now (it stays queued until its result);
+  // `running` covers a claimed scan. A scan a sweep cancel or expiry already
+  // terminalised keeps its own status. Rows dispatched before W05 carry no
+  // command_id and are untouched. In the caller's transaction, like every
+  // branch above.
+  if (type === 'security_scan') {
+    await executor
+      .update(securityScans)
+      .set({ status: 'cancelled', completedAt })
+      .where(and(eq(securityScans.commandId, commandId), inArray(securityScans.status, ['queued', 'running'])));
+  }
+
+  // #11905 — a cancelled vault_sync leaves its vault `pending` forever
+  // otherwise: the Sync route marked it pending, and no result will come.
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'vault_sync') {
+    const { failVaultSyncWithoutResult } = await import('./vaultSyncPersistence');
+    await failVaultSyncWithoutResult({ commandId, payload, reason: errorMessage, completedAt, executor });
+  }
+
   await executor
     .update(deploymentResults)
     .set({ status: 'cancelled', errorMessage, completedAt })
@@ -224,8 +421,25 @@ export async function propagateCancelledDeviceCommand(params: {
   };
   const scope = getCurrentDbAccessContext()?.scope;
   if (scope !== undefined && scope !== 'system') {
-    runAfterDbContextExit('commandCancelPropagation.automationActionTerminal', terminaliseAutomationAction);
+    // The step runs once the caller's context has ended, whether its
+    // transaction committed or not. A cancel the caller rolled back (a failed
+    // org move, or a move attempt that lost a lock race and was retried) left
+    // the command as it was, so act only on a command stored as cancelled.
+    runAfterDbContextExit('commandCancelPropagation.automationActionTerminal', async () => {
+      if (!(await commandStoredAsCancelled(commandId))) return;
+      await terminaliseAutomationAction();
+    });
     return;
   }
   await terminaliseAutomationAction();
+}
+
+/** The command's committed status is `cancelled`. Read in its own system context, after the caller's has ended. */
+export async function commandStoredAsCancelled(commandId: string): Promise<boolean> {
+  const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ status: deviceCommands.status })
+    .from(deviceCommands)
+    .where(eq(deviceCommands.id, commandId))
+    .limit(1)));
+  return row?.status === 'cancelled';
 }

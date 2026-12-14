@@ -16,6 +16,8 @@ export default defineConfig({
     maxWorkers: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
     exclude: [
+      // Real object-store smoke test (#8350): vitest.config.storage.ts.
+      'src/**/*.storage.test.ts',
       'src/services/accounting/accountingFeePush.integration.test.ts',
       'src/index.autopay.integration.test.ts',
       'src/db/schema/autopaySetupAttempts.integration.test.ts',
@@ -25,12 +27,19 @@ export default defineConfig({
       'src/services/autopay/charging.integration.test.ts',
       'src/services/autopay/**/*.integration.test.ts',
       'src/jobs/scriptVerifyReconciliation.integration.test.ts',
+      'src/services/scriptProposals/reviewConcurrency.integration.test.ts',
+      'src/services/scriptProposals/mcpUnattendedCeilingLock.integration.test.ts',
       'src/__tests__/integration/**',
       // Real bearer + PostgreSQL integration connection authority checks.
       'src/routes/integrationConnectionScope.integration.test.ts',
       // Real-PostgreSQL exact request-pool role checks have a dedicated runner.
       'src/db/requestDatabaseRole.integration.test.ts',
       'src/db/auditRetentionDefault.integration.test.ts',
+      // #9344: real-DB contract-renewal tests, run by vitest.integration.config.ts.
+      // In the unit runner they ran whenever DATABASE_URL was set, which (with the
+      // root .env loaded) meant against the developer's own database.
+      'src/services/contractRenewal.integration.test.ts',
+      'src/jobs/contractWorker.renewal.integration.test.ts',
       // Real-driver integration test for the inbound email pipeline. It needs the
       // integration setup (real postgres pool + autoMigrate seed) and is run by
       // vitest.integration.config.ts — not the unit runner, which has no DB.
@@ -63,11 +72,15 @@ export default defineConfig({
       // Belongs to vitest.integration.config.ts.
       'src/services/hardwareHealth/**/*.integration.test.ts',
       'src/services/timeSync/**/*.integration.test.ts',
+      'src/services/workloads/**/*.integration.test.ts',
+      // Workload image currency W05 (#8194): real-DB pass + system-only cache proof.
+      'src/services/imageCurrency/**/*.integration.test.ts',
       // Hardware & RAID monitoring (W05 BMC in-band): use real PostgreSQL and
       // the integration setup.
       'src/services/discovery/agentReportedBmcLink.integration.test.ts',
       'src/jobs/discoveryWorker.bmc.integration.test.ts',
       'src/jobs/discoveryWorker.dispatchAfterCommit.integration.test.ts',
+      'src/jobs/discoveryWorker.autoLinkMac.integration.test.ts',
       'src/services/topology/bmc.integration.test.ts',
       // Suppression-expiry reaper real-DB test: imports `__tests__/integration/setup`
       // (real postgres pool + autoMigrate in its beforeAll), so the unit runner's
@@ -78,6 +91,10 @@ export default defineConfig({
       // beforeAll), so the unit runner's no-DB environment fails the suite on
       // connect. Belongs to vitest.integration.config.ts.
       'src/routes/agents/changes.integration.test.ts',
+      // Reported registry/config state real-DB test: the per-device lock and
+      // merges past the row limit need real Postgres. Belongs to
+      // vitest.integration.config.ts.
+      'src/routes/agents/state.integration.test.ts',
       // Fleet posture report real-DB test (#3244): the mixed
       // never-scanned/stale/clean/detected fixture needs real Postgres (the
       // shared integration setup + system DB context), so the no-DB unit
@@ -94,6 +111,9 @@ export default defineConfig({
       // glob above — so the no-DB unit runner would fail it on connect. Belongs
       // to vitest.integration.config.ts (already in its include list).
       'src/routes/agents/enrollmentCollision.integration.test.ts',
+      // Enrollment deadlock real-DB test (#9521): same shape (real pool + real
+      // triggers); belongs to vitest.integration.config.ts.
+      'src/routes/agents/enrollmentDeadlock.integration.test.ts',
       // Software-report re-link real-DB test (BREEZE-3): imports
       // `__tests__/integration/setup` (real postgres pool + autoMigrate), so the
       // no-DB unit runner would fail it on connect. Belongs to
@@ -179,12 +199,16 @@ export default defineConfig({
       // list). NOT the same file as the co-located mocked unit suite
       // `mfaStepUpGrant.test.ts`, which stays on this runner.
       'src/services/mfaStepUpGrant.integration.test.ts',
+      // Real-Redis second-factor grant spend race; owned by
+      // vitest.integration.config.ts.
+      'src/middleware/provenSecondFactor.integration.test.ts',
       // Track D real-PostgreSQL suites. These import the shared integration
       // setup and are owned by vitest.integration.config.ts.
       'src/services/peripheralEffectivePolicy.integration.test.ts',
       'src/services/peripheralPolicyState.integration.test.ts',
       'src/services/agentRollback.integration.test.ts',
       'src/services/agentRollbackResult.integration.test.ts',
+      'src/services/patchRollback.integration.test.ts',
       // Enrollment-key cleanup sweep real-DB test (#2775 live-bootstrap-token
       // exemption): imports `__tests__/integration/setup` (real postgres pool
       // + autoMigrate) and lives in src/jobs/ outside the
@@ -203,6 +227,8 @@ export default defineConfig({
       'src/routes/installerRotationRevocation.integration.test.ts',
       // Disposable-database credential cutover proof uses the integration runner.
       'src/db/installerBootstrapCredentialGeneration.migration.integration.test.ts',
+      // Disposable-database proof for the quarantine execution-authority migration.
+      'src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts',
       // Hardware & RAID monitoring (W03): disposable-database replay proof for
       // the monitor-kind enum and alert subject-identity migrations. Belongs to
       // vitest.integration.config.ts (registered in its include list).
@@ -222,6 +248,8 @@ export default defineConfig({
       // Real-DB suites owned by vitest.integration.config.ts (#3778).
       'src/services/invoiceService.issue.integration.test.ts',
       'src/services/invoicePdf.integration.test.ts',
+      'src/services/customerDocument.integration.test.ts',
+      'src/services/customerDocument.quote.integration.test.ts',
       // #5861 Customer Portal Network Visibility: real-Postgres proof of org
       // isolation and partner-wide monitor result scoping. Imports
       // `__tests__/integration/setup` (real postgres pool + autoMigrate) and
@@ -236,6 +264,8 @@ export default defineConfig({
       'src/services/portal/hardwareHealthReadModel.integration.test.ts',
       // #7732 portal hardware inventory: real-DB test, belongs to vitest.integration.config.ts.
       'src/services/portal/hardwareInventoryReadModel.integration.test.ts',
+      // #7733 portal performance metrics: real-DB test, belongs to vitest.integration.config.ts.
+      'src/services/portal/performanceReadModel.integration.test.ts',
       // Canary for issue #4046: asserts the process observes a non-UTC
       // offset. It must ONLY run under the pinned non-UTC pass
       // (vitest.config.tz.ts, TZ=America/Denver), where it belongs — it is

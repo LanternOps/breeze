@@ -14,12 +14,13 @@ import '../../lib/i18n';
 type SLAConfig = {
   id: string;
   name: string;
-  rpoMinutes: number;
-  rtoMinutes: number;
-  active: boolean;
+  // Field names mirror the API row (backup_sla_configs) and slaConfigCreateSchema.
+  rpoTargetMinutes: number;
+  rtoTargetMinutes: number;
+  isActive: boolean;
   alertOnBreach?: boolean;
-  targetDeviceIds?: string[];
-  targetDeviceGroupIds?: string[];
+  targetDevices?: string[] | null;
+  targetGroups?: string[] | null;
   [key: string]: unknown;
 };
 
@@ -39,18 +40,18 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   const isEdit = !!config;
 
   const [name, setName] = useState(config?.name ?? '');
-  const [rpoMinutes, setRpoMinutes] = useState(config?.rpoMinutes ?? 60);
-  const [rtoMinutes, setRtoMinutes] = useState(config?.rtoMinutes ?? 120);
+  const [rpoMinutes, setRpoMinutes] = useState(config?.rpoTargetMinutes ?? 60);
+  const [rtoMinutes, setRtoMinutes] = useState(config?.rtoTargetMinutes ?? 120);
   const [alertOnBreach, setAlertOnBreach] = useState(config?.alertOnBreach ?? true);
-  const [active, setActive] = useState(config?.active ?? true);
+  const [active, setActive] = useState(config?.isActive ?? true);
   const [scopeMode, setScopeMode] = useState<ScopeMode>(
-    config?.targetDeviceGroupIds?.length ? 'groups' : 'devices'
+    config?.targetGroups?.length ? 'groups' : 'devices'
   );
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>(
-    config?.targetDeviceIds ?? []
+    config?.targetDevices ?? []
   );
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>(
-    config?.targetDeviceGroupIds ?? []
+    config?.targetGroups ?? []
   );
   const [deviceSearch, setDeviceSearch] = useState('');
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
@@ -92,6 +93,16 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       setError('RTO target must be at least 1 minute');
       return;
     }
+    const scopeEmpty = (scopeMode === 'devices' ? selectedDeviceIds : selectedGroupIds).length === 0;
+    // A legacy row saved before the scope rule can still be renamed or retuned
+    // while its scope stays empty; its targets are then left out of the PATCH.
+    const legacyEmptyScope = isEdit
+      && (config?.targetDevices?.length ?? 0) + (config?.targetGroups?.length ?? 0) === 0;
+    if (scopeEmpty && !legacyEmptyScope) {
+      // The API refuses an empty scope (#12335); catch it before the round trip.
+      setError(t('sLAConfigDialog.scopeRequired'));
+      return;
+    }
     if (scopeMode === 'devices' && !deviceOptions.canSubmit) {
       setError('Device choices are not ready. Retry or finish loading devices before saving.');
       return;
@@ -101,12 +112,16 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     try {
       const body = {
         name,
-        rpoMinutes,
-        rtoMinutes,
+        rpoTargetMinutes: rpoMinutes,
+        rtoTargetMinutes: rtoMinutes,
         alertOnBreach,
-        active,
-        targetDeviceIds: scopeMode === 'devices' ? selectedDeviceIds : [],
-        targetDeviceGroupIds: scopeMode === 'groups' ? selectedGroupIds : [],
+        isActive: active,
+        ...(scopeEmpty
+          ? {}
+          : {
+              targetDevices: scopeMode === 'devices' ? selectedDeviceIds : [],
+              targetGroups: scopeMode === 'groups' ? selectedGroupIds : [],
+            }),
       };
 
       const url = isEdit ? `/backup/sla/configs/${config.id}` : '/backup/sla/configs';
@@ -128,7 +143,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     } finally {
       setSaving(false);
     }
-  }, [active, alertOnBreach, config?.id, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
+  }, [t, active, alertOnBreach, config?.id, config?.targetDevices, config?.targetGroups, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
 
   const toggleGroup = (id: string) => {
     setSelectedGroupIds((prev) =>

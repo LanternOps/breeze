@@ -100,6 +100,10 @@ describe('scheduleAbuseSignalsJobs', () => {
 });
 
 describe('abuse signals worker processor', () => {
+  beforeEach(() => {
+    process.env.ABUSE_SIGNALS_ENABLED = 'true';
+  });
+
   it('records a success metric scoped to the sweep job', async () => {
     vi.mocked(runAbuseSweep).mockResolvedValueOnce({ fired: 3, notified: 1 });
     const processor = getProcessor();
@@ -143,12 +147,52 @@ describe('abuse signals worker processor', () => {
   });
 });
 
+describe('abuse signals worker processor when abuse signals are off', () => {
+  // The worker also runs for partner-trust jobs, so a sweep or digest job can
+  // reach it on a deployment where abuse signals are switched off.
+  it.each(['abuse-sweep', 'abuse-digest'])('does not run %s while abuse signals are off', async (name) => {
+    process.env.ABUSE_SIGNALS_ENABLED = 'false';
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const processor = getProcessor();
+
+    await expect(processor({ name })).resolves.toEqual({ skipped: 'abuse_signals_disabled' });
+    expect(runAbuseSweep).not.toHaveBeenCalled();
+    expect(runAbuseDigest).not.toHaveBeenCalled();
+    expect(recordAbuseSweepRun).not.toHaveBeenCalled();
+  });
+
+  it('leaves the shared repeat keys to the boot path and says how to remove them when off only by default', async () => {
+    delete process.env.ABUSE_SIGNALS_ENABLED;
+    delete process.env.IS_HOSTED;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const processor = getProcessor();
+
+    await expect(processor({ name: 'abuse-sweep' })).resolves.toEqual({ skipped: 'abuse_signals_disabled' });
+    // A processor cannot tell a key a previous boot left from one a healthy
+    // sibling replica just scheduled, so it never removes repeat keys.
+    expect(removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(getRepeatableJobs).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ABUSE_SIGNALS_ENABLED=false'));
+  });
+
+  it('still runs the sweep when abuse signals are on', async () => {
+    process.env.ABUSE_SIGNALS_ENABLED = 'true';
+    vi.mocked(runAbuseSweep).mockResolvedValueOnce({ fired: 0, notified: 0 });
+    const processor = getProcessor();
+
+    await expect(processor({ name: 'abuse-sweep' })).resolves.toEqual({ fired: 0, notified: 0 });
+    expect(runAbuseSweep).toHaveBeenCalledOnce();
+  });
+});
+
 describe('initializeAbuseSignalsWorker gating', () => {
   it('starts the worker and schedules jobs when hosted', async () => {
     process.env.IS_HOSTED = 'true';
     await initializeAbuseSignalsWorker();
     expect(WorkerMockCtor).toHaveBeenCalledTimes(1);
-    expect(queueAdd).toHaveBeenCalledTimes(3);
+    // Sweep + digest + partner-trust-promote + the one-off IP backfill (#11698).
+    expect(queueAdd).toHaveBeenCalledTimes(4);
+    expect(queueAdd).toHaveBeenCalledWith('ip-classify-backfill', {}, expect.objectContaining({ jobId: expect.any(String) }));
   });
 
   it('does not start a worker or schedule anything when self-hosted', async () => {
@@ -177,7 +221,8 @@ describe('initializeAbuseSignalsWorker gating', () => {
     process.env.ABUSE_SIGNALS_ENABLED = 'false';
     await initializeAbuseSignalsWorker();
     expect(WorkerMockCtor).toHaveBeenCalledTimes(1);
-    expect(queueAdd).toHaveBeenCalledTimes(1);
+    expect(queueAdd).toHaveBeenCalledTimes(2);
+    expect(queueAdd).toHaveBeenCalledWith('ip-classify-backfill', {}, expect.anything());
     expect(queueAdd).toHaveBeenCalledWith(
       'partner-trust-promote',
       expect.anything(),

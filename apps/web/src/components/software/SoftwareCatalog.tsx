@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   Package,
@@ -9,7 +9,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { Dialog } from "../shared/Dialog";
@@ -21,15 +21,32 @@ import DeploymentProgress from "./DeploymentProgress";
 import SoftwareVersionManager from "./SoftwareVersionManager";
 import AddPackageModal, { type CreatedPackage } from "./AddPackageModal";
 import {
-  getProviderBranding,
   isIntegrationProvider,
   type IntegrationProvider,
 } from "./providerBranding";
 import { asList } from '@/lib/asList';
-import { useEdrReadiness, type EdrReadiness } from "./useEdrReadiness";
+import { useEdrReadiness } from "./useEdrReadiness";
 import BuiltinPackageDetail from "./BuiltinPackageDetail";
+import KeyedBuiltinDetail from "./KeyedBuiltinDetail";
+import {
+  BuiltinIconTile,
+  BuiltinPill,
+  ReadinessPill,
+  isBuiltinItem,
+} from "./builtinPresentation";
+import BuiltinPackagesPanel, { type BuiltinPackageRow } from "./BuiltinPackagesPanel";
+import { useDefaultOwnerScope } from "../../hooks/useDefaultOwnerScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { replaceUrl } from '../../lib/replaceUrl';
+import { usePermissions } from "../../lib/permissions";
+import { parseDeployHash, takeSelection, type HandoffSelection } from "../../lib/selectionHandoff";
+import type { DeviceListQuery } from "@breeze/shared";
+import { deviceActionFor } from "../devices/list/deviceActions";
+import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
+import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
+import { showToast } from "../shared/Toast";
+import type { MatchingResolution } from "../shared/list/types";
 type SoftwareItem = {
   id: string;
   /** Owning org for an org-scoped (non-built-in) package; unset for partner-scoped built-ins. */
@@ -41,6 +58,8 @@ type SoftwareItem = {
   createdAt: string;
   /** Set for built-in integration packages (e.g. Huntress, SentinelOne). */
   integrationProvider?: IntegrationProvider;
+  /** #6958: set for Breeze-pinned built-ins (e.g. 'controld_windows'); immutable outside system scope. */
+  builtinPackageKey?: string;
   partnerId?: string;
   /** Number of uploaded versions; built-in S1 needs >=1 before it can deploy. */
   versionCount?: number;
@@ -73,16 +92,64 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  *   (empty) | #catalog     → Catalog tab (default)
  *   #deployments           → Deployments tab: summary cards + deployment list
  *   #deployment=<id>       → Deployments tab: a single deployment's progress
+ *   #deploy=@<nonce>       → consumed on arrival (#13852): the device list's
+ *                            selection, stored by `lib/selectionHandoff.ts`.
+ *                            Ticked ids open the deploy wizard with those
+ *                            devices pre-selected; "all matching" is resolved
+ *                            through /devices/query/targets and confirmed
+ *                            first. The hash is cleared via replaceState and
+ *                            the stored selection deleted.
  *   #deploy=<id>,<id>,...  → consumed on arrival (#2866): opens the deploy
  *                            wizard with those devices pre-selected, then the
- *                            hash is cleared via replaceState so a refresh
- *                            doesn't re-open the wizard.
+ *                            hash is cleared the same way (links written
+ *                            before the reference form; up to 200 ids).
+ *   #versions=<catalogId>  → consumed once the catalog has loaded (#6960):
+ *                            opens that package on its Versions tab (the
+ *                            Security Agents "upload the SentinelOne MSI" deep
+ *                            link), then the hash is cleared the same way.
  */
 type CatalogView =
-  | { tab: "catalog" }
+  | { tab: "catalog"; source?: SourceFilter }
   | { tab: "deployments"; deploymentId?: string };
+
+/**
+ * Where a library entry's install comes from, derived from fields the catalog
+ * list already returns: winget / Homebrew from `methodKinds`, an uploaded or
+ * URL-hosted installer from `versionCount`. An entry can have several.
+ * Hash form: `#catalog&source=winget` (also accepted bare: `#source=winget`).
+ */
+const SOURCE_FILTERS = ["winget", "brew", "installer"] as const;
+type SourceFilter = (typeof SOURCE_FILTERS)[number];
+
+const isSourceFilter = (v: string): v is SourceFilter =>
+  (SOURCE_FILTERS as readonly string[]).includes(v);
+
+function itemSources(item: SoftwareItem): Set<SourceFilter> {
+  const sources = new Set<SourceFilter>();
+  for (const kind of item.methodKinds ?? []) {
+    if (kind === "winget") sources.add("winget");
+    else if (kind.startsWith("homebrew")) sources.add("brew");
+  }
+  if ((item.versionCount ?? 0) > 0) sources.add("installer");
+  return sources;
+}
+
+const SOURCE_LABEL_KEYS: Record<SourceFilter, string> = {
+  winget: "policies:software.softwareCatalog.sourceWinget",
+  brew: "policies:software.softwareCatalog.sourceBrew",
+  installer: "policies:software.softwareCatalog.sourceInstaller",
+};
+
 function parseCatalogView(hash: string): CatalogView | undefined {
-  if (hash === "catalog") return { tab: "catalog" };
+  const tokens = hash.split("&");
+  if (tokens[0] === "catalog" || tokens[0]?.startsWith("source=")) {
+    const source = tokens
+      .find((t) => t.startsWith("source="))
+      ?.slice("source=".length);
+    return source && isSourceFilter(source)
+      ? { tab: "catalog", source }
+      : { tab: "catalog" };
+  }
   if (hash === "deployments") return { tab: "deployments" };
   if (hash.startsWith("deployment=")) {
     const id = hash.slice("deployment=".length);
@@ -107,37 +174,50 @@ const categoryStyles: Record<string, string> = {
   compression: "bg-orange-500/20 text-orange-700 border-orange-500/40",
   media: "bg-pink-500/20 text-pink-700 border-pink-500/40",
 };
-/** Small at-a-glance readiness chip for a built-in EDR card. */
-function ReadinessPill({ status }: { status: EdrReadiness["status"] }) {
-  useTranslation("policies");
-  if (status === "ready")
-    return (
-      <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-        {i18n.t("policies:software.softwareCatalog.ready")}
-      </span>
-    );
-  if (status === "incomplete")
-    return (
-      <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-        {i18n.t("policies:software.softwareCatalog.setupNeeded")}
-      </span>
-    );
-  if (status === "loading")
-    return (
-      <span className="text-xs text-muted-foreground">
-        {i18n.t("policies:software.softwareCatalog.checking")}
-      </span>
-    );
-  return null;
+function toSoftwareItem(item: Record<string, unknown>): SoftwareItem {
+  return {
+    id: String(item.id),
+    orgId: item.orgId ? String(item.orgId) : undefined,
+    name: String(item.name ?? ""),
+    vendor: String(item.vendor ?? ""),
+    category: String(item.category ?? "utility"),
+    description: String(item.description ?? ""),
+    createdAt: String(item.createdAt ?? ""),
+    integrationProvider:
+      item.integrationProvider === "huntress" ||
+      item.integrationProvider === "sentinelone"
+        ? item.integrationProvider
+        : undefined,
+    builtinPackageKey:
+      typeof item.builtinPackageKey === "string" && item.builtinPackageKey
+        ? item.builtinPackageKey
+        : undefined,
+    partnerId: item.partnerId ? String(item.partnerId) : undefined,
+    versionCount:
+      item.versionCount != null ? Number(item.versionCount) : undefined,
+    methodCount:
+      item.methodCount != null ? Number(item.methodCount) : undefined,
+    methodKinds: Array.isArray(item.methodKinds)
+      ? item.methodKinds.map(String)
+      : undefined,
+  };
 }
+
 export default function SoftwareCatalog() {
   useTranslation("policies");
   useTranslation("policies");
+  const { t: tDevices } = useTranslation("devices");
+  const { can, permissions } = usePermissions();
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [selectedSoftware, setSelectedSoftware] = useState<SoftwareItem | null>(
     null,
   );
+  // #6958: Breeze-pinned built-ins panel (partner scope only) and its rows,
+  // which the keyed-card detail reads for required variables / uninstall.
+  const { isPartnerScope } = useDefaultOwnerScope();
+  const [builtinRows, setBuiltinRows] = useState<BuiltinPackageRow[]>([]);
   const [showDeployWizard, setShowDeployWizard] = useState(false);
   const [deployCatalogId, setDeployCatalogId] = useState<string | undefined>();
   // Devices carried over from a device-list bulk selection (#2866); seeds the
@@ -148,6 +228,11 @@ export default function SoftwareCatalog() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailTab, setDetailTab] = useState<"details" | "versions">("details");
   const [catalogItems, setCatalogItems] = useState<SoftwareItem[]>([]);
+  // True once a catalog load returned every row. The built-in panel offers
+  // "connect Huntress" only for a provider known to be absent from the catalog,
+  // and the list endpoint pages (50 by default): on a truncated page the
+  // provider's package may simply not have been loaded.
+  const [catalogComplete, setCatalogComplete] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState<SoftwareItem | null>(null);
@@ -188,31 +273,126 @@ export default function SoftwareCatalog() {
     closeDeployWizard();
     openDeploymentDetail(id);
   };
-  // #2866: consume a #deploy=<id>,<id>,... hash (bulk selection carried over
-  // from the devices pages) — open the wizard with those devices pre-selected,
-  // then clear the hash so a refresh doesn't re-open it.
+  // The registry's Deploy software (#13852): the confirm's label and limits.
+  // The server checks the deploy itself; this page refuses a handed-over
+  // selection up front only once the account's permissions are known and do
+  // not include deploying, so a slow permissions read never drops it.
+  const deployAction = useMemo(
+    () => deviceActionFor("deploy-software", { t: tDevices, can: () => true }),
+    [tDevices],
+  );
+  const deployPermitted =
+    permissions === undefined || deviceActionFor("deploy-software", { t: tDevices, can }) !== null;
+  const openDeployForDevices = (ids: string[]) => {
+    setDeployCatalogId(undefined); // no package preselected — user picks first
+    setDeployDeviceIds(ids);
+    setShowDeployWizard(true);
+  };
+  // An "all matching" selection handed over by the device list, to resolve.
+  const [matchingHandoff, setMatchingHandoff] = useState<Extract<
+    HandoffSelection<DeviceListQuery>,
+    { mode: "matching" }
+  > | null>(null);
+  // Its resolution for deploy-software, waiting for the user's confirm.
+  const [matchingDeploy, setMatchingDeploy] = useState<MatchingResolution | null>(null);
+  // #2866 / #13852: consume a #deploy= hash (a selection carried over from
+  // the devices pages) and clear it so a refresh doesn't re-open the wizard.
   useEffect(() => {
     const consumeDeployHash = () => {
-      const raw = window.location.hash.replace(/^#/, "");
-      if (!raw.startsWith("deploy=")) return;
-      const ids = raw
-        .slice("deploy=".length)
-        .split(",")
-        .filter(Boolean);
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search,
-      );
-      if (ids.length === 0) return;
-      setDeployCatalogId(undefined); // no package preselected — user picks first
-      setDeployDeviceIds(ids);
-      setShowDeployWizard(true);
+      if (!window.location.hash.replace(/^#/, "").startsWith("deploy=")) return;
+      const target = parseDeployHash(window.location.hash);
+      replaceUrl(window.location.pathname + window.location.search);
+      if (!target) return;
+      if (target.kind === "ids") {
+        openDeployForDevices(target.ids);
+        return;
+      }
+      const selection = takeSelection<DeviceListQuery>(target.nonce);
+      if (!selection) {
+        showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
+        return;
+      }
+      if (selection.mode === "ids") {
+        if (selection.ids.length > 0) openDeployForDevices(selection.ids);
+        else showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
+        return;
+      }
+      setMatchingHandoff(selection);
     };
     consumeDeployHash();
     window.addEventListener("hashchange", consumeDeployHash);
     return () => window.removeEventListener("hashchange", consumeDeployHash);
   }, []);
+  // Resolve a handed-over "all matching" selection on the server, for
+  // deploy-software. A newer hand-off, or leaving the page, drops an older answer.
+  const resolveSeq = useRef(0);
+  useEffect(() => () => {
+    resolveSeq.current += 1;
+  }, []);
+  useEffect(() => {
+    if (!matchingHandoff) return;
+    setMatchingHandoff(null);
+    if (!deployPermitted || !deployAction) {
+      showToast({ type: "error", message: i18n.t("devices:deviceListV2.deploy.unavailable") });
+      return;
+    }
+    const seq = ++resolveSeq.current;
+    void resolveMatchingTargets(matchingHandoff.query, matchingHandoff.excluded, "deploy-software").then(
+      (resolution) => {
+        if (seq === resolveSeq.current) setMatchingDeploy(resolution);
+      },
+      (err: unknown) => {
+        console.error("[software] resolving the device selection for deploy failed", err);
+        if (seq !== resolveSeq.current) return;
+        showToast({
+          type: "error",
+          message:
+            err instanceof Error && err.message
+              ? err.message
+              : i18n.t("devices:deviceListV2.matching.requestFailed"),
+        });
+      },
+    );
+  }, [matchingHandoff, deployPermitted, deployAction]);
+  // #6960: consume #versions=<catalogId> once the catalog is loaded — open that
+  // package on its Versions tab (an unknown id opens nothing), then clear the
+  // hash so a refresh doesn't re-open it.
+  useEffect(() => {
+    if (loading) return;
+    const consumeVersionsHash = () => {
+      const raw = window.location.hash.replace(/^#/, "");
+      if (!raw.startsWith("versions=")) return;
+      const id = raw.slice("versions=".length);
+      replaceUrl(window.location.pathname + window.location.search);
+      const open = (item: SoftwareItem) => {
+        setDetailTab("versions");
+        setSelectedSoftware(item);
+      };
+      const loaded = catalogItems.find((candidate) => candidate.id === id);
+      if (loaded) {
+        open(loaded);
+        return;
+      }
+      // The list is one page: fetch a package outside it by id. An unknown or
+      // inaccessible id opens nothing.
+      if (!id) return;
+      void (async () => {
+        try {
+          const response = await fetchWithAuth(`/software/catalog/${encodeURIComponent(id)}`);
+          if (!response.ok) return;
+          const payload = (await response.json()) as { data?: unknown };
+          if (payload?.data && typeof payload.data === "object") {
+            open(toSoftwareItem(payload.data as Record<string, unknown>));
+          }
+        } catch (err) {
+          console.warn("[software] could not open the package from the #versions link", err);
+        }
+      })();
+    };
+    consumeVersionsHash();
+    window.addEventListener("hashchange", consumeVersionsHash);
+    return () => window.removeEventListener("hashchange", consumeVersionsHash);
+  }, [loading, catalogItems]);
   // Summary cards for the Deployments tab. Re-runs whenever the list view
   // becomes active again (e.g. returning from a deployment's detail), so the
   // counts stay fresh without a manual refresh control.
@@ -260,30 +440,10 @@ export default function SoftwareCatalog() {
       const payload = await response.json();
       const data = asList(payload);
       if (Array.isArray(data)) {
-        setCatalogItems(
-          data.map((item: Record<string, unknown>) => ({
-            id: String(item.id),
-            orgId: item.orgId ? String(item.orgId) : undefined,
-            name: String(item.name ?? ""),
-            vendor: String(item.vendor ?? ""),
-            category: String(item.category ?? "utility"),
-            description: String(item.description ?? ""),
-            createdAt: String(item.createdAt ?? ""),
-            integrationProvider:
-              item.integrationProvider === "huntress" ||
-              item.integrationProvider === "sentinelone"
-                ? item.integrationProvider
-                : undefined,
-            partnerId: item.partnerId ? String(item.partnerId) : undefined,
-            versionCount:
-              item.versionCount != null ? Number(item.versionCount) : undefined,
-            methodCount:
-              item.methodCount != null ? Number(item.methodCount) : undefined,
-            methodKinds: Array.isArray(item.methodKinds)
-              ? item.methodKinds.map(String)
-              : undefined,
-          })),
-        );
+        setCatalogItems(data.map(toSoftwareItem));
+        const total = (payload as { pagination?: { total?: unknown } } | null)
+          ?.pagination?.total;
+        setCatalogComplete(typeof total !== "number" || total <= data.length);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load catalog");
@@ -298,6 +458,23 @@ export default function SoftwareCatalog() {
     const unique = new Set(catalogItems.map((item) => item.category));
     return Array.from(unique);
   }, [catalogItems]);
+  // Offer only sources that exist in the library; a hash-selected source with
+  // no entries stays selectable so the user can see why the list is empty.
+  const sourceFilter = view.tab === "catalog" ? view.source : undefined;
+  const availableSources = useMemo(() => {
+    const present = new Set<SourceFilter>();
+    for (const item of catalogItems)
+      for (const s of itemSources(item)) present.add(s);
+    if (sourceFilter) present.add(sourceFilter);
+    return SOURCE_FILTERS.filter((s) => present.has(s));
+  }, [catalogItems, sourceFilter]);
+  const selectSource = (next: string) => {
+    const source = isSourceFilter(next) ? next : undefined;
+    if (typeof window !== "undefined")
+      window.location.hash = source ? `catalog&source=${source}` : "catalog";
+    setView({ tab: "catalog", source });
+  };
+
   const filteredSoftware = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return catalogItems.filter((item) => {
@@ -307,9 +484,10 @@ export default function SoftwareCatalog() {
         item.vendor.toLowerCase().includes(normalizedQuery);
       const matchesCategory =
         category === "all" ? true : item.category === category;
-      return matchesQuery && matchesCategory;
+      const matchesSource = !sourceFilter || itemSources(item).has(sourceFilter);
+      return matchesQuery && matchesCategory && matchesSource;
     });
-  }, [query, category, catalogItems]);
+  }, [query, category, sourceFilter, catalogItems]);
   // Built-in EDR readiness: one fetch per present provider (there's one
   // integration per partner), shared by the cards and the detail panel.
   const builtinProviders = useMemo(
@@ -440,6 +618,12 @@ export default function SoftwareCatalog() {
               "policies:software.softwareCatalog.browseAndDeployApprovedSoftwarePackages",
             )}
           </p>
+          <p
+            data-testid="software-library-scope-note"
+            className="mt-1 max-w-3xl text-xs text-muted-foreground"
+          >
+            {i18n.t("policies:software.softwareCatalog.libraryScopeNote")}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -556,6 +740,21 @@ export default function SoftwareCatalog() {
             </option>
           ))}
         </FilterSelect>
+        <FilterSelect
+          label={i18n.t("policies:software.softwareCatalog.sourceFilterLabel")}
+          value={sourceFilter ?? "all"}
+          onChange={(event) => selectSource(event.target.value)}
+          className="w-full sm:w-56"
+        >
+          <option value="all">
+            {i18n.t("policies:software.softwareCatalog.allSources")}
+          </option>
+          {availableSources.map((s) => (
+            <option key={s} value={s}>
+              {i18n.t(/* i18n-dynamic */ SOURCE_LABEL_KEYS[s])}
+            </option>
+          ))}
+        </FilterSelect>
       </div>
 
       {filteredSoftware.length === 0 && !loading ? (
@@ -576,7 +775,8 @@ export default function SoftwareCatalog() {
           {filteredSoftware.map((item) => (
             <div
               key={item.id}
-              className="group rounded-lg border bg-card p-5 shadow-xs transition hover:-translate-y-1 hover:shadow-md"
+              data-testid={`catalog-card-${item.id}`}
+              className="group flex flex-col rounded-lg border bg-card p-5 shadow-xs transition hover:-translate-y-1 hover:shadow-md"
               role="button"
               tabIndex={0}
               onClick={() => {
@@ -590,31 +790,16 @@ export default function SoftwareCatalog() {
                 }
               }}
             >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  {isIntegrationProvider(item.integrationProvider) ? (
-                    (() => {
-                      const branding = getProviderBranding(
-                        item.integrationProvider,
-                      );
-                      const Icon = branding.icon;
-                      return (
-                        <div
-                          className={cn(
-                            "flex h-10 w-10 items-center justify-center rounded-md border",
-                            branding.accent,
-                          )}
-                        >
-                          <Icon className="h-5 w-5" />
-                        </div>
-                      );
-                    })()
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  {isBuiltinItem(item) ? (
+                    <BuiltinIconTile />
                   ) : (
-                    <div className="flex h-10 w-10 items-center justify-center rounded-md bg-muted">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted">
                       <Package className="h-5 w-5 text-muted-foreground" />
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-semibold">{item.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {item.vendor ||
@@ -624,37 +809,23 @@ export default function SoftwareCatalog() {
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-col items-end gap-1.5">
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
                   {/* Partner-wide custom packages (#2135) wear the canonical
-                      ownership badge; built-ins keep their own pill below. */}
-                  {!item.orgId &&
-                    item.partnerId &&
-                    !isIntegrationProvider(item.integrationProvider) && (
-                      <ScopeBadge
-                        orgId={null}
-                        partnerId={item.partnerId}
-                        isSystem={false}
-                      />
-                    )}
-                  {isIntegrationProvider(item.integrationProvider) && (
-                    <div className="flex items-center gap-1.5">
-                      <ReadinessPill
-                        status={readinessMap[item.integrationProvider].status}
-                      />
-                      <span
-                        className={cn(
-                          "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
-                          getProviderBranding(item.integrationProvider).accent,
-                        )}
-                      >
-                        {i18n.t("policies:software.softwareCatalog.builtIn")}
-                      </span>
-                    </div>
+                      ownership badge; a built-in wears the Built-in pill
+                      instead. Its setup state sits in the footer, beside the
+                      Deploy button it explains. */}
+                  {!item.orgId && item.partnerId && !isBuiltinItem(item) && (
+                    <ScopeBadge
+                      orgId={null}
+                      partnerId={item.partnerId}
+                      isSystem={false}
+                    />
                   )}
+                  {isBuiltinItem(item) && <BuiltinPill />}
                   {item.category && (
                     <span
                       className={cn(
-                        "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
+                        "inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium",
                         categoryStyles[item.category] ??
                           "bg-muted text-muted-foreground",
                       )}
@@ -688,13 +859,21 @@ export default function SoftwareCatalog() {
                 </div>
               )}
 
-              <div className="mt-4 flex items-center justify-between gap-2">
+              {/* Footer pinned to the card's bottom edge so Deploy lines up
+                  across a row whatever each card's description length. The
+                  left slot says why Deploy is or is not ready: the missing
+                  installer when that is the gap, otherwise the setup state. */}
+              <div className="mt-auto flex items-center justify-between gap-2 pt-4">
                 {needsInstallerUpload(item) ? (
                   <p className="text-xs text-muted-foreground">
                     {i18n.t(
                       "policies:software.softwareCatalog.uploadInstallerToEnableDeploy",
                     )}
                   </p>
+                ) : isIntegrationProvider(item.integrationProvider) ? (
+                  <ReadinessPill
+                    status={readinessMap[item.integrationProvider].status}
+                  />
                 ) : (
                   <span />
                 )}
@@ -725,6 +904,18 @@ export default function SoftwareCatalog() {
           ))}
         </div>
       )}
+
+      {/* Built-ins still on offer sit below the partner's own packages, so
+          they never push the library down as it grows. */}
+      {isPartnerScope && (
+        <BuiltinPackagesPanel
+          providersInCatalog={catalogComplete ? builtinProviders : undefined}
+          onPackagesLoaded={setBuiltinRows}
+          onProvisioned={() => {
+            void fetchCatalog();
+          }}
+        />
+      )}
       </>
       )}
 
@@ -743,9 +934,13 @@ export default function SoftwareCatalog() {
           <div className="border-b px-6 pt-5">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted">
-                  <Package className="h-6 w-6 text-muted-foreground" />
-                </div>
+                {isBuiltinItem(selectedSoftware) ? (
+                  <BuiltinIconTile size="lg" />
+                ) : (
+                  <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted">
+                    <Package className="h-6 w-6 text-muted-foreground" />
+                  </div>
+                )}
                 <div>
                   <h2
                     id="software-detail-title"
@@ -772,15 +967,16 @@ export default function SoftwareCatalog() {
                 )}
                 {!selectedSoftware.orgId &&
                   selectedSoftware.partnerId &&
-                  !isIntegrationProvider(
-                    selectedSoftware.integrationProvider,
-                  ) && (
+                  !isBuiltinItem(selectedSoftware) && (
                     <ScopeBadge
                       orgId={null}
                       partnerId={selectedSoftware.partnerId}
                       isSystem={false}
                     />
                   )}
+                {isBuiltinItem(selectedSoftware) && (
+                  <BuiltinPill testId="builtin-detail-pill" />
+                )}
               </div>
               <button
                 type="button"
@@ -825,9 +1021,19 @@ export default function SoftwareCatalog() {
             {detailTab === "details" &&
               (isIntegrationProvider(selectedSoftware.integrationProvider) ? (
                 <BuiltinPackageDetail
-                  name={selectedSoftware.name}
                   provider={selectedSoftware.integrationProvider}
                   readiness={readinessMap[selectedSoftware.integrationProvider]}
+                  onDeploy={() => {
+                    const id = selectedSoftware.id;
+                    setSelectedSoftware(null);
+                    openDeploy(id);
+                  }}
+                />
+              ) : selectedSoftware.builtinPackageKey ? (
+                <KeyedBuiltinDetail
+                  row={builtinRows.find(
+                    (row) => row.key === selectedSoftware.builtinPackageKey,
+                  )}
                   onDeploy={() => {
                     const id = selectedSoftware.id;
                     setSelectedSoftware(null);
@@ -869,6 +1075,10 @@ export default function SoftwareCatalog() {
               <SoftwareVersionManager
                 catalogId={selectedSoftware.id}
                 embedded
+                builtinReadOnly={Boolean(selectedSoftware.builtinPackageKey)}
+                ownerScope={selectedSoftware.orgId ? "organization" : "partner"}
+                canManagePartnerWide={canManagePartnerWide}
+                integrationProvider={selectedSoftware.integrationProvider}
               />
             )}
           </div>
@@ -969,6 +1179,19 @@ export default function SoftwareCatalog() {
             />
           </div>
         </Dialog>
+      )}
+      {matchingDeploy && deployAction && (
+        <MatchingConfirmDialog
+          action={deployAction}
+          resolution={matchingDeploy}
+          onClose={() => setMatchingDeploy(null)}
+          onConfirm={() => {
+            const ids = matchingDeploy.eligibleIds;
+            setMatchingDeploy(null);
+            openDeployForDevices(ids);
+          }}
+          testId="software-deploy-matching"
+        />
       )}
     </div>
   );

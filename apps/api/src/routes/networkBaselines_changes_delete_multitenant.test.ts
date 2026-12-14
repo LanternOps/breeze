@@ -23,7 +23,7 @@ vi.mock('../services/redis', () => ({
 }));
 
 vi.mock('../jobs/networkBaselineWorker', () => ({
-  enqueueBaselineScan: vi.fn().mockResolvedValue('job-123'),
+  runManualBaselineScan: vi.fn().mockResolvedValue({ queued: true, discoveryJobId: 'discovery-123' }),
 }));
 
 vi.mock('../services/networkBaseline', () => ({
@@ -41,6 +41,7 @@ vi.mock('../db', () => ({
   },
 
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));

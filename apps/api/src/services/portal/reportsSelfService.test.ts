@@ -61,6 +61,8 @@ vi.mock('../../db', () => ({
     })),
     execute: state.execute,
   },
+  withDbTransaction: (fn: () => unknown) => fn(),
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
 }));
 
 vi.mock('../reportGenerationService', () => ({
@@ -85,7 +87,7 @@ vi.mock('@breeze/shared/reportPdf', () => ({
 
 vi.mock('@breeze/shared', async (importOriginal) => ({
   ...await importOriginal<typeof import('@breeze/shared')>(),
-  rowsToCsv: state.rowsToCsv,
+  reportRunRowsToCsv: state.rowsToCsv,
 }));
 
 import {
@@ -95,6 +97,7 @@ import {
   listPortalRuns,
   portalDefinitionPredicate,
   portalReportDefinitionsInsertQuery,
+  PORTAL_DEFINITIONS_FOR_TEST,
   portalRunListPredicate,
   portalRunPredicate,
   PortalReportNoTabularDataError,
@@ -105,6 +108,10 @@ import {
   renderRunPdf,
 } from './reportsSelfService';
 import { MSP_STAFF_REPORT_TYPES } from '../reportRegistry';
+import { managedEvidenceEntry, MANAGED_EVIDENCE_REGISTRY } from '../managedEvidenceRegistry';
+import {
+  BUSINESS_REPORT_TYPES,
+} from '@breeze/shared';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const USER_ID = '22222222-2222-4222-8222-222222222222';
@@ -123,6 +130,7 @@ describe('provisionPortalReportDefinitions', () => {
       { type: 'endpoint_management_review' },
       { type: 'vulnerability_management' },
       { type: 'identity_access_review' },
+      { type: 'ticket_sla_performance' },
     ]);
 
     state.insertReturning.mockResolvedValue([]);
@@ -252,6 +260,19 @@ describe('provisionPortalReportDefinitions', () => {
         executionScopeUserId: USER_ID,
         executionScopePrincipalKind: 'user',
       }),
+      // #11018 W2 — managed evidence, provisioned but never self-service.
+      expect.objectContaining({
+        orgId: ORG_ID,
+        name: 'Service evidence — SLA performance',
+        type: 'ticket_sla_performance',
+        schedule: 'one_time',
+        format: 'pdf',
+        portalSelfService: true,
+        createdBy: USER_ID,
+        executionScopeKind: 'unrestricted',
+        executionScopeUserId: USER_ID,
+        executionScopePrincipalKind: 'user',
+      }),
     ]);
     expect(state.conflict).toHaveBeenCalledOnce();
   });
@@ -367,6 +388,29 @@ describe('portal report SQL scope', () => {
     expect(query.params).toEqual(expect.arrayContaining([...MSP_STAFF_REPORT_TYPES]));
   });
 
+  // #11018 W2. W1 gated this type on tickets:read for staff. A portal customer has
+  // no permission set, so without the exemption a delivered run would never list.
+  it.each([
+    ['listing', () => portalRunListPredicate(ORG_ID, true)],
+    ['rendering', () => portalRunPredicate(RUN_ID, ORG_ID, true)],
+  ])('admits a delivered ticket_sla_performance run to %s and keeps every business type out', (_label, build) => {
+    const { params } = new PgDialect().sqlToQuery(build());
+    // Once, in the delivery gate. A second occurrence is the permission gate hiding it.
+    expect(params.filter((p) => p === 'ticket_sla_performance')).toHaveLength(1);
+    expect(params).toEqual(expect.arrayContaining([...BUSINESS_REPORT_TYPES]));
+  });
+
+  // Delivery is a managed type's only route to the customer: an orphaned run
+  // (its evidence row removed) must not fall through the unreferenced arm.
+  it.each([
+    ['listing', () => portalRunListPredicate(ORG_ID, true)],
+    ['rendering', () => portalRunPredicate(RUN_ID, ORG_ID, true)],
+  ])('confines the unreferenced arm of %s to non-managed types', (_label, build) => {
+    const { sql: text, params } = new PgDialect().sqlToQuery(build());
+    expect(text).toMatch(/"reports"\."type" not in \([^)]*\)\s+AND NOT EXISTS \(\s*select 1 from service_deliverable_evidence/i);
+    expect(params).toEqual(expect.arrayContaining(Object.keys(MANAGED_EVIDENCE_REGISTRY)));
+  });
+
   it('gates run listing on delivery (#5784 OD-12): unreferenced runs stay visible, referenced runs need a delivered occurrence', () => {
     const query = new PgDialect().sqlToQuery(portalRunListPredicate(ORG_ID, true));
     expect(query.sql).toMatch(/not exists \(\s*select 1 from service_deliverable_evidence/i);
@@ -428,6 +472,23 @@ describe('identity_access_review portal provisioning (#5784 W06)', () => {
     // A customer generating an identity report on demand would be a new compute
     // surface AND a new PII surface (user principal names, IP addresses).
     expect(PORTAL_REPORT_TYPES as readonly string[]).not.toContain('identity_access_review');
+  });
+});
+
+describe('ticket_sla_performance portal provisioning (#11018 W2)', () => {
+  it('PORTAL_DEFINITIONS ticket_sla_performance matches the managed registry entry', () => {
+    const def = PORTAL_DEFINITIONS_FOR_TEST.find((d) => d.type === 'ticket_sla_performance');
+    const entry = managedEvidenceEntry('ticket_sla_performance');
+    expect(def?.name).toBe(entry.definitionName);
+    expect(def?.config).toEqual(entry.defaultConfig);
+    expect(JSON.stringify(def?.config)).toBe(JSON.stringify(entry.defaultConfig));
+    expect((def?.config as { includeSubjects?: boolean }).includeSubjects).toBe(false);
+  });
+
+  it('ticket_sla_performance is not portal-generatable', () => {
+    // The generate schema is built from this list; routes/portal/reports.test.ts
+    // proves the route refuses the type.
+    expect(PORTAL_REPORT_TYPES as readonly string[]).not.toContain('ticket_sla_performance');
   });
 });
 
@@ -693,11 +754,12 @@ describe('generatePortalReport', () => {
       createdAt: new Date('2026-09-02T11:59:00.000Z'),
     }]);
 
-    await generatePortalReport({
+    const dto = await generatePortalReport({
       orgId: ORG_ID,
       portalUserId: PORTAL_USER_ID,
       type: 'executive_summary',
     });
+    expect(dto.csvAvailable).toBe(true);
 
     expect(state.execute).toHaveBeenCalled();
     const query = new PgDialect().sqlToQuery(state.execute.mock.calls[0]![0]);
@@ -779,7 +841,7 @@ describe('generatePortalReport', () => {
       createdAt: new Date('2026-09-02T11:59:00.000Z'),
     }]);
 
-    await generatePortalReport({
+    const dto = await generatePortalReport({
       orgId: ORG_ID,
       portalUserId: PORTAL_USER_ID,
       type: 'executive_summary',
@@ -789,6 +851,8 @@ describe('generatePortalReport', () => {
       status: 'completed',
       rowCount: null,
     }));
+    // #9774: no rows -> renderRunCsv would 422, so the DTO must not offer CSV.
+    expect(dto.csvAvailable).toBe(false);
     // The MSP Reports list reads reports.last_generated_at (#4562 QA walk).
     expect(state.updated).toHaveBeenCalledWith(expect.objectContaining({
       lastGeneratedAt: expect.any(Date),
@@ -1142,6 +1206,42 @@ describe('latestPortalHardwareLifecycleRun', () => {
     const dto = await latestPortalHardwareLifecycleRun(ORG_ID, 'UTC');
     expect(dto.enableSelfService).toBe(false);
   });
+
+  // Owner decision 2026-12-04: the customer portal does not show the Storage
+  // section (#13090). Read-side, so portal-generated and MSP-generated runs of
+  // the portal definition are both covered and old runs need nothing.
+  it('leaves the Storage section out of the summary and keeps every other key', async () => {
+    const summary = {
+      org: { id: ORG_ID, name: 'Org A' },
+      generatedAt: '2026-12-03T12:00:00.000Z',
+      replaceAgeYears: 4,
+      computers: { total: 1 },
+      otherEquipmentCount: 0,
+      rows: [{ id: 'd1' }],
+      other: [],
+      recommendations: ['Plan replacements.'],
+      storage: { forecastsComputedFor: '2026-12-03', within90: [], within180: [], fastestGrowers: [], totals: { within90: 0, within180: 0, fastestGrowers: 0 }, gatheringCount: 2 },
+    };
+    state.selected.mockReset()
+      .mockResolvedValueOnce([{ enableLifecycle: true }])
+      .mockResolvedValueOnce([{ id: RUN_ID, result: { summary }, completedAt: new Date('2026-12-03T12:00:00.000Z') }]);
+
+    const dto = await latestPortalHardwareLifecycleRun(ORG_ID, 'UTC');
+
+    expect(dto.summary).not.toHaveProperty('storage');
+    const { storage: _storage, ...rest } = summary;
+    expect(dto.summary).toEqual(rest);
+  });
+
+  it('passes an old run without a Storage section through unchanged', async () => {
+    const summary = { generatedAt: '2026-09-02T18:00:00.000Z', rows: [], recommendations: ['x'] };
+    state.selected.mockReset()
+      .mockResolvedValueOnce([{ enableLifecycle: true }])
+      .mockResolvedValueOnce([{ id: RUN_ID, result: { summary }, completedAt: new Date('2026-09-02T18:00:00.000Z') }]);
+
+    const dto = await latestPortalHardwareLifecycleRun(ORG_ID, 'UTC');
+    expect(dto.summary).toEqual(summary);
+  });
 });
 
 describe('listPortalRuns', () => {
@@ -1159,6 +1259,7 @@ describe('listPortalRuns', () => {
         startedAt: new Date('2026-09-02T11:59:00.000Z'),
         completedAt: new Date('2026-09-02T12:00:00.000Z'),
         rowCount: null,
+        csvAvailable: false,
         createdAt: new Date('2026-09-02T11:59:00.000Z'),
       }]);
 
@@ -1173,6 +1274,7 @@ describe('listPortalRuns', () => {
     expect(result.data).toEqual([expect.objectContaining({
       id: RUN_ID,
       rowCount: null,
+      csvAvailable: false,
       status: 'completed',
     })]);
   });
@@ -1248,6 +1350,18 @@ describe('portal run rendering', () => {
     expect(query.params).toContain('hardware_lifecycle');
   });
 
+  it('labels the ticket_sla_performance CSV header row for the customer', async () => {
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'ticket_sla_performance',
+      result: { rows: [{ priority: 'high' }] },
+      completedAt: new Date('2026-09-02T12:00:00.000Z'),
+    }]);
+    await renderRunCsv(RUN_ID, ORG_ID);
+    // Label maps live in the shared serializer (reportRunCsv.test.ts).
+    expect(state.rowsToCsv).toHaveBeenCalledWith('ticket_sla_performance', [{ priority: 'high' }]);
+  });
+
   it('renders a stored run as PDF with the requested timezone', async () => {
     state.selected.mockResolvedValue([{
       id: RUN_ID,
@@ -1265,6 +1379,9 @@ describe('portal run rendering', () => {
     expect(state.buildReportPdf).toHaveBeenCalledWith([], expect.objectContaining({
       reportType: 'executive_summary',
       timezone: 'America/Denver',
+      // #12048: the run's completion instant, printed by the renderer in the
+      // partner's date format with its timezone — not a pre-formatted string.
+      generatedAt: new Date('2026-09-02T12:00:00.000Z'),
     }));
     expect(state.execute).toHaveBeenCalled();
     const query = new PgDialect().sqlToQuery(state.execute.mock.calls[0]![0]);
@@ -1273,6 +1390,46 @@ describe('portal run rendering', () => {
     expect(query.params).toContain(60000);
     expect(state.execute.mock.invocationCallOrder[0])
       .toBeLessThan(state.buildReportPdf.mock.invocationCallOrder[0]!);
+  });
+
+  it('renders a hardware_lifecycle run without its Storage section; every other key intact', async () => {
+    const summary = {
+      generatedAt: '2026-12-03T12:00:00.000Z',
+      rows: [{ id: 'd1' }],
+      other: [],
+      recommendations: ['Plan replacements.'],
+      storage: { forecastsComputedFor: '2026-12-03', within90: [], within180: [], fastestGrowers: [], totals: { within90: 0, within180: 0, fastestGrowers: 0 }, gatheringCount: 1 },
+    };
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'hardware_lifecycle',
+      result: { rows: [{ id: 'd1' }], summary },
+      completedAt: new Date('2026-12-03T12:00:00.000Z'),
+    }]);
+    state.buildReportPdf.mockReturnValue({ output: vi.fn(() => Uint8Array.from([1]).buffer) });
+
+    await renderRunPdf(RUN_ID, ORG_ID, 'UTC');
+
+    const passed = state.buildReportPdf.mock.calls[0]![1] as { summary: Record<string, unknown> };
+    expect(passed.summary).not.toHaveProperty('storage');
+    const { storage: _storage, ...rest } = summary;
+    expect(passed.summary).toEqual(rest);
+  });
+
+  it('passes another report type\'s summary unchanged, even one carrying a storage key', async () => {
+    const summary = { deviceCount: 12, storage: { anything: true } };
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'security_compliance_posture',
+      result: { rows: [], summary },
+      completedAt: new Date('2026-12-03T12:00:00.000Z'),
+    }]);
+    state.buildReportPdf.mockReturnValue({ output: vi.fn(() => Uint8Array.from([1]).buffer) });
+
+    await renderRunPdf(RUN_ID, ORG_ID, 'UTC');
+
+    const passed = state.buildReportPdf.mock.calls[0]![1] as { summary: unknown };
+    expect(passed.summary).toBe(summary);
   });
 
   it('renders tabular stored results as CSV', async () => {
@@ -1288,7 +1445,21 @@ describe('portal run rendering', () => {
     await expect(renderRunCsv(RUN_ID, ORG_ID)).resolves.toBe(
       'hostname\ndevice-1',
     );
-    expect(state.rowsToCsv).toHaveBeenCalledWith(rows);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('security_compliance_posture', rows);
+  });
+
+  it('keeps raw keys for a report type with no CSV labels', async () => {
+    const rows = [{ hostname: 'device-1' }];
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'hardware_lifecycle',
+      result: { rows },
+      completedAt: new Date('2026-09-02T12:00:00.000Z'),
+    }]);
+    state.rowsToCsv.mockReturnValue('hostname\ndevice-1');
+
+    await renderRunCsv(RUN_ID, ORG_ID);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('hardware_lifecycle', rows);
   });
 
   it('uses a typed conflict error when a run has no tabular result', async () => {

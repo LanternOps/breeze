@@ -35,6 +35,8 @@ const EXPECTED: Record<string, Classification> = {
   // guards (role checks, body limits) — not endpoints.
   'ALL /:id/*': 'middleware',
   'ALL /*': 'middleware',
+  // #10190 W03: requireAgentRole on the prompt-identity sub-paths.
+  'ALL /:id/prompt-identity/*': 'middleware',
 
   // --- allowed for a parked device ----------------------------------------
   'POST /:id/heartbeat': 'allow',
@@ -43,15 +45,30 @@ const EXPECTED: Record<string, Classification> = {
   'GET /:id/commands': 'allow',
   'POST /:id/commands/:commandId/result': 'allow',
   'POST /:id/uninstall-intent': 'allow',
+  // #8318 §6.3: phase 1 of a reattach. A parked device is the typical source.
+  'POST /:id/rebind': 'allow',
 
   // --- agent-authenticated, refused for a parked device -------------------
+  'POST /:id/assist-credentials': 'deny',
+  'POST /:id/assist-credentials/revoke': 'deny',
   'GET /:id/config': 'deny',
+  // #8318 T1: TPM EK collection. Wave T2 opens both to a parked device (§11).
+  'POST /:id/attestation/challenge': 'allow',
+  'POST /:id/attestation/complete': 'allow',
+  // #4618: a parked device cannot start or verify an isolation episode.
+  'POST /:id/isolation/:isolationId/verify': 'deny',
   'PUT /:id/monitoring-results': 'deny',
   'POST /:id/commands/:commandId/pam-observations': 'deny',
   'POST /:id/pam/reconciliation-bindings': 'deny',
+  // #9517: a parked device runs no PAM flow, so it has nothing to report.
+  'POST /:id/pam/elevation-unable': 'deny',
+  // #8971: a parked device runs no PAM flow, so it has nothing to withdraw.
+  'POST /:id/elevation-requests/:requestId/withdraw': 'deny',
   'PUT /:id/security/status': 'deny',
   'PUT /:id/management/posture': 'deny',
   'PUT /:id/security/recovery-keys': 'deny',
+  // #6263 W03a: a parked device runs no scans, so it fetches no rule bundles.
+  'GET /:id/yara/rule-sets/:ruleSetId/:version': 'deny',
   'PUT /:id/hardware': 'deny',
   'PUT /:id/software': 'deny',
   'PUT /:id/disks': 'deny',
@@ -67,12 +84,21 @@ const EXPECTED: Record<string, Classification> = {
   'PUT /:id/eventlogs': 'deny',
   'PUT /:id/hardware-health': 'deny',
   'PUT /:id/time-status': 'deny',
+  'PUT /:id/wake-status': 'deny',
+  // #11065: a parked device is never sent a vendor update run.
+  'PUT /:id/oem-updates/verification': 'deny',
+  'PUT /:id/workloads': 'deny',
   'POST /:id/logs': 'deny',
   'POST /:id/boot-performance': 'deny',
+  // #10190 W03: a parked device draws no prompts under an MSP identity.
+  'GET /:id/prompt-identity/logo': 'deny',
+  'GET /:id/prompt-identity/tray-icon': 'deny',
   'POST /:id/reliability': 'deny',
   'PUT /:id/changes': 'deny',
   'PUT /:id/peripherals/events': 'deny',
   'POST /:id/elevation-requests': 'deny',
+  // Endpoint-messaging receipts (#8741): a parked device is sent no messages.
+  'POST /:id/message-events': 'deny',
   'POST /:id/process-sample': 'deny',
   // `.use()` on a single path (unifiTelemetry.ts) — classified like its route.
   'ALL /:id/unifi-collectors': 'deny',
@@ -92,8 +118,8 @@ const EXPECTED: Record<string, Classification> = {
   // Identity issuance: enrollment runs on an enrollment key, before any
   // device exists.
   'POST /enroll': 'outside_agent_auth',
-  // Certificate rotation (ruled in for a parked device): own bearer auth in
-  // mtls.ts, issues nothing but a certificate.
+  // Certificate renewal: own bearer auth in mtls.ts, which refuses a parked
+  // device itself (403 device_pending_assignment, #8318 spec §10.4).
   'POST /renew-cert/challenge': 'outside_agent_auth',
   'POST /renew-cert': 'outside_agent_auth',
   'POST /renew-cert/confirm': 'outside_agent_auth',
@@ -102,6 +128,8 @@ const EXPECTED: Record<string, Classification> = {
   'GET /quarantined': 'outside_agent_auth',
   'POST /:id/approve': 'outside_agent_auth',
   'POST /:id/deny': 'outside_agent_auth',
+  // #8318 §6.4: authenticates itself with the reattach confirm-only token.
+  'POST /:id/rebind-confirm': 'outside_agent_auth',
   'PATCH /org/:orgId/settings/mtls': 'outside_agent_auth',
   'GET /org/:orgId/settings/helper': 'outside_agent_auth',
   'PATCH /org/:orgId/settings/helper': 'outside_agent_auth',
@@ -117,6 +145,7 @@ const EXPECTED: Record<string, Classification> = {
   'GET /download/recovery-iso/:os/:arch': 'outside_agent_auth',
   'GET /download/user-helper/:os/:arch': 'outside_agent_auth',
   'GET /install.sh': 'outside_agent_auth',
+  'GET /install.ps1': 'outside_agent_auth',
   'GET /uninstall.sh': 'outside_agent_auth',
 };
 
@@ -178,11 +207,14 @@ describe('parked-device route classification', () => {
     expect(shouldSkipAgentAuth(path, idSegment)).toBe(true);
   });
 
-  it('exactly six endpoints are open to a parked device', () => {
+  it('exactly nine endpoints are open to a parked device', () => {
     expect(Object.entries(EXPECTED).filter(([, cls]) => cls === 'allow').map(([key]) => key).sort()).toEqual([
       'GET /:id/commands',
+      'POST /:id/attestation/challenge',
+      'POST /:id/attestation/complete',
       'POST /:id/commands/:commandId/result',
       'POST /:id/heartbeat',
+      'POST /:id/rebind',
       'POST /:id/rotate-token',
       'POST /:id/rotate-token/confirm',
       'POST /:id/uninstall-intent',

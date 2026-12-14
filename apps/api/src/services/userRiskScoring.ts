@@ -38,6 +38,13 @@ import { emitSystemMlFeedbackEvent } from './mlFeedback';
 import { captureException } from './sentry';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How far back the risk score reads auth `sessions` (by `created_at`). The
+ * history retention job's auth-session window floors at this value
+ * (`jobs/historyRetention/accessHistory.ts`), so it never deletes rows this
+ * read still counts.
+ */
+export const USER_RISK_SESSION_LOOKBACK_DAYS = 30;
 const HIGH_EVENT_TYPE = 'user.risk_score_high';
 const SPIKE_EVENT_TYPE = 'user.risk_score_spike';
 const TRAINING_ASSIGNED_EVENT_TYPE = 'user.training_assigned';
@@ -618,6 +625,7 @@ async function computeOrgUserRiskRows(
 ): Promise<ComputedUserRisk[]> {
   const now = new Date();
   const since30d = new Date(now.getTime() - 30 * DAY_MS);
+  const sinceSessionLookback = new Date(now.getTime() - USER_RISK_SESSION_LOOKBACK_DAYS * DAY_MS);
   const since14d = new Date(now.getTime() - 14 * DAY_MS);
 
   const memberships = await fetchOrgUsers(orgId, targetUserIds);
@@ -659,7 +667,7 @@ async function computeOrgUserRiskRows(
       .where(
         and(
           inArray(sessions.userId, userIds),
-          gte(sessions.createdAt, since30d)
+          gte(sessions.createdAt, sinceSessionLookback)
         )
       ),
     db
@@ -1531,6 +1539,14 @@ async function recordTrainingAssignment(input: RecordTrainingInput): Promise<Rec
   };
 }
 
+/** The user is not an active member of the org, so no user-risk record may name them. */
+export class UserRiskSubjectNotMemberError extends Error {
+  constructor() {
+    super('User is not part of this organization');
+    this.name = 'UserRiskSubjectNotMemberError';
+  }
+}
+
 export async function assignSecurityTraining(input: {
   orgId: string;
   userId: string;
@@ -1538,19 +1554,11 @@ export async function assignSecurityTraining(input: {
   reason?: string;
   assignedBy: string;
 }): Promise<{ assignmentEventId: string; moduleId: string; deduplicated: boolean; eventPublished: boolean }> {
-  const [membership] = await db
-    .select({ userId: organizationUsers.userId })
-    .from(organizationUsers)
-    .where(
-      and(
-        eq(organizationUsers.orgId, input.orgId),
-        eq(organizationUsers.userId, input.userId)
-      )
-    )
-    .limit(1);
+  // The same membership rule as scoring: an active member of the org.
+  const [membership] = await fetchOrgUsers(input.orgId, [input.userId]);
 
   if (!membership) {
-    throw new Error('User is not part of this organization');
+    throw new UserRiskSubjectNotMemberError();
   }
 
   const moduleId = input.moduleId?.trim() || DEFAULT_USER_RISK_INTERVENTIONS.trainingModuleId || 'security-awareness-baseline';
@@ -1632,6 +1640,17 @@ export async function publishUserRiskScoreEvents(input: {
   };
 }
 
+/**
+ * Record one user-risk signal event, but only for a user the risk score is
+ * computed for: an active member of the event's org, read through
+ * `fetchOrgUsers`, the helper scoring uses, so the two cannot disagree. Any
+ * other user (partner staff who are not org members included: their events
+ * would be stored and never scored) is refused and nothing is written:
+ * returns null.
+ *
+ * The check and the insert are two statements. A membership removed between
+ * them records one event, which scoring then ignores for the same reason.
+ */
 export async function appendUserRiskSignalEvent(input: {
   orgId: string;
   userId: string;
@@ -1641,7 +1660,10 @@ export async function appendUserRiskSignalEvent(input: {
   description: string;
   details?: Record<string, unknown>;
   occurredAt?: Date;
-}): Promise<string> {
+}): Promise<string | null> {
+  const [member] = await fetchOrgUsers(input.orgId, [input.userId]);
+  if (!member) return null;
+
   const [row] = await db
     .insert(userRiskEvents)
     .values({
@@ -1656,7 +1678,7 @@ export async function appendUserRiskSignalEvent(input: {
     })
     .returning({ id: userRiskEvents.id });
 
-  return row?.id ?? '';
+  return row?.id ?? null;
 }
 
 export async function getUserRiskOrgMembership(userId: string, orgId: string, siteIds?: string[]): Promise<boolean> {

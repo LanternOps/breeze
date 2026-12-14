@@ -50,36 +50,78 @@ type CvrfDocument = {
 
 export function severityFromCvss(score: number | null): string | null {
   if (score == null) return null;
-  if (score >= 9) return 'Critical';
-  if (score >= 7) return 'High';
-  if (score >= 4) return 'Medium';
-  if (score > 0) return 'Low';
+  // Lowercase: the API filter, summaries and web contract use lowercase (#11902).
+  if (score >= 9) return 'critical';
+  if (score >= 7) return 'high';
+  if (score >= 4) return 'medium';
+  if (score > 0) return 'low';
   return null;
 }
 
-export async function listUpdateMonths(): Promise<string[]> {
-  const res = await fetch(`${BASE_URL}/updates`, {
+/**
+ * Bounds on every MSRC request. The timeout covers the whole exchange,
+ * headers and body. The size cap is well above a monthly CVRF document (tens
+ * of megabytes at most) and stops a stalled or runaway response from pinning
+ * the CVE feed sync or exhausting its memory.
+ */
+export const MSRC_FETCH_TIMEOUT_MS = 120_000;
+export const MSRC_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+
+async function readBoundedJson(res: Response, what: string): Promise<unknown> {
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MSRC_MAX_RESPONSE_BYTES) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`${what} response too large: ${declared} bytes (limit ${MSRC_MAX_RESPONSE_BYTES})`);
+  }
+  if (!res.body) return res.json();
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MSRC_MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(`${what} response too large: over ${MSRC_MAX_RESPONSE_BYTES} bytes`);
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as unknown;
+}
+
+async function msrcGetJson(url: string, what: string): Promise<{ ok: boolean; status: number; body?: unknown }> {
+  const res = await fetch(url, {
     headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(MSRC_FETCH_TIMEOUT_MS),
   });
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    return { ok: false, status: res.status };
+  }
+  return { ok: true, status: res.status, body: await readBoundedJson(res, what) };
+}
+
+export async function listUpdateMonths(): Promise<string[]> {
+  const res = await msrcGetJson(`${BASE_URL}/updates`, 'MSRC updates list');
   if (!res.ok) {
     throw new Error(`MSRC updates list failed: ${res.status}`);
   }
 
-  const body = (await res.json()) as { value?: Array<{ ID?: unknown }> };
+  const body = res.body as { value?: Array<{ ID?: unknown }> };
   return (body.value ?? [])
     .map((update) => update.ID)
     .filter((id): id is string => typeof id === 'string');
 }
 
 export async function fetchCvrf(month: string): Promise<unknown> {
-  const res = await fetch(`${BASE_URL}/cvrf/${encodeURIComponent(month)}`, {
-    headers: { Accept: 'application/json' },
-  });
+  const res = await msrcGetJson(`${BASE_URL}/cvrf/${encodeURIComponent(month)}`, `MSRC CVRF ${month}`);
   if (!res.ok) {
     throw new Error(`MSRC CVRF fetch failed for ${month}: ${res.status}`);
   }
 
-  return res.json();
+  return res.body;
 }
 
 export interface MsrcParseResult {

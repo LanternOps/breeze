@@ -44,7 +44,7 @@ vi.mock('../db/schema', () => ({
   mobileDevices: { userId: 'user_id', fcmToken: 'fcm_token', apnsToken: 'apns_token', platform: 'platform', status: 'status', notificationsEnabled: 'notifications_enabled', quietHours: 'quiet_hours' },
   ticketPushPreferences: { userId: 'user_id', assignedEnabled: 'assigned_enabled', slaScope: 'sla_scope' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] },
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] },
 }));
 // W07 (#3901): the assignee branch now writes through createNotification and
 // consults the ticketPush helpers. Stub them so this file keeps testing exactly
@@ -85,6 +85,10 @@ vi.mock('../db/schema/mobile', () => ({
 }));
 vi.mock('../services/ticketMailbox/resolveOutboundMailbox', () => ({ resolveOutboundMailbox: resolveMailboxMock }));
 vi.mock('../services/ticketMailbox/graphReplySender', () => ({ sendThreadedReply: sendThreadedMock, sendNewMail: sendNewMock }));
+// W07 (#4176): the AI reply collector, so a test can hand the send loop an AI
+// payload on a Graph lane (which the real collector withholds first).
+const collectAiReplyEmailMock = vi.hoisted(() => vi.fn());
+vi.mock('./ticketAiReplyMail', () => ({ collectAiReplyEmail: collectAiReplyEmailMock }));
 vi.mock('../services/inboundEmail/commentNotificationPortalHref', () => ({
   resolveCommentNotificationPortalHref: resolvePortalHrefMock,
 }));
@@ -104,7 +108,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
 
   it('routes a threaded public reply through sendThreadedReply, not EmailService', async () => {
     selectMock
-      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', subject: 'Printer', submitterEmail: 'cust@x.com' }]) // getTicket
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }]) // getTicket
       .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]); // partner (replyTo)
     resolveMailboxMock.mockResolvedValue({ ...MAILBOX, originalMessageId: 'orig-1' });
 
@@ -119,6 +123,23 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  // W07 (#4176): the send loop's last line of defence. The collector withholds
+  // an AI reply on an unpinned Graph lane; if one ever reached the loop, the
+  // Graph lane must refuse it rather than let createReply pick its recipients.
+  it('graph lane refused for an AI reply while recipients are not pinned', async () => {
+    collectAiReplyEmailMock.mockResolvedValueOnce([{
+      to: 'cust@x.com', subject: 'Re: Printer', html: '<p>x</p>', purpose: 'ticket.customer_notification', trigger: 'internal',
+      partnerId: 'p-1', partnerName: 'Acme', aiReply: true, graphMailbox: { ...MAILBOX, originalMessageId: 'orig-1' },
+    }]);
+    await handleTicketEvent({
+      type: 'ticket.commented', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-ai', payload: { commentId: 'c-1', isPublic: true, aiReplyIntentId: 'intent-1' },
+    } as never).catch(() => undefined);
+    expect(collectAiReplyEmailMock).toHaveBeenCalled();
+    expect(sendThreadedMock).not.toHaveBeenCalled();
+    expect(sendNewMock).not.toHaveBeenCalled();
+  });
+
   it('does NOT append the comment body on the Graph path even when fullMessageReply is on', async () => {
     // fullMessageReply is gated on `!graphMailbox`: a connected-M365 reply goes to a
     // recipient set we have not validated, so the actual comment TEXT must never ride
@@ -127,7 +148,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     // it never reaches the Graph send. Removing the `!graphMailbox` guard would append
     // it and fail here.
     selectMock
-      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', subject: 'Printer', submitterEmail: 'cust@x.com' }]) // getTicket
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }]) // getTicket
       .mockResolvedValueOnce([{ slug: 'acme', settings: { ticketing: { inbound: { fullMessageReply: true } } } }]) // partner: fullMessageReply ON
       .mockResolvedValueOnce([{ name: 'Acme Org' }]) // compose: getOrgName
       .mockResolvedValue([{ content: 'SECRET-GRAPH-COMMENT-BODY', isPublic: true, deletedAt: null }]); // comment (only read if the guard were removed)
@@ -144,9 +165,48 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  it("threaded autoresponse carries the rendered template subject, not Graph's RE: (#12200)", async () => {
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null }]) // getTicket
+      .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme MSP', settings: {} }]) // partner
+      .mockResolvedValueOnce([{ name: 'Jane Co' }]); // org name
+    resolveMailboxMock.mockResolvedValue({ ...MAILBOX, originalMessageId: 'orig-1' });
+
+    await handleTicketEvent({
+      type: 'ticket.autoresponse', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-ar-graph',
+      payload: { to: 'jane@x.com', internalNumber: 'T-2026-0001', subject: 'printer down' },
+    } as never);
+
+    expect(sendThreadedMock).toHaveBeenCalledTimes(1);
+    const call = sendThreadedMock.mock.calls[0]! as unknown as unknown[];
+    expect(call[0]).toEqual(MAILBOX);
+    expect(call[1]).toBe('orig-1');
+    const opts = call[3] as { subject?: string } | undefined;
+    expect(opts?.subject).toBe('[T-2026-0001] We received your request: printer down');
+    expect(sendNewMock).not.toHaveBeenCalled();
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it('threaded technician reply does NOT override the subject (keeps RE:)', async () => {
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }])
+      .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]);
+    resolveMailboxMock.mockResolvedValue({ ...MAILBOX, originalMessageId: 'orig-1' });
+
+    await handleTicketEvent({
+      type: 'ticket.commented', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: 'u-1', eventId: 'evt-tech-subj', payload: { commentId: 'c-1', isPublic: true },
+    });
+
+    expect(sendThreadedMock).toHaveBeenCalledTimes(1);
+    const call = sendThreadedMock.mock.calls[0]! as unknown as unknown[];
+    expect(call[3]).toBeUndefined();
+  });
+
   it('uses sendNewMail when the mailbox is connected but there is no original message id', async () => {
     selectMock
-      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', subject: 'Printer', submitterEmail: 'cust@x.com' }])
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }])
       .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]);
     resolveMailboxMock.mockResolvedValue({ ...MAILBOX, originalMessageId: null });
 
@@ -165,7 +225,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
 
   it('falls back to EmailService when no verified outbound mailbox resolves', async () => {
     selectMock
-      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', subject: 'Printer', submitterEmail: 'cust@x.com' }])
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }])
       .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]);
     resolveMailboxMock.mockResolvedValue(null);
 
@@ -183,7 +243,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
   it('NEVER routes assignee/tech notifications through Graph (ticket.assigned uses EmailService)', async () => {
     gfPush.isAuthorisedForTicket.mockResolvedValue(true);
     selectMock
-      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', subject: 'Printer', submitterEmail: 'cust@x.com' }]) // getTicket
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' }]) // getTicket
       .mockResolvedValueOnce([{ name: 'Acme' }]); // org name (assignee now via loadUserCandidate)
     // Even if a mailbox WERE connected, the assignee path must never consult it.
     resolveMailboxMock.mockResolvedValue({ ...MAILBOX, originalMessageId: 'orig-1' });

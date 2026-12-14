@@ -39,7 +39,7 @@ function handlerFor(name: string): AiTool['handler'] {
 function makeAuth(over: Partial<AuthContext> = {}): AuthContext {
   return {
     user: { id: 'u1', email: 'a@b.c', name: 'A', isPlatformAdmin: false },
-    token: {} as any, partnerId: 'p1', orgId: 'org-1', scope: 'organization',
+    token: { mfa: true } as any, partnerId: 'p1', orgId: 'org-1', scope: 'organization',
     accessibleOrgIds: ['org-1'], orgCondition: () => undefined, canAccessOrg: () => true,
     canAccessSite: () => true,
     ...over,
@@ -112,7 +112,7 @@ describe('configure_backup_sla — org-wide governance ceiling (#6096 I3)', () =
 
   it('still lets an unrestricted caller create (no regression)', async () => {
     const r = JSON.parse(await handlerFor('configure_backup_sla')(
-      { action: 'create', name: 'X', rpoTargetMinutes: 60, rtoTargetMinutes: 120 },
+      { action: 'create', name: 'X', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: ['ffffffff-ffff-4fff-8fff-ffffffffffff'] },
       unrestricted(),
     ));
     expect(r.success).toBe(true);

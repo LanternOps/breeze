@@ -1,13 +1,17 @@
+import { commentAuthorRoleSql, commentChannelSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses } from '../../db/schema';
+import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
+import { unreadRepliesCondition, unreadReplyCounts, waitingForTechnicianCondition } from './replyFilters';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
-import { escapeLike } from '../../utils/sql';
+import { ticketSearchCondition } from '../../services/ticketSearch';
+import { checklistCountsForTickets } from '../../services/ticketChecklistService';
+import { withBusinessMinutesRemaining } from '../../services/businessCalendars/remaining';
 import {
   createTicketSchema, updateTicketSchema, changeTicketStatusSchema,
   assignTicketSchema, addTicketCommentSchema, listTicketsQuerySchema,
@@ -22,6 +26,7 @@ import {
   softDeleteTicket, restoreTicket,
   TicketServiceError
 } from '../../services/ticketService';
+import { ticketMergedResponse } from '../../services/ticketMerge/errors';
 import {
   evaluateTicketTriage,
   getTicketTriageSuggestion,
@@ -30,6 +35,8 @@ import { emitTicketTriageFeedback } from '../../services/mlFeedbackEmitters';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
+import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
+import { loadAssistBlocks, loadAssistLive, loadContinuedAs, wantsPersonCondition, type TicketAssistDetailBlock } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -70,22 +77,21 @@ const CLOSED_STATUSES = ['resolved', 'closed'] as const;
 const PRIORITY_ORDER = sql`CASE ${tickets.priority}
   WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
 
-// SQL twins of services/ticketSla.ts rules — change them together.
-// Active elapsed = now - created_at - paused; at-risk at 80% of the tighter target (D7).
-const SLA_BREACHED = sql`${tickets.slaBreachedAt} IS NOT NULL`;
-const SLA_AT_RISK = sql`(
-  ${tickets.slaBreachedAt} IS NULL
+// #8973 W3 (spec §4.3 reader 2): at-risk compares now() with the STORED 80%
+// point of each unfrozen arm (services/ticketSlaDeadlines.ts writes it).
+// SLA_BREACHED is unchanged. A stamped breach on either arm leaves at-risk.
+// #8972: merged tombstones never count as breached / at-risk (spec §3.6).
+const SLA_BREACHED = sql`(${tickets.slaBreachedAt} IS NOT NULL AND ${tickets.mergedIntoTicketId} IS NULL)`;
+export const SLA_AT_RISK = sql`(
+  ${tickets.mergedIntoTicketId} IS NULL
+  AND ${tickets.slaBreachedAt} IS NULL
   AND ${tickets.status} IN ('new', 'open')
   AND ${tickets.slaPausedAt} IS NULL
   AND (
-    (${tickets.firstResponseAt} IS NULL AND ${tickets.responseSlaMinutes} IS NOT NULL
-      AND now() >= ${tickets.createdAt}
-        + COALESCE(${tickets.slaPausedMinutes}, 0) * interval '1 minute'
-        + ${tickets.responseSlaMinutes} * interval '1 minute' * 0.8)
-    OR (${tickets.resolutionSlaMinutes} IS NOT NULL
-      AND now() >= ${tickets.createdAt}
-        + COALESCE(${tickets.slaPausedMinutes}, 0) * interval '1 minute'
-        + ${tickets.resolutionSlaMinutes} * interval '1 minute' * 0.8)
+    (${tickets.firstResponseAt} IS NULL AND ${tickets.responseWarnAt} IS NOT NULL
+      AND now() >= ${tickets.responseWarnAt})
+    OR (${tickets.resolutionWarnAt} IS NOT NULL
+      AND now() >= ${tickets.resolutionWarnAt})
   )
 )`;
 
@@ -96,6 +102,9 @@ export function actorFrom(c: { get: (k: 'auth') => AuthContext }): Extract<Ticke
 }
 
 export function handleServiceError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
+  // #8972 W1: a write reached a merged tombstone → 409 with the survivor id.
+  const merged = ticketMergedResponse(c, err);
+  if (merged) return merged;
   if (err instanceof TicketServiceError) {
     // `code` is optional on the error; include it when present so callers can
     // branch on a stable token instead of the message (W08 #3902 relies on
@@ -222,6 +231,7 @@ ticketsRoutes.get(
     const siteCondition = ticketSiteScopeCondition(auth);
     if (siteCondition) conditions.push(siteCondition);
     conditions.push(isNull(tickets.deletedAt)); // soft-deleted tickets never count toward queue tabs
+    conditions.push(isNull(tickets.mergedIntoTicketId)); // #8972: merged tombstones never count
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
     const rows = await db
@@ -342,6 +352,16 @@ ticketsRoutes.get(
     } else {
       conditions.push(isNull(tickets.deletedAt));
     }
+    // #8972: merged tombstones are hidden (list, search, closed filter) unless asked for.
+    if (!q.showMerged) conditions.push(isNull(tickets.mergedIntoTicketId));
+    // #8313: the ticket list's "Imported" filter (`#imported=1` in the web hash).
+    if (q.imported) conditions.push(isNotNull(tickets.migrationWindowId));
+    // #13240 W07: the "Wants a person" filter (`#wantsPerson=1` in the web hash).
+    if (q.wantsPerson !== undefined) conditions.push(wantsPersonCondition(q.wantsPerson));
+    if (q.unreadReplies !== undefined) conditions.push(unreadRepliesCondition(auth.user.id, q.unreadReplies));
+    if (q.waitingForTechnician !== undefined) {
+      conditions.push(waitingForTechnicianCondition(OPEN_STATUSES, q.waitingForTechnician));
+    }
     if (q.status) conditions.push(eq(tickets.status, q.status));
     else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));
@@ -349,28 +369,32 @@ ticketsRoutes.get(
     else if (q.assignee === 'unassigned') conditions.push(isNull(tickets.assignedTo));
     else if (q.assignee) conditions.push(eq(tickets.assignedTo, q.assignee));
     if (q.categoryId) conditions.push(eq(tickets.categoryId, q.categoryId));
+    if (q.ticketType) conditions.push(inArray(tickets.ticketType, q.ticketType));
     if (q.priority) conditions.push(eq(tickets.priority, q.priority));
     if (q.slaState === 'breached') conditions.push(SLA_BREACHED);
     else if (q.slaState === 'at_risk') conditions.push(SLA_AT_RISK);
     else if (q.slaState === 'breaching') conditions.push(sql`(${SLA_BREACHED} OR ${SLA_AT_RISK})`);
     else if (q.slaState === 'ok') conditions.push(sql`(NOT ${SLA_BREACHED} AND NOT ${SLA_AT_RISK})`);
-    if (q.search) {
-      // Escape ILIKE special chars (\, %, _) so they match literally, not as
-      // wildcards/escapes. Use the shared helper — the prior inline regex
-      // dropped backslash, so a trailing '\' could escape the closing '%'.
-      const term = `%${escapeLike(q.search)}%`;
-      const searchCond = or(ilike(tickets.subject, term), ilike(tickets.internalNumber, term));
-      if (searchCond) conditions.push(searchCond);
+    // A blank (whitespace-only) box is no filter, like an empty one.
+    const search = q.search?.trim();
+    if (search) {
+      // Subject / Breeze number substrings (ILIKE-escaped by the helper), or
+      // the whole source number of an imported ticket (#8313).
+      const visibleOrgIds = auth.scope === 'organization'
+        ? [auth.orgId as string]
+        : auth.scope === 'partner' ? (auth.accessibleOrgIds ?? []) : null;
+      conditions.push(ticketSearchCondition(search, visibleOrgIds));
     }
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
     const orderBy =
       q.sort === 'newest' ? [desc(tickets.createdAt), desc(tickets.id)]
       : q.sort === 'oldest' ? [asc(tickets.createdAt), asc(tickets.id)]
+      : q.sort === 'updated' ? [desc(tickets.updatedAt), desc(tickets.id)]
       : q.sort === 'due' ? [asc(tickets.dueDate), asc(tickets.id)]
       : [desc(SLA_BREACHED), desc(SLA_AT_RISK), PRIORITY_ORDER, asc(tickets.createdAt), asc(tickets.id)]; // triage: breaches surface first
 
-    const data = await db
+    const rows = await db
       .select({
         id: tickets.id,
         internalNumber: tickets.internalNumber,
@@ -378,12 +402,15 @@ ticketsRoutes.get(
         status: tickets.status,
         priority: tickets.priority,
         source: tickets.source,
+        ticketType: tickets.ticketType,
         orgId: tickets.orgId,
         orgName: organizations.name,
         deviceId: tickets.deviceId,
         deviceHostname: devices.hostname,
         assignedTo: tickets.assignedTo,
         assigneeName: users.name,
+        // Triage rows show the requester beside org and device.
+        submitterName: tickets.submitterName,
         categoryId: tickets.categoryId,
         dueDate: tickets.dueDate,
         slaBreachedAt: tickets.slaBreachedAt,
@@ -393,9 +420,21 @@ ticketsRoutes.get(
         slaPausedAt: tickets.slaPausedAt,
         slaPausedMinutes: tickets.slaPausedMinutes,
         slaBreachReason: tickets.slaBreachReason,
+        // #8973 W3 stored deadlines (spec §4.3 readers 5–6).
+        responseDueAt: tickets.responseDueAt,
+        resolutionDueAt: tickets.resolutionDueAt,
+        responseWarnAt: tickets.responseWarnAt,
+        resolutionWarnAt: tickets.resolutionWarnAt,
+        // #8973 W4: the business-calendar snapshot (null = 24×7).
+        slaCalendarRevisionId: tickets.slaCalendarRevisionId,
         createdAt: tickets.createdAt,
         updatedAt: tickets.updatedAt,
         deletedAt: tickets.deletedAt,
+        // #8313: the window that imported the ticket; null when live.
+        migrationWindowId: tickets.migrationWindowId,
+        // #8972: the merged marker for the "Merged" chip (rows appear only under showMerged=true).
+        mergedIntoTicketId: tickets.mergedIntoTicketId,
+        mergedAt: tickets.mergedAt,
         statusName: ticketStatuses.name,
         statusColor: ticketStatuses.color
       })
@@ -408,6 +447,15 @@ ticketsRoutes.get(
       .orderBy(...orderBy)
       .limit(q.limit)
       .offset(offset);
+    // #8973 W4: business minutes remaining, server-side, only for rows on a
+    // calendar (one batch load per page); with none the client counts wall-clock.
+    const withRemaining = await withBusinessMinutesRemaining(db, rows);
+    // #13240 W05: the Assist request block, one batched lookup for the page.
+    const assistBlocks = await loadAssistBlocks(withRemaining, auth);
+    const unread = await unreadReplyCounts(auth.user.id, withRemaining.map(t => t.id));
+    const data = withRemaining.map((t) => ({
+      ...t, assist: assistBlocks.get(t.id)?.block ?? null, unreadReplies: unread.get(t.id) ?? 0,
+    }));
 
     const countRows = await db
       .select({ count: sql<number>`count(*)` })
@@ -415,7 +463,15 @@ ticketsRoutes.get(
       .where(whereCondition);
     const total = Number(countRows[0]?.count ?? 0);
 
-    return c.json({ data, pagination: { page: q.page, limit: q.limit, total } });
+    // #9180 — checklist progress for the queue: one grouped count for the page,
+    // never a per-row fetch. Checklists are internal MSP procedure (spec #5783
+    // §2): an organization-scoped caller gets no `checklist` key at all.
+    if (auth.scope === 'organization' || data.length === 0) {
+      return c.json({ data, pagination: { page: q.page, limit: q.limit, total } });
+    }
+    const counts = await checklistCountsForTickets(data.map((t) => t.id));
+    const withChecklist = data.map((t) => ({ ...t, checklist: counts.get(t.id) ?? null }));
+    return c.json({ data: withChecklist, pagination: { page: q.page, limit: q.limit, total } });
   }
 );
 
@@ -442,7 +498,11 @@ ticketsRoutes.post(
     }
 
     try {
-      const ticket = await createTicket({ ...body, source: 'manual' }, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await createTicket(
+        { ...body, source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+        actorFrom(c),
+      );
       return c.json({ data: ticket }, 201);
     } catch (err) {
       return handleServiceError(c, err);
@@ -470,6 +530,40 @@ ticketsRoutes.get(
 );
 
 // GET /tickets/:id — full detail (ticket + comments + alert links)
+/**
+ * W03 (#4176): who confirmed the ticket's device, and whether its requester
+ * contact is requester-trusted (W00 C5). The other provenance columns ride on
+ * the ticket row itself. Each read runs only when the ticket names the row.
+ */
+async function loadTicketProvenanceDecoration(ticket: {
+  orgId: string;
+  deviceLinkConfirmedBy?: string | null;
+  requesterContactId?: string | null;
+}): Promise<{
+  deviceLinkConfirmedByName: string | null;
+  requesterContactTrust: { createdVia: string; confirmed: boolean } | null;
+}> {
+  let deviceLinkConfirmedByName: string | null = null;
+  if (ticket.deviceLinkConfirmedBy) {
+    const [confirmer] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, ticket.deviceLinkConfirmedBy))
+      .limit(1);
+    deviceLinkConfirmedByName = confirmer?.name ?? null;
+  }
+  let requesterContactTrust: { createdVia: string; confirmed: boolean } | null = null;
+  if (ticket.requesterContactId) {
+    const [contact] = await db
+      .select({ createdVia: contacts.createdVia, requesterConfirmedBy: contacts.requesterConfirmedBy })
+      .from(contacts)
+      .where(and(eq(contacts.id, ticket.requesterContactId), eq(contacts.orgId, ticket.orgId)))
+      .limit(1);
+    if (contact) requesterContactTrust = { createdVia: contact.createdVia, confirmed: contact.requesterConfirmedBy !== null };
+  }
+  return { deviceLinkConfirmedByName, requesterContactTrust };
+}
+
 ticketsRoutes.get(
   '/:id',
   requireScope('organization', 'partner', 'system'),
@@ -504,10 +598,23 @@ ticketsRoutes.get(
       .where(eq(tickets.id, ticket.id))
       .limit(1);
     const { orgName = null, deviceHostname = null, assigneeName = null, statusName = null, statusColor = null } = decorationRows[0] ?? {};
+    const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
+    // #13240 W05: present only for a ticket with an Assist request row.
+    // continuedAs names the live ticket only when this caller can open it.
+    const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
+    const live = assistRow ? await loadAssistLive(ticket.id, auth.user.id) : null;
+    const continuedAs = assistRow?.folded
+      ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
+      : null;
 
     const commentRows = await db
-      .select()
+      .select({
+        ...getTableColumns(ticketComments),
+        channel: commentChannelSql(ticketComments),
+        authorRole: commentAuthorRoleSql(ticketComments, tickets),
+      })
       .from(ticketComments)
+      .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
       .where(eq(ticketComments.ticketId, id))
       .orderBy(asc(ticketComments.createdAt));
     // W08 #3902: one extra query, grouped in memory — a join onto commentRows
@@ -528,8 +635,32 @@ ticketsRoutes.get(
       else attachmentsByComment.set(row.commentId, [row as unknown as TicketAttachmentMeta]);
     }
 
+    // W07: who approved a reviewed AI reply. A second small query (not a join
+    // on the comment select) keyed by the page's reply_intent_ids and pinned to
+    // the ticket's org, returning only the decider's name, so the staff read
+    // never depends on the viewer being able to see the whole intent row.
+    const replyIntentIds = [...new Set(commentRows
+      .filter((row) => row.originPrincipalKind === 'ai_agent' && row.replyIntentId)
+      .map((row) => row.replyIntentId as string))];
+    const approverByIntent = new Map<string, string | null>();
+    if (replyIntentIds.length > 0) {
+      const approverRows = await db
+        .select({ id: actionIntents.id, name: users.name })
+        .from(actionIntents)
+        .leftJoin(users, eq(users.id, actionIntents.decidedByUserId))
+        .where(and(inArray(actionIntents.id, replyIntentIds), eq(actionIntents.orgId, ticket.orgId)));
+      for (const r of approverRows) approverByIntent.set(r.id, r.name ?? null);
+    }
+
     const comments = commentRows.map((row) => ({
       ...row,
+      replyApprovedByName: row.originPrincipalKind === 'ai_agent' && row.replyIntentId
+        ? (approverByIntent.get(row.replyIntentId) ?? null)
+        : null,
+      // #8313: who wrote an imported comment in its source (display only).
+      originalAuthor: row.originalAuthorKind
+        ? { name: row.authorName ?? null, email: row.originalAuthorEmail ?? null, kind: row.originalAuthorKind }
+        : null,
       deleted: row.deletedAt != null,
       // Never ship the prior text of a deleted comment to the client.
       content: row.deletedAt != null ? '' : row.content,
@@ -550,7 +681,9 @@ ticketsRoutes.get(
       .leftJoin(alerts, eq(ticketAlertLinks.alertId, alerts.id))
       .where(eq(ticketAlertLinks.ticketId, id));
 
-    return c.json({ data: { ...ticket, orgName, deviceHostname, assigneeName, statusName, statusColor, comments, alertLinks } });
+    // #8973 W4: non-null only when the ticket carries a calendar revision.
+    const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow ? ({ ...assistRow.block, live } satisfies TicketAssistDetailBlock) : null, continuedAs, comments, alertLinks } });
   }
 );
 
@@ -703,6 +836,13 @@ ticketsRoutes.patch(
     }
     if (Object.keys(body).length === 0) return c.json({ error: 'No fields to update' }, 400);
 
+    // #4617: the budget is the customer's spend ceiling under the approval
+    // gate — a partner-staff decision. Organization scope cannot read the
+    // time entries it is measured against (time_entries has no org-axis RLS).
+    if (auth.scope === 'organization' && (body.budgetMinutes !== undefined || body.budgetAmount !== undefined)) {
+      return c.json({ error: 'The ticket budget can only be set by partner staff', code: ERROR_CODES.ACCESS_DENIED }, 403);
+    }
+
     if (auth.scope === 'organization' && !auth.orgId) {
       return c.json({ error: 'Organization context required', code: ERROR_CODES.ACCESS_DENIED }, 403);
     }
@@ -716,7 +856,10 @@ ticketsRoutes.patch(
     }
 
     try {
-      const ticket = await updateTicketFields(id, body, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await updateTicketFields(id, body, actorFrom(c), undefined, {
+        deviceLinkSource: staffRouteDeviceLinkSource(auth),
+      });
       return c.json({ data: ticket });
     } catch (err) {
       return handleServiceError(c, err);

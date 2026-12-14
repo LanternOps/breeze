@@ -1,23 +1,75 @@
+import { AutomationTriggerError, automationSettingsTriggerError } from './configPolicyAutomationTriggers';
 import { db } from '../db';
 import { securitySettingsAutoQuarantine, withoutFeatureLinkAuthority } from './securityScanQuarantineAuthority';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
-import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
+import { POLICY_AUTOMATION_EVENT_TYPES, CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
 import { configurationPolicies, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
 import { eq, and, desc, isNull, isNotNull, inArray, notInArray, SQL } from 'drizzle-orm';
-import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
-import type { AiTool } from './aiTools';
+import type { AuthContext } from '../middleware/auth';
+import { mfaGatedToolError } from './aiToolMfaGate';
+import { codeAuthorityForToolCaller, ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
+import { filterLegibleAssignments } from './configPolicyLegibleAssignments';
+import type { AiTool, PreFilingVerdict } from './aiTools';
 import {
   complianceInlineSettingsSchema,
   maintenanceInlineSettingsSchema,
   onedriveHelperInlineSettingsSchema,
+  helperInlineSettingsSchema,
+  securityAgentsInlineSettingsSchema,
+  systemProtectionInlineSettingsSchema,
+  containmentInlineSettingsSchema,
+  wakeOnLanInlineSettingsSchema,
+  oemUpdatesInlineSettingsWriteSchema,
   warrantyInlineSettingsSchema,
 } from '@breeze/shared/validators';
+import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './securityAgents/securityAgentsLinkWrite';
+import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/securityRuleSetGate';
+import {
+  AUTOMATION_EXECUTE_REQUIRED_CODE,
+  AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
+  AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE,
+  automationOverrideDeleteActsBeyond,
+  automationWriteActsOnDevicesBeyond,
+  checkAutomationExecuteAllowed,
+  policyRunsDeviceActingAutomation,
+} from '../routes/configurationPolicies/automationExecuteGate';
+import { isAutomationPrincipal } from '../middleware/principalKind';
+import { getUserPermissions } from './permissions';
+import { checkOemUpdatesLinkWrite, OemUpdatesLinkWriteError } from './oemUpdates/oemUpdatesLinkWrite';
+import {
+  oemUpdatesPreviousForWrite,
+  overrideDeleteArmsOemUpdates,
+  policyArmsOemUpdates,
+} from '../routes/configurationPolicies/oemUpdatesGate';
+import {
+  overrideDeleteArmsSecurityAgents,
+  policyArmsSecurityAgents,
+} from '../routes/configurationPolicies/securityAgentsGate';
+import { overrideDeleteStartsHpCmslCollection, policyStartsHpCmslCollection } from '../routes/configurationPolicies/hpCmslGate';
+import {
+  EXECUTABLE_RULES_REACH_MESSAGE, inheritedSoftwarePolicyLink, linkChangeBringsExecutableRules, policyBringsExecutableRules,
+  softwarePolicyLinkInEffect,
+} from '../routes/configurationPolicies/executableRulesGate';
+import { policyEffectivelyLinksExecutableRules } from './configPolicyExecutableRules';
+import { policyCarriesPamLink } from '../routes/configurationPolicies/pamLinkGate';
+import { PAM_LINK_MANAGE_POLICY_MESSAGE, PamLinkWriteError } from './configPolicyPamLink';
+import { aiCallerPamManagePolicyRefusal } from './softwarePolicyExecutableRulesAuthorization';
+import { AI_AUTO_INSTALL_REFUSAL_MESSAGE } from './aiToolsSoftwarePolicyAudit';
 import { sanitizeThrownToolError } from './aiToolErrors';
+import { withoutObservedStateValues } from './complianceRuleResults';
+import {
+  uncollectableComplianceRegistryPaths,
+  uncollectableComplianceRegistryPathMessage,
+} from '../routes/agents/policyProbeSafety';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { deviceScopeCondition } from './aiToolsSiteScope';
 import { describeFirstZodIssue } from '../lib/zodIssues';
 import { INLINE_SETTINGS_EXAMPLES } from './aiToolsConfigPolicyExamples';
-import { resolveWritableToolOrgId } from './aiToolWriteOrg';
+import { CONFIG_POLICY_ORG_ID_DESCRIPTION, CONFIG_POLICY_OWNER_SCOPE_DESCRIPTION } from './aiToolSchemas';
+import { resolveWritableToolOrgId, withOwnerScopeOption } from './aiToolWriteOrg';
+import { describeMaintenanceSchedule } from './maintenanceWindowProjection';
+import { selfReportedGroupAssignmentWarnings } from './configPolicyGroupGating';
+import { assignmentWriteAllowed, brandingWriteError, hasHelperBranding, HELPER_BRANDING_ASSIGNMENT_REFUSAL } from './helperBranding';
 import {
   resolveEffectiveConfig,
   previewEffectiveConfig,
@@ -31,6 +83,10 @@ import {
   updateFeatureLink,
   WarrantyConsentError,
   policyEffectivelyEnablesHpCmslCollection,
+  policyEffectivelyArmsOemUpdates,
+  policyEffectivelyArmsSecurityAgents,
+  policyEffectivelyCarriesPamLink,
+  policyEffectivelyRunsDeviceActingAutomation,
   removeFeatureLink,
   listFeatureLinks,
   listAssignments,
@@ -38,6 +94,8 @@ import {
   authorizeAssignmentTarget,
   canManagePartnerWidePolicies,
   policyAccessCondition,
+  policyReadCondition,
+  PolicyNotReadableError,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   PolicyHasChildrenError,
   type EffectiveConfiguration,
@@ -46,33 +104,20 @@ import {
   getConfigPolicyComplianceRuleInfo,
   getConfigPolicyComplianceStats,
   buildComplianceSummary,
+  complianceSiteCondition,
 } from '../routes/policyManagement/helpers';
+import { describeAppliedRestrictions, type AppliedRestrictions } from './effectiveConfigRestrictions';
+import { projectEffectiveConfigForAuth, projectFeatureLinksForReader } from './configPolicyLinkProjection';
+import { featureLinkUpdateAuditDetails } from './configPolicyLinkAudit';
+import { auditToolWrite } from './aiToolsSecurityPolicyShared';
 
-const MFA_REQUIRED_ERROR = JSON.stringify({ error: 'MFA required' });
-
-/**
- * Match the HTTP `requireMfa()` boundary for config-policy mutations reached
- * through AI or MCP instead of a Hono route: a human session must carry the
- * live MFA claim before it can change what takes effect across a fleet.
- *
- * `ai_agent` principals are EXEMPT, deliberately. `requireMfa()` rejects them
- * (middleware/auth.ts) because HTTP is not an agent's channel at all — not
- * because an agent failed an MFA check. An agent never has, and never could
- * have, a session MFA claim, so deriving its authorization from one would
- * permanently disable the grantable `config_policies` agent capability
- * (agentToolCatalog.ts) rather than gate it. An approved agent run's
- * authorization is the UPSTREAM Tier-3 approval enforced in aiGuardrails; the
- * maintenance-link machine-principal check below exempts `ai_agent` for exactly
- * the same reason (RMM-QA-176 D9.3).
- *
- * API-key and OAuth MCP callers carry `token: {}` (mcpServer.ts) and so are
- * denied while `ENABLE_2FA` is on, and retain the product-wide
- * `ENABLE_2FA=false` behavior through `hasSatisfiedMfa`.
- */
-function configPolicyMutationMfaError(auth: AuthContext): string | null {
-  if (auth.principal?.kind === 'ai_agent') return null;
-  return hasSatisfiedMfa(auth) ? null : MFA_REQUIRED_ERROR;
-}
+// Config-policy mutations reached through AI or MCP match the HTTP
+// `requireMfa()` boundary: a human session must carry the live MFA claim before
+// it can change what takes effect across a fleet. Which (tool, action) pairs are
+// gated, who is exempt (ai_agent principals) and the coded refusal all live in
+// services/aiToolMfaGate.ts, which the MCP catalog also reads (#8340) — so the
+// handlers below call `mfaGatedToolError` with their own tool name rather than
+// deciding locally.
 
 /**
  * Feature types whose inline settings are validated here, in the handler, rather
@@ -95,6 +140,9 @@ function configPolicyMutationMfaError(auth: AuthContext): string | null {
  */
 export const VALIDATED_INLINE_SETTINGS: Record<string, { schema: { safeParse: (raw: unknown) => any }; normalize: boolean }> = {
   onedrive_helper: { schema: onedriveHelperInlineSettingsSchema, normalize: true },
+  // #13240 W02: validates the Assist fields only (older keys pass through), so
+  // a bad link or tab is named to the model, as the HTTP route rejects it.
+  helper: { schema: helperInlineSettingsSchema, normalize: true },
   // #6312: without this entry a malformed maintenance payload throws out of
   // decomposeInlineSettings and reaches the model as GENERIC_TOOL_ERROR_MESSAGE,
   // so it cannot learn that (say) its recurrence value is not one of the four.
@@ -110,7 +158,87 @@ export const VALIDATED_INLINE_SETTINGS: Record<string, { schema: { safeParse: (r
   // stored JSONB keeps whatever UI-only keys (description, remediation) the
   // caller sent, exactly as the HTTP route stores it.
   compliance: { schema: complianceInlineSettingsSchema, normalize: false },
+  // #4754: strict schema, so an AI-guessed key (e.g. onFailure) is named in the
+  // error instead of surfacing as the generic tool error. Normalized so the
+  // JSONB stores the default-filled object, matching the HTTP route.
+  system_protection: { schema: systemProtectionInlineSettingsSchema, normalize: true },
+  containment: { schema: containmentInlineSettingsSchema, normalize: true },
+  // #6960: strict, so a guessed key (or a pasted secret) is named in the error.
+  // Arming (enabled:true) and featurePolicyId are refused earlier, by
+  // securityAgentsToolRefusal.
+  security_agents: { schema: securityAgentsInlineSettingsSchema, normalize: true },
+  // #11070: strict. Arming, featurePolicyId and closed gates are refused
+  // earlier, by oemUpdatesToolRefusal.
+  oem_updates: { schema: oemUpdatesInlineSettingsWriteSchema, normalize: true },
+  // #10838: strict; configureSettings must be false until writes ship.
+  wake_on_lan: { schema: wakeOnLanInlineSettingsSchema, normalize: true },
 };
+
+/**
+ * #6960: an assistant never arms installs. Runs the shared security_agents
+ * link-write check with arming NOT authorized, ahead of schema validation, and
+ * maps the arming refusal to the same message every other AI install path uses.
+ * Returns a tool result string, or null when the write may proceed.
+ */
+function securityAgentsToolRefusal(featurePolicyId: unknown, inlineSettings: unknown): string | null {
+  const check = checkSecurityAgentsLinkWrite({
+    featurePolicyId: featurePolicyId === undefined ? undefined : (featurePolicyId as string | null),
+    inlineSettings,
+    armAuthorized: false,
+  });
+  if (check.ok) return null;
+  if (check.refusal.body.code === 'security_agents_execute_required') {
+    return JSON.stringify({ error: AI_AUTO_INSTALL_REFUSAL_MESSAGE });
+  }
+  return JSON.stringify({ error: check.refusal.body.error, code: check.refusal.body.code });
+}
+
+/**
+ * #11070: an assistant never arms vendor updates. Turning them on, adding a
+ * category, switching overnight reboot on or unblocking an update installs
+ * vendor drivers, firmware or a BIOS and may reboot devices, which needs a
+ * person with devices.execute + MFA. Narrowing (switching off, removing a
+ * category, blocking an update) is allowed.
+ */
+export const OEM_UPDATES_AI_REFUSAL_MESSAGE =
+  'The assistant cannot turn on vendor updates. Turning them on, adding an update category, switching on overnight '
+  + 'reboot, unblocking an update, assigning or activating a policy that has them on all install vendor drivers, '
+  + 'firmware or BIOS updates and can reboot devices, which needs a person with the devices.execute permission and '
+  + "MFA. Ask them to make this change from the policy's Vendor updates tab. The assistant can still turn vendor "
+  + 'updates off, remove a category or block an update (not on Dell).';
+
+const OEM_UPDATES_AI_REFUSAL = JSON.stringify({ error: OEM_UPDATES_AI_REFUSAL_MESSAGE, code: 'oem_updates_execute_required' });
+
+/**
+ * An assistant never brings an enabled security agent into force: assigning or
+ * activating a policy whose security_agents link enables a vendor, or removing
+ * an override that restores one, installs it on devices, which needs a person
+ * with devices.execute + MFA (the same rule as enabling the vendor itself).
+ */
+export const SECURITY_AGENTS_AI_REFUSAL_MESSAGE =
+  'The assistant cannot assign or activate a policy that enables a security agent, or remove an override that '
+  + 'restores one: that installs the agent on the devices the policy reaches, which needs a person with the '
+  + "devices.execute permission and MFA. Ask them to make this change in the Breeze web app, on the Configuration "
+  + 'Policies page.';
+
+const SECURITY_AGENTS_AI_REFUSAL = JSON.stringify({ error: SECURITY_AGENTS_AI_REFUSAL_MESSAGE, code: 'security_agents_execute_required' });
+
+/**
+ * Runs the shared oem_updates link-write check with arming NOT authorized,
+ * ahead of schema validation, against the settings in effect before the write.
+ * Returns a tool result string, or null when the write may proceed.
+ */
+function oemUpdatesToolRefusal(featurePolicyId: unknown, previous: unknown, next: unknown): string | null {
+  const check = checkOemUpdatesLinkWrite({
+    featurePolicyId: featurePolicyId === undefined ? undefined : (featurePolicyId as string | null),
+    previous,
+    next,
+    armAuthorized: false,
+  });
+  if (check.ok) return null;
+  if (check.refusal.body.code === 'oem_updates_execute_required') return OEM_UPDATES_AI_REFUSAL;
+  return JSON.stringify({ error: check.refusal.body.error, code: check.refusal.body.code });
+}
 
 /**
  * Refuses an assistant-authored automation action that asks to run a script
@@ -160,6 +288,63 @@ function rejectElevatedAutomationActions(raw: unknown): string | null {
 }
 
 /**
+ * The HTTP feature-link routes' automation gate (automationExecuteGate.ts) on
+ * this door to the same write: an automation that runs a script, runs a command
+ * or deploys software needs the calling user's devices:execute plus an
+ * MFA-satisfied session, compared with the stored link exactly as the routes
+ * compare. Without it the assistant would be a way around that gate. An
+ * autonomous principal has no role of its own, so it is refused.
+ */
+async function automationExecuteToolRefusal(
+  auth: AuthContext,
+  previous: unknown,
+  next: unknown,
+): Promise<string | null> {
+  if (!(await automationWriteActsOnDevicesBeyond(previous, next))) return null;
+  return automationExecuteGrantRefusal(
+    auth,
+    'An automated run cannot add or change automations that run scripts or commands or deploy software. A person with the devices:execute permission must save this change.',
+    AUTOMATION_EXECUTE_REQUIRED_MESSAGE,
+  );
+}
+
+/**
+ * #13622 (Strix, round 2): the same grant on the assistant's doors that widen
+ * which devices a stored device-acting automation reaches: assigning the
+ * policy, activating it, and removing an override that reverts to the parent's.
+ * Called only once the door is known to widen that reach.
+ */
+function automationReachToolRefusal(auth: AuthContext): Promise<string | null> {
+  return automationExecuteGrantRefusal(
+    auth,
+    'An automated run cannot assign, activate or change the inheritance of a policy whose automations run scripts or commands or deploy software. A person with the devices:execute permission must make this change.',
+    AUTOMATION_REACH_EXECUTE_REQUIRED_MESSAGE,
+  );
+}
+
+/**
+ * The calling user's devices:execute plus an MFA-satisfied session, read
+ * uncached (these tools auto-execute, so a just-revoked grant must not count).
+ * An autonomous principal has no role of its own, so it is refused.
+ */
+async function automationExecuteGrantRefusal(
+  auth: AuthContext,
+  principalMessage: string,
+  userMessage: string,
+): Promise<string | null> {
+  if (isAutomationPrincipal(auth)) {
+    return JSON.stringify({ error: principalMessage, code: AUTOMATION_EXECUTE_REQUIRED_CODE });
+  }
+  const perms = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId || undefined,
+    orgId: auth.orgId || undefined,
+    scope: auth.scope,
+  }, { bypassCache: true });
+  const gate = checkAutomationExecuteAllowed(auth, perms ?? undefined, userMessage);
+  return gate.allowed ? null : JSON.stringify(gate.body);
+}
+
+/**
  * #5511 W02: enabling HP CMSL warranty collection records an acceptance of
  * HP's licence, which the service will only stamp for an authenticated user —
  * and this tool never passes one. Map that refusal to a readable tool result:
@@ -169,23 +354,125 @@ function rejectElevatedAutomationActions(raw: unknown): string | null {
  * carries no driver or schema detail.
  */
 function warrantyConsentRefusal(err: unknown): string | null {
+  // #6960: the service backstop's refusal is a fixed, coded message; left to
+  // safeHandler it would reach the model as the generic tool error.
+  if (err instanceof SecurityAgentsLinkWriteError) {
+    return err.code === 'security_agents_execute_required'
+      ? JSON.stringify({ error: AI_AUTO_INSTALL_REFUSAL_MESSAGE })
+      : JSON.stringify({ error: err.message, code: err.code });
+  }
+  // #11070: same for the vendor updates backstop.
+  if (err instanceof OemUpdatesLinkWriteError) {
+    return err.code === 'oem_updates_execute_required'
+      ? OEM_UPDATES_AI_REFUSAL
+      : JSON.stringify({ error: err.message, code: err.code });
+  }
   if (!(err instanceof WarrantyConsentError)) return null;
   return JSON.stringify({
     error: `${err.message} Ask a user to switch it on from the policy's Warranty tab, where they accept HP's licence themselves.`,
   });
 }
 
+/**
+ * Options for a policy status write: activating needs the tool caller's code
+ * authority, and moving a policy that carries PAM settings into or out of the
+ * active set needs its pam.manage_policy (the shared checks in
+ * updateConfigPolicy). A write that sets no status reads none, so it is
+ * resolved only when it is needed.
+ */
+async function policyInEffectOptions(status: string | undefined, auth: AuthContext) {
+  return status !== undefined ? { codeAuthority: await codeAuthorityForToolCaller(auth) } : {};
+}
+
+/**
+ * A configuration-policy door that brings a linked software policy's PAM
+ * executable rules into force: the person behind the session needs
+ * pam.manage_policy and MFA, the same rule as the routes and as the software
+ * policy tools. An autonomous run is refused.
+ */
+async function executableRulesToolRefusal(auth: AuthContext, brings: boolean): Promise<string | null> {
+  if (!brings) return null;
+  const refusal = await aiCallerPamManagePolicyRefusal(auth, EXECUTABLE_RULES_REACH_MESSAGE);
+  return refusal ? JSON.stringify(refusal) : null;
+}
+
+/**
+ * A configuration-policy door that writes a pam link, or brings one into
+ * force on devices: the person behind the session needs pam.manage_policy and
+ * MFA, the same rule as the routes (pamLinkGate.ts). An autonomous run is
+ * refused.
+ */
+async function pamLinkToolRefusal(auth: AuthContext, carries: boolean): Promise<string | null> {
+  if (!carries) return null;
+  const refusal = await aiCallerPamManagePolicyRefusal(auth, PAM_LINK_MANAGE_POLICY_MESSAGE);
+  return refusal ? JSON.stringify(refusal) : null;
+}
+
+/**
+ * The refusal when taking this policy out of force (inactive or archived)
+ * would hand its devices to another policy's PAM settings or the
+ * organization's fallback: it is active now and carries a pam link (own or
+ * inherited). A policy the caller cannot read is left to updateConfigPolicy's
+ * own "not found".
+ */
+async function deactivationRefusal(policyId: string, auth: AuthContext): Promise<string | null> {
+  const current = await getConfigPolicy(policyId, auth);
+  if (!current || current.status !== 'active') return null;
+  return pamLinkToolRefusal(auth, policyCarriesPamLink(current));
+}
+
+/**
+ * The refusal when changing this policy to active would bring installs into
+ * force: it is not active now and its link in effect arms vendor updates
+ * (#11070), enables a security agent, or collects HP warranty data (#5511). A policy the caller cannot read is left
+ * to updateConfigPolicy's own "not found". The same for executable rules and
+ * PAM settings, judged on the person behind the session.
+ */
+async function activationRefusal(policyId: string, auth: AuthContext): Promise<string | null> {
+  const current = await getConfigPolicy(policyId, auth);
+  if (!current || current.status === 'active') return null;
+  if (policyArmsOemUpdates(current)) return OEM_UPDATES_AI_REFUSAL;
+  if (policyArmsSecurityAgents(current)) return SECURITY_AGENTS_AI_REFUSAL;
+  // #5511 W02: the same reading as checkAddArming.
+  if (policyStartsHpCmslCollection(current)) {
+    return JSON.stringify({
+      error: `Policy "${current.name}" has HP warranty collection switched on, which installs HP software on the devices it reaches. Activating it requires a user with the devices:execute permission — ask them to activate it in the Breeze web app, on the Configuration Policies page.`,
+      code: 'HP_CMSL_EXECUTE_REQUIRED',
+    });
+  }
+  const executableRefusal = await executableRulesToolRefusal(auth, await policyBringsExecutableRules(current));
+  if (executableRefusal) return executableRefusal;
+  return pamLinkToolRefusal(auth, policyCarriesPamLink(current));
+}
+
+/**
+ * #13622 (Strix, round 2): the refusal, if any, for changing this policy to
+ * active when that starts a device-acting automation running: it is not active
+ * now and its automation link in effect (own, else inherited; an unreadable
+ * parent fails closed) runs a script or command or deploys software. A policy
+ * the caller cannot read is left to updateConfigPolicy's own "not found".
+ */
+async function activationAutomationRefusal(policyId: string, auth: AuthContext): Promise<string | null> {
+  const current = await getConfigPolicy(policyId, auth);
+  if (!current || current.status === 'active' || !policyRunsDeviceActingAutomation(current)) return null;
+  return automationReachToolRefusal(auth);
+}
+
 function validateInlineSettingsForFeature(
   featureType: string | undefined,
   raw: unknown
-): { value: unknown } | { error: string } {
+): { value: unknown } | { error: string; code?: string } {
   if (featureType === 'automation') {
     const elevated = rejectElevatedAutomationActions(raw);
     if (elevated) return { error: elevated };
+    // The trigger list's checks that need no stored state, as on the HTTP
+    // route (#13837); the write path checks the rest.
+    const trigger = automationSettingsTriggerError(raw);
+    if (trigger) return { error: trigger.message, code: trigger.code };
   }
 
   const entry = featureType ? VALIDATED_INLINE_SETTINGS[featureType] : undefined;
-  if (!entry || raw === undefined || raw === null) return { value: raw };
+  if (!entry || ((featureType !== 'containment' && featureType !== 'wake_on_lan') && (raw === undefined || raw === null))) return { value: raw };
 
   const parsed = entry.schema.safeParse(raw);
   if (!parsed.success) {
@@ -195,6 +482,12 @@ function validateInlineSettingsForFeature(
     const described = describeFirstZodIssue(parsed.error);
     if (!described) return { error: `Invalid ${featureType} inline settings.` };
     return { error: `Invalid ${featureType} inline settings — ${described}` };
+  }
+  // #11976: same refusal as the HTTP route; left to the service backstop it
+  // would reach the model as the generic tool error.
+  if (featureType === 'compliance') {
+    const uncollectable = uncollectableComplianceRegistryPaths(raw);
+    if (uncollectable.length > 0) return { error: uncollectableComplianceRegistryPathMessage(uncollectable[0]!) };
   }
   return { value: entry.normalize ? parsed.data : raw };
 }
@@ -223,29 +516,37 @@ export const MAINTENANCE_LINK_MACHINE_PRINCIPAL_DENIED =
   'Authoring a maintenance feature link suppresses monitoring and requires an interactive user session. API-key and OAuth-grant callers cannot perform this action.';
 export const MAINTENANCE_LINK_FEATURE_TYPE_REQUIRED =
   'This feature link is a maintenance link. Re-issue the call with featureType: "maintenance" so the change routes through approval.';
+export const CONTAINMENT_LINK_FEATURE_TYPE_REQUIRED =
+  'This feature link is a containment link. Re-issue the call with featureType: "containment" so the change routes through approval.';
 
 /** Per-feature inline settings reference, returned on demand by describe. */
 export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFeatureType, string>> = {
-  patch: `{ sources: ["os","third_party"], autoApprove: true, autoApproveSeverities: ["critical","important"], scheduleFrequency: "daily"|"weekly"|"monthly", scheduleTime: "02:00", scheduleDayOfWeek?: "tue", scheduleDayOfMonth?: 1, rebootPolicy: "never"|"if_required"|"always"|"maintenance_window" } can also use featurePolicyId → existing update ring UUID (for approval deferral), combined with inlineSettings for schedule/reboot`,
-  maintenance: `{ recurrence: "once"|"daily"|"weekly"|"monthly", windowStart?: "naive ISO-8601 local datetime for once (e.g. 2026-03-15T02:00) | HH:MM local time of day for daily/weekly/monthly (omit or null = 00:00). Never pass a Z-suffixed or offset-bearing instant for a recurring cadence — it is rejected and the window falls back to midnight.", durationHours: 1-72, timezone: "America/New_York", suppressAlerts: true, suppressPatching: true, suppressAutomations: false, suppressScripts: false, notifyBeforeMinutes?: 15, notifyOnStart: true, notifyOnEnd: true }`,
-  automation: `{ items: [{ name, enabled: true, triggerType: "schedule"|"event"|"manual", cronExpression?: "0 2 * * *", timezone?: "America/New_York", eventType?: "device.offline"|"alert.triggered"|"compliance.failed"|"patch.available", actions: [{ type: "run_script"|"send_notification"|"create_alert"|"execute_command", scriptId?|channelId?|severity?|message?|command? }], onFailure: "stop"|"continue"|"notify" }] }`,
-  event_log: `{ retentionDays: 30, maxEventsPerCycle: 100, collectCategories: ["security","hardware","application","system"], minimumLevel: "info"|"warning"|"error"|"critical", collectionIntervalMinutes: 15, rateLimitPerHour: 12000 }`,
+  patch: `{ sources: ["os","third_party"], scheduleFrequency: "daily"|"weekly"|"monthly", scheduleTime: "02:00", scheduleDayOfWeek?: "tue", scheduleDayOfMonth?: 1, rebootPolicy: "never"|"if_required"|"always"|"maintenance_window" } for schedule/reboot only; set featurePolicyId → existing update ring UUID to attach approval behaviour. Approval (auto-approve severities, deferral) and per-app block/pin rules live on the linked Update Ring (manage_update_rings), not on the policy.`,
+  maintenance: `{ recurrence: "once"|"daily"|"weekly"|"monthly", windowStart?: "naive ISO-8601 local datetime for once (e.g. 2026-03-15T02:00) | HH:MM local time of day for daily/weekly/monthly (omitted, "" or null = 00:00; a blank windowStart never means the window is off). Never pass a Z-suffixed or offset-bearing instant for a recurring cadence — it is rejected and the window falls back to midnight.", dayOfWeek?: "sun"|"mon"|"tue"|"wed"|"thu"|"fri"|"sat", dayOfMonth?: 1-31, durationHours: 1-72, timezone: "America/New_York", suppressAlerts: true, suppressPatching: true, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, notifyBeforeMinutes?: 15, notifyOnStart: true, notifyOnEnd: true }. weekly opens every dayOfWeek (default Sunday) and monthly on dayOfMonth (default the 1st; the last day of a shorter month), at windowStart in timezone. rebootIfPending: true reboots (after the usual reboot warning) Windows and Linux devices that report a pending reboot while the window is open. The check runs every 10 minutes and only reaches devices that are online during the window, so a laptop that is off or asleep then is not rebooted. macOS never reports a pending reboot. get_effective_configuration with includeSettings returns the resolved schedule (day, start time, next window) as effectiveSchedule.`,
+  automation: `{ items: [{ name, enabled: true, triggerType: "schedule"|"event"|"manual", cronExpression?: "0 2 * * *", timezone?: "America/New_York", eventType?: ${POLICY_AUTOMATION_EVENT_TYPES.map((t) => `"${t}"`).join('|')}, triggers?: [{ kind: "schedule", cron: "0 2 * * *", timezone: "UTC" } | { kind: "event", eventType }] (at most 1 for now; send either triggers or the triggerType fields, keep each trigger's id from a read), quietPeriodMinutes?: 0-1440 (default 60), actions: [{ type: "run_script"|"send_notification"|"create_alert"|"execute_command", scriptId?|channelId?|severity?|message?|command? }], onFailure: "stop"|"continue"|"notify" }] }`,
+  event_log: `{ retentionDays: 30, maxEventsPerCycle: 100, collectCategories: ["security","hardware","application","system"], minimumLevel: "info"|"warning"|"error"|"critical", collectionIntervalMinutes: 15, rateLimitPerHour: 12000, applicationProviders: [] /* up to 20 extra Application-log Warning/Information providers; only the winning policy applies */ }`,
   compliance: `{ items: [{ name, enforcementLevel?: "monitor"|"warn"|"enforce" (default "monitor"; enforce also runs the rule's remediation), checkIntervalMinutes?: 60, rules: 1-50 of [ { type: "required_software", softwareName: "Contoso Agent" (case-insensitive name match against installed software), softwareVersion?: "7.0", versionOperator?: "any"|"eq"|"gte"|"gt"|"lte" (omit or "any" = presence only; any other operator REQUIRES softwareVersion; "gt" is evaluated as >=) } | { type: "prohibited_software", prohibitedName } | { type: "disk_space_minimum", minGb: number (minimum FREE space in GB), diskPath?: "C:" (default: every disk) } | { type: "os_version", osType?: "windows"|"macos"|"linux"|"any" (default "any"), minOsVersion?: "10.0.19045" } | { type: "registry_check", registryPath, registryValueName, registryExpectedValue? (omit = the value only has to exist) } | { type: "config_check", configFilePath, configKey, configExpectedValue? } ] }] }. Each rule may also carry description? and remediation?. A failing rule marks the device non-compliant (see configuration_policy_compliance). enforcementLevel "warn" and "enforce" also raise an alert per device (medium / high) that auto-resolves once the device is compliant again; "monitor" only reports. To be alerted when an app is missing or removed, use a required_software rule with enforcementLevel "warn", or a software_presence monitor (manage_monitor_definitions, condition { name, presence: "not_installed" }).`,
   security: `{ realTimeProtection: true, behavioralMonitoring: true, cloudLookup: true, scheduledScans: true, scanHour: "2", scanMinute: "0", scanDayOfWeek: "*", scanDayOfMonth: "*", autoQuarantine: true, notifyUser: true, blockUntrustedUsb: false, exclusions: [] }`,
   backup: `{ schedule: { frequency: "daily"|"weekly"|"monthly", time: "02:00", dayOfWeek?: 2 (0=Sunday..6=Saturday), dayOfMonth?: 1 (1..28), timezone?: "UTC" }, retention: { preset: "standard"|"extended"|"compliance"|"custom", retentionDays?: 30, maxVersions?: 5 }, paths: [], targets: { paths: [], excludes: [] }, backupMode: "file"|"hyperv"|"mssql"|"system_image", destinationConfigId?: "UUID" }. featurePolicyId → backup PROFILE UUID (manage_backup_profiles — "what to protect"), combined with inlineSettings { schedule, retention, destinationConfigId? } (destination omitted = the device org's default destination). Legacy links with featurePolicyId → backup config UUID still work. Partner-wide policies may link partner-wide profiles; their destination always resolves per device org. Compression, encryption and notification flags are not persisted by configuration-policy backup settings.`,
   sensitive_data: `{ detectionClasses: ["credential","pci","phi","pii","financial"], includePaths: [], excludePaths: [], fileTypes: [], maxFileSizeBytes: 104857600, workers: 4, timeoutSeconds: 300, scheduleType: "manual"|"interval"|"cron", intervalMinutes?: 60, cron?: "...", timezone: "UTC" }`,
   warranty: `{ enabled: true, warnDays: 90, criticalDays: 30 }`,
-  helper: `{ enabled: true, showTrayIcon: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true, portalUrl?: "" } — showTrayIcon:false hides the system-tray icon while the helper keeps serving chat, remote-access consent and PAM dialogs.`,
+  helper: `{ enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true, portalUrl?: "https://portal.example.com", assistantEnabled?: true, firstTab?: "home"|"assistant"|"requests"|"computer", firstRunNotice?: false, customLinks?: [{ label: "Service status", url: "https://status.example.com" }] }. The show* flags select tray items. The tray icon is always shown. enabled controls Breeze Assist. assistantEnabled controls the assistant inside it (default true). firstTab defaults to "home", firstRunNotice to false, and customLinks to an empty list. Supply up to eight HTTPS links with labels of 1–40 characters and URLs of up to 500 characters.`,
   pam: `inlineSettings {uacInterceptionEnabled: boolean} — Windows UAC elevation prompt capture (default false / opt-in: capture is OFF when no policy assigns this feature). PAM rules/approvals are managed separately in the /pam console, not via config policies.`,
   vulnerability: `inlineSettings {enabled: boolean} — per-device CVE correlation / vulnerability scanning (default false / opt-in: devices with no policy are NOT scanned). Findings appear in the /vulnerabilities console; correlation runs daily.`,
   device_lifecycle: `inlineSettings {purgeRemovedAfterDays: number|null} — permanently delete removed devices N days after removal (1..3650); null/absent = keep forever. Purge is IRREVERSIBLE: it destroys the device record and all of its history. A daily job applies it; devices whose agent uninstall is still queued are skipped until it completes. Closest level wins, so an org-level link with null opts that org out of a partner-wide window.`,
-  remote_access: `{ webrtcDesktop: true, vncRelay: false, remoteTools: true, clipboardHostToViewer: true, clipboardViewerToHost: true, enableProxy: false, defaultAllowedPorts: [80,443], autoEnableProxy: false, maxConcurrentTunnels: 5, idleTimeoutMinutes: 5, maxSessionDurationHours: 8 (whole hours, 1..12 — remote desktop sessions are hard-capped at 12h and "unlimited"/0 is rejected), sessionPromptMode?: "off"|"notify"|"consent", consentUnavailableBehavior?: "proceed"|"block", notifyOnSessionEnd?: true, showActiveIndicator?: true, technicianIdentityLevel?: "name_email"|"name"|"generic" } — all fields optional; updates MERGE over the currently stored settings, so send only the fields to change. Unknown keys are stripped, never applied — use exactly these key names.`,
+  remote_access: `{ webrtcDesktop: true, vncRelay: false, remoteTools: true, clipboardHostToViewer: true, clipboardViewerToHost: true, enableProxy: false, defaultAllowedPorts: [80,443], autoEnableProxy: false, maxConcurrentTunnels: 5, idleTimeoutMinutes: 30, maxSessionDurationHours: 8 (whole hours, 1..12 — remote desktop sessions are hard-capped at 12h and "unlimited"/0 is rejected), sessionPromptMode?: "off"|"notify"|"consent", consentUnavailableBehavior?: "proceed"|"block", notifyOnSessionEnd?: true, showActiveIndicator?: true, technicianIdentityLevel?: "name_email"|"name"|"generic", allowUserEndSession?: true (the person at the device may end the session from the on-screen indicator, after a confirmation; default true) } — all fields optional; updates MERGE over the currently stored settings, so send only the fields to change. Unknown keys are stripped, never applied — use exactly these key names.`,
   onedrive_helper: `{ silentAccountConfig?, filesOnDemand?, kfmSilentOptIn?, kfmFolders? (Desktop/Documents/Pictures), kfmBlockOptOut?, tenantAssociationId?, restartOnChange?, libraries?: [{ libraryId, displayName, targetingMode (everyone|graph_group|local_ad_group), groupId?, groupName?, siteUrl? }] }`,
   software_policy: `Link-only: featurePolicyId → existing software policy UUID; no inlineSettings.`,
   peripheral_control: `Link-only: featurePolicyId → existing peripheral policy UUID; no inlineSettings.`,
   monitors: `{ items: [{ monitorId: "existing monitor definition UUID", enabled: true, overrides?: {}, sortOrder?: 0 }], inheritance: "cumulative"|"replace" (default "cumulative"), checkIntervalSeconds: 60 }. Check interval accepts 10–3600 seconds and controls agent service/process checks. Up to 200 attachments; create monitor definitions with manage_monitor_definitions before linking.`,
   hardware_monitoring: `{ enabled: true, pollIntervalMinutes: 10, diskHealthIntervalMinutes: 60 } — inline-only RAID and disk-health collection settings. All fields are optional; these are the defaults. enabled is boolean; pollIntervalMinutes is an integer in 5..60; diskHealthIntervalMinutes is an integer in 15..1440. Collection is enabled without a policy link. Attach hardware monitors separately for alerts.`,
   time_sync: `{ enforceNtp: false, ntpServers: [], pollIntervalMinutes: 60, timezone: { expected: 'site', pinnedTimezone: null, autoFix: false } } — inline-only domain-aware Windows time settings. Up to 5 NTP hosts, no flags or ports; at least one host when enforceNtp is true. pollIntervalMinutes is an integer in 15..1440. A pinned IANA timezone must have a Windows mapping and overrides the site timezone. Workgroup, Entra-only and forest-root PDC devices use manual peers; members, DCs and other PDCs use the domain hierarchy. Unknown roles are skipped. GPO wins. autoFix defaults to false.`,
+  workload_inventory: `{ enabled: false, dockerEnabled: true, podmanEnabled: true, hypervEnabled: true, proxmoxEnabled: true, intervalMinutes: 60 } — inline-only workload inventory settings. enabled defaults to false (opt-in): runtimes are always detected, but containers and VMs are listed only when enabled is true and the runtime's own flag is true. Turning a runtime off deletes its listed workloads. intervalMinutes is an integer in 15..1440. Collection is read-only.`,
+  security_agents: `{ version: 1, agents: [{ vendor: "huntress"|"sentinelone"|"controld"|"nextdns"|"bitdefender", enabled: boolean, platforms?: ["windows"|"macos"|"linux"] }] } — inline-only third-party security agent selection. Strict: no keys, tokens or other fields (per-customer keys come from the vendor integration). Each vendor at most once; agents: [] opts the assigned devices out. No featurePolicyId. This tool cannot enable a vendor (enabling installs software, which needs a person with devices.execute); it can only list vendors as disabled.`,
+  oem_updates: `{ version: 1, enabled: false, schedule: { weekOfMonth: "first"|"second"|"third"|"fourth"|"last", dayOfWeek: "sun".."sat", windowStart: "HH:MM", windowHours: 1..8 }, catchUpNights: 0..14, reboot: "overnight"|"never", vendors: { dell?|surface?|hp?|lenovo?: { enabled: boolean, categories: { bios?, firmware?, driver?, application?: boolean }, blockedUpdateIds: [] (at most 200 unique IDs; Dell does not support blockedUpdateIds, so keep it [] for dell) } } } — inline-only vendor (Dell, Surface, HP, Lenovo) update schedule. Strict; every field but blockedUpdateIds is required. An absent vendor or category is off. A category whose rollout gate is still closed cannot be set true. No featurePolicyId. This tool cannot turn vendor updates on (on, a new category, overnight reboot, unblocking an update, assigning or activating a policy that has them on all need a person with devices.execute); it can turn them off, remove a category or block an update (not on Dell).`,
+  wake_on_lan: `{ configureSettings: false, buttonMode: "verified"|"always" } — strict inline-only Wake-on-LAN setting. buttonMode "always" shows the Wake button on every offline device; "verified" shows it only where wake readiness is proven. configureSettings must be false (Breeze does not change WOL settings yet). No featurePolicyId.`,
+  containment: `{ version: 1, extraAllow: [], defaultTtlHours: 72, deadManMinutes: 0, remoteRelay: true, requireSignedReleaseToken: false } — strict inline-only containment configuration, read when a device is isolated and on each heartbeat while it stays isolated (extraAllow, requireSignedReleaseToken, deadManMinutes; the isolation length and relay are chosen when isolation starts); version is required, other fields default as shown. No featurePolicyId. defaultTtlHours: integer 1..720; deadManMinutes: 0 or integer 15..1440. extraAllow: at most 32 strict { host? (DNS name), cidr?, proto: "tcp"|"udp"|"udp+tcp", ports: 1..16 unique integers 1..65535, label: trimmed 1..100 characters }; exactly one of host/cidr, no wildcard or localhost hosts, loopback networks, IPv4 prefixes shorter than /8, or IPv6 prefixes shorter than /32.`,
+  system_protection: `{ beforePatching: true, beforeScripts: false, beforeSoftwareInstall: false, labelPrefix: 'Breeze' } — inline-only Windows System Restore checkpoint toggles. Strict: unknown keys are rejected, so there is no onFailure/abort setting. beforePatching defaults to true (matches existing agent behaviour); the other two default to false (opt-in). labelPrefix is 1..64 characters with no control characters. A checkpoint is best-effort and not a backup: Windows may throttle or later remove it.`,
 };
 
 const LINK_ONLY_FEATURE_TYPES = new Set<ConfigFeatureType>(['software_policy', 'peripheral_control']);
@@ -255,6 +556,43 @@ const FEATURE_POLICY_ID_HINTS: Partial<Record<ConfigFeatureType, string>> = {
   software_policy: 'featurePolicyId → existing software policy UUID',
   peripheral_control: 'featurePolicyId → existing peripheral policy UUID',
 };
+
+/** Who owns a configuration policy a create would write (#1724, #6667). */
+type ConfigPolicyCreateOwner = { partnerId: string } | { orgId: string };
+
+/**
+ * The owner of a `manage_configuration_policy` create, or the refusal its
+ * handler returns. Shared by the handler and `validateBeforeFiling` (#11432),
+ * so a create filed for approval resolves the same owner when it runs.
+ *
+ * A partner-owned ("all orgs") policy is owned by the caller's OWN partner,
+ * never a client-supplied value, and needs full partner org access
+ * (orgAccess 'all', or system scope): it pushes config to every org under the
+ * partner, the same gate the HTTP route enforces. Otherwise the owner org comes
+ * from `resolveWritableToolOrgId`, which never guesses one (#6667); its
+ * ambiguous refusal names both owners the model can choose.
+ */
+function resolveConfigPolicyCreateOwner(input: Record<string, unknown>, auth: AuthContext): ConfigPolicyCreateOwner | { error: string } {
+  if (!canMutateOrgWideGovernance(auth)) return { error: SITE_CEILING_WRITE_DENIED_MESSAGE };
+  if (!input.name) return { error: 'name is required for create' };
+  if (input.ownerScope === 'partner') {
+    if (!auth.partnerId) return { error: 'Partner-wide policies require partner scope' };
+    if (!canManagePartnerWidePolicies(auth)) {
+      return { error: 'Partner-wide policies require full partner org access (orgAccess must be "all")' };
+    }
+    return { partnerId: auth.partnerId };
+  }
+  const resolved = resolveWritableToolOrgId(auth, typeof input.orgId === 'string' && input.orgId ? input.orgId : undefined);
+  if (!resolved.orgId) return { error: withOwnerScopeOption(resolved.error ?? 'Organization context required') };
+  return { orgId: resolved.orgId };
+}
+
+/** `validateBeforeFiling` for manage_configuration_policy: only a create's owner is judged. */
+function validateConfigPolicyBeforeFiling(input: Record<string, unknown>, auth: AuthContext): PreFilingVerdict {
+  if (input.action !== 'create') return { ok: true };
+  const owner = resolveConfigPolicyCreateOwner(input, auth);
+  return 'error' in owner ? { ok: false, error: owner.error } : { ok: true };
+}
 
 function retiredFeatureRefusal(featureType: string): string {
   return JSON.stringify({
@@ -273,26 +611,60 @@ function retiredFeatureRefusal(featureType: string): string {
 function shapeEffectiveConfig(
   result: EffectiveConfiguration,
   opts: { featureType?: string; includeSettings: boolean },
+  appliedRestrictions: AppliedRestrictions = {},
 ): Record<string, unknown> {
   const features: Record<string, unknown> = {};
   for (const [featureType, feature] of Object.entries(result.features)) {
     if (opts.featureType && featureType !== opts.featureType) continue;
     // `featureType` repeats the map key, and the inheritedFrom* pair is null
     // unless the link came from a parent policy — both dropped when redundant.
-    const { inlineSettings, featureType: _key, inheritedFromPolicyId, inheritedFromPolicyName, ...rest } = feature;
+    const { inlineSettings, featureType: _key, inheritedFromPolicyId, inheritedFromPolicyName, sourceTargetId, ...rest } = feature;
     const inherited = inheritedFromPolicyId ? { inheritedFromPolicyId, inheritedFromPolicyName } : {};
     const hasInlineSettings = inlineSettings !== null && inlineSettings !== undefined
       && !(typeof inlineSettings === 'object' && Object.keys(inlineSettings as object).length === 0);
+    // The compact default page drops sourceTargetId: inheritanceChain carries
+    // the (level, target, policy) triple for every winning assignment, and one
+    // id per feature type is what kept the page from fitting the chat budget.
+    // #10397: a blank windowStart means midnight, not "never", and an absent
+    // dayOfWeek / dayOfMonth (#9574) means Sunday / the 1st. Ship the schedule the evaluator runs beside them.
+    // Described from the same inlineSettings blob shown next to it, so the two
+    // can never contradict each other on the page.
+    const effectiveSchedule = opts.includeSettings && featureType === 'maintenance'
+      ? describeMaintenanceSchedule(inlineSettings)
+      : null;
     features[featureType] = opts.includeSettings
-      ? { ...rest, ...inherited, inlineSettings }
+      ? { ...rest, sourceTargetId, ...inherited, inlineSettings, ...(effectiveSchedule ? { effectiveSchedule } : {}) }
       : { ...rest, ...inherited, hasInlineSettings };
   }
   const inheritanceChain = opts.featureType
     ? result.inheritanceChain.filter((entry) => (entry.featureTypes as string[]).includes(opts.featureType!))
     : result.inheritanceChain;
+  // A row that only restricts the device (never grants): named on every page,
+  // with the settings the device actually gets when settings are asked for.
+  const restrictions: Record<string, unknown> = {};
+  for (const [featureType, restriction] of Object.entries(appliedRestrictions)) {
+    if (!restriction || (opts.featureType && featureType !== opts.featureType)) continue;
+    const { appliedSettings, ...source } = restriction;
+    // Why everything is off is shown on every page, not only with includeSettings.
+    const unreadable = appliedSettings.restrictionUnreadable === true;
+    restrictions[featureType] = {
+      ...source,
+      note: 'Assigned through a group keyed on details the device reports, so it only restricts: the device gets the stricter of this policy and the winner above (appliedSettings, with includeSettings).',
+      ...(unreadable
+        ? {
+            restrictionUnreadable: true,
+            unreadableNote: featureType === 'remote_access'
+              ? 'The restricting policy\'s settings could not be read, so every remote capability is off for this device until the policy is saved again.'
+              : 'The restricting policy\'s settings could not be read, so the device gets its most isolating settings until the policy is saved again.',
+          }
+        : {}),
+      ...(opts.includeSettings ? { appliedSettings } : {}),
+    };
+  }
   return {
     deviceId: result.deviceId,
     features,
+    ...(Object.keys(restrictions).length > 0 ? { restrictions } : {}),
     inheritanceChain,
     ...(opts.includeSettings
       ? {}
@@ -330,10 +702,11 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const { limit, offset, fingerprint } = page;
 
       const conditions: SQL[] = [];
-      // Dual-axis visibility (#1724): a partner-scoped caller must also see
-      // partner-OWNED policies (org_id NULL), which auth.orgCondition alone
-      // excludes. policyAccessCondition is the same reader the HTTP routes use.
-      const oc = policyAccessCondition(auth);
+      // Dual-axis visibility (#1724), under the read rule (W03a): the
+      // MSP-managed policies that apply to one of the caller's orgs, and every
+      // one of them for a full-access partner. policyReadCondition is the same
+      // reader GET /configuration-policies uses.
+      const oc = policyReadCondition(auth);
       if (oc) conditions.push(oc);
       if (typeof input.status === 'string') {
         conditions.push(eq(configurationPolicies.status, input.status as 'active' | 'inactive' | 'archived'));
@@ -401,12 +774,13 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('get_effective_configuration', async (input, auth) => {
       const deviceId = input.deviceId as string;
-      const result = await resolveEffectiveConfig(deviceId, auth);
-      if (!result) return JSON.stringify({ error: 'Device not found or access denied' });
+      const resolved = await resolveEffectiveConfig(deviceId, auth);
+      if (!resolved) return JSON.stringify({ error: 'Device not found or access denied' });
+      const result = await projectEffectiveConfigForAuth(resolved, auth);
       return JSON.stringify(shapeEffectiveConfig(result, {
         featureType: typeof input.featureType === 'string' ? input.featureType : undefined,
         includeSettings: input.includeSettings === true,
-      }));
+      }, await describeAppliedRestrictions(result)));
     }),
   });
 
@@ -453,9 +827,21 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         remove: input.remove as string[] | undefined,
       };
 
-      const result = await previewEffectiveConfig(deviceId, changes, auth);
+      let result;
+      try {
+        result = await previewEffectiveConfig(deviceId, changes, auth);
+      } catch (err) {
+        // An added policy the caller may not read (W03a).
+        if (err instanceof PolicyNotReadableError) {
+          return JSON.stringify({ error: 'Configuration policy not found or access denied' });
+        }
+        throw err;
+      }
       if (!result) return JSON.stringify({ error: 'Device not found or access denied' });
-      return JSON.stringify(result);
+      return JSON.stringify({
+        current: result.current && await projectEffectiveConfigForAuth(result.current, auth),
+        proposed: result.proposed && await projectEffectiveConfigForAuth(result.proposed, auth),
+      });
     }),
   });
 
@@ -481,7 +867,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       },
     },
     handler: safeHandler('apply_configuration_policy', async (input, auth) => {
-      const mfaError = configPolicyMutationMfaError(auth);
+      const mfaError = mfaGatedToolError('apply_configuration_policy', undefined, auth);
       if (mfaError) return mfaError;
 
       // Dual-axis reader so a partner-scoped caller can reach a partner-OWNED
@@ -538,6 +924,15 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: siteAuth.error });
       }
 
+      // #12594: same rule as the route's checkAddLevel (assignmentGates.ts):
+      // the policy's OWN helper link (not the parent's) carrying branding
+      // refuses a site, device group or device assignment.
+      const ownLinks = await listFeatureLinks(policy.id);
+      const policyHasBranding = ownLinks.some((l) => l.featureType === 'helper' && hasHelperBranding(l.inlineSettings));
+      if (!assignmentWriteAllowed(input.level as string, policyHasBranding)) {
+        return JSON.stringify({ error: HELPER_BRANDING_ASSIGNMENT_REFUSAL });
+      }
+
       // #5511 W02 (contract D4): assigning a policy whose effective warranty
       // link collects is how HP CMSL collection REACHES devices — the HTTP
       // route gates that on devices:execute + MFA, because it installs HP
@@ -546,23 +941,71 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       // collection: an assistant can no more spread it than switch it on.
       if (await policyEffectivelyEnablesHpCmslCollection(policy.id)) {
         return JSON.stringify({
-          error: `Policy "${policy.name}" has HP warranty collection switched on, which installs HP software on the devices it reaches. Assigning it requires a user with the devices:execute permission — ask them to assign it from the Configuration Policies page.`,
+          error: `Policy "${policy.name}" has HP warranty collection switched on, which installs HP software on the devices it reaches. Assigning it requires a user with the devices:execute permission — ask them to assign it in the Breeze web app, on the Configuration Policies page.`,
         });
       }
+
+      // #11070: same door for vendor updates. An unresolvable parent reads as
+      // armed (policyEffectivelyArmsOemUpdates fails closed).
+      if (await policyEffectivelyArmsOemUpdates(policy.id)) return OEM_UPDATES_AI_REFUSAL;
+
+      // Same door for security agents: an enabled vendor in effect (own, else
+      // inherited; an unresolvable parent reads as enabled) installs on every
+      // device the assignment reaches.
+      if (await policyEffectivelyArmsSecurityAgents(policy.id)) return SECURITY_AGENTS_AI_REFUSAL;
+
+      // A linked software policy whose executable rules are in force decides
+      // elevation requests on every device the assignment reaches.
+      const executableRefusal = await executableRulesToolRefusal(auth, await policyEffectivelyLinksExecutableRules(policy.id));
+      if (executableRefusal) return executableRefusal;
+
+      // A pam link in effect (own, else inherited; an unresolvable parent
+      // reads as carrying one) decides elevation capture on every device the
+      // assignment reaches.
+      const pamRefusal = await pamLinkToolRefusal(auth, await policyEffectivelyCarriesPamLink(policy.id));
+      if (pamRefusal) return pamRefusal;
+
+      // #13622 (Strix, round 2): the same door for a device-acting automation
+      // (own, else inherited; fails closed). Unlike the two above, which this
+      // tier-2 tool refuses outright, it takes the same grant as this
+      // assistant's automation link write: the user's devices:execute + MFA.
+      if (await policyEffectivelyRunsDeviceActingAutomation(policy.id)) {
+        const refusal = await automationReachToolRefusal(auth);
+        if (refusal) return refusal;
+      }
+
+      // Same notice the assignment routes return: a device group keyed on
+      // fields the device reports about itself never grants an
+      // execution-gated feature. Worked out before the write.
+      const warnings = await selfReportedGroupAssignmentWarnings(input.configPolicyId as string, [
+        { level: String(input.level), targetId },
+      ], auth);
 
       // assignPolicy returns null (instead of throwing) on a duplicate — see
       // the comment on its onConflictDoNothing insert in configurationPolicy.ts
       // for why the raised-violation catch pattern doesn't work inside this
       // tool call's withDbAccessContext transaction.
-      const assignment = await assignPolicy(
-        input.configPolicyId as string,
-        input.level as any,
-        targetId,
-        Number(input.priority) || 0,
-        auth.user.id,
-        (input.roleFilter as string[] | undefined),
-        (input.osFilter as string[] | undefined)
-      );
+      // A policy that runs a script, a command or a software deployment needs
+      // the caller's authority to author that code (the shared check in
+      // assignPolicy). An autonomous agent or flow run holds none.
+      let assignment: Awaited<ReturnType<typeof assignPolicy>>;
+      try {
+        assignment = await assignPolicy(
+          input.configPolicyId as string,
+          input.level as any,
+          targetId,
+          Number(input.priority) || 0,
+          auth.user.id,
+          (input.roleFilter as string[] | undefined),
+          (input.osFilter as string[] | undefined),
+          undefined,
+          { codeAuthority: await codeAuthorityForToolCaller(auth) },
+        );
+      } catch (err) {
+        if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+        if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+        throw err;
+      }
 
       if (!assignment) {
         return JSON.stringify({ error: 'This policy is already assigned to this target at this level' });
@@ -572,6 +1015,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         success: true,
         message: `Policy "${policy.name}" assigned to ${input.level} ${targetId}`,
         assignmentId: assignment.id,
+        ...(warnings.length > 0 ? { warnings: warnings.map((w) => w.message) } : {}),
       });
     }),
   });
@@ -593,7 +1037,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       },
     },
     handler: safeHandler('remove_configuration_policy_assignment', async (input, auth) => {
-      const mfaError = configPolicyMutationMfaError(auth);
+      const mfaError = mfaGatedToolError('remove_configuration_policy_assignment', undefined, auth);
       if (mfaError) return mfaError;
 
       // Verify the assignment belongs to a policy the caller can see. The
@@ -636,7 +1080,23 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: siteAuth.error });
       }
 
-      const deleted = await unassignPolicy(input.assignmentId as string, assignment.configPolicyId);
+      // PAM: removing an assignment of a policy that carries a pam link (own
+      // or inherited; an unresolvable parent reads as carrying one) hands its
+      // devices to the next policy's settings or the organization's fallback.
+      const pamRefusal = await pamLinkToolRefusal(auth, await policyEffectivelyCarriesPamLink(assignment.configPolicyId));
+      if (pamRefusal) return pamRefusal;
+
+      let deleted: Awaited<ReturnType<typeof unassignPolicy>>;
+      try {
+        deleted = await unassignPolicy(input.assignmentId as string, assignment.configPolicyId, {
+          codeAuthority: await codeAuthorityForToolCaller(auth),
+        });
+      } catch (err) {
+        if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+        // The next policy in line runs code the caller may not author.
+        if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+        throw err;
+      }
       if (!deleted) return JSON.stringify({ error: 'Assignment not found' });
 
       return JSON.stringify({
@@ -664,17 +1124,21 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
     },
     handler: safeHandler('get_configuration_policy', async (input, auth) => {
       const policyId = input.policyId as string;
-      const policy = await getConfigPolicy(policyId, auth);
+      // The read predicate (W03a), as GET /configuration-policies/:id uses.
+      const policy = await getConfigPolicy(policyId, auth, { access: 'read' });
       if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
-      const featureLinks = await listFeatureLinks(policyId);
+      const featureLinks = projectFeatureLinksForReader(await listFeatureLinks(policyId), policy.orgId, auth);
       const assignments = await listAssignments(policyId);
 
       return JSON.stringify({
         policy,
         featureLinks,
+        // The honest total (plan D2). The rows go through the same filter as
+        // GET /:id/assignments: the caller's organizations, then its site and
+        // device ceiling.
         assignmentCount: assignments.length,
-        assignments,
+        assignments: await filterLegibleAssignments(auth, policy, assignments),
       });
     }),
   });
@@ -695,14 +1159,14 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           name: { type: 'string', description: 'Policy name (required for create)' },
           description: { type: 'string', description: 'Policy description' },
           status: { type: 'string', enum: ['active', 'inactive', 'archived'], description: 'Policy status (for create/update)' },
-          ownerScope: { type: 'string', enum: ['organization', 'partner'], description: 'Create only. Ownership: organization (default, one org) or partner (unassigned library policy; requires full partner org access). Not accepted on update.' },
-          orgId: { type: 'string', description: 'Create only. Org UUID to own the policy; required unless you access exactly one org. Ignored for ownerScope "partner". Cannot be set on update.' },
+          ownerScope: { type: 'string', enum: ['organization', 'partner'], description: CONFIG_POLICY_OWNER_SCOPE_DESCRIPTION },
+          orgId: { type: 'string', description: CONFIG_POLICY_ORG_ID_DESCRIPTION },
         },
         required: ['action'],
       },
     },
     handler: safeHandler('manage_configuration_policy', async (input, auth) => {
-      const mfaError = configPolicyMutationMfaError(auth);
+      const mfaError = mfaGatedToolError('manage_configuration_policy', input.action as string | undefined, auth);
       if (mfaError) return mfaError;
 
       if (!canMutateOrgWideGovernance(auth)) {
@@ -712,27 +1176,18 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const action = input.action as string;
 
       if (action === 'create') {
-        if (!input.name) return JSON.stringify({ error: 'name is required for create' });
+        // The same owner `validateBeforeFiling` judged before any approval card.
+        const owner = resolveConfigPolicyCreateOwner(input, auth);
+        if ('error' in owner) return JSON.stringify({ error: owner.error });
 
-        // Partner-wide ("all orgs") policy (#1724). The partner is ALWAYS derived
-        // from the caller's own token — never a client-supplied value — so a
-        // caller cannot create a policy owned by another partner. A partner-wide
-        // policy pushes config to EVERY org under the partner, so only callers
-        // with full partner org access (orgAccess='all', or system scope) may
-        // create one — the same gate the HTTP route enforces.
-        if (input.ownerScope === 'partner') {
-          if (!auth.partnerId) {
-            return JSON.stringify({ error: 'Partner-wide policies require partner scope' });
-          }
-          if (!canManagePartnerWidePolicies(auth)) {
-            return JSON.stringify({ error: 'Partner-wide policies require full partner org access (orgAccess must be "all")' });
-          }
-
+        // Partner-wide ("all orgs") policy (#1724), owned by the caller's own
+        // partner (see resolveConfigPolicyCreateOwner).
+        if ('partnerId' in owner) {
           // Duplicate-name check within the partner's own partner-wide policies.
           const [existing] = await db.select({ id: configurationPolicies.id, status: configurationPolicies.status })
             .from(configurationPolicies)
             .where(and(
-              eq(configurationPolicies.partnerId, auth.partnerId),
+              eq(configurationPolicies.partnerId, owner.partnerId),
               eq(configurationPolicies.name, input.name as string),
             ))
             .limit(1);
@@ -742,7 +1197,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
             });
           }
 
-          const policy = await createConfigPolicy({ partnerId: auth.partnerId }, {
+          const policy = await createConfigPolicy({ partnerId: owner.partnerId }, {
             name: input.name as string,
             description: input.description as string | undefined,
             status: (input.status as 'active' | 'inactive' | 'archived') ?? 'active',
@@ -757,16 +1212,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ success: true, policy });
         }
 
-        // Never `accessibleOrgIds[0]` (#6667): for a multi-org caller that is an
-        // arbitrary customer org. The resolver refuses rather than guesses.
-        const resolvedOrg = resolveWritableToolOrgId(
-          auth,
-          typeof input.orgId === 'string' && input.orgId ? input.orgId : undefined,
-        );
-        if (!resolvedOrg.orgId) {
-          return JSON.stringify({ error: resolvedOrg.error ?? 'Organization context required' });
-        }
-        const orgId = resolvedOrg.orgId;
+        // Never `accessibleOrgIds[0]` (#6667): the resolver refused rather than guessed.
+        const orgId = owner.orgId;
 
         // Check for duplicate name in same org
         const [existing] = await db.select({ id: configurationPolicies.id, status: configurationPolicies.status })
@@ -807,8 +1254,26 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         if (Object.keys(updates).length === 0) {
           return JSON.stringify({ error: 'Nothing to update: supply at least one of name, description, status.' });
         }
+        if (updates.status === 'active') {
+          const refusal = await activationRefusal(input.policyId as string, auth);
+          if (refusal) return refusal;
+        } else if (updates.status !== undefined) {
+          const refusal = await deactivationRefusal(input.policyId as string, auth);
+          if (refusal) return refusal;
+        }
+        if (updates.status === 'active') {
+          const refusal = await activationAutomationRefusal(input.policyId as string, auth);
+          if (refusal) return refusal;
+        }
 
-        const updated = await updateConfigPolicy(input.policyId as string, updates, auth);
+        let updated: Awaited<ReturnType<typeof updateConfigPolicy>>;
+        try {
+          updated = await updateConfigPolicy(input.policyId as string, updates, auth, undefined, await policyInEffectOptions(updates.status, auth));
+        } catch (err) {
+          if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+          if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+          throw err;
+        }
         if (!updated) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
         return JSON.stringify({ success: true, policy: updated });
       }
@@ -816,17 +1281,44 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       if (action === 'activate' || action === 'deactivate') {
         if (!input.policyId) return JSON.stringify({ error: 'policyId is required' });
         const newStatus = action === 'activate' ? 'active' : 'inactive';
-        const updated = await updateConfigPolicy(input.policyId as string, { status: newStatus }, auth);
+        const refusal = newStatus === 'active'
+          ? await activationRefusal(input.policyId as string, auth)
+          : await deactivationRefusal(input.policyId as string, auth);
+        if (refusal) return refusal;
+        if (newStatus === 'active') {
+          const automationRefusal = await activationAutomationRefusal(input.policyId as string, auth);
+          if (automationRefusal) return automationRefusal;
+        }
+        let updated: Awaited<ReturnType<typeof updateConfigPolicy>>;
+        try {
+          updated = await updateConfigPolicy(input.policyId as string, { status: newStatus }, auth, undefined, await policyInEffectOptions(newStatus, auth));
+        } catch (err) {
+          if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+          if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+          throw err;
+        }
         if (!updated) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
         return JSON.stringify({ success: true, message: `Policy "${updated.name}" ${action}d`, policy: updated });
       }
 
       if (action === 'delete') {
         if (!input.policyId) return JSON.stringify({ error: 'policyId is required for delete' });
+        // PAM: deleting a policy that carries a pam link (own or inherited)
+        // hands its devices to the next policy's settings or the
+        // organization's fallback. A policy the caller cannot read is left to
+        // deleteConfigPolicy's own "not found".
+        const toDelete = await getConfigPolicy(input.policyId as string, auth);
+        if (toDelete) {
+          const refusal = await pamLinkToolRefusal(auth, policyCarriesPamLink(toDelete));
+          if (refusal) return refusal;
+        }
         let deleted;
         try {
-          deleted = await deleteConfigPolicy(input.policyId as string, auth);
+          deleted = await deleteConfigPolicy(input.policyId as string, auth, { codeAuthority: await codeAuthorityForToolCaller(auth) });
         } catch (err) {
+          if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+          // The next policy in line runs code the caller may not author.
+          if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
           // Without this branch safeHandler would flatten an actionable refusal
           // into "Operation failed. Check server logs for details.", leaving the
           // model with no way to know WHY or what to do next (#5080).
@@ -854,6 +1346,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
 
       return JSON.stringify({ error: `Unknown action: ${action}` });
     }),
+    validateBeforeFiling: validateConfigPolicyBeforeFiling,
   });
 
   // 8. configuration_policy_compliance — Tier 1 (read)
@@ -878,10 +1371,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const action = input.action as string;
 
       if (action === 'summary') {
-        // Get all config policies the caller can see — org-owned AND partner-wide
-        // (org_id NULL) for partner-scoped callers, via the dual-axis reader.
+        // Get all config policies the caller can see — org-owned AND the
+        // partner-wide (org_id NULL) ones the read rule admits (W03a).
         const conditions: SQL[] = [];
-        const oc = policyAccessCondition(auth);
+        const oc = policyReadCondition(auth);
         if (oc) conditions.push(oc);
 
         const policies = await db
@@ -945,8 +1438,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         if (!input.policyId) return JSON.stringify({ error: 'policyId is required for status' });
         const policyId = input.policyId as string;
 
-        // Verify access to this policy
-        const policy = await getConfigPolicy(policyId, auth);
+        // Verify access to this policy (a read: the read predicate, W03a)
+        const policy = await getConfigPolicy(policyId, auth, { access: 'read' });
         if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
         // Get feature links for this policy
@@ -979,7 +1472,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
               // (status + `details`) and the tool takes no deviceId, so the
               // declarative gate never runs. `undefined` for an unrestricted
               // caller — no narrowing.
-              deviceScopeCondition(auth, automationPolicyCompliance.deviceId)
+              deviceScopeCondition(auth, automationPolicyCompliance.deviceId),
+              // Site axis, independent of the device pin: a site-restricted
+              // tech reads only its own sites' device rows, as `summary` counts.
+              complianceSiteCondition(auth.allowedSiteIds)
             )
           )
           .limit(limit);
@@ -987,7 +1483,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({
           policyId,
           policyName: policy.name,
-          devices: rows,
+          devices: rows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
           showing: rows.length,
         });
       }
@@ -1038,10 +1534,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       const configPolicyId = input.configPolicyId as string;
       if (!configPolicyId) return JSON.stringify({ error: 'configPolicyId is required' });
 
-      if (action === 'add' || action === 'update' || action === 'remove') {
-        const mfaError = configPolicyMutationMfaError(auth);
-        if (mfaError) return mfaError;
-      }
+      const mfaError = mfaGatedToolError('manage_policy_feature_link', action, auth);
+      if (mfaError) return mfaError;
 
       // Reads (list) are not gated by the site-ceiling — only add/update/remove.
       if (action !== 'list' && !canMutateOrgWideGovernance(auth)) {
@@ -1057,7 +1551,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
       if (action === 'list') {
-        const links = await listFeatureLinks(configPolicyId);
+        const links = projectFeatureLinksForReader(await listFeatureLinks(configPolicyId), policy.orgId, auth);
         return JSON.stringify({ configPolicyId, policyName: policy.name, featureLinks: links });
       }
 
@@ -1077,11 +1571,17 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       // lookup, reused by the update branch below) and make the omission an
       // actionable refusal, not a silent write.
       let existingFeatureType: string | undefined;
+      let existingInlineSettings: unknown = null;
+      let existingFeaturePolicyId: string | null = null;
       if (action === 'update') {
         const featureLinkIdForLookup = input.featureLinkId as string | undefined;
         if (!featureLinkIdForLookup) return JSON.stringify({ error: 'featureLinkId is required for update' });
         const [existingLink] = await db
-          .select({ featureType: configPolicyFeatureLinks.featureType })
+          .select({
+            featureType: configPolicyFeatureLinks.featureType,
+            featurePolicyId: configPolicyFeatureLinks.featurePolicyId,
+            inlineSettings: configPolicyFeatureLinks.inlineSettings,
+          })
           .from(configPolicyFeatureLinks)
           .where(and(
             eq(configPolicyFeatureLinks.id, featureLinkIdForLookup),
@@ -1089,6 +1589,8 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           ))
           .limit(1);
         existingFeatureType = existingLink?.featureType as string | undefined;
+        existingInlineSettings = existingLink?.inlineSettings ?? null;
+        existingFeaturePolicyId = existingLink?.featurePolicyId ?? null;
         if (isRetiredConfigFeatureType(existingFeatureType)) {
           return retiredFeatureRefusal(existingFeatureType);
         }
@@ -1116,6 +1618,12 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         }
       }
 
+      // #10100: same anti-bypass as maintenance. The guardrail escalates
+      // containment to tier 3 from input.featureType, so an update must name it.
+      if (action === 'update' && existingFeatureType === 'containment' && input.featureType !== 'containment') {
+        return JSON.stringify({ error: CONTAINMENT_LINK_FEATURE_TYPE_REQUIRED });
+      }
+
       if (action === 'add') {
         const featureType = input.featureType as string | undefined;
         if (!featureType) return JSON.stringify({ error: 'featureType is required for add' });
@@ -1130,10 +1638,65 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           });
         }
 
+        // #12594: same Helper branding check as the HTTP route (featureLinks.ts).
+        if (featureType === 'helper') {
+          const refusal = await helperBrandingToolRefusal(configPolicyId, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
+        if (featureType === 'containment' && input.featurePolicyId) {
+          return JSON.stringify({ error: 'containment is inline-only; featurePolicyId must not be set' });
+        }
+
+        if (featureType === 'wake_on_lan' && input.featurePolicyId) {
+          return JSON.stringify({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' });
+        }
+
+        if (featureType === 'security_agents') {
+          const refusal = securityAgentsToolRefusal(input.featurePolicyId ?? null, input.inlineSettings ?? null);
+          if (refusal) return refusal;
+        }
+
+        // PAM settings decide elevation capture on every device the policy
+        // reaches: the person behind the session needs pam.manage_policy + MFA.
+        if (featureType === 'pam') {
+          const refusal = await pamLinkToolRefusal(auth, true);
+          if (refusal) return refusal;
+        }
+
+        // #11070: compared with the link in effect (the parent's, for a new override).
+        if (featureType === 'oem_updates') {
+          const refusal = oemUpdatesToolRefusal(
+            input.featurePolicyId ?? null,
+            oemUpdatesPreviousForWrite(policy),
+            input.inlineSettings ?? null,
+          );
+          if (refusal) return refusal;
+        }
+
+        // Authorization before validation, as on the HTTP route.
+        if (featureType === 'automation') {
+          const refusal = await automationExecuteToolRefusal(auth, null, input.inlineSettings ?? null);
+          if (refusal) return refusal;
+        }
+
         let inlineSettings: unknown = input.inlineSettings;
         const validated = validateInlineSettingsForFeature(featureType, inlineSettings);
-        if ('error' in validated) return JSON.stringify({ error: validated.error });
+        if ('error' in validated) return JSON.stringify(validated);
         inlineSettings = validated.value;
+
+        // #6263 W03: same ruleSetIds gate as the HTTP route (featureLinks.ts).
+        if (featureType === 'security') {
+          const ruleSets = await checkSecurityRuleSetsWrite({ orgId: policy.orgId, partnerId: policy.partnerId }, inlineSettings);
+          if (!ruleSets.ok) return JSON.stringify(ruleSets.body);
+        }
+
+        if (featureType === 'software_policy') {
+          const refusal = await executableRulesToolRefusal(auth, await linkChangeBringsExecutableRules(
+            (input.featurePolicyId as string | undefined) ?? null, softwarePolicyLinkInEffect(policy),
+          ));
+          if (refusal) return refusal;
+        }
 
         // addFeatureLink returns null (instead of throwing) on a duplicate —
         // see the comment on its onConflictDoNothing insert in
@@ -1141,13 +1704,37 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         // doesn't work inside this tool call's withDbAccessContext transaction.
         let link;
         try {
-          link = await addFeatureLink(
-            configPolicyId,
-            featureType as any,
-            (input.featurePolicyId as string) ?? null,
-            inlineSettings ?? null
-          );
+          link = featureType === 'automation' || featureType === 'compliance'
+            ? await addFeatureLink(
+                configPolicyId,
+                featureType,
+                (input.featurePolicyId as string) ?? null,
+                inlineSettings ?? null,
+                undefined,
+                undefined,
+                { codeAuthority: await codeAuthorityForToolCaller(auth) },
+              )
+            : featureType === 'pam'
+            ? await addFeatureLink(
+                configPolicyId,
+                featureType,
+                (input.featurePolicyId as string) ?? null,
+                inlineSettings ?? null,
+                undefined,
+                undefined,
+                // Checked above (pamLinkToolRefusal); the service judges it again.
+                { codeAuthority: await codeAuthorityForToolCaller(auth) },
+              )
+            : await addFeatureLink(
+                configPolicyId,
+                featureType as any,
+                (input.featurePolicyId as string) ?? null,
+                inlineSettings ?? null
+              );
         } catch (err) {
+          if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+          if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+          if (err instanceof AutomationTriggerError) return JSON.stringify({ error: err.message, code: err.code });
           const refusal = warrantyConsentRefusal(err);
           if (refusal) return refusal;
           throw err;
@@ -1166,6 +1753,54 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         const featureLinkId = input.featureLinkId as string | undefined;
         if (!featureLinkId) return JSON.stringify({ error: 'featureLinkId is required for update' });
 
+        // #12594: same Helper branding check as the HTTP route (featureLinks.ts).
+        if (existingFeatureType === 'helper' && input.inlineSettings !== undefined) {
+          const refusal = await helperBrandingToolRefusal(configPolicyId, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
+        if (existingFeatureType === 'containment' && input.featurePolicyId) {
+          return JSON.stringify({ error: 'containment is inline-only; featurePolicyId must not be set' });
+        }
+
+        if (existingFeatureType === 'wake_on_lan' && input.featurePolicyId) {
+          return JSON.stringify({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' });
+        }
+
+        if (existingFeatureType === 'security_agents') {
+          const refusal = securityAgentsToolRefusal(input.featurePolicyId, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
+        if (existingFeatureType === 'pam') {
+          const refusal = await pamLinkToolRefusal(auth, true);
+          if (refusal) return refusal;
+        }
+
+        if (existingFeatureType === 'oem_updates') {
+          const refusal = oemUpdatesToolRefusal(input.featurePolicyId, existingInlineSettings, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
+        if (existingFeatureType === 'software_policy' && input.featurePolicyId !== undefined) {
+          const stored = (policy.featureLinks as Array<{ id: string; featurePolicyId?: string | null }> | undefined)
+            ?.find((l) => l.id === featureLinkId);
+          const refusal = await executableRulesToolRefusal(auth, await linkChangeBringsExecutableRules(
+            input.featurePolicyId as string | null, stored?.featurePolicyId ?? null,
+          ));
+          if (refusal) return refusal;
+        }
+
+        // Compared with the stored link as the PATCH route reads it (getConfigPolicy's
+        // links: normalized rows, else the JSON mirror). The raw mirror read above
+        // is a fallback only for a link that listing does not return.
+        if (existingFeatureType === 'automation' && input.inlineSettings !== undefined) {
+          const stored = policy.featureLinks?.find((l: { id: string }) => l.id === featureLinkId)?.inlineSettings
+            ?? existingInlineSettings;
+          const refusal = await automationExecuteToolRefusal(auth, stored, input.inlineSettings);
+          if (refusal) return refusal;
+        }
+
         const updates: { featurePolicyId?: string | null; inlineSettings?: unknown } = {};
         if (input.featurePolicyId !== undefined) updates.featurePolicyId = input.featurePolicyId as string | null;
         if (input.inlineSettings !== undefined) {
@@ -1177,20 +1812,55 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           // ones, or a featurePolicyId-only edit of a maintenance link would
           // slip past that gate entirely.
           const validated = validateInlineSettingsForFeature(existingFeatureType, inlineSettings);
-          if ('error' in validated) return JSON.stringify({ error: validated.error });
+          if ('error' in validated) return JSON.stringify(validated);
           inlineSettings = validated.value;
+          if (existingFeatureType === 'security') {
+            const ruleSets = await checkSecurityRuleSetsWrite({ orgId: policy.orgId, partnerId: policy.partnerId }, inlineSettings);
+            if (!ruleSets.ok) return JSON.stringify(ruleSets.body);
+          }
           updates.inlineSettings = inlineSettings;
         }
 
         let updated;
         try {
-          updated = await updateFeatureLink(featureLinkId, updates, configPolicyId);
+          updated = existingFeatureType === 'automation' || existingFeatureType === 'compliance'
+            ? await updateFeatureLink(featureLinkId, updates, configPolicyId, undefined, undefined, {
+                codeAuthority: await codeAuthorityForToolCaller(auth),
+              })
+            : existingFeatureType === 'pam'
+            // Checked above (pamLinkToolRefusal); the service judges it again.
+            ? await updateFeatureLink(featureLinkId, updates, configPolicyId, undefined, undefined, {
+                codeAuthority: await codeAuthorityForToolCaller(auth),
+              })
+            : await updateFeatureLink(featureLinkId, updates, configPolicyId);
         } catch (err) {
+          if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+          if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+          if (err instanceof AutomationTriggerError) return JSON.stringify({ error: err.message, code: err.code });
           const refusal = warrantyConsentRefusal(err);
           if (refusal) return refusal;
           throw err;
         }
         if (!updated) return JSON.stringify({ error: 'Feature link not found' });
+        // The same old/new-value row the REST route writes (featureLinks.ts).
+        auditToolWrite(auth, {
+          orgId: policy.orgId,
+          partnerId: policy.partnerId ?? null,
+          action: 'config_policy.feature_link.update',
+          resourceType: 'configuration_policy',
+          resourceId: configPolicyId,
+          resourceName: policy.name,
+          details: featureLinkUpdateAuditDetails(
+            featureLinkId,
+            {
+              featureType: existingFeatureType ?? String(updated.featureType),
+              featurePolicyId: existingFeaturePolicyId,
+              inlineSettings: existingInlineSettings,
+            },
+            updated as Record<string, unknown>,
+            updates,
+          ),
+        });
         return JSON.stringify({
           success: true,
           featureLink: withoutFeatureLinkAuthority(updated),
@@ -1204,7 +1874,57 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         const featureLinkId = input.featureLinkId as string | undefined;
         if (!featureLinkId) return JSON.stringify({ error: 'featureLinkId is required for remove' });
 
-        const deleted = await removeFeatureLink(featureLinkId, configPolicyId);
+        // #11070: removing an override reverts the policy to its parent's vendor
+        // updates link; when that arms beyond the override, it is arming.
+        const removing = (policy.featureLinks as Array<{ id: string; featureType: string }> | undefined)
+          ?.find((l) => l.id === featureLinkId);
+        if (removing?.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
+          return OEM_UPDATES_AI_REFUSAL;
+        }
+        if (removing?.featureType === 'security_agents' && overrideDeleteArmsSecurityAgents(policy)) {
+          return SECURITY_AGENTS_AI_REFUSAL;
+        }
+        // Removing PAM settings changes elevation capture on every device the
+        // policy reaches (for a child, its parent's link takes over).
+        const removingPam = removing?.featureType === 'pam';
+        if (removingPam) {
+          const refusal = await pamLinkToolRefusal(auth, true);
+          if (refusal) return refusal;
+        }
+        // #5511 W02: removing a warranty override reverts to the parent's link;
+        // when that collects (or the parent is unresolvable), it starts HP CMSL
+        // installs, the same as the HTTP route's DELETE gate.
+        if (removing?.featureType === 'software_policy') {
+          const stored = removing as { featurePolicyId?: string | null };
+          const refusal = await executableRulesToolRefusal(auth, await linkChangeBringsExecutableRules(
+            inheritedSoftwarePolicyLink(policy), stored.featurePolicyId ?? null,
+          ));
+          if (refusal) return refusal;
+        }
+        if (removing?.featureType === 'warranty' && overrideDeleteStartsHpCmslCollection(policy)) {
+          return JSON.stringify({
+            error: `Removing this Warranty override restores the parent policy's HP warranty collection, which installs HP software on the devices it reaches. That requires a user with the devices:execute permission — ask them to remove it in the Breeze web app, on the Configuration Policies page.`,
+            code: 'HP_CMSL_EXECUTE_REQUIRED',
+          });
+        }
+        // #13622 (Strix, round 2): the same revert for automations.
+        if (removing?.featureType === 'automation' && await automationOverrideDeleteActsBeyond(policy)) {
+          const refusal = await automationReachToolRefusal(auth);
+          if (refusal) return refusal;
+        }
+
+        // A child whose own automation or compliance link goes follows its
+        // parent's link: code that link runs needs the caller's authority.
+        let deleted: Awaited<ReturnType<typeof removeFeatureLink>>;
+        try {
+          deleted = await removeFeatureLink(featureLinkId, configPolicyId, {
+            codeAuthority: await codeAuthorityForToolCaller(auth),
+          });
+        } catch (err) {
+          if (err instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(err.body);
+          if (err instanceof PamLinkWriteError) return JSON.stringify(err.body);
+          throw err;
+        }
         if (!deleted) return JSON.stringify({ error: 'Feature link not found' });
         return JSON.stringify(deleted.kept
           ? { success: true, kept: true, reason: deleted.reason, message: 'Feature items removed; retired history retained' }
@@ -1214,6 +1934,20 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
       return JSON.stringify({ error: `Unknown action: ${action}` });
     }),
   });
+}
+
+/**
+ * #12594: the HTTP route's write-time Helper branding check (featureLinks.ts,
+ * add and update): invalid values are refused with their details, and branding
+ * is refused on a policy that has a site, device group or device assignment.
+ * Clearing (null or {}) stays allowed. Settings without a `branding` key skip
+ * the assignment lookup, since brandingWriteError would pass them anyway.
+ */
+async function helperBrandingToolRefusal(configPolicyId: string, inlineSettings: unknown): Promise<string | null> {
+  if (typeof inlineSettings !== 'object' || inlineSettings === null || !('branding' in inlineSettings)) return null;
+  const levels = (await listAssignments(configPolicyId)).map((a) => a.level);
+  const err = brandingWriteError(inlineSettings, levels);
+  return err ? JSON.stringify({ error: err.error, details: err.details }) : null;
 }
 
 /**

@@ -8,6 +8,7 @@ import { CONNECTION_DISCONNECTED_MESSAGE, RegistryWriteError } from '../../servi
 import {
   ensurePlatformOffering,
   listOfferingDefaultUses,
+  removeOffering,
   setOfferingEnabled,
   updateOfferingDetails,
 } from '../../services/aiModels/offeringWrites';
@@ -15,6 +16,7 @@ import {
   APPROVALS_DECIDE_REQUIRED,
   canDecideApprovals,
   idParamSchema,
+  loadToolProfileCatalog,
   partnerRateLimit,
   partnerWrite,
   platformModelIdParamSchema,
@@ -70,10 +72,32 @@ aiModelOfferingRoutes.patch('/:id', ...partnerWrite, zValidator('param', idParam
       const uses = await listOfferingDefaultUses(partnerId, offeringId);
       if (uses.some((u) => u.surface === 'script_reviewer')) return c.json(APPROVALS_DECIDE_REQUIRED, 403);
     }
-    const offering = await updateOfferingDetails({ partnerId, offeringId, patch });
+    // #11398: a tool profile / window override is validated against the tool
+    // registries (the catalog) and every surface this model serves.
+    const toolPatch = patch.toolProfile !== undefined || patch.toolAllowlist !== undefined || patch.contextWindowOverride !== undefined;
+    const offering = await updateOfferingDetails({ partnerId, offeringId, patch, ...(toolPatch ? { toolCatalog: await loadToolProfileCatalog() } : {}) });
     const { expectedUpdatedAt: _ignored, ...changed } = patch;
-    auditOffering(c, partnerId, 'updated', { offeringId: offering.id, fields: Object.keys(changed) });
+    auditOffering(c, partnerId, 'updated', {
+      offeringId: offering.id,
+      fields: Object.keys(changed),
+      // The tool settings change what every surface using this model can do: record the values, not just the field names.
+      ...(offering.toolSettingsChange ? { toolSettings: offering.toolSettingsChange } : {}),
+    });
     return c.json({ id: offering.id, updatedAt: offering.updatedAt.toISOString() });
+  });
+});
+
+// Remove a hand-added model (#8510). Discovered/platform/catalog models are
+// disabled instead (they are re-listed on every sync); a model still used by a
+// default, fallback list, refusal fallback or agent is refused with the list.
+aiModelOfferingRoutes.delete('/:id', ...partnerWrite, zValidator('param', idParamSchema), async (c) => {
+  const { partnerId } = requirePartnerWide(c);
+  return registryWrite(c, partnerId, async () => {
+    const removed = await removeOffering({ partnerId, offeringId: c.req.valid('param').id });
+    auditOffering(c, partnerId, 'removed', {
+      offeringId: removed.id, connectionId: removed.connectionId, modelId: removed.modelId, source: removed.source,
+    });
+    return c.json({ deleted: true, id: removed.id });
   });
 });
 

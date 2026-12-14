@@ -9,6 +9,9 @@ vi.mock('../../stores/auth', () => ({
     ok: true,
     json: async () => ({ data: [] }),
   })),
+  // New group needs devices.write (lib/permissions reads the user's grants).
+  useAuthStore: (selector: (state: { user: { permissions: unknown[] } }) => unknown) =>
+    selector({ user: { permissions: [{ resource: 'devices', action: 'write' }] } }),
 }));
 
 vi.mock('../../stores/orgStore', () => ({
@@ -25,8 +28,8 @@ vi.mock('../shared/Toast', () => ({
   showToast: vi.fn(),
 }));
 
-vi.mock('./SavedViewsMenu', () => ({
-  SavedViewsMenu: () => null,
+vi.mock('./DeviceGroupMenu', () => ({
+  DeviceGroupMenu: () => null,
 }));
 
 describe('DeviceFilterToolbar — device search', () => {
@@ -92,5 +95,122 @@ describe('DeviceFilterToolbar — device search', () => {
     const chip = screen.getByTestId('filter-chip-groupId');
     expect(chip.textContent).toContain('Domain Controllers');
     expect(chip.textContent).not.toContain('33333333');
+  });
+});
+
+// #9037: when the quick-chip strip overflows, a fade alone is not a cue a
+// user can act on. An explicit scroll button appears at the clipped edge.
+describe('DeviceFilterToolbar — quick-chip overflow cue (#9037)', () => {
+  const layout: Record<string, PropertyDescriptor | undefined> = {};
+  const define = (name: string, descriptor: PropertyDescriptor) => {
+    layout[name] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor });
+  };
+  const restore = () => {
+    for (const [name, descriptor] of Object.entries(layout)) {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+    }
+  };
+
+  it('shows a right-scroll button when chips are clipped on the right, and scrolls the strip on click', () => {
+    let scrollLeft = 0;
+    define('scrollWidth', { get: () => 900 });
+    define('clientWidth', { get: () => 300 });
+    define('scrollLeft', { get: () => scrollLeft, set: (v: number) => { scrollLeft = v; } });
+    const scrollBy = vi.fn();
+    define('scrollBy', { value: scrollBy, writable: true });
+    try {
+      render(
+        <DeviceFilterToolbar value={null} onChange={vi.fn()} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />,
+      );
+      const right = screen.getByRole('button', { name: 'Scroll filters right' });
+      expect(screen.queryByRole('button', { name: 'Scroll filters left' })).toBeNull();
+      fireEvent.click(right);
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      expect((scrollBy.mock.calls[0][0] as { left: number }).left).toBeGreaterThan(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('shows no scroll buttons when every chip fits', () => {
+    define('scrollWidth', { get: () => 300 });
+    define('clientWidth', { get: () => 300 });
+    try {
+      render(
+        <DeviceFilterToolbar value={null} onChange={vi.fn()} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />,
+      );
+      expect(screen.queryByRole('button', { name: /Scroll filters/ })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+});
+
+// "Add filter → New group…" opens the shared group dialog in place
+// (#13184 W3b; DeviceFilterToolbar.saveAsGroup.test.tsx covers the dialog).
+// An inline create modal once made empty static groups with no org owner
+// (#9865); the shared dialog has the owner and org pickers.
+describe('DeviceFilterToolbar — New group shortcut', () => {
+  it('is an in-place action, not a link to another page', () => {
+    render(
+      <DeviceFilterToolbar
+        value={null}
+        onChange={vi.fn()}
+        listFilters={{ search: '' }}
+        onListFiltersChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    const shortcut = screen.getByTestId('filter-add-new-group');
+    expect(shortcut.tagName).toBe('BUTTON');
+    expect(shortcut).not.toHaveAttribute('href');
+  });
+});
+
+describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
+  const renderToolbar = (props: Partial<React.ComponentProps<typeof DeviceFilterToolbar>> = {}) => {
+    const onChange = vi.fn();
+    render(
+      <DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} {...props} />,
+    );
+    return onChange;
+  };
+  const pick = (key: string) => {
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId(`filter-add-field-${key}`));
+  };
+
+  it('opens the new field for a value and applies nothing until it has one', () => {
+    const onChange = renderToolbar();
+    pick('lastUser');
+    expect(onChange).not.toHaveBeenCalled();
+    // The editor is open on the new field.
+    expect(screen.getByTestId('filter-chip-apply')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="text"]')!, { target: { value: 'alice' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('filter-chip-apply'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual({
+      operator: 'AND',
+      conditions: [expect.objectContaining({ field: 'lastUser', value: 'alice' })],
+    });
+  });
+
+  it('a new field closed without a value is dropped, never applied', () => {
+    const onChange = renderToolbar();
+    pick('lastUser');
+    fireEvent.click(screen.getByTestId('filter-chip-apply'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('filter-chip-lastUser')).toBeNull();
+  });
+
+  it('leaves out the fields the list names as hidden (an organization tab has no Organization field)', () => {
+    renderToolbar({ hiddenFields: ['orgId'] });
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.queryByTestId('filter-add-field-orgId')).toBeNull();
+    expect(screen.getByTestId('filter-add-field-siteId')).toBeInTheDocument();
   });
 });

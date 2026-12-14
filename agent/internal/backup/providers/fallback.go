@@ -21,6 +21,16 @@ func NewFallbackProvider(providers ...BackupProvider) *FallbackProvider {
 	return &FallbackProvider{providers: providers}
 }
 
+// Primary returns the provider uploads go to (the first), or nil when there
+// is none. A caller that needs to know what an upload through f can do (for
+// instance whether it reports a digest) asks the primary.
+func (f *FallbackProvider) Primary() BackupProvider {
+	if f == nil || len(f.providers) == 0 {
+		return nil
+	}
+	return f.providers[0]
+}
+
 // BackupIdentity implements JournalIdentity by delegating to the primary
 // provider — the only one uploads ever go to (see UploadContext), so it's
 // the only one relevant to journal resume.

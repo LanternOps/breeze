@@ -1,6 +1,11 @@
 import { Queue } from 'bullmq';
 import { scriptVerificationClaimSchema } from '@breeze/shared';
-import { validateRegexSafety } from '@breeze/shared/validators';
+import {
+  isRetryablePatternCheckReason,
+  onlyRetryablePatternCheckIssues,
+  validateRegexSafety,
+  type DlpPatternValidation,
+} from '@breeze/shared/validators';
 import { verifyServiceRunningForTask, verifyProcessAbsentByNameForTask } from '../aiAgents/actVerify';
 import { getBullMQConnection } from '../redis';
 import { captureException } from '../sentry';
@@ -26,6 +31,37 @@ const OUTPUT_MATCH_HAYSTACK_CAP = 64 * 1024;
  * this once per verification attempt, off the main thread either way.
  */
 const OUTPUT_MATCH_TIMEOUT_MS = 500;
+/**
+ * The `output_matches` pattern check shares a per-turn time budget with
+ * everything else in the same turn of the event loop. A refusal only because
+ * that budget was spent says nothing about the pattern, so it is re-checked on
+ * later turns, up to this many, before the attempt is left `unknown` for the
+ * worker's retry ladder.
+ */
+const PATTERN_CHECK_RETRY_TURNS = 10;
+
+const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Parse the claim, re-parsing on a later turn while the only refusal is a spent pattern-check budget. */
+async function parseClaim(claim: unknown) {
+  for (let turn = 0; ; turn += 1) {
+    const parsed = scriptVerificationClaimSchema.safeParse(claim);
+    if (parsed.success || turn >= PATTERN_CHECK_RETRY_TURNS || !onlyRetryablePatternCheckIssues(parsed.error.issues)) {
+      return parsed;
+    }
+    await nextTurn();
+  }
+}
+
+/** `validateRegexSafety`, re-checked on a later turn while the refusal is a spent budget. */
+async function checkRegexSafety(pattern: string): Promise<DlpPatternValidation> {
+  let verdict = validateRegexSafety(pattern);
+  for (let turn = 0; !verdict.ok && isRetryablePatternCheckReason(verdict.reason) && turn < PATTERN_CHECK_RETRY_TURNS; turn += 1) {
+    await nextTurn();
+    verdict = validateRegexSafety(pattern);
+  }
+  return verdict;
+}
 
 export interface ScriptVerifyJobData {
   proposalId: string;
@@ -71,8 +107,11 @@ export async function evaluateVerificationClaim(
   device: { deviceId: string; orgId: string },
   actorUserId: string,
 ): Promise<{ outcome: VerificationOutcome; evidence: Record<string, unknown> }> {
-  const parsed = scriptVerificationClaimSchema.safeParse(claim);
+  const parsed = await parseClaim(claim);
   if (!parsed.success) {
+    if (onlyRetryablePatternCheckIssues(parsed.error.issues)) {
+      return { outcome: 'unknown', evidence: { reason: 'pattern_check_busy' } };
+    }
     return { outcome: 'unknown', evidence: { reason: 'claim_not_parseable' } };
   }
   const c = parsed.data;
@@ -90,11 +129,15 @@ export async function evaluateVerificationClaim(
     case 'output_matches': {
       // Defence in depth against a row authored before pattern-complexity
       // validation existed at the schema layer (or a schema regression):
-      // this worker runs the pattern synchronously on the shared,
-      // socket-owner-placed process, so it must not trust that "compiled at
+      // this worker runs the pattern synchronously on a shared worker
+      // process, so it must not trust that "compiled at
       // authoring time" also means "bounded". Unsafe here is unknown, not a
       // crash — same non-punitive posture as an invalid regex below.
-      if (!validateRegexSafety(c.regex).ok) {
+      const safety = await checkRegexSafety(c.regex);
+      if (!safety.ok) {
+        if (isRetryablePatternCheckReason(safety.reason)) {
+          return { outcome: 'unknown', evidence: { reason: 'pattern_check_busy' } };
+        }
         return { outcome: 'unknown', evidence: { reason: 'unsafe_regex', regex: c.regex } };
       }
       try {

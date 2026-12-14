@@ -43,6 +43,43 @@
       "description": "Yerleşik monitörleri bir ilkeye ekleyin."
     }
   },
+  "lifecycle": {
+    "autoResolveOn": "Açık",
+    "autoResolveOff": "Kapalı",
+    "rearmLabel": "Yeniden etkinleştirme",
+    "rearmNewEvidence": "Yeni kanıt",
+    "rearmAfterDelay": "N dakika sonra",
+    "rearmAfterMinutes_one": "{{count}} dakika sonra",
+    "rearmAfterMinutes_other": "{{count}} dakika sonra",
+    "rearmDelayLabel": "Şu süre sonra yeniden etkinleştir (dakika)",
+    "rearmHelp": "Yeni kanıt: kapatılmış uyarıyı yalnızca onun henüz görmediği bir olay yeniden açar. N dakika sonra: kapanmasından itibaren N dakika geçtikten sonra daha eski olaylar da onu yeniden açabilir.",
+    "inheritOption": "Devral ({{value}}, {{source}})",
+    "inheritOptionPlain": "Devral",
+    "sources": {
+      "org": "Kuruluş varsayılanı",
+      "partner": "İş ortağı varsayılanı",
+      "builtin": "Yerleşik varsayılan"
+    },
+    "errors": {
+      "cooldown": "0 ile 1440 arasında bir tam sayı girin.",
+      "cooldownOrInherit": "0 ile 1440 arasında bir tam sayı girin veya devralmak için boş bırakın.",
+      "rearmDelay": "1 ile 1440 arasında tam sayı olarak dakika girin."
+    }
+  },
+  "lifecycleDefaults": {
+    "title": "Yaşam döngüsü varsayılanları",
+    "descriptionPartner": "Tüm kuruluşların monitörleri için varsayılan. Bir kuruluş bunu geçersiz kılabilir; bir monitörün kendi ayarı her ikisinden de önceliklidir.",
+    "descriptionOrg": "Bu kuruluş için iş ortağı varsayılanını geçersiz kılar. Devralmak için bir alanı boş bırakın. Bir monitörün kendi ayarı bundan önceliklidir.",
+    "readOnly": "İş ortağı varsayılanını değiştirme izniniz yok.",
+    "saved": "Yaşam döngüsü varsayılanları kaydedildi",
+    "saveAction": "Varsayılanları kaydet",
+    "overrideCount_one": "{{count}} monitör bunu geçersiz kılıyor",
+    "overrideCount_other": "{{count}} monitör bunu geçersiz kılıyor",
+    "errors": {
+      "load": "Yaşam döngüsü varsayılanları yüklenemedi.",
+      "save": "Yaşam döngüsü varsayılanları kaydedilemedi."
+    }
+  },
   "editor": {
     "attachedToPolicy": "Monitör oluşturuldu ve ilkeye bağlandı",
     "titleNew": "Yeni monitör",
@@ -53,11 +90,22 @@
     },
     "sections": {
       "watch": "Ne izlenecek",
-      "noise": "Önem ve gürültü",
+      "lifecycle": "Uyarı yaşam döngüsü",
       "respond": "Yanıtla",
       "notify": "Bildir",
       "escalate": "Bir kişiye yükselt",
       "deployed": "Dağıtıldığı yer"
+    },
+    "lifecycle": {
+      "overrides": {
+        "org": "Bu monitör, kuruluş varsayılanını ({{value}}) geçersiz kılıyor",
+        "partner": "Bu monitör, iş ortağı varsayılanını ({{value}}) geçersiz kılıyor",
+        "builtin": "Bu monitör, yerleşik varsayılanı ({{value}}) geçersiz kılıyor",
+        "unknown": "Bu monitör, devralınan varsayılanı geçersiz kılıyor."
+      },
+      "partnerWideHint": "Kendi varsayılanı olan bir kuruluş, burada gösterilen devralınan değer yerine onu kullanır.",
+      "inheritedUnavailable": "Devralınan değerler yüklenemedi. Yine de kaydedebilirsiniz.",
+      "windowWarning": "Olay penceresi ({{window}} dk), bekleme süresinden ({{cooldown}} dk) kısa. Bekleme süresi sırasında gelen yeni bir olay, uyarı yeniden açılmadan önce pencereden çıkabilir."
     },
     "tabs": {
       "settings": "Ayarlar",
@@ -77,7 +125,8 @@
       "recurrenceThreshold": "Şu kadar sonra yükselt",
       "recurrenceWindowDays": "olay, şu gün içinde (gün)",
       "pauseResponses": "Bir kişi sıfırlayana kadar otomatik yanıtları duraklat",
-      "aiAgent": "Yapay zeka aracısı (yapay zeka triyaj yanıtlarını etkinleştirir)"
+      "aiAgent": "Yapay zeka aracısı (yapay zeka triyaj yanıtlarını etkinleştirir)",
+      "psaBoard": "Uyarı ticket’ları için PSA panosu"
     },
     "deliveryModes": {
       "inherit": "Yönlendirme kurallarını kullan",
@@ -122,7 +171,8 @@
     "testDialog": {
       "title": "Bir cihazda test et",
       "selectDevice": "Cihaz",
-      "run": "Testi çalıştır"
+      "run": "Testi çalıştır",
+      "saveToTest": "Değişikliklerinizi test etmek için kaydedin"
     },
     "deliveryPreview": {
       "selectOrg": "Teslimatı önizlemek için bir kuruluş seçin.",
@@ -135,7 +185,8 @@
       "orgRule": "Kuruluş kuralı: {{name}}",
       "partnerDefault": "İş ortağı varsayılanı: {{name}}",
       "orgDefault": "Kuruluş varsayılanı: {{name}}",
-      "noRow": "Teslimat satırı yapılandırılmamış.",
+      "everythingElse": "Diğer her şey",
+      "inboxOnly": "Yalnızca gelen kutusu",
       "monitorOverride": "Monitöre özel ayar",
       "escalation": "{{name}} üzerinden yükseltilir",
       "withoutSite": "Site seçilmedi; siteye özel kurallar uygulanmaz.",
@@ -169,6 +220,23 @@
       "failed": "Varlıklar yüklenemedi",
       "orgRequired": "Varlık bağlamak için kuruluş sahipliğini seçin.",
       "pingName": "{{label}} için ping"
+    },
+    "psaBoardDefault": "Bağlantının varsayılan panosunu kullan",
+    "psaBoardHelp": "Bu monitörün uyarı ticket’ları, bağlantının varsayılan panosu yerine bu panoda oluşturulur.",
+    "psaBoardReadOnly": "Uyarı ticket’ları PSA panosu #{{id}} içine gider",
+    "psaBoardUnavailable": "PSA panoları yüklenemedi, bu nedenle pano geçersiz kılma şu anda kullanılamıyor.",
+    "clearsWhen": {
+      "title": "Şu durumda temizlenir",
+      "hint": "Yalnızca uyarıyı tetikleyen olaydan sonra kaydedilen bir olayla temizlenir.",
+      "noneHint": "Kurtarma koşulu ayarlanmadı; tetikleyici eşleşmeyi bıraktığında uyarı temizlenir.",
+      "add": "Kurtarma koşulu ekle",
+      "removeCondition": "Kaldır",
+      "keepCustom": "Özel koşulu koru",
+      "customTitle": "Özel kurtarma koşulu (API)",
+      "customHint": "Bu koşul API üzerinden ayarlandı ve burada düzenlenemez. Kaydetmek onu olduğu gibi korur.",
+      "replaceCustom": "Değiştir",
+      "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
+      "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu monitörün uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
     }
   },
   "kinds": {
@@ -192,7 +260,9 @@
     "script": "Betik denetimi",
     "network_check": "Ağ denetimi",
     "hardware_health": "Donanım sağlığı",
-    "time_sync": "Saat eşitleme"
+    "time_sync": "Saat eşitleme",
+    "container_image_currency": "Kapsayıcı imajı güncelliği",
+    "disk_runway": "Diskin dolması öngörülüyor"
   },
   "fields": {
     "operator": "Karşılaştırma",
@@ -244,7 +314,9 @@
     "expectedValue": "Beklenen değer",
     "nameserver": "Ad sunucusu",
     "degradedIsFailure": "Bozulmuşu hata say",
-    "maxResponseMs": "Şundan yavaşsa başarısız (ms)"
+    "maxResponseMs": "Şundan yavaşsa başarısız (ms)",
+    "eventLogCollectionNoSource": "Bilgi ve Uyarı düzeyindeki Uygulama olayları yalnızca {{providers}} sağlayıcılarından toplanır. Diğer kaynakların olayları, kaynak bir Olay Günlükleri yapılandırma ilkesinde listelenmedikçe yalnızca Hata veya Kritik düzeyinde bu kuralla eşleşir (Yapılandırma ilkesi → Olay Günlükleri → Uygulama sağlayıcıları).",
+    "eventLogCollectionSourceNotCollected": "Aracı, \"{{source}}\" kaynağından Bilgi veya Uyarı düzeyindeki Uygulama olaylarını, kaynak bir Olay Günlükleri yapılandırma ilkesinde listelenmedikçe toplamaz (Yapılandırma ilkesi → Olay Günlükleri → Uygulama sağlayıcıları). Aksi takdirde bu kural yalnızca kaynağın Hata veya Kritik olaylarıyla eşleşir. Yerleşik sağlayıcılar: {{providers}}."
   },
   "operators": {
     "gt": "büyüktür",
@@ -268,6 +340,7 @@
     "system": "Sistem"
   },
   "eventLevels": {
+    "info": "Bilgi",
     "warning": "Uyarı",
     "error": "Hata",
     "critical": "Kritik"
@@ -311,6 +384,11 @@
   },
   "deploy": {
     "title": "Monitörü dağıt",
+    "monitor": "Dağıtılacak monitör",
+    "selectMonitor": "Bir monitör seçin",
+    "noMonitorsForPartnerGroup": "Bu grubu hiçbir monitör izleyemez. İş ortağı genelindeki bir grup yalnızca iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
+    "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
+    "partnerWideMonitorsHidden": "İş ortağı genelindeki monitörler listelenmez: Birini dağıtmak için tam iş ortağı erişimi gerekir.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
     "newPolicy": "Şunun için bir politika oluştur:",
     "levels": {
@@ -328,10 +406,14 @@
     "cancel": "İptal",
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
     "errors": {
+      "loadGroups": "Cihaz grupları yüklenemedi.",
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
-      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin."
-    }
+      "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
+      "loadMonitors": "Monitörler yüklenemedi."
+    },
+    "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
+    "organizationGroups": "Kuruluş grupları"
   },
   "policyTab": {
     "title": "Monitörler",
@@ -359,7 +441,7 @@
   "legacy": {
     "title": "Eski uyarı kuralları",
     "description": "Bir monitör tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
-    "empty": "Eski kural yok.",
+    "empty": "Dönüştürülmesi gereken bağımsız uyarı kuralı yok.",
     "columns": {
       "name": "Ad",
       "template": "Şablon",
@@ -535,11 +617,13 @@
       "more": "Daha fazla yükle",
       "empty": "Dönüştürme geçmişi yok.",
       "system": "Sistem",
+      "unknownUser": "Bilinmeyen kullanıcı",
       "reverted": "Geri alındı",
       "deadline": "Eski uyarıların emekliye ayrılması kaynak değerlendiriciyi kaldırdıktan sonra geri alma kullanılamaz."
     },
     "errorCodes": {
       "preview_stale": "İlke bu önizlemeden sonra değişti. Dönüştürmeden önce yeniden önizleyin.",
+      "conversion_contended": "Eş zamanlı değişiklikler dönüştürmeyi kesintiye uğrattı. Hiçbir şey değiştirilmedi. Tekrar deneyin.",
       "preview_failed": "Önizleme oluşturulamadı. Daha sonra yeniden deneyin.",
       "equivalence_delta": "Dönüştürülen izleyiciler her cihazda eski kurallar gibi davranmayacak. Dönüştürmeden önce önizlemeyi inceleyin.",
       "CONVERSION_PREREQUISITE_MISSING": "Gerekli bir platform güncellemesi henüz dağıtılmadığı için dönüştürme yapılamıyor.",
@@ -643,6 +727,13 @@
           "policy_not_applied": "Saat ilkesi uygulanmadı",
           "policy_conflict_gpo": "Grup İlkesi saat ayarlarını denetliyor"
         }
+      },
+      "container_image_currency": {
+        "minDaysBehind": "En az gecikme günü"
+      },
+      "disk_runway": {
+        "withinDays": "Şu süre içinde dolması öngörülüyor (gün)",
+        "withinDaysHint": "Gece çalışan depolama tahmininden sonra günde bir kez kontrol edilir. Yalnızca yaklaşık üç haftalık kayıtlı geçmişi ve istikrarlı bir eğilimi olan birimler uyarı oluşturabilir."
       }
     }
   },
@@ -660,5 +751,155 @@
     "CNAME": "CNAME (takma ad)",
     "TXT": "TXT (metin)",
     "NS": "NS (ad sunucusu)"
+  },
+  "printers": {
+    "pages30dPartial": "Okumalar 30 günün tamamını kapsamıyor",
+    "title": "Yazıcılar",
+    "subtitle": "Yazıcılarınızın toner seviyeleri, bitiş tahminleri ve sayfa sayaçları.",
+    "loading": "Yazıcılar yükleniyor…",
+    "cards": {
+      "monitored": "İzlenen",
+      "low": "Sarf malzemesi az",
+      "runsOutSoon": "14 gün içinde bitecek",
+      "notReporting": "Veri göndermiyor",
+      "notMonitored": "İzlenmiyor"
+    },
+    "tabs": {
+      "supplies": "Sarf malzemeleri",
+      "usage": "Kullanım"
+    },
+    "filters": {
+      "allSites": "Tüm konumlar",
+      "allStates": "Tüm yazıcılar",
+      "search": "Yazıcı ara",
+      "clear": "Filtreleri temizle",
+      "site": "Konuma göre filtrele",
+      "state": "Duruma göre filtrele"
+    },
+    "columns": {
+      "printer": "Yazıcı",
+      "organization": "Kuruluş",
+      "site": "Konum",
+      "supplies": "Sarf malzemeleri",
+      "lowest": "En düşük",
+      "runsOut": "Bitiş",
+      "pages30d": "Sayfa, 30 gün",
+      "lastReading": "Son okuma"
+    },
+    "state": {
+      "notMonitored": "İzlenmiyor",
+      "noSupplyData": "Sarf malzemesi verisi yok",
+      "notReporting": "Veri göndermiyor",
+      "paused": "İzleme duraklatıldı",
+      "notReportingSince": "{{date}} tarihinden beri veri göndermiyor"
+    },
+    "reason": {
+      "failing": "Sorgulama başarısız oluyor",
+      "noAgent": "Hiçbir ajan erişemiyor",
+      "noTemplate": "SNMP şablonu yok",
+      "assetMoved": "Cihaz taşındı",
+      "neverPolled": "Henüz sorgulanmadı"
+    },
+    "supply": {
+      "ok": "Bir miktar kaldı",
+      "unknown": "Seviye bilinmiyor",
+      "spaceLeft": "%{{percent}} boş alan",
+      "level": "{{label}}: %{{percent}} kaldı"
+    },
+    "flags": {
+      "lowToner": "Toner az",
+      "noToner": "Toner bitti"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} gün",
+      "days_other": "~{{count}} gün",
+      "days_many": "~{{count}} gün",
+      "capped": "180+ gün",
+      "basis": "{{days}} günde %{{from}} seviyesinden %{{to}} seviyesine",
+      "learning": "En az 7 günlük okuma gerekiyor"
+    },
+    "actions": {
+      "setUp": "İzlemeyi ayarla",
+      "exportCsv": "CSV olarak dışa aktar",
+      "retry": "Tekrar dene"
+    },
+    "empty": {
+      "noPrinters": "Henüz yazıcı bulunamadı",
+      "noPrintersHint": "Yazıcıları bulmak için bir ağ keşfi çalıştırın",
+      "noMatch": "Bu filtrelerle eşleşen yazıcı yok"
+    },
+    "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
+    "error": "Yazıcılar yüklenemedi",
+    "errors": {
+      "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
+    },
+    "export": {
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın."
+    },
+    "usage": {
+      "period": {
+        "label": "Dönem",
+        "last30": "Son 30 gün",
+        "thisMonth": "Bu ay",
+        "lastMonth": "Geçen ay",
+        "last90": "Son 90 gün",
+        "custom": "Özel"
+      },
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "pickRange": "Başlangıcı bitişten sonra olmayacak şekilde bir başlangıç ve bitiş tarihi seçin.",
+      "utcHint": "Günler UTC olarak sayılır.",
+      "columns": {
+        "serial": "Seri numarası",
+        "startCount": "Başlangıç sayacı",
+        "endCount": "Bitiş sayacı",
+        "pages": "Sayfa",
+        "perDay": "Günlük",
+        "replaced": "Değiştirilen",
+        "coverage": "Kapsam"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} sayfa",
+        "pages_other": "{{formatted}} sayfa",
+        "pages_many": "{{formatted}} sayfa",
+        "printers_one": "{{formatted}} yazıcı",
+        "printers_other": "{{formatted}} yazıcı",
+        "printers_many": "{{formatted}} yazıcı",
+        "replaced_one": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_other": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_many": "{{formatted}} sarf malzemesi değiştirildi"
+      },
+      "coverage": "{{days}} günün {{covered}} günü",
+      "partial": "Okumalar {{date}} tarihinde başlıyor",
+      "break": {
+        "reset": "Sayaç {{date}} tarihinde sıfırlandı",
+        "implausibleJump": "Sayaç {{date}} tarihinde sıçradı, sayılmadı"
+      },
+      "empty": "Bu dönemde okuma yok",
+      "truncated": "Bu raporun bir kısmı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
+      "error": "Kullanım raporu yüklenemedi"
+    },
+    "csv": {
+      "organization": "Kuruluş",
+      "site": "Konum",
+      "printer": "Yazıcı",
+      "model": "Cihaz modeli",
+      "serial": "Seri numarası",
+      "state": "Durum",
+      "lowestSupply": "En düşük sarf malzemesi",
+      "lowestPercent": "En düşük yüzde",
+      "runsOutDays": "Bitişe kalan gün",
+      "pages30d": "Sayfa, 30 gün",
+      "lifeCount": "Toplam sayfa sayacı",
+      "lastReading": "Son okuma",
+      "startCount": "Başlangıç sayacı",
+      "endCount": "Bitiş sayacı",
+      "pages": "Yazdırılan sayfa",
+      "pagesPerDay": "Günlük sayfa",
+      "daysCovered": "Okuma olan gün",
+      "partial": "Kısmi dönem",
+      "replaced": "Değiştirilen sarf malzemeleri",
+      "notes": "Sayaç notları"
+    }
   }
 }

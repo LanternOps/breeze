@@ -120,6 +120,32 @@ describe('audit log routes', () => {
       expect(body.data).toEqual([]);
     });
 
+    it('joins users on the count query too when filtering by user (users.name is in the WHERE)', async () => {
+      // Each db.select() chain records whether it joined before filtering. The
+      // user filter references users.name, so a count that reads audit_logs
+      // alone fails in Postgres with "missing FROM-clause entry for table users".
+      const chains: Array<{ joined: boolean; filtered: boolean }> = [];
+      vi.mocked(db.select).mockImplementation((() => {
+        const rec = { joined: false, filtered: false };
+        chains.push(rec);
+        const base = createDbChain();
+        const from = base.from();
+        return {
+          from: vi.fn(() => ({
+            leftJoin: vi.fn((...args: unknown[]) => { rec.joined = true; return (from.leftJoin as any)(...args); }),
+            where: vi.fn((...args: unknown[]) => { rec.filtered = true; return (from.where as any)(...args); }),
+          })),
+        };
+      }) as any);
+
+      const res = await app.request('/audit-logs/logs?user=riley');
+
+      expect(res.status).toBe(200);
+      expect(chains.length).toBeGreaterThanOrEqual(2);
+      expect(chains.filter((c) => c.filtered && !c.joined)).toEqual([]);
+      vi.mocked(db.select).mockImplementation((() => createDbChain()) as any);
+    });
+
     it('filters logs by action', async () => {
       const res = await app.request('/audit-logs/logs?action=device');
 
@@ -265,14 +291,14 @@ describe('audit log routes', () => {
       deviceDisplayName: null,
       deviceSiteId: null,
     });
-    const listChain = () => ({
+    const listChain = (row: ReturnType<typeof secretRow> = secretRow()) => ({
       from: vi.fn().mockReturnValue({
         leftJoin: vi.fn().mockReturnValue({
           leftJoin: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
               orderBy: vi.fn().mockReturnValue({
                 limit: vi.fn().mockReturnValue({
-                  offset: vi.fn().mockResolvedValue([secretRow()]),
+                  offset: vi.fn().mockResolvedValue([row]),
                 }),
               }),
             }),
@@ -291,8 +317,25 @@ describe('audit log routes', () => {
       const details = JSON.parse(body.entries[0].details);
       expect(details.toolInput.apiToken).toBe('[REDACTED]');
       expect(details.durationMs).toBe(12);
-      expect(body.entries[0].changes.after.toolInput.providerConfig.secretKey).toBe('[REDACTED]');
+      // #9672: a non-update action carries no fabricated "after" snapshot.
+      expect(body.entries[0].changes).toEqual({ before: {}, after: {} });
+      expect(body.entries[0].user.department).toBeUndefined();
       expect(body.entries[0].sessionId).toBe('session-1');
+    });
+
+    it('GET / (viewer shape) keeps a redacted "after" snapshot only for update actions (#9672)', async () => {
+      const upd = secretRow();
+      upd.log.action = 'device.update';
+      vi.mocked(db.select).mockReturnValueOnce(listChain(upd) as never);
+      const text = await (await app.request('/audit-logs?skipCount=true')).text();
+      expect(text).not.toContain(planted);
+      expect(JSON.parse(text).entries[0].changes.after.toolInput.providerConfig.secretKey).toBe('[REDACTED]');
+
+      const notUpd = secretRow();
+      notUpd.log.action = 'device.update_status';
+      vi.mocked(db.select).mockReturnValueOnce(listChain(notUpd) as never);
+      const body = await (await app.request('/audit-logs?skipCount=true')).json();
+      expect(body.entries[0].changes.after).toEqual({});
     });
 
     it('GET /logs (full shape) redacts details', async () => {
@@ -667,6 +710,61 @@ describe('audit log routes', () => {
         expect.objectContaining({ action: 'agent.source.ip.changed', count: 1 })
       );
       expect(body.recentEvents[0].action).toBe('agent.source.ip.changed');
+      // The action is a security event, but it must not inflate the
+      // login/permission counters, which are computed independently.
+      expect(body.loginAttempts).toBe(0);
+      expect(body.failedLogins).toBe(0);
+      expect(body.permissionChanges).toBe(0);
+    });
+
+    it('counts agent.source.ip.change_limit_reached as a security event', async () => {
+      const row = {
+        log: {
+          id: 'audit-ip-2',
+          timestamp: new Date('2026-05-02T12:00:00Z'),
+          actorId: '11111111-1111-1111-1111-111111111111',
+          actorEmail: null,
+          actorType: 'agent',
+          action: 'agent.source.ip.change_limit_reached',
+          resourceType: 'device',
+          resourceId: '22222222-2222-2222-2222-222222222222',
+          resourceName: 'host-1',
+          result: 'success',
+          ipAddress: '203.0.113.9',
+          userAgent: null,
+          initiatedBy: 'agent',
+          details: { previousIp: '198.51.100.4', limit: 24 }
+        },
+        userName: null,
+        deviceHostname: 'host-1',
+        deviceDisplayName: null,
+        deviceSiteId: null
+      };
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          leftJoin: vi.fn().mockReturnValue({
+            leftJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockReturnValue({
+                    offset: vi.fn().mockResolvedValue([row])
+                  })
+                })
+              })
+            })
+          })
+        })
+      } as never);
+
+      const res = await app.request('/audit-logs/reports/security-events');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.totalEvents).toBe(1);
+      expect(body.byAction).toContainEqual(
+        expect.objectContaining({ action: 'agent.source.ip.change_limit_reached', count: 1 })
+      );
+      expect(body.recentEvents[0].action).toBe('agent.source.ip.change_limit_reached');
       // The action is a security event, but it must not inflate the
       // login/permission counters, which are computed independently.
       expect(body.loginAttempts).toBe(0);

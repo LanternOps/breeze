@@ -5,6 +5,7 @@
  * restore_as_vm, instant_boot_vm, get_vm_restore_estimate
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import {
   backupSnapshots,
@@ -20,6 +21,7 @@ import { deviceSiteDenied, deviceIdSiteDenied } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore, type AiRestoreAuthorization } from './aiToolsRestoreAuthorization';
 import { startRebuildEngineVmRestore } from './vmRestoreRebuildEngine';
+import { isFeatureVisible } from './featureMaturity';
 import type { HypervOptions } from './bareMetalRebuildSchemas';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
@@ -59,7 +61,7 @@ async function markRestoreJobFailed(restoreJobId: string, error: string): Promis
       status: 'failed',
       completedAt: now,
       updatedAt: now,
-      targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object('error', ${error})`,
+      targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object('error', ${error}::text)`,
     })
     .where(eq(restoreJobs.id, restoreJobId));
 }
@@ -137,6 +139,11 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     handler: safeHandler('restore_as_vm', async (input, auth) => {
       const snapshotId = input.snapshotId as string;
       const engine = input.engine === 'rebuild' ? 'rebuild' : 'hyperv';
+      // The Hyper-V engine is a hidden feature (feature maturity registry, backup_vm_restore_new);
+      // the tool stays listed because the rebuild engine shares it.
+      if (engine === 'hyperv' && !isFeatureVisible('backup_vm_restore_new')) {
+        return JSON.stringify({ error: 'Restore engine "hyperv" is not available on this server. Use engine "rebuild" with a rebuildHostDeviceId to rebuild the snapshot into a VHDX instead.' });
+      }
 
       if (engine === 'rebuild') {
         const rebuildHostDeviceId = input.rebuildHostDeviceId as string;
@@ -159,6 +166,10 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
           targetDeviceId: rebuildHostDeviceId,
         }));
         if (rebuildDenied) return rebuildDenied;
+        if (snapshotResult.snapshot.coverageKind === 'seed_checkpoint') {
+          const refusal = checkpointRestoreRefusal(snapshotResult.snapshot, 'full');
+          return JSON.stringify({ error: refusal.code, message: refusal.error });
+        }
 
         // `identity` is deliberately not read from the input: the server forces
         // `identity: 'new'` for engine-produced images (spec §9).
@@ -240,6 +251,9 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // same org; a cross-site target needs backup:cross_site_restore (route parity).
       const targetDenied = restoreDenied(await authorizeAiRestore(auth, { snapshot, targetDeviceId }));
       if (targetDenied) return targetDenied;
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({
@@ -384,6 +398,9 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // same org; a cross-site target needs backup:cross_site_restore (route parity).
       const targetDenied = restoreDenied(await authorizeAiRestore(auth, { snapshot, targetDeviceId }));
       if (targetDenied) return targetDenied;
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({

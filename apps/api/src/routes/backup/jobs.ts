@@ -11,9 +11,13 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import { queueBackupStopCommand } from '../../services/commandQueue';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { resolveScopedOrgId } from './helpers';
+import { loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
 import { jobListSchema } from './schemas';
+import { deriveBackupJobDataAccounting } from '@breeze/shared';
+import { backupFailureFields } from '../../services/backupFailureSummary';
 
 // Legacy `?status=` spellings this API has always accepted, mapped to the real
 // backup_status enum values. See the note at the use site in the list route.
@@ -45,6 +49,24 @@ async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions
   return orgDevices.filter((d) => typeof d.siteId === 'string' && canAccessSite(perms, d.siteId)).map((d) => d.id);
 }
 
+/**
+ * The org's backup-assigned devices this caller may see, with their status.
+ * `resolveAllBackupAssignedDevices` is org-wide, so run-all and its preview
+ * apply the site ceiling here, before deriving any count: filtering only the
+ * online subset would put every other site's device into `offline`.
+ */
+async function loadSiteVisibleAssignedDevices(
+  orgId: string,
+  deviceIds: string[],
+  permissions: UserPermissions | undefined,
+): Promise<Array<{ id: string; status: string }>> {
+  const rows = await db
+    .select({ id: devices.id, siteId: devices.siteId, status: devices.status })
+    .from(devices)
+    .where(and(eq(devices.orgId, orgId), inArray(devices.id, deviceIds)));
+  return rows.filter((device) => canAccessDeviceSite(device, permissions));
+}
+
 async function markBackupJobDispatchFailed(jobId: string, error: string) {
   const now = new Date();
   await db
@@ -58,7 +80,7 @@ async function markBackupJobDispatchFailed(jobId: string, error: string) {
     .where(eq(backupJobs.id, jobId));
 }
 
-jobsRoutes.get('/jobs', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), zValidator('query', jobListSchema), async (c) => {
+jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('query', jobListSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -135,16 +157,18 @@ jobsRoutes.get('/jobs', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMIS
     // requests. See services/backupJobOrdering.
     .orderBy(...backupJobHistoryOrderBy);
 
+  const writerWaits = await loadJobWriterWaits(rows.filter((r) => r.job.status === 'running').map((r) => r.job.id));
   return c.json({
     data: rows.map((r) => ({
       ...toJobResponse(r.job),
       deviceName: r.deviceName ?? r.deviceHostname ?? null,
       configName: r.configName ?? null,
+      writerWaitUntil: writerWaits.get(r.job.id)?.toISOString() ?? null,
     })),
   });
 });
 
-jobsRoutes.get('/jobs/:id', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
+jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -172,10 +196,14 @@ jobsRoutes.get('/jobs/:id', requirePermission(PERMISSIONS.ORGS_READ.resource, PE
   if (!canAccessDeviceSite({ siteId: row.siteId }, c.get('permissions') as UserPermissions | undefined)) {
     return c.json({ error: 'Device not found or access denied' }, 403);
   }
+  const resumedAt = await loadJobResumedAt([row.job.id]);
+  const writerWaits = await loadJobWriterWaits(row.job.status === 'running' ? [row.job.id] : []);
   return c.json({
     ...toJobResponse(row.job),
     deviceName: row.deviceName ?? row.deviceHostname ?? null,
     configName: row.configName ?? null,
+    resumedAt: resumedAt.get(row.job.id)?.toISOString() ?? null,
+    writerWaitUntil: writerWaits.get(row.job.id)?.toISOString() ?? null,
   });
 });
 
@@ -373,7 +401,7 @@ jobsRoutes.post(
   );
 });
 
-jobsRoutes.get('/jobs/run-all/preview', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
+jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -387,19 +415,14 @@ jobsRoutes.get('/jobs/run-all/preview', requirePermission(PERMISSIONS.ORGS_READ.
     return c.json({ data: { deviceCount: 0, deviceIds: [], alreadyRunning: 0 } });
   }
 
-  const onlineDevices = await db
-    .select({ id: devices.id, siteId: devices.siteId })
-    .from(devices)
-    .where(
-      and(
-        eq(devices.orgId, orgId),
-        inArray(devices.id, Array.from(deviceIds)),
-        eq(devices.status, 'online')
-      )
-    );
-  const permissions = c.get('permissions') as UserPermissions | undefined;
+  const visibleDevices = await loadSiteVisibleAssignedDevices(
+    orgId,
+    Array.from(deviceIds),
+    c.get('permissions') as UserPermissions | undefined,
+  );
+  const visibleDeviceIds = visibleDevices.map((device) => device.id);
   const onlineDeviceIds = new Set(
-    onlineDevices.filter((device) => canAccessDeviceSite(device, permissions)).map((device) => device.id)
+    visibleDevices.filter((device) => device.status === 'online').map((device) => device.id)
   );
 
   // Check which devices already have a running/pending job
@@ -414,9 +437,9 @@ jobsRoutes.get('/jobs/run-all/preview', requirePermission(PERMISSIONS.ORGS_READ.
     );
   const activeDeviceIds = new Set(activeJobs.map((j) => j.deviceId));
 
-  const eligibleIds = Array.from(deviceIds).filter((id) => onlineDeviceIds.has(id) && !activeDeviceIds.has(id));
-  const offlineDeviceIds = Array.from(deviceIds).filter((id) => !onlineDeviceIds.has(id));
-  const alreadyRunningDeviceIds = Array.from(deviceIds).filter((id) => onlineDeviceIds.has(id) && activeDeviceIds.has(id));
+  const eligibleIds = visibleDeviceIds.filter((id) => onlineDeviceIds.has(id) && !activeDeviceIds.has(id));
+  const offlineDeviceIds = visibleDeviceIds.filter((id) => !onlineDeviceIds.has(id));
+  const alreadyRunningDeviceIds = visibleDeviceIds.filter((id) => onlineDeviceIds.has(id) && activeDeviceIds.has(id));
 
   return c.json({
     data: {
@@ -472,22 +495,16 @@ jobsRoutes.post(
 
     if (deviceConfigMap.size === 0) return true;
 
-    const deviceIds = Array.from(deviceConfigMap.keys());
-    const onlineDevices = await db
-      .select({ id: devices.id, siteId: devices.siteId })
-      .from(devices)
-      .where(
-        and(
-          eq(devices.orgId, orgId),
-          inArray(devices.id, deviceIds),
-          eq(devices.status, 'online')
-        )
-      );
+    // Only devices inside the caller's sites are run or counted: an assigned
+    // device in another site is neither started nor reported as skipped.
+    const visibleDevices = await loadSiteVisibleAssignedDevices(orgId, Array.from(deviceConfigMap.keys()), permissions);
+    if (visibleDevices.length === 0) return true;
     const onlineDeviceIds = new Set(
-      onlineDevices.filter((device) => canAccessDeviceSite(device, permissions)).map((device) => device.id)
+      visibleDevices.filter((device) => device.status === 'online').map((device) => device.id)
     );
 
-    for (const [deviceId, { configId: fallbackConfigId, featureLinkId: fallbackFeatureLinkId }] of deviceConfigMap) {
+    for (const { id: deviceId } of visibleDevices) {
+      const { configId: fallbackConfigId, featureLinkId: fallbackFeatureLinkId } = deviceConfigMap.get(deviceId)!;
       if (!onlineDeviceIds.has(deviceId)) {
         recordBackupDispatchFailure('manual_backup', 'device_offline');
         skippedOffline.push(deviceId);
@@ -706,8 +723,13 @@ jobsRoutes.post(
     console.warn(`[BackupJobs] Failed to remove queued dispatch for job ${row.id}:`, err);
   }
 
+  // A job still waiting for its device was never sent (#11013): there is nothing
+  // to stop, and a pre-queue helper would apply the stop to the whole device.
+  // Read off the row the cancel itself settled, not `current`: a catch-up claim
+  // between that read and the cancel clears the window and sends the backup.
+  const neverSent = current.status === 'pending' && row.catchUpUntil != null;
   let stopQueued = false;
-  if (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved)) {
+  if (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved && !neverSent)) {
     try {
       const { error } = await queueBackupStopCommand(row.deviceId, {
         userId: auth?.user?.id ?? undefined,
@@ -763,7 +785,18 @@ function toJobResponse(row: typeof backupJobs.$inferSelect) {
     lastKeepaliveAt: row.lastKeepaliveAt?.toISOString() ?? null,
     referencedSize: row.referencedSize ?? null,
     referencedFiles: row.referencedFiles ?? null,
+    // #13805: what a resumed run has checked of the data it already uploaded.
+    // transferredSize stays 0 for the whole check pass, which can take hours.
+    verifiedSize: row.verifiedSize ?? null,
+    verifiedFiles: row.verifiedFiles ?? null,
     errorCount: row.errorCount ?? null,
+    // The whole log stays here for the page's details control; scan warnings
+    // come first in it and the reason is its last line.
     errorLog: row.errorLog ?? null,
+    // failureCause is the optional finer reason under failureCategory
+    // (#11768); failureSummary is that last line, the same one the AI tools
+    // report (#13805).
+    ...backupFailureFields({ status: row.status, errorLog: row.errorLog }),
+    dataAccounting: deriveBackupJobDataAccounting(row),
   };
 }

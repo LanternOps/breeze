@@ -6,7 +6,7 @@ import { invoices, invoiceLines, contracts, organizations, orgAutopayEnrollments
   invoiceAutopaySchedules, billingNoticeOutbox, invoiceCollectionAttempts } from '../../db/schema';
 import type { AutopayIneligibleReason } from '@breeze/shared';
 import { resolveBillingPaymentSettings } from './billingPaymentSettings';
-import { isAutopayEnabledForPartner } from './autopayGate';
+import { isAutopayChargingAllowed } from './chargingAllowed';
 import { getAutopayStripeReadiness } from './stripeCapabilities';
 import { getAutopayMethod } from './paymentMethods';
 import { quoteProcessingFee } from './processingFee';
@@ -101,7 +101,7 @@ export async function planAutopayForInvoice(tx: Tx, invoiceId: string, refresh =
   const settings = await resolveBillingPaymentSettings(tx, { partnerId: invoice.partnerId, orgId: invoice.orgId });
   const method = await getAutopayMethod(tx, invoice.orgId);
   const readiness = await getAutopayStripeReadiness(tx, invoice.partnerId);
-  const charging = await isAutopayEnabledForPartner(tx, invoice.partnerId);
+  const charging = await isAutopayChargingAllowed(tx, invoice.partnerId);
   const excluded = await tx.select({ id: contracts.id }).from(invoiceLines).innerJoin(contracts, and(
     eq(invoiceLines.sourceContractId, contracts.id), eq(invoiceLines.orgId, contracts.orgId),
   )).where(and(eq(invoiceLines.invoiceId, invoiceId), eq(contracts.autopayExcluded, true))).limit(1);
@@ -167,7 +167,7 @@ export async function closeSettledAutopaySchedules(): Promise<void> {
     UPDATE invoice_autopay_schedules s SET state='not_needed', next_attempt_at=NULL,
       state_reason=CASE WHEN i.status='void' THEN 'invoice_voided' ELSE 'invoice_settled' END
     FROM invoices i WHERE i.id=s.invoice_id AND i.org_id=s.org_id
-      AND i.status IN ('paid','void')
+      AND i.status IN ('paid','void','refunded')
       AND s.state IN ('awaiting_notice','scheduled','collecting','retry_scheduled','action_required')
   `), 'autopay.closeSettled');
 }

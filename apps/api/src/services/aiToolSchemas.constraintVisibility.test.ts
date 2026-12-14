@@ -12,7 +12,10 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { validateToolInput } from './aiToolSchemas';
+import { aiTools } from './aiTools';
 import { buildBreezeSdkTools } from './aiAgentSdkTools';
+import { FLEET_SAMPLE_PAGE } from './fleetFilter';
+import { FLEET_FILTER_GROUP_BY, fleetFilterSchema } from '@breeze/shared';
 
 const TEST_UUID = '00000000-0000-0000-0000-000000000001';
 
@@ -172,5 +175,46 @@ describe('set_device_context / summary length (#7130 case 3)', () => {
         summary: 'x'.repeat(255),
       }),
     ).toEqual({ success: true });
+  });
+});
+
+describe('network_discovery / subnet (#8799)', () => {
+  it('the model-facing schema marks subnet required, matching validateToolInput', () => {
+    const schema = emittedInputSchema('network_discovery');
+    expect(schema.required).toContain('subnet');
+  });
+
+  it('rejects a call with no subnet before the agent is ever asked to scan', () => {
+    expect(validateToolInput('network_discovery', { deviceId: TEST_UUID }).success).toBe(false);
+  });
+
+  it('accepts a CIDR subnet', () => {
+    expect(validateToolInput('network_discovery', { deviceId: TEST_UUID, subnet: '10.0.0.0/24' }).success).toBe(true);
+  });
+});
+
+describe('get_fleet_device_stats typed filter (#12418 W01)', () => {
+  it('the emitted SDK schema lists filter.properties equal to fleetFilterSchema.shape keys, and the groupBy enum', () => {
+    const schema = emittedInputSchema('get_fleet_device_stats') as { properties: Record<string, any> };
+    expect(Object.keys(schema.properties.filter.properties).sort()).toEqual(Object.keys(fleetFilterSchema.shape).sort());
+    expect(schema.properties.filter.additionalProperties).toBe(false);
+    expect(schema.properties.groupBy.enum).toEqual([...FLEET_FILTER_GROUP_BY]);
+    expect(schema.properties.filter.properties.softwareVersionBelow.properties.version.pattern).toBe('^\\d');
+  });
+
+  it('the registry, SDK and validateToolInput surfaces share one page size (#12656)', () => {
+    const { defaultLimit, maxLimit } = FLEET_SAMPLE_PAGE;
+    const description = `Max results (default ${defaultLimit}, max ${maxLimit})`;
+    const sdk = emittedInputSchema('get_fleet_device_stats') as { properties: Record<string, any> };
+    expect(sdk.properties.limit).toMatchObject({ maximum: maxLimit, description });
+    expect((aiTools.get('get_fleet_device_stats')!.definition.input_schema.properties as Record<string, any>).limit.description).toBe(description);
+    expect(validateToolInput('get_fleet_device_stats', { filter: {}, limit: maxLimit }).success).toBe(true);
+    expect(validateToolInput('get_fleet_device_stats', { filter: {}, limit: maxLimit + 1 }).success).toBe(false);
+  });
+
+  it('validateToolInput enforces what the schema shows', () => {
+    expect(validateToolInput('get_fleet_device_stats', { filter: { status: 'decommissioned' } }).success).toBe(false);
+    expect(validateToolInput('get_fleet_device_stats', { filter: { softwareVersionBelow: { name: '7-Zip', version: 'v2' } } }).success).toBe(false);
+    expect(validateToolInput('get_fleet_device_stats', { filter: { osType: 'windows' }, groupBy: 'siteId' })).toEqual({ success: true });
   });
 });

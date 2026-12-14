@@ -78,6 +78,25 @@ export function getGithubReleasePageUrl(): string {
   return `${getReleaseSourceReleaseBase()}/tag/v${version}`;
 }
 
+// agent_versions rows store a bare semver ("0.105.1"); the env var is also
+// bare by convention. Normalize either form to the "v"-prefixed release tag.
+function toReleaseTag(version: string): string {
+  return version.startsWith('v') ? version : `v${version}`;
+}
+
+const RELEASE_TAG_RE = /^v[0-9A-Za-z._-]+$/;
+
+/**
+ * Whether `version` could ever become a release-download URL. The public
+ * download routes check a caller's `?version=` with this BEFORE looking it up
+ * in agent_versions: a value that fails here can never be redirected to, and a
+ * control character (a NUL byte in particular, which Postgres rejects) must
+ * not turn a refusal into a database fault.
+ */
+export function isServableGithubReleaseVersion(version: string): boolean {
+  return RELEASE_TAG_RE.test(toReleaseTag(version));
+}
+
 // `version` overrides the per-process env resolution (BINARY_VERSION /
 // BREEZE_VERSION). Callers that must agree with a checksum served from the
 // agent_versions row — the public component-download routes, see
@@ -89,15 +108,13 @@ function githubDownloadBase(version?: string): string {
   if (resolved === 'latest') {
     return `${getReleaseSourceReleaseBase()}/latest/download`;
   }
-  // agent_versions rows store a bare semver ("0.105.1"); the env var is also
-  // bare by convention. Normalize either form to the "v"-prefixed release tag.
-  const tag = resolved.startsWith('v') ? resolved : `v${resolved}`;
+  const tag = toReleaseTag(resolved);
   // The tag is now interpolated into a URL path from a DB row (creatable via
   // POST /agent-versions) rather than only from env, and agent_versions.version
   // has no format constraint. Refuse anything that could escape the release
   // path instead of 404ing mysteriously — the same standard releaseSource.ts
   // applies to the repository segment.
-  if (!/^v[0-9A-Za-z._-]+$/.test(tag)) {
+  if (!RELEASE_TAG_RE.test(tag)) {
     throw new Error(`Refusing to build a download URL for malformed release tag "${tag}"`);
   }
   return `${getReleaseSourceReleaseBase()}/download/${tag}`;
@@ -177,6 +194,16 @@ export function getGithubUserHelperUrl(os: string, arch: string, version?: strin
   const extension = os === 'windows' ? '.exe' : '';
   const filename = `breeze-user-helper-${os}-${arch}${extension}`;
   return githubAssetDownloadUrl(filename, version);
+}
+
+/**
+ * The built-in YARA pack release asset (#6263 W03b) — server content built by
+ * release.yml for every release kind and covered by its signed manifest.
+ */
+export const YARA_BUILTIN_PACK_ASSET_NAME = 'breeze-yara-builtin.json';
+
+export function getGithubYaraBuiltinPackUrl(version?: string): string {
+  return githubAssetDownloadUrl(YARA_BUILTIN_PACK_ASSET_NAME, version);
 }
 
 export function getGithubRegularMsiUrl(): string {

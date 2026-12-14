@@ -2,6 +2,7 @@ package storagesession
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,12 +34,13 @@ const (
 
 type urlCacheKey struct {
 	method, key, uploadID string
+	sha256, md5           string // Separate fields distinguish the signing tiers.
 	partNumber            int
 	size                  int64
 }
 
 func cacheKeyOf(r writeRequest) urlCacheKey {
-	k := urlCacheKey{method: r.Method, key: r.Key, uploadID: r.UploadID, partNumber: r.PartNumber, size: -1}
+	k := urlCacheKey{sha256: r.SHA256, md5: r.MD5, method: r.Method, key: r.Key, uploadID: r.UploadID, partNumber: r.PartNumber, size: -1}
 	if r.Size != nil {
 		k.size = *r.Size
 	}
@@ -48,11 +50,18 @@ func cacheKeyOf(r writeRequest) urlCacheKey {
 // batchState is guarded by WriteProvider.mu.
 type batchState struct {
 	cache      map[urlCacheKey]*resolvedWrite
+	bindings   map[urlCacheKey]plannedBinding
+	planning   chan struct{}
 	uploads    []providers.PlannedUpload
 	uploadIdx  map[string]int
 	downloads  []string
 	downloadIx map[string]int
 	throughput float64 // bytes per second, smoothed
+	// pending holds the requests a batch resolve is fetching right now,
+	// each mapped to a channel closed when that resolve returns. Concurrent
+	// uploads (the snapshot's upload pool) wait on it rather than resolving
+	// an overlapping batch of their own (#8381).
+	pending map[urlCacheKey]chan struct{}
 }
 
 // PrepareUploads implements providers.UploadPlanner: the uploads the caller
@@ -61,6 +70,7 @@ type batchState struct {
 func (p *WriteProvider) PrepareUploads(entries []providers.PlannedUpload) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.batch.bindings = nil
 	p.batch.uploads = append([]providers.PlannedUpload(nil), entries...)
 	p.batch.uploadIdx = make(map[string]int, len(entries))
 	for i, e := range entries {
@@ -147,17 +157,42 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 	if req.Method != http.MethodGet {
 		p.markWrote()
 	}
-	if obj := p.takeCached(req); obj != nil {
-		return obj, nil
+	self := cacheKeyOf(req)
+	for {
+		if obj := p.takeCached(req); obj != nil {
+			return obj, nil
+		}
+		p.mu.Lock()
+		wait := p.batch.pending[self]
+		p.mu.Unlock()
+		if wait == nil {
+			// A batch that resolved this URL between the cache miss above
+			// and the pending check has cached it before leaving pending.
+			if obj := p.takeCached(req); obj != nil {
+				return obj, nil
+			}
+			break
+		}
+		// Another caller's batch is resolving this URL: take it from the
+		// cache once that batch lands. If it did not land (an error, a
+		// denial, or it was that caller's own request), resolve it here.
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	batch := []writeRequest{req}
 	switch req.Method {
 	case http.MethodPut:
-		extra = append(extra, p.plannedUploadsAfter(req.Key)...)
+		if req.SHA256 == "" && req.MD5 == "" {
+			extra = append(extra, p.plannedUploadsAfter(ctx, req.Key, "")...)
+		}
 	case http.MethodGet:
 		extra = append(extra, p.plannedDownloadsAfter(req.Key)...)
 	}
-	seen := map[urlCacheKey]bool{cacheKeyOf(req): true}
+	seen := map[urlCacheKey]bool{self: true}
+	done := make(chan struct{})
 	p.mu.Lock()
 	for _, r := range extra {
 		if len(batch) >= p.desc.MaxBatch {
@@ -170,16 +205,39 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 		if obj := p.batch.cache[k]; obj != nil && p.usableLocked(obj, max(k.size, 0)) {
 			continue
 		}
+		if p.batch.pending[k] != nil {
+			continue // another batch in flight is already resolving it
+		}
 		seen[k] = true
 		batch = append(batch, r)
 	}
+	if p.batch.pending == nil {
+		p.batch.pending = map[urlCacheKey]chan struct{}{}
+	}
+	for _, r := range batch {
+		k := cacheKeyOf(r)
+		if p.batch.pending[k] == nil {
+			p.batch.pending[k] = done
+		}
+	}
 	p.mu.Unlock()
+	// Release the waiters on every return: by then the batch's URLs are in
+	// the cache (or the batch failed and each waiter resolves its own).
+	defer func() {
+		p.mu.Lock()
+		for _, r := range batch {
+			if k := cacheKeyOf(r); p.batch.pending[k] == done {
+				delete(p.batch.pending, k)
+			}
+		}
+		p.mu.Unlock()
+		close(done)
+	}()
 
 	resolved, denied, err := p.resolveBatch(ctx, batch)
 	if err != nil {
 		return nil, err
 	}
-	self := cacheKeyOf(req)
 	p.mu.Lock()
 	if p.batch.cache == nil {
 		p.batch.cache = map[urlCacheKey]*resolvedWrite{}
@@ -198,13 +256,19 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 
 // plannedUploadsAfter builds PUT requests for the planned small files after
 // key, within the batch window.
-func (p *WriteProvider) plannedUploadsAfter(key string) []writeRequest {
+func (p *WriteProvider) plannedUploadsAfter(ctx context.Context, key, tier string) []writeRequest {
 	p.mu.Lock()
 	idx, ok := p.batch.uploadIdx[key]
 	var next []providers.PlannedUpload
 	if ok {
-		end := min(len(p.batch.uploads), idx+1+p.desc.MaxBatch)
-		next = append(next, p.batch.uploads[idx+1:end]...)
+		start := idx + 1
+		if tier != "" {
+			// A pool worker may arrive ahead of earlier files. Plan the
+			// same group whichever worker reaches its boundary first.
+			start = idx - idx%p.desc.MaxBatch
+		}
+		end := min(len(p.batch.uploads), start+p.desc.MaxBatch)
+		next = append(next, p.batch.uploads[start:end]...)
 	}
 	p.mu.Unlock()
 	if len(next) == 0 {
@@ -213,7 +277,20 @@ func (p *WriteProvider) plannedUploadsAfter(key string) []writeRequest {
 	budget := p.windowBytes()
 	var out []writeRequest
 	var planned int64
+	var seen map[string]bool
+	if tier != "" {
+		seen = map[string]bool{key: true}
+	}
 	for _, e := range next {
+		if tier != "" {
+			if len(out) >= p.desc.MaxBatch-1 || ctx.Err() != nil {
+				break
+			}
+			if e.LocalPath == "" || seen[e.Key] {
+				continue
+			}
+			seen[e.Key] = true
+		}
 		if !p.ownsKey(e.Key) {
 			continue
 		}
@@ -225,8 +302,26 @@ func (p *WriteProvider) plannedUploadsAfter(key string) []writeRequest {
 		if planned+size > budget {
 			break
 		}
+		r := writeRequest{Method: http.MethodPut, Key: e.Key, Size: &size}
+		if tier != "" {
+			p.mu.Lock()
+			_, plannedAlready := p.batch.bindings[cacheKeyOf(r)]
+			p.mu.Unlock()
+			if plannedAlready {
+				continue
+			}
+			f, err := os.Open(e.LocalPath)
+			if err != nil {
+				continue
+			}
+			ok := p.planBinding(ctx, &r, f, 0, tier)
+			_ = f.Close()
+			if !ok {
+				continue
+			}
+		}
 		planned += size
-		out = append(out, writeRequest{Method: http.MethodPut, Key: e.Key, Size: &size})
+		out = append(out, r)
 	}
 	return out
 }
@@ -340,4 +435,95 @@ func (p *WriteProvider) resolveBatch(ctx context.Context, reqs []writeRequest) (
 		return nil, nil, sessionErr("resolve left a requested object unanswered")
 	}
 	return resolved, denied, nil
+}
+
+// A binding is the precomputed request, never a URL. The URL lookup below
+// always uses the full signed identity. A changed source must still satisfy
+// the original signed checksum when sent. Keep no source bytes in memory.
+type plannedBinding struct {
+	req    writeRequest
+	digest providers.UploadDigest
+	offset int64
+	tier   string
+}
+
+func (p *WriteProvider) planBinding(ctx context.Context, r *writeRequest, file io.ReaderAt, offset int64, tier string) bool {
+	k := cacheKeyOf(*r)
+	d, err := r.bind(ctx, io.NewSectionReader(file, offset, *r.Size), tier, false)
+	if err != nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.batch.bindings == nil {
+		p.batch.bindings = make(map[urlCacheKey]plannedBinding)
+	}
+	p.batch.bindings[k] = plannedBinding{*r, d, offset, tier}
+	return true
+}
+
+// Serialize small-file planning so workers don't all hash and resolve the
+// same neighbors. Multipart uploads have independent upload IDs. The gate
+// is released before any storage transfer.
+func (p *WriteProvider) resolveBound(ctx context.Context, r *writeRequest, file io.ReaderAt, offset, total int64, tier string, wrong bool) (*resolvedWrite, providers.UploadDigest, error) {
+	var d providers.UploadDigest
+	if r.Method == http.MethodPut {
+		p.mu.Lock()
+		if p.batch.planning == nil {
+			p.batch.planning = make(chan struct{}, 1)
+		}
+		gate := p.batch.planning
+		p.mu.Unlock()
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-ctx.Done():
+			return nil, d, ctx.Err()
+		}
+	}
+	k := cacheKeyOf(*r)
+	p.mu.Lock()
+	// Retire this file from lookahead, even if it needs a fresh URL.
+	// PrepareUploads copied the plan, so the caller keeps its source path.
+	if idx, planned := p.batch.uploadIdx[r.Key]; planned && r.Method == http.MethodPut {
+		p.batch.uploads[idx].LocalPath = ""
+	}
+	binding, ok := p.batch.bindings[k]
+	delete(p.batch.bindings, k)
+	p.mu.Unlock()
+	if ok && binding.offset == offset && binding.tier == tier && !wrong {
+		*r, d = binding.req, binding.digest
+	} else {
+		var err error
+		d, err = r.bind(ctx, io.NewSectionReader(file, offset, *r.Size), tier, wrong)
+		if err != nil {
+			return nil, d, err
+		}
+	}
+	obj := p.takeCached(*r)
+	if obj == nil {
+		var extra []writeRequest
+		if r.Method == http.MethodPut {
+			extra = p.plannedUploadsAfter(ctx, r.Key, tier)
+		} else {
+			next := offset + *r.Size
+			parts := p.nextParts(r.Key, r.UploadID, r.PartNumber, next, total, *r.Size)
+			for i := range parts {
+				if !p.planBinding(ctx, &parts[i], file, next, tier) {
+					break
+				}
+				extra = append(extra, parts[i])
+				next += *parts[i].Size
+			}
+		}
+		var err error
+		obj, err = p.resolveWithLookahead(ctx, *r, extra)
+		if err != nil {
+			return nil, d, err
+		}
+	}
+	if obj == nil || obj.headers.Get("X-Amz-Checksum-Sha256") != r.SHA256 || obj.headers.Get("Content-MD5") != r.MD5 {
+		return nil, d, sessionErr("resolve did not sign the requested digest")
+	}
+	return obj, d, nil
 }

@@ -31,6 +31,8 @@
     "confidenceValue": "{{confidence}} % Konfidenz"
   },
   "alertDetailPage": {
+    "externalTickets": "Externe Tickets",
+    "externalTicketsFailedToLoad": "Externe Tickets konnten nicht geladen werden.",
     "loadingAlert": "Benachrichtigung wird geladen...",
     "backToAlerts": "Zurück zu den Benachrichtigungen",
     "goBack": "Zurück",
@@ -66,8 +68,8 @@
     "alertAcknowledged": "Warnung bestätigt",
     "failedToResolveAlert": "Warnung konnte nicht gelöst werden",
     "alertResolved": "Warnung behoben",
-    "alertsBreadcrumb": "Warnungen Breadcrumb",
-    "alertFallback": "Alarm-Fallback",
+    "alertsBreadcrumb": "Warnungen",
+    "alertFallback": "Warnung",
     "unknownMetric": "Unbekannte Metrik",
     "severity": {
       "critical": "Kritisch",
@@ -82,6 +84,21 @@
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
+    },
+    "createPsaTicket": "PSA-Ticket erstellen",
+    "psaTicketRequested": "PSA-Ticket angefordert",
+    "failedToCreatePsaTicket": "PSA-Ticket konnte nicht angefordert werden",
+    "lifecycleLine": {
+      "text": "{{rearm}} · Abklingzeit {{minutes}} Min. ({{source}})",
+      "rearmNewEvidence": "Wird bei neuen Nachweisen wieder scharf",
+      "rearmAfterDelay": "Wird nach {{minutes}} Min. wieder scharf",
+      "sources": {
+        "monitor": "dieser Monitor",
+        "org": "Org-Standard",
+        "partner": "Partner-Standard",
+        "builtin": "integrierter Standard",
+        "legacy": "Alarmregel"
+      }
     }
   },
   "alertDetails": {
@@ -112,6 +129,7 @@
     "close": "Schließen",
     "createALinkedTicketPreFilledFrom": "Erstellen Sie ein verknüpftes Ticket, das aus dieser Benachrichtigung vorab ausgefüllt ist",
     "createTicket": "Ticket erstellen",
+    "viewTicket": "Ticket {{ticket}} anzeigen",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Diese Warnung stummschalten – stoppt Benachrichtigungen ohne Lösung",
     "suppress": "Unterdrücken",
     "dismissPermanentlyHidesThisAlertForGood": "Dauerhaft schließen – blendet diese Warnung endgültig aus (bei Ablauf der Garantie wird keine erneute Warnung für dasselbe Enddatum angezeigt; andere Bedingungen können dennoch eine neue Warnung öffnen, wenn sie erneut auftreten)",
@@ -124,7 +142,7 @@
     "unknownMetric": "Unbekannte Metrik",
     "statusChange": "{{from}} → {{to}}",
     "resolveAlert": "Alarm beheben",
-    "ticketCreationFailedRetry": "Ticketerstellung fehlgeschlagen. Wiederholen",
+    "ticketCreationFailedRetry": "Ticket konnte nicht erstellt werden. Bitte erneut versuchen",
     "ticketCreated": "Ticket {{ticket}} erstellt",
     "severity": {
       "critical": "Kritisch",
@@ -235,7 +253,7 @@
     "partnerWideTargetsEveryDeviceEachOrg": "(partnerweit – zielt auf jedes Gerät ab; es gilt die Standard-Benachrichtigungsweiterleitung jeder Organisation)",
     "thisOrganizationOnly": "Nur diese Organisation",
     "failedToFetchAlertRule": "Warnungsregel konnte nicht abgerufen werden",
-    "genericError": "Allgemeiner Fehler",
+    "genericError": "Ein Fehler ist aufgetreten",
     "failedToSaveAlertRule": "Warnungsregel konnte nicht gespeichert werden",
     "createAlertRule": "Erstellen Sie eine Alarmregel",
     "editAlertRule": "Alarmregel bearbeiten",
@@ -311,12 +329,12 @@
     "automaticallyResolveWhenConditionIsNoLonger": "Automatische Lösung, wenn die Bedingung nicht mehr erfüllt ist",
     "whenEnabledAlertsWillAutoResolveIf": "Wenn diese Option aktiviert ist, werden Warnungen automatisch aufgelöst, wenn die Metrik wieder normal ist",
     "cancel": "Abbrechen",
-    "severityHelp": "Hilfe zum Schweregrad",
+    "severityHelp": "Legt das Routing der Benachrichtigungen und die Priorität im Dashboard fest. Kritische Alarme benachrichtigen die Bereitschaft sofort.",
     "selectTargetType": "Wählen Sie den Zieltyp aus",
     "noTargetsAvailable": "Keine Ziele verfügbar",
-    "conditionsHelp": "Hilfe zu Bedingungen",
-    "notificationChannelsHelp": "Hilfe zu Benachrichtigungskanälen",
-    "cooldownHelp": "Cooldown-Hilfe",
+    "conditionsHelp": "Damit der Alarm ausgelöst wird, müssen alle Bedingungen gleichzeitig erfüllt sein. Fügen Sie mehrere hinzu, um zusammengesetzte Regeln zu erstellen.",
+    "notificationChannelsHelp": "Wohin die Alarme gesendet werden. Kanäle konfigurieren Sie unter Einstellungen > Benachrichtigungskanäle.",
+    "cooldownHelp": "Nach dem Auslösen wartet die Regel so lange, bevor sie für dasselbe Gerät erneut ausgelöst werden kann.",
     "saveRule": "Regel speichern",
     "severityOption": {
       "critical": "Kritisch",
@@ -457,8 +475,6 @@
     "loadingAlerts": "Benachrichtigungen werden geladen...",
     "tryAgain": "Versuchen Sie es erneut",
     "alerts": "Warnungen",
-    "monitorAlertsAcrossYourDevicesRulesAre": "Überwachen Sie Warnungen auf Ihren Geräten. Regeln werden in verwaltet",
-    "configurationPolicies": "Konfigurationsrichtlinien",
     "alert": "Alarm",
     "dismissedAlertsAreHiddenForGoodWarranty": "Verworfene Warnungen werden endgültig ausgeblendet. Bei Ablauf der Garantie wird für dasselbe Enddatum keine erneute Benachrichtigung angezeigt. Andere Warnungen können weiterhin ausgelöst werden, wenn ihr Zustand erneut auftritt.",
     "cancel": "Abbrechen",
@@ -471,14 +487,15 @@
     "deviceStatusUnavailable": "Der Gerätestatus konnte nicht geladen werden. Aktualisieren Sie, um es erneut zu versuchen.",
     "setUpAlertRules": "Richten Sie Benachrichtigungsregeln ein",
     "failedToFetchAlerts": "Warnungen konnten nicht abgerufen werden",
-    "unknownDevice": "Unbekanntes Gerät",
-    "genericError": "Allgemeiner Fehler",
+    "unknownDevice": "Unbekannt",
+    "genericError": "Ein Fehler ist aufgetreten",
     "failedToAcknowledgeAlert": "Warnung konnte nicht bestätigt werden",
     "alertAcknowledged": "Warnung bestätigt",
     "failedToResolveAlert": "Warnung konnte nicht gelöst werden",
     "alertResolved": "Warnung behoben",
     "alertSuppressed": "„{{title}}“ unterdrückt",
     "failedToSuppressAlert": "Warnung konnte nicht unterdrückt werden",
+    "failedToRestoreAlert": "Die Warnung konnte nicht wiederhergestellt werden. Sie ist weiterhin stummgeschaltet.",
     "failedBulkAction": "{{action}} Warnungen konnten nicht erstellt werden",
     "skippedCount": "{{count}} übersprungen",
     "failedCount": "{{count}} fehlgeschlagen",
@@ -503,7 +520,8 @@
     },
     "bulkConfirmQuestion": "{{action}} {{count}} Alarm?",
     "bulkConfirmQuestion_one": "{{action}} {{count}} Alarm?",
-    "bulkConfirmQuestion_other": "{{action}} {{count}} Warnungen?"
+    "bulkConfirmQuestion_other": "{{action}} {{count}} Warnungen?",
+    "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt."
   },
   "alertsSummary": {
     "activeAlerts": "Aktive Warnungen",
@@ -543,12 +561,17 @@
     "sections": {
       "channels": "Kanäle",
       "routing": "Weiterleitung",
-      "escalation": "Eskalationsrichtlinien"
+      "escalation": "Eskalationsrichtlinien",
+      "inheritedChannels": "Von Ihrem Partner bereitgestellt"
     },
     "routing": {
       "everythingElse": "Alles andere",
       "everythingElseHint": "Fängt jede Warnung ab, auf die keine Zeile darüber passt. Kanäle leeren für „nur Posteingang“.",
       "inboxOnly": "Nur Posteingang",
+      "deletedChannel": "Gelöschter Kanal",
+      "noLiveChannels": "Keine vorhandenen Kanäle",
+      "noChannels": "Keine Kanäle",
+      "noChannelsHint": "Übersprungen: passende Benachrichtigungen gehen an die nächste Regel",
       "partnerRowHint": "Gehört Ihrem Partner; hier schreibgeschützt.",
       "customizeForOrg": "Für diese Organisation anpassen",
       "matchAll": "Alle Warnungen",
@@ -650,6 +673,7 @@
       "info": "Infos"
     },
     "status": {
+      "open": "Offen",
       "active": "Aktiv",
       "acknowledged": "Anerkannt",
       "resolved": "Gelöst",
@@ -815,6 +839,8 @@
       "userKeyTooLong": "Der Benutzerschlüssel darf maximal 30 Zeichen lang sein",
       "tokenTooLong": "Das Token darf maximal 30 Zeichen lang sein",
       "deviceNameTooLong": "Der Gerätename darf maximal 25 Zeichen lang sein",
+      "emailRequired": "Es ist mindestens ein E-Mail-Empfänger erforderlich",
+      "allEmailFormat": "Alle E-Mail-Empfänger müssen gültige E-Mail-Adressen sein (z. B. name@example.com).",
       "phoneRequired": "Es ist mindestens eine Telefonnummer erforderlich",
       "phoneFormat": "Die Telefonnummer muss im E.164-Format vorliegen (z. B. +1234567890).",
       "allPhoneFormat": "Alle SMS-Telefonnummern müssen das E.164-Format verwenden (z. B. +1234567890).",
@@ -855,7 +881,7 @@
     "noRecipients": "Keine Empfänger",
     "emailNotification": "E-Mail-Benachrichtigung",
     "slackNotification": "Slack-Benachrichtigung",
-    "teamsNotification": "Teams-Benachrichtigung",
+    "teamsNotification": "Microsoft Teams-Benachrichtigung",
     "pagerDutyIntegration": "Pager Duty-Integration",
     "customWebhook": "Benutzerdefinierter Webhook",
     "pushoverKey": "Schlüssel {{key}}…",
@@ -927,12 +953,17 @@
     "routingRuleDeleted": "Routing-Regel gelöscht",
     "failedToDeleteRoutingRule": "Routing-Regel konnte nicht gelöscht werden",
     "failedToFetchNotificationChannels": "Benachrichtigungskanäle konnten nicht abgerufen werden",
-    "genericError": "Allgemeiner Fehler",
+    "genericError": "Ein Fehler ist aufgetreten",
     "ruleCount": "Regelanzahl",
     "createNotificationChannel": "Erstellen Sie einen Benachrichtigungskanal",
     "editNotificationChannel": "Benachrichtigungskanal bearbeiten",
     "createChannel": "Kanal erstellen",
-    "deleteChannelConfirm": "Kanal löschen Bestätigen",
+    "deleteChannelConfirm": "Kanal „{{name}}“ löschen? Benachrichtigungen, die nur an diesen Kanal gehen, werden nicht mehr zugestellt.",
+    "deleteEmptiesRoutingRules_one": "{{count}} Weiterleitungsregel bleibt ohne Kanäle: {{names}}",
+    "deleteEmptiesRoutingRules_other": "{{count}} Weiterleitungsregeln bleiben ohne Kanäle: {{names}}",
+    "deleteReducesRoutingRules_one": "Außerdem aus {{count}} Weiterleitungsregel entfernt: {{names}}",
+    "deleteReducesRoutingRules_other": "Außerdem aus {{count}} Weiterleitungsregeln entfernt: {{names}}",
+    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln diesen Kanal nutzen. Das Löschen kann Regeln ohne Kanäle zurücklassen.",
     "deleting": "Löschen",
     "editRoutingRule": "Routing-Regel bearbeiten",
     "newRoutingRule": "Neue Routing-Regel",
@@ -962,6 +993,19 @@
       "title": "Neue Alarmvorlagen werden als Monitore erstellt",
       "body": "Bestehende Vorlagen bleiben hier bearbeitbar und werden im nächsten Release umgewandelt.",
       "link": "Monitore öffnen"
+    }
+  },
+  "subject": {
+    "label": "Betroffenes Objekt",
+    "backupWorkload": "Backup-Workload",
+    "topologySite": "Topologiestandort"
+  },
+  "alertResolution": {
+    "automatically": "Automatisch",
+    "reason": {
+      "condition_cleared": "Die Bedingung ist nicht mehr erfüllt.",
+      "source_retired": "Der Monitor gilt für dieses Gerät nicht mehr.",
+      "expired": "Die Warnung ist abgelaufen."
     }
   }
 }

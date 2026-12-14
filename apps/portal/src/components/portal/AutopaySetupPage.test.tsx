@@ -152,7 +152,8 @@ describe('changing an existing method (card-expiring link or portal)', () => {
     // the page says the same invoices stay covered, so the two read as one rule.
     expect(screen.getByText('Payments not yet started, on the same invoices as now')).toBeInTheDocument();
     expect(screen.queryByText(/Issued after you set this up/)).toBeNull();
-    expect(document.title).toBe('Change payment method');
+    // The title is set in an effect, so read it with waitFor rather than racing the commit.
+    await waitFor(() => expect(document.title).toBe('Change payment method'));
   });
   // V2-6: since F-1 the working card keeps paying while a new bank is verified.
   it('choosing a bank on the Change form says the current card keeps paying until it is verified', async () => {
@@ -229,6 +230,21 @@ describe('setup refusals other than changed terms', () => {
       expect(screen.queryByText(/updated these terms/)).toBeNull();
       expect(apiGet).toHaveBeenCalledTimes(1);
     });
+  it('opened in another browser: offers a reload instead of "contact your provider"', async () => {
+    const reload = vi.fn();
+    vi.mocked(apiPost).mockResolvedValue({ error: 'This setup link was opened in another browser. Reload the page to continue here.',
+      statusCode: 409, code: 'INVALID_STATE', errorDetails: { reason: 'opened_elsewhere' } } as never);
+    render(<AutopaySetupPage token="test-token" />);
+    fireEvent.click(await screen.findByTestId('autopay-consent'));
+    fireEvent.click(screen.getByTestId('autopay-setup-submit'));
+    expect(await screen.findByRole('heading', { name: 'This setup was opened in another browser' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing was saved or charged. Reload this page to continue here.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: "Automatic payments can't be set up right now" })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Email Example MSP' })).toBeNull();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload } as never);
+    fireEvent.click(screen.getByTestId('autopay-setup-reload'));
+    expect(reload).toHaveBeenCalledOnce();
+  });
   it('a terms reload keeps the method the client chose', async () => {
     vi.mocked(apiPost).mockResolvedValue({ error: 'The terms changed.', statusCode: 409, code: 'INVALID_STATE', errorDetails: { reason: 'terms_changed' } } as never);
     render(<AutopaySetupPage token="test-token" />);

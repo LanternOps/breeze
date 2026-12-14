@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
+// #5221 B2 — no automation here has a conversion: today's admission path.
+vi.mock('../services/flows/conversion/claims', async () =>
+  (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
 
 const {
   addMock,
@@ -57,6 +60,8 @@ vi.mock('../services/eventBus', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -97,6 +102,16 @@ vi.mock('../services/auditEvents', () => ({
 
 import { __testOnly, shutdownAutomationWorker } from './automationWorker';
 
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-25T00:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+
 const BASE_AUTOMATION = {
   id: 'auto-sched-1',
   orgId: 'org-1',
@@ -112,7 +127,7 @@ const BASE_AUTOMATION = {
 const BASE_JOB = {
   type: 'trigger-schedule' as const,
   automationId: 'auto-sched-1',
-  slotKey: '2026-09-25T00:00',
+  slotKey: '202609250000',
   scanAt: '2026-09-25T00:00:00.000Z',
 };
 
@@ -164,6 +179,46 @@ describe('schedule-triggered automation runs recheck the creator\'s current site
       resourceId: 'auto-sched-1',
       details: expect.objectContaining({ droppedDeviceIds: ['dev-out-of-scope'] }),
     }));
+  });
+
+  it('carries the site check\'s target diagnostics into the bound run (#8598)', async () => {
+    mockAutomationRow(BASE_AUTOMATION);
+    getUserPermissionsMock.mockResolvedValue({ allowedSiteIds: ['site-visible'] });
+    const targetDiagnostics = { warnings: [], problems: ['Target device group(s) g-gone no longer exist'] };
+    checkAutomationTargetsWithinSiteScopeMock.mockResolvedValue({
+      ok: false,
+      outOfScopeDeviceIds: ['dev-out-of-scope'],
+      unbounded: false,
+      restricted: true,
+      targetDeviceIds: ['dev-out-of-scope'],
+      targetDiagnostics,
+    });
+
+    await __testOnly.processTriggerSchedule(BASE_JOB);
+
+    // A broken group target is not "every target sat outside the ceiling":
+    // the run is created so it can fail visibly with its reasons.
+    expect(createAutomationRunRecordMock).toHaveBeenCalledWith(expect.objectContaining({
+      boundDeviceIds: [],
+      targetDiagnostics,
+    }));
+  });
+
+  it('skips a run whose target is unbounded for the creator (e.g. a dynamic group, #8598)', async () => {
+    mockAutomationRow(BASE_AUTOMATION);
+    getUserPermissionsMock.mockResolvedValue({ allowedSiteIds: ['site-visible'] });
+    checkAutomationTargetsWithinSiteScopeMock.mockResolvedValue({
+      ok: false,
+      outOfScopeDeviceIds: [],
+      unbounded: true,
+      restricted: true,
+      targetDeviceIds: [],
+    });
+
+    const result = await __testOnly.processTriggerSchedule(BASE_JOB);
+
+    expect(result).toEqual({ skipped: 'schedule_target_unbounded_outside_site_ceiling' });
+    expect(createAutomationRunRecordMock).not.toHaveBeenCalled();
   });
 
   it('skips the run entirely when every resolved target sits outside the ceiling', async () => {

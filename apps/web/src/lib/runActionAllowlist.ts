@@ -12,14 +12,12 @@ export const RUN_ACTION_ALLOWLIST: ReadonlyArray<{ file: string; reason: string 
 export const RUN_ACTION_MIGRATION_BACKLOG: ReadonlyArray<string> = [
   'apps/web/src/components/devices/AddDeviceModal.tsx',
   'apps/web/src/components/devices/ChangeSiteModal.tsx',
-  'apps/web/src/components/devices/CreateGroupModal.tsx',
   'apps/web/src/components/devices/DeviceBootPerformanceTab.tsx',
   'apps/web/src/components/devices/DeviceGroupsPage.tsx',
   // DeviceList.tsx removed: its only fetchWithAuth call (POST /filters/preview,
   // a read) moved to hooks/useAdvancedFilterIds.ts — no mutating calls remain.
   // DevicePatchStatusTab.tsx migrated to runAction (patch scan/install) — now in TARGET_GLOBS.
   'apps/web/src/components/devices/DeviceSecurityTab.tsx',
-  'apps/web/src/components/devices/DeviceSettingsModal.tsx',
   // DeviceWarrantyCard.tsx migrated to runAction (#1723) — now in TARGET_GLOBS.
   'apps/web/src/components/alerts/AlertCorrelationView.tsx',
   // AlertRulesPage.tsx removed (#3988): the page it backed has been a 301 to

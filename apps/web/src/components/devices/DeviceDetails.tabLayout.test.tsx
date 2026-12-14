@@ -99,11 +99,42 @@ describe('DeviceDetails tab layout', () => {
     expect(visibleTabNames()).toEqual([
       'Overview', 'Details', 'Performance', 'Alerts', 'Event Log', 'Hardware', 'Software', 'Patches', 'Scripts',
     ]);
-    fireEvent.click(screen.getByRole('button', { name: /more/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^more$/i }));
     const items = screen.getAllByRole('menuitem').map((m) => m.textContent);
-    expect(items).toEqual(expect.arrayContaining(['Anomalies', 'Tickets', 'Operator Tasks', 'Monitoring', 'Compliance']));
+    expect(items).toEqual(expect.arrayContaining(['Anomalies', 'Tickets', 'AI Tasks', 'Monitoring', 'Compliance']));
     const headers = Array.from(screen.getByRole('menu').querySelectorAll('[data-overflow-group]')).map((h) => h.textContent);
     expect(headers).toEqual(['Monitoring', 'Inventory', 'Management', 'History & Network']);
+  });
+
+  it('gives the tabs data-testids (#9610)', async () => {
+    render(<DeviceDetails device={device} />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/devices/device-1/tab-counts')));
+    expect(screen.getByTestId('device-tab-overview')).toBeInTheDocument();
+    expect(screen.getByTestId('device-tab-alerts')).toBeInTheDocument();
+  });
+
+  it('gives the Details tab the id that "Edit details" reveals (revealDeviceTab)', async () => {
+    render(<DeviceDetails device={device} />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/devices/device-1/tab-counts')));
+    expect(document.getElementById('device-tab-details')).toBe(screen.getByTestId('device-tab-details'));
+  });
+
+  it('files Topology under the Monitoring header in "More" instead of orphaning it above (#9030)', async () => {
+    render(<DeviceDetails device={device} />);
+    fireEvent.click(screen.getByRole('button', { name: /^more$/i }));
+    const menu = screen.getByRole('menu');
+    const first = menu.querySelector('[data-overflow-group], [role="menuitem"]');
+    expect(first).toHaveAttribute('data-overflow-group', 'Monitoring');
+    const nodes = Array.from(menu.querySelectorAll('[data-overflow-group], [role="menuitem"]'));
+    const topologyIndex = nodes.findIndex((n) => n.textContent === 'Topology');
+    const inventoryIndex = nodes.findIndex((n) => n.getAttribute('data-overflow-group') === 'Inventory');
+    expect(topologyIndex).toBeGreaterThan(0);
+    expect(topologyIndex).toBeLessThan(inventoryIndex);
+  });
+
+  it('collapses the Activity rail without animating width (#9030)', () => {
+    const { container } = render(<DeviceDetails device={device} />);
+    expect(container.querySelector('[class*="transition-[width]"]')).toBeNull();
   });
 
   it('promotes Tickets into the primary row with a badge when the device has open tickets', async () => {
@@ -122,9 +153,9 @@ describe('DeviceDetails tab layout', () => {
     counts = { alerts: 0, anomalies: 0, tickets: 0, operatorTasks: 0, monitoring: 1, compliance: 3 };
     render(<DeviceDetails device={device} />);
 
-    await waitFor(() => expect(screen.getByTestId('overflow-tabs-hidden-dot')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('device-tab-overflow-tabs-hidden-dot')).toBeInTheDocument());
     expect(screen.queryByRole('tab', { name: /compliance/i })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /more/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^more$/i }));
     expect(screen.getByRole('menuitem', { name: /compliance/i })).toHaveTextContent('Compliance3');
     expect(screen.getByRole('menuitem', { name: /monitoring/i })).toHaveTextContent('Monitoring1');
   });
@@ -134,7 +165,7 @@ describe('DeviceDetails tab layout', () => {
     render(<DeviceDetails device={device} />);
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/tab-counts')));
     expect(screen.getByRole('tab', { name: /overview/i })).toBeInTheDocument();
-    expect(screen.queryByTestId('overflow-tabs-hidden-dot')).toBeNull();
+    expect(screen.queryByTestId('device-tab-overflow-tabs-hidden-dot')).toBeNull();
   });
 
   // Sweep E1: a stale open metric_anomalies count (server-side, device-scoped)
@@ -150,7 +181,7 @@ describe('DeviceDetails tab layout', () => {
     // Not promoted into the primary row (an enabled org would show it there,
     // badged "2" — see the sibling Tickets-promotion test above).
     expect(screen.queryByRole('tab', { name: /anomalies/i })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /more/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^more$/i }));
     expect(screen.getByRole('menuitem', { name: /anomalies/i })).toHaveTextContent('Anomalies');
     expect(screen.getByRole('menuitem', { name: /anomalies/i })).not.toHaveTextContent('Anomalies2');
   });

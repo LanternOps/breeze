@@ -193,6 +193,34 @@ describe('formatZodError', () => {
     });
   });
 
+  it('carries an error code named by a custom issue as `code`', () => {
+    const schema = z.object({
+      rule: z.unknown().superRefine((_v, ctx) => {
+        ctx.addIssue({ code: 'custom', message: 'A filter may hold at most 500 conditions', params: { code: 'FILTER_TOO_LARGE' } });
+      }),
+    });
+    const result = schema.safeParse({ rule: {} });
+    expect(result.success).toBe(false);
+    expect(formatZodError(result.error!)).toEqual({
+      error: 'rule: A filter may hold at most 500 conditions',
+      code: 'FILTER_TOO_LARGE',
+      details: { formErrors: [], fieldErrors: { rule: ['A filter may hold at most 500 conditions'] } },
+    });
+  });
+
+  it('sends the first named code when several issues name one', () => {
+    const coded = (code: string) => z.unknown().superRefine((_v, ctx) => {
+      ctx.addIssue({ code: 'custom', message: code, params: { code } });
+    });
+    const result = z.object({ a: coded('FILTER_TOO_LARGE'), b: coded('TOO_MANY_DEVICES') }).safeParse({ a: 1, b: 1 });
+    expect(formatZodError(result.error!).code).toBe('FILTER_TOO_LARGE');
+  });
+
+  it('adds no `code` when no issue names one', () => {
+    const result = z.object({ a: z.string() }).safeParse({ a: 1 });
+    expect(formatZodError(result.error!)).not.toHaveProperty('code');
+  });
+
   it('falls back to a generic message when there are no issues', () => {
     expect(formatZodError({ issues: [] }).error).toBe('Validation failed');
   });
@@ -227,6 +255,34 @@ describe('formatZodError', () => {
     // not just the union's own generic message.
     expect(body.error).not.toBe('target: Invalid input');
     expect(JSON.stringify(body.details.fieldErrors)).toContain('target.deviceId');
+  });
+
+  it('never surfaces a regex pattern from a message-less .regex() (#8369)', () => {
+    // zod v4's default regex message is "Invalid string: must match pattern
+    // /^.../" — the raw pattern is an implementation detail, not user copy.
+    // Many schemas still call .regex() without a message, so the formatter
+    // scrubs it centrally; explicit messages pass through untouched.
+    const schema = z.object({
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+      batchSize: z.union([z.number().positive(), z.string().regex(/^\d+%$/)]),
+      slug: z.string().regex(/^[a-z]+$/, 'Use lowercase letters only'),
+    });
+    const parsed = schema.safeParse({ color: 'red', batchSize: '25pct', slug: 'ABC' });
+    expect(parsed.success).toBe(false);
+    const result = formatZodError(parsed.error!);
+    const wire = JSON.stringify(result);
+    expect(wire).not.toContain('/^');
+    expect(wire).not.toMatch(/must match pattern/i);
+    expect(result.details.fieldErrors.color).toEqual(['Invalid format']);
+    expect(result.details.fieldErrors.slug).toEqual(['Use lowercase letters only']);
+  });
+
+  it('leaves non-regex format messages alone (#8369)', () => {
+    const parsed = z.object({ email: z.string().email() }).safeParse({ email: 'nope' });
+    expect(parsed.success).toBe(false);
+    const original = parsed.error!.issues[0]!.message;
+    expect(original).not.toBe('Invalid format');
+    expect(formatZodError(parsed.error!).details.fieldErrors.email).toEqual([original]);
   });
 
   it('collapses duplicate messages produced by identical union branches', () => {

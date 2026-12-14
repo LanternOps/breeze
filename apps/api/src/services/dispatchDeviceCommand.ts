@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { db, getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
 import { devices } from '../db/schema';
-import { sendCommandToAgent } from '../routes/agentWs';
+import { dispatchCommandToAgent, dispatchDisposition, type DispatchDisposition } from './agentCommandRelay';
 import { refreshPayloadForDelivery } from './commandDelivery';
 import { POWER_STATE_BARRIER_TYPES } from './commandClaimEligibility';
 import {
@@ -13,14 +13,26 @@ import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './comman
 import { queueCommand, type CommandPayload, type QueuedCommand } from './commandQueue';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
-import { backupWriteHelperRefusal } from './backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from './backupWriteHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
+import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from './restartSuspendFence';
 import { captureException } from './sentry';
+import { CommandTypes } from './commandTypes';
+import {
+  findDevicesOutsideRequesterScriptAuthority,
+  REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+  REQUESTER_NO_SCRIPT_AUTHORITY_REASON,
+} from './scriptRequesterAuthority';
 import {
   isParkedDeliverableCommandType,
   isParkedDevice,
   PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE,
 } from './unassignedPool/deliveryEligibility';
+import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
 import type { AiOriginRef } from '@breeze/shared';
@@ -60,14 +72,19 @@ export type DispatchDeviceCommandResult =
       ok: true;
       command: QueuedCommand;
       /**
-       * `delivered` = pushed over the live socket now. `queued_live` = device is
-       * online but the push did not happen (no socket, push failed, or
-       * preferHeartbeat); the next heartbeat claims it. `queued_offline` = the
-       * device was not online at enqueue. `cancelled` = the push's claim-time
-       * eligibility check (the same one the heartbeat claim runs) refused and
-       * terminalised the row; it will never be delivered — see `cancelReason`.
+       * `delivered` = pushed over the live socket now (on this instance or,
+       * through the relay, on the one that owns it). `indeterminate` = the push
+       * may have reached the agent (a relay whose enqueue or ack could not be
+       * confirmed): the row stays claimed (`sent`) and the result or the
+       * reaper settles it; treat it like `queued_live`, never as offline.
+       * `queued_live` = device is online but the push did not happen (no
+       * socket, push failed, or preferHeartbeat); the next heartbeat claims it.
+       * `queued_offline` = the device was not online at enqueue. `cancelled` =
+       * the push's claim-time eligibility check (the same one the heartbeat
+       * claim runs) refused and terminalised the row; it will never be
+       * delivered — see `cancelReason`.
        */
-      delivery: 'delivered' | 'queued_offline' | 'queued_live' | 'cancelled';
+      delivery: 'delivered' | 'indeterminate' | 'queued_offline' | 'queued_live' | 'cancelled';
       /** Present only when `delivery` is `cancelled`: `device_commands.result.reason`. */
       cancelReason?: string;
       /** NULL for a `reject` policy: those rows stay on the legacy execution clock. */
@@ -91,8 +108,18 @@ export type DispatchDeviceCommandResult =
         | 'device_decommissioned'
         /** The device is parked in a holding org: lifecycle removal only. */
         | 'device_pending_assignment'
+        /** The device's organization or partner is not active: removal and teardown only. */
+        | 'tenant_inactive'
         | 'trust_denied'
-        | 'backup_helper_update_required';
+        | 'backup_helper_update_required'
+        /** #12321: the payload carries the server-only BitLocker-suspend key. */
+        | 'bitlocker_suspend_not_allowed'
+        /**
+         * #13624: a `script` command whose requester the delivery-time check
+         * would cancel for (no membership granting scripts:execute on the
+         * device). See scriptRequesterAuthority.ts.
+         */
+        | typeof REQUESTER_NO_SCRIPT_AUTHORITY_REASON;
       error: string;
       trust?: { capability: 'device_execute'; reason: string };
     };
@@ -182,6 +209,11 @@ async function prepareDeviceCommand(
   input: DispatchDeviceCommandInput,
   policy: OfflinePolicy,
 ): Promise<PreparedDeviceCommand | Extract<DispatchDeviceCommandResult, { ok: false }>> {
+  // #12321: refused before the device read, for every type, so a caller's
+  // payload can never reach the table with the BitLocker-suspend key.
+  if (payloadCarriesRestartSuspendKey(input.payload)) {
+    return { ok: false, code: 'bitlocker_suspend_not_allowed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE };
+  }
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);
   if (!device) return { ok: false, code: 'device_not_found', error: 'Device not found' };
 
@@ -210,6 +242,12 @@ async function prepareDeviceCommand(
     return { ok: false, code: 'device_pending_assignment', error: PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE };
   }
 
+  // A device of a tenant that is not active receives removal and teardown
+  // only. Same place and reason as the parked refusal above.
+  if (!(await deviceTenantAcceptsCommand({ deviceId: input.deviceId, commandType: input.type }))) {
+    return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
+  }
+
   // OFFLINE-REJECT COMES BEFORE TRUST, deliberately (#5128 review round 2, M).
   // Four backup routes classify a failure by the `Device is <status>, cannot
   // execute command` prefix (routes/backup/vmrestore.ts, restore.ts,
@@ -231,6 +269,17 @@ async function prepareDeviceCommand(
     throw e;
   }
 
+  // #13624: a `script` command is revalidated at delivery against its
+  // requester's live authority (scriptCommandRevalidation.ts). Apply the same
+  // rule now, before the row exists, so a requester it would cancel for is
+  // told why instead of getting a command that is cancelled on delivery.
+  if (input.type === CommandTypes.SCRIPT && input.userId) {
+    const outside = await findDevicesOutsideRequesterScriptAuthority(input.userId, [device]);
+    if (outside.size > 0) {
+      return { ok: false, code: REQUESTER_NO_SCRIPT_AUTHORITY_REASON, error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE };
+    }
+  }
+
   const payload = input.payload ?? {};
 
   // A storage read or a backup to S3 storage for a helper that cannot use a
@@ -243,7 +292,9 @@ async function prepareDeviceCommand(
   // snapshot attestation (services/backupRestoreGate.ts); delivery re-checks.
   const helperRefusal = backupReadHelperRefusal(input.type, payload, device.backupReadProtocolVersion)
     ?? backupWriteHelperRefusal(input.type, payload, device.backupWriteProtocolVersion)
-    ?? restoreIntegrityHelperRefusal(input.type, device.backupIntegrityProtocolVersion);
+    ?? restoreIntegrityHelperRefusal(input.type, device.backupIntegrityProtocolVersion)
+    ?? hypervStagingHelperRefusal(input.type, payload, device.backupWriteProtocolVersion)
+    ?? hypervCheckpointHelperRefusal(input.type, payload, device.backupHypervCheckpointProtocolVersion);
   if (helperRefusal) {
     return { ok: false, code: 'backup_helper_update_required', error: helperRefusal };
   }
@@ -273,8 +324,8 @@ async function deliverPreparedDeviceCommand(
   // queued reboot could land in the middle of a running script.
   //
   // Review round 2 (J): a blanket skip was too blunt. `maintenanceRebootWorker`
-  // and the fleet-findings dispatch map both issue reboots that ALWAYS pushed
-  // before #5128, and downgrading them to "wait for the next heartbeat" delays
+  // (Linux, until #9181 moved it onto schedule_reboot) and the fleet-findings
+  // dispatch map both issued reboots that ALWAYS pushed before #5128, and downgrading them to "wait for the next heartbeat" delays
   // a maintenance-window reboot by a whole heartbeat interval. So apply the
   // barrier's actual condition instead: push only when nothing is in flight on
   // this device, which is exactly what the heartbeat claim checks.
@@ -309,12 +360,30 @@ async function deliverPreparedDeviceCommand(
   const prepared = fresh
     ? decryptCommandForDelivery({ id: command.id, type: input.type, deviceId: input.deviceId, payload: fresh })
     : null;
-  const sent = prepared ? sendCommandToAgent(device.agentId, toAgentCommandFrame(prepared)) : false;
-  if (sent) {
+  // #8318 §6.4: push to the agent_id read IN the claim, not to the one read
+  // by prepareDeviceCommand before it — a reattach confirm between the two
+  // changes who owns the row.
+  //
+  // #4142: through the relay facade, so an agent whose socket lives on another
+  // instance is reached instead of reported unpushed. Inside a held DB context
+  // the facade refuses the relay (not delivered, released below), exactly what
+  // the socket-local send answered for a remote agent before.
+  let disposition: DispatchDisposition = 'not_delivered';
+  if (prepared) {
+    try {
+      disposition = dispatchDisposition(await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(prepared)));
+    } catch (err) {
+      // The facade never rejects; if it does, the frame may have gone out, so
+      // the claim is kept (a release could deliver the command twice).
+      captureException(err instanceof Error ? err : new Error(String(err)));
+      disposition = 'uncertain';
+    }
+  }
+  if (disposition !== 'not_delivered') {
     return {
       ok: true,
       command: { ...command, status: 'sent', executedAt: claimed.executedAt } as QueuedCommand,
-      delivery: 'delivered',
+      delivery: disposition === 'delivered' ? 'delivered' : 'indeterminate',
       deliverBy,
     };
   }
@@ -327,7 +396,9 @@ async function deliverPreparedDeviceCommand(
   // recoverable; throwing here would 500 a request whose write already
   // committed.
   try {
-    await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+    // A savepoint when a context is held: the caller's transaction also holds
+    // the queued command, so a failed release must not fail its commit (#11225).
+    await withSystemDbAccessContextIsolated(() => releaseClaimedCommandDelivery(command.id, claimed.executedAt));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(

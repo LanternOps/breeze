@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import {
@@ -9,10 +9,16 @@ import {
   auditBaselineResults,
   devices,
 } from '../db/schema';
-import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { authMiddleware, hasSatisfiedMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { CommandTypes, queueCommandForExecution } from '../services/commandQueue';
+import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../services/tenantWorkEligibility';
 import { getTemplateSettings } from '../services/auditBaselineService';
+import {
+  applyRequestBaselineMatch,
+  baselineApplyRecord,
+  checkApplyRequestBaseline,
+} from '../services/auditBaselineApplyBinding';
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { resolveOrgId } from './networkShared';
 import { canAccessSite, type UserPermissions } from '../services/permissions';
@@ -107,6 +113,15 @@ function mapApplyApprovalRow(row: ApplyApprovalRow) {
 
 function normalizeDeviceIds(deviceIds: string[]): string[] {
   return Array.from(new Set(deviceIds)).sort((left, right) => left.localeCompare(right));
+}
+
+/** Distinct, sorted device ids stored on an apply request; [] when absent or malformed. */
+function approvedDeviceIdsFromPayload(approval: Pick<ApplyApprovalRow, 'requestPayload'>): string[] {
+  const payload = approval.requestPayload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const deviceIds = (payload as Record<string, unknown>).deviceIds;
+  if (!Array.isArray(deviceIds)) return [];
+  return normalizeDeviceIds(deviceIds.filter((id): id is string => typeof id === 'string'));
 }
 
 function inaccessibleDeviceIdsForSites(
@@ -588,6 +603,8 @@ auditBaselineRoutes.post(
       baselineId: baseline.id,
       deviceIds: normalizeDeviceIds(body.deviceIds),
       eligibleDeviceIds: normalizeDeviceIds(eligibleDeviceIds),
+      // What the approver approves: the baseline's settings as they are now.
+      ...baselineApplyRecord(baseline),
     };
 
     const [approval] = await db
@@ -670,20 +687,72 @@ auditBaselineRoutes.get(
       .select({
         approval: auditBaselineApplyApprovals,
         baselineName: auditBaselines.name,
+        baselineOsType: auditBaselines.osType,
+        baselineProfile: auditBaselines.profile,
+        baselineSettings: auditBaselines.settings,
       })
       .from(auditBaselineApplyApprovals)
       .innerJoin(auditBaselines, eq(auditBaselineApplyApprovals.baselineId, auditBaselines.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(auditBaselineApplyApprovals.createdAt));
 
+    // Site axis (app layer only), as the per-device read and the writers
+    // apply it: a site-restricted reader sees a request only when every device
+    // it names is in one of the reader's sites. A device no longer found is
+    // treated as outside them.
+    const permissions = c.get('permissions') as UserPermissions | undefined;
+    const readable = await siteReadableDeviceIds(
+      rows.flatMap((row) => approvedDeviceIdsFromPayload(row.approval)),
+      permissions,
+    );
+    const visibleRows = readable === null
+      ? rows
+      : rows.filter((row) => approvedDeviceIdsFromPayload(row.approval).every((id) => readable.has(id)));
+
     return c.json({
-      data: rows.map((row) => ({
+      data: visibleRows.map((row) => ({
         ...mapApplyApprovalRow(row.approval),
         baselineName: row.baselineName,
+        // Whether the baseline still matches what the request recorded; a
+        // request that does not match can no longer be approved or applied.
+        baselineMatch: applyRequestBaselineMatch(row.approval.requestPayload, {
+          osType: row.baselineOsType,
+          profile: row.baselineProfile,
+          settings: row.baselineSettings,
+        }),
       })),
     });
   }
 );
+
+const DEVICE_LOOKUP_BATCH_SIZE = 5000;
+
+/**
+ * The named devices a site-restricted reader may see: those that exist and sit
+ * in one of the reader's sites. Null when the reader is not site-restricted.
+ * The apply-request list and the reject decision both use it, so a request a
+ * reader cannot list is one it cannot decide either.
+ */
+async function siteReadableDeviceIds(
+  deviceIds: string[],
+  permissions: UserPermissions | undefined,
+): Promise<Set<string> | null> {
+  if (!permissions?.allowedSiteIds) return null;
+  const named = normalizeDeviceIds(deviceIds);
+  // The list passes every id across the whole request history, so look them
+  // up in batches that stay well under the driver's bind-parameter limit.
+  const namedDevices: Array<{ id: string; siteId: string | null }> = [];
+  for (let start = 0; start < named.length; start += DEVICE_LOOKUP_BATCH_SIZE) {
+    const batch = named.slice(start, start + DEVICE_LOOKUP_BATCH_SIZE);
+    namedDevices.push(...await db
+      .select({ id: devices.id, siteId: devices.siteId })
+      .from(devices)
+      .where(inArray(devices.id, batch)));
+  }
+  return new Set(namedDevices
+    .filter((device) => inaccessibleDeviceIdsForSites([device], permissions).length === 0)
+    .map((device) => device.id));
+}
 
 auditBaselineRoutes.post(
   '/apply-requests/:approvalId/decision',
@@ -695,6 +764,13 @@ auditBaselineRoutes.post(
     const auth = c.get('auth');
     const { approvalId } = c.req.valid('param');
     const body = c.req.valid('json');
+
+    // Approving authorizes a configuration change on every target device, so
+    // it needs a satisfied MFA step. Checked before any lookup so a refusal
+    // touches no rows. Rejecting grants nothing and stays available without it.
+    if (body.decision === 'approved' && !hasSatisfiedMfa(auth)) {
+      return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
+    }
 
     const orgResult = resolveOrgId(auth, body.orgId);
     if ('error' in orgResult) {
@@ -721,6 +797,15 @@ auditBaselineRoutes.post(
       return c.json({ error: 'Apply approval request not found' }, 404);
     }
 
+    // Both decisions are bound to the reader's sites the way the list is: a
+    // request naming a device outside them is not listed to the reader, and is
+    // not found here, before its status or expiry says anything about it.
+    const requestDeviceIds = approvedDeviceIdsFromPayload(approval);
+    const readableDeviceIds = await siteReadableDeviceIds(requestDeviceIds, c.get('permissions') as UserPermissions | undefined);
+    if (readableDeviceIds !== null && !requestDeviceIds.every((id) => readableDeviceIds.has(id))) {
+      return c.json({ error: 'Apply approval request not found' }, 404);
+    }
+
     if (approval.status !== 'pending') {
       return c.json({ error: `Apply request is already ${approval.status}` }, 409);
     }
@@ -741,27 +826,60 @@ auditBaselineRoutes.post(
       return c.json({ error: 'Requester cannot approve their own apply request' }, 400);
     }
 
-    // Separation-of-duties: a site-restricted approver may only approve a
-    // request whose target devices fall entirely within their site scope.
-    // (Denying grants nothing, so the deny path is intentionally not site-gated.)
+    // Approval is a decision about a specific device set, so every requested
+    // device must still resolve within the request's org; a target removed
+    // (decommissioned or deleted) or moved away since the request was made
+    // fails closed. Separation-of-duties: a site-restricted approver may only
+    // approve a request whose target devices fall entirely within their site
+    // scope. (A reject is site-bound above, like the list; it is not
+    // target-gated, since denying grants nothing.)
     if (body.decision === 'approved') {
-      const payload = (approval.requestPayload ?? {}) as { deviceIds?: unknown };
-      const targetDeviceIds = Array.isArray(payload.deviceIds)
-        ? payload.deviceIds.filter((id): id is string => typeof id === 'string')
-        : [];
+      const targetDeviceIds = approvedDeviceIdsFromPayload(approval);
 
-      if (targetDeviceIds.length > 0) {
-        const targetDevices = await db
-          .select({ id: devices.id, siteId: devices.siteId })
-          .from(devices)
-          .where(and(
-            eq(devices.orgId, approval.orgId),
-            inArray(devices.id, targetDeviceIds),
-          ));
+      if (targetDeviceIds.length === 0) {
+        return c.json({
+          error: 'Apply request has no target devices; ask the requester to submit a new apply request',
+        }, 409);
+      }
 
-        if (inaccessibleDeviceIdsForSites(targetDevices, c.get('permissions') as UserPermissions | undefined).length > 0) {
-          return c.json({ error: 'Access to one or more device sites denied' }, 403);
-        }
+      const targetDevices = await db
+        .select({ id: devices.id, siteId: devices.siteId })
+        .from(devices)
+        .where(and(
+          eq(devices.orgId, approval.orgId),
+          inArray(devices.id, targetDeviceIds),
+          ne(devices.status, 'decommissioned'),
+        ));
+
+      if (targetDevices.length !== targetDeviceIds.length) {
+        return c.json({
+          error: 'One or more target devices no longer exist in this organization; ask the requester to submit a new apply request',
+        }, 409);
+      }
+
+      if (inaccessibleDeviceIdsForSites(targetDevices, c.get('permissions') as UserPermissions | undefined).length > 0) {
+        return c.json({ error: 'Access to one or more device sites denied' }, 403);
+      }
+
+      // The approver approves the baseline settings the request recorded; if
+      // the baseline was edited since, this approval would cover something
+      // else, so it is refused and a new request is needed.
+      const [baseline] = await db
+        .select()
+        .from(auditBaselines)
+        .where(and(
+          eq(auditBaselines.id, approval.baselineId),
+          eq(auditBaselines.orgId, approval.orgId),
+        ))
+        .limit(1);
+
+      if (!baseline) {
+        return c.json({ error: 'Baseline not found' }, 404);
+      }
+
+      const baselineCheck = checkApplyRequestBaseline(approval.requestPayload, baseline);
+      if (!baselineCheck.ok) {
+        return c.json({ error: baselineCheck.error, code: baselineCheck.code }, baselineCheck.status);
       }
     }
 
@@ -773,11 +891,16 @@ auditBaselineRoutes.post(
         approvedAt: body.decision === 'approved' ? now : null,
         updatedAt: now,
       })
-      .where(eq(auditBaselineApplyApprovals.id, approval.id))
+      // Only a still-pending row may be decided: a concurrent decision or the
+      // expiry flip that landed first wins, and this one is refused.
+      .where(and(
+        eq(auditBaselineApplyApprovals.id, approval.id),
+        eq(auditBaselineApplyApprovals.status, 'pending'),
+      ))
       .returning();
 
     if (!updated) {
-      return c.json({ error: 'Failed to update apply approval request' }, 500);
+      return c.json({ error: 'Apply request was already decided' }, 409);
     }
 
     writeRouteAudit(c, {
@@ -850,6 +973,7 @@ auditBaselineRoutes.post(
       .where(and(
         eq(devices.orgId, baseline.orgId),
         inArray(devices.id, body.deviceIds),
+        ne(devices.status, 'decommissioned'),
       ));
 
     if (targetDevices.length === 0) {
@@ -923,22 +1047,25 @@ auditBaselineRoutes.post(
       return c.json({ error: 'Apply approval request has expired' }, 409);
     }
 
-    let approvedDeviceIds: string[] | null = null;
-    if (
-      approval.requestPayload &&
-      typeof approval.requestPayload === 'object' &&
-      !Array.isArray(approval.requestPayload)
-    ) {
-      const payload = approval.requestPayload as Record<string, unknown>;
-      if (Array.isArray(payload.deviceIds)) {
-        approvedDeviceIds = normalizeDeviceIds(
-          payload.deviceIds.filter((value): value is string => typeof value === 'string')
-        );
-      }
+    const approvedDeviceIds = approvedDeviceIdsFromPayload(approval);
+    if (approvedDeviceIds.length === 0 || !sameDeviceSet(approvedDeviceIds, normalizedDeviceIds)) {
+      return c.json({ error: 'Apply request targets do not match the approved device set' }, 409);
     }
 
-    if (!approvedDeviceIds || !sameDeviceSet(approvedDeviceIds, normalizedDeviceIds)) {
-      return c.json({ error: 'Apply request targets do not match the approved device set' }, 409);
+    // The approval covered this exact device set; if any of it no longer
+    // resolves (removed or moved since approval), refuse rather than apply to
+    // a smaller set. The approval stays unconsumed.
+    if (targetDevices.length !== approvedDeviceIds.length) {
+      return c.json({
+        error: 'One or more target devices no longer exist in this organization; ask the requester to submit a new apply request',
+      }, 409);
+    }
+
+    // The settings sent below are the ones on `baseline` as loaded above; they
+    // must be the settings the request recorded and the approver approved.
+    const baselineCheck = checkApplyRequestBaseline(approval.requestPayload, baseline);
+    if (!baselineCheck.ok) {
+      return c.json({ error: baselineCheck.error, code: baselineCheck.code }, baselineCheck.status);
     }
 
     // Atomically consume the approval before queuing commands to prevent double-consume (TOCTOU).
@@ -961,7 +1088,7 @@ auditBaselineRoutes.post(
     }
 
     const queued: Array<{ deviceId: string; commandId: string }> = [];
-    const failed: Array<{ deviceId: string; error: string }> = [];
+    const failed: Array<{ deviceId: string; error: string; code?: typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE }> = [];
 
     for (const device of eligible) {
       const result = await queueCommandForExecution(
@@ -989,6 +1116,7 @@ auditBaselineRoutes.post(
         failed.push({
           deviceId: device.id,
           error: result.error ?? 'Unable to queue command',
+          ...(isTenantInactiveRefusal(result) ? { code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE } : {}),
         });
       }
     }

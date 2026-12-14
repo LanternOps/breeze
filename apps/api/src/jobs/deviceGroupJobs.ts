@@ -40,13 +40,16 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Job, Queue, Worker } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
+import { Counter } from 'prom-client';
+import { metricsRegistry } from '../services/metricsRegistry';
+import { captureException } from '../services/sentry';
 import {
   createDeviceChangeEvent,
   emitDeviceChange,
@@ -83,9 +86,12 @@ export const DEVICE_GROUP_REEVALUATION_QUEUE = 'device-group-reevaluation';
 const JOB_NAME = 'group-reevaluation';
 
 /**
- * Only the two event types a request path can produce. `device.deleted` is
- * handled synchronously by the cascade, and the hardware/network/software
- * variants have no wired producer yet (see the PR body's unwired list).
+ * Only two event types: `device.created` evaluates every dynamic group in the
+ * device's org (enrolment, provisioning, and org moves); `device.updated`
+ * evaluates only groups whose `filter_fields_used` overlap the changed fields.
+ * Hardware and software producers send `device.updated` with dotted fields:
+ * `hardware.health` and the `software.installed`, `software.notInstalled`,
+ * `software.version`, and `software.vendor` inventory predicates.
  */
 export type DeviceGroupReevaluationEventType = 'device.created' | 'device.updated';
 
@@ -247,12 +253,140 @@ export function requestDeviceGroupReevaluation(
   request: DeviceGroupReevaluationRequest,
 ): Promise<string | null> {
   return scheduleDeviceGroupReevaluation(request).catch((error) => {
+    // Non-fatal for the writer, but the device's dynamic groups stay as they
+    // were until its next change: report it, not only log it.
     console.error(
       `[DeviceGroupJobs] Failed to enqueue group re-evaluation for device ${request.deviceId}:`,
       error,
     );
+    captureException(error, undefined, { org_id: request.orgId }, { fingerprint: ['device-group-reevaluation-enqueue-failed'] });
     return null;
   });
+}
+
+/** Per-device tail of the after-commit enqueue chain; removed once the tail settles. */
+const afterCommitEnqueueChains = new Map<string, Promise<unknown>>();
+
+/**
+ * Like `requestDeviceGroupReevaluation`, but enqueues only once the caller's
+ * OUTERMOST transaction has committed, and drops the request if that
+ * transaction rolls back. A savepoint that rolls back inside a transaction
+ * that still commits does NOT cancel it (see `runAfterDbContextCommit`) — the
+ * site-move conflict path and an importer row failing after its value write
+ * both hit this — so the job can run for a write that did not land. That is
+ * harmless: re-evaluation reads current state and is idempotent.
+ *
+ * For writers whose transaction can outlive `DEVICE_GROUP_REEVALUATION_DELAY_MS`
+ * — the custom-field CSV importer writes up to `MAX_IMPORT_ROWS` (1000)
+ * devices, each in its own savepoint, inside ONE request transaction — the
+ * delay alone does not close the commit race: the job would run against the
+ * pre-import snapshot, "succeed", and never retry. Deferring the enqueue to
+ * after commit makes the delay irrelevant. Producers: PATCH /devices/:id, the
+ * `manage_tags` AI tool, `persistDeviceCustomFieldValues` (all application-level
+ * custom-field value writers), device site moves, fleet-design role apply and
+ * rollback, POST /devices/:id/move-org, and `ingestSoftwareInventoryReport`.
+ * With no DB context held the enqueue starts immediately.
+ *
+ * Enqueues for one device are SERIALIZED in-process. A single PATCH that
+ * edits tags and a custom field registers two of these, and both start on the
+ * same tick after commit. `scheduleDeviceGroupReevaluation` is a
+ * read-then-write (getJob, then add or updateData), so racing it, both calls
+ * see "no job", both `add` under the same jobId, and BullMQ keeps only the
+ * first — dropping the second request's changed fields. Chained, the second
+ * finds the first's job and merges into it. (Cross-process races were already
+ * possible for the heartbeat path and are unchanged.)
+ *
+ * `runAfterDbContextCommit` is looked up on the module object at call time for
+ * the same reason as `runWithSystemDbAccess`.
+ */
+export function requestDeviceGroupReevaluationAfterCommit(
+  request: DeviceGroupReevaluationRequest,
+): void {
+  dbModule.runAfterDbContextCommit(`deviceGroupReevaluation.${request.reason}`, () => {
+    const previous = afterCommitEnqueueChains.get(request.deviceId) ?? Promise.resolve();
+    // `requestDeviceGroupReevaluation` never rejects, so neither does the chain.
+    const current = previous.then(() => requestDeviceGroupReevaluation(request));
+    afterCommitEnqueueChains.set(request.deviceId, current);
+    void current.then(() => {
+      if (afterCommitEnqueueChains.get(request.deviceId) === current) {
+        afterCommitEnqueueChains.delete(request.deviceId);
+      }
+    });
+    return current;
+  });
+}
+
+/**
+ * A `RETURNING` field that yields the status a `devices` UPDATE replaced, read
+ * in the same statement: the scalar subquery runs on the statement's snapshot,
+ * which does not include the statement's own write. Use it only on an UPDATE
+ * of the unaliased `devices` table. The outer column is spelled out as
+ * `"devices"."id"` rather than interpolated: drizzle renders interpolated
+ * columns unqualified in a single-table statement, and a bare `"id"` here would
+ * bind to `prev` (#9692).
+ *
+ * If another transaction changed the status after this statement's snapshot
+ * was taken and committed before the row lock was granted, the value is the
+ * one from before that write. That writer requests its own re-evaluation, and
+ * the job reads the device's current state when it runs, so membership still
+ * ends on the final status.
+ */
+export function previousDeviceStatus(): SQL<string | null> {
+  return sql<string | null>`(SELECT prev.status::text FROM devices AS prev WHERE prev.id = "devices"."id")`;
+}
+
+/**
+ * Called by every `devices.status` writer after its write. Does nothing when
+ * the status did not change (`from === to`, e.g. an online device's heartbeat).
+ * Otherwise requests a `device.updated` re-evaluation with `changedFields:
+ * ['status']`, so only dynamic groups whose rule uses `status` are evaluated.
+ *
+ * The enqueue goes through `requestDeviceGroupReevaluationAfterCommit`: it waits
+ * for the caller's outermost transaction to commit (and is dropped if it rolls
+ * back), and starts at once when the caller holds no DB context. A device that
+ * flaps coalesces into its one per-device job during the delay window.
+ *
+ * `from` is null when the writer could not read the previous status; that
+ * counts as a transition.
+ */
+export function requestStatusTransitionReevaluation(args: {
+  deviceId: string;
+  orgId: string;
+  from: string | null;
+  to: string;
+}): void {
+  if (args.from === args.to) return;
+  requestDeviceGroupReevaluationAfterCommit({
+    deviceId: args.deviceId,
+    orgId: args.orgId,
+    eventType: 'device.updated',
+    changedFields: ['status'],
+    reason: 'status_transition',
+  });
+}
+
+export const DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC = 'breeze_device_group_reeval_changed_field_total';
+
+/**
+ * The changed fields per-device re-evaluation jobs carry, once per field per
+ * processed job (#13184 W1a): the field mix the org-group benchmark's rule mix
+ * is read from. Every `custom.*` field counts under `custom` (custom field
+ * keys are tenant-chosen, so they never become label values); a created
+ * device counts under `device.created`.
+ */
+const changedFieldCounter: Counter<'field'> =
+  (metricsRegistry.getSingleMetric(DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC) as Counter<'field'> | undefined)
+  ?? new Counter({
+    name: DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC,
+    help: 'Changed fields carried by processed per-device device group re-evaluation jobs, once per field per job (#13184)',
+    labelNames: ['field'],
+    registers: [metricsRegistry],
+  });
+
+function countChangedFields(data: DeviceGroupReevaluationJobData): void {
+  const labels = new Set((data.changedFields ?? []).map((field) => (field.startsWith('custom.') ? 'custom' : field)));
+  if (data.eventType === 'device.created') labels.add('device.created');
+  for (const field of labels) changedFieldCounter.inc({ field });
 }
 
 /**
@@ -285,16 +419,18 @@ export async function processDeviceGroupReevaluation(
     // Without the delay this branch would also swallow "committing right now",
     // silently dropping the evaluation with no error and no retry.
     //
-    // EXCEPT on device.created: that row must exist, and the one way it can be
-    // missing after the delay is an enrolment transaction still open past 5s
-    // (hosted `issueMtlsCertForDevice` is an unbounded Cloudflare fetch) or
-    // rolled back. Completing here would drop the device's first-ever
-    // evaluation with nothing to rescue it later, so throw: `attempts` retries
-    // with backoff, and a genuine rollback ends in removeOnFail retention
-    // where it is visible — never a silent no-op (#5039 round-3 review).
+    // EXCEPT on device.created: the row may be missing because an enrolment
+    // transaction is still open past 5s (hosted `issueMtlsCertForDevice` is an
+    // unbounded Cloudflare fetch) or rolled back. Org moves and parked-device
+    // assignment use this event too, so a device deleted after its move also
+    // lands here. Completing would risk dropping an enrolling device's
+    // first-ever evaluation with nothing to rescue it later, so throw:
+    // `attempts` retries with backoff, and a genuine rollback (or deletion)
+    // ends in removeOnFail retention where it is visible — never a silent
+    // no-op (#5039 round-3 review).
     if (data.eventType === 'device.created') {
       throw new Error(
-        `device.created re-evaluation found no row for device ${data.deviceId}; retrying (enrolment not yet committed?)`,
+        `device.created re-evaluation (reason ${data.reason}) found no row for device ${data.deviceId}; retrying (enrolment not yet committed, or the device was deleted after a move?)`,
       );
     }
     return { evaluated: false, orgId: null };
@@ -304,6 +440,7 @@ export async function processDeviceGroupReevaluation(
   // index.ts's bootstrap — without this the handler registry would be empty and
   // every job would be a silent no-op. Idempotent.
   initializeDeviceEventHandlers();
+  countChangedFields(data);
 
   await emitDeviceChange(
     createDeviceChangeEvent(data.eventType, data.deviceId, device.orgId, data.changedFields ?? []),

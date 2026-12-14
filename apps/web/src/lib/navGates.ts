@@ -1,5 +1,6 @@
-import type { PermissionGrant } from '@breeze/shared';
+import type { FeatureKey, PermissionGrant } from '@breeze/shared';
 import { hasPermission } from './permissions';
+import { isFeatureHiddenForViewer } from './featureMaturity';
 import type { Permission } from '../stores/auth';
 
 /**
@@ -19,8 +20,12 @@ export interface NavGate {
   partnerScopeOnly?: boolean;
   /** Shown only when the partner has AI for Office enabled. */
   requiresAiForOffice?: boolean;
+  /** Shown only when the server has Wisp enabled (`wispEnabled` on /orgs/partners/me). */
+  requiresWisp?: boolean;
   /** #5216 W01: gated on the SERVER's TOOL_SOURCES_ENABLED via /config. */
   requiresToolSources?: boolean;
+  /** #5218: gated on the SERVER's FLOWS_ENABLED via /config. */
+  requiresFlows?: boolean;
   /** Gated on the SERVER's PRE_ASSIGNMENT_ENROLLMENT_ENABLED via /config. */
   requiresPreAssignment?: boolean;
   /** Hidden unless the user holds this permission (hidden while loading). */
@@ -35,6 +40,18 @@ export interface NavGate {
    * Unknown counts as not capable: these are full-partner-admin surfaces.
    */
   requiresPartnerWideAdmin?: boolean;
+  /**
+   * Shown only when the named runtime extension is loaded for this user, i.e.
+   * its registry entry contributes navigation under `/extensions/<name>/`
+   * (`useExtensionNavigation`). Surfaces that don't read the registry leave
+   * `loadedExtensions` unset, so these entries stay hidden there.
+   */
+  requiresExtension?: string;
+  /**
+   * Feature maturity registry key. A hidden key hides the entry unless the
+   * server previews it; a beta key never hides, it only adds the Beta tag.
+   */
+  feature?: FeatureKey;
 }
 
 export interface NavGateContext {
@@ -44,20 +61,45 @@ export interface NavGateContext {
   /** Read lazily: only consulted for `partnerScopeOnly` entries. */
   getScope: () => string | null;
   toolSourcesEnabled: boolean;
+  /** Only consulted for `requiresFlows` entries; unknown ⇒ hidden. */
+  flowsEnabled?: boolean;
   /** Only consulted for `requiresPreAssignment` entries; unknown ⇒ hidden. */
   preAssignmentEnabled?: boolean;
   aiForOfficeEnabled: boolean;
+  /** Only consulted for `requiresWisp` entries; unknown ⇒ hidden. */
+  wispEnabled?: boolean;
   serviceManagementMode: string | null | undefined;
   /** From the auth store; only consulted for `requiresPartnerWideAdmin` entries. */
   canManagePartnerWide?: boolean;
+  /** Extension names with loaded navigation; only consulted for `requiresExtension` entries; unknown ⇒ hidden. */
+  loadedExtensions?: readonly string[];
+  /** `previewFeatures` from /config (featuresStore). Absent counts as [], so every hidden feature stays hidden. */
+  previewFeatures?: readonly string[];
+}
+
+/**
+ * Where a nav entry links. An entry with `hrefWhenFlows` (the one Automations
+ * entry, #12437) points there only while the server's Flows flag is known to be
+ * on; unknown or off falls back to `href`, so nothing links a page that would
+ * answer 404.
+ */
+export function navItemHref(
+  item: { href: string; hrefWhenFlows?: string },
+  flowsEnabled: boolean | undefined,
+): string {
+  return item.hrefWhenFlows && flowsEnabled === true ? item.hrefWhenFlows : item.href;
 }
 
 export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
+  if (gate.feature && isFeatureHiddenForViewer(gate.feature, ctx.previewFeatures)) return false;
   if (gate.requiresAutopay && ctx.autopayEnabled !== true) return false;
   if (gate.requiresModule === 'service_management' && ctx.serviceManagementMode !== 'native') return false;
   if (gate.requiresAiForOffice && !ctx.aiForOfficeEnabled) return false;
+  if (gate.requiresWisp && ctx.wispEnabled !== true) return false;
   if (gate.requiresToolSources && !ctx.toolSourcesEnabled) return false;
+  if (gate.requiresFlows && ctx.flowsEnabled !== true) return false;
   if (gate.requiresPreAssignment && ctx.preAssignmentEnabled !== true) return false;
+  if (gate.requiresExtension && !ctx.loadedExtensions?.includes(gate.requiresExtension)) return false;
   if (gate.platformAdminOnly && !ctx.isPlatformAdmin) return false;
   if (gate.requiresPartnerWideAdmin && ctx.canManagePartnerWide !== true) return false;
   if (gate.partnerScopeOnly) {

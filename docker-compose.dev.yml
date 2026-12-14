@@ -1,5 +1,14 @@
 # Development Docker Compose with mounted code for hot-reloading
 # Usage: docker compose -f docker-compose.dev.yml up
+#
+# Host ports bind to 127.0.0.1 only (#9382): this stack ships fixed throwaway
+# credentials (Postgres breeze/breeze, RustFS rustfsadmin/rustfsadmin), and a bare
+# "5432:5432" publishes on every interface, so on a laptop on shared Wi-Fi the
+# dev database and object store are reachable from the LAN. Docker publishes
+# through its own NAT rules, so a host ufw/firewalld rule does not cover it.
+# Set BREEZE_DEV_BIND_ADDR (e.g. 0.0.0.0) to publish on another interface, and
+# change these passwords first if you do. Matches BREEZE_TEST_BIND_ADDR /
+# BREEZE_WT_BIND_ADDR (#9368) and docker-compose.override.yml.dev.
 
 services:
   # PostgreSQL Database
@@ -18,8 +27,11 @@ services:
       POSTGRES_USER: breeze
       POSTGRES_PASSWORD: breeze
       POSTGRES_DB: breeze
+      # Pinned to the volume mount below: Postgres 18 images default it to
+      # /var/lib/postgresql/18/docker, outside the mount (see docker-compose.yml).
+      PGDATA: /var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:5432:5432"
     volumes:
       - postgres_dev_data:/var/lib/postgresql/data
     networks:
@@ -33,18 +45,32 @@ services:
 
   # Redis for BullMQ job queue
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: breeze-redis-dev
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    # #9382: the base stack refuses to start without a real Redis password, but
+    # this one ran with no auth at all — so the BREEZE_DEV_BIND_ADDR opt-out
+    # above would have handed the LAN an unauthenticated Redis. A fixed
+    # throwaway default matches this file's Postgres breeze/breeze; override it
+    # with BREEZE_DEV_REDIS_PASSWORD.
+    # List form, not a string: a string command is shell-split, so a password
+    # with a space in it would arrive as two arguments.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${BREEZE_DEV_REDIS_PASSWORD:-breeze}
     ports:
-      - "6379:6379"
+      - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:6379:6379"
     volumes:
       - redis_dev_data:/data
     networks:
       - breeze-dev-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # Authenticates, because api waits on `redis: service_healthy` (and web
+      # waits on api), and an unauthenticated PING now answers NOAUTH.
+      test: ["CMD", "redis-cli", "-a", "${BREEZE_DEV_REDIS_PASSWORD:-breeze}", "--no-auth-warning", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -60,13 +86,20 @@ services:
     environment:
       NODE_ENV: development
       DATABASE_URL: postgresql://breeze:breeze@postgres:5432/breeze
-      REDIS_URL: redis://redis:6379
+      # Discrete vars, not a hand-built REDIS_URL: resolveRedisUrl()
+      # (apps/api/src/services/redis.ts) assembles the URL and
+      # encodeURIComponent()s the password, so a '#' or '@' in an overridden
+      # BREEZE_DEV_REDIS_PASSWORD cannot truncate or corrupt it.
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
+      REDIS_PASSWORD: ${BREEZE_DEV_REDIS_PASSWORD:-breeze}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required - set in .env.dev}
       API_PORT: 3001
       AGENT_ENROLLMENT_SECRET: ${AGENT_ENROLLMENT_SECRET:?AGENT_ENROLLMENT_SECRET is required - set in .env.dev}
-      S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY: minioadmin
-      S3_SECRET_KEY: minioadmin
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: rustfsadmin
+      S3_SECRET_KEY: rustfsadmin
       S3_BUCKET: breeze
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -77,6 +110,7 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-noreply@breeze.local}
       SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
       MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
       MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
       MAILGUN_BASE_URL: ${MAILGUN_BASE_URL:-https://api.mailgun.net}
@@ -101,6 +135,9 @@ services:
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
       BINARY_SOURCE: ${BINARY_SOURCE:-github}
       BREEZE_VERSION: ${BREEZE_VERSION:-latest}
+      # Unsupported preview of hidden features (feature maturity registry). Empty by default;
+      # the web service below gets the same value.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
       # Built-in extensions are off by default per deployment; dev is where
       # Workspace is developed, and this stack's postgres is already pgvector —
       # hence the default of "true" here. Still interpolated (not hardcoded), so
@@ -108,12 +145,15 @@ services:
       # path without editing this file. Matches docker-compose.yml's convention.
       BREEZE_WORKSPACE_ENABLED: ${BREEZE_WORKSPACE_ENABLED:-true}
     ports:
-      - "3001:3001"
+      - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:3001:3001"
     volumes:
       # Mount source code for hot-reloading
       - ./apps/api/src:/app/apps/api/src:cached
       - ./apps/api/migrations:/app/apps/api/migrations:ro
-      - ./packages/shared/src:/app/packages/shared/src:cached
+      # The whole package, not src/ alone: a file at its root (zodJitlessAlias.mjs,
+      # which the astro configs import) otherwise comes from the image and breaks
+      # every image built before it landed (#11623). node_modules stays the image's.
+      - ./packages/shared:/app/packages/shared:cached
       - ./ee/workspace/src:/app/ee/workspace/src:cached
       - ./ee/workspace/migrations:/app/ee/workspace/migrations:ro
       # The manifest is BAKED into the image, so without this mount a local edit
@@ -124,8 +164,6 @@ services:
       - ./apps/api/package.json:/app/apps/api/package.json:ro
       - ./apps/api/tsconfig.json:/app/apps/api/tsconfig.json:ro
       - ./apps/api/drizzle.config.ts:/app/apps/api/drizzle.config.ts:ro
-      - ./packages/shared/package.json:/app/packages/shared/package.json:ro
-      - ./packages/shared/tsconfig.json:/app/packages/shared/tsconfig.json:ro
       # Mount agent, viewer, and helper binaries for download endpoints
       - ./agent/bin:/app/apps/api/agent/bin:ro
       - ./viewer/bin:/app/apps/api/viewer/bin:ro
@@ -155,46 +193,56 @@ services:
       PORT: 4321
       API_URL: http://api:3001
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
+      # Same value as the API: a hidden feature's pages answer "not found" unless listed here too.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
     ports:
-      - "4321:4321"
+      - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:4321:4321"
     volumes:
       # Mount source code for hot-reloading
       - ./apps/web/src:/app/apps/web/src:cached
       - ./apps/web/public:/app/apps/web/public:cached
-      - ./packages/shared/src:/app/packages/shared/src:cached
+      # The whole package, not src/ alone: a file at its root (zodJitlessAlias.mjs,
+      # which the astro configs import) otherwise comes from the image and breaks
+      # every image built before it landed (#11623). node_modules stays the image's.
+      - ./packages/shared:/app/packages/shared:cached
+      - ./packages/document-ui/src:/app/packages/document-ui/src:cached
       # Mount config files
       - ./apps/web/package.json:/app/apps/web/package.json:ro
       - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json:ro
       - ./apps/web/astro.config.mjs:/app/apps/web/astro.config.mjs:ro
-      - ./packages/shared/package.json:/app/packages/shared/package.json:ro
-      - ./packages/shared/tsconfig.json:/app/packages/shared/tsconfig.json:ro
+      - ./packages/document-ui/package.json:/app/packages/document-ui/package.json:ro
+      - ./packages/document-ui/tsconfig.json:/app/packages/document-ui/tsconfig.json:ro
       # Exclude node_modules (use container's)
       - /app/node_modules
       - /app/apps/web/node_modules
       - /app/packages/shared/node_modules
+      - /app/packages/document-ui/node_modules
     networks:
       - breeze-dev-network
     depends_on:
       - api
 
-  # MinIO for S3-compatible object storage
-  minio:
-    image: minio/minio:latest
-    container_name: breeze-minio-dev
+  # RustFS for S3-compatible object storage (#8350). Pinned by tag AND digest;
+  # bump both together, and the same pin in ci.yml's Test API job (shard 1).
+  # Data starts empty: RustFS cannot read MinIO's on-disk format, so the old
+  # breeze-minio-dev-data volume is not reused (docker volume rm it when done).
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    container_name: breeze-rustfs-dev
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_CONSOLE_ENABLE: "true"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:9000:9000"
+      - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:9001:9001"
     volumes:
-      - minio_dev_data:/data
+      - rustfs_dev_data:/data
     networks:
       - breeze-dev-network
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
       interval: 30s
       timeout: 20s
       retries: 3
@@ -210,5 +258,5 @@ volumes:
     name: breeze-postgres-dev-data
   redis_dev_data:
     name: breeze-redis-dev-data
-  minio_dev_data:
-    name: breeze-minio-dev-data
+  rustfs_dev_data:
+    name: breeze-rustfs-dev-data

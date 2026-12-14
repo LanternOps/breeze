@@ -2,11 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import EarlierChats from '../endpointMessages/EarlierChats';
 import SlaChip from './SlaChip';
 import { statusConfig, priorityConfig, type TicketSummary } from './ticketConfig';
 import { cn } from '@/lib/utils';
 
-export default function DeviceTicketsTab({ deviceId }: { deviceId: string }) {
+type DeviceTicketsProps = { deviceId: string; orgId?: string };
+
+export default function DeviceTicketsTab(props: DeviceTicketsProps) {
+  return (
+    <>
+      <TicketList {...props} />
+      <EarlierChats {...props} />
+    </>
+  );
+}
+
+function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -16,7 +28,12 @@ export default function DeviceTicketsTab({ deviceId }: { deviceId: string }) {
     setLoading(true);
     setError(false);
     try {
-      const res = await fetchWithAuth(`/tickets?deviceId=${deviceId}&limit=50&sort=newest`);
+      const res = await fetchWithAuth(
+        `/tickets?deviceId=${deviceId}&limit=50&sort=newest`,
+        // Pin to the device's own org: the ambient switcher org would AND to
+        // zero rows for a device in another org (#11644).
+        orgId ? { orgIdOverride: orgId } : undefined,
+      );
       if (res.ok) {
         const body = await res.json();
         setTickets((body.data ?? []) as TicketSummary[]);
@@ -28,7 +45,7 @@ export default function DeviceTicketsTab({ deviceId }: { deviceId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [deviceId]);
+  }, [deviceId, orgId]);
 
   useEffect(() => { void load(); }, [load]);
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFormContext, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import type { MonitorKind } from '@breeze/shared';
+import { APPLICATION_INFO_EVENT_PROVIDERS, eventLogCollectionGap, type MonitorKind } from '@breeze/shared';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, type KindField } from './monitorKindFields';
 import { CompositeConditionFields } from './MonitorAuthoringFields';
@@ -40,6 +40,11 @@ export interface MonitorConditionFieldsProps {
   kind: MonitorKind;
   /** react-hook-form path prefix for the condition object, e.g. 'condition'. */
   name: string;
+  /**
+   * `data-testid` per field key, and for `collection-warning`. For a second copy
+   * of a kind's fields on the same page, whose ids would otherwise collide.
+   */
+  testIdFor?: (key: string) => string;
 }
 
 /**
@@ -56,8 +61,9 @@ export default function MonitorConditionFields(props: MonitorConditionFieldsProp
 }
 
 /** Everything MonitorConditionFields did before composite existed (#5289). */
-function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
+function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFieldsProps) {
   const { t } = useTranslation('monitoring');
+  const fieldTestId = testIdFor ?? ((key: string) => `condition-field-${key}`);
   const { register, watch, setValue, formState: { errors } } = useFormContext<FieldValues>();
   const fields = MONITOR_KIND_FIELDS[kind];
 
@@ -81,6 +87,11 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
   // fields would need watching) varies by `kind`, and calling a hook a
   // variable number of times per render breaks the rules of hooks.
   const conditionValues = (watch(name) as Record<string, unknown> | undefined) ?? {};
+  // #8174 — Information/Warning Application events reach the server only from
+  // the agent's provider allowlist; flag a rule that targets anything else
+  // before it is saved (the API returns the same check as `warnings`).
+  // The editor knows built-ins only; the save response also checks providers in scoped policies.
+  const collectionGap = kind === 'event_log' ? eventLogCollectionGap(conditionValues) : null;
   const isVisible = (field: KindField): boolean =>
     !field.showWhen || String(conditionValues[field.showWhen.key] ?? '') === field.showWhen.equals;
 
@@ -133,6 +144,12 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
         const path = `${name}.${field.key}`;
         const label = t(/* i18n-dynamic */ field.labelKey) + (field.unit ? ` (${field.unit})` : '');
         const fieldError = conditionErrors[field.key]?.message;
+        const hintId = field.hintKey ? `${fieldId(field.key)}-hint` : undefined;
+        const hint = field.hintKey ? (
+          <p id={hintId} data-testid={fieldTestId(`hint-${field.key}`)} className="text-xs text-muted-foreground">
+            {t(/* i18n-dynamic */ field.hintKey)}
+          </p>
+        ) : null;
 
         if (field.kind === 'multiselect') {
           const ns = SELECT_OPTION_NAMESPACE[`${kind}:${field.key}`] ?? SELECT_OPTION_NAMESPACE[field.key];
@@ -162,6 +179,7 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
                   );
                 })}
               </div>
+              {hint}
               {fieldError && (
                 <p id={`condition-error-${field.key}`} className="text-xs text-destructive">
                   {fieldError}
@@ -173,17 +191,21 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
 
         if (field.kind === 'boolean') {
           return (
-            <div key={field.key} className="flex items-center gap-2 pt-5">
-              <input
-                id={fieldId(field.key)}
-                data-testid={`condition-field-${field.key}`}
-                type="checkbox"
-                className="h-4 w-4 rounded border"
-                {...register(path)}
-              />
-              <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
-                {label}
-              </label>
+            <div key={field.key} className="space-y-1 pt-5">
+              <div className="flex items-center gap-2">
+                <input
+                  id={fieldId(field.key)}
+                  data-testid={fieldTestId(field.key)}
+                  type="checkbox"
+                  className="h-4 w-4 rounded border"
+                  aria-describedby={hintId}
+                  {...register(path)}
+                />
+                <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
+                  {label}
+                </label>
+              </div>
+              {hint}
             </div>
           );
         }
@@ -196,7 +218,8 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
               </label>
               <select
                 id={fieldId(field.key)}
-                data-testid={`condition-field-${field.key}`}
+                data-testid={fieldTestId(field.key)}
+                aria-describedby={hintId}
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register(path)}
                 // Explicit `value` (in addition to `register`'s own binding)
@@ -218,6 +241,7 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
                   </option>
                 ))}
               </select>
+              {hint}
               {scriptsError && <p className="text-xs text-destructive">{t('fields.scriptLoadError')}</p>}
               {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
             </div>
@@ -232,7 +256,8 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
               </label>
               <select
                 id={fieldId(field.key)}
-                data-testid={`condition-field-${field.key}`}
+                data-testid={fieldTestId(field.key)}
+                aria-describedby={hintId}
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register(path)}
               >
@@ -242,6 +267,7 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
                   </option>
                 ))}
               </select>
+              {hint}
             </div>
           );
         }
@@ -254,7 +280,8 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
               </label>
               <select
                 id={fieldId(field.key)}
-                data-testid={`condition-field-${field.key}`}
+                data-testid={fieldTestId(field.key)}
+                aria-describedby={hintId}
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register(path)}
               >
@@ -268,6 +295,7 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
                   );
                 })}
               </select>
+              {hint}
             </div>
           );
         }
@@ -279,11 +307,12 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
             </label>
             <input
               id={fieldId(field.key)}
-              data-testid={`condition-field-${field.key}`}
+              data-testid={fieldTestId(field.key)}
               type={field.kind === 'number' ? 'number' : 'text'}
               min={field.min}
               max={field.max}
               step={field.step ?? (field.kind === 'number' ? 1 : undefined)}
+              aria-describedby={hintId}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register(
                 path,
@@ -305,10 +334,27 @@ function ScalarConditionFields({ kind, name }: MonitorConditionFieldsProps) {
                   : {},
               )}
             />
+            {hint}
             {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
           </div>
         );
       })}
+      {collectionGap && (
+        <p
+          className="text-xs text-amber-700 dark:text-amber-400 sm:col-span-2"
+          data-testid={testIdFor ? testIdFor('collection-warning') : 'event-log-collection-warning'}
+          role="note"
+        >
+          {collectionGap.reason === 'no_source'
+            ? t('fields.eventLogCollectionNoSource', { providers: collectionProviders })
+            : t('fields.eventLogCollectionSourceNotCollected', {
+                source: collectionGap.source,
+                providers: collectionProviders,
+              })}
+        </p>
+      )}
     </div>
   );
 }
+
+const collectionProviders = APPLICATION_INFO_EVENT_PROVIDERS.join(', ');

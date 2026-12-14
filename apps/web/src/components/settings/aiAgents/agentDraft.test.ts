@@ -42,6 +42,8 @@ function baseDraft(overrides: Partial<Draft> = {}): Draft {
     supervisedActionKeys: [],
     scriptIds: [],
     ticketAutonomousWrites: false,
+    ticketWorkRuns: false,
+    ticketReplyMode: 'draft',
     alertCategories: [],
     offeringId: null,
     offeringIdTouched: false,
@@ -100,6 +102,31 @@ describe('draftFrom', () => {
     expect(draft.alertCategories).toEqual(['patching']);
   });
 
+  it('defaults ticketWorkRuns to false and reads a stored triggers.ticketWorkRuns', () => {
+    expect(draftFrom(null, { ownerScope: 'organization', kind: 'helpdesk' }).ticketWorkRuns).toBe(false);
+    const draft = draftFrom(
+      { kind: 'helpdesk', ownerScope: 'organization', orgId: 'org-1', triggers: { ticketWorkRuns: true } } as never,
+      { ownerScope: 'organization', kind: 'helpdesk' },
+    );
+    expect(draft.ticketWorkRuns).toBe(true);
+  });
+
+  it('writes ticketWorkRuns back in the save body', () => {
+    const body = buildAgentSaveBody(baseDraft({ ticketWorkRuns: true }), { isCreate: true, orgId: 'org-1' });
+    expect((body.triggers as { ticketWorkRuns?: boolean } | undefined)?.ticketWorkRuns).toBe(true);
+  });
+
+  it('defaults ticketReplyMode to draft, reads review, and writes it into the PATCH body', () => {
+    expect(draftFrom(null, { ownerScope: 'organization', kind: 'helpdesk' }).ticketReplyMode).toBe('draft');
+    const draft = draftFrom(
+      { kind: 'helpdesk', ownerScope: 'organization', orgId: 'org-1', triggers: { ticketReplyMode: 'review' } } as never,
+      { ownerScope: 'organization', kind: 'helpdesk' },
+    );
+    expect(draft.ticketReplyMode).toBe('review');
+    const body = buildAgentSaveBody(baseDraft({ ticketReplyMode: 'review' }), { isCreate: false, orgId: 'org-1' });
+    expect((body.triggers as { ticketReplyMode?: string } | undefined)?.ticketReplyMode).toBe('review');
+  });
+
   it('defaults alertCategories to [] when the agent has none stored', () => {
     const draft = draftFrom(null, { ownerScope: 'partner', kind: 'patch' });
     expect(draft.alertCategories).toEqual([]);
@@ -131,6 +158,8 @@ describe('buildAgentSaveBody', () => {
         alertSeverities: ['critical', 'high'],
         respectMaintenanceWindows: true,
         ticketAutonomousWrites: false,
+        ticketWorkRuns: false,
+        ticketReplyMode: 'draft',
       },
       toolAllowlist: ['manage_services:restart', 'run_script'],
       protectedResources: { services: ['spooler'], paths: [], registryKeys: [] },
@@ -160,6 +189,8 @@ describe('buildAgentSaveBody', () => {
         alertSeverities: ['critical', 'high'],
         respectMaintenanceWindows: true,
         ticketAutonomousWrites: false,
+        ticketWorkRuns: false,
+        ticketReplyMode: 'draft',
       },
       toolAllowlist: ['manage_services:restart', 'run_script'],
       protectedResources: { services: ['spooler'], paths: [], registryKeys: [] },
@@ -317,6 +348,22 @@ describe('creatableKinds / freeKinds and the provisioned research kind (W2, Code
     expect(freeKinds([], 'organization', 'o-1')).not.toContain('research');
     expect(freeKinds([row('research', 'partner')], 'organization', 'o-1')).toContain('research');
     expect(freeKinds([row('research', 'partner'), row('research', 'organization', 'o-1')], 'organization', 'o-1')).not.toContain('research');
+  });
+});
+
+describe('troubleshoot kind (system-provisioned)', () => {
+  it('is never creatable at either owner scope, even with a partner baseline', () => {
+    expect(creatableKinds([], 'partner')).not.toContain('troubleshoot');
+    expect(creatableKinds([row('troubleshoot', 'partner')], 'organization')).not.toContain('troubleshoot');
+    expect(freeKinds([], 'organization', 'o-1')).not.toContain('troubleshoot');
+  });
+
+  it('a troubleshoot PATCH carries only name and enabled', () => {
+    const body = buildAgentSaveBody(
+      baseDraft({ kind: 'troubleshoot', ownerScope: 'partner', mode: 'shadow', name: ' Device troubleshooting (built-in) ', enabled: false }),
+      { isCreate: false, orgId: null },
+    );
+    expect(body).toEqual({ name: 'Device troubleshooting (built-in)', enabled: false });
   });
 });
 

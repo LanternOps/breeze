@@ -2,14 +2,18 @@ import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile, copyFile } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from 'node:fs/promises';
 import {
   GetObjectCommand,
   PutObjectCommand,
   type S3ClientConfig,
 } from '@aws-sdk/client-s3';
 import { createGuardedS3Client } from './guardedS3Client';
+import {
+  copyApiLocalBackupObjectTo,
+  streamApiLocalBackupObject,
+  writeApiLocalBackupObject,
+} from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { coerceS3EndpointUrl } from '@breeze/shared';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
@@ -51,6 +55,8 @@ const execFileAsync = promisify(execFile);
 export type RecoveryMediaStorageConfig =
   | {
       provider: 'local';
+      orgId: string;
+      configId: string;
       rootPath: string;
       storageKey: string;
       downloadFilename: string;
@@ -90,6 +96,9 @@ function sha256Hex(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
+/** Largest backup binary the download accepts: about 9× the current ~56 MB binaries. */
+const BACKUP_BINARY_MAX_BYTES = 512 * 1024 * 1024;
+
 /**
  * The GitHub release asset URL this is called with (`getGithubBackupUrl`) 302s
  * to `objects.githubusercontent.com`, so a bare `safeFetch` — which follows
@@ -99,7 +108,13 @@ function sha256Hex(buffer: Buffer): string {
  * so a redirect into link-local/metadata/private space is still rejected.
  */
 async function downloadFile(url: string, destinationPath: string): Promise<void> {
-  const response = await safeFetchFollowingRedirects(url);
+  // No fixed `deadlineMs` (#12788): the binary's size is known only from the
+  // response (the manifest is read after the download), and safeFetch's
+  // default bound gives the body 60 s plus its Content-Length at 64 KiB/s
+  // (about 15 min for a 56 MB binary, which takes about 7.5 min at 1 Mbit/s).
+  // A fixed total would cut off a large binary on a slow link. The declared
+  // size counts only up to `maxBytes`, which also caps what is buffered.
+  const response = await safeFetchFollowingRedirects(url, { maxBytes: BACKUP_BINARY_MAX_BYTES });
   if (!response.ok) {
     throw new Error(`download failed with status ${response.status}`);
   }
@@ -428,8 +443,13 @@ export async function resolveRecoveryArtifactStorage(
     if (!rootPath) {
       throw new Error('Local backup provider path is missing');
     }
+    if (!resolved.localConfigId || resolved.config?.orgId !== resolved.snapshot.orgId) {
+      throw new Error('Local storage configuration lineage is unavailable');
+    }
     return {
       provider: 'local',
+      orgId: resolved.snapshot.orgId,
+      configId: resolved.localConfigId,
       rootPath,
       storageKey: buildStorageKey(namespace, artifactId, fileName),
       downloadFilename: fileName,
@@ -480,9 +500,7 @@ export async function uploadRecoveryArtifactFile(
   contentType = 'application/octet-stream'
 ): Promise<void> {
   if (storage.provider === 'local') {
-    const destinationPath = resolve(storage.rootPath, storage.storageKey);
-    await mkdir(dirname(destinationPath), { recursive: true });
-    await copyFile(filePath, destinationPath);
+    await writeApiLocalBackupObject(storage.storageKey, storage.orgId, storage.configId, filePath);
     return;
   }
 
@@ -501,9 +519,7 @@ export async function uploadRecoveryArtifactFile(
 
 export async function downloadRecoveryArtifactFile(storage: RecoveryMediaStorageConfig, destinationPath: string) {
   if (storage.provider === 'local') {
-    const sourcePath = resolve(storage.rootPath, storage.storageKey);
-    await mkdir(dirname(destinationPath), { recursive: true });
-    await copyFile(sourcePath, destinationPath);
+    await copyApiLocalBackupObjectTo(storage.storageKey, storage.orgId, storage.configId, destinationPath);
     return;
   }
 
@@ -1060,15 +1076,14 @@ export async function getRecoveryMediaDownloadTarget(orgId: string, artifactId: 
     };
   }
 
-  const filePath = resolve(storage.rootPath, storage.storageKey);
-  const fileInfo = await stat(filePath);
+  const object = await streamApiLocalBackupObject(storage.storageKey, storage.orgId, storage.configId);
   return {
     artifact,
     unavailable: false,
     type: 'stream' as const,
-    stream: createReadStream(filePath),
+    stream: object.stream,
     fileName: storage.downloadFilename,
-    contentLength: fileInfo.size,
+    contentLength: object.size,
   };
 }
 
@@ -1101,15 +1116,14 @@ export async function getRecoveryMediaSignatureDownloadTarget(orgId: string, art
     return { artifact, unavailable: false, type: 'redirect' as const, url };
   }
 
-  const filePath = resolve(storage.rootPath, storage.storageKey);
-  const fileInfo = await stat(filePath);
+  const object = await streamApiLocalBackupObject(storage.storageKey, storage.orgId, storage.configId);
   return {
     artifact,
     unavailable: false,
     type: 'stream' as const,
-    stream: createReadStream(filePath),
+    stream: object.stream,
     fileName: storage.downloadFilename,
-    contentLength: fileInfo.size,
+    contentLength: object.size,
   };
 }
 

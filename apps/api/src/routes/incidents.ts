@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { db } from '../db';
 import {
   devices,
+  edrDetections,
   incidentActions,
   incidentEvidence,
   incidents,
@@ -13,6 +14,13 @@ import {
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
+import {
+  incidentAccessConditions,
+  incidentActionReachCondition,
+  incidentDeviceReachCondition,
+  incidentReferenceError,
+  scopeIncidentsForCaller,
+} from '../services/incidentAccess';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../services/permissions';
 import {
   createIncidentSchema,
@@ -32,6 +40,9 @@ import {
   getIncidentWithOrgCheck,
 } from './incidents.helpers';
 import { incidentActionRoutes } from './incidentActions';
+import { canSeeEdrDetection } from '../services/edrProviders/readScope';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const incidentRoutes = new Hono();
 const requireIncidentRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action);
@@ -86,6 +97,55 @@ incidentRoutes.post(
       return c.json({ error: 'orgId is required for system scope' }, 400);
     }
 
+    const referenceError = await incidentReferenceError(orgId!, auth, {
+      relatedAlerts: data.relatedAlerts,
+      affectedDevices: data.affectedDevices,
+      assignedTo: data.assignedTo,
+    });
+    if (referenceError) {
+      return c.json({ error: referenceError }, 400);
+    }
+
+    // EDR-framework promotion (#8166): unlike the legacy Huntress/S1 legs, the
+    // sourceRef is verified server-side. It must name a live detection visible
+    // in the incident's org through the caller's RLS context, and a
+    // site-restricted caller must be allowed to see it (same D14 rule as the
+    // feed). Otherwise no incident row is written.
+    let sourceRef = data.sourceRef;
+    if (data.sourceType === 'edr_detection') {
+      if (!data.sourceRef || !UUID_RE.test(data.sourceRef)) {
+        return c.json({ error: 'sourceRef must be an EDR detection id' }, 400);
+      }
+      const [detection] = await db
+        .select({
+          id: edrDetections.id,
+          breezeDeviceId: edrDetections.breezeDeviceId,
+          deviceDetachedAt: edrDetections.deviceDetachedAt,
+          lastSiteId: edrDetections.lastSiteId,
+        })
+        .from(edrDetections)
+        .where(and(
+          eq(edrDetections.id, data.sourceRef),
+          eq(edrDetections.orgId, orgId!),
+          isNull(edrDetections.detachedAt),
+        ))
+        .limit(1);
+      if (!detection) {
+        return c.json({ error: 'EDR detection not found' }, 404);
+      }
+      // Store the canonical (lowercase) id: the unique index and the feed's
+      // dedupe compare source_ref as text, so an uppercase ref must not mint
+      // a second incident for the same detection.
+      sourceRef = detection.id;
+      const perms = c.get('permissions') as UserPermissions | undefined;
+      if (perms?.allowedSiteIds) {
+        const allowedDeviceIds = (await resolveSiteAllowedDeviceIds(orgId!, perms)) ?? [];
+        if (!canSeeEdrDetection(detection, { allowedDeviceIds, allowedSiteIds: perms.allowedSiteIds })) {
+          return c.json({ error: 'Access to this detection is denied' }, 403);
+        }
+      }
+    }
+
     const detectedAt = data.detectedAt ? new Date(data.detectedAt) : new Date();
     const nowIso = new Date().toISOString();
     const initialTimeline: IncidentTimelineEntry[] = [{
@@ -121,7 +181,7 @@ incidentRoutes.post(
         assignedTo: data.assignedTo,
         detectedAt,
         sourceType: data.sourceType,
-        sourceRef: data.sourceRef,
+        sourceRef,
       })
       .onConflictDoNothing()
       .returning();
@@ -184,6 +244,10 @@ incidentRoutes.get(
     if (orgFilter.condition) {
       conditions.push(orgFilter.condition);
     }
+    const reach = incidentDeviceReachCondition(auth);
+    if (reach) {
+      conditions.push(reach);
+    }
 
     if (query.status) {
       conditions.push(eq(incidents.status, query.status));
@@ -226,7 +290,8 @@ incidentRoutes.get(
     ]);
 
     return c.json({
-      data: rows,
+      // Each row's device ids and timeline as the caller may see them.
+      data: await scopeIncidentsForCaller(auth, rows),
       pagination: {
         page,
         limit,
@@ -262,8 +327,13 @@ incidentRoutes.get(
     // /huntress/incidents and /sentinelone/threats do; partner/system callers
     // carry no site restriction (allowedSiteIds undefined → null → no narrowing).
     let allowedDeviceIds: string[] | null = null;
+    let allowedSiteIds: string[] | null = null;
     if (hasDevicesRead && perms?.allowedSiteIds && auth.scope === 'organization' && auth.orgId) {
       allowedDeviceIds = await resolveSiteAllowedDeviceIds(auth.orgId, perms);
+      // The EDR-framework leg also needs the site ids themselves: a detection
+      // detached from its device (org move / device delete, D14) keeps only
+      // its last site.
+      allowedSiteIds = perms.allowedSiteIds;
     }
 
     try {
@@ -275,6 +345,7 @@ incidentRoutes.get(
         offset,
         hasDevicesRead,
         allowedDeviceIds,
+        allowedSiteIds,
       });
       return c.json({
         data: rows,
@@ -297,12 +368,17 @@ incidentRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
-    const incident = await getIncidentWithOrgCheck(id, auth);
+    const stored = await getIncidentWithOrgCheck(id, auth);
 
-    if (!incident) {
+    if (!stored) {
       return c.json({ error: 'Incident not found' }, 404);
     }
 
+    // A site- or device-restricted caller sees the incident's in-reach device
+    // ids, its timeline with lines about other devices reduced, and the
+    // actions placed on an in-reach device or on none
+    // (services/incidentAccess.ts). Evidence rows name no device.
+    const incident = (await scopeIncidentsForCaller(auth, [stored]))[0]!;
     const [evidence, actions] = await Promise.all([
       db
         .select()
@@ -312,7 +388,11 @@ incidentRoutes.get(
       db
         .select()
         .from(incidentActions)
-        .where(and(eq(incidentActions.incidentId, id), eq(incidentActions.orgId, incident.orgId)))
+        .where(and(
+          eq(incidentActions.incidentId, id),
+          eq(incidentActions.orgId, incident.orgId),
+          incidentActionReachCondition(auth),
+        ))
         .orderBy(desc(incidentActions.executedAt), desc(incidentActions.createdAt)),
     ]);
 
@@ -338,16 +418,10 @@ incidentRoutes.post(
     const data = c.req.valid('json');
 
     const result = await db.transaction(async (tx) => {
-      const conditions: SQL[] = [eq(incidents.id, id)];
-      const orgCondition = auth.orgCondition(incidents.orgId);
-      if (orgCondition) {
-        conditions.push(orgCondition);
-      }
-
       const [incident] = await tx
         .select()
         .from(incidents)
-        .where(and(...conditions))
+        .where(and(...incidentAccessConditions(id, auth)))
         .limit(1);
 
       if (!incident) {
@@ -413,6 +487,8 @@ incidentRoutes.post(
       console.error('[IncidentsRoute] Failed to publish incident.closed event:', error);
     }
 
+    const closed = (await scopeIncidentsForCaller(auth, [updated]))[0];
+
     writeRouteAudit(c, {
       orgId: incident.orgId,
       action: 'incident.close',
@@ -425,7 +501,7 @@ incidentRoutes.post(
       },
     });
 
-    return c.json(updated);
+    return c.json(closed);
   }
 );
 
@@ -437,12 +513,13 @@ incidentRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
-    const incident = await getIncidentWithOrgCheck(id, auth);
+    const stored = await getIncidentWithOrgCheck(id, auth);
 
-    if (!incident) {
+    if (!stored) {
       return c.json({ error: 'Incident not found' }, 404);
     }
 
+    const incident = (await scopeIncidentsForCaller(auth, [stored]))[0]!;
     const [evidence, actions] = await Promise.all([
       db
         .select()
@@ -452,7 +529,11 @@ incidentRoutes.get(
       db
         .select()
         .from(incidentActions)
-        .where(and(eq(incidentActions.incidentId, incident.id), eq(incidentActions.orgId, incident.orgId)))
+        .where(and(
+          eq(incidentActions.incidentId, incident.id),
+          eq(incidentActions.orgId, incident.orgId),
+          incidentActionReachCondition(auth),
+        ))
         .orderBy(desc(incidentActions.executedAt)),
     ]);
 

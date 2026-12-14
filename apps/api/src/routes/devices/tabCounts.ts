@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '../../db';
 import {
@@ -15,6 +15,8 @@ import { authMiddleware, requirePermission, requireScope } from '../../middlewar
 import { PERMISSIONS } from '../../services/permissions';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { alertTopologySiteGate } from '../alerts/helpers';
+import { configComplianceResultNotStale } from '../policyManagement/helpers';
+import { filterToActiveWatches, loadActiveWatchKeys, watchKey } from '../../services/monitoringActiveWatches';
 
 /**
  * GET /devices/:id/tab-counts — one "needs attention" count per signal tab on
@@ -32,7 +34,7 @@ import { alertTopologySiteGate } from '../alerts/helpers';
  *   tickets       not resolved/closed (and not soft-deleted)
  *   operatorTasks live states (queued/running/waiting/paused)
  *   monitoring    latest result per (watchType, name) that is not `running`
- *   compliance    non_compliant + error
+ *   compliance    non_compliant + error, minus removed/renamed rules (#12187)
  *
  * Read-only, device-scoped, RLS-backed; the org/site gate is the same helper
  * every other `/devices/:id/*` sub-resource uses.
@@ -55,6 +57,24 @@ const countExpr = sql<number>`count(*)`;
 async function countRows(query: PromiseLike<Array<{ count: number | string }>>): Promise<number> {
   const [row] = await query;
   return Number(row?.count ?? 0);
+}
+
+/**
+ * Compliance-tab badge: non_compliant + error results on the device. A
+ * config-policy result of a removed or renamed rule is not counted, the same
+ * filter the tab itself applies (#12187). Legacy automation-policy rows
+ * (`policy_id` set) cascade-delete with their policy and are counted as before.
+ */
+export async function countDeviceComplianceAttention(deviceId: string): Promise<number> {
+  return countRows(
+    db.select({ count: countExpr }).from(automationPolicyCompliance).where(
+      and(
+        eq(automationPolicyCompliance.deviceId, deviceId),
+        inArray(automationPolicyCompliance.status, ['non_compliant', 'error']),
+        or(isNotNull(automationPolicyCompliance.policyId), configComplianceResultNotStale()),
+      ),
+    ),
+  );
 }
 
 tabCountsRoutes.get(
@@ -118,21 +138,16 @@ tabCountsRoutes.get(
             serviceProcessCheckResults.name,
             desc(serviceProcessCheckResults.timestamp),
           ),
-        countRows(
-          db.select({ count: countExpr }).from(automationPolicyCompliance).where(
-            and(
-              eq(automationPolicyCompliance.deviceId, deviceId),
-              inArray(automationPolicyCompliance.status, ['non_compliant', 'error']),
-            ),
-          ),
-        ),
+        countDeviceComplianceAttention(deviceId),
       ]);
 
     // Defensive dedupe — DISTINCT ON already guarantees one row per watch.
     const seen = new Set<string>();
     let monitoringCount = 0;
-    for (const r of monitoringRows) {
-      const key = `${r.watchType}:${r.name}`;
+    // #8287: results for watches removed from the policy are not "needs attention".
+    const activeMonitoringRows = filterToActiveWatches(monitoringRows, await loadActiveWatchKeys(deviceId, device.orgId));
+    for (const r of activeMonitoringRows) {
+      const key = watchKey(r.watchType, r.name);
       if (seen.has(key)) continue;
       seen.add(key);
       if (r.status !== 'running') monitoringCount += 1;

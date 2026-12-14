@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Layers3,
   Loader2,
@@ -8,17 +8,18 @@ import {
 } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
-import { scrollErrorIntoView, useScrollToError } from '../../lib/scrollToError';
+import { useScrollToError } from '../../lib/scrollToError';
 import { runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { isAbsoluteRebuildPath } from '../../lib/rebuildPaths';
+import { randomUuid } from '../../lib/randomUuid';
 import DRPlanGroupCard, {
   DEFAULT_REBUILD_OUTPUT_DIR,
   DEFAULT_REBUILD_WAIT_TIMEOUT_MINUTES,
   REBUILD_WAIT_TIMEOUT_MAX,
   REBUILD_OUTPUT_DIR_MAX_LENGTH,
   REBUILD_WAIT_TIMEOUT_MIN,
-  isDRStepType,
+  normalizeDRStepType,
   type DRGroupForm,
 } from './DRPlanGroupCard';
 import { useTranslation } from 'react-i18next';
@@ -54,7 +55,8 @@ function stepFieldsFromRestoreConfig(
   restoreConfig: unknown
 ): Pick<DRGroupForm, 'stepType' | 'rebuildHostDeviceId' | 'outputDir' | 'waitTimeoutMinutes' | 'restorePayload'> {
   const config = isRecord(restoreConfig) ? restoreConfig : {};
-  const stepType = isDRStepType(config.commandType) ? config.commandType : '';
+  // Plans saved by an earlier editor hold upper-case step types (#11856).
+  const stepType = normalizeDRStepType(config.commandType) ?? '';
   return {
     stepType,
     rebuildHostDeviceId:
@@ -123,10 +125,7 @@ type DRPlanEditorProps = {
 };
 
 function createLocalId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `group-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return randomUuid();
 }
 
 function createEmptyGroup(): DRGroupForm {
@@ -161,8 +160,16 @@ export default function DRPlanEditor({
   const [originalGroups, setOriginalGroups] = useState<DRGroupForm[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  // A fresh object per failure, so useScrollToError re-scrolls when the same
+  // message repeats (#6494), and only after the banner has rendered (#12860).
+  const [error, setError] = useState<{ message: string; field?: 'name' }>();
   const errorRef = useScrollToError<HTMLDivElement>(error);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  // Runs after useScrollToError's effect, which focuses the banner.
+  useEffect(() => {
+    if (error?.field === 'name') nameInputRef.current?.focus({ preventScroll: true });
+  }, [error]);
 
   const isEdit = !!planId;
 
@@ -206,7 +213,7 @@ export default function DRPlanEditor({
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load plan editor');
+          setError({ message: err instanceof Error ? err.message : 'Failed to load plan editor' });
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -243,22 +250,12 @@ export default function DRPlanEditor({
   };
 
   const handleSave = useCallback(async () => {
-    // #6494 repeat-submit: a validation failure clears then re-sets `error`
-    // to the SAME string within this one handler invocation — React batches
-    // those into a single commit, so useScrollToError's error-changed check
-    // never observes the transition and skips the re-scroll on the second
-    // (and every later) submit. Scrolling explicitly here, right where the
-    // error is set, sidesteps that diffing entirely (matches the pattern in
-    // BackupProfilesTab.validate()).
-    const fail = (message: string) => {
-      setError(message);
-      scrollErrorIntoView(errorRef.current);
-    };
+    const fail = (message: string, field?: 'name') => setError({ message, field });
 
     setError(undefined);
 
     if (!name.trim()) {
-      fail('Plan name is required.');
+      fail('Plan name is required.', 'name');
       return;
     }
     if (groups.length === 0) {
@@ -473,9 +470,9 @@ export default function DRPlanEditor({
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop
-      className="max-h-[92vh] overflow-hidden"
+      className="flex max-h-[92vh] flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between border-b px-6 py-4">
+      <div className="flex shrink-0 items-center justify-between border-b px-6 py-4">
         <div>
           <h2 className="text-lg font-semibold text-foreground">
             {isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
@@ -488,13 +485,13 @@ export default function DRPlanEditor({
         </button>
       </div>
 
-      <div className="space-y-6 overflow-y-auto p-6">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
         {error && (
           <div
             ref={errorRef}
             className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
-            {error}
+            {error.message}
           </div>
         )}
 
@@ -512,6 +509,8 @@ export default function DRPlanEditor({
                     {t('dRPlanEditor.planName')} </label>
                   <input
                     id="dr-plan-name"
+                    ref={nameInputRef}
+                    aria-invalid={error?.field === 'name' && !name.trim() ? true : undefined}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     placeholder={t('dRPlanEditor.branchOfficeFailover')}
@@ -633,7 +632,7 @@ export default function DRPlanEditor({
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t px-6 py-4">
+      <div className="flex shrink-0 items-center justify-between border-t px-6 py-4">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <Layers3 className="h-4 w-4 text-primary" />
           {t('dRPlanEditor.groupCount', { count: groups.length })} {t('dRPlanEditor.covering')} {t('dRPlanEditor.uniqueDeviceCount', { count: selectedDeviceCount })}

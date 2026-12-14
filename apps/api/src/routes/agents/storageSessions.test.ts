@@ -9,6 +9,7 @@ const { authenticateMock, resolveMock, renewMock, callMetric, objectsMetric, wri
   objectsMetric: vi.fn(),
   write: {
     live: vi.fn(),
+    head: vi.fn(),
     resolve: vi.fn(),
     resume: vi.fn(),
     create: vi.fn(),
@@ -23,7 +24,9 @@ vi.mock('../../services/backupStorageWriteSessions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/backupStorageWriteSessions')>();
   return {
     STORAGE_WRITE_DELETE_MAX_KEYS: 1000,
+    isStorageDigest: actual.isStorageDigest,
     validateCompletedParts: actual.validateCompletedParts,
+    headWriteSessionObjects: write.head,
     ensureWriteSessionLive: write.live,
     resolveWriteSessionObjects: write.resolve,
     resumeWriteSession: write.resume,
@@ -108,7 +111,7 @@ describe('storage session resolve endpoint', () => {
     const res = await post(resolvePath, { keys });
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(authenticateMock).toHaveBeenCalledWith({ sessionId: SESSION_ID, token: TOKEN, agent: { deviceId: DEVICE, orgId: ORG } });
+    expect(authenticateMock).toHaveBeenCalledWith({ sessionId: SESSION_ID, token: TOKEN, agent: { deviceId: DEVICE, orgId: ORG }, op: 'resolve' });
     expect(contexts.opened).toEqual([
       expect.objectContaining({ scope: 'organization', orgId: ORG, accessibleOrgIds: [ORG], accessiblePartnerIds: [] }),
     ]);
@@ -173,6 +176,20 @@ describe('storage session renew endpoint', () => {
     renewMock.mockResolvedValue({ status: 410, error: 'expired' });
     const res = await post(renewPath, {});
     expect(res.status).toBe(410);
+  });
+
+  // #11813: only a renew may re-arm the lapsed lease of an unused
+  // verification read session, so only this endpoint names itself one.
+  it('authenticates as a renew; every other endpoint does not', async () => {
+    await post(renewPath, {});
+    expect(authenticateMock).toHaveBeenLastCalledWith(expect.objectContaining({ op: 'renew' }));
+    await post(resolvePath, { keys: ['k'] });
+    expect(authenticateMock).toHaveBeenLastCalledWith(expect.objectContaining({ op: 'resolve' }));
+    await buildApp().request(`/agent-7c1d/storage-sessions/${SESSION_ID}/object?key=k`, { headers: { 'X-Breeze-Storage-Session': TOKEN } });
+    expect(authenticateMock).toHaveBeenLastCalledWith(expect.objectContaining({ op: 'object' }));
+    await post(`/agent-7c1d/storage-sessions/${SESSION_ID}/multipart:create`, { key: 'k' });
+    expect(authenticateMock).toHaveBeenLastCalledWith(expect.objectContaining({ op: 'write' }));
+    expect(authenticateMock).toHaveBeenCalledTimes(4);
   });
 
   it('answers a renew throttled by the session call budget 429 with its Retry-After', async () => {
@@ -287,7 +304,7 @@ describe('write-scoped storage session endpoints', () => {
 
   it('refuses every write operation on a read session', async () => {
     authenticateMock.mockResolvedValue({ ok: true, session: SESSION_ROW });
-    for (const op of ['snapshot:resume', 'multipart:create', 'multipart:complete', 'multipart:abort', 'objects:list', 'objects:delete']) {
+    for (const op of ['snapshot:resume', 'multipart:create', 'multipart:complete', 'multipart:abort', 'objects:list', 'objects:delete', 'objects:head']) {
       const res = await post(`${base}/${op}`, { key: 'k' });
       expect(res.status).toBe(403);
       expect(await res.json()).toMatchObject({ code: 'scope_mismatch' });
@@ -363,5 +380,71 @@ describe('write-scoped storage session endpoints', () => {
     expect((await post(`${base}/objects:delete`, { keys: ['k'] })).status).toBe(200);
     expect(write.del).toHaveBeenCalledWith(WRITE_ROW, ['k'], expect.any(Function));
     expect((await post(`${base}/objects:delete`, { keys: [] })).status).toBe(400);
+  });
+
+  const sha256 = Buffer.alloc(32, 1).toString('base64');
+  const md5 = Buffer.alloc(16, 2).toString('base64');
+  const put = { method: 'PUT', key: 'k', size: 5 };
+  const part = { ...put, method: 'UPLOAD_PART', uploadId: 'u', partNumber: 1 };
+
+  it('preserves each digest through write resolve', async () => {
+    const requests = [{ ...put, sha256 }, { ...put, md5 }, { ...part, sha256 }];
+    write.resolve.mockResolvedValue({ status: 200, body: { objects: [], denied: [] } });
+    expect((await post(resolvePath, { requests })).status).toBe(200);
+    expect(write.resolve).toHaveBeenCalledWith(WRITE_ROW, RESERVATION, requests);
+  });
+
+  it('rejects ambiguous, malformed or unsupported digests before signing any entry', async () => {
+    for (const bad of [{ ...part, md5 }, { ...put, md5, sha256 }, { ...put, md5: null },
+      { ...put, sha256: md5 }, { ...put, md5: 'A'.repeat(21) + 'B==' }, { ...put, sha256: '!'.repeat(44) }]) {
+      const res = await post(resolvePath, { requests: [put, bad] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'invalid_digest' });
+    }
+    expect(write.resolve).not.toHaveBeenCalled();
+  });
+
+  it('opts into SHA256 at create and rejects unsupported algorithms', async () => {
+    write.create.mockResolvedValue({ status: 200, body: { uploadId: 'u' } });
+    const path = base + '/multipart:create';
+    expect((await post(path, { key: 'k', checksumAlgorithm: 'MD5' })).status).toBe(400);
+    expect((await post(path, { key: 'k', checksumAlgorithm: 'SHA256' })).status).toBe(200);
+    expect(write.create).toHaveBeenCalledWith(WRITE_ROW, 'k', expect.any(Function), undefined, 'SHA256');
+  });
+
+  it('returns 400 invalid_digest for malformed SHA256 on multipart completion', async () => {
+    const res = await post(base + '/multipart:complete', {
+      key: 'k', uploadId: 'u', parts: [{ partNumber: 1, etag: 'e', sha256: 'bad' }],
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_digest', code: 'invalid_digest' });
+    expect(write.complete).not.toHaveBeenCalled();
+  });
+
+  it('returns per-key forbidden with HTTP 200 and meters only returned HEAD objects', async () => {
+    const body = {
+      objects: [{ key: 'k', size: 5, sha256, etag: null }],
+      denied: [{ key: 'other', code: 'forbidden' }],
+    };
+    write.head.mockResolvedValue({ status: 200, body });
+    const res = await post(base + '/objects:head', { keys: ['k', 'other'] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(body);
+    expect(callMetric.mock.calls).toEqual([['snapshot_write', 'head', 200]]);
+    expect(objectsMetric.mock.calls).toEqual([['snapshot_write', 'HEAD', 1]]);
+  });
+
+  it('forwards a bounded head batch only after the live check', async () => {
+    const path = base + '/objects:head';
+    const body = { objects: [{ key: 'k', size: 5, sha256, etag: '"e"' }], denied: [] };
+    write.head.mockResolvedValue({ status: 200, body });
+    for (const keys of [[], [1], Array(101).fill('k')]) expect((await post(path, { keys })).status).toBe(400);
+    expect(write.head).not.toHaveBeenCalled();
+    const res = await post(path, { keys: ['k'] });
+    expect(await res.json()).toEqual(body);
+    expect(write.head).toHaveBeenCalledWith(WRITE_ROW, RESERVATION, ['k'], expect.any(Function));
+    write.live.mockResolvedValue({ ok: false, status: 410, error: 'expired' });
+    expect((await post(path, { keys: ['k'] })).status).toBe(410);
+    expect(write.head).toHaveBeenCalledTimes(1);
   });
 });

@@ -252,6 +252,33 @@ describe('parseExtensionManifestV1', () => {
     })).toThrow();
   });
 
+  // Page and navigation paths are relative to the extension: the host serves
+  // `/sources` at `/extensions/<name>/sources`. The full URL form doubled the
+  // prefix in the sidebar and left direct links on "not found" (#13372).
+  it.each([
+    ['page', { pages: [{ path: '/extensions/demo/page', element: 'demo-page' }] }],
+    ['navigation', { navigation: [{ label: 'Demo', path: '/extensions/demo/page' }] }],
+    ['bare page', { pages: [{ path: '/extensions', element: 'demo-page' }] }],
+  ])('rejects a %s path that repeats the /extensions/<name> prefix', (_name, contribution) => {
+    expect(() => parseExtensionManifestV1({
+      ...valid,
+      requires: {
+        ...valid.requires,
+        capabilities: ['web.pages.v1', 'web.navigation.v1'],
+      },
+      web: { ...valid.web, ...contribution },
+    })).toThrow(/relative to the extension/);
+  });
+
+  it('accepts a relative path whose later segment is named extensions', () => {
+    const parsed = parseExtensionManifestV1({
+      ...valid,
+      requires: { ...valid.requires, capabilities: ['web.pages.v1'] },
+      web: { ...valid.web, pages: [{ path: '/settings/extensions', element: 'demo-page' }] },
+    });
+    expect(parsed.web?.pages[0]?.path).toBe('/settings/extensions');
+  });
+
   it('accepts job, AI tool, and agent-route declarations before host capability negotiation', () => {
     const parsed = parseExtensionManifestV1({
       ...valid,
@@ -307,8 +334,13 @@ describe('parseExtensionManifestV1', () => {
     'partner-api',
     'billing',
     'support',
+    'service-catalog',
     'ticket-forms',
     'ticket-response-templates',
+    'ticketing',
+    // Core /api/v1/wisp (Wisp W02/W04); the ee/workspace connector keeps
+    // routeNamespace 'workspace' even though users see it as "Wisp" (W08).
+    'wisp',
   ])('safeParse rejects reserved routeNamespace %s', (routeNamespace) => {
     expect(RESERVED_ROUTE_NAMESPACES.has(routeNamespace)).toBe(true);
     const result = safeParseExtensionManifestV1({ ...valid, routeNamespace });

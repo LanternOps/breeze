@@ -5,10 +5,10 @@
  * foreign offering is never described by any other reason.
  */
 import {
-  GATEWAY_CONNECTION_KINDS,
+  AI_DISPATCHABLE_CONNECTION_KINDS,
   TOOL_REQUIRING_SURFACES,
+  type AiDispatchableConnectionKind,
   type AiSurface,
-  type GatewayConnectionKind,
   type OfferingEnableBlocker,
 } from '@breeze/shared';
 import type { RateSnapshot } from './pricing';
@@ -32,18 +32,20 @@ export type ResolveFailureReason =
   | 'connection_unavailable'
   | 'model_unavailable'
   | 'tools_unsupported'
+  /** #11397: the model failed the verify tool round trip on THIS surface under its current tool profile. */
+  | 'tools_unverified_surface'
   /** Task 6A: the partner has not been cut over to the registry yet and could not be now. */
   | 'registry_unavailable';
 
-export type ConnectionKind = 'platform' | 'anthropic_byok' | 'catalog' | GatewayConnectionKind;
+export type ConnectionKind = AiDispatchableConnectionKind;
 
 /**
  * Dispatchable kinds. W06 added the gateway kinds (openai_compatible), whose
  * capabilities come only from a current verification (gatewayCapabilities.ts);
- * W07 widens GATEWAY_CONNECTION_KINDS with the cloud kinds.
+ * W07 widens the shared connection-kind lists with the cloud kinds.
  */
 const DISPATCHABLE_KINDS: ReadonlySet<ConnectionKind> = new Set<ConnectionKind>([
-  'platform', 'anthropic_byok', 'catalog', ...GATEWAY_CONNECTION_KINDS,
+  ...AI_DISPATCHABLE_CONNECTION_KINDS,
 ]);
 
 export interface CandidateFacts {
@@ -62,6 +64,12 @@ export interface CandidateFacts {
   supportsTools: boolean;
   inferenceGeo: string | null;
   supportedInferenceGeos: readonly string[];
+  /**
+   * #11397: tool surfaces whose CURRENT `surface_turn` readiness entry failed
+   * (surfaceReadiness.failedToolSurfaces). Gateway offerings only; absent or
+   * empty = nothing refused (every record without a readiness entry).
+   */
+  failedToolSurfaces?: readonly AiSurface[];
 }
 
 export interface EligibilityContext {
@@ -87,6 +95,10 @@ export function checkEligibility(c: CandidateFacts, ctx: EligibilityContext): Re
   if (c.rate === null) return 'unpriced';
   if ((TOOL_REQUIRING_SURFACES as readonly string[]).includes(ctx.surface) && !c.supportsTools) {
     return 'tools_unsupported';
+  }
+  // #11397: refuses only the surface whose verify turn failed, never the others.
+  if ((TOOL_REQUIRING_SURFACES as readonly string[]).includes(ctx.surface) && c.failedToolSurfaces?.includes(ctx.surface)) {
+    return 'tools_unverified_surface';
   }
   if (ctx.userInitiated && c.requiredPermission && !ctx.userHoldsPermission(c.requiredPermission)) {
     return 'permission_required';
@@ -164,6 +176,7 @@ function neutralised(c: CandidateFacts): CandidateFacts {
     enabled: true,
     connection: onDisconnectedConnection(c) ? c.connection : { ...c.connection, status: 'active', keyUsable: true },
     supportsTools: true,
+    failedToolSurfaces: [],
     requiredPermission: null,
   };
 }

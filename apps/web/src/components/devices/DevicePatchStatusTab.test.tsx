@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DevicePatchStatusTab from './DevicePatchStatusTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -689,6 +689,54 @@ describe('DevicePatchStatusTab', () => {
     expect(screen.queryByText(noteText)).toBeNull();
   });
 
+  // #12835: a failed SYSTEM machine-scope winget pass used to render as
+  // "No pending third-party updates." plus the per-user note naming the wrong
+  // cause (no interactive session). The failure reason must replace both.
+  it('shows the third-party scan failure instead of the empty state and the per-user note', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 100,
+        lastPatchScanUserScopeScanned: false,
+        lastPatchScanUserScopeSkipReason: 'machine-scope pass failed; user-context pass not attempted',
+        lastPatchScanThirdPartyFailure: 'winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)',
+        pending: [],
+        installed: []
+      }
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Pending Windows Updates');
+
+    const notice = screen.getByTestId('device-patch-third-party-scan-failed');
+    expect(notice.textContent).toBe(
+      'Third-party scan failed: winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)'
+    );
+    expect(screen.queryByText('No pending third-party updates.')).toBeNull();
+    expect(screen.queryByText(/Per-user apps were not scanned/i)).toBeNull();
+  });
+
+  it('keeps previously reported third-party rows visible under the scan failure warning', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 50,
+        lastPatchScanThirdPartyFailure: 'winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)',
+        pending: [
+          { id: 'tp-1', title: 'Mozilla Firefox', source: 'third_party', category: 'application', status: 'pending' }
+        ],
+        installed: []
+      }
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Mozilla Firefox');
+    expect(screen.getByTestId('device-patch-third-party-scan-failed').textContent).toContain('Third-party scan failed:');
+  });
+
+  it('renders no scan failure warning when the field is absent', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { compliancePercent: 100, pending: [], installed: [] } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('No pending third-party updates.');
+    expect(screen.queryByTestId('device-patch-third-party-scan-failed')).toBeNull();
+  });
+
   it('surfaces unapproved patch count when install returns 409', async () => {
     const patchData = {
       data: {
@@ -1053,6 +1101,135 @@ describe('DevicePatchStatusTab', () => {
     expect(installAuto.getAttribute('aria-label')).toContain('next scheduled patch run');
   });
 
+  // #11073, spec 4.6: says who owns it, not that a policy blocked it.
+  it('shows a patch a vendor lane delivers as managed by Vendor updates', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'driver-1', title: 'Dell Inc. - Display', source: 'microsoft', category: 'driver', status: 'pending',
+            approvalStatus: 'pending', installFailure: null,
+            effectiveApproval: { state: 'excluded', reason: 'managed_by_vendor_updates', holdUntil: null }
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-driver-1-approval');
+    expect(badge.textContent).toBe('Managed by Vendor updates');
+    expect(badge.getAttribute('title')).toContain('scheduled patch runs skip it');
+    expect(badge.getAttribute('title')).not.toContain('Workstations Ring');
+  });
+
+  it('explains a held-back patch when the policy links an invalid update ring', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: null },
+          pending: [{
+            id: 'badring-1', title: 'Held Update (KB5)', source: 'microsoft', category: 'security', status: 'pending',
+            approvalStatus: 'approved', effectiveApproval: { state: 'excluded', reason: 'ring_reference_invalid', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-badring-1-approval');
+    expect(badge.textContent).toBe('Excluded by policy');
+    expect(badge.getAttribute('title')).toContain('links an update ring that no longer exists');
+  });
+
+  it('explains an excluded per-user install the evaluator denied as unsupported_user_scope (#10249)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'user-1', title: 'Zoom', source: 'third_party', category: 'application', status: 'pending', scope: 'user',
+            approvalStatus: 'approved', effectiveApproval: { state: 'excluded', reason: 'unsupported_user_scope', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-user-1-approval');
+    expect(badge.textContent).toBe('Excluded by policy');
+    expect(badge.getAttribute('title')).toContain('per-user install that Breeze cannot apply yet');
+    // Not a category exclusion: the fallback title must not be used.
+    expect(badge.getAttribute('title')).not.toContain('category');
+  });
+
+  it('explains a third-party update held until its device reports it again (awaiting_device_report)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-1', title: 'Contoso App', source: 'third_party', category: null, status: 'pending',
+            approvalStatus: 'pending', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-1-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    // Install on the device needs only a manual approval; scheduled installs
+    // stay subject to the ring's category lists and feature-update policy
+    // while the category is unknown.
+    expect(badge.getAttribute('title')).toContain('After a manual approval, Install on this device installs it now');
+    expect(badge.getAttribute('title')).toContain(
+      "Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update"
+    );
+    // A held row is taken by the first scheduled run after the device's next
+    // scan, not by the scan itself; and the text holds for a device with no ring.
+    expect(badge.getAttribute('title')).toContain("The first scheduled run after the device's next scan includes it");
+    expect(badge.getAttribute('title')).not.toContain("the ring's");
+    expect(badge.getAttribute('title')).not.toContain('still installs it');
+  });
+
+  it('a manually approved Windows update waiting for its device explains the wait, not another ring', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-2', title: '2026-10 Cumulative Update (KB5066835)', source: 'microsoft', category: null, status: 'pending',
+            approvalStatus: 'approved', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-2-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    expect(badge.getAttribute('title')).toContain('feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update');
+    expect(badge.getAttribute('title')).not.toContain('different update ring');
+  });
+
   it('falls back to the manual approval badge when the ring evaluation is unavailable (#7625)', async () => {
     fetchWithAuthMock.mockResolvedValue(
       makeJsonResponse({
@@ -1165,4 +1342,186 @@ describe('DevicePatchStatusTab', () => {
     expect(screen.getByTestId('device-patch-appr-1-approval').textContent).toBe('Approved');
     expect(screen.getByTestId('device-patch-approval-ring').textContent).toContain('Workstations Ring');
   }, 15000);
+
+  // #10250: a failed (or reboot-pending) single-patch install never shrinks the
+  // pending list, so the old count-only poll spun "Installing..." for 30 min.
+  describe('install polling stops on the install outcome (#10250)', () => {
+    const patch = {
+      id: 'kb-1', title: 'Cumulative Update (KB5050001)', source: 'microsoft', category: 'security', status: 'pending',
+      approvalStatus: 'approved', effectiveApproval: { state: 'approved', reason: 'manual', holdUntil: null }, installFailure: null
+    };
+    const load = (p: Record<string, unknown>) => ({ data: { compliancePercent: 0, pending: [p], installed: [] } });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function mockInstall(opts: { poll: () => unknown; commandStatus: () => string }) {
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url.includes('/patches/install')) {
+          return makeJsonResponse({ success: true, commandId: 'cmd-1', commandStatus: 'sent', patchCount: 1 });
+        }
+        if (url === `/devices/${deviceId}/commands/cmd-1`) {
+          return makeJsonResponse({ data: { id: 'cmd-1', status: opts.commandStatus() } });
+        }
+        if (url.startsWith(`/devices/${deviceId}/patches`) && !url.includes('/history')) {
+          return makeJsonResponse(opts.poll());
+        }
+        return makeJsonResponse({});
+      });
+    }
+
+    async function clickRowInstall() {
+      const button = await screen.findByRole('button', { name: 'Install Cumulative Update (KB5050001)' });
+      fireEvent.click(button);
+      await screen.findByText(/Installing patches/i);
+      return button;
+    }
+
+    it('stops polling and shows the failure once the targeted patch reports a new install failure', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let failed = false;
+      mockInstall({
+        poll: () => load(failed
+          ? { ...patch, installFailure: { deviceCount: 1, error: 'installer exited 1603', failedAt: '2026-10-28T10:00:00.000Z' } }
+          : patch),
+        commandStatus: () => (failed ? 'failed' : 'sent'),
+      });
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      await clickRowInstall();
+      expect(screen.getByText('Polling...')).toBeInTheDocument();
+
+      failed = true;
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText(/0 installed, 1 failed, 0 awaiting a restart/)).toBeInTheDocument();
+      expect(screen.getByTestId('device-patch-kb-1-install-failed')).toBeInTheDocument();
+      expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Install Cumulative Update (KB5050001)' })).not.toBeDisabled();
+    }, 15000);
+
+    it('stops polling when a Windows install succeeds but waits for a restart', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let done = false;
+      mockInstall({
+        poll: () => load(done ? { ...patch, awaitingRestart: { installedAt: '2026-10-28T10:00:00.000Z' } } : patch),
+        commandStatus: () => (done ? 'completed' : 'sent'),
+      });
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      await clickRowInstall();
+
+      done = true;
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText(/0 installed, 0 failed, 1 awaiting a restart/)).toBeInTheDocument();
+      expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
+    }, 15000);
+
+    it('stops polling when the install command is cancelled before the device ran it', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let status = 'pending';
+      mockInstall({ poll: () => load(patch), commandStatus: () => status });
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      await clickRowInstall();
+
+      status = 'cancelled';
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText(/The install command ended \(cancelled\)/)).toBeInTheDocument();
+      expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
+    }, 15000);
+
+    it('waits for the post-install rescan after the command completes, then stops once the patch leaves the pending list', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let phase: 'running' | 'completed' | 'rescanned' = 'running';
+      mockInstall({
+        poll: () => (phase === 'rescanned' ? { data: { compliancePercent: 100, pending: [], installed: [] } } : load(patch)),
+        commandStatus: () => (phase === 'running' ? 'sent' : 'completed'),
+      });
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      await clickRowInstall();
+
+      phase = 'completed';
+      await vi.advanceTimersByTimeAsync(5_000);
+      // Command done, rescan not in yet: still polling rather than reporting a non-result.
+      expect(screen.getByText('Polling...')).toBeInTheDocument();
+
+      phase = 'rescanned';
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText(/1 patch\(es\) installed successfully/)).toBeInTheDocument();
+      expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
+    }, 15000);
+
+    it('reports a mixed batch from the bulk install button once every targeted patch has an outcome', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const second = { ...patch, id: 'kb-2', title: 'Security Update (KB5050002)' };
+      let done = false;
+      mockInstall({
+        poll: () => (done
+          ? load({ ...patch, installFailure: { deviceCount: 1, error: 'installer exited 1603', failedAt: '2026-10-28T10:00:00.000Z' } })
+          : { data: { compliancePercent: 0, pending: [patch, second], installed: [] } }),
+        commandStatus: () => (done ? 'failed' : 'sent'),
+      });
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      fireEvent.click(await screen.findByRole('button', { name: /Install pending Windows patches|Install pending OS patches/i }));
+      fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+      await screen.findByText(/Installing patches/i);
+      const installCall = fetchWithAuthMock.mock.calls.find(([url]) => String(url).includes('/patches/install'));
+      expect(JSON.parse(String((installCall?.[1] as RequestInit | undefined)?.body)).patchIds).toEqual(['kb-1', 'kb-2']);
+
+      done = true;
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText(/1 installed, 1 failed, 0 awaiting a restart, 0 not yet confirmed/)).toBeInTheDocument();
+      expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
+    }, 15000);
+
+    it('does not read a response without a pending list as a successful install', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let broken = false;
+      mockInstall({ poll: () => (broken ? { data: {} } : load(patch)), commandStatus: () => 'sent' });
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      await clickRowInstall();
+
+      broken = true;
+      const callsBeforeTick = fetchWithAuthMock.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      // Stopping would end with a full (non-poll) reload of the patch list.
+      const callsAfter = fetchWithAuthMock.mock.calls.slice(callsBeforeTick).map(([url]) => String(url));
+      expect(callsAfter).toContain(`/devices/${deviceId}/patches?approvalView=0`);
+      expect(callsAfter).not.toContain(`/devices/${deviceId}/patches`);
+      expect(screen.getByText('Polling...')).toBeInTheDocument();
+      expect(screen.queryByText(/installed successfully/)).not.toBeInTheDocument();
+    }, 15000);
+
+    it('stops and says so when the patch list keeps failing to load', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let failing = false;
+      mockInstall({ poll: () => load(patch), commandStatus: () => 'sent' });
+      const base = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => (
+        failing && url.includes('approvalView=0') ? makeJsonResponse({ error: 'boom' }, false, 503) : base(url, init)
+      ));
+
+      render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+      await clickRowInstall();
+
+      failing = true;
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(screen.getByText('Polling...')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText(/Could not check the install status/)).toBeInTheDocument();
+      expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
+    }, 15000);
+  });
 });

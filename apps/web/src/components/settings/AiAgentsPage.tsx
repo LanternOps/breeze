@@ -7,8 +7,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { handleActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { badgeClass, modeTone, runStatusTone } from '../aiAgents/statusBadge';
@@ -17,6 +18,10 @@ import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
 import AgentCreateFlow from './aiAgents/AgentCreateFlow';
+import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
+import AgentSpendToday from './aiAgents/AgentSpendToday';
+import WispPartnerSettingsCard from './WispPartnerSettingsCard';
+import { replaceUrl } from '../../lib/replaceUrl';
 
 // Task 13 (#5051): create no longer opens this drawer at all — it opens the
 // full-width `AgentCreateFlow` in place of the list instead (see `creating`
@@ -103,6 +108,7 @@ export default function AiAgentsPage() {
     helpdesk: t('aiAgentsPage.kinds.helpdesk'),
     designer: t('aiAgentsPage.kinds.designer'),
     research: t('aiAgentsPage.kinds.research'),
+    troubleshoot: t('aiAgentsPage.kinds.troubleshoot'),
   };
   const KIND_HINT: Record<(typeof AI_AGENT_KINDS)[number], string> = {
     triage: t('aiAgentsPage.kindHints.triage'),
@@ -110,6 +116,27 @@ export default function AiAgentsPage() {
     helpdesk: t('aiAgentsPage.kindHints.helpdesk'),
     designer: t('aiAgentsPage.kindHints.designer'),
     research: t('aiAgentsPage.kindHints.research'),
+    troubleshoot: t('aiAgentsPage.kindHints.troubleshoot'),
+  };
+  // #10135: fix memory / fleet design are reports written by these agent
+  // kinds; they are no longer in the sidebar, so the roster links to them.
+  const kindReportLink = (kind: string) => {
+    const target =
+      kind === 'research'
+        ? { href: '/ai-agents/fix-memory', label: t('aiAgentsPage.kindHints.researchLink') }
+        : kind === 'designer'
+          ? { href: '/ai-agents/fleet-design', label: t('aiAgentsPage.kindHints.designerLink') }
+          : null;
+    if (!target) return null;
+    return (
+      <a
+        href={target.href}
+        className="text-primary hover:underline"
+        data-testid={`ai-agents-kind-link-${kind}`}
+      >
+        {target.label}
+      </a>
+    );
   };
   // Same reason, over `AI_AGENT_RUN_STATUSES`. Shares the runs page's own
   // vocabulary rather than minting a second set of status words.
@@ -233,7 +260,7 @@ export default function AiAgentsPage() {
     // the URL and pushes a history entry, so Back would step through empty
     // fragments instead of leaving the page.
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#agent=')) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      replaceUrl(`${window.location.pathname}${window.location.search}`);
     }
   }, [setHashAgentId]);
 
@@ -455,18 +482,25 @@ export default function AiAgentsPage() {
         }),
         successMessage: t('aiAgentsPage.toasts.runNowQueued'),
         errorFallback: t('aiAgentsPage.toasts.runNowFailed'),
-        friendly: (code) => (code === 'no_patch_agent'
-          ? t('aiAgentsPage.errors.noPatchAgent')
-          : undefined),
+        friendly: (code) => {
+          if (code === 'no_patch_agent') return t('aiAgentsPage.errors.noPatchAgent');
+          // #12347: the route's HTTP-200 decline now carries the skip reason
+          // as `code`, so an open circuit is named instead of the generic line.
+          if (code === 'circuit_open') return t('aiAgentsPage.errors.circuitOpen');
+          return undefined;
+        },
         onUnauthorized: UNAUTHORIZED,
       });
     } catch (err) {
       handleActionError(err, t('aiAgentsPage.toasts.runNowFailed'));
+      // The circuit may have opened since the list loaded: reload so the card
+      // shows it, with its Reset, right where the toast pointed.
+      if (err instanceof ActionError && err.code === 'circuit_open') void load();
     } finally {
       setRunningNowId(null);
       runningRef.current = false;
     }
-  }, [t]);
+  }, [load, t]);
 
   /** The Run now control, for an enabled patch agent only. Disabled — with the
    *  reason in its tooltip — while the page is on "All organizations": a patch
@@ -530,6 +564,10 @@ export default function AiAgentsPage() {
       {/* Above everything the page says about individual agents: no per-row
           detail matters while nothing can run at all. */}
       {subsystemBanner()}
+
+      {/* W08 (#9921): the partner "Wisp enabled" switch. Settings rule 9 home;
+          renders nothing unless Wisp exists for this viewer. */}
+      <WispPartnerSettingsCard />
 
       {/* Task 13 (#5051): the guided create flow replaces the list ENTIRELY
           while open — full width, its own header/footer — rather than
@@ -624,8 +662,18 @@ export default function AiAgentsPage() {
                   wherever their own term happened to end. */}
               {AI_AGENT_KINDS.map((kind) => (
                 <Fragment key={kind}>
-                  <dt className="font-medium text-foreground">{KIND_LABEL[kind]}</dt>
-                  <dd className="text-muted-foreground">{KIND_HINT[kind]}</dd>
+                  <dt className="font-medium text-foreground">
+                    {KIND_LABEL[kind]}{' '}
+                    {kind === 'helpdesk' && (
+                      <span className="ml-2 align-middle">
+                        <MaturityBadge feature="ai_helpdesk" />
+                      </span>
+                    )}
+                  </dt>
+                  <dd className="text-muted-foreground">
+                    {KIND_HINT[kind]}
+                    {kindReportLink(kind) && <> {kindReportLink(kind)}</>}
+                  </dd>
                 </Fragment>
               ))}
             </dl>
@@ -726,6 +774,9 @@ export default function AiAgentsPage() {
                   >
                     {t(/* i18n-dynamic */ `aiAgentsPage.kinds.${agent.kind}`)}
                   </span>
+                  {kindReportLink(agent.kind) && (
+                    <span className="text-xs">{kindReportLink(agent.kind)}</span>
+                  )}
                   {agent.allOrgs && (
                     // `title=` alone is invisible to touch and to keyboard
                     // users, so the explanation is a real described-by node.
@@ -796,6 +847,22 @@ export default function AiAgentsPage() {
                   {lastRunCell(agent)}
                   {nextOccurrenceCell(agent)}
                 </p>
+                {/* #12347: an open circuit refuses this agent's runs in that
+                    org until a human resets it — said here, with the Reset. */}
+                <AgentCircuitNotice
+                  agentId={agent.id}
+                  agentName={agent.name}
+                  openCircuits={agent.openCircuits}
+                  selectedOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
+                  onUnauthorized={UNAUTHORIZED}
+                  onReset={() => void load()}
+                />
+                {/* #12950: which run type used today's budget, per org. */}
+                <AgentSpendToday
+                  agentId={agent.id}
+                  spendToday={agent.spendToday}
+                  selectedOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
+                />
                 {justReenabledId === agent.id && (
                   <p
                     className="mt-1 text-xs text-muted-foreground"

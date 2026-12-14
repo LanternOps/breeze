@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AuthIssuanceCapabilityError } from './authBrowserTransition';
 import {
+  revokeAllSessionsForTerminalLogout,
   createTerminalLogoutService,
   type TerminalLogoutDependencies,
   type TerminalLogoutFamily,
@@ -24,8 +26,12 @@ function harness(options: {
     | { kind: 'invalid' };
   rollback?: boolean;
   cleanupFailure?: boolean;
+  transitionState?: 'active' | 'logout_pending' | 'retired';
 } = {}) {
   const events: string[] = [];
+  // Shared durable state: two logouts on one binding are serialized by the
+  // transition lock, so the second sees whatever the first committed.
+  let transitionState = options.transitionState ?? 'active';
   const globallyRevoked: string[] = [];
   const exactlyRevoked: string[] = [];
   const users = new Map<string, TerminalLogoutUser>([
@@ -43,7 +49,7 @@ function harness(options: {
     transition: {
       id: TRANSITION,
       generation: 3,
-      state: 'active',
+      state: transitionState,
       currentUserId: C,
       currentFamilyId: FC,
       databaseNow: new Date(1_850_000_000 * 1000),
@@ -61,10 +67,24 @@ function harness(options: {
       events.push('classify-refresh');
       return options.refreshAuthority ?? { kind: 'current' as const, userId: B, familyId: FB };
     }),
-    globallyRevokeUser: vi.fn(async (id) => { globallyRevoked.push(id); }),
-    exactlyRevokeFamily: vi.fn(async (id) => { exactlyRevoked.push(id); }),
+    globallyRevokeUser: vi.fn(async (id) => {
+      globallyRevoked.push(id);
+      const user = users.get(id)!;
+      users.set(id, { ...user, authEpoch: user.authEpoch + 1 });
+      for (const [familyId, family] of families) {
+        if (family.userId === id && !family.revokedAt) {
+          families.set(familyId, { ...family, revokedAt: new Date(1_850_000_000 * 1000) });
+        }
+      }
+    }),
+    exactlyRevokeFamily: vi.fn(async (id) => {
+      exactlyRevoked.push(id);
+      const family = families.get(id)!;
+      families.set(id, { ...family, revokedAt: family.revokedAt ?? new Date(1_850_000_000 * 1000) });
+    }),
     retireWithSuccessor: vi.fn(async () => {
       events.push('retire');
+      transitionState = 'retired';
       return { kind: 'browser' as const, value: 'c2' };
     }),
     markLogoutPending: vi.fn(async ({ logoutId, nonceDigest }) => {
@@ -82,7 +102,8 @@ function harness(options: {
     withLockedTransition: vi.fn(async (_binding, callback) => {
       events.push('transition');
       if (options.rollback) throw new Error('postgres rollback');
-      return callback(tx);
+      if (transitionState === 'logout_pending') throw new Error('binding is logout pending');
+      return callback({ ...tx, transition: { ...tx.transition, state: transitionState } });
     }),
     cleanup,
     randomUuid: vi.fn(() => '55555555-5555-4555-8555-555555555555'),
@@ -182,5 +203,87 @@ describe('terminal logout transaction boundaries', () => {
     });
     expect(h.tx.retireWithSuccessor).not.toHaveBeenCalled();
     expect(h.tx.markLogoutPending).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('terminal logout on a binding a concurrent logout already retired (#13567)', () => {
+  const refreshPayload = { type: 'refresh', sub: B, fam: FB, jti: 'refresh-jti', aep: 6, mep: 2 };
+
+  it.each([
+    ['with-refresh first', ['refresh', null]],
+    ['bearer-only first', [null, 'refresh']],
+  ] as const)('two logouts for one session both succeed, %s, and revoke each subject once', async (_order, tokens) => {
+    const h = harness({ refresh: refreshPayload });
+
+    const results = [];
+    for (const refreshToken of tokens) {
+      results.push(await h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken }));
+    }
+
+    expect(results.map((result) => result.replacement)).toEqual([
+      { kind: 'browser', value: 'c2' },
+      { kind: 'browser', value: 'c2' },
+    ]);
+    // The loser found the bearer already dead: no second epoch advance.
+    expect(h.globallyRevoked.filter((id) => id === A)).toEqual([A]);
+    expect(h.tx.retireWithSuccessor).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers the loser with the deterministic successor and revokes nothing new', async () => {
+    const h = harness({ transitionState: 'retired' });
+    await expect(h.service.performOrdinaryTerminalLogout({
+      binding,
+      access: { ...access, authEpoch: 3 },
+      refreshToken: null,
+    })).resolves.toEqual({ replacement: { kind: 'browser', value: 'c2' }, cleanupOk: true });
+    expect(h.globallyRevoked).toEqual([]);
+  });
+
+  it('still durably revokes a bearer that is live on a retired binding', async () => {
+    const h = harness({ transitionState: 'retired' });
+    await h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken: null });
+    expect(h.globallyRevoked).toEqual([A]);
+  });
+
+  it('propagates a real revocation-store failure on a retired binding', async () => {
+    const h = harness({ transitionState: 'retired' });
+    vi.mocked(h.tx.globallyRevokeUser).mockRejectedValueOnce(new Error('postgres write failed'));
+    await expect(h.service.performOrdinaryTerminalLogout({ binding, access, refreshToken: null }))
+      .rejects.toThrow('postgres write failed');
+    expect(h.cleanup).not.toHaveBeenCalled();
+  });
+
+  it('keeps CF logout refusing a retired binding before touching any subject', async () => {
+    const h = harness({ transitionState: 'retired' });
+    await expect(h.service.prepareCfTerminalLogout({ binding, access, refreshToken: null }))
+      .rejects.toBeInstanceOf(AuthIssuanceCapabilityError);
+    expect(h.tx.lockUsers).not.toHaveBeenCalled();
+    expect(h.globallyRevoked).toEqual([]);
+    expect(h.cleanup).not.toHaveBeenCalled();
+  });
+});
+
+describe('revokeAllSessionsForTerminalLogout', () => {
+  it('signs the user out everywhere and cancels a pending email-address change in the same transaction', async () => {
+    const writes: Array<Record<string, unknown>> = [];
+    const tx = {
+      update: vi.fn(() => ({
+        set: (values: Record<string, unknown>) => {
+          writes.push(values);
+          const where: any = () => {
+            const result: any = Promise.resolve(undefined);
+            result.returning = async () => [{ authEpoch: 5, mfaEpoch: 9, emailEpoch: 1, passwordResetEpoch: 1, credentialEpoch: 1 }];
+            return result;
+          };
+          return { where };
+        },
+      })),
+    };
+
+    await revokeAllSessionsForTerminalLogout(tx as any, A);
+
+    expect(writes.some((values) => 'authEpoch' in values)).toBe(true);
+    expect(writes.some((values) => 'revokedReason' in values)).toBe(true);
+    expect(writes).toContainEqual(expect.objectContaining({ pendingEmail: null, pendingEmailRequestedAt: null }));
   });
 });

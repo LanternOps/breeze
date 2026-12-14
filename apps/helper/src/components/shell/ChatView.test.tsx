@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 // jsdom doesn't implement scrollIntoView; ChatView's messages-end effect calls
 // it unconditionally on every render.
@@ -13,7 +13,12 @@ vi.mock('../../lib/helperFetch', () => ({
   requireDevBearerToken: vi.fn(),
 }));
 
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
+
+import { invoke as coreInvoke } from '@tauri-apps/api/core';
 import ChatView from './ChatView';
+import { resetOsAccountForTests } from '../../home/osAccount';
+import { ShellIdentityContext } from '../../shell/identity';
 import { useChatStore } from '../../stores/chatStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
@@ -29,7 +34,7 @@ function baseChatState(overrides: Record<string, unknown> = {}) {
     username: 'todd',
     sessions: [],
     sessionsLoading: false,
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     sendMessage: vi.fn(),
     ...overrides,
@@ -302,5 +307,167 @@ describe('markdown image and link rendering', () => {
     renderChatView();
 
     expect(screen.getByRole('link', { name: 'click me' })).toHaveAttribute('href', '#');
+  });
+});
+
+describe('tool-call indicator status (#11727)', () => {
+  function toolUse(id: string, toolName = 'list_processes') {
+    return { id: `tool-${id}`, role: 'tool_use' as const, content: '', toolName, toolUseId: id, createdAt: new Date() };
+  }
+  function toolResult(id: string, isError = false) {
+    return { id: `result-${id}`, role: 'tool_result' as const, content: '{}', toolUseId: id, toolOutput: {}, isError, createdAt: new Date() };
+  }
+  function user(id: string) {
+    return { id, role: 'user' as const, content: 'hi', createdAt: new Date() };
+  }
+  function indicators() {
+    return screen.getAllByTestId('tool-call-indicator');
+  }
+  function spinners(container: HTMLElement) {
+    return container.querySelectorAll('.helper-spinner');
+  }
+
+  it('spins while the tool is still running in the current streaming turn', () => {
+    useChatStore.setState(baseChatState({ isStreaming: true, messages: [user('u1'), toolUse('t1')] }));
+    const { container } = renderChatView();
+    expect(indicators()[0]).toHaveAttribute('data-state', 'running');
+    expect(spinners(container)).toHaveLength(1);
+    expect(screen.getByText('Using list processes...')).toBeInTheDocument();
+  });
+
+  it('stops spinning once the matching tool_result arrives, even mid-turn', () => {
+    useChatStore.setState(
+      baseChatState({
+        isStreaming: true,
+        messages: [user('u1'), toolUse('t1'), toolResult('t1'), toolUse('t2', 'get_disk_usage')],
+      }),
+    );
+    const { container } = renderChatView();
+    const [first, second] = indicators();
+    expect(first).toHaveAttribute('data-state', 'done');
+    expect(second).toHaveAttribute('data-state', 'running');
+    expect(spinners(container)).toHaveLength(1);
+    expect(screen.getByText('Used list processes')).toBeInTheDocument();
+  });
+
+  it('marks a tool whose result is an error as failed, not running', () => {
+    useChatStore.setState(
+      baseChatState({ isStreaming: true, messages: [user('u1'), toolUse('t1'), toolResult('t1', true)] }),
+    );
+    const { container } = renderChatView();
+    expect(indicators()[0]).toHaveAttribute('data-state', 'failed');
+    expect(spinners(container)).toHaveLength(0);
+    // The failure must be in the text, not only the aria-hidden glyph.
+    expect(screen.getByText("Couldn't use list processes")).toBeInTheDocument();
+    expect(screen.queryByText('Used list processes')).not.toBeInTheDocument();
+  });
+
+  it('settles a live indicator when its result is appended, and on turn end', () => {
+    useChatStore.setState(baseChatState({ isStreaming: true, messages: [user('u1'), toolUse('t1'), toolUse('t2')] }));
+    const { container } = renderChatView();
+    expect(spinners(container)).toHaveLength(2);
+
+    act(() => {
+      useChatStore.setState({ messages: [user('u1'), toolUse('t1'), toolUse('t2'), toolResult('t1')] });
+    });
+    expect(indicators().map((el) => el.getAttribute('data-state'))).toEqual(['done', 'running']);
+
+    act(() => {
+      useChatStore.setState({ isStreaming: false });
+    });
+    expect(spinners(container)).toHaveLength(0);
+  });
+
+  it('no indicator spins once the turn has finished, even without matched results (reloaded session)', () => {
+    // Persisted rows carry no toolUseId, so nothing can be matched by id.
+    const reloaded = [
+      user('u1'),
+      { id: 'm1', role: 'tool_use', content: '', toolName: 'list_processes', createdAt: new Date() },
+      { id: 'm2', role: 'tool_result', content: '{}', toolOutput: {}, createdAt: new Date() },
+      { id: 'm3', role: 'tool_use', content: '', toolName: 'get_disk_usage', createdAt: new Date() },
+      { id: 'm4', role: 'tool_result', content: '{}', toolOutput: {}, createdAt: new Date() },
+      { id: 'm5', role: 'assistant', content: 'All good.', createdAt: new Date() },
+    ];
+    useChatStore.setState(baseChatState({ isStreaming: false, messages: reloaded }));
+    const { container } = renderChatView();
+    expect(indicators()).toHaveLength(2);
+    for (const el of indicators()) expect(el).toHaveAttribute('data-state', 'done');
+    expect(spinners(container)).toHaveLength(0);
+  });
+
+  it('an unmatched tool from an earlier turn does not spin while a new turn streams', () => {
+    useChatStore.setState(
+      baseChatState({ isStreaming: true, messages: [user('u1'), toolUse('t1'), user('u2')] }),
+    );
+    const { container } = renderChatView();
+    expect(indicators()[0]).toHaveAttribute('data-state', 'done');
+    expect(spinners(container)).toHaveLength(0);
+  });
+});
+
+// #13240 W01 Task 6: the approve route is gone, so the popup is too.
+describe('approval_required', () => {
+  it('approval_required shows the approval line and no Allow or Deny button', () => {
+    useChatStore.setState(baseChatState({ approvalNeeded: true, messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
+    renderChatView();
+    expect(screen.getByText('This step needs approval from your IT team.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /allow|deny/i })).toBeNull();
+  });
+
+  it('names the partner when there is one', () => {
+    useChatStore.setState(baseChatState({ approvalNeeded: true }));
+    render(
+      <ShellIdentityContext.Provider value={{ identity: { partnerName: 'Northwind IT', primaryColor: null, logo: null, support: null }, logoUrl: null, locale: 'en' }}>
+        <ChatView draft="" setDraft={() => {}} />
+      </ShellIdentityContext.Provider>,
+    );
+    expect(screen.getByText('This step needs approval from Northwind IT.')).toBeInTheDocument();
+  });
+});
+
+describe('empty chat', () => {
+  it('the empty chat shows four suggested prompts and sends the one pressed', () => {
+    const sendMessage = vi.fn();
+    useChatStore.setState(baseChatState({ sendMessage }));
+    renderChatView();
+    for (const text of ['My computer is slow', "I can't print", 'I need to reset a password', 'The Wi-Fi keeps dropping']) {
+      expect(screen.getByRole('button', { name: text })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: "I can't print" }));
+    expect(sendMessage).toHaveBeenCalledWith("I can't print");
+  });
+
+  it('suggested prompts are gone once the chat has a message', () => {
+    useChatStore.setState(baseChatState({ messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: new Date() }] }));
+    renderChatView();
+    expect(screen.queryByRole('button', { name: 'My computer is slow' })).toBeNull();
+  });
+});
+
+// The empty chat greets the person the same way Home and Welcome do: the
+// first name from the OS account's real name, the username only as the last
+// fallback.
+describe('greeting', () => {
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    resetOsAccountForTests();
+    vi.mocked(coreInvoke).mockReset();
+  });
+
+  it('greets by the first name of the OS account, not the username', async () => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    vi.mocked(coreInvoke).mockImplementation(async (cmd: string) =>
+      cmd === 'get_os_account' ? { username: 'dlopez', realName: 'Dana Lopez' } : undefined,
+    );
+    useChatStore.setState(baseChatState({ username: 'dlopez' }));
+    renderChatView();
+    expect(await screen.findByText("Hi, Dana! I'm Breeze Assist.")).toBeInTheDocument();
+    expect(screen.queryByText(/dlopez/)).toBeNull();
+  });
+
+  it('falls back to the username when the account has no real name', () => {
+    useChatStore.setState(baseChatState({ username: 'dlopez' }));
+    renderChatView();
+    expect(screen.getByText("Hi, dlopez! I'm Breeze Assist.")).toBeInTheDocument();
   });
 });

@@ -70,6 +70,8 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { FLEET_DESIGN_PRECURSOR_THRESHOLDS, type FleetDesignBaselineNumbers, type FleetDesignPrecursorCondition } from '@breeze/shared';
 
 import { devices } from '../../db/schema/devices';
+import { configurationPolicies } from '../../db/schema/configurationPolicies';
+import { policyAppliesToOrgsSql } from '../configPolicyReadScope';
 import { MANAGEMENT_POSTURE_CATEGORIES } from '../../routes/agents/schemas';
 import { fetchFleetFindingRows } from '../vulnerabilityFleetQueries';
 import { computeStats } from '../vulnerabilityFleetAggregation';
@@ -167,7 +169,7 @@ export interface DesignEvidence {
   };
   posture: { category: string; product: string; managedCount: number; staleCount: number }[];
   health: {
-    reliabilityWorst: { deviceId: string; score: number; trend: string | null }[];
+    reliabilityWorst: { deviceId: string; score: number; trend: string | null; provisional: boolean }[];
     fleetFindings: { kind: string; title: string; deviceCount: number }[];
     vulnerability: { critical: number; high: number; devicesAffected: number } | null;
     patching: { patchScore: number | null; devicesPending: number; pendingPatches: number } | null;
@@ -508,8 +510,9 @@ type DeviceRow = {
 
 /**
  * Devices: primary table `org_id`-pinned; `sites`/`device_group_memberships`/
- * `device_groups`/`device_reliability` are all ALSO org-pinned in their join
- * condition (shape 5's own tables carry `org_id` directly). `siteId`, when
+ * `device_reliability` are also org-pinned in their join conditions. Group names
+ * include org-owned groups and partner-owned groups of this org's partner;
+ * memberships remain pinned to the device org. `siteId`, when
  * given, narrows on `devices.site_id`. Ephemeral (Quick Support) and
  * decommissioned devices are excluded — a fleet design is not written about
  * a one-off support session or a device already retired.
@@ -523,7 +526,11 @@ async function loadDevices(orgId: string, siteId: string | null | undefined): Pr
            (
              SELECT array_agg(g.name ORDER BY g.name)
              FROM device_group_memberships m
-             JOIN device_groups g ON g.id = m.group_id AND g.org_id = ${orgId}
+             JOIN device_groups g ON g.id = m.group_id AND (
+               g.org_id = ${orgId} OR (g.org_id IS NULL AND g.partner_id = (
+                 SELECT o.partner_id FROM organizations o WHERE o.id = ${orgId}
+               ))
+             )
              WHERE m.device_id = d.id AND m.org_id = ${orgId}
            ) AS group_names,
            d.tags, d.custom_fields,
@@ -706,7 +713,7 @@ async function loadHealth(orgId: string, siteId: string | null | undefined): Pro
   const siteJoinFilter = siteId ? sql`AND d.site_id = ${siteId}` : sql``;
 
   const reliability = await listReliabilityDevices({ orgId, siteId: siteId ?? undefined, limit: DESIGN_EVIDENCE_BOUNDS.reliabilityWorst });
-  const reliabilityWorst = reliability.rows.map((r) => ({ deviceId: r.deviceId, score: r.reliabilityScore, trend: r.trendDirection }));
+  const reliabilityWorst = reliability.rows.map((r) => ({ deviceId: r.deviceId, score: r.reliabilityScore, trend: r.trendDirection, provisional: r.provisional }));
 
   const findingRows = await query<{ kind: string; title: string; device_count: number | string | null }>(sql`
     SELECT kind, MIN(title) AS title, SUM(device_count)::int AS device_count
@@ -786,7 +793,14 @@ type AlertTemplateRow = { id: string; name: string; category: string | null; sev
  * (or `is_built_in`).
  */
 async function loadConfiguration(orgId: string, partnerId: string | null): Promise<RawDesignEvidence['configuration']> {
-  const ownerPredicate = sql`(cp.org_id = ${orgId} OR (cp.org_id IS NULL AND cp.partner_id = ${partnerId}))`;
+  // An MSP-managed (partner-owned) policy counts only when it applies to THIS
+  // org (#12462 W03a, plan D14): once MSP-managed is the default owner, a
+  // partner-owned policy is often another customer's, and this bundle feeds a
+  // report the org reads. `policyAppliesToOrgsSql` correlates to the bare
+  // `configuration_policies` table, hence the uncorrelated `IN (SELECT …)`.
+  const ownerPredicate = partnerId
+    ? sql`(cp.org_id = ${orgId} OR (cp.org_id IS NULL AND cp.partner_id = ${partnerId} AND cp.id IN (SELECT ${configurationPolicies.id} FROM ${configurationPolicies} WHERE ${policyAppliesToOrgsSql([orgId], partnerId)})))`
+    : sql`(cp.org_id = ${orgId})`;
   const policies = await query<PolicyRow>(sql`
     SELECT cp.id, cp.name, cp.status::text AS status, cp.org_id, cp.partner_id
     FROM configuration_policies cp
@@ -823,11 +837,31 @@ async function loadConfiguration(orgId: string, partnerId: string | null): Promi
     rulesByPolicy.set(r.policy_id, list);
   }
 
+  // Only the rows whose target belongs to THIS org. An MSP-managed policy is
+  // usually assigned into several customers, and this read runs in system
+  // context with no RLS, so without the target test a shared policy would
+  // carry the partner's other customers' site/device/group/org ids into a
+  // report this org reads. Kept: the policy's own partner-level row (it names
+  // no customer), this org's row, a site or device in this org, a group this
+  // org owns, and an MSP-owned group of this org's partner with a member here
+  // (the D14 rule). The REST/AI readers apply the same rule per caller
+  // (`filterLegibleAssignments`).
   const assignments = policyIds.length === 0 ? [] : await query<AssignmentRow>(sql`
     SELECT a.config_policy_id AS policy_id, a.level::text AS level, a.target_id::text AS target_id, a.priority, a.role_filter
     FROM config_policy_assignments a
     JOIN configuration_policies cp ON cp.id = a.config_policy_id AND ${ownerPredicate}
     WHERE a.config_policy_id = ANY(${uuidArray(policyIds)})
+      AND (
+        (a.level = 'partner' AND a.target_id = cp.partner_id)
+        OR (a.level = 'organization' AND a.target_id = ${orgId})
+        OR (a.level = 'site' AND EXISTS (SELECT 1 FROM sites s WHERE s.id = a.target_id AND s.org_id = ${orgId}))
+        OR (a.level = 'device' AND EXISTS (SELECT 1 FROM devices d WHERE d.id = a.target_id AND d.org_id = ${orgId}))
+        OR (a.level = 'device_group' AND EXISTS (SELECT 1 FROM device_groups g WHERE g.id = a.target_id AND (
+          g.org_id = ${orgId}
+          OR (g.org_id IS NULL AND g.partner_id = ${partnerId}
+              AND EXISTS (SELECT 1 FROM device_group_memberships m WHERE m.group_id = g.id AND m.org_id = ${orgId}))
+        )))
+      )
   `);
 
   const alertTemplates = await query<AlertTemplateRow>(sql`
@@ -968,7 +1002,7 @@ async function loadPrecursors(orgId: string, siteId: string | null | undefined, 
     JOIN patches p ON p.id = dp.patch_id
     JOIN devices d ON d.id = dp.device_id AND d.org_id = ${orgId}
     WHERE dp.org_id = ${orgId} AND dp.status = 'pending'
-      AND p.release_date < (now() - interval '30 days')::date ${deviceSiteFilter}
+      AND COALESCE(dp.reported_release_date, CASE WHEN p.source = 'microsoft' THEN p.release_date END) < (now() - interval '30 days')::date ${deviceSiteFilter}
   `);
   const [backupRow] = await query<{ total: number | string | null }>(sql`
     SELECT COUNT(DISTINCT bse.device_id)::int AS total

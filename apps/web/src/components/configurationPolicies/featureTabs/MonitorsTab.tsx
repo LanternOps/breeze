@@ -8,6 +8,9 @@ import type { FeatureLink, FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
+import { useFeatureReadOnly } from "./featureEditing";
 import { fetchWithAuth } from "../../../stores/auth";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -19,6 +22,8 @@ type MonitorCatalogEntry = {
   severity: string;
   enabled: boolean;
   builtinKey: string | null;
+  /** Owning org; null = partner-wide; undefined = not reported. */
+  orgId?: string | null;
   condition: Record<string, unknown> | null;
 };
 
@@ -73,18 +78,27 @@ export default function MonitorsTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
   allLinks = [],
+  orgId,
 }: FeatureTabProps) {
+  // Explicit null = partner-owned policy (#1724); undefined = unknown, so no filtering.
+  const isPartnerPolicy = orgId === null;
+  const readOnly = useFeatureReadOnly();
   const { t } = useTranslation("policies");
   const linkOf = (type: string) => allLinks.find((link) => link.featureType === type);
   const inlineRules = (linkOf("alert_rule")?.inlineSettings as { items?: Array<{ name?: string; conditions?: Array<Record<string, unknown>> }> } | undefined)?.items ?? [];
   const watches = (linkOf("monitoring")?.inlineSettings as { watches?: Array<{ watchType?: string; name?: string; enabled?: boolean }> } | undefined)?.watches ?? [];
 
   const [ledgerRevision, setLedgerRevision] = useState(0);
+  // Bumped on conversion so the monitor catalog is re-read; otherwise a freshly
+  // converted monitor renders as "Monitor deleted" until reload (#6888).
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const refreshLinks = async () => {
+    // A policy that does not exist yet (the create page) has nothing to re-read.
+    if (!policyId) return;
     setLedgerRevision((n) => n + 1);
+    setCatalogRevision((n) => n + 1);
     const res = await fetchWithAuth(`/configuration-policies/${policyId}/features`);
     if (!res.ok) return;
     const json = await res.json();
@@ -96,6 +110,7 @@ export default function MonitorsTab({
 
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
 
   const [items, setItems] = useState<MonitorAttachmentItem[]>(() =>
     seedItems(existingLink ?? parentLink),
@@ -134,6 +149,8 @@ export default function MonitorsTab({
     }
     let cancelled = false;
     setCatalogLoading(true);
+    // The effect re-runs after a conversion; a prior load error must not outlive a good refetch.
+    setCatalogError(undefined);
     fetchWithAuth(meta.fetchUrl)
       .then(async (res) => {
         if (!res.ok) {
@@ -154,6 +171,8 @@ export default function MonitorsTab({
             severity: String(r.severity ?? ""),
             enabled: Boolean(r.enabled),
             builtinKey: typeof r.builtinKey === "string" ? r.builtinKey : null,
+            // Fail closed: only an explicit null counts as partner-wide.
+            orgId: r.orgId === null ? null : typeof r.orgId === "string" ? r.orgId : undefined,
             condition: r.condition && typeof r.condition === "object" && !Array.isArray(r.condition)
               ? r.condition as Record<string, unknown>
               : null,
@@ -176,13 +195,17 @@ export default function MonitorsTab({
     return () => {
       cancelled = true;
     };
-  }, [meta.fetchUrl]);
+  }, [meta.fetchUrl, catalogRevision]);
 
   const catalogById = new Map(catalog.map((c) => [c.id, c]));
   const attachedIds = new Set(items.map((it) => it.monitorId));
-  const availableToAttach = catalog.filter((c) => !attachedIds.has(c.id));
+  // A partner-owned policy can only attach partner-wide monitors (the API
+  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372). The full
+  // catalog stays available for resolving names of already-attached items.
+  const attachable = isPartnerPolicy ? catalog.filter((c) => c.orgId === null) : catalog;
+  const availableToAttach = attachable.filter((c) => !attachedIds.has(c.id));
 
-  const builtIns = catalog.filter((c) => Boolean(c.builtinKey));
+  const builtIns = attachable.filter((c) => Boolean(c.builtinKey));
   const anyBuiltInAttached = items.some((item) => builtIns.some((b) => b.id === item.monitorId));
   const attachBuiltIns = () => setItems((previous) => {
     const attached = new Set(previous.map((item) => item.monitorId));
@@ -233,7 +256,9 @@ export default function MonitorsTab({
     }));
 
   const saveAttachments = async (): Promise<boolean> => {
-    if (!existingLink && items.length === 0 && !checkIntervalEdited && inheritance === "cumulative") return true;
+    // Nothing chosen on a feature that is Not set: no link to write. An
+    // inherited feature unlocked with Change for this policy always writes.
+    if (!existingLink && !parentLink && items.length === 0 && !checkIntervalEdited && inheritance === "cumulative") return true;
     const result = await save(existingLink?.id ?? null, {
       featureType: "monitors",
       featurePolicyId: null,
@@ -242,6 +267,11 @@ export default function MonitorsTab({
     if (result) {
       setCheckIntervalEdited(false);
       onLinkChanged(result, "monitors");
+    } else {
+      // Failed save (#8372): roll the optimistic selection back to the last
+      // persisted state so the list doesn't show attachments that never saved.
+      setItems(seedItems(existingLink ?? parentLink));
+      setInheritance(readInheritance(existingLink));
     }
     return !!result;
   };
@@ -279,24 +309,6 @@ export default function MonitorsTab({
     }
   };
 
-  // Creates this policy's own link, seeded with a copy of whatever is
-  // currently displayed (the parent's items) — the same one-shot pattern
-  // every other inheritance-capable tab uses (see VulnerabilityTab). Once the
-  // own link exists, FeatureTabShell stops disabling the editor and the
-  // attach/detach/toggle/override controls below become live.
-  const handleOverride = async () => {
-    clearError();
-    if (!validateCheckInterval()) return;
-    const result = await save(null, {
-      featureType: "monitors",
-      featurePolicyId: null,
-      inlineSettings: { items: buildPayloadItems(), inheritance, ...intervalPayload() },
-    });
-    if (result) {
-      setCheckIntervalEdited(false);
-      onLinkChanged(result, "monitors");
-    }
-  };
 
   const handleRevert = async () => {
     if (!existingLink) return;
@@ -315,26 +327,29 @@ export default function MonitorsTab({
       saving={saving}
       error={error ?? catalogError}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink ? handleRevert : undefined
-      }
+      {...change.shellProps}
     >
       <DuplicateConditionNotice hits={findDuplicateConditions({ attached: items, catalog, inlineRules, watches })} />
       <div className="space-y-6">
+        <p data-testid="monitors-tab-help" className="text-sm text-muted-foreground">
+          {t('configurationPolicies.featureTabs.monitorsTab.helpText')}
+        </p>
         <div>
           <label className="text-sm font-medium" htmlFor="monitors-tab-attach-select">
             {i18n.t(
               "policies:configurationPolicies.featureTabs.monitorsTab.attachMonitor",
             )}
           </label>
-          <a data-testid="monitors-tab-create"
-            href={`/alerts/monitors/new#policy=${encodeURIComponent(policyId)}`}
-            className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-muted">
-            {t('configurationPolicies.featureTabs.monitorsTab.createMonitor')}
-          </a>
+          {/* Attaching a new monitor needs the policy's id: not offered on the create page. */}
+          {policyId && (
+            <a data-testid="monitors-tab-create"
+              href={`/alerts/monitors/new#policy=${encodeURIComponent(policyId)}`}
+              className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-muted">
+              {t('configurationPolicies.featureTabs.monitorsTab.createMonitor')}
+            </a>
+          )}
           <select
             id="monitors-tab-attach-select"
             data-testid="monitors-tab-attach-select"
@@ -395,7 +410,7 @@ export default function MonitorsTab({
             max={CHECK_INTERVAL_MAX}
             step={1}
             value={checkInterval}
-            disabled={isInherited}
+            disabled={change.locked}
             onChange={(e) => { setCheckInterval(e.target.value); setCheckIntervalEdited(true); setCheckIntervalError(undefined); }}
             className="mt-1 h-9 w-40 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
@@ -421,7 +436,7 @@ export default function MonitorsTab({
                 name="monitors-tab-inheritance"
                 data-testid={`monitors-tab-inheritance-${mode}`}
                 checked={inheritance === mode}
-                disabled={isInherited}
+                disabled={change.locked}
                 onChange={() => setInheritance(mode)}
               />
               <span>
@@ -490,7 +505,15 @@ export default function MonitorsTab({
                           )}
                         </p>
                       ) : (
-                        <p className="truncate text-sm font-medium">{monitor?.name}</p>
+                        <p className="truncate text-sm font-medium">
+                          {monitor && (
+                            <a data-testid={`monitors-tab-item-link-${it.monitorId}`}
+                              href={`/alerts/monitors/${encodeURIComponent(it.monitorId)}`}
+                              className="text-primary hover:underline">
+                              {monitor.name}
+                            </a>
+                          )}
+                        </p>
                       )}
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         {monitor?.kind && <span>{monitor.kind}</span>}
@@ -563,8 +586,14 @@ export default function MonitorsTab({
           </ul>
         )}
         {/* Retired links are hidden by the policy API; conversion checks its own sources and hides empty previews. */}
-        <NeedsConversionPanel key={policyId} policyId={policyId} hasLegacyRows onChanged={() => void refreshLinks()} />
-        <ConversionLedger policyId={policyId} revision={ledgerRevision} onChanged={() => void refreshLinks()} />
+        {/* Conversion writes its own records and is not part of this form's
+            Save (#12469); a read-only viewer gets none of its controls. */}
+        {!readOnly && policyId && (
+          <div data-feature-dirty-ignore>
+            <NeedsConversionPanel key={policyId} policyId={policyId} hasLegacyRows onChanged={() => void refreshLinks()} />
+            <ConversionLedger policyId={policyId} revision={ledgerRevision} onChanged={() => void refreshLinks()} />
+          </div>
+        )}
       </div>
     </FeatureTabShell>
   );

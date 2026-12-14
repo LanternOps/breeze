@@ -1,13 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle, Clock, Download, Loader2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { AiAgentRunStatus } from '@breeze/shared';
+import type { AiAgentRunStatus, AiApprovalScope } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
+import { CeremonyError, decideIntentApproval, isNoApproverDeviceError, isTargetRemovedRefusal } from '@/lib/intentApprovals';
+import { ActionError } from '@/lib/runAction';
+import { showToast } from '@/components/shared/Toast';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { downloadArtifact } from '@/lib/downloadArtifact';
-import type { ChatRunState } from '@/stores/processStreamEvent';
+import { formatCurrency } from '@/lib/i18n/format';
+import type { ChatRunProgressEntry, ChatRunState } from '@/stores/processStreamEvent';
+import { ApprovalReauthEntry } from '../approvals/ApprovalReauthField';
+import { useApprovalReauth } from '../approvals/useApprovalReauth';
 
 /** Poll cadence, matching the run detail page's DETAIL_POLL_INTERVAL_MS. */
 const POLL_INTERVAL_MS = 5_000;
+/**
+ * The settled cost and files of a run that finished live come from ONE extra
+ * poll. If that read fails (or still sees the run in progress) it is retried
+ * this many times, this far apart, then the card stops polling (#12137).
+ */
+const SETTLING_POLL_RETRIES = 2;
+/**
+ * #11965: extra polls for a parked run whose steps are all final. The server
+ * settles a troubleshooting run to `completed` a few seconds after its last
+ * step ends (intent outbox, then the release job); other profiles never
+ * settle, so the grace is bounded.
+ */
+const SETTLE_GRACE_POLLS = 4;
+const SETTLING_POLL_RETRY_MS = 2_000;
 
 interface PolledArtifact {
   id: string;
@@ -15,6 +36,15 @@ interface PolledArtifact {
   bytes: number;
   contentType: string;
   downloadPath: string;
+  kind?: string;
+  expiresAt?: string;
+}
+
+/** An unparseable expiry is treated as not expired: hiding a file is worse than a 404 on download. */
+function isExpired(expiresAt: string | undefined): boolean {
+  if (!expiresAt) return false;
+  const at = Date.parse(expiresAt);
+  return Number.isFinite(at) && at <= Date.now();
 }
 
 interface PolledRun {
@@ -23,6 +53,33 @@ interface PolledRun {
   computeCents: number;
   costCents: number;
   artifacts: PolledArtifact[];
+  /** Progress ring from `GET /ai/agents/runs/:id` (routes/aiAgents.ts `progress`). */
+  progress?: ChatRunProgressEntry[];
+  /** `RunTraceIntentRowInput` rows linked to the run (`intents`). */
+  intents?: PolledIntent[];
+  /** Run profile; `device_troubleshooting` runs get the Continue button. */
+  profile?: string;
+  /** Set for a run launched under a Wisp grant. */
+  wisp?: { grantorName: string | null } | null;
+  /** Analysis chain fields; any may be absent when the web is ahead of the API. */
+  chainDepth?: number;
+  chain?: Array<{ id: string; step: number }> | null;
+  analysisGoal?: string | null;
+  analysis?: { findings: Array<{ severity: string }> } | null;
+}
+
+interface PolledIntent {
+  id?: string;
+  status: string;
+  actionName?: string;
+  approvalScope?: AiApprovalScope | null;
+  decidedVia?: string | null;
+  /** The approval card's label copy for this step. */
+  actionLabel?: string | null;
+  /** The CALLER's own pending approval_requests row; null when they cannot decide it. */
+  approvalRequestId?: string | null;
+  /** That row's impact text, as the Approvals inbox shows it; null alongside approvalRequestId. */
+  riskSummary?: string | null;
 }
 
 interface AiRunCardProps {
@@ -31,6 +88,18 @@ interface AiRunCardProps {
   initialStatus: 'queued' | 'running' | 'completed' | 'failed';
   /** Live state from the SSE stream, when a turn happened to be open. */
   run: ChatRunState | undefined;
+  /**
+   * Device-troubleshooting runs: asks the hosting chat to send a follow-up
+   * message. Calls no API itself; the button renders only when provided.
+   */
+  onContinue?: (runId: string) => void;
+  /**
+   * Overrides the read path (default `/ai/agents/runs/:id`). Ticket-scoped
+   * callers pass their own, because the generic one needs ai_agents:read.
+   * When set, the "open the full run" link is hidden: that page needs the
+   * same permission.
+   */
+  pollPath?: string;
 }
 
 /**
@@ -53,6 +122,24 @@ const TERMINAL_BY_STATUS: Record<AiAgentRunStatus, boolean> = {
   // AI model registry W03: model unavailable / refused — final, like skipped.
   blocked: true,
 };
+
+/**
+ * Statuses whose run row never changes again: the terminal ones, plus
+ * `awaiting_approval` (nothing moves a run out of it today, #11965). Polling
+ * can still continue on one of these while this viewer has a step to decide
+ * (see `tick`): the steps change even though the status does not. Kept apart
+ * from TERMINAL_BY_STATUS so the status copy and the "open the full run" link
+ * still treat an approval-parked run as in flight. Total map for the same
+ * reason as above.
+ */
+const SETTLED_FOR_POLLING: Record<AiAgentRunStatus, boolean> = {
+  ...TERMINAL_BY_STATUS,
+  awaiting_approval: true,
+};
+
+function isSettled(status: string | undefined): boolean {
+  return status !== undefined && SETTLED_FOR_POLLING[status as AiAgentRunStatus] === true;
+}
 
 function isTerminal(status: string): boolean {
   return TERMINAL_BY_STATUS[status as AiAgentRunStatus] === true;
@@ -85,12 +172,29 @@ function formatBytes(bytes: number): string {
  * name is rendered as a React text child, so an artifact called
  * `<img src=x onerror=…>` is escaped, never parsed.
  */
-export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps) {
+export default function AiRunCard({ runId, initialStatus, run, onContinue, pollPath }: AiRunCardProps) {
   const { t } = useTranslation('ai');
   const [polled, setPolled] = useState<PolledRun | null>(null);
-  const stopped = useRef(false);
+  // Bumped after a decide so the poll effect restarts and re-reads at once
+  // (it also revives a poll that had stopped).
+  const [pollNonce, setPollNonce] = useState(0);
+  const [decidingIds, setDecidingIds] = useState<ReadonlySet<string>>(new Set());
+  // #13279: the critical (L4) re-auth per step, asked for once the server
+  // answers that step's approve with `reauth_required`; and the step's last
+  // decide failure that has its own copy.
+  const reauth = useApprovalReauth();
+  const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
 
-  const status = polled?.status ?? run?.status ?? initialStatus;
+  // A live settled result beats a poll that predates it.
+  const status = run && isSettled(run.status) && !isSettled(polled?.status)
+    ? run.status
+    : polled?.status ?? run?.status ?? initialStatus;
+  const liveSettled = run !== undefined && isSettled(run.status);
+  const polledSettled = isSettled(polled?.status);
+  // Read by the poll effect without being a dependency (a dep would restart it
+  // when the one-shot poll lands and fetch again).
+  const polledRef = useRef<PolledRun | null>(null);
+  polledRef.current = polled;
   const runIsTerminal = isTerminal(status);
   /**
    * True only when a `run_result` event actually reached this tab — i.e. a turn
@@ -99,13 +203,29 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
   const deliveredLive = run !== undefined && isTerminal(run.status);
 
   useEffect(() => {
-    stopped.current = false;
+    // A live TERMINAL result normally ends polling, but `polled` may still hold
+    // an in-progress response (partial cost). So unless a terminal poll has
+    // already landed, take ONE more poll to land the settled state (cost,
+    // files), retried at most SETTLING_POLL_RETRIES times if it fails. A live `awaiting_approval` is different: it carries a
+    // count but not the steps, so the poll keeps running to load them and
+    // stops itself below once nothing is left for this viewer to decide.
+    // "Landed" means a TERMINAL poll: an approval-parked one predates the live
+    // result and carries a partial cost.
+    const current = polledRef.current;
+    if (deliveredLive && isTerminal(current?.status ?? '')) return;
+    const oneShot = deliveredLive;
+    // Per-effect flags: a shared ref would be reset by the NEXT effect run while
+    // this run's in-flight tick was still pending, letting it re-arm a timer.
+    let cancelled = false;
+    let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let settlingRetriesLeft = SETTLING_POLL_RETRIES;
+    let settleGraceLeft = SETTLE_GRACE_POLLS;
 
     const tick = async () => {
-      if (stopped.current) return;
+      if (cancelled || settled) return;
       try {
-        const res = await fetchWithAuth(`/ai/agents/runs/${runId}`);
+        const res = await fetchWithAuth(pollPath ?? `/ai/agents/runs/${runId}`);
         // A non-OK response falls THROUGH to the reschedule below, deliberately.
         // Returning here would exit before the `setTimeout` and stop polling
         // permanently on a single 500 — or on a 403 after an org-access change —
@@ -113,14 +233,39 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
         // strictly worse than the transient-failure behaviour promised below.
         if (res.ok) {
           const body = (await res.json()) as { data?: PolledRun };
-          if (stopped.current) return;
+          if (cancelled) return;
           if (body.data) {
             setPolled(body.data);
-            if (isTerminal(body.data.status)) {
-              // A finished run never changes again; keep polling and every open
-              // chat with an old run card becomes a background request forever.
-              stopped.current = true;
-              return;
+            // The settling poll is done once it reads the run as terminal, like
+            // the live result; a read that still says running or
+            // awaiting_approval is stale and falls through to the bounded retry.
+            if (oneShot) {
+              if (isTerminal(body.data.status)) { settled = true; return; }
+            } else {
+              // Keep polling a settled run only while a pending step is THIS
+              // viewer's to decide (it leaves the list once decided). A step
+              // only someone else can decide never ends this tab's polling.
+              const hasActionable = (body.data.intents ?? []).some(
+                (i) => i.status === 'pending_approval' && !!i.approvalRequestId,
+              );
+              // #11965: an approved or executing step has not finished yet. Once
+              // it does, a troubleshooting run settles to `completed`, so keep
+              // polling until no step is approved or executing.
+              const intents = body.data.intents ?? [];
+              const stepRunning = body.data.status === 'awaiting_approval' && intents.some(
+                (i) => i.status === 'approved' || i.status === 'executing',
+              );
+              // Every step final but the run not yet settled: a few more polls.
+              const awaitingSettle = body.data.status === 'awaiting_approval' && intents.length > 0
+                && !intents.some((i) => i.status === 'pending_approval' || i.status === 'approved' || i.status === 'executing')
+                && settleGraceLeft > 0;
+              if (awaitingSettle) settleGraceLeft -= 1;
+              if (isSettled(body.data.status) && !hasActionable && !stepRunning && !awaitingSettle) {
+                // A finished run, or a parked one with no step left to run, never changes on its own; keep polling and every open
+                // chat with an old run card becomes a background request forever.
+                settled = true;
+                return;
+              }
             }
           }
         }
@@ -128,34 +273,187 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
         // A transient failure is not worth a visible error on a card whose
         // whole job is "this is still working" — the next tick retries.
       }
+      if (cancelled || settled) return;
+      if (oneShot) {
+        // A failed or stale settling poll gets a short, bounded retry; the
+        // settled cost is otherwise shown from a single request.
+        if (settlingRetriesLeft <= 0) return;
+        settlingRetriesLeft -= 1;
+        timer = setTimeout(() => void tick(), SETTLING_POLL_RETRY_MS);
+        return;
+      }
       timer = setTimeout(() => void tick(), POLL_INTERVAL_MS);
     };
 
     void tick();
     return () => {
-      stopped.current = true;
+      cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [runId]);
+  // `liveSettled` restarts the poll when a live approval park arrives, so its
+  // steps load at once instead of on the next 5 s tick.
+  }, [runId, pollPath, liveSettled, deliveredLive, pollNonce]);
 
   const summary = polled?.summary ?? run?.summary ?? null;
-  const artifacts: PolledArtifact[] = polled?.artifacts
-    ?? (run?.artifacts ?? []).map((a) => ({
-      id: a.handle,
-      name: a.name,
-      bytes: a.bytes,
-      contentType: a.contentType,
-      downloadPath: `/api/v1/ai/artifacts/${a.handle}`,
-    }));
-  const progress = run?.progress ?? [];
+  const polledArtifacts = polled?.artifacts;
+  // An analysis run's card lists only its unexpired output files; an expired
+  // artifact would 404 on download (the run page shows it as expired).
+  // Live stream artifacts carry no kind/expiry, so they are not listed until a
+  // poll has landed to filter them.
+  const artifacts: PolledArtifact[] = polledArtifacts
+    ? polled?.profile === 'analysis'
+      ? polledArtifacts.filter((a) => a.kind === 'output' && !isExpired(a.expiresAt))
+      : polledArtifacts
+    : [];
+  // Live and polled steps merge by ordinal (live wins), so a stream attached
+  // mid-run and the 5 s poll never double a step.
+  const byOrdinal = new Map<number, ChatRunProgressEntry>();
+  for (const p of polled?.progress ?? []) byOrdinal.set(p.ordinal, p);
+  for (const p of run?.progress ?? []) byOrdinal.set(p.ordinal, p);
+  const progress = [...byOrdinal.values()].sort((a, b) => a.ordinal - b.ordinal);
+
+  const polledPending = polled?.intents?.filter((i) => i.status === 'pending_approval').length;
+  const pendingCount = polled?.status === 'awaiting_approval' && polledPending !== undefined
+    ? polledPending
+    : run?.pendingIntentCount ?? polledPending;
+
+  const pendingIntents = (polled?.intents ?? []).filter(
+    (i): i is PolledIntent & { id: string } => i.status === 'pending_approval' && typeof i.id === 'string',
+  );
+
+  // A step that left the pending list (decided anywhere, expired) takes its
+  // typed re-auth and error with it.
+  const pendingIdsKey = pendingIntents.map((i) => i.id).join(',');
+  const { retain: retainReauth } = reauth;
+  useEffect(() => {
+    const live = pendingIdsKey ? pendingIdsKey.split(',') : [];
+    retainReauth(live);
+    setStepErrors((cur) => {
+      const stale = Object.keys(cur).filter((id) => !live.includes(id));
+      if (stale.length === 0) return cur;
+      const next = { ...cur };
+      for (const id of stale) delete next[id];
+      return next;
+    });
+    // `retainReauth` is a fresh closure each render; the id list is the input.
+  }, [pendingIdsKey]);
+
+  const setStepError = (id: string, message: string | null) =>
+    setStepErrors((cur) => {
+      if (message === null) {
+        if (!(id in cur)) return cur;
+        const next = { ...cur };
+        delete next[id];
+        return next;
+      }
+      return { ...cur, [id]: message };
+    });
+
+  const decide = async (intent: PolledIntent & { id: string }, decision: 'approve' | 'deny') => {
+    const requestId = intent.approvalRequestId;
+    if (!requestId || decidingIds.has(intent.id)) return;
+    if (decision === 'approve' && !reauth.ready(intent.id)) {
+      setStepError(intent.id, reauth.message('reauthRequired'));
+      return;
+    }
+    // Taken (and cleared) for this one approve; a deny never carries it.
+    const secret = decision === 'approve' ? reauth.take(intent.id) : undefined;
+    let secretSent = false;
+    setStepError(intent.id, null);
+    setDecidingIds((cur) => new Set(cur).add(intent.id));
+    try {
+      const scope = intent.approvalScope ?? null;
+      const outcome = decision === 'approve'
+        ? await decideIntentApproval(requestId, 'approve', undefined, scope,
+          reauth.decideOpts(secret, () => { secretSent = true; }))
+        : await decideIntentApproval(requestId, 'deny', undefined, scope);
+      // Retryable outcomes keep a secret no POST carried; anything else
+      // settles the step and drops its re-auth state.
+      if (outcome === 'needs_device' || outcome === 'fresh_factor_required') {
+        reauth.keepUnsent(intent.id, secret, secretSent);
+      } else {
+        reauth.forget(intent.id);
+      }
+      const copy =
+        outcome === 'needs_device' ? 'aiApprovalDialog.noApproverDevice'
+          : outcome === 'not_sole_approver' ? 'aiApprovalDialog.notSoleApprover'
+            : outcome === 'fresh_factor_required' ? 'aiApprovalDialog.freshFactorRequired'
+              : null;
+      // `refused` was already shown as an error by decideIntentApproval.
+      if (copy) showToast({ type: 'error', message: t(/* i18n-dynamic */ copy) });
+    } catch (err) {
+      // #13279: the critical re-auth's own failures, in the inbox's copy, on
+      // the step itself (runAction has already toasted the server's refusal).
+      const reauthKind = reauth.failure(intent.id, err, secret, secretSent);
+      if (reauthKind) {
+        setStepError(intent.id, reauth.message(reauthKind));
+        return;
+      }
+      // #13572: the request's target was removed (the 410, or the 409 once
+      // the reaper closed the row, naming why). runAction or the approve's
+      // challenge has already toasted it; say it on the step too.
+      if (err instanceof ActionError && (err.status === 410 || err.status === 409) && isTargetRemovedRefusal(err.body)) {
+        reauth.forget(intent.id);
+        setStepError(intent.id, t('approvals:errors.targetRemoved'));
+        return;
+      }
+      if (err instanceof ActionError && err.status === 410) {
+        reauth.forget(intent.id);
+        setStepError(intent.id, t('approvals:errors.expired'));
+        return;
+      }
+      // This route's 401 is a refused proof, not a session expiry (no redirect;
+      // runAction has toasted it). If it spent a typed secret, say so on the
+      // step too, where the emptied field is.
+      if (err instanceof ActionError && err.status === 401) {
+        if (secretSent) setStepError(intent.id, t('aiApprovalDialog.decideFailed'));
+        return;
+      }
+      if (!(err instanceof ActionError)) {
+        showToast({
+          type: 'error',
+          message: isNoApproverDeviceError(err)
+            ? t('aiApprovalDialog.noApproverDevice')
+            : err instanceof CeremonyError
+              ? t('aiApprovalDialog.verificationFailed')
+              : t('aiApprovalDialog.decideFailed'),
+        });
+      }
+    } finally {
+      setDecidingIds((cur) => {
+        const next = new Set(cur);
+        next.delete(intent.id);
+        return next;
+      });
+      setPollNonce((n) => n + 1);
+    }
+  };
+
+  const inChain = (polled?.chain?.length ?? 0) > 1;
+  const chainStep = (polled?.chainDepth ?? 0) + 1;
+  // Analysis runs only, and only from a SETTLED poll response: the stream can
+  // report `completed` before a poll lands (a "$0.00" would misstate the spend)
+  // or while `polled` still holds a mid-run response with a partial cost.
+  const costLabel = runIsTerminal && polledSettled && polled?.profile === 'analysis' && typeof polled.costCents === 'number'
+    ? formatCurrency((polled.costCents + (polled.computeCents ?? 0)) / 100)
+    : null;
+  const analysisGoal = polled?.analysisGoal ?? null;
+  const findings = polled?.analysis?.findings ?? null;
+  const highFindings = findings ? findings.filter((f) => f.severity === 'high').length : 0;
+
+  const showContinue = onContinue !== undefined
+    && polled?.profile === 'device_troubleshooting'
+    && isSettled(status);
 
   const StatusIcon = status === 'completed'
     ? CheckCircle
     : status === 'failed'
       ? XCircle
-      : status === 'queued'
+      : status === 'queued' || isSettled(status)
         ? Clock
         : Loader2;
+  // Spin only while the run is genuinely in flight; every settled status is static.
+  const spinning = StatusIcon === Loader2;
 
   return (
     <div
@@ -164,13 +462,37 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
     >
       <div className="flex items-center gap-2 text-xs font-medium">
         <StatusIcon
-          className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-red-600' : status === 'completed' ? 'text-green-600' : 'animate-spin text-gray-500'}`}
+          className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-red-600' : status === 'completed' ? 'text-green-600' : spinning ? 'animate-spin text-gray-500' : 'text-gray-500'}`}
         />
         <span>{t('aiRunCard.title')}</span>
+        <MaturityBadge feature="ai_analysis_runs" />
+        {inChain && (
+          <span data-testid="ai-run-card-step" className="text-muted-foreground">
+            · {t('aiRunCard.chainStep', { step: chainStep })}
+          </span>
+        )}
         <span data-testid="ai-run-card-status" className="text-muted-foreground">
           {t(/* i18n-dynamic */ `aiRunCard.status.${status}`, status)}
         </span>
+        {costLabel !== null && (
+          <span data-testid="ai-run-card-cost" className="text-muted-foreground">
+            · {costLabel}
+          </span>
+        )}
       </div>
+
+      {analysisGoal && (
+        <p data-testid="ai-run-card-goal" className="mt-2 text-xs">
+          {t('aiRunCard.goal', { goal: analysisGoal })}
+        </p>
+      )}
+
+      {findings && (
+        <p data-testid="ai-run-card-findings" className="mt-1 text-xs">
+          {t('aiRunCard.findings', { count: findings.length })}
+          {highFindings > 0 && <> {t('aiRunCard.findingsHigh', { count: highFindings })}</>}
+        </p>
+      )}
 
       {progress.length > 0 && (
         <ol data-testid="ai-run-card-progress" className="mt-2 space-y-0.5 text-xs text-muted-foreground">
@@ -180,6 +502,80 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
         </ol>
       )}
 
+      {status === 'awaiting_approval' && pendingCount !== 0 && (
+        <div data-testid="ai-run-card-approvals" className="mt-2 text-xs">
+          <p>
+            {pendingCount !== undefined
+              ? t('aiRunCard.approvals.pending', { count: pendingCount })
+              : t('aiRunCard.approvals.waiting')}
+          </p>
+          <a href="/approvals" className="underline">{t('aiRunCard.approvals.review')}</a>
+        </div>
+      )}
+
+      {pendingIntents.length > 0 && (
+        <ul aria-label={t('aiRunCard.stepApprovals.title')} className="mt-2 space-y-1.5 text-xs">
+          {pendingIntents.map((intent) => (
+            <li
+              key={intent.id}
+              data-testid="ai-run-card-step-approval"
+              className="rounded border border-amber-200 bg-amber-50/50 p-2 dark:border-amber-900 dark:bg-amber-950/20"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium">{intent.actionLabel ?? intent.actionName}</span>
+                {polled?.wisp?.grantorName && (
+                  <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] dark:bg-gray-700">
+                    {t('aiRunCard.stepApprovals.wispFor', { name: polled.wisp.grantorName })}
+                  </span>
+                )}
+              </div>
+              {intent.riskSummary && (
+                <p
+                  data-testid={`ai-run-card-step-impact-${intent.id}`}
+                  className="mt-1 whitespace-pre-wrap break-words text-foreground/80"
+                >
+                  {intent.riskSummary}
+                </p>
+              )}
+              {intent.approvalRequestId && reauth.required(intent.id) && (
+                <ApprovalReauthEntry
+                  {...reauth.entryProps(intent.id, decidingIds.has(intent.id), () => setStepError(intent.id, null))}
+                />
+              )}
+              {intent.approvalRequestId ? (
+                <div className="mt-1.5 flex gap-1.5">
+                  <button
+                    type="button"
+                    data-testid={`ai-run-card-step-approve-${intent.id}`}
+                    disabled={decidingIds.has(intent.id) || !reauth.ready(intent.id)}
+                    onClick={() => void decide(intent, 'approve')}
+                    className="rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50"
+                  >
+                    {t('aiRunCard.stepApprovals.approve')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`ai-run-card-step-deny-${intent.id}`}
+                    disabled={decidingIds.has(intent.id)}
+                    onClick={() => void decide(intent, 'deny')}
+                    className="rounded border border-gray-300 px-2 py-1 disabled:opacity-50 dark:border-gray-600"
+                  >
+                    {t('aiRunCard.stepApprovals.deny')}
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-1 text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
+              )}
+              {stepErrors[intent.id] && (
+                <p role="alert" data-testid={`ai-run-card-step-error-${intent.id}`} className="mt-1 text-red-600 dark:text-red-400">
+                  {stepErrors[intent.id]}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {summary && (
         <p data-testid="ai-run-card-summary" className="mt-2 whitespace-pre-wrap text-xs">
           {summary}
@@ -187,7 +583,8 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
       )}
 
       {artifacts.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div data-testid="ai-run-card-files" className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">{t('aiRunCard.files')}</span>
           {artifacts.map((a) => (
             <a
               key={a.id}
@@ -212,15 +609,27 @@ export default function AiRunCard({ runId, initialStatus, run }: AiRunCardProps)
         walked away needs to know the result exists and where it lives, rather
         than assuming the conversation simply never answered. `deliveredLive`
         is the SSE state, so this note never appears for a run the technician
-        watched land.
+        watched land. A card with a `pollPath` (the ticket panel) has no
+        conversation and no run-page link, so it carries no such note (#13384).
       */}
-      {runIsTerminal && !deliveredLive && (
+      {!pollPath && runIsTerminal && !deliveredLive && (
         <p data-testid="ai-run-card-offline-notice" className="mt-2 text-xs text-muted-foreground">
           {t('aiRunCard.resultOnRunPage')}
         </p>
       )}
 
-      {runIsTerminal && (
+      {showContinue && (
+        <button
+          type="button"
+          data-testid="ai-run-card-continue"
+          onClick={() => onContinue?.(runId)}
+          className="mt-2 mr-3 rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800"
+        >
+          {t('aiRunCard.continue')}
+        </button>
+      )}
+
+      {!pollPath && (runIsTerminal || status === 'awaiting_approval') && (
         <a
           data-testid="ai-run-card-open"
           href={`/ai-agents/runs/${runId}`}

@@ -14,10 +14,11 @@ import {
   authorizeAssignmentTarget,
   getAssignment,
   canManagePartnerWidePolicies,
-  PARTNER_WIDE_WRITE_DENIED_MESSAGE,
+  readablePolicyIds,
 } from '../../services/configurationPolicy';
 import type { ConfigAssignmentLevel } from '../../services/configurationPolicy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
+import { selfReportedGroupAssignmentWarnings } from '../../services/configPolicyGroupGating';
 import {
   assignPolicySchema,
   targetQuerySchema,
@@ -26,9 +27,17 @@ import {
 } from './schemas';
 
 import type { UserPermissions } from '../../services/permissions';
-import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
+import { checkAddArming, checkAddLevel, checkPolicyAssignableBy } from './assignmentGates';
+import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
+import { PamLinkWriteError } from '../../services/configPolicyPamLink';
+import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
+import { assignmentApplyRoutes } from './assignmentsApply';
+import { resolveAssignmentTargetOwner } from './assignmentTargetOwner';
+import { filterLegibleAssignments } from '../../services/configPolicyLegibleAssignments';
 
 export const assignmentRoutes = new Hono();
+// POST /:id/assignments/apply — the staged Apply (#12466); its own file.
+assignmentRoutes.route('/', assignmentApplyRoutes);
 const requireConfigPolicyRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
 const requireConfigPolicyWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action);
 
@@ -42,25 +51,17 @@ assignmentRoutes.get(
     const auth = c.get('auth') as AuthContext;
     const { id } = c.req.valid('param');
 
-    const policy = await getConfigPolicy(id, auth);
+    // A read (W03a): an org admin lists the assignments of an MSP-managed
+    // policy that applies to its organization; the per-row target filter below
+    // still hides every row outside the caller's reach.
+    const policy = await getConfigPolicy(id, auth, { access: 'read' });
     if (!policy) return c.json({ error: 'Configuration policy not found' }, 404);
 
-    const assignments = await listAssignments(id);
-    const authorizedAssignments = await Promise.all(
-      assignments.map(async (assignment) => ({
-        assignment,
-        authorization: await authorizeAssignmentTarget(
-          auth,
-          assignment.level as ConfigAssignmentLevel,
-          assignment.targetId,
-        ),
-      })),
-    );
-    return c.json({
-      data: authorizedAssignments
-        .filter(({ authorization }) => authorization.valid)
-        .map(({ assignment }) => assignment),
-    });
+    // One row filter for this route and the AI get tool: the caller's
+    // organizations on an MSP-managed policy (W03a), then the site/device
+    // ceiling (SR5-07) on every policy, since RLS enforces neither sub-axis.
+    const assignments = await filterLegibleAssignments(auth, policy, await listAssignments(id));
+    return c.json({ data: assignments });
   }
 );
 
@@ -80,14 +81,10 @@ assignmentRoutes.post(
     const policy = await getConfigPolicy(id, auth);
     if (!policy) return c.json({ error: 'Configuration policy not found' }, 404);
 
-    // Partner-owned policies (org_id NULL) are the partner library (#2280).
-    // ANY assignment on one — at any level — pushes config into orgs the caller
-    // may not fully control, so all writes require full partner org access, the
-    // same capability that gates partner-wide create/update/delete. This
-    // supersedes the per-level check that used to live only in the partner block.
-    if (policy.orgId === null && !canManagePartnerWidePolicies(auth)) {
-      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
-    }
+    // Partner-owned policies need full partner org access for ANY assignment
+    // write (#2280); see checkPolicyAssignableBy.
+    const assignable = checkPolicyAssignableBy(auth, policy);
+    if (!assignable.ok) return c.json(assignable.body, assignable.status);
 
     // Partner-level assignments are only valid for partner-OWNED policies, and
     // the target is the partner itself, derived server-side (#1724) — never
@@ -116,7 +113,8 @@ assignmentRoutes.post(
       targetId
     );
     if (!targetValidation.valid) {
-      return c.json({ error: targetValidation.error }, 403);
+      const status = targetValidation.code === 'PARTNER_GROUP_TARGET_UNSUPPORTED' ? targetValidation.status : 403;
+      return c.json({ error: targetValidation.error, code: targetValidation.code }, status);
     }
 
     // Site sub-axis (SR5-07): RLS does not enforce the site allowlist, so a
@@ -127,37 +125,44 @@ assignmentRoutes.post(
       return c.json({ error: siteAuth.error }, 403);
     }
 
-    // #5511 W02 (contract D4): an assignment is how a policy that already
-    // enables HP CMSL collection REACHES devices, so assigning one is the same
-    // capability as authoring it, reached through a second door. The effective
-    // warranty link is the policy's own, else the one it inherits (whole link,
-    // no merge — D5). An unresolvable parent fails CLOSED, as on the
-    // feature-link delete route: "can't tell" must not read as "no parent".
-    const ownsWarrantyLink = !!policy.featureLinks?.some(
-      (l: { featureType: string }) => l.featureType === 'warranty',
-    );
-    const parentUnresolved = !!policy.parentPolicyId && !policy.parentPolicy;
-    const assignmentStartsHpCmslCollection = ownsWarrantyLink
-      ? warrantyLinkEnablesCollection(policy.featureLinks)
-      : parentUnresolved || warrantyLinkEnablesCollection(policy.parentPolicy?.featureLinks);
-    if (assignmentStartsHpCmslCollection) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
-      if (!gate.allowed) return c.json(gate.body, 403);
-    }
+    // Helper branding (409), then the arming gates (HP CMSL #5511, vendor
+    // updates #11070), in that order; see assignmentGates.ts.
+    const levelGate = checkAddLevel(policy, data.level);
+    if (!levelGate.ok) return c.json(levelGate.body, levelGate.status);
+    const armingGate = await checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, policy);
+    if (!armingGate.ok) return c.json(armingGate.body, armingGate.status);
+
+    // A device group keyed on fields the device reports about itself never
+    // grants an execution-gated feature; say so with the result rather than
+    // leave the operator to find out from the device. Worked out before the
+    // write, so a failure here can never undo a written assignment.
+    const warnings = await selfReportedGroupAssignmentWarnings(id, [{ level: data.level, targetId }], auth);
 
     // assignPolicy returns null (instead of throwing) on a duplicate — see the
     // comment on its onConflictDoNothing insert in configurationPolicy.ts for
     // why the raised-violation catch pattern doesn't work inside this route's
     // withDbAccessContext transaction.
-    const assignment = await assignPolicy(
-      id,
-      data.level,
-      targetId,
-      data.priority ?? 0,
-      auth.user.id,
-      data.roleFilter,
-      data.osFilter
-    );
+    // A policy that runs a script, a command or a software deployment needs
+    // the caller's authority to author that code (the shared check in
+    // assignPolicy; configPolicyCodeAuthoring.ts).
+    let assignment: Awaited<ReturnType<typeof assignPolicy>>;
+    try {
+      assignment = await assignPolicy(
+        id,
+        data.level,
+        targetId,
+        data.priority ?? 0,
+        auth.user.id,
+        data.roleFilter,
+        data.osFilter,
+        undefined,
+        { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) },
+      );
+    } catch (error) {
+      if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+      if (error instanceof PamLinkWriteError) return c.json(error.body, error.status);
+      throw error;
+    }
 
     if (!assignment) {
       return c.json({ error: 'This policy is already assigned to this target at this level' }, 409);
@@ -175,7 +180,12 @@ assignmentRoutes.post(
       details: { level: data.level, targetId, priority: data.priority },
     });
 
-    return c.json(assignment, 201);
+    return c.json(
+      warnings.length > 0
+        ? { ...assignment, warnings: warnings.map((w) => w.message), warningDetails: warnings }
+        : assignment,
+      201,
+    );
   }
 );
 
@@ -197,9 +207,8 @@ assignmentRoutes.delete(
     // (all orgs) or a narrower org/site/group/device row — is a partner-wide-
     // access capability: the delete may strip config from one org or every org
     // under the partner. Same blast radius as assigning, so the same gate applies.
-    if (policy.orgId === null && !canManagePartnerWidePolicies(auth)) {
-      return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
-    }
+    const assignable = checkPolicyAssignableBy(auth, policy);
+    if (!assignable.ok) return c.json(assignable.body, assignable.status);
 
     // Site sub-axis (SR5-07): re-check against the stored target so a
     // site-restricted caller can't remove an assignment that reaches a site,
@@ -215,7 +224,25 @@ assignmentRoutes.delete(
       return c.json({ error: siteAuth.error }, 403);
     }
 
-    const deleted = await unassignPolicy(aid, id);
+    // PAM: the devices this assignment reaches follow the policy's pam link
+    // (own or inherited) while it wins; removing it hands them to the next
+    // policy's settings or the organization's fallback, which can switch
+    // elevation capture on or off. Needs pam.manage_policy + MFA, like writing
+    // the link; the service judges the same authority again.
+    if (policyCarriesPamLink(policy)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    let deleted: Awaited<ReturnType<typeof unassignPolicy>>;
+    try {
+      deleted = await unassignPolicy(aid, id, { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) });
+    } catch (error) {
+      if (error instanceof PamLinkWriteError) return c.json(error.body, error.status);
+      // The next policy in line runs code the caller may not author.
+      if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+      throw error;
+    }
     if (!deleted) return c.json({ error: 'Assignment not found' }, 404);
 
     // Invalidate remote access policy cache — unassignment may affect access decisions
@@ -249,12 +276,36 @@ assignmentRoutes.get(
     }
     const result = await listAssignmentsForTarget(query.level, query.targetId);
 
+    // MSP-managed (partner-owned, org_id NULL) policies are listed to a caller
+    // of their own partner when the caller may act on the target (#12466) AND
+    // may read the policy (W03a). The target's organization must be one the
+    // caller can access, and a partner-owned group or the partner target
+    // itself needs full partner access. An org-scope caller of the partner now
+    // sees the MSP-managed policies on its own targets: such a policy applies
+    // to its organization, so the read rule admits it. Every row shares the
+    // target, so its owner is read once, and only when a partner-owned row of
+    // the caller's partner is present.
+    const partnerOwnedIds = auth.scope !== 'system' && auth.partnerId
+      ? result.filter((r) => r.policyOrgId === null && r.policyPartnerId === auth.partnerId).map((r) => r.assignment.configPolicyId)
+      : [];
+    const targetOwner = partnerOwnedIds.length > 0
+      ? await resolveAssignmentTargetOwner(query.level, query.targetId)
+      : null;
+    const readablePartnerOwned = new Set(
+      partnerOwnedIds.length > 0 ? await readablePolicyIds(auth, partnerOwnedIds) : [],
+    );
+    const callerMaySeePartnerOwned = (policyId: string, policyPartnerId: string | null): boolean => {
+      if (!auth.partnerId || policyPartnerId !== auth.partnerId) return false;
+      if (!readablePartnerOwned.has(policyId)) return false;
+      if (!targetOwner) return false;
+      if (targetOwner.kind === 'organization') return auth.canAccessOrg(targetOwner.orgId);
+      return targetOwner.partnerId === auth.partnerId && canManagePartnerWidePolicies(auth);
+    };
+
     // Filter results to only include policies the caller can access
     const filtered = result.filter((r) => {
       if (auth.scope === 'system') return true;
-      // Partner-owned policies (org_id NULL, #1724) aren't org-scoped, so an
-      // org-axis access check can't apply — exclude them from these scopes.
-      if (r.policyOrgId === null) return false;
+      if (r.policyOrgId === null) return callerMaySeePartnerOwned(r.assignment.configPolicyId, r.policyPartnerId);
       if (auth.scope === 'organization') return auth.orgId === r.policyOrgId;
       return auth.canAccessOrg(r.policyOrgId);
     });

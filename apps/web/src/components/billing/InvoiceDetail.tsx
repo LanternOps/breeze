@@ -1,5 +1,5 @@
-import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey } from './autopayReason';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, STEP_UP_UNAVAILABLE } from './autopayReason';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -9,6 +9,7 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 import ChangeCurrencyDialog, { type CurrencyChangeMode } from './ChangeCurrencyDialog';
 import {
   type InvoiceDetail as InvoiceDetailData,
@@ -20,9 +21,6 @@ import {
   formatDate,
   formatMoney,
   lineTaxAmount,
-  lineTitle,
-  lineBlurb,
-  lineWorkedVsBilledNote,
   pctFromFraction,
   sellerLines,
   computeInvoiceProfit,
@@ -34,12 +32,16 @@ import AccountingSyncCard from './AccountingSyncCard';
 import { MarginPanel, MarginToggle, useShowMargin } from './billingUi';
 import { computeChargeNow } from '@breeze/shared';
 import InvoiceLineDevices from './InvoiceLineDevices';
+import { DocumentLineDescription } from '@breeze/document-ui';
+import { lineDescriptionProps } from '@breeze/shared/documents';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { localDateInputValue } from '@/lib/localDate';
 import {
   ACCOUNTING_PROVIDER_NAMES,
   isAccountingProviderId,
   useActivePushProvider,
 } from '../../lib/accountingProviders';
+import { randomUuid } from '@/lib/randomUuid';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -100,6 +102,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // quote didn't carry over here).
   const [chargeConfirmOpen, setChargeConfirmOpen] = useState(false);
   const [chargePending, setChargePending] = useState(false);
+  // Charge now needs a second-factor confirmation bound to this invoice.
+  const chargeStepUp = useBillingStepUp();
   async function startAutopayCharge() {
     if (chargePending || !detail.autopay?.canChargeNow || !detail.autopay.chargePreview) return;
     setChargePending(true);
@@ -108,15 +112,22 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     try {
       // The route confirms with Stripe synchronously: a lost or unreadable response can follow
       // money moving, so it is reported as an unknown result, never "try again" (R4).
-      await runAction({ request: () => fetchWithAuth(`/invoices/${invoice.id}/autopay/charge-now`, { method: 'POST' }),
+      const outcome = await chargeStepUp.run(stepUpGrant => runAction({
+        request: () => fetchWithAuth(`/invoices/${invoice.id}/autopay/charge-now`,
+          { method: 'POST', ...(stepUpGrant ? { body: JSON.stringify({ stepUpGrant }) } : {}) }),
         errorFallback: t('autopay.chargeResultUnknown'),
         successMessage: data => t(/* i18n-dynamic */ chargeNowSuccessKey(data)),
         friendly: (_code, _message, body) => {
           const key = chargeNowFailureKey(body);
           return key ? t(/* i18n-dynamic */ key) : undefined;
         },
-        suppressErrorToast: status => status >= 500,
-        onUnauthorized: UNAUTHORIZED });
+        // A 5xx may follow money moving and is reported as an unknown result below, except
+        // when the second-factor check itself could not run (nothing was attempted).
+        suppressErrorToast: (status, code) => (status >= 500 && code !== STEP_UP_UNAVAILABLE)
+          || suppressBillingStepUpToast(status, code),
+        onUnauthorized: UNAUTHORIZED }));
+      // Closed at the confirmation: nothing was charged and nothing needs reloading.
+      if (!outcome.confirmed) return;
       await reloadAfterCharge();
     } catch (error) {
       if (error instanceof ActionError && chargeNowResultUnknown(error)) {
@@ -157,7 +168,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('bank_transfer');
   const [payRef, setPayRef] = useState('');
-  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState(() => localDateInputValue());
+  // The idempotency key of the payment being recorded, tied to its form values (#3803).
+  const paymentAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   // Payment confirm dialog
   const [payConfirmOpen, setPayConfirmOpen] = useState(false);
@@ -247,8 +260,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // yet, so taking money against it would book a payment to an invoice that was
   // never issued. Gate on a non-draft, unpaid, still-owing status.
   const canRecordPayment =
-    invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'paid' && Number(invoice.balance) > 0;
-  const canVoid = invoice.status !== 'void' && invoice.status !== 'draft';
+    invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'paid' && invoice.status !== 'refunded' && Number(invoice.balance) > 0;
+  const canVoid = invoice.status !== 'void' && invoice.status !== 'draft' && invoice.status !== 'refunded';
   // Same statuses the collection service accepts; a paid or void invoice has nothing to charge.
   const autopayChargeable = ['sent', 'partially_paid', 'overdue'].includes(invoice.status) && Number(invoice.balance) > 0;
   const autopayStateText = detail.autopay ? t(/* i18n-dynamic */ `autopay.states.${detail.autopay.state}`, { defaultValue: detail.autopay.state }) : '';
@@ -263,6 +276,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     amountPaid: invoice.amountPaid,
     balance: invoice.balance,
   }, invoice.currencyCode);
+  // Lead the sidebar with the deposit while one is still owed (#8786). A draft
+  // isn't payable yet and a void invoice owes nothing, so neither has a deposit
+  // "due now"; a zero charge (balance already cleared) has nothing to lead with.
+  const leadWithDeposit =
+    chargeNow.isDeposit && invoice.status !== 'void' && invoice.status !== 'refunded' && invoice.status !== 'draft' && Number(chargeNow.amount) > 0;
 
   // The due date is editable once the invoice is live (issued/partially paid/overdue);
   // the /due-date route is gated on invoices:write.
@@ -302,21 +320,33 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   const recordPayment = useCallback(async () => {
     if (busy || !payAmount || payOverBalance) return;
     setBusy(true);
+    const payment = {
+      amount: Number(payAmount),
+      method: payMethod,
+      reference: payRef || undefined,
+      receivedAt: payDate,
+    };
+    // #3803: one idempotency key per intended payment. A re-click after a
+    // failure whose outcome is unknown (a timeout that actually landed) resends
+    // the same key, so the server answers with the payment it already has. A
+    // changed form is a different payment and gets a new key; so does the next
+    // payment after a success.
+    const fingerprint = JSON.stringify([invoice.id, payment.amount, payment.method, payment.reference ?? null, payment.receivedAt]);
+    if (paymentAttemptRef.current?.fingerprint !== fingerprint) {
+      paymentAttemptRef.current = { fingerprint, key: randomUuid() };
+    }
+    const idempotencyKey = paymentAttemptRef.current.key;
     try {
       await runAction({
         request: () => fetchWithAuth(`/invoices/${invoice.id}/payments`, {
           method: 'POST',
-          body: JSON.stringify({
-            amount: Number(payAmount),
-            method: payMethod,
-            reference: payRef || undefined,
-            receivedAt: payDate,
-          }),
+          body: JSON.stringify({ ...payment, idempotencyKey }),
         }),
         errorFallback: t('invoiceDetail.payments.recordError'),
         successMessage: t('invoiceDetail.payments.recordSuccess'),
         onUnauthorized: UNAUTHORIZED,
       });
+      paymentAttemptRef.current = null;
       setPayAmount(''); setPayRef('');
       refresh();
     } catch (err) {
@@ -497,7 +527,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             rowClassName={(l) => (l.parentLineId ? 'bg-muted/20 text-xs text-muted-foreground' : '')}
             descriptionCellClassName={(l) => (l.parentLineId ? 'pl-8' : '')}
             renderDescription={(l) => {
-              const workedVsBilledNote = lineWorkedVsBilledNote(l, t);
+              const desc = lineDescriptionProps(l, {
+                workedVsBilled: (worked, billed) => t('tickets:ticketTimeBilling.billedVsWorked', { worked, billed }),
+              });
               return (
                 <>
                   {/* sweep F9: Preview/PDF/portal already show the frozen
@@ -514,16 +546,17 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       </span>
                     </div>
                   )}
-                  <span className={l.parentLineId ? '' : 'font-medium text-foreground'}>
-                    {l.parentLineId ? <span aria-hidden="true">↳ </span> : ''}{lineTitle(l)}
-                  </span>
-                  {internalView && !l.customerVisible ? t('invoiceDetail.lines.hiddenMarker') : ''}
-                  {lineBlurb(l) && <div className="text-xs text-muted-foreground">{lineBlurb(l)}</div>}
-                  {workedVsBilledNote && (
-                    <div className="text-xs text-muted-foreground" data-testid={`invoice-detail-line-worked-vs-billed-${l.id}`}>
-                      {workedVsBilledNote}
-                    </div>
-                  )}
+                  {/* The shared description cell (#9414 W5). The host owns the child arrow
+                      and the hidden marker (title prefix/suffix); the wrapper
+                      gives the title its weight and the muted rows go back to normal. */}
+                  <div className={l.parentLineId ? '' : 'font-medium text-foreground [&>*]:font-normal'}>
+                    <DocumentLineDescription
+                      {...desc}
+                      titlePrefix={l.parentLineId ? '↳ ' : undefined}
+                      titleSuffix={internalView && !l.customerVisible ? t('invoiceDetail.lines.hiddenMarker') : undefined}
+                      rowKey={l.id}
+                    />
+                  </div>
                   <InvoiceLineDevices invoiceId={invoice.id} line={l} />
                 </>
               );
@@ -633,14 +666,30 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             </dl>
             {/* Balance-due focal number */}
             <div className="mt-3 flex min-w-0 items-end justify-between gap-2 border-t pt-3">
-              {invoice.status === 'void' ? (
-                // A void invoice owes nothing — show the state, not a stale balance.
+              {invoice.status === 'void' || invoice.status === 'refunded' ? (
+                // A void or refunded invoice owes nothing — show the state, not a stale balance.
                 <span className="text-2xl font-semibold uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-void-state">
                   {invoiceStatusLabel}
                 </span>
+              ) : leadWithDeposit ? (
+                // Unpaid deposit: lead with what the customer's Pay button charges
+                // (#8786) so an operator recording an offline deposit payment sees
+                // it first; the full balance stays visible as the secondary line.
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-end justify-between gap-2">
+                    <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-headline-label">{t('invoiceDetail.summary.depositDueNow')}</span>
+                    <span className="break-words text-2xl font-semibold tabular-nums" data-testid="invoice-detail-deposit-due-now">
+                      {formatMoney(chargeNow.amount, currency)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex min-w-0 justify-between gap-2 text-sm text-muted-foreground">
+                    <span className="shrink-0">{t('invoiceDetail.summary.balanceDue')}</span>
+                    <span className="break-words tabular-nums" data-testid="invoice-detail-balance">{formatMoney(invoice.balance, currency)}</span>
+                  </div>
+                </div>
               ) : (
                 <>
-                  <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.summary.balanceDue')}</span>
+                  <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-headline-label">{t('invoiceDetail.summary.balanceDue')}</span>
                   <span
                     className={`break-words text-2xl font-semibold tabular-nums ${Number(invoice.balance) > 0 ? '' : 'text-muted-foreground'}`}
                     data-testid="invoice-detail-balance"
@@ -722,7 +771,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               the header. */}
           <div className="space-y-2">
             {!actionsInHeader && <InvoiceActions detail={detail} onChanged={onChanged} variant="rail" />}
-            {invoice.status !== 'draft' && invoice.status !== 'void' && can('invoices', 'send') && (
+            {invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'refunded' && can('invoices', 'send') && (
               <button
                 type="button" onClick={() => setResetLinkOpen(true)}
                 data-testid="invoice-reset-link-open"
@@ -813,7 +862,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       <span className="whitespace-nowrap text-[11px] text-muted-foreground">{t('invoiceDetail.payments.viaStripe')}</span>
                     ) : can('invoices', 'send') ? (
                       <button
-                        type="button" onClick={() => setReversePayment(p)} disabled={busy || invoice.status === 'void'}
+                        type="button" onClick={() => setReversePayment(p)} disabled={busy || invoice.status === 'void' || invoice.status === 'refunded'}
                         aria-label={t('invoiceDetail.payments.reverseAria', { amount: formatMoney(p.amount, currency) })}
                         data-testid={`invoice-payment-void-${p.id}`}
                         className="rounded-md border border-destructive/40 px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
@@ -858,6 +907,26 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
 
             {canRecordPayment && can('invoices', 'send') && (
               <div className="mt-3 space-y-2 border-t pt-3" data-testid="invoice-payment-form">
+                {/* One-click amount fills (#8786). The deposit figure is computeChargeNow's,
+                    so it matches what the customer's Pay button would charge. */}
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t('invoiceDetail.payments.fillLabel')}>
+                  {leadWithDeposit && (
+                    <button
+                      type="button" onClick={() => setPayAmount(chargeNow.amount)}
+                      data-testid="invoice-payment-fill-deposit"
+                      className="rounded-full border px-3 py-1 text-xs font-medium hover:bg-muted"
+                    >
+                      {t('invoiceDetail.payments.fillDeposit', { amount: formatMoney(chargeNow.amount, currency) })}
+                    </button>
+                  )}
+                  <button
+                    type="button" onClick={() => setPayAmount(invoice.balance)}
+                    data-testid="invoice-payment-fill-balance"
+                    className="rounded-full border px-3 py-1 text-xs font-medium hover:bg-muted"
+                  >
+                    {t('invoiceDetail.payments.fillBalance', { amount: formatMoney(invoice.balance, currency) })}
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number" min="0" step="0.01" placeholder={t('invoiceDetail.payments.amount')} value={payAmount}
@@ -929,7 +998,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         confirmDisabled={!detail.autopay?.canChargeNow || !detail.autopay.chargePreview || !can('invoices', 'write')}
         confirmTestId="autopay-charge-confirm"
         dialogTestId="autopay-charge-dialog"
-      />
+      >{chargeStepUp.prompt}</ConfirmDialog>
 
       {/* Reverse-a-payment confirm dialog */}
       <ConfirmDialog

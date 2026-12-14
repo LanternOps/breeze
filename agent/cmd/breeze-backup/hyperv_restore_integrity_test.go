@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path"
@@ -184,7 +185,7 @@ func TestExecHypervRestore_Integrity(t *testing.T) {
 			if b := tc.block(obj); b != nil {
 				payload["integrity"] = b
 			}
-			result := execHypervRestore(sessionPayloadJSON(t, payload), mgr)
+			result := execHypervRestore(context.Background(), sessionPayloadJSON(t, payload), mgr)
 
 			assertNoHypervStagingLeft(t, stagingBase)
 			if !tc.wantSuccess {
@@ -239,7 +240,7 @@ func (r *stagingRecorder) Download(key, local string) error {
 func TestRestoreHypervSnapshotFiles_StageHashPublish(t *testing.T) {
 	const id = "hyperv-accounting-2-abcd"
 	storeDir := t.TempDir()
-	base := providers.NewLocalProvider(storeDir)
+	base := privateTestLocalProvider(t, storeDir)
 	manifest, obj := seedAppHypervSnapshot(t, base, id, false)
 	e, err := integrity.Parse(sessionPayloadJSON(t, appAttestedBlock(id, obj)))
 	if err != nil {
@@ -249,7 +250,7 @@ func TestRestoreHypervSnapshotFiles_StageHashPublish(t *testing.T) {
 	t.Run("objects are staged beside their final path and published after the check", func(t *testing.T) {
 		restoreDir := t.TempDir()
 		rec := &stagingRecorder{BackupProvider: base, dests: map[string]string{}}
-		warnings, err := restoreHypervSnapshotFiles(rec, &manifest, restoreDir, e)
+		warnings, err := restoreHypervSnapshotFiles(context.Background(), rec, &manifest, restoreDir, e)
 		if err != nil {
 			t.Fatalf("restore: %v", err)
 		}
@@ -274,7 +275,7 @@ func TestRestoreHypervSnapshotFiles_StageHashPublish(t *testing.T) {
 	t.Run("a same-size different VHDX never reaches its final path", func(t *testing.T) {
 		replaceStoredObject(t, storeDir, manifest.Files[0].BackupPath, []byte(strings.Repeat("y", len(appHypervDisk))))
 		restoreDir := t.TempDir()
-		_, err := restoreHypervSnapshotFiles(base, &manifest, restoreDir, e)
+		_, err := restoreHypervSnapshotFiles(context.Background(), base, &manifest, restoreDir, e)
 		if err == nil || !strings.Contains(err.Error(), "differs from its attestation") {
 			t.Fatalf("err = %v, want an attestation mismatch", err)
 		}

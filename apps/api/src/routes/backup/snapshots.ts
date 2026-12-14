@@ -1,9 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import { db } from '../../db';
-import { backupConfigs, backupSnapshotFiles, backupSnapshots, organizations } from '../../db/schema';
+import { backupConfigs, backupSnapshots, organizations } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import {
@@ -19,9 +19,28 @@ import {
   snapshotListSchema,
   snapshotProtectionReasonSchema,
 } from './schemas';
-import type { SnapshotTreeItem } from './types';
 import { attachDeviceNames } from './deviceNames';
-import { normalizeSnapshotPath } from '../../services/backupSelectedPaths';
+import { resolveRetentionBlockers, type RetentionBlockers } from '../../services/backupRetentionBlockers';
+import {
+  BROWSE_DEFAULT_LIMIT,
+  BROWSE_MAX_LIMIT,
+  decodeBrowseCursor,
+  decodeSearchCursor,
+  dirSegments,
+  IndexQueryTimeoutError,
+  listSnapshotDirectory,
+  SEARCH_DEFAULT_LIMIT,
+  SEARCH_MAX_LIMIT,
+  SEARCH_QUERY_MAX_LENGTH,
+  SEARCH_QUERY_MIN_LENGTH,
+  searchSnapshotFiles,
+} from '../../services/backupSnapshotBrowse';
+import { readSnapshotIndexView, type SnapshotIndexView } from '../../services/backupSnapshotIndexView';
+import { enqueueSnapshotFileIndexHydration } from '../../jobs/backupSnapshotFileIndexWorker';
+import { requestFileIndexHydrationAfterContext } from './fileIndexHydrationRequest';
+import { captureException } from '../../services/sentry';
+import { getRedis } from '../../services/redis';
+import { ERROR_CODES, isHypervBackupKind } from '@breeze/shared';
 import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
@@ -30,6 +49,68 @@ import {
 export const snapshotsRoutes = new Hono();
 
 const snapshotIdParamSchema = z.object({ id: z.string().guid() });
+
+/** How long after an accepted rebuild the same snapshot refuses another (#11180). */
+export const FILE_INDEX_REBUILD_COOLDOWN_SECONDS = 10 * 60;
+
+const rebuildCooldownKey = (snapshotDbId: string) => `backup:file-index-rebuild:${snapshotDbId}`;
+
+/**
+ * Claim the snapshot's rebuild slot (SET NX EX). Fails OPEN when Redis is
+ * unavailable: the cooldown only bounds how often a rebuild runs, and the
+ * queue's own job-id dedupe still applies, so an outage must not stop a person
+ * from recovering their file list.
+ */
+async function takeRebuildCooldown(
+  snapshotDbId: string,
+): Promise<{ blocked: false } | { blocked: true; retryAfterSeconds: number }> {
+  try {
+    const redis = getRedis();
+    if (!redis) return { blocked: false };
+    const key = rebuildCooldownKey(snapshotDbId);
+    const taken = await redis.set(key, '1', 'EX', FILE_INDEX_REBUILD_COOLDOWN_SECONDS, 'NX');
+    if (taken === 'OK') return { blocked: false };
+    // The key is held, so the request is blocked even if the TTL read fails.
+    const remaining = await redis.ttl(key).catch(() => -1);
+    return {
+      blocked: true,
+      retryAfterSeconds: remaining > 0 ? remaining : FILE_INDEX_REBUILD_COOLDOWN_SECONDS,
+    };
+  } catch (err) {
+    console.error(`[backup] File-index rebuild cooldown check failed for snapshot ${snapshotDbId} (allowing the rebuild):`, err);
+    return { blocked: false };
+  }
+}
+
+async function releaseRebuildCooldown(snapshotDbId: string): Promise<void> {
+  try {
+    await getRedis()?.del(rebuildCooldownKey(snapshotDbId));
+  } catch (err) {
+    console.error(`[backup] Could not release the file-index rebuild cooldown for snapshot ${snapshotDbId}:`, err);
+  }
+}
+
+// #8230: browse is one directory level per request. `dir` is a tree path as
+// returned in a previous page's directory entries (or a raw Windows path);
+// omitted = the snapshot root.
+const snapshotBrowseQuerySchema = z.object({
+  dir: z.string().max(4096).optional(),
+  limit: z.coerce.number().int().min(1).max(BROWSE_MAX_LIMIT).default(BROWSE_DEFAULT_LIMIT),
+  cursor: z.string().max(2048).optional(),
+});
+
+// #11026: `cursor` carries a stored path (up to 32k on Windows), base64url.
+const snapshotSearchQuerySchema = z.object({
+  // Postgres cannot take a NUL as text: a 400, not a 500 from the query.
+  q: z.string().min(SEARCH_QUERY_MIN_LENGTH).max(SEARCH_QUERY_MAX_LENGTH).refine((q) => !q.includes('\0'), 'q must not contain a NUL'),
+  limit: z.coerce.number().int().min(1).max(SEARCH_MAX_LIMIT).default(SEARCH_DEFAULT_LIMIT),
+  cursor: z.string().max(65_536).optional(),
+});
+
+/** A browse or search past its statement timeout: try again, nothing is wrong with the snapshot. */
+function indexQueryTimeout(c: Context) {
+  return c.json({ error: 'Listing this snapshot took too long. Try again in a moment.', code: 'index_query_timeout' }, 503);
+}
 
 /**
  * True once this org's erasure cascade has been handed to the worker
@@ -60,71 +141,22 @@ type SnapshotProtectionState = {
   immutabilityEnforcement: string | null;
   requestedImmutabilityEnforcement: string | null;
   immutabilityFallbackReason: string | null;
-  retentionBlockedReason: 'legal_hold' | 'immutable_until' | null;
+  retentionBlockedReason: RetentionBlockedReason;
 };
 
-type SnapshotFileRow = {
-  sourcePath: string;
-  size: number | null;
-  modifiedAt: Date | null;
-};
-
-function buildSnapshotTree(files: SnapshotFileRow[]): SnapshotTreeItem[] {
-  const root: SnapshotTreeItem[] = [];
-
-  const ensureDirectory = (container: SnapshotTreeItem[], name: string, path: string): SnapshotTreeItem => {
-    const existing = container.find((entry) => entry.type === 'directory' && entry.path === path);
-    if (existing) return existing;
-    const next: SnapshotTreeItem = { name, path, type: 'directory', children: [] };
-    container.push(next);
-    return next;
-  };
-
-  for (const file of files) {
-    const normalizedPath = normalizeSnapshotPath(file.sourcePath);
-    const parts = normalizedPath.split('/').filter(Boolean);
-    if (parts.length === 0) continue;
-
-    let currentLevel = root;
-    let currentPath = '';
-    for (let index = 0; index < parts.length; index += 1) {
-      const part = parts[index]!;
-      currentPath = `${currentPath}/${part}`.replace('//', '/');
-      const isLeaf = index === parts.length - 1;
-
-      if (isLeaf) {
-        const existingLeafIndex = currentLevel.findIndex((entry) => entry.type === 'file' && entry.path === normalizedPath);
-        const nextLeaf: SnapshotTreeItem = {
-          name: part,
-          path: normalizedPath,
-          type: 'file',
-          sizeBytes: file.size ?? undefined,
-          modifiedAt: file.modifiedAt?.toISOString(),
-        };
-        if (existingLeafIndex >= 0) currentLevel[existingLeafIndex] = nextLeaf;
-        else currentLevel.push(nextLeaf);
-        continue;
-      }
-
-      const directory = ensureDirectory(currentLevel, part, currentPath);
-      directory.children = directory.children ?? [];
-      currentLevel = directory.children;
-    }
-  }
-
-  const sortNodes = (nodes: SnapshotTreeItem[]): SnapshotTreeItem[] =>
-    nodes
-      .map((node) => ({
-        ...node,
-        children: node.children ? sortNodes(node.children) : undefined,
-      }))
-      .sort((left, right) => {
-        if (left.type !== right.type) return left.type === 'directory' ? -1 : 1;
-        return left.name.localeCompare(right.name);
-      });
-
-  return sortNodes(root);
-}
+/**
+ * What keeps retention from removing a snapshot, first match wins:
+ *   legal_hold         the snapshot's own legal hold flag
+ *   policy_legal_hold  a legal hold in effect now for its device, set in a
+ *                      backup policy or a configuration policy (releasing the
+ *                      snapshot's own hold does not lift it)
+ *   immutable_until    its immutability window has not ended
+ *   last_restorable    retention keeps it past its expiry as its device and
+ *                      configuration's last restore point (a live restore
+ *                      point retention keeps past maxVersions is not reported:
+ *                      see snapshotsKeptPastExpiry)
+ */
+type RetentionBlockedReason = 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
 
 function computeImmutableUntilFromNow(immutableDays: number): Date {
   const immutableUntil = new Date();
@@ -174,14 +206,42 @@ function withLegalHoldSource(
 
 function computeRetentionBlockedReason(
   row: typeof backupSnapshots.$inferSelect,
-): 'legal_hold' | 'immutable_until' | null {
+  blockers?: RetentionBlockers | null,
+): RetentionBlockedReason {
   if (row.legalHold === true) {
     return 'legal_hold';
+  }
+  if (blockers?.policyHeldDeviceIds.has(row.deviceId)) {
+    return 'policy_legal_hold';
   }
   if (row.isImmutable === true && row.immutableUntil && row.immutableUntil > new Date()) {
     return 'immutable_until';
   }
+  if (blockers?.keptRestorePointIds.has(row.id)) {
+    return 'last_restorable';
+  }
   return null;
+}
+
+/**
+ * The snapshot response, with what keeps retention from removing it resolved
+ * for its device. Reads only what can still decide the reason (first match
+ * wins, see computeRetentionBlockedReason): nothing for a snapshot with its
+ * own legal hold, and the kept restore point (which loads the device's whole
+ * snapshot history) only for a snapshot past its expiry whose immutability
+ * window has ended, the only kind retention keeps as a last restore point.
+ */
+async function snapshotResponseWithBlockers(orgId: string, row: typeof backupSnapshots.$inferSelect) {
+  if (row.legalHold === true) {
+    return toSnapshotResponse(row, { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set() });
+  }
+  const now = new Date();
+  const immutableInWindow = row.isImmutable === true && row.immutableUntil != null && row.immutableUntil > now;
+  const pastExpiry = row.expiresAt != null && row.expiresAt <= now;
+  return toSnapshotResponse(
+    row,
+    await resolveRetentionBlockers(orgId, [row.deviceId], { keptRestorePoints: !immutableInWindow && pastExpiry, listedSnapshots: [row] }),
+  );
 }
 
 function toProtectionState(row: typeof backupSnapshots.$inferSelect): SnapshotProtectionState {
@@ -255,7 +315,8 @@ snapshotsRoutes.get(
       .where(and(...conditions))
       .orderBy(desc(backupSnapshots.timestamp));
 
-    return c.json({ data: await attachDeviceNames(orgId, rows.map(toSnapshotResponse)) });
+    const blockers = await resolveRetentionBlockers(orgId, [...new Set(rows.map((row) => row.deviceId))], { listedSnapshots: rows });
+    return c.json({ data: await attachDeviceNames(orgId, rows.map((row) => toSnapshotResponse(row, blockers))) });
   }
 );
 
@@ -287,10 +348,10 @@ snapshotsRoutes.get('/snapshots/:id', requirePermission(PERMISSIONS.BACKUP_READ.
     return c.json({ error: 'Snapshot not found' }, 404);
   }
 
-  return c.json(toSnapshotResponse(row));
+  return c.json(await snapshotResponseWithBlockers(orgId, row));
 });
 
-snapshotsRoutes.get('/snapshots/:id/browse', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), async (c) => {
+snapshotsRoutes.get('/snapshots/:id/browse', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), zValidator('query', snapshotBrowseQuerySchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
@@ -298,44 +359,195 @@ snapshotsRoutes.get('/snapshots/:id/browse', requirePermission(PERMISSIONS.BACKU
   }
 
   const { id: snapshotId } = c.req.valid('param');
+  const query = c.req.valid('query');
   const authorization = await authorizeRouteResilienceResources(c, orgId, [
     { kind: 'snapshot', id: snapshotId, role: 'source' },
   ], 'read');
   if (!authorization.ok) return authorization.response;
 
-  const [row] = await db
-    .select()
-    .from(backupSnapshots)
-    .where(
-      and(
-        eq(backupSnapshots.id, snapshotId),
-        eq(backupSnapshots.orgId, orgId)
-      )
-    )
-    .limit(1);
-
-  if (!row) {
+  const index = await readSnapshotIndexView(snapshotId, orgId);
+  if (!index) {
     return c.json({ error: 'Snapshot not found' }, 404);
   }
 
-  const files = await db
-    .select({
-      sourcePath: backupSnapshotFiles.sourcePath,
-      size: backupSnapshotFiles.size,
-      modifiedAt: backupSnapshotFiles.modifiedAt,
-    })
-    .from(backupSnapshotFiles)
-    .where(eq(backupSnapshotFiles.snapshotDbId, row.id))
-    .orderBy(backupSnapshotFiles.sourcePath);
+  const cursor = query.cursor ? decodeBrowseCursor(query.cursor) : null;
+  if (query.cursor && !cursor) {
+    return c.json({ error: 'Invalid cursor' }, 400);
+  }
 
-  const tree = buildSnapshotTree(files);
-  const manifestUnavailable = files.length === 0 && (row.fileCount ?? 0) > 0;
+  // #11026: a snapshot with no index to list (persisted before eager
+  // hydration, or whose request or job failed) builds one from its manifest
+  // when someone browses it, instead of staying empty until a restore asks.
+  if (index.shouldRequestHydration) {
+    requestFileIndexHydrationAfterContext(index.id, 'browse');
+  }
+
+  // Bounded, SQL-side one-level listing: only `limit + 1` grouped entries
+  // leave Postgres, so the request's DB context is held for one cheap query
+  // instead of materialising and serialising the whole file index (#8230).
+  // The listing itself only reads an index that may be trusted.
+  const segments = dirSegments(query.dir);
+  let page: Awaited<ReturnType<typeof listSnapshotDirectory>>;
+  try {
+    page = await listSnapshotDirectory({
+      snapshotDbId: index.id,
+      segments,
+      limit: query.limit,
+      cursor,
+    });
+  } catch (err) {
+    if (err instanceof IndexQueryTimeoutError) return indexQueryTimeout(c);
+    throw err;
+  }
+
+  // Kept for web bundles that predate `index`.
+  const manifestUnavailable =
+    segments.length === 0 && !cursor && page.entries.length === 0 && (index.fileCount ?? 0) > 0;
   return c.json({
-    snapshotId: row.id,
+    snapshotId: index.id,
     manifestUnavailable,
-    data: tree,
+    index: index.view,
+    dir: segments.length > 0 ? `/${segments.join('/')}` : '',
+    data: page.entries,
+    nextCursor: page.nextCursor,
   });
 });
+
+// #11026: find a snapshot's files by part of a name or folder, without walking
+// the tree. Same authorization and index gate as browse.
+snapshotsRoutes.get('/snapshots/:id/search', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), zValidator('query', snapshotSearchQuerySchema), async (c) => {
+  const auth = c.get('auth');
+  const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
+  if (!orgId) {
+    return c.json({ error: 'orgId is required for this scope' }, 400);
+  }
+
+  const { id: snapshotId } = c.req.valid('param');
+  const query = c.req.valid('query');
+  const authorization = await authorizeRouteResilienceResources(c, orgId, [
+    { kind: 'snapshot', id: snapshotId, role: 'source' },
+  ], 'read');
+  if (!authorization.ok) return authorization.response;
+
+  const index = await readSnapshotIndexView(snapshotId, orgId);
+  if (!index) {
+    return c.json({ error: 'Snapshot not found' }, 404);
+  }
+
+  const after = query.cursor ? decodeSearchCursor(query.cursor) : null;
+  if (query.cursor && after === null) {
+    return c.json({ error: 'Invalid cursor' }, 400);
+  }
+
+  if (index.shouldRequestHydration) {
+    requestFileIndexHydrationAfterContext(index.id, 'browse');
+  }
+
+  try {
+    const page = await searchSnapshotFiles({ snapshotDbId: index.id, query: query.q, limit: query.limit, after });
+    return c.json({ data: page.entries, nextCursor: page.nextCursor, index: index.view });
+  } catch (err) {
+    if (err instanceof IndexQueryTimeoutError) return indexQueryTimeout(c);
+    throw err;
+  }
+});
+
+// #11026: build a snapshot's file list again from its manifest, for a person
+// whose browse ended in "can't read the list". Changes derived data only (the
+// index is rebuilt from bytes the attestation names), so it needs backup write
+// but not a fresh second factor.
+snapshotsRoutes.post(
+  '/snapshots/:id/file-index/rebuild',
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.BACKUP_WRITE.resource, PERMISSIONS.BACKUP_WRITE.action),
+  zValidator('param', snapshotIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
+    if (!orgId) {
+      return c.json({ error: 'orgId is required for this scope' }, 400);
+    }
+
+    const { id: snapshotId } = c.req.valid('param');
+    const authorization = await authorizeRouteResilienceResources(c, orgId, [
+      { kind: 'snapshot', id: snapshotId, role: 'source' },
+    ], 'verify');
+    if (!authorization.ok) return authorization.response;
+
+    const index = await readSnapshotIndexView(snapshotId, orgId);
+    if (!index) {
+      return c.json({ error: 'Snapshot not found' }, 404);
+    }
+    // Rebuilding cannot help a snapshot whose stored bytes are not the
+    // attested ones: it would only fail the same way.
+    if (
+      index.view.state === 'unavailable'
+      && (index.view.failure === 'attestation_failed' || index.view.failure === 'manifest_differs_from_attestation')
+    ) {
+      return c.json({ error: "This snapshot failed its integrity check, so its file list can't be rebuilt.", code: 'attestation_failed' }, 409);
+    }
+
+    // BullMQ's job id only dedupes a rebuild that is still queued; a client
+    // that asks again after each completion would re-hydrate a large manifest
+    // back to back (#11180). Take the per-snapshot cooldown before any write.
+    const cooldown = await takeRebuildCooldown(index.id);
+    if (cooldown.blocked) {
+      c.header('Retry-After', String(cooldown.retryAfterSeconds));
+      return c.json({
+        error: "This snapshot's file list was rebuilt recently. Try again in a few minutes.",
+        code: ERROR_CODES.RATE_LIMITED,
+        retryAfterSeconds: cooldown.retryAfterSeconds,
+      }, 429);
+    }
+
+    // A failed index stays failed until the worker claims it, and a person
+    // polling meanwhile would read the old failure back and stop. Set it to
+    // not-built first: the view then reads as building (and asks again on its
+    // own if this request is lost). Only a failed row: never one a hydration
+    // is running on or one that is complete.
+    try {
+      await db
+        .update(backupSnapshots)
+        .set({ fileIndexStatus: 'none', fileIndexError: null })
+        .where(and(
+          eq(backupSnapshots.id, index.id),
+          eq(backupSnapshots.orgId, orgId),
+          eq(backupSnapshots.fileIndexStatus, 'failed'),
+        ));
+    } catch (err) {
+      // Nothing was started: do not lock the person out for the window. The
+      // error is rethrown unchanged (not caught into a 4xx/200), so the request
+      // still fails as before.
+      await releaseRebuildCooldown(index.id);
+      throw err;
+    }
+
+    try {
+      await enqueueSnapshotFileIndexHydration(index.id, 'rebuild', { force: true });
+    } catch (err) {
+      console.error(`[backup] Failed to request a file-index rebuild for snapshot ${index.id}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+      // Nothing was started, so the person may try again at once.
+      await releaseRebuildCooldown(index.id);
+      return c.json({ error: "Couldn't start rebuilding the file list. Try again in a moment.", code: 'rebuild_unavailable' }, 503);
+    }
+
+    writeRouteAudit(c, {
+      orgId,
+      action: 'backup.snapshot.file_index.rebuild',
+      resourceType: 'backup_snapshot',
+      resourceId: index.id,
+      details: {
+        snapshotIds: [index.id],
+        previousState: index.view.state,
+        ...(index.view.state === 'unavailable' ? { previousFailure: index.view.failure } : {}),
+      },
+    });
+
+    const building: SnapshotIndexView = { state: 'building' };
+    return c.json({ index: building }, 202);
+  },
+);
 
 snapshotsRoutes.post(
   '/snapshots/:id/legal-hold',
@@ -403,7 +615,7 @@ snapshotsRoutes.post(
       },
     });
 
-    return c.json(toSnapshotResponse(updated));
+    return c.json(await snapshotResponseWithBlockers(orgId, updated));
   },
 );
 
@@ -459,7 +671,7 @@ async function releaseLegalHold(c: any) {
     },
   });
 
-  return c.json(toSnapshotResponse(updated));
+  return c.json(await snapshotResponseWithBlockers(orgId, updated));
 }
 
 snapshotsRoutes.post(
@@ -576,6 +788,8 @@ snapshotsRoutes.post(
           provider: storage.provider,
           providerConfig: storage.providerConfig,
           snapshotId: updated.snapshotId,
+          keyLayout: updated.keyLayout,
+          keyPrefix: updated.keyPrefix,
           metadata: updated.metadata,
           retainUntil: immutableUntil,
         });
@@ -619,7 +833,7 @@ snapshotsRoutes.post(
       },
     });
 
-    return c.json(toSnapshotResponse(saved));
+    return c.json(await snapshotResponseWithBlockers(orgId, saved));
   },
 );
 
@@ -688,7 +902,7 @@ snapshotsRoutes.post(
       },
     });
 
-    return c.json(toSnapshotResponse(updated));
+    return c.json(await snapshotResponseWithBlockers(orgId, updated));
   },
 );
 
@@ -722,7 +936,35 @@ function toHardwareSizing(profile: unknown): SnapshotHardwareSizing | null {
   };
 }
 
-function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect) {
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The Hyper-V kind and VM identity a snapshot's metadata records (#13125
+ * W05a), lifted out for the list: restore routing and the UI choose by kind.
+ * Each field is null when absent or malformed; `vmId` only when GUID-shaped.
+ */
+function hypervSnapshotIdentity(metadata: unknown): {
+  backupKind: string | null;
+  vmName: string | null;
+  vmId: string | null;
+  vtpm: boolean | null;
+} {
+  const m = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+    ? (metadata as Record<string, unknown>)
+    : {};
+  return {
+    backupKind: typeof m.backupKind === 'string' && m.backupKind.length > 0 ? m.backupKind : null,
+    vmName: typeof m.vmName === 'string' && m.vmName.length > 0 ? m.vmName : null,
+    vmId: typeof m.vmId === 'string' && GUID_PATTERN.test(m.vmId) ? m.vmId : null,
+    vtpm: typeof m.vtpm === 'boolean' ? m.vtpm : null,
+  };
+}
+
+/**
+ * `blockers` null: what keeps the snapshot from retention could not be worked
+ * out, so `retentionBlockedReason` is left out (null would say nothing does).
+ */
+function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect, blockers?: RetentionBlockers | null) {
   return {
     id: row.id,
     deviceId: row.deviceId,
@@ -754,11 +996,12 @@ function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect) {
     immutabilityEnforcement: row.immutabilityEnforcement ?? null,
     requestedImmutabilityEnforcement: row.requestedImmutabilityEnforcement ?? null,
     immutabilityFallbackReason: row.immutabilityFallbackReason ?? null,
-    retentionBlockedReason: computeRetentionBlockedReason(row),
+    ...(blockers === null ? {} : { retentionBlockedReason: computeRetentionBlockedReason(row, blockers) }),
     // Display projection of the snapshot attestation (restores decide on the
     // attestation itself): 'attested' | 'producer_only' | 'pending' |
     // 'unattested' | 'unattested_legacy' | 'attestation_failed'. A row read
     // without the column reads as written before attestations.
     integrityStatus: row.integrityStatus ?? 'unattested_legacy',
+    ...hypervSnapshotIdentity(row.metadata),
   };
 }

@@ -1,0 +1,491 @@
+name: Perf (agent capacity KPI gate)
+
+# Scaling W07 / spec W0c (#8146). Fixed-hardware regression gate on the
+# self-hosted `breeze-perf` runner: one measured simulator run against a lab
+# stack, turned into a breeze.perf.kpi/v1 record and compared against the
+# committed baseline (fails on a >15 % regression of a gated KPI). Operator
+# doc: load-tests/perf/README.md.
+#
+# NEVER on pull_request / pull_request_target / push: this is a public repo and
+# the job runs on a self-hosted runner, so a fork must never be able to run code
+# on it. apps/api/src/config/perfWorkflowContract.test.ts enforces the trigger
+# set, the repository guard, the permissions, the action pins and that no
+# repository secret is referenced. The workflow never commits: a baseline changes only by a human PR.
+on:
+  schedule:
+    # 02:41 UTC, off the hour. Runs only once the repository variable
+    # PERF_NIGHTLY_ENABLED is 'true' (set after the runner exists).
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      inject:
+        type: choice
+        options: [none, slow-heartbeat]
+        default: none
+        description: slow-heartbeat runs a same-host clean/injected A/B and passes only if the gate goes red
+
+concurrency:
+  group: perf
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PNPM_VERSION: '10.34.5'
+  OUT: load-tests/perf/out
+  # Free space the runner must have before a run starts (#11623). The 50 GB perf
+  # runner filled up from leftover stacks, volumes and caches and crash-looped.
+  PERF_MIN_FREE_GB: '10'
+  # Storm-suite gate thresholds (#8642). Source: the W06 plan (PR #8587) and its
+  # acceptance command on #8145 (2026-10-13 re-run, 400 agents): heartbeat p95 <= 1 s
+  # and pool >= 80 % of its usable size are the W1c spec targets, pool recovery 30 s.
+  # The re-run met pool-min-ratio but missed heartbeat-p95 on 4 of 5 events and
+  # pool-recovery on api-kill / rolling-deploy, hence the two-week warn-only window.
+  STORM_GATE_HEARTBEAT_P95: 1s
+  STORM_GATE_POOL_MIN_RATIO: '0.8'
+  STORM_GATE_POOL_RECOVERY: 30s
+
+jobs:
+  gate:
+    name: Perf gate (nightly-200)
+    if: github.repository == 'LanternOps/breeze' && (github.event_name == 'workflow_dispatch' || vars.PERF_NIGHTLY_ENABLED == 'true')
+    runs-on: [self-hosted, breeze-perf]
+    # nightly-200 is ~30 min per run including stack up/down; a confirm run or
+    # the inject A/B makes two.
+    timeout-minutes: 120
+    outputs:
+      summary: ${{ steps.summary.outputs.summary }}
+    steps:
+      # First, before any checkout or install: a full disk must read as "runner
+      # disk low", not as an invalid measurement (#11623). If the disk is low it
+      # first reclaims what a previous cancelled run may have left (compose
+      # stacks of this harness, volumes, build cache) so the runner heals itself,
+      # then fails loudly if that was not enough. Images are kept for speed.
+      - name: Runner disk precheck
+        run: |
+          set -uo pipefail
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error::runner docker daemon is not reachable; this is a runner problem, not a perf regression"
+            exit 1
+          fi
+          # Free GB on the smaller of the workspace disk and Docker's data root:
+          # the stack, volumes and build cache live on the latter.
+          free_gb() {
+            local root a b
+            root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)"
+            a="$(df -Pk "${GITHUB_WORKSPACE:-.}" | awk 'NR==2 {print int($4 / 1048576)}')"
+            b="$(df -Pk "${root:-/}" | awk 'NR==2 {print int($4 / 1048576)}')"
+            case "$a$b" in ''|*[!0-9]*) echo "::error::runner disk low: could not read free disk space (workspace='$a' docker='$b')" >&2; echo -1; return;; esac
+            [ "$a" -le "$b" ] && echo "$a" || echo "$b"
+          }
+          # The runner install directory: <root>/_work/<repo> minus the tail.
+          runner_root="${RUNNER_WORKSPACE:-}"
+          runner_root="${runner_root%/_work/*}"
+          free="$(free_gb)"
+          if [ "$free" -ge 0 ] && [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
+            echo "::warning::${free} GB free, below ${PERF_MIN_FREE_GB} GB; reclaiming leftovers from previous runs"
+            for p in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true); do
+              docker compose -p "$p" down -v --remove-orphans || echo "::warning::compose down failed for $p"
+              docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f || true
+            done
+            docker network prune -f || true
+            docker volume prune -a -f || true
+            docker builder prune -a -f --keep-storage 2GB || true
+            # Go build caches, rebuilt by the next run: the runner user's, and
+            # one under the runner install directory that the teardown's
+            # GOCACHE bound never sees and that grew to 14 GB (#13704).
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && [ -d "$d/.cache/go-build" ] && rm -rf "$d/.cache/go-build"
+            done
+            free="$(free_gb)"
+          fi
+          if [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
+            # Name what filled the disk, so the fix is not a guess (#13704).
+            docker system df || true
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && du -xh --max-depth=2 "$d" 2>/dev/null
+            done | sort -h | tail -n 15 || true
+            echo "::error::runner disk low: ${free} GB free (-1 = unreadable), need at least ${PERF_MIN_FREE_GB} GB. This is a runner problem, not a perf regression; free the disk (docker volumes, build cache, Go build cache under the runner home) and re-run."
+            exit 1
+          fi
+          echo "runner disk ok: ${free} GB free"
+
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+
+      # No Actions cache restore in this workflow (#13706): the seed's archives
+      # extract into the runner install directory here, where nothing reads them.
+      # Go's caches persist in the runner user's home; pnpm downloads its
+      # packages on every run (about 20 s, before the measured window).
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: agent/go.mod
+          cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # A cancelled or timed-out earlier run can leave its wt-stack compose
+      # project (breeze-wt-<dir>-<hash>) running. Remove those containers,
+      # networks and volumes; images stay, they are reused between runs (#11623).
+      - name: Clear leftovers from a previous run
+        run: |
+          set -uo pipefail
+          for p in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true); do
+            echo "removing leftover compose project $p"
+            docker compose -p "$p" down -v --remove-orphans || true
+            docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f || true
+          done
+          docker network prune -f || true
+          docker volume prune -a -f || true
+
+      # ---- Mode none (nightly and plain dispatch): compare against the committed
+      # baseline; on a regression run once more and fail only if the confirm run
+      # regresses on at least one of the same KPIs (D5).
+      - name: Measure and compare against the baseline
+        if: inputs.inject != 'slow-heartbeat'
+        run: |
+          set -uo pipefail
+          baseline=load-tests/perf/baselines/nightly-200.json
+          load-tests/perf/run-perf.sh --profile nightly-200 --out-dir "$OUT/run1" --label clean || exit $?
+          if [ ! -f "$baseline" ]; then
+            echo "::error::no committed baseline for nightly-200 — see load-tests/perf/baselines/README.md (the candidate record is in the artifact: run1/kpi.json)"
+            exit 1
+          fi
+          rc=0
+          GITHUB_STEP_SUMMARY="$OUT/summary.md" node load-tests/perf/cli.mjs compare \
+            --baseline "$baseline" --candidate "$OUT/run1/kpi.json" || rc=$?
+          if [ "$rc" -eq 1 ]; then
+            echo "::warning::first run regressed; running one confirm run (D5)"
+            load-tests/perf/run-perf.sh --profile nightly-200 --out-dir "$OUT/run2" --label clean || exit $?
+            GITHUB_STEP_SUMMARY="$OUT/summary.md" node load-tests/perf/cli.mjs compare \
+              --baseline "$baseline" --candidate "$OUT/run1/kpi.json" --confirm "$OUT/run2/kpi.json"
+            exit $?
+          fi
+          exit "$rc"
+
+      # ---- Mode slow-heartbeat (D11): same-host A/B. Clean run, apply the
+      # deliberate slowdown to this throwaway checkout, injected run; the step
+      # passes only if the comparator reports a regression naming both
+      # agentCostCpuMsPerAgentMin and heartbeatP95Ms. No committed baseline is read.
+      - name: Inject A/B — clean run
+        if: github.event_name == 'workflow_dispatch' && inputs.inject == 'slow-heartbeat'
+        run: load-tests/perf/run-perf.sh --profile nightly-200 --out-dir "$OUT/clean" --label clean
+
+      - name: Inject A/B — apply load-tests/perf/inject/slow-heartbeat.patch
+        if: github.event_name == 'workflow_dispatch' && inputs.inject == 'slow-heartbeat'
+        run: |
+          if ! git apply load-tests/perf/inject/slow-heartbeat.patch; then
+            echo "::error::patch no longer applies — regenerate it, see load-tests/perf/README.md"
+            exit 1
+          fi
+
+      - name: Inject A/B — injected run, expect a regression
+        if: github.event_name == 'workflow_dispatch' && inputs.inject == 'slow-heartbeat'
+        run: |
+          set -uo pipefail
+          load-tests/perf/run-perf.sh --profile nightly-200 --out-dir "$OUT/inject" --label inject || exit $?
+          GITHUB_STEP_SUMMARY="$OUT/summary.md" node load-tests/perf/cli.mjs compare \
+            --baseline "$OUT/clean/kpi.json" --candidate "$OUT/inject/kpi.json" --expect regression
+
+      # Only after this run's checkout: the workspace persists on this runner,
+      # so a job that stops earlier (low disk, Docker down) still holds the
+      # previous run's out/, and publishing it reported the day-before table as
+      # that day's result (#13703). A successful checkout cleans the workspace.
+      - name: Publish the comparator summary
+        id: summary
+        if: always() && steps.checkout.outcome == 'success'
+        run: |
+          f="$OUT/summary.md"
+          [ -f "$f" ] || exit 0
+          cat "$f" >> "$GITHUB_STEP_SUMMARY"
+          delim="PERF_SUMMARY_$(openssl rand -hex 8)"
+          { echo "summary<<$delim"; cat "$f"; echo "$delim"; } >> "$GITHUB_OUTPUT"
+
+      - name: Upload KPI records and samples
+        if: always() && steps.checkout.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: perf-${{ github.run_id }}-${{ github.run_attempt }}
+          path: load-tests/perf/out/**
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Runs on success, failure, cancel and timeout, after the artifacts are
+      # uploaded: run-perf.sh stops its own stack on a normal exit, but a killed
+      # job can skip that, and one leftover stack plus its volumes filled the
+      # runner disk (#11623). Images are kept; the Docker build cache is bounded
+      # by size and the Go build cache is cleared when it grows past 4 GB.
+      - name: Tear down the perf stack and bound the caches
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -uo pipefail
+          for p in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true); do
+            docker compose -p "$p" down -v --remove-orphans || echo "::warning::compose down failed for $p"
+            docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f || true
+          done
+          # breeze-perf is a dedicated runner, so every unused volume is ours.
+          docker network prune -f || true
+          docker volume prune -a -f || true
+          docker builder prune -a -f --keep-storage 2GB || true
+          left="$(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true)"
+          [ -z "$left" ] || echo "::warning::compose projects still present after teardown: $left"
+          if command -v go >/dev/null 2>&1; then
+            kb="$(du -sk "$(go env GOCACHE)" 2>/dev/null | cut -f1)"
+            if [ "${kb:-0}" -gt 4194304 ]; then
+              echo "Go build cache is ${kb} KB, over 4 GB; clearing it"
+              go clean -cache || true
+            fi
+          fi
+          df -h "${GITHUB_WORKSPACE:-.}" | tail -n 1
+
+      # Compose containers run as root and write into the bind-mounted checkout
+      # (apps/web/public, ...). Hand it back so the next run's checkout can clean it.
+      - name: Return workspace ownership to the runner
+        if: always()
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e U="$(id -u)" -e G="$(id -g)" \
+            alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc \
+            sh -c 'chown -R "$U:$G" /w'
+
+  # #8642: nightly storm-suite, one fault schedule per run (api-kill, rolling-deploy,
+  # socket-drop, slow-loop, stall) against a 400-agent lab stack. Warn-only until
+  # the repository variable PERF_GATES_ENFORCE is 'true' (owner decision: flip it on
+  # or after 2026-10-31; no PR needed). A measured red gate while warn-only is a
+  # ::warning:: and a green job; a harness failure is always red (see the step).
+  # Once enforced a red gate fails the job and the notifier files the issue.
+  # needs: gate serializes it on the single runner; always() so a KPI regression
+  # does not hide the storm result.
+  storm:
+    name: Storm suite (400 agents)
+    needs: gate
+    if: always() && github.repository == 'LanternOps/breeze' && (github.event_name == 'workflow_dispatch' || vars.PERF_NIGHTLY_ENABLED == 'true') && inputs.inject != 'slow-heartbeat'
+    runs-on: [self-hosted, breeze-perf]
+    # storm-suite is a 32 min simulator window plus stack up/down.
+    timeout-minutes: 90
+    steps:
+      # First, before any checkout or install: a full disk must read as "runner
+      # disk low", not as an invalid measurement (#11623). If the disk is low it
+      # first reclaims what a previous cancelled run may have left (compose
+      # stacks of this harness, volumes, build cache) so the runner heals itself,
+      # then fails loudly if that was not enough. Images are kept for speed.
+      - name: Runner disk precheck
+        run: |
+          set -uo pipefail
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error::runner docker daemon is not reachable; this is a runner problem, not a perf regression"
+            exit 1
+          fi
+          # Free GB on the smaller of the workspace disk and Docker's data root:
+          # the stack, volumes and build cache live on the latter.
+          free_gb() {
+            local root a b
+            root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)"
+            a="$(df -Pk "${GITHUB_WORKSPACE:-.}" | awk 'NR==2 {print int($4 / 1048576)}')"
+            b="$(df -Pk "${root:-/}" | awk 'NR==2 {print int($4 / 1048576)}')"
+            case "$a$b" in ''|*[!0-9]*) echo "::error::runner disk low: could not read free disk space (workspace='$a' docker='$b')" >&2; echo -1; return;; esac
+            [ "$a" -le "$b" ] && echo "$a" || echo "$b"
+          }
+          # The runner install directory: <root>/_work/<repo> minus the tail.
+          runner_root="${RUNNER_WORKSPACE:-}"
+          runner_root="${runner_root%/_work/*}"
+          free="$(free_gb)"
+          if [ "$free" -ge 0 ] && [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
+            echo "::warning::${free} GB free, below ${PERF_MIN_FREE_GB} GB; reclaiming leftovers from previous runs"
+            for p in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true); do
+              docker compose -p "$p" down -v --remove-orphans || echo "::warning::compose down failed for $p"
+              docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f || true
+            done
+            docker network prune -f || true
+            docker volume prune -a -f || true
+            docker builder prune -a -f --keep-storage 2GB || true
+            # Go build caches, rebuilt by the next run: the runner user's, and
+            # one under the runner install directory that the teardown's
+            # GOCACHE bound never sees and that grew to 14 GB (#13704).
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && [ -d "$d/.cache/go-build" ] && rm -rf "$d/.cache/go-build"
+            done
+            free="$(free_gb)"
+          fi
+          if [ "$free" -lt "$PERF_MIN_FREE_GB" ]; then
+            # Name what filled the disk, so the fix is not a guess (#13704).
+            docker system df || true
+            for d in "${HOME:-}" "${runner_root:-}"; do
+              [ -n "$d" ] && du -xh --max-depth=2 "$d" 2>/dev/null
+            done | sort -h | tail -n 15 || true
+            echo "::error::runner disk low: ${free} GB free (-1 = unreadable), need at least ${PERF_MIN_FREE_GB} GB. This is a runner problem, not a perf regression; free the disk (docker volumes, build cache, Go build cache under the runner home) and re-run."
+            exit 1
+          fi
+          echo "runner disk ok: ${free} GB free"
+
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+
+      # No Actions cache restore in this workflow (#13706): the seed's archives
+      # extract into the runner install directory here, where nothing reads them.
+      # Go's caches persist in the runner user's home; pnpm downloads its
+      # packages on every run (about 20 s, before the measured window).
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: agent/go.mod
+          cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # A cancelled or timed-out earlier run can leave its wt-stack compose
+      # project (breeze-wt-<dir>-<hash>) running. Remove those containers,
+      # networks and volumes; images stay, they are reused between runs (#11623).
+      - name: Clear leftovers from a previous run
+        run: |
+          set -uo pipefail
+          for p in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true); do
+            echo "removing leftover compose project $p"
+            docker compose -p "$p" down -v --remove-orphans || true
+            docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f || true
+          done
+          docker network prune -f || true
+          docker volume prune -a -f || true
+
+      # Warn-only covers a measured gate miss and nothing else: while
+      # PERF_GATES_ENFORCE is not 'true', exit 3 (storm.sh: .storm.pass is false)
+      # becomes a ::warning:: and a green step only if storm-measured.sh confirms
+      # every fault fired, every event ran its window and every failing gate has
+      # data. Anything else is the harness failing (the stack did not start, the
+      # simulator never ran its window, agents never reached the API) and fails
+      # the job, which files the nightly issue (#11623: a dead stack was a green
+      # 3.5-min job).
+      - name: Run storm-suite with gates
+        env:
+          PERF_GATES_ENFORCE: ${{ vars.PERF_GATES_ENFORCE }}
+        run: |
+          set -uo pipefail
+          rc=0
+          load-tests/perf/run-perf.sh --storm storm-suite --out-dir "$OUT/storm" -- \
+            --agents 400 --ramp 20 --warmup 2m --duration 32m --start cold \
+            --gate-heartbeat-p95 "$STORM_GATE_HEARTBEAT_P95" \
+            --gate-pool-min-ratio "$STORM_GATE_POOL_MIN_RATIO" \
+            --gate-pool-recovery "$STORM_GATE_POOL_RECOVERY" || rc=$?
+          if [ "$rc" -eq 3 ] && [ "$PERF_GATES_ENFORCE" != 'true' ] && load-tests/perf/storm-measured.sh "$OUT/storm/storm.json"; then
+            echo "::warning::storm-suite: a gate failed (exit 3); warn-only until PERF_GATES_ENFORCE=true"
+            exit 0
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::storm-suite exited $rc (3 with enforcement off = the run did not measure, see storm-measured above; 3 enforced = a gate failed; anything else = the harness failed)"
+          fi
+          exit "$rc"
+
+      - name: Upload storm report
+        if: always() && steps.checkout.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: perf-storm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: load-tests/perf/out/**
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Runs on success, failure, cancel and timeout, after the artifacts are
+      # uploaded: run-perf.sh stops its own stack on a normal exit, but a killed
+      # job can skip that, and one leftover stack plus its volumes filled the
+      # runner disk (#11623). Images are kept; the Docker build cache is bounded
+      # by size and the Go build cache is cleared when it grows past 4 GB.
+      - name: Tear down the perf stack and bound the caches
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -uo pipefail
+          for p in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true); do
+            docker compose -p "$p" down -v --remove-orphans || echo "::warning::compose down failed for $p"
+            docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f || true
+          done
+          # breeze-perf is a dedicated runner, so every unused volume is ours.
+          docker network prune -f || true
+          docker volume prune -a -f || true
+          docker builder prune -a -f --keep-storage 2GB || true
+          left="$(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^breeze-wt-' || true)"
+          [ -z "$left" ] || echo "::warning::compose projects still present after teardown: $left"
+          if command -v go >/dev/null 2>&1; then
+            kb="$(du -sk "$(go env GOCACHE)" 2>/dev/null | cut -f1)"
+            if [ "${kb:-0}" -gt 4194304 ]; then
+              echo "Go build cache is ${kb} KB, over 4 GB; clearing it"
+              go clean -cache || true
+            fi
+          fi
+          df -h "${GITHUB_WORKSPACE:-.}" | tail -n 1
+
+      # Compose containers run as root and write into the bind-mounted checkout
+      # (apps/web/public, ...). Hand it back so the next run's checkout can clean it.
+      - name: Return workspace ownership to the runner
+        if: always()
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -e U="$(id -u)" -e G="$(id -g)" \
+            alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc \
+            sh -c 'chown -R "$U:$G" /w'
+
+  # D13: one rolling `perf-regression` issue for nightly failures. Dispatch runs
+  # never file issues. GitHub-hosted, so the self-hosted runner never holds a
+  # write token.
+  notify:
+    name: File the nightly regression
+    needs: [gate, storm]
+    if: failure() && github.event_name == 'schedule' && github.repository == 'LanternOps/breeze'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or comment on the perf-regression issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SUMMARY: ${{ needs.gate.outputs.summary }}
+        run: |
+          set -euo pipefail
+          body="$(printf 'Nightly perf gate failed: %s\n\n%s\n\nHow to read a red: load-tests/perf/README.md' "$RUN_URL" "${SUMMARY:-_(no comparator summary: the run was invalid or did not reach the compare step; see the run log)_}")"
+          gh label create perf-regression --color B60205 --description "Nightly perf gate (load-tests/perf)" 2>/dev/null || true
+          # By exact title: the label is also used on ordinary performance bugs,
+          # and the newest of those is not the rolling issue.
+          n="$(gh issue list --label perf-regression --state open --limit 200 --json number,title --jq '[.[] | select(.title == "Nightly perf gate: regression")][0].number // empty')"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "Nightly perf gate: regression" --label perf-regression --body "$body"
+          fi

@@ -82,6 +82,10 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
       setPolicy(data);
+      // A partner- or system-scope shortening is saved as pending. The field
+      // always shows the window enforced now; the pending one and its date sit
+      // in the notice beside it. Pre-filling the pending value would let a
+      // save of what is displayed apply the cut at once.
       setRetentionDays(String(data.retentionDays));
       onSave();
     } catch (err) {
@@ -124,6 +128,22 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
           </div>
         )}
 
+        {policy.pendingRetentionDays != null && policy.pendingEffectiveAt && (
+          <div
+            className="mt-4 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+            data-testid="org-audit-retention-pending"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span id="org-audit-retention-pending-text">
+              {t('orgAuditRetentionSettings.pendingReduction', {
+                pendingDays: policy.pendingRetentionDays,
+                currentDays: policy.retentionDays,
+                date: formatDateTime(policy.pendingEffectiveAt),
+              })}
+            </span>
+          </div>
+        )}
+
         <div className="mt-4 max-w-xs">
           <label className="text-sm font-medium" htmlFor="org-audit-retention-days">
             {t('orgAuditRetentionSettings.retentionDays')}
@@ -134,6 +154,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
             min={1}
             max={3650}
             value={retentionDays}
+            aria-describedby={policy.pendingRetentionDays != null && policy.pendingEffectiveAt ? 'org-audit-retention-pending-text' : undefined}
             disabled={!canManage}
             onChange={(e) => { setRetentionDays(e.target.value); onDirty(); }}
             className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-60"
@@ -146,6 +167,13 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
             <p className="mt-1 text-xs text-muted-foreground">{t('orgAuditRetentionSettings.readOnly')}</p>
           )}
         </div>
+
+        {/* #4342 W4: emptied AI session records are deleted once their last activity is older than
+            this window. An org with no saved policy keeps them (decision B, pending operator
+            confirmation: see apps/api/src/jobs/aiTranscriptRetention.ts; if it flips, update aiStubsHelp). */}
+        <p className="mt-3 max-w-prose text-xs text-muted-foreground" data-testid="org-audit-retention-ai-stubs-help">
+          {t('orgAuditRetentionSettings.aiStubsHelp')}
+        </p>
 
         {policy.lastCleanupAt && (
           <p className="mt-3 text-xs text-muted-foreground">

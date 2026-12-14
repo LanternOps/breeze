@@ -77,6 +77,9 @@ export async function enqueueRefundNotice(tx: Tx, mappingId: string,
     full: refund.refundedMinor >= toMinorUnits(original, mapping.currency),
     balanceLine: refund.unapplied
       ? `This payment was not applied to invoice ${invoice.invoiceNumber}, so the invoice is unchanged.`
+      // #3792: a full refund is terminal; the invoice is closed, not owed again.
+      : invoice.status === 'refunded'
+      ? `Invoice ${invoice.invoiceNumber} was refunded in full. No payment is due.`
       : toMinorUnits(invoice.balance, invoice.currencyCode) > 0
       ? `Balance due on invoice ${invoice.invoiceNumber} after this refund: ${emailMoney(invoice.balance, invoice.currencyCode)}`
       : `Invoice ${invoice.invoiceNumber} has no balance due.`,

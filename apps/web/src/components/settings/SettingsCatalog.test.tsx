@@ -6,6 +6,9 @@ const state = vi.hoisted(() => ({
   perms: [] as Perm[],
   scope: 'partner' as string | null,
   toolSources: false,
+  flows: false,
+  wisp: false,
+  extensionNav: [] as { name: string; href: string }[],
 }));
 
 vi.mock('../../stores/auth', () => ({
@@ -17,11 +20,19 @@ vi.mock('../../stores/auth', () => ({
   ),
 }));
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: state.scope }) }));
-vi.mock('../../stores/featuresStore', () => ({
+vi.mock('../../stores/featuresStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/featuresStore')>()),
   useToolSourcesGate: () => ({ enabled: state.toolSources, loaded: true }),
+  useFlowsGate: () => ({ enabled: state.flows, loaded: true }),
+}));
+vi.mock('../../lib/wispVisibility', () => ({ useWispEnabled: () => state.wisp }));
+vi.mock('../extensions/useExtensionNavigation', () => ({
+  useExtensionNavigation: () => state.extensionNav,
 }));
 
 import SettingsCatalog from './SettingsCatalog';
+import { SETTINGS_CATALOG } from '../../lib/settingsCatalog';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 const hrefs = (c: HTMLElement) => [...c.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'));
 
@@ -30,13 +41,30 @@ describe('SettingsCatalog', () => {
     state.perms = [{ resource: '*', action: '*' }];
     state.scope = 'partner';
     state.toolSources = false;
+    state.flows = false;
+    state.wisp = false;
+    state.extensionNav = [];
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [] });
+  });
+
+  it('lists Flow limits only while flows are enabled on the server (W05 #5220)', () => {
+    const off = render(<SettingsCatalog />);
+    expect(hrefs(off.container)).not.toContain('/settings/flow-limits');
+    off.unmount();
+    state.flows = true;
+    const { container } = render(<SettingsCatalog />);
+    expect(hrefs(container)).toContain('/settings/flow-limits');
   });
 
   it('renders a grouped card per entry the user may see', () => {
     const { container } = render(<SettingsCatalog />);
     const h = hrefs(container);
-    for (const href of ['/settings/roles', '/settings/filters', '/settings/api-keys', '/settings/alert-templates', '/settings/ai-agents'])
+    for (const href of ['/settings/roles', '/settings/api-keys', '/settings/ai-agents'])
       expect(h).toContain(href);
+    // Saved filters became device groups (#13184); the old page only redirects.
+    expect(h).not.toContain('/settings/filters');
+    // Alert templates moved to /alerts/monitors; the old card only redirected.
+    expect(h).not.toContain('/settings/alert-templates');
     expect(container.querySelectorAll('[data-testid^="settings-group-"]').length).toBeGreaterThan(3);
   });
 
@@ -66,5 +94,57 @@ describe('SettingsCatalog', () => {
     fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'zzzzqq' } });
     expect(hrefs(container)).toEqual([]);
     expect(screen.getByTestId('settings-no-results')).toBeTruthy();
+  });
+
+  // W04 (#10135): the Settings → AI hub is a sidebar entry, not a settings screen.
+  it('never renders a sidebar-only entry as a card on the index', () => {
+    const { container } = render(<SettingsCatalog />);
+    expect(screen.getByTestId('settings-card-ai-agents')).toBeTruthy(); // the AI group itself renders
+    expect(screen.queryByTestId('settings-card-ai')).toBeNull();
+    expect(hrefs(container)).not.toContain('/settings/ai');
+  });
+
+  it('the AI hub lists only AI-group cards, without the group heading, and keeps search', () => {
+    const { container } = render(<SettingsCatalog group="ai" />);
+    const ids = [...container.querySelectorAll('[data-testid^="settings-card-"]')].map((el) =>
+      el.getAttribute('data-testid')!.replace(/^settings-card-/, ''),
+    );
+    expect(ids).toEqual(expect.arrayContaining(['ai-agents', 'ai-usage', 'ai-models', 'ai-script-authoring']));
+    expect(ids.filter((id) => SETTINGS_CATALOG.find((e) => e.id === id)?.group !== 'ai')).toEqual([]);
+    expect(ids).not.toContain('ai'); // the hub never lists itself
+    expect(container.querySelectorAll('[data-testid^="settings-group-"]')).toHaveLength(1);
+    expect(container.querySelector('h2')).toBeNull(); // the page title already says "AI settings"
+
+    fireEvent.change(screen.getByTestId('settings-search'), { target: { value: 'usage' } });
+    expect(hrefs(container)).toEqual(['/settings/ai-usage']);
+  });
+
+  it('hides Knowledge sources until the workspace extension contributes navigation', () => {
+    state.extensionNav = [{ name: 'Other', href: '/extensions/other-ext/home' }];
+    const { container, unmount } = render(<SettingsCatalog group="ai" />);
+    expect(hrefs(container)).not.toContain('/extensions/workspace/sources');
+    unmount();
+
+    state.extensionNav = [{ name: 'Wisp Sources', href: '/extensions/workspace/sources' }];
+    const shown = render(<SettingsCatalog group="ai" />);
+    expect(hrefs(shown.container)).toContain('/extensions/workspace/sources');
+    expect(screen.getByTestId('settings-card-knowledge-sources').textContent).toContain('Knowledge sources');
+  });
+
+  it('shows the Beta tag on the four beta cards', () => {
+    state.wisp = true;
+    state.extensionNav = [{ name: 'Sources', href: '/extensions/workspace/sources' }];
+    const { container } = render(<SettingsCatalog />);
+    for (const [id, key] of [
+      ['ai-script-authoring', 'script_ai'],
+      ['wisp-memory', 'wisp'],
+      ['knowledge-sources', 'knowledge_sources'],
+      ['connected-apps', 'mcp_oauth'],
+    ] as const) {
+      const card = container.querySelector(`[data-testid="settings-card-${id}"]`);
+      expect(card, id).not.toBeNull();
+      expect(card!.querySelector(`[data-testid="maturity-badge-${key}"]`), id).not.toBeNull();
+    }
+    expect(container.querySelector('[data-testid="settings-card-roles"] [data-testid^="maturity-badge-"]')).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 package hyperv
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -12,15 +13,36 @@ import (
 const testVMID = "5b1f0c2e-8a4d-4c7e-9f11-2a3b4c5d6e7f"
 
 // fakePS records every script it is handed and replays canned outputs in order.
+// runCtx also records each call's context error and timeout, and hands the
+// call to onRun when it is set (onRun can fall back to canned).
 type fakePS struct {
-	scripts []string
-	outputs []string
-	errs    []error
+	scripts  []string
+	outputs  []string
+	errs     []error
+	ctxErrs  []error
+	timeouts []time.Duration
+	onRun    func(i int, ctx context.Context) (string, error)
 }
 
 func (f *fakePS) run(script string) (string, error) {
 	i := len(f.scripts)
 	f.scripts = append(f.scripts, script)
+	return f.canned(i)
+}
+
+func (f *fakePS) runCtx(ctx context.Context, script string, timeout time.Duration) (string, error) {
+	i := len(f.scripts)
+	f.scripts = append(f.scripts, script)
+	f.ctxErrs = append(f.ctxErrs, ctx.Err())
+	f.timeouts = append(f.timeouts, timeout)
+	if f.onRun != nil {
+		return f.onRun(i, ctx)
+	}
+	return f.canned(i)
+}
+
+// canned is call i's configured output and error.
+func (f *fakePS) canned(i int) (string, error) {
 	var out string
 	var err error
 	if i < len(f.outputs) {

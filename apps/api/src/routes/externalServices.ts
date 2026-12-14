@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
-import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
+import { authMiddleware, requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../middleware/auth';
 import { db } from '../db';
 import { users } from '../db/schema';
 import { eq } from 'drizzle-orm';
@@ -22,6 +22,11 @@ externalServicesRoutes.use('/support', authMiddleware);
 function externalBaseUrl(): string | null {
   return process.env.BREEZE_BILLING_URL || null;
 }
+
+// Both routes own their DB context (SELF_MANAGED_DB_CONTEXT_ROUTES): the
+// billing service is called with no transaction held, and never waited on for
+// longer than this.
+const BILLING_FORWARD_TIMEOUT_MS = 15_000;
 
 async function forward(path: string, body: unknown) {
   const baseUrl = externalBaseUrl();
@@ -51,6 +56,7 @@ async function forward(path: string, body: unknown) {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(BILLING_FORWARD_TIMEOUT_MS),
     });
     const text = await res.text();
     let json: unknown;
@@ -132,9 +138,12 @@ const portalSchema = z.object({
 });
 
 // POST /api/v1/billing/portal — returns { url } to Stripe Customer Portal,
-// or 503 if billing not configured on this deployment.
+// or 503 if billing not configured on this deployment. It is the partner's
+// own billing account, so only partner (or system) sessions open it: an
+// organization session can carry its partner's id, which is not enough.
 externalServicesRoutes.post(
   '/billing/portal',
+  requireScope('partner', 'system'),
   requirePermission(PERMISSIONS.BILLING_MANAGE.resource, PERMISSIONS.BILLING_MANAGE.action),
   requireMfa(),
   async (c) => {
@@ -208,20 +217,32 @@ externalServicesRoutes.post('/support', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
   }
-  const [user] = await db
+  const [user] = await withAuthDbAccessContext(auth, async () => db
     .select({ email: users.email, name: users.name })
     .from(users)
     .where(eq(users.id, auth.user.id))
-    .limit(1);
+    .limit(1));
   if (!user) {
     throw new HTTPException(404, { message: 'User not found' });
   }
+  // An organization-scope caller is a customer of the partner, not the partner:
+  // the request names their organization so it is not read as the partner's own.
+  const orgId = auth.scope === 'organization' && auth.orgId ? auth.orgId : null;
   const result = await forward('/support', {
     partner_id: auth.partnerId,
+    ...(orgId ? { org_id: orgId } : {}),
     from_email: user.email,
     from_name: user.name,
     subject: parsed.data.subject,
     message: parsed.data.message,
+  });
+  writeRouteAudit(c, {
+    orgId,
+    action: 'support.request.create',
+    resourceType: 'partner',
+    resourceId: auth.partnerId,
+    details: { scope: auth.scope ?? null, upstreamStatus: result.status },
+    result: result.status >= 400 ? 'failure' : 'success',
   });
   return c.json(result.body as Record<string, unknown>, result.status as 200 | 400 | 502 | 503);
 });

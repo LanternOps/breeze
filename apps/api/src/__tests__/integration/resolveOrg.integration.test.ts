@@ -107,8 +107,10 @@ describe('resolveEmailRequester', () => {
     // Same sender again, different casing — must resolve to the SAME contact.
     const second = await withSystemDbAccessContext(() => resolveEmailRequester(org.id, email.toUpperCase(), 'Acme Bob'));
 
-    expect(first).toEqual({ kind: 'contact', contactId: expect.any(String) });
-    expect(second).toEqual(first);
+    // W03 (#4176): the first message created the contact (never trusted);
+    // the second finds it, so created=false, and it is still not requester-trusted.
+    expect(first).toEqual({ kind: 'contact', contactId: expect.any(String), created: true, trustedOrigin: false });
+    expect(second).toEqual({ kind: 'contact', contactId: (first as any).contactId, created: false, trustedOrigin: false });
 
     const adminDb = getTestDb() as any;
     const rows = await adminDb
@@ -165,7 +167,11 @@ describe('resolveEmailRequester', () => {
       withSystemDbAccessContext(() => resolveEmailRequester(org.id, email, 'Racer B')),
     ]);
 
-    expect(a).toEqual(b);
+    // Same contact for both; exactly one racer created it; neither is trusted.
+    expect(a).toMatchObject({ kind: 'contact', trustedOrigin: false });
+    expect(b).toMatchObject({ kind: 'contact', trustedOrigin: false });
+    expect((a as any).contactId).toBe((b as any).contactId);
+    expect([(a as any).created, (b as any).created].sort()).toEqual([false, true]);
     const adminDb = getTestDb() as any;
     const rows = await adminDb.select({ id: contacts.id }).from(contacts).where(eq(contacts.orgId, org.id));
     expect(rows).toHaveLength(1);

@@ -64,6 +64,20 @@ export const ssoProviders = pgTable('sso_providers', {
   // reconfigured or disabled mid-flow cannot complete a login or a link.
   configVersion: integer('config_version').notNull().default(1),
 
+  // Which callback address this provider's sign-ins return to
+  // (services/ssoCallbackAddress.ts). 'per_provider' -> /api/v1/sso/callback/<id>;
+  // 'shared' -> /api/v1/sso/callback, kept only by providers that existed
+  // before per-provider addresses, until an administrator switches them.
+  // The create route sets 'per_provider' explicitly; nothing in this release
+  // sets 'shared'. The column default stays 'shared' so a row written by a
+  // previous-release writer, which does not know the column, keeps the
+  // shared address that writer tells the administrator to register.
+  // CHECK sso_providers_redirect_uri_mode_chk lives in the migration.
+  redirectUriMode: varchar('redirect_uri_mode', { length: 16 })
+    .$type<'shared' | 'per_provider'>()
+    .notNull()
+    .default('shared'),
+
   // SR2-10: the admin who LAST SET defaultRoleId — the principal whose LIVE
   // permission ceiling the callback re-checks the delegated role against just
   // before JIT provisioning. Stamped by POST /providers and by every PATCH that
@@ -133,6 +147,14 @@ export const ssoSessions = pgTable('sso_sessions', {
   // Same ON DELETE CASCADE rationale as linkUserId above. Mutually exclusive
   // with linkUserId (sso_sessions_single_mode_chk).
   reauthUserId: uuid('reauth_user_id').references(() => users.id, { onDelete: 'cascade' }),
+
+  // Test-mode marker: when set, the callback exchanges the code and verifies
+  // the ID token, then reports the result to this administrator without
+  // signing anyone in or linking any account. Only completes on the provider's
+  // own callback address. Same ON DELETE CASCADE rationale as linkUserId; at
+  // most one of linkUserId / reauthUserId / testUserId is set
+  // (sso_sessions_single_mode_chk).
+  testUserId: uuid('test_user_id').references(() => users.id, { onDelete: 'cascade' }),
 
   // SR2-11 pending-transaction binding.
   //

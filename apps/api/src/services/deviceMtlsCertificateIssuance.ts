@@ -28,6 +28,7 @@
 import { and, eq } from 'drizzle-orm';
 import { db, runAfterDbContextExit, withSystemDbAccessContext } from '../db';
 import { deviceMtlsCertificates, devices } from '../db/schema';
+import { updateOwnDeviceRow } from './agentOwnDeviceRow';
 import { normalizeCertificateSerial } from './agentCertificateBinding';
 import { captureException } from './sentry';
 import type { CfCertResult, CloudflareMtlsService, ParsedIssuedCertificate } from './cloudflareMtls';
@@ -40,6 +41,13 @@ import {
 export interface IssuedCertificateActivation {
   orgId: string;
   deviceId: string;
+  /**
+   * The row's `agent_id` (#8318 §6.4): the bearer identity on `/renew-cert`,
+   * or — for server-side issuance from enroll, provisioning and quarantine
+   * approve — the value read from the row the caller holds `FOR UPDATE`. The
+   * legacy `devices.mtls_cert_*` write is bound to it.
+   */
+  agentId: string;
   cert: CfCertResult;
   parsedCert: ParsedIssuedCertificate;
   now: Date;
@@ -70,7 +78,7 @@ export async function activateIssuedCertificateCore(
   tx: Tx,
   input: IssuedCertificateActivation,
 ): Promise<IssuedCertificateActivationResult> {
-  const { orgId, deviceId, cert, parsedCert, now } = input;
+  const { orgId, deviceId, agentId, cert, parsedCert, now } = input;
 
   const [existingActive] = await tx
     .select({ id: deviceMtlsCertificates.id })
@@ -117,17 +125,13 @@ export async function activateIssuedCertificateCore(
   // `cert.serialNumber` is Cloudflare's raw `serial_number` field, whose
   // format is not guaranteed; store it in the canonical form the binding
   // decision compares against.
-  const legacyUpdated = await tx
-    .update(devices)
-    .set({
-      mtlsCertSerialNumber: normalizeCertificateSerial(cert.serialNumber),
-      mtlsCertExpiresAt: new Date(cert.expiresOn),
-      mtlsCertIssuedAt: new Date(cert.issuedOn),
-      mtlsCertCfId: cert.id,
-      updatedAt: now,
-    })
-    .where(eq(devices.id, deviceId))
-    .returning({ id: devices.id });
+  const legacyUpdated = await updateOwnDeviceRow(tx, { deviceId, agentId }, {
+    mtlsCertSerialNumber: normalizeCertificateSerial(cert.serialNumber),
+    mtlsCertExpiresAt: new Date(cert.expiresOn),
+    mtlsCertIssuedAt: new Date(cert.issuedOn),
+    mtlsCertCfId: cert.id,
+    updatedAt: now,
+  });
 
   if (legacyUpdated.length !== 1) {
     throw new Error('legacy_device_update_failed');
@@ -148,11 +152,25 @@ class DeviceNotIssuableError extends Error {
   }
 }
 
+/**
+ * The device row exists but was decommissioned between its own transaction
+ * and this one (a deploy key revoked, or a parked device expired, while the
+ * provider was issuing). The row is still there, so the certificate gets the
+ * durable marker-row revocation rather than the inline best effort.
+ */
+class DeviceDecommissionedError extends Error {
+  constructor() {
+    super('device_decommissioned');
+    this.name = 'DeviceDecommissionedError';
+  }
+}
+
 // Bounded failure reasons this module raises itself — safe to log and tag.
 // Anything else (a postgres error, say) is reported by error NAME only, since
 // a raw driver message can carry column values.
 const KNOWN_FAILURE_REASONS = new Set([
   'device_not_issuable',
+  'device_decommissioned',
   'mtls_history_insert_failed',
   'mtls_history_activation_failed',
   'legacy_device_update_failed',
@@ -282,8 +300,8 @@ async function certificateRowCommitted(certificateId: string): Promise<boolean> 
  * (enrollment's system transaction, or the admin request's own context for
  * provisioning and quarantine approve — RLS applies to both).
  *
- * The device row is locked and must belong to `orgId` in that context;
- * otherwise nothing is recorded. Returns `true` when the certificate is now
+ * The device row is locked and must belong to `orgId` in that context, and
+ * must not be decommissioned; otherwise nothing is recorded. Returns `true` when the certificate is now
  * the device's identity. On `false` the certificate was never recorded, it is
  * revoked at the provider, and the caller must not hand it to the agent —
  * the agent would hold a certificate the binding check does not know.
@@ -310,7 +328,7 @@ export async function recordIssuedCertificateForDevice(input: {
     result = await withSystemDbAccessContext(() =>
       db.transaction(async (tx) => {
         const [device] = await tx
-          .select({ id: devices.id })
+          .select({ id: devices.id, agentId: devices.agentId, status: devices.status })
           .from(devices)
           .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
           .limit(1)
@@ -318,7 +336,22 @@ export async function recordIssuedCertificateForDevice(input: {
         if (!device) {
           throw new DeviceNotIssuableError();
         }
-        return activateIssuedCertificateCore(tx, { orgId, deviceId, cert, parsedCert, now: new Date() });
+        // Read under the row lock, so a decommission that committed after the
+        // caller's own transaction (and before this one) is seen: no active
+        // certificate is ever recorded on a decommissioned device.
+        if (device.status === 'decommissioned') {
+          throw new DeviceDecommissionedError();
+        }
+        // The identity read under this row lock is the one the legacy column
+        // write is bound to (#8318 §6.4).
+        return activateIssuedCertificateCore(tx, {
+          orgId,
+          deviceId,
+          agentId: device.agentId,
+          cert,
+          parsedCert,
+          now: new Date(),
+        });
       }),
     );
   } catch (err) {

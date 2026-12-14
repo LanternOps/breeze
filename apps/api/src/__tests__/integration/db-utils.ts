@@ -8,6 +8,7 @@
  * that will catch any actual type errors at runtime against a real database.
  */
 import { randomUUID } from 'crypto';
+import type { PlanType } from '@breeze/shared';
 import { getTestDb, type TestDatabase } from './setup';
 import { hashPassword } from '../../services/password';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
@@ -164,9 +165,9 @@ export interface CreatePartnerOptions {
   name?: string;
   slug?: string;
   type?: 'msp' | 'enterprise' | 'internal';
-  plan?: 'free' | 'pro' | 'enterprise' | 'unlimited';
+  plan?: PlanType;
   /** Defaults to 'active'. Use 'suspended' / 'churned' / 'pending' to test the tenant-status gate. */
-  status?: 'pending' | 'active' | 'suspended' | 'churned';
+  status?: 'pending' | 'active' | 'suspended' | 'churned' | 'offboarding';
   /** Set to a Date to soft-delete the partner (drives the deletedAt branch in tenantStatus.ts). */
   deletedAt?: Date | null;
   /** ISO-4217 partner default currency (multi-currency). Defaults to 'USD'. */
@@ -206,7 +207,7 @@ export interface CreateOrganizationOptions {
   name?: string;
   slug?: string;
   type?: 'customer' | 'internal' | 'quick_support' | 'unassigned_pool';
-  status?: 'active' | 'suspended' | 'trial' | 'churned';
+  status?: 'active' | 'suspended' | 'trial' | 'churned' | 'offboarding';
   /** Set to a Date to soft-delete the org (drives the deletedAt branch in tenantStatus.ts). */
   deletedAt?: Date | null;
   /** ISO-4217 org billing currency (multi-currency wave 1). Defaults to 'USD'. */
@@ -342,6 +343,18 @@ export async function createDevice(options: CreateDeviceOptions): Promise<{ id: 
   return { id: device.id };
 }
 
+/**
+ * A device's current `agent_id`: what an agent authenticated as that device
+ * carries into a command claim (#8318 §6.4 — the claim's flip re-checks it).
+ */
+export async function deviceAgentId(deviceId: string): Promise<string> {
+  const [row] = await getTestDb().execute<{ agent_id: string }>(
+    sql`SELECT agent_id FROM devices WHERE id = ${deviceId}::uuid`,
+  );
+  if (!row) throw new Error(`deviceAgentId: no device ${deviceId}`);
+  return row.agent_id;
+}
+
 // ============================================
 // Role Utilities
 // ============================================
@@ -435,6 +448,47 @@ export async function assignUserToPartner(
   return assignment;
 }
 
+/**
+ * A partner service principal is bounded by its owner's live authority on
+ * every request: the owner must stay an active partner member with all-org
+ * access whose role backs the principal's scopes. Fixtures that seed a
+ * principal for a bare user call this to make that user a partner-wide admin
+ * (every permission, all-org access). A user who already belongs to the
+ * partner is left exactly as the test set them up.
+ */
+export async function ensurePartnerServicePrincipalOwner(userId: string, partnerId: string) {
+  const database = db();
+  const [existing] = await database
+    .select({ id: partnerUsers.id })
+    .from(partnerUsers)
+    .where(and(eq(partnerUsers.userId, userId), eq(partnerUsers.partnerId, partnerId)))
+    .limit(1);
+  if (existing) return;
+  const role = await createRole({ scope: 'partner', partnerId, name: `Principal owner ${randomUUID().slice(0, 8)}` });
+  await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+  await assignUserToPartner(userId, partnerId, role.id, 'all');
+}
+
+/**
+ * A user's current session epochs (what their access token would carry as
+ * `aep` / `mep`) and credential epoch. Fixtures that issue partner service
+ * principal keys pass the session pair as `actorSessionEpochs`, and fixtures
+ * that insert key rows directly stamp the owner's credential / MFA epochs.
+ */
+export async function userEpochs(userId: string): Promise<{
+  authEpoch: number;
+  mfaEpoch: number;
+  credentialEpoch: number;
+}> {
+  const [row] = await getTestDb()
+    .select({ authEpoch: users.authEpoch, mfaEpoch: users.mfaEpoch, credentialEpoch: users.credentialEpoch })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!row) throw new Error(`userEpochs: user ${userId} not found`);
+  return row;
+}
+
 export async function assignUserToOrganization(
   userId: string,
   orgId: string,
@@ -488,6 +542,12 @@ export interface SetupTestEnvironmentOptions {
    * explicit array (or `[]` for a permissionless role) to test RBAC denials.
    */
   rolePermissions?: Array<{ resource: string; action: string }>;
+  /**
+   * Sign the session the way a sign-in that completed a second factor does
+   * (`mfa: true`, `mfa_src: 'factor'`, as `routes/auth/mfa.ts` mints it).
+   * Default: a session without MFA (`mfa: false`).
+   */
+  sessionWithSecondFactor?: boolean;
 }
 
 /**
@@ -550,7 +610,9 @@ export async function setupTestEnvironment(
     orgId: scope === 'organization' ? organization.id : null,
     partnerId: scope !== 'system' ? partner.id : null,
     scope,
-    mfa: false,
+    ...(options.sessionWithSecondFactor
+      ? { mfa: true, mfa_src: 'factor' as const }
+      : { mfa: false }),
     // Seeded fixture users keep the DB default auth_epoch/mfa_epoch = 1
     // (see users.ts), so the minted token matches the live row. sid must
     // be non-empty — Task 8's authMiddleware rejects sid-less access

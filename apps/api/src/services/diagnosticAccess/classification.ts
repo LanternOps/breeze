@@ -2,12 +2,19 @@
  * Diagnostic read grants — path form, default restriction and sensitive-store
  * classification.
  *
+ * Every sensitive class is credential material and is never grantable: a
+ * request naming a classified location is refused, a grant never covers one
+ * (grants.ts evaluateGrantCoverage), and the agent refuses it independently.
+ * The classes are kept so refusals can say what the location holds.
+ *
  * The agent carries an identical classifier
  * (agent/internal/remote/tools/diagaccess_classify.go); both are pinned by the
  * shared fixture agent/internal/remote/tools/testdata/diagnostic_path_classes.json.
  * Change one, change both, extend the fixture.
  */
 import { isBlockedPath } from '../aiToolSchemas';
+
+const utf8 = new TextEncoder();
 
 export const SENSITIVE_CLASSES = ['browser_secrets', 'credential_store', 'private_keys', 'session_tokens'] as const;
 export type SensitiveClass = (typeof SENSITIVE_CLASSES)[number];
@@ -160,7 +167,7 @@ function matchesFragment(norm: string, frag: string): boolean {
 export type DiagnosticPathClassification = {
   /** Never grantable (the agent's own configuration and credentials). */
   hardDenied: boolean;
-  /** Sensitive classes this location falls in (sorted). */
+  /** Credential-material classes this location falls in (sorted); any one makes it unavailable. */
   classes: SensitiveClass[];
   /** Refused by the default AI path restriction without a grant. */
   restricted: boolean;
@@ -198,7 +205,9 @@ export function classifyDiagnosticPath(p: string): DiagnosticPathClassification 
  * about the SHAPE of the string only; whether it is allowed is separate.
  */
 export function diagnosticPathFormError(p: string): string | null {
-  if (typeof p !== 'string' || p.length === 0 || p.length > 4096) return 'path must be 1-4096 characters';
+  // 4096 UTF-8 bytes, as the agent's validateDiagRequestPath measures it with
+  // Go len() (#9976).
+  if (typeof p !== 'string' || p.length === 0 || utf8.encode(p).length > 4096) return 'path must be 1-4096 bytes (UTF-8)';
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(p)) return 'path contains a control character';
   const norm = p.replace(/\\/g, '/');

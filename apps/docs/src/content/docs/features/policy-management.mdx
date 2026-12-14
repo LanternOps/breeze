@@ -18,7 +18,7 @@ The policy management system is built on two tables:
 - **`automation_policies`** -- stores the policy definition (name, rules, targets, enforcement level, check interval, optional remediation script).
 - **`automation_policy_compliance`** -- stores per-device compliance results (status, rule evaluation details, remediation attempt count, last checked timestamp).
 
-Compliance policies created through a Configuration Policy's **compliance** feature link can be owned by a single organisation or, for partner-level users with full access to every organisation they manage, made **partner-wide (all organisations)** — see [Policy ownership](/features/configuration-policies/#policy-ownership-organization-vs-partner-wide) on the Configuration Policies page. Multi-tenant access control enforces that organisation-scoped users see only their own policies, partner-scoped users see policies for accessible organisations plus their own partner-wide policies, and system-scoped users have unrestricted access.
+Compliance policies created through a Configuration Policy's **compliance** feature link can be owned by a single organisation or, for partner-level users with full access to every organisation they manage, made **partner-wide (all organisations)** — see [Policy ownership](/features/configuration-policies/#managed-by-your-msp-or-one-organization) on the Configuration Policies page. Multi-tenant access control enforces that organisation-scoped users see only their own policies, partner-scoped users see policies for accessible organisations plus their own partner-wide policies, and system-scoped users have unrestricted access.
 
 The API routes are mounted at `/api/v1/policies` and require authentication via the `authMiddleware`.
 
@@ -95,8 +95,8 @@ Checks a Windows registry value. Automatically passes on non-Windows devices.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"registry_check"` | Yes | Rule discriminator |
-| `registryPath` | string | Yes | Full registry path (e.g. `HKLM\SOFTWARE\Policies\...`) |
-| `registryValueName` | string | Yes | Value name to read |
+| `registryPath` | string | Yes | Full registry path (e.g. `HKLM\SOFTWARE\Policies\...`), up to 1,024 characters |
+| `registryValueName` | string | Yes | Value name to read, up to 512 characters |
 | `registryExpectedValue` | string | No | Expected value. If omitted, only checks for existence. |
 
 ### `config_check`
@@ -140,6 +140,10 @@ Policies specify which devices to evaluate through the `targets` JSON object and
 
 The targets object also supports nested `deviceIds`, `siteIds`, `groupIds`, and `tags` arrays for fine-grained control. During evaluation, the system normalises these into a deduplicated list of target device IDs.
 
+<Aside type="caution">
+  Tag-targeted policies are **observe-only**. They are evaluated and their compliance results are recorded, but remediation is never dispatched and no `policy.*` events are published, so they raise no policy alerts and trigger no policy-event or alert-triggered automations. Tags can be written through the device update API by any API key with the `devices:write` scope, and a script running on a device can hold such a key, so a tag target would let a device choose whether automatic remediation runs on it. An alert raised before a policy was retargeted to tags is closed by the compliance-alert reconcile. To remediate, target a site, a static device group, or a dynamic group whose rules do not use tags.
+</Aside>
+
 ## Compliance tracking
 
 Every time a policy is evaluated against a device, the result is stored in the `automation_policy_compliance` table:
@@ -161,8 +165,16 @@ Every time a policy is evaluated against a device, the result is stored in the `
 |---|---|
 | `compliant` | All rules passed |
 | `non_compliant` | One or more rules failed |
-| `pending` | Not yet evaluated |
+| `pending` | Not yet evaluated, or no rule failed but at least one could not be assessed because its registry or config value is not collected from the device. A `pending` result raises no violation and runs no remediation. |
 | `error` | Evaluation failed due to an internal error |
+
+### Probe limit
+
+An organization's agents collect at most 256 registry values and 256 config values for compliance checks. Half of each limit is reserved for the organization's own policies and half for its partner's partner-wide policies. A side that needs less than its half leaves the rest to the other. A check past the limit is not collected, so it cannot be assessed:
+
+- The console shows **Not collected (probe limit)** for that rule set instead of **Pending**.
+- A `policy.not_assessed` event is published. The rule's owner gets an in-app notice: the partner's full-access staff for a partner-wide rule, or the organization's policy managers for its own rule. The notice is sent at most once a week per rule and organization while the check stays uncollected.
+- The check raises no violation and runs no remediation. Remove registry or config checks the organization does not need to bring it back under the limit.
 
 ## Policy actions
 
@@ -194,6 +206,13 @@ Policy evaluation depends on device telemetry that the Breeze agent collects and
 | `devices` | OS type, OS version | `os_version` |
 
 The agent periodically reports this data during heartbeat cycles. The evaluation service loads the relevant context data for all target devices in a single batch query before evaluating rules.
+
+Registry and config state are bounded per device:
+
+- A device holds at most 512 rows in each of `device_registry_state` and `device_config_state`, twice the per-organization probe limit. A complete collection replaces the device's rows. A partial collection always stores every entry it carries; when that takes the device past 512 rows, rows not in that report are removed, first those for checks the organization no longer has, then the least recently reported.
+- Limits apply to each entry, never to the whole report. A value longer than 8,192 characters (registry) or 4,096 characters (config) is stored cut to that length and marked truncated; a rule that compares it reports **not assessed** until a shorter value is reported, and a rule that only checks existence still passes. An entry whose registry path (1,024), value name (512), config file path (4,096) or key (256 characters) is longer is skipped. A check with such a path or name is not collected.
+- A registry value known to hold a password, the Windows autologon password (`DefaultPassword` and `AltDefaultPassword` under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`, in either registry view), is never stored. Breeze keeps only a keyed match key for it, specific to the device's organization (the same password in two organizations gives unrelated keys), so a `registry_check` with an expected value still passes or fails by comparing match keys, and an existence check still works. A value stored before this applied, before an encryption key rotation, or before the device moved to another organization, reports **not assessed** until the device reports it again.
+- Evaluation reads at most each device's 512 most recently updated rows per table.
 
 ### Version comparison
 
@@ -316,6 +335,7 @@ The policy evaluation service publishes events to the internal event bus for dow
 | `policy.evaluated` | After every device evaluation (compliant or non-compliant) |
 | `policy.violation` | When a device evaluates as `non_compliant` |
 | `policy.compliant` | When a device evaluates as `compliant` |
+| `policy.not_assessed` | When at least one rule was not assessed because the organization's probe limit is full (`reason: "probe_cap"`, `notAssessedRules`). Published alongside the status events, never instead of a violation |
 | `policy.remediation.triggered` | When enforcement is `enforce` and a remediation automation run is created |
 
 All events include the policy ID, device ID, hostname, compliance status, enforcement level, and evaluation timestamp.
@@ -376,7 +396,7 @@ Configuration Policy compliance rules are evaluated on a scheduled basis by the 
 4. Evaluates each compliance rule against the device's telemetry context.
 5. Upserts the result into `automation_policy_compliance` with `policyId: null` and `configPolicyId` set to the feature link ID.
 6. If enforcement is `enforce` and the device is non-compliant, triggers remediation via a linked automation and dispatches it to the device.
-7. Publishes `policy.evaluated`, `policy.violation`, or `policy.compliant` events.
+7. Publishes `policy.evaluated`, `policy.violation`, or `policy.compliant` events, plus `policy.not_assessed` when a rule was left uncollected by the probe limit.
 
 ## Troubleshooting
 

@@ -18,13 +18,25 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import {
+  AI_CONNECTION_ROW_KINDS,
+  AI_TOOL_PROFILES,
+  ANTHROPIC_API_CONNECTION_KINDS,
+  type AiConnectionRowKind,
+  type AiToolAllowlist,
+  type AiToolProfile,
+} from '@breeze/shared';
 import { aiPlatformModels } from './aiPlatformModels';
 import { llmProviderCatalog } from './llmProviderCatalog';
 import { organizations, partners } from './orgs';
 import { users } from './users';
 
-export const PARTNER_AI_CONNECTION_KINDS = ['anthropic_byok', 'catalog', 'openai_compatible'] as const;
-export type PartnerAiConnectionKind = (typeof PARTNER_AI_CONNECTION_KINDS)[number];
+/** Same array as the shared row kinds: one source for the DB CHECK, API and web (#7779). */
+export const PARTNER_AI_CONNECTION_KINDS = AI_CONNECTION_ROW_KINDS;
+export type PartnerAiConnectionKind = AiConnectionRowKind;
+const KIND_CHECK_LITERALS = PARTNER_AI_CONNECTION_KINDS.map((k) => `'${k}'`).join(', ');
+const TOOL_PROFILE_CHECK_LITERALS = AI_TOOL_PROFILES.map((p) => `'${p}'`).join(', ');
+const ANTHROPIC_API_CHECK_LITERALS = ANTHROPIC_API_CONNECTION_KINDS.map((k) => `'${k}'`).join(', ');
 
 /**
  * Shape 3 (partner axis). `api_key_encrypted` is registered row-bound under
@@ -55,12 +67,9 @@ export const partnerAiConnections = pgTable('partner_ai_connections', {
 }, (t) => [
   unique('partner_ai_connections_id_partner_uq').on(t.id, t.partnerId),
   index('partner_ai_connections_partner_idx').on(t.partnerId),
-  // Disconnected rows are kept as provenance (#7700 finding 1) and do not count.
-  uniqueIndex('partner_ai_connections_compat_uq').on(t.partnerId)
-    .where(sql`${t.kind} IN ('anthropic_byok', 'catalog') AND ${t.status} <> 'disconnected'`),
-  check('partner_ai_connections_kind_chk', sql`${t.kind} IN ('anthropic_byok', 'catalog', 'openai_compatible')`),
+  check('partner_ai_connections_kind_chk', sql`${t.kind} IN (${sql.raw(KIND_CHECK_LITERALS)})`),
   check('partner_ai_connections_status_chk', sql`${t.status} IN ('active', 'error', 'disconnected')`),
-  check('partner_ai_connections_shape_chk', sql`(${t.kind} = 'catalog') = (${t.catalogEntryId} IS NOT NULL) AND (${t.kind} = 'openai_compatible') = (${t.baseUrl} IS NOT NULL) AND (${t.kind} NOT IN ('anthropic_byok', 'catalog') OR ${t.status} = 'disconnected' OR ${t.apiKeyEncrypted} IS NOT NULL)`),
+  check('partner_ai_connections_shape_chk', sql`(${t.kind} = 'catalog') = (${t.catalogEntryId} IS NOT NULL) AND (${t.kind} = 'openai_compatible') = (${t.baseUrl} IS NOT NULL) AND (${t.kind} NOT IN (${sql.raw(ANTHROPIC_API_CHECK_LITERALS)}) OR ${t.status} = 'disconnected' OR ${t.apiKeyEncrypted} IS NOT NULL)`),
   check('partner_ai_connections_disconnected_keyless_chk', sql`${t.status} <> 'disconnected' OR ${t.apiKeyEncrypted} IS NULL`),
   check('partner_ai_connections_key_triplet_chk', sql`num_nulls(${t.apiKeyEncrypted}, ${t.keyLast4}, ${t.keyFingerprint}) IN (0, 3)`),
   check('partner_ai_connections_config_version_chk', sql`${t.configVersion} >= 1`),
@@ -70,6 +79,10 @@ export type PartnerAiConnectionRow = typeof partnerAiConnections.$inferSelect;
 
 export const PARTNER_AI_MODEL_SOURCES = ['platform', 'discovered', 'manual', 'catalog'] as const;
 export type PartnerAiModelSource = (typeof PARTNER_AI_MODEL_SOURCES)[number];
+
+/** The Chat Completions output-limit field an OpenAI-compatible endpoint needs for a model (#13800). */
+export const AI_TOKEN_LIMIT_FIELDS = ['max_tokens', 'max_completion_tokens'] as const;
+export type AiTokenLimitField = (typeof AI_TOKEN_LIMIT_FIELDS)[number];
 
 const priceColumn = (name: string) => numeric(name, { precision: 20, scale: 6, mode: 'number' });
 
@@ -100,6 +113,22 @@ export const partnerAiModels = pgTable('partner_ai_models', {
   /** W03 connection discovery (#7601): NULL until a sync observes the model; never-seen rows are never aged. */
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   missedSyncCount: integer('missed_sync_count').notNull().default(0),
+  /**
+   * Tool profiles (#11393; `auto` narrows gateway offerings with a known window since W02 #11396): which tools and prompt a surface
+   * gives this model. `auto` + unknown window = `full` = today's behaviour.
+   */
+  toolProfile: text('tool_profile').$type<AiToolProfile>().notNull().default('auto'),
+  /** Present exactly when `toolProfile = 'custom'` (tool_allowlist_chk). */
+  toolAllowlist: jsonb('tool_allowlist').$type<AiToolAllowlist>(),
+  /** Context window facts. Precedence: override → min(discovered, fresh observed) → unknown (W02). */
+  contextWindowOverride: integer('context_window_override'),
+  contextWindowDiscovered: integer('context_window_discovered'),
+  contextWindowObserved: integer('context_window_observed'),
+  contextWindowObservedAt: timestamp('context_window_observed_at', { withTimezone: true }),
+  contextWindowObservedConfigVersion: integer('context_window_observed_config_version'),
+  /** Learned from the endpoint's own rejection; counts only under that connection config_version (#13800). */
+  tokenLimitField: text('token_limit_field').$type<AiTokenLimitField>(),
+  tokenLimitFieldConfigVersion: integer('token_limit_field_config_version'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -121,6 +150,11 @@ export const partnerAiModels = pgTable('partner_ai_models', {
   index('partner_ai_models_refusal_fallback_idx').on(t.refusalFallbackOfferingId).where(sql`${t.refusalFallbackOfferingId} IS NOT NULL`),
   check('partner_ai_models_source_chk', sql`${t.source} IN ('platform', 'discovered', 'manual', 'catalog')`),
   check('partner_ai_models_lifecycle_chk', sql`${t.lifecycle} IN ('available', 'missing', 'retired')`),
+  check('partner_ai_models_tool_profile_chk', sql`${t.toolProfile} IN (${sql.raw(TOOL_PROFILE_CHECK_LITERALS)})`),
+  check('partner_ai_models_tool_allowlist_chk', sql`(${t.toolProfile} = 'custom') = (${t.toolAllowlist} IS NOT NULL)`),
+  check('partner_ai_models_context_window_override_chk', sql`${t.contextWindowOverride} IS NULL OR ${t.contextWindowOverride} BETWEEN 1024 AND 100000000`),
+  check('partner_ai_models_token_limit_field_chk', sql`num_nulls(${t.tokenLimitField}, ${t.tokenLimitFieldConfigVersion}) IN (0, 2) AND (${t.tokenLimitField} IS NULL OR ${t.tokenLimitField} IN ('max_tokens', 'max_completion_tokens'))`),
+  check('partner_ai_models_context_window_observed_chk', sql`num_nulls(${t.contextWindowObserved}, ${t.contextWindowObservedAt}, ${t.contextWindowObservedConfigVersion}) IN (0, 3)`),
 ]);
 
 export type PartnerAiModelRow = typeof partnerAiModels.$inferSelect;

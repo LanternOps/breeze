@@ -204,11 +204,19 @@ const AUD_SERIES = 'series children carry their series type, and assertSeriesTyp
 const SERIES_CHILD_PIN = 'series children are org-owned by construction (reports_series_child_shape_chk: series_id IS NULL OR org_id IS NOT NULL), so no series_id predicate can reach a partner-owned row';
 
 const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
+  ['src/routes/reports/recipientRestamp.ts', new Map([
+    ['lockReportForRecipientChange', pinned(1, 'row lock (SELECT id, series_id ... FOR UPDATE) on a definition its caller already loaded through the owner-aware gate (getReportWithOrgCheck via loadOrgOwnedDefinition); returns only series_id, which the writer uses to pick its series-override or standalone path', AUD_CALLER_AUTHORIZED)],
+    ['planRecipientRestamp', pinned(1, 'locks and re-reads the execution columns of a definition its caller reached through a recipient writer (owner-aware gate) or through a contact the caller may edit (RLS-visible recipient row); keyed on reports.id AND the owner-axis condition; decides the stamp only after resolveReportOwnerAuthority(auth, owner, write) and the stored-scope subset check; returns no column to any caller', 'returns only an outcome and the stamp to write; no definition column leaves the function')],
+    ['applyRecipientRestamp', pinned(1, 'writes the stamp planRecipientRestamp decided under the same row lock; keyed on reports.id AND the owner-axis condition AND series_id IS NULL; returns no column', 'writes only the execution columns and returns none; the schedule worker re-checks the stamped user\'s type permissions and audience before every run, so a stamp never discloses a definition')],
+    ['callerCoversReportScope', pinned(1, 'locks and reads the execution columns of a report a contact the caller may edit receives (RLS-visible, org-pinned by the contact guard); keyed on reports.id AND the owner-axis condition; answers only whether resolveReportOwnerAuthority(auth, owner, write) covers the stored scope; returns no column', 'returns a boolean only; no definition column leaves the function')],
+  ])],
+  ['src/services/contacts/reportRecipientAddress.ts', new Map([
+    ['receivingScheduledReports', pinned(2, `which scheduled reports of ONE organization a contact receives: every read pins eq(reports.orgId, orgId) (the contact's own org, which the contact writer already resolved for the caller); returns report ids and series ids only, used for the address-change decision; ${ORG_PIN}`, 'returns no definition to any caller; the ids feed only the refusal and the re-stamp, which re-checks live write authority')],
+    ['guardContactAddressChange', pinned(1, `row lock only (SELECT id ... FOR UPDATE) on the report ids receivingScheduledReports found, pinned eq(reports.orgId, orgId); returns no column; ${ORG_PIN}`, 'returns no definition to any caller')],
+    ['guardContactSeriesRecipientGrowth', pinned(1, `lists the series children of ONE organization (id, series_id only), pinned eq(reports.orgId, orgId) AND series_id IS NOT NULL, to decide whether a planned contact write adds a recipient; returns nothing to the caller; ${SERIES_CHILD_PIN}`, AUD_SERIES)],
+  ])],
   ['src/routes/aiAgents.ts', new Map([
     ['GET /runs/:runId', pinned(4, `AI-agent run artifact reads join reports and pin eq(reports.orgId, run.orgId) AND auth.orgCondition(reports.orgId); ${ORG_PIN}`, AUD_AI_AGENT_ARTIFACT)],
-  ])],
-  ['src/routes/fleetDesign.ts', new Map([
-    ['GET /', pinned(2, 'lists type ai_fleet_design (system-authored, org-owned) under auth.orgCondition(reports.orgId)', AUD_TYPE_PINNED)],
   ])],
   ['src/services/aiAgents/fleetDesignReport.ts', new Map([
     ['persistFleetDesignReport', pinned(3, `Fleet Design is system-authored and org-owned: definition read/update keyed on eq(reports.orgId, run.orgId); the run update targets the artifact row it just inserted; ${ORG_PIN}`, AUD_TYPE_PINNED)],
@@ -230,8 +238,17 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
   ['src/services/evidenceBaseline.ts', new Map([
     ['previousOccurrenceBaselineFor', pinned(1, 'reaches report_runs only through service_deliverable_evidence of one org-owned deliverable (evidence linkage validates reports.org_id = <deliverable org>)', AUD_EVIDENCE_LINKED)],
   ])],
+  ['src/services/actionIntents/aiDesignIntentTarget.ts', new Map([
+    ['fleetDesignTarget', pinned(2, 'decides which org an intent belongs in, so there is no intent org to filter on yet and no auth to guard with: a system read of one run by id AND type ai_fleet_design. A row with no org returns null, and both callers (createSessionPreToolUse, createMcpActionIntent) use the org only when the call\'s reach covers it; the mandatory pin then re-reads the run under eq(reports.orgId, <intent org>) (fleetDesign/applyTargets.ts loadOrgReport)', AUD_TYPE_PINNED)],
+  ])],
+  ['src/services/fleetDesign/applyTargets.ts', new Map([
+    ['loadOrgReport', pinned(2, `four-eyes digest material, read with no auth by design (the release paths have none to give, and partnerOwnedReportVisibility is TRUE for system scope): one run by id AND eq(reports.orgId, <intent org>) AND type ai_fleet_design; ${ORG_PIN}`, AUD_TYPE_PINNED)],
+  ])],
   ['src/services/fleetDesign/drift.ts', new Map([
     ['loadApprovedDesign', pinned(1, 'reads the run id taken from fleet_design_applied_items pinned to eq(orgId, orgId); applied items only reference org-owned ai_fleet_design runs', AUD_TYPE_PINNED)],
+  ])],
+  ['src/services/fleetDesign/listing.ts', new Map([
+    ['listFleetDesigns', pinned(2, 'lists type ai_fleet_design (system-authored, org-owned) under auth.orgCondition(reports.orgId); moved verbatim from routes/fleetDesign.ts GET / (#6780) and shared by the route and list_fleet_designs', AUD_TYPE_PINNED)],
   ])],
   ['src/services/fleetDesign/ledger.ts', new Map([
     ['lockReportRun', pinned(2, 'Fleet Design ledger reads type ai_fleet_design under orgCondition(reports.org_id); a partner-owned row is never that type', AUD_TYPE_PINNED)],
@@ -260,6 +277,7 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
     ['claimDelivery', pinned(1, 'system-context delivery CAS by delivery id for the narrative delivery pass / reconciler; no caller-supplied visibility', AUD_SYSTEM)],
     ['settleDelivery', pinned(1, 'system-context delivery settle by delivery id for the narrative delivery pass / reconciler; no caller-supplied visibility', AUD_SYSTEM)],
     ['recordTransientGateFailure', pinned(1, 'system-context delivery update by delivery id for the narrative delivery pass; no caller-supplied visibility', AUD_SYSTEM)],
+    ['releaseHeldDelivery', pinned(1, 'system-context held-send release (claimed -> pending) by delivery id for the narrative delivery pass (#12249); no caller-supplied visibility', AUD_SYSTEM)],
     ['listPendingDeliveriesForRun', pinned(1, 'system-context read for the narrative delivery pass over ONE run it is delivering; nothing is shown to a caller', AUD_SYSTEM)],
     ['listUnsettledDeliveries', pinned(1, 'system-context reconciler scan; the reconciler settles partner-owned runs as failed and shows nothing to a caller', AUD_SYSTEM)],
     ['query', pinned(1, 'summarizeDeliveries\' count query: keyed on a run id its caller already authorized (aiAgents run detail pins the run to the agent run\'s org; the delivery pass runs in system context)', AUD_SYSTEM)],
@@ -288,6 +306,7 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
   ['src/services/serviceDeliverableService.ts', new Map([
     ['validateReferences', pinned(1, `evidence linkage validates eq(reports.orgId, <deliverable org>) — ${ORG_PIN}`, AUD_EVIDENCE_REFUSES)],
     ['insertEvidenceRef', pinned(2, `run evidence joins reports and pins eq(reports.orgId, orgId); ${ORG_PIN}`, AUD_EVIDENCE_REFUSES)],
+    ['selectEvidence', pinned(1, `#9961 evidence display-name LEFT JOIN pins eq(reports.orgId, service_deliverable_evidence.orgId) on top of the id; only reports.name is read, and only for a reports:read caller; ${ORG_PIN}`, AUD_EVIDENCE_LINKED)],
   ])],
   ['src/jobs/reportScheduleWorker.ts', new Map([
     ['findDueReports', pinned(2, 'system DB context due scan; nothing selected is shown to anyone — every due row is re-authorized per run (#3198 W01 Task 6)', AUD_WORKER)],
@@ -307,6 +326,10 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
     ['rehomeReportChildrenThenDelete', pinned(12, 'org merge (platform admin, system context): every statement keys on t.org_id = <loser> and s.org_id = <survivor>; a partner-owned definition has org_id NULL and is never re-homed, deduplicated or deleted', AUD_SYSTEM)],
     ['archiveCollidingSeriesChildren', pinned(8, 'org merge (platform admin, system context): every statement keys on t.org_id = <loser> and s.org_id = <survivor> with series_id IS NOT NULL; series children are org-owned (reports_series_child_shape_chk), so a partner-owned definition is never archived or joined', AUD_SYSTEM)],
     ['reports', pinned(1, 'org merge preview counter: SELECT count(*) FROM reports t WHERE t.org_id = <loser> — a NULL-org partner-owned row never matches, and only a count is returned to the admin', AUD_SYSTEM)],
+  ])],
+  // Report-run retention (#4342 W5): system-context nightly sweep, never a caller read.
+  ['src/jobs/historyRetention/runHistory.ts', new Map([
+    ['where', pinned(1, 'REPORT_RUN_RETENTION_TARGET predicate, run by retentionBatch in system context (report-only until REPORT_RUN_RETENTION_ENFORCE): the one raw site is the keep-newest probe FROM report_runs n WHERE n.report_id = report_runs.report_id, so it only compares runs of the SAME definition and never crosses owners; it reads no org_id or partner_id, so partner-owned (NULL-org) and org-owned runs age out under one window, and only a count / the expired rows leave the job', AUD_SYSTEM)],
   ])],
 ]);
 
@@ -831,7 +854,11 @@ describe('scan analyzer (#3198 W02 B1)', () => {
 // The tree
 // ---------------------------------------------------------------------------
 
-describe('partner-owned report visibility is mechanical (#3198 W01, per-site since W02)', () => {
+// Every test below walks the whole API source tree (five of them scan every
+// file end to end). Their runtime grows with the repo and with runner load:
+// the guarded-scope scan hit vitest's 5 s default on a loaded CI shard (#8629).
+// 30 s matches the other repo-scan contract tests.
+describe('partner-owned report visibility is mechanical (#3198 W01, per-site since W02)', { timeout: 30_000 }, () => {
   const files = ROOTS.flatMap((r) => walk(r));
 
   it('finds query sites on every guarded table (guards against a vacuous scan)', () => {
@@ -866,7 +893,11 @@ describe('partner-owned report visibility is mechanical (#3198 W01, per-site sin
 
   it('finds raw-SQL sites in template text (guards against a vacuous raw arm)', () => {
     const raw = files.flatMap((f) => querySiteMatches(code(f)).filter((h) => h.text.startsWith('sql`')).map(() => rel(f)));
-    expect(new Set(raw)).toEqual(new Set(['src/services/orgMergeCustomExecutors.ts', 'src/services/reportSeries/reconcile.ts']));
+    expect(new Set(raw)).toEqual(new Set([
+      'src/jobs/historyRetention/runHistory.ts',
+      'src/services/orgMergeCustomExecutors.ts',
+      'src/services/reportSeries/reconcile.ts',
+    ]));
   });
 
   it('every guard entrypoint reaches the helper', () => {

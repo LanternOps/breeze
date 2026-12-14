@@ -1,4 +1,5 @@
-import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
  *
@@ -9,29 +10,98 @@ import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 
 import { fleetTimeFiltersSchema } from './timeSync/fleetFilters';
 import { z } from 'zod';
+import { partnerSettingsInheritanceInputSchema } from './aiToolSchemasPartnerSettingsInheritance';
+export {
+  PARTNER_SETTINGS_INHERITANCE_BUCKETS,
+  PARTNER_SETTINGS_INHERITANCE_MAX_LIMIT,
+  partnerSettingsInheritanceInputSchema,
+} from './aiToolSchemasPartnerSettingsInheritance';
 import { isIP } from 'node:net';
-import { ACTOR_TYPES, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, QUOTE_ACCEPT_ON_BEHALF_METHODS, currencyCodeSchema, monitorKindSchema } from '@breeze/shared';
+import { MEMORY_BLOCK_TYPES, MEMORY_CONFIDENCES, MEMORY_OWNER_KINDS } from '@breeze/shared';
+import {
+  SECURITY_SWEEP_MAX_PATHS,
+  SECURITY_SWEEP_SCAN_TYPES,
+  SECURITY_SWEEP_TTL_HOURS_MAX,
+  YARA_IOC_KINDS,
+  YARA_IOC_LABEL_MAX,
+  YARA_IOC_MAX_PER_BATCH,
+  YARA_IOC_VALUE_MAX_CHARS,
+  YARA_MAX_RULE_SETS_PER_POLICY,
+  YARA_RULE_SEVERITIES,
+  securitySweepScopeSchema,
+} from '@breeze/shared';
+import { IOC_HUNT_ACTIONS } from './iocHuntActions';
+import {
+  cancelCheckInSchema,
+  createWatchInputSchema,
+  linkEntitySchema,
+  listCheckInsToolSchema,
+  listConcernsToolSchema,
+  listLinksToolSchema,
+  WISP_THREAD_LINK_LIMIT,
+  raiseConcernChatSchema,
+  resolveConcernToolSchema,
+  scheduleCheckInSchema,
+  snoozeConcernToolSchema,
+  WISP_CHECK_IN_DEFAULT_DEADLINE_MINUTES,
+  WISP_CHECK_IN_LABEL_MAX,
+  WISP_CHECK_IN_MAX_DELAY_MINUTES,
+  wispCheckInTriggerSchema,
+} from '@breeze/shared';
+import { WORKLOAD_RUNTIMES, WORKLOAD_STATES, ACTOR_TYPES, assignPolicySchema, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, QUOTE_ACCEPT_ON_BEHALF_METHODS, currencyCodeSchema, monitorKindSchema, ticketLinkTypeSchema, ticketTypeSchema } from '@breeze/shared';
 import {
   backupProfileSelectionsSchema,
+  onlyRetryablePatternCheckIssues,
   proposeScriptInputSchema,
   ringAutoApproveSchema,
+  ringAppRulesSchema,
+  ringFeatureUpdatesSchema,
   scriptVerificationClaimSchema,
   JOURNAL_VACUUM_MAX_BYTES,
   JOURNAL_VACUUM_MIN_BYTES,
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
+import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
+import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
+import { FLEET_SAMPLE_PAGE, fleetFilterZodShape } from './fleetFilter';
 import { fleetToolInputSchemas } from './aiToolSchemasFleet';
 import { backupToolSchemas } from './aiToolSchemasBackup';
+import { localDestinationTargetError } from './localStoreTargets';
 import { topologyToolSchemas } from './aiToolSchemasTopology';
 import { m365ToolSchemas } from './aiToolSchemasM365';
+import { messagingToolSchemas } from './aiToolSchemasMessaging';
+import { ticketOpsToolSchemas } from './aiToolSchemasTicketOps';
+import { alertTriageToolSchemas, fleetHealthActionShape } from './aiToolSchemasAlertTriage';
+import { topologyOpsToolSchemas } from './aiToolSchemasTopologyOps';
+import { networkMonitoringToolSchemas } from './aiToolSchemasNetworkMonitoring';
+import { aiReadToolSchemas } from './aiToolSchemasAiReads';
+import { securityPolicyToolSchemas } from './aiToolSchemasSecurityPolicy';
+import { softwareToolSchemas } from './aiToolSchemasSoftware';
+import { deviceOpsToolSchemas } from './aiToolSchemasDeviceOps';
+import { billingToolSchemas } from './aiToolSchemasBilling';
+import { pax8ToolSchemas } from './aiToolSchemasPax8';
+import { backupVerificationToolSchemas } from './aiToolSchemasBackupVerification';
+import { backupRecoveryReadToolSchemas } from './aiToolSchemasBackupRecoveryReads';
+import { c2cConfigToolSchemas } from './aiToolSchemasC2CConfigs';
+import { orgAdminToolSchemas } from './aiToolSchemasOrgAdmin';
+import { orgAdminWriteToolSchemas } from './aiToolSchemasOrgAdminWrites';
+import { aiAgentLaunchToolSchemas } from './aiToolSchemasAiAgentLaunch';
+import { aiAgentScheduleToolSchemas } from './aiToolSchemasAiAgentSchedules';
+import { fleetDesignToolSchemas } from './aiToolSchemasFleetDesigns';
+import { manageTicketsFieldsSchema } from './aiToolSchemasTicketFields';
 import {
   peripheralDeviceClassEnum,
   peripheralPolicyActionEnum,
   peripheralPolicyTargetTypeEnum,
   peripheralEventTypeEnum
 } from '../db/schema/peripheralControl';
+import {
+  RESTORE_POINT_ATTEMPT_STATUSES,
+  RESTORE_POINT_ATTEMPT_TRIGGERS,
+} from '../db/schema/deviceRestorePointAttempts';
 import { CONFIG_FEATURE_TYPES } from './configFeatureTypes';
 import { aiPathRefusal } from './aiPathRestriction';
 import { CONTACT_ROLES } from './contacts/types';
@@ -66,12 +136,97 @@ const cleanupPath = z.string().max(4096).refine(
   { message: 'Path traversal (..) not allowed' }
 );
 
+/**
+ * #11432: the owner fields of `manage_configuration_policy` create, as the
+ * model reads them. On a partner-wide grant the model must name the owner
+ * itself, and the partner id is never an orgId. Shared by the input schema
+ * below, the chat tool shape (aiAgentSdkTools.ts) and the registry definition
+ * (aiToolsConfigPolicy.ts), so the three cannot drift.
+ */
+export const CONFIG_POLICY_OWNER_SCOPE_DESCRIPTION =
+  'Create only. organization (default): one customer org owns it. partner: a partner-wide library policy; needs full partner org access.';
+export const CONFIG_POLICY_ORG_ID_DESCRIPTION =
+  'Create only. Customer org UUID that owns the policy; needed when you reach several orgs and the chat has no org. Never the partner id.';
+export const configPolicyOwnerShape = {
+  ownerScope: z.enum(['organization', 'partner']).optional().describe(CONFIG_POLICY_OWNER_SCOPE_DESCRIPTION),
+  orgId: uuid.optional().describe(CONFIG_POLICY_ORG_ID_DESCRIPTION),
+};
+
 export const deliveryToolShape = {
   action: z.enum(['resolve','list_routing','create_routing','update_routing','delete_routing','set_default','list_escalation','create_escalation','update_escalation','delete_escalation']),
-  orgId: uuid.optional(), ownerScope: z.enum(['organization', 'partner']).optional(), id: uuid.optional(),
+  orgId: uuid.optional().describe('Customer org UUID; needed when you reach several orgs and the chat has no org, unless ownerScope is "partner". Never the partner id.'),
+  ownerScope: z.enum(['organization', 'partner']).optional().describe('partner: partner-wide rows (all orgs), instead of orgId. Writes need full partner org access.'),
+  id: uuid.optional(),
   severity: z.enum(['critical','high','medium','low','info']).optional(), kind: monitorKindSchema.optional(),
   siteId: uuid.optional(), monitorId: uuid.optional(), data: z.record(z.string(), z.unknown()).optional(),
 };
+const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
+const routingPriority = z.enum(['low', 'normal', 'high', 'urgent']);
+/**
+ * ioc_hunt (#6263 W05, #6268): one flat shape over seven actions; the
+ * per-action required keys are enforced by the superRefine on
+ * `toolInputSchemas.ioc_hunt`. Shared with the SDK `tool()` declaration so the
+ * advertised and enforced shapes cannot drift.
+ */
+export const IOC_HUNT_ACTION_VALUES = IOC_HUNT_ACTIONS;
+export const iocHuntShape = {
+  action: z.enum(IOC_HUNT_ACTION_VALUES),
+  orgId: uuid.optional(),
+  ruleSetIds: z.array(uuid).min(1).max(YARA_MAX_RULE_SETS_PER_POLICY).optional(),
+  scope: securitySweepScopeSchema.optional(),
+  scanType: z.enum(SECURITY_SWEEP_SCAN_TYPES).optional(),
+  // safePath: a scan root goes through the default AI path restriction; the
+  // sweep request schema then bounds each to SECURITY_SCAN_PATH_MAX_CHARS.
+  paths: z.array(safePath).min(1).max(SECURITY_SWEEP_MAX_PATHS).optional(),
+  ttlHours: z.number().int().min(1).max(SECURITY_SWEEP_TTL_HOURS_MAX).optional(),
+  expectedDeviceCount: z.number().int().min(0).optional(),
+  previewDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  sweepId: uuid.optional(),
+  ruleSetId: uuid.optional(),
+  iocs: z
+    .array(z.object({ kind: z.enum(YARA_IOC_KINDS), value: z.string().min(1).max(YARA_IOC_VALUE_MAX_CHARS) }).strict())
+    .min(1)
+    .max(YARA_IOC_MAX_PER_BATCH)
+    .optional(),
+  label: z.string().trim().min(1).max(YARA_IOC_LABEL_MAX).optional(),
+  severity: z.enum(YARA_RULE_SEVERITIES).optional(),
+  page: z.number().int().min(1).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+};
+
+const IOC_HUNT_REQUIRED: Record<(typeof IOC_HUNT_ACTION_VALUES)[number], readonly (keyof typeof iocHuntShape)[]> = {
+  list_rule_sets: [],
+  preview_sweep: ['orgId', 'ruleSetIds', 'scope', 'scanType'],
+  list_sweeps: [],
+  sweep_status: ['sweepId'],
+  sweep: ['orgId', 'ruleSetIds', 'scope', 'scanType', 'expectedDeviceCount', 'previewDigest'],
+  cancel_sweep: ['sweepId'],
+  import_iocs: ['ruleSetId', 'iocs', 'label'],
+};
+
+/** manage_ticket_routing_rules (#8883 W5): flat, nullable-where-clearable shape; the handler validates per action. */
+export const ticketRoutingManageShape = {
+  action: z.enum(['create', 'update', 'reorder', 'delete']),
+  ruleId: uuid.optional().describe('Rule UUID (update, delete)'),
+  ids: z.array(uuid).min(1).max(500).optional().describe('Rule UUIDs of ONE owner in the new evaluation order (reorder)'),
+  ownerScope: z.enum(['organization', 'partner']).optional().describe('create only: organization rule, or partner-wide rule'),
+  orgId: uuid.optional().describe('create only: owning organization (ownerScope organization)'),
+  orgIds: z.array(uuid).min(1).max(500).nullable().optional().describe('Partner-wide rule only: limit to these organization UUIDs; null = all organizations'),
+  name: z.string().max(100).optional().describe('Rule name (max 100)'),
+  enabled: z.boolean().optional().describe('Whether the rule is evaluated'),
+  position: z.number().int().optional().describe('Evaluation order (lower first)'),
+  matchSources: z.array(routingSource).nullable().optional().describe('Match any of these ticket sources; null = any'),
+  matchPriorities: z.array(routingPriority).nullable().optional().describe('Match any of these priorities; null = any'),
+  matchCategoryId: uuid.nullable().optional().describe('Match this category (UUID); null = any'),
+  matchSubjectKeywords: z.array(z.string().max(100)).max(20).nullable().optional().describe('Match subjects containing any keyword (2-100 chars each); null = any'),
+  matchRequesterDomains: z.array(z.string().max(253)).max(50).nullable().optional().describe('Match requester domains: example.com or *.example.com; null = any'),
+  setAssigneeUserId: uuid.nullable().optional().describe('Action: assign to this user (UUID)'),
+  setPriority: routingPriority.nullable().optional().describe('Action: set this priority'),
+  setCategoryId: uuid.nullable().optional().describe('Action: set this category (UUID)'),
+  setStatusId: uuid.nullable().optional().describe('Action: start in this status (UUID; New/Open/Pending/On hold core)'),
+  addTags: z.array(z.string().max(50)).max(20).nullable().optional().describe('Action: add these tags (max 20)'),
+};
+
 export const deliveryToolSchema = z.object(deliveryToolShape).strict().superRefine((v, ctx) => {
   if (v.action === 'resolve' && (!v.severity || !v.orgId)) ctx.addIssue({ code: 'custom', message: 'orgId and severity are required for resolve' });
   if (/^(update|delete)_/.test(v.action) && !v.id) ctx.addIssue({ code: 'custom', path: ['id'], message: 'id is required for update/delete' });
@@ -109,7 +264,9 @@ export const executeCommandPayloadSchema = z.object({
   ]).describe('event_logs_query: severity filter — critical, error, warning, information (or "info"), verbose, or level number 1-5.').optional(),
   source: z.string().max(255).describe('event_logs_query: filter by event source/provider name.').optional(),
   eventId: z.coerce.number().int().describe('event_logs_query: filter by numeric event ID.').optional(),
-  query: z.string().max(2000).describe('event_logs_query: raw XPath filter; cannot combine with level/source/eventId.').optional(),
+  // The agent refuses an XPath query over 4096 UTF-8 bytes (Go len(),
+  // eventlogs.go maxEventLogXPathBytes); zod counts code points (#9976).
+  query: z.string().max(2000).check(utf8MaxBytes(4096, 'query exceeds 4096 bytes')).describe('event_logs_query: raw XPath filter; cannot combine with level/source/eventId.').optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 }).passthrough();
@@ -117,7 +274,7 @@ export const executeCommandPayloadSchema = z.object({
 /**
  * Administrator-approved read-only diagnostic access (aiToolsDiagnosticAccess.ts).
  * Shared by toolInputSchemas and the chat SDK tool() shapes. Paths are plain
- * strings here: form, OS match, sensitive classes and grant coverage are
+ * strings here: form, OS match, credential-material refusal and grant coverage are
  * decided by services/diagnosticAccess — the default path restriction is
  * exactly what an approved grant lifts, so it must not be applied here.
  */
@@ -128,7 +285,6 @@ export const diagnosticAccessShapes = {
     operations: z.array(z.enum(['list', 'read'])).min(1).max(2).optional(),
     purpose: z.string().trim().min(3).max(500),
     durationMinutes: z.number().int().min(5).max(1440).optional(),
-    sensitiveClasses: z.array(z.enum(['browser_secrets', 'credential_store', 'private_keys', 'session_tokens'])).max(4).optional(),
   },
   list_diagnostic_access_grants: {
     deviceId: uuid.optional(),
@@ -183,8 +339,252 @@ export const setDeviceContextShape = {
   expiresInDays: z.number().int().positive().max(365).optional(),
 };
 
+/**
+ * Wisp W03 memory tools (services/wisp/memoryTools.ts). The raw shapes are the
+ * source of truth: the MCP `tool()` declarations, `toolInputSchemas` and the
+ * registry `definition.input_schema` are all derived from them. There is no
+ * `sourceSessionId` key on purpose — the handler stamps it from
+ * `auth.wispGrant.sessionId` (w00 A23); a supplied one is refused as an unknown argument.
+ */
+export const recallShape = {
+  ownerKinds: z.array(z.enum(MEMORY_OWNER_KINDS)).min(1).max(3).optional()
+    .describe('Only these owners (default all three): user = your grantor, org = customers in scope, partner = MSP-wide.'),
+  subjectKeyPrefix: z.string().min(1).max(120).optional().describe('Only blocks whose subjectKey starts with this, e.g. "work:" or "printer:"'),
+  blockTypes: z.array(z.enum(MEMORY_BLOCK_TYPES)).min(1).max(MEMORY_BLOCK_TYPES.length).optional(),
+  orgId: uuid.optional().describe('Only this organization\'s blocks (UUID); user and partner blocks still apply'),
+  limit: z.number().int().min(1).max(200).optional().describe('Max blocks (default 50, max 200)'),
+};
+
+export const rememberShape = {
+  ownerKind: z.enum(MEMORY_OWNER_KINDS)
+    .describe("user = the technician's own preferences only; a fact about a customer belongs to that org (org + orgId); partner = MSP-wide practice."),
+  orgId: uuid.optional().describe('Required when ownerKind is org, refused otherwise (UUID)'),
+  blockType: z.enum(MEMORY_BLOCK_TYPES)
+    .describe('work_summary: one per working session on one customer, org-owned, subjectKey work:<yyyy-mm-dd>:<short-slug>.'),
+  subjectKey: z.string().min(1).max(280).describe('Stable key; a new block with the same owner, type and key supersedes the old one'),
+  content: z.record(z.string(), z.unknown())
+    .describe('The memory itself (max 8 KiB as JSON). For work_summary, content.evidence lists the Breeze records touched (ticket, time-entry, audit ids).'),
+  confidence: z.enum(MEMORY_CONFIDENCES).optional().describe('How sure you are (default medium)'),
+};
+
+export const memoryBlockIdShape = {
+  blockId: uuid.describe('Memory block UUID'),
+};
+
+/** ownerKind 'org' ⇔ orgId present. Shared by validateToolInput and the handler's own parse. */
+export const rememberInputSchema = z.object(rememberShape).superRefine((v, ctx) => {
+  if (v.ownerKind === 'org' && !v.orgId) {
+    ctx.addIssue({ code: 'custom', path: ['orgId'], message: 'orgId is required when ownerKind is org' });
+  }
+  if (v.ownerKind !== 'org' && v.orgId) {
+    ctx.addIssue({ code: 'custom', path: ['orgId'], message: 'orgId is only accepted when ownerKind is org' });
+  }
+});
+
+/**
+ * Wisp W05a concern/watch chat tools (services/wisp/concernTools.ts). The
+ * shared validators (packages/shared/src/validators/wispConcerns.ts) are the
+ * source of truth: `toolInputSchemas` uses them as-is and these raw shapes,
+ * for the MCP `tool()` declarations and the registry `input_schema`, are their
+ * `.shape` with model-facing descriptions layered on (`.describe` clones a
+ * field and keeps its checks). concernTools.test.ts pins the key parity.
+ */
+/**
+ * `list_concerns` = the shared filter plus the tool-only output budget (A-W05:
+ * every Tier-1 list read takes a `limit`). Max 200 = the service's own cap
+ * (`LIST_LIMIT` in services/wisp/concerns.ts); the handler slices to it.
+ */
+export const LIST_CONCERNS_DEFAULT_LIMIT = 50;
+export const listConcernsInputSchema = listConcernsToolSchema.extend({
+  limit: z.number().int().min(1).max(200).optional(),
+});
+const lc = listConcernsInputSchema.shape;
+export const listConcernsShape = {
+  ...lc,
+  status: lc.status.describe('Only these statuses (default: the live ones, open and snoozed)'),
+  orgId: lc.orgId.describe("Only this organization's concerns (UUID)"),
+  limit: lc.limit.describe(`Max concerns (default ${LIST_CONCERNS_DEFAULT_LIMIT}, max 200)`),
+};
+
+const rc = raiseConcernChatSchema.shape;
+export const raiseConcernShape = {
+  ...rc,
+  orgId: rc.orgId.describe('The customer organization this loose end belongs to (UUID)'),
+  subject: rc.subject.describe('What it is about: the org itself (id = orgId) or one of its tickets, quotes, invoices, contracts or devices'),
+  summary: rc.summary.describe('One line a technician can act on, e.g. "Waiting on the customer to send the license key"'),
+  severity: rc.severity.describe('info | low | medium | high — how much it matters if it slips'),
+  evidence: rc.evidence.describe('Optional small object (max 20 keys) of supporting ids or facts'),
+};
+
+const sc = snoozeConcernToolSchema.shape;
+export const snoozeConcernShape = {
+  ...sc,
+  concernId: sc.concernId.describe('Concern UUID (from list_concerns)'),
+  until: sc.until.describe('ISO 8601 datetime with offset; in the future and at most 30 days ahead'),
+};
+
+const rv = resolveConcernToolSchema.shape;
+export const resolveConcernShape = {
+  ...rv,
+  concernId: rv.concernId.describe('Concern UUID (from list_concerns)'),
+  outcome: rv.outcome.describe('What happened, in one or two sentences; Wisp remembers it for next time'),
+};
+
+const cw = createWatchInputSchema.shape;
+export const createWatchShape = {
+  ...cw,
+  orgId: cw.orgId.describe('Organization to watch (UUID), or null for every customer in scope (partner-wide grants only)'),
+  kind: cw.kind.describe('What to watch'),
+  params: cw.params.describe('Kind-specific parameters (max 20 keys), e.g. { "ticketId": "<uuid>" } for ticket_waiting'),
+  cadenceMinutes: cw.cadenceMinutes.describe('How often to check, in minutes (15 to 10080)'),
+};
+
+/**
+ * Wisp W08 thread links (services/wisp/linkTools.ts). The shared validators
+ * (packages/shared/src/validators/wisp.ts) are the source of truth, as for the
+ * concern tools; linkTools.test.ts pins the key parity. `list_links` = the
+ * shared empty strict object (never `z.undefined()`) plus the tool-only output
+ * budget (A-W05: every Tier-1 list read takes a `limit`); max 50 = the
+ * per-thread link cap (WISP_THREAD_LINK_LIMIT).
+ */
+const le = linkEntitySchema.shape;
+export const linkEntityShape = {
+  kind: le.kind.describe('What kind of Breeze object to link'),
+  id: le.id.describe("The object's UUID (from the object's own list or get tool)"),
+  orgId: le.orgId.describe('Optional lookup hint: the organization you believe the object belongs to. The org is always read from the object; a wrong hint links nothing'),
+  label: le.label.describe('Ignored: the label always comes from the object itself'),
+};
+export const listLinksInputSchema = listLinksToolSchema.extend({
+  limit: z.number().int().min(1).max(WISP_THREAD_LINK_LIMIT).optional(),
+});
+export const listLinksShape = {
+  limit: listLinksInputSchema.shape.limit.describe(`Max links (default ${WISP_THREAD_LINK_LIMIT}, max ${WISP_THREAD_LINK_LIMIT})`),
+};
+
+/**
+ * Wisp check-in timers (#10991 W03; services/wisp/checkInTools.ts). The shared
+ * validators (packages/shared/src/validators/wispCheckIns.ts) are the source
+ * of truth, as for the concern and link tools; checkInTools.test.ts pins the
+ * key parity. The delayMinutes / at / trigger XOR lives in the shared
+ * schema's superRefine (toolInputSchemas uses it as-is), so the descriptions
+ * say it too. `trigger` (W04 #11493) is the shared trigger object with its
+ * fields described; `mode` (W07 #11496) is `notify` or `run`. `list_check_ins`
+ * = the shared empty strict object plus the
+ * tool-only output budget (A-W05).
+ */
+export const LIST_CHECK_INS_DEFAULT_LIMIT = 20;
+export const LIST_CHECK_INS_MAX_LIMIT = 50;
+const sci = scheduleCheckInSchema.shape;
+const scit = wispCheckInTriggerSchema.shape;
+export const scheduleCheckInShape = {
+  delayMinutes: sci.delayMinutes.describe(`Minutes from now until it is due (1 to ${WISP_CHECK_IN_MAX_DELAY_MINUTES}). Give exactly one of delayMinutes, at or trigger`),
+  at: sci.at.describe('When it is due: ISO 8601 datetime with offset, 1 minute to 7 days ahead. Give exactly one of delayMinutes, at or trigger'),
+  instruction: sci.instruction.describe('What to do when it fires: a self-contained imperative naming the object and what to verify (max 1000 chars). Only you see it'),
+  label: sci.label.describe(`What the user sees on the post and the chip: a short noun phrase, not an instruction (e.g. "FS01 disk space re-check"; max ${WISP_CHECK_IN_LABEL_MAX} chars)`),
+  subject: sci.subject.describe('Optional: the Breeze object it is about (kind + UUID); its org is read from the object'),
+  trigger: z.object({
+    // The enum names itself; no description.
+    event: scit.event,
+    subjectId: scit.subjectId.describe('UUID of the device, script execution, device command or agent run'),
+    deadlineMinutes: scit.deadlineMinutes.describe(`Fires anyway then, saying it did not happen (default ${WISP_CHECK_IN_DEFAULT_DEADLINE_MINUTES}, max ${WISP_CHECK_IN_MAX_DELAY_MINUTES})`),
+  }).optional().describe('Fire on an event instead of a time. Give exactly one of delayMinutes, at or trigger'),
+  // W07 (#11496): the description carries the use rule; the enum names itself.
+  mode: sci.mode.describe('notify (default) or run: you check on your own (read-only) and post the result; use run only for read-and-report instructions'),
+};
+export const listCheckInsInputSchema = listCheckInsToolSchema.extend({
+  limit: z.number().int().min(1).max(LIST_CHECK_INS_MAX_LIMIT).optional(),
+});
+export const listCheckInsShape = {
+  limit: listCheckInsInputSchema.shape.limit.describe(`Max check-ins (default ${LIST_CHECK_INS_DEFAULT_LIMIT}, max ${LIST_CHECK_INS_MAX_LIMIT})`),
+};
+export const cancelCheckInShape = {
+  checkInId: cancelCheckInSchema.shape.checkInId.describe('Check-in UUID (from schedule_check_in or list_check_ins)'),
+};
+
+// Wisp W07 specialists (services/aiToolsWisp.ts; plan Tasks 4 and 6). The kind
+// list is SPECIALIST_KINDS (leaf module), never a re-typed copy.
+const specialistKindSchema = z.enum(SPECIALIST_KINDS as unknown as [SpecialistKind, ...SpecialistKind[]]);
+export const launchSpecialistInputSchema = z.strictObject({
+  orgId: uuid,
+  kind: specialistKindSchema,
+  params: z.record(z.string(), z.unknown()).optional(),
+  reason: z.string().trim().min(5).max(500),
+});
+const ls = launchSpecialistInputSchema.shape;
+// #10406 item 1: the advertised text follows the server's workspace flag
+// (aiWorkspaceEnabled(), passed in so this file stays free of config/env).
+// The kind enum is unchanged; a call to an unavailable kind is still refused.
+// Capped at 160 chars by aiTools.descriptionBudget.contract.test.ts.
+export function launchSpecialistKindDescribe(workspaceEnabled: boolean): string {
+  return workspaceEnabled
+    ? 'After one card: assessment {scope?: org|orgs_with_open_alerts}, device_troubleshooting, analysis (org: whole customer), sweep if scheduled. Rest ask first'
+    : 'After one card: assessment {scope?: org|orgs_with_open_alerts}, device_troubleshooting, sweep if scheduled. analysis is off here. Rest ask first';
+}
+export function launchSpecialistShapeFor(workspaceEnabled: boolean) {
+  return {
+    orgId: ls.orgId.describe('The customer organization the specialist works on (UUID)'),
+    kind: ls.kind.describe(launchSpecialistKindDescribe(workspaceEnabled)),
+    // #10144: every kind's exact keys — the params schemas in
+    // wisp/specialistLaunchers.ts are strict, so an unlisted key is refused
+    // invalid_params. The kinds whose keys do not fit here (device_troubleshooting,
+    // assessment, bulk_ticket_reply, operator_recipe) are listed in the tool
+    // description (aiToolsWisp.ts launchSpecialistDescription): a parameter
+    // description is capped at 160 chars (A-W03); with W06's analysis keys
+    // there is no room for a "rest: see tool" pointer, and `patch_plan {}`
+    // stays because it tells the model that kind takes no keys.
+    //
+    // Wisp analysis sessions W06: this text carries the analysis KEYS only.
+    // How to continue, when to start fresh and that a chain is bounded do not
+    // fit any of the capped texts, so they arrive in the message an admitted
+    // analysis launch returns (`analysisLaunchMessage`), at the moment the
+    // model holds the run id it would continue from.
+    params: ls.params.describe(
+      'analysis {goal, scope: org|site|devices, siteId|deviceIds, continueFromRunId?}; sweep {sweepKinds?}; patch_plan {}; remediation_research {deviceId, alertId?}',
+    ),
+    reason: ls.reason.describe('Why, in one sentence a technician would accept'),
+  };
+}
+// The approval carrier: never model-callable (HUMAN_ONLY_TOOLS); the schema
+// bounds what the coordinator mints.
+export const wispSpecialistRequestSchema = z.strictObject({
+  requestId: uuid,
+  kind: specialistKindSchema,
+  orgId: uuid,
+  grantId: uuid,
+  grantRevisionId: uuid,
+  params: z.record(z.string(), z.unknown()),
+  reason: z.string().max(500),
+  pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
+
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {
+  // Wisp W07 specialists.
+  launch_specialist: launchSpecialistInputSchema,
+  wisp_specialist_request: wispSpecialistRequestSchema,
+  // AI-run helpdesk loop W06: the human-only reply approval carrier.
+  ticket_ai_reply: ticketReplyIntentSchema,
+  // Wisp W03 memory (services/wisp/memoryTools.ts).
+  recall: z.object(recallShape),
+  remember: rememberInputSchema,
+  confirm_memory: z.object(memoryBlockIdShape),
+  retract_memory: z.object(memoryBlockIdShape),
+  // Wisp W05a concerns/watches (services/wisp/concernTools.ts).
+  list_concerns: listConcernsInputSchema,
+  raise_concern: raiseConcernChatSchema,
+  snooze_concern: snoozeConcernToolSchema,
+  resolve_concern: resolveConcernToolSchema,
+  create_watch: createWatchInputSchema,
+  // Wisp W08 thread links (services/wisp/linkTools.ts).
+  link_entity: linkEntitySchema,
+  list_links: listLinksInputSchema,
+  // Wisp check-in timers (services/wisp/checkInTools.ts).
+  schedule_check_in: scheduleCheckInSchema,
+  list_check_ins: listCheckInsInputSchema,
+  cancel_check_in: cancelCheckInSchema,
   list_time_entries: z.object({
     orgId: uuid.optional(),
     ticketId: uuid.optional(),
@@ -192,13 +592,14 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     from: z.string().optional(),
     to: z.string().optional(),
     running: z.boolean().optional(),
-    billingStatus: z.enum(['not_billed', 'billed', 'no_charge', 'contract']).optional(),
+    billingStatus: z.enum(['not_billed', 'billed', 'no_charge', 'contract', 'awaiting_approval']).optional(),
     approved: z.boolean().optional(),
     limit: z.number().int().min(1).max(200).optional(),
     offset: z.number().int().min(0).optional(),
   }),
   get_running_timer: z.object({}),
   get_timesheet: z.object({ weekStart: z.string(), userId: uuid.optional() }),
+  get_ticket_approval_status: z.object({ ticketId: uuid }),
 
   query_devices: z.object({
     status: z.enum(['online', 'offline', 'maintenance', 'decommissioned']).optional(),
@@ -206,7 +607,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     siteId: uuid.optional(),
     search: z.string().max(200).optional(),
     tags: z.array(z.string().max(100)).max(20).optional(),
-    ...pageZodShape(25, 100),
+    ...pageZodShape(20, 100),
   }),
 
   get_device_details: z.object({
@@ -214,6 +615,19 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   }),
 
   get_device_time_status: z.object({ deviceId: uuid }),
+  // #8584 — System Restore ledger read (aiToolsRestorePoints.ts).
+  list_device_restore_point_attempts: z.object({
+    deviceId: uuid,
+    trigger: z.enum(RESTORE_POINT_ATTEMPT_TRIGGERS).optional(),
+    status: z.enum(RESTORE_POINT_ATTEMPT_STATUSES).optional(),
+    ...pageZodShape(20, 50),
+  }),
+  query_device_workloads: z.object({
+    deviceId: uuid,
+    runtime: z.enum(WORKLOAD_RUNTIMES).optional(),
+    state: z.enum(WORKLOAD_STATES).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  }),
   list_time_sync_issues: fleetTimeFiltersSchema,
   get_device_hardware_health: z.object({
     deviceId: uuid,
@@ -226,6 +640,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   get_vulnerability_report: z.object({
     status: z.string().trim().transform((v) => v.toLowerCase()).pipe(z.enum(['open', 'patched', 'mitigated', 'accepted', 'all'])).optional(),
     severity: z.string().trim().transform((v) => v.toLowerCase()).pipe(z.enum(['low', 'medium', 'high', 'critical'])).optional(),
+    ...pageZodShape(20, 100),
   }),
 
   get_device_vulnerabilities: z.object({
@@ -272,7 +687,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
 
   get_elevation_history: z.object({
     deviceId: uuid.optional(),
-    status: z.enum(['pending', 'approved', 'auto_approved', 'denied', 'expired', 'revoked', 'actuating']).optional(),
+    status: z.enum(['pending', 'approved', 'auto_approved', 'denied', 'expired', 'revoked', 'actuating', 'withdrawn']).optional(),
     flowType: z.enum(['uac_intercept', 'tech_jit_admin', 'ai_tool_action']).optional(),
     limit: z.number().int().min(1).optional(),
   }),
@@ -291,6 +706,39 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   }),
   // Topology AI tools (M3-D12 + M4 #6000) — strict, extracted to aiToolSchemasTopology.ts
   ...topologyToolSchemas,
+  ...messagingToolSchemas,
+  // Full-control W06 (#6776): PSA configuration + ticket operations.
+  ...ticketOpsToolSchemas,
+  // Full-control W07 (#6777): alert correlation + signal triage.
+  ...alertTriageToolSchemas,
+  // Full-control W08 (#6778): network topology tools.
+  ...topologyOpsToolSchemas,
+  // Full-control W09 (#6779): SNMP templates + metrics, asset probe, known guests, UniFi.
+  ...networkMonitoringToolSchemas,
+  // Full-control W10 (#6780): AI-agent read tools.
+  ...aiReadToolSchemas,
+  // Full-control W11 (#6781): security policy tools.
+  ...securityPolicyToolSchemas,
+  // Full-control W12 (#6782): software, fleet-finding and custom-field tools.
+  ...softwareToolSchemas,
+  // Full-control W13 (#6783): device inventory and ops tools (PR A).
+  ...deviceOpsToolSchemas,
+  // Full-control W14 (#6784): billing lifecycle tools (PR A).
+  ...billingToolSchemas,
+  ...pax8ToolSchemas,
+  // Full-control W17 (#6788): backup verification, VSS, recovery reads and C2C configs.
+  ...backupVerificationToolSchemas,
+  ...backupRecoveryReadToolSchemas,
+  ...c2cConfigToolSchemas,
+  // Full-control W18 PR A (#6789): org admin and identity reads.
+  ...orgAdminToolSchemas,
+  // Full-control W18 PR B (#6789): portal settings and report recipients.
+  ...orgAdminWriteToolSchemas,
+  // Full-control W16 PR A (#6786): the patch-plan and operator-task launches.
+  ...aiAgentLaunchToolSchemas,
+  // Full-control W16 PR B (#6786): schedule writes and Fleet Design actions.
+  ...aiAgentScheduleToolSchemas,
+  ...fleetDesignToolSchemas,
 
   get_ip_history: z.object({
     device_id: uuid.optional(),
@@ -352,6 +800,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       'apply_template',
       'list_templates',
       'get_template',
+      'save_as_template',
+      'duplicate_template',
     ]),
     ticketId: uuid.optional(),
     itemId: uuid.optional(),
@@ -363,6 +813,11 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     mode: z.enum(['append', 'replace_unticked']).optional(),
     orgId: uuid.optional(),
     includeInactive: z.boolean().optional(),
+    // save_as_template / duplicate_template (#9180). Bounds mirror the shared
+    // saveChecklistAsTemplateSchema / duplicateChecklistTemplateSchema.
+    name: z.string().min(1).max(200).optional(),
+    description: z.string().max(2000).nullable().optional(),
+    ownerScope: z.enum(['organization', 'partner']).optional(),
   }).strict(),
 
   manage_tickets: z.object({
@@ -377,6 +832,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       'log_time_entry',
       'start_timer',
       'stop_timer',
+      'update_time_entry',
       'update_fields',
       'link_alert',
       'unlink_alert',
@@ -387,15 +843,34 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       // P2-4 (#4191) ticket-triage executors.
       'link_device',
       'draft',
+      // #8596 ticket-to-ticket links.
+      'list_links',
+      'link_ticket',
+      'unlink_ticket',
+      // #8972 ticket merge: ticketId is the source, intoTicketId the survivor.
+      'merge_preview',
+      'merge',
+      // W06 (#6776): assign/status/priority over up to 50 tickets of one org.
+      'bulk_update',
     ]),
     ticketId: uuid.optional(),
+    // merge_preview / merge (#10161: was registry-only, so the chat SDK stripped it).
+    intoTicketId: uuid.optional(),
+    notifyRequester: z.boolean().optional(),
+    ticketIds: z.array(uuid).min(1).max(50).optional(),
+    // create: the type; list: one type or several (#8596).
+    ticketType: z.union([ticketTypeSchema, z.array(ticketTypeSchema).min(1)]).optional(),
+    targetTicketId: uuid.optional(),
+    targetTicketNumber: z.string().min(1).max(64).optional(),
+    linkType: ticketLinkTypeSchema.optional(),
+    linkId: uuid.optional(),
     alertId: uuid.optional(),
     commentId: uuid.optional(),
     expectedTicketId: uuid.optional(),
     targetOrgId: uuid.optional(),
     orgId: uuid.optional(),
     deviceId: uuid.optional(),
-    assigneeId: uuid.optional(),
+    assigneeId: uuid.nullable().optional(),
     subject: z.string().min(1).max(255).optional(),
     description: z.string().max(50_000).optional(),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
@@ -413,31 +888,23 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     // here. Keep the two in sync if either changes.
     hostname: z.string().min(1).max(255).optional(),
     serial: z.string().min(1).max(100).optional(),
-    ...pageZodShape(20, 100),
+    ...pageZodShape(18, 100),
     // draft (P2-4): which ticket_drafts kind this proposal is.
     kind: z.enum(['reply', 'resolution_note']).optional(),
+    // draft (W01, #4176): what a reply draft does. The triage finisher passes
+    // the proposal's class through (already coerced to the closed list);
+    // a missing one stores 'other'. Ignored on a resolution note.
+    replyClass: z.enum(TICKET_REPLY_CLASSES).optional(),
     isPublic: z.boolean().optional(),
     pendingReason: z.string().max(500).optional(),
+    timeEntryId: uuid.optional(),
     startedAt: z.string().datetime().optional(),
     endedAt: z.string().datetime().optional(),
     isBillable: z.boolean().optional(),
     workType: z.string().optional(),
     // Interpreted in the ticket org's currency (spec §9); the entry snapshots that currency.
     hourlyRate: z.number().nonnegative().optional(),
-    fields: z.object({
-      subject: z.string().min(1).max(255).optional(),
-      description: z.string().max(50_000).optional(),
-      categoryId: uuid.nullable().optional(),
-      priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
-      dueDate: z.string().datetime().nullable().optional(),
-      responseSlaMinutes: z.number().int().nonnegative().nullable().optional(),
-      resolutionSlaMinutes: z.number().int().nonnegative().nullable().optional(),
-      deviceId: uuid.nullable().optional(),
-      tags: z.array(z.string().min(1).max(100)).max(50).optional(),
-      submittedBy: uuid.nullable().optional(),
-      submitterName: z.string().max(255).nullable().optional(),
-      submitterEmail: z.string().email().max(255).nullable().optional(),
-    }).optional(),
+    fields: manageTicketsFieldsSchema.optional(),
     overrides: z.object({
       subject: z.string().min(1).max(255).optional(),
       description: z.string().max(50_000).optional(),
@@ -455,13 +922,17 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
 
   get_invoice: z.object({
     invoiceId: uuid,
+    // Full-control W14 (#6784): the devices one line billed (GET /invoices/:id/lines/:lineId/devices).
+    lineId: uuid.optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+    cursor: z.string().max(512).optional(),
   }),
 
   manage_invoices: z.object({
     action: z.enum([
       'create_draft', 'add_manual_line', 'add_catalog_line', 'add_bundle_line', 'add_contract_line',
       'update_line', 'remove_line', 'update_header', 'delete_draft',
-      'assemble_from_org', 'assemble_from_ticket',
+      'assemble_from_org', 'assemble_from_ticket', 'refresh_time_lines',
       'issue', 'void', 'record_payment', 'void_payment', 'create_pay_link',
     ]),
     orgId: uuid.optional(),
@@ -495,6 +966,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     orgId: uuid,
     category: z.enum(['baseline', 'runbook', 'policy', 'evidence', 'report', 'export', 'other']).optional(),
     includeSuperseded: z.boolean().optional(),
+    includeDetails: z.boolean().optional(),
+    ...pageZodShape(15, 100),
   }),
 
   manage_org_documents: z.object({
@@ -585,13 +1058,42 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   // Creation sets it from the authenticated org and rejects
   // `args.orgId !== intent.orgId`; the executor re-asserts the same equality
   // under the graduation lock before writing. See aiToolsAiAgentGovernance.ts.
-  // Keys mirror the tool's advertised input_schema exactly; a key Zod does not
-  // know is STRIPPED silently rather than rejected (#2814).
+  // Keys mirror the tool's advertised input_schema, plus the server-only
+  // `lane` (set by the promote route, re-validated at release, never
+  // advertised; a model that sends it is told where to request a Wisp
+  // promotion, aiSdkToolArgGuard.ts). A key Zod does not know is refused as
+  // an unknown argument (#11861; was stripped, #2814).
   manage_ai_agents: z.object({
     action: z.enum(['authorize_supervised_key']),
     kind: z.enum(AI_AGENT_ACTING_KINDS),
     opKey: z.string().min(3).max(120),
     orgId: uuid,
+    // #12956 W03a (plan D7): the promotion lane, carried in the intent's
+    // arguments. The release re-validates the stored arguments here, so a
+    // Wisp-lane intent (`lane: 'wisp'`) must pass. Absent = the ordinary lane;
+    // the promote route adds it only for the Wisp lane. Validated, never
+    // advertised (aiToolsAiAgentGovernance.ts, aiAgentSdkTools.ts): only the
+    // promote route may file a Wisp lane (createActionIntent refuses it from
+    // any tool call).
+    lane: z.enum(WISP_PROMOTION_LANES).optional(),
+  }),
+
+  // operator_plan (Recipe Library spec 6.4): never model-callable; the schema
+  // bounds what the coordinator mints. Effect bounds mirror the CHECKs on
+  // ai_operator_plan_approval_effects.
+  operator_plan: z.object({
+    taskId: uuid,
+    planRevision: z.number().int().min(0),
+    effectSetDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    effects: z.array(z.object({
+      ordinal: z.number().int().min(0),
+      provider: z.enum(['breeze', 'm365', 'google']),
+      toolName: z.string().min(1).max(100),
+      targetLabel: z.string().min(1).max(200),
+      principalLabel: z.string().max(320).nullable().optional(),
+      rendering: z.string().min(1).max(500),
+    })).max(64),
+    reason: z.string().max(500).optional(),
   }),
 
   manage_organizations: z.object({
@@ -652,6 +1154,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     search: z.string().optional(),
     itemType: z.enum(['hardware', 'software', 'service']).optional(),
     isBundle: z.boolean().optional(),
+    // Advertised by the registry and read by the handler (which trims and
+    // upper-cases it): declared, or it is refused as unknown (#11861).
+    currencyCode: z.string().max(16).optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }),
 
@@ -663,30 +1168,46 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     query: z.string().min(1).max(40),
   }),
 
-  manage_catalog: z.object({
+  manage_billing_catalog: z.object({
     action: z.enum([
       'create_item',
       'update_item',
       'archive_item',
+      // W02-D5 (#6756): implemented and documented, but Zod rejected them, so
+      // chat could never reach them.
+      'set_price',
+      'remove_price',
       'set_org_price',
       'remove_org_price',
       'set_bundle_components',
     ]),
     catalogId: uuid.optional(),
+    // set_price / remove_price. The handler re-parses with the same schema.
+    currencyCode: currencyCodeSchema.optional(),
     orgId: uuid.optional(),
     item: z.record(z.string(), z.unknown()).optional(),
+    // set_price: { unitPrice } (setItemPriceSchema, re-parsed by the handler).
+    price: z.record(z.string(), z.unknown()).optional(),
     override: z.record(z.string(), z.unknown()).optional(),
     components: z.array(z.record(z.string(), z.unknown())).optional(),
+    // set_bundle_components: currency of every component revenueAllocation.
+    // validateToolInput used to STRIP it, so any allocation failed.
+    allocationCurrency: currencyCodeSchema.optional(),
   }),
 
   list_contracts: z.object({
     orgId: uuid.optional(),
     status: z.enum(['draft', 'active', 'paused', 'cancelled', 'expired']).optional(),
     limit: z.number().int().min(1).max(100).optional(),
+    // Full-control W14 (#6784): GET /contracts/currency-mismatches.
+    view: z.enum(['contracts', 'currency_mismatches']).optional(),
+    cursor: uuid.optional(),
   }),
 
   get_contract: z.object({
     contractId: uuid,
+    // Full-control W14 (#6784): GET /contracts/:id/periods/:periodId/outcome.
+    periodId: uuid.optional(),
   }),
 
   manage_contracts: z.object({
@@ -701,12 +1222,20 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       'pause',
       'resume',
       'cancel',
+      // Full-control W14 PR B (#6784).
+      'preview_invoice',
+      'generate_invoice',
     ]),
     contractId: uuid.optional(),
     lineId: uuid.optional(),
     input: z.record(z.string(), z.unknown()).optional(),
     line: z.record(z.string(), z.unknown()).optional(),
     patch: z.record(z.string(), z.unknown()).optional(),
+    // generate_invoice assertions, copied from preview_invoice's generateWith (W14 PR B).
+    periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    expectedTotal: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional(),
+    autoIssue: z.boolean().optional(),
+    expectedRecipients: z.array(z.string().max(320)).max(20).optional(),
   }),
 
   // Service deliverables W02 (#5573 spec §10). Payload objects stay open
@@ -716,10 +1245,12 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     contractId: uuid.optional(),
     includeInactive: z.boolean().optional(),
     occurrencesFor: uuid.optional(),
+    includeDetails: z.boolean().optional(),
+    ...pageZodShape(15, 100),
   }),
 
   // Deliverable template sets W05 (#5573 spec 4.6/10).
-  list_deliverable_templates: z.object({ orgId: uuid.optional() }),
+  list_deliverable_templates: z.object({ orgId: uuid.optional(), includeDetails: z.boolean().optional(), ...pageZodShape(4, 50) }),
 
   manage_deliverables: z.object({
     action: z.enum(['create', 'update', 'deactivate', 'deliver', 'waive', 'reopen', 'reschedule', 'link_evidence', 'apply_template']),
@@ -736,6 +1267,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     reason: z.string().max(2000).optional(),
     dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     reportRunId: uuid.optional(),
+    documentId: uuid.optional(),
   }),
 
   manage_key_dates: z.object({
@@ -759,7 +1291,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     status: z.enum(['active', 'acknowledged', 'resolved', 'suppressed']).optional(),
     severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
     deviceId: uuid.optional(),
-    ...keysetZodShape(15, 100),
+    ...keysetZodShape(12, 100),
     resolutionNote: z.string().max(1000).optional(),
     suppressDuration: z.number().int().min(0).max(720).optional(),
   }).refine(
@@ -809,6 +1341,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   }),
 
   get_huntress_incidents: z.object({
+    incidentId: uuid.optional(),
     orgId: uuid.optional(),
     integrationId: uuid.optional(),
     status: z.enum(['open', 'in_progress', 'resolved', 'dismissed']).optional(),
@@ -817,6 +1350,17 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     search: z.string().max(200).optional(),
     includeResolved: z.boolean().optional(),
     limit: z.number().int().min(1).max(500).optional(),
+    offset: z.number().int().min(0).max(100000).optional(),
+  }),
+
+  get_huntress_agents: z.object({
+    orgId: uuid.optional(),
+    integrationId: uuid.optional(),
+    mapping: z.enum(['mapped', 'unmapped', 'all']).optional(),
+    offlineOnly: z.boolean().optional(),
+    deviceId: uuid.optional(),
+    search: z.string().max(200).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
     offset: z.number().int().min(0).max(100000).optional(),
   }),
 
@@ -843,6 +1387,33 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     deviceId: uuid.optional(),
     search: z.string().max(200).optional(),
     limit: z.number().int().min(1).max(500).optional(),
+  }),
+
+  get_edr_status: z.object({
+    orgId: uuid.optional(),
+  }),
+
+  list_edr_detections: z.object({
+    orgId: uuid.optional(),
+    deviceId: uuid.optional(),
+    severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
+    status: z.enum(['open', 'all']).optional(),
+    provider: z.string().max(30).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }),
+
+  // #8167 W03. Only actions an adapter implements are offered to the model.
+  edr_endpoint_action: z.object({
+    deviceId: uuid,
+    action: z.enum(['isolate', 'unisolate', 'scan']),
+    connectionId: uuid.optional(),
+    reason: z.string().max(500).optional(),
+  }),
+
+  // #8167 W03 PR-B. Tier-2 "sync now".
+  sync_edr_data: z.object({
+    connectionId: uuid.optional(),
+    orgId: uuid.optional(),
   }),
 
   s1_isolate_device: z.object({
@@ -910,6 +1481,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       groupIds: z.array(z.string().guid()).max(1000).optional(),
       deviceIds: z.array(z.string().guid()).max(5000).optional(),
     }).optional(),
+    priority: z.number().int().min(0).max(1000).optional(),
     is_active: z.boolean().optional(),
     exception: z.object({
       vendor: z.string().max(255).optional(),
@@ -1012,11 +1584,15 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
 
   run_script: z.object({
     // EXACTLY ONE of these (AI script authoring, spec §4.2). Both optional at
-    // the field level so the refinement below owns the message; the JSON
-    // schema's `required: ['deviceIds']` says the same thing to the model.
+    // the field level so the refinement below owns the message.
     scriptId: uuid.optional(),
     proposalId: uuid.optional(),
-    deviceIds: z.array(uuid).min(1).max(10),
+    // EXACTLY ONE of these too (#8600). `groupId` is a saved device group,
+    // resolved to concrete `deviceIds` when the action intent is created
+    // (actionIntents/runScriptGroupTarget.ts), so the approval pins the
+    // resolved list. A group resolving above 10 devices is refused there.
+    deviceIds: z.array(uuid).min(1).max(10).optional(),
+    groupId: uuid.optional(),
     parameters: z.record(z.string(), z.unknown()).optional(),
     // Optional content pin for a library script: lowercase-hex sha256 of the
     // content in scriptVersions.sha256Content form (the `contentSha256`
@@ -1037,6 +1613,13 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
         code: z.ZodIssueCode.custom,
         path: ['scriptId'],
         message: 'run_script takes exactly one of scriptId or proposalId',
+      });
+    }
+    if ((data.deviceIds !== undefined) === (data.groupId !== undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['deviceIds'],
+        message: 'run_script takes exactly one of deviceIds or groupId',
       });
     }
     // A proposal's content is literal and its digest pins that literal content;
@@ -1106,7 +1689,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   manage_processes: z.object({
     action: z.enum(['list', 'kill']),
     deviceId: uuid,
-    processId: z.string().max(20).optional(),
+    processId: z.string().regex(/^\d+$/).max(20).optional(),
     // Optional at the tool-schema level (kill still works without it, same
     // as before) — but required for the manage_processes.kill act-manifest
     // entry to admit the call (actManifest.ts): a bare PID alone is never
@@ -1163,6 +1746,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     confirmation_phrase: z.string().min(1).max(500),
   }),
 
+  get_fleet_device_stats: z.object({ orgId: uuid.optional(), ...fleetFilterZodShape(), ...pageZodShape(FLEET_SAMPLE_PAGE.defaultLimit, FLEET_SAMPLE_PAGE.maxLimit) }),
+
   get_fleet_health: z.object({
     orgId: uuid.optional(),
     siteId: uuid.optional(),
@@ -1170,6 +1755,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     trendDirection: z.enum(['improving', 'stable', 'degrading']).optional(),
     issueType: z.enum(['crashes', 'hangs', 'hardware', 'services', 'uptime']).optional(),
     includeTopIssues: z.boolean().optional(),
+    ...fleetHealthActionShape,
     ...pageZodShape(15, 100),
   }),
 
@@ -1199,6 +1785,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   get_user_risk_detail: z.object({
     userId: uuid,
     orgId: uuid.optional(),
+    limit: z.number().int().min(1).max(100).optional().describe('Max recent events (default 10, max 100)'),
+    includeDetails: z.boolean().optional(),
   }),
 
   assign_security_training: z.object({
@@ -1217,6 +1805,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     path: safePath,
     content: z.string().max(1_000_000).optional(),
     newPath: safePath.optional(),
+    // #9853: delete only — bypass the agent trash. The handler refuses it on
+    // any other action and on agents below the cleanupGuard version gate.
+    permanent: z.boolean().optional(),
   }),
 
   analyze_disk_usage: z.object({
@@ -1264,7 +1855,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
    */
   system_cleanup: z.object({
     deviceId: uuid,
-    action: z.enum(['list', 'run', 'status']),
+    action: z.enum(['list', 'run', 'status', 'cancel']),
     actionIds: z
       .array(z.enum(SYSTEM_CLEANUP_ACTION_IDS))
       .min(1)
@@ -1278,7 +1869,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       })
       .strict()
       .optional(),
-    /** run's handle, for `status`. */
+    /** run's handle, for `status` and `cancel`. */
     cleanupRunId: uuid.optional(),
     /** A pending catalog request's id, for a `list` re-check. */
     commandId: uuid.optional(),
@@ -1336,7 +1927,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     subnet: z.string().max(50).regex(
       /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/,
       'Invalid CIDR notation'
-    ).optional(),
+    ),
     scanType: z.enum(['ping', 'arp', 'full']).optional(),
   }),
 
@@ -1508,12 +2099,15 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
 
   // Agent log tools
   search_agent_logs: z.object({
+    orgId: uuid.optional(),
     deviceIds: z.array(uuid).max(50).optional(),
     level: z.enum(['debug', 'info', 'warn', 'error']).optional(),
     component: z.string().max(100).optional(),
     startTime: z.string().datetime({ offset: true }).optional(),
     endTime: z.string().datetime({ offset: true }).optional(),
     message: z.string().max(500).optional(),
+    // Full-control W13 (#6783): watchdog logs (component `watchdog.*`) only, or excluding them.
+    source: z.enum(['agent', 'watchdog']).optional(),
     ...keysetZodShape(18, 500),
     includeFields: z.boolean().optional(),
   }),
@@ -1531,7 +2125,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
 
   // Event log tools
   search_logs: z.object({
-    query: z.string().max(500).optional(),
+    query: z.string().max(500).nullish(),
     timeRange: z.object({
       start: z.string().datetime({ offset: true }),
       end: z.string().datetime({ offset: true }),
@@ -1543,8 +2137,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     siteIds: z.array(uuid).max(500).optional(),
     limit: z.number().int().min(1).max(500).optional(),
     offset: z.number().int().min(0).optional(),
-    cursor: z.string().max(1024).optional(),
-    countMode: z.enum(['exact', 'estimated', 'none']).optional(),
+    cursor: z.string().max(1024).nullish(),
+    countMode: z.enum(['exact', 'estimated', 'none', 'normal']).nullish(),
     sortBy: z.enum(['timestamp', 'level', 'device']).optional(),
     sortOrder: z.enum(['asc', 'desc']).optional(),
     includeFullMessage: z.boolean().optional(),
@@ -1561,8 +2155,78 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     maxChars: z.number().int().min(1).max(6000).optional(),
   }),
 
+  // Trust Center W2 (Ruling 15): read-only page status.
+  get_trust_page_status: z.object({
+    orgId: uuid,
+  }),
+
+  // #9763: partner settings inheritance read (the two inheritance routes' query schemas).
+  get_partner_settings_inheritance: partnerSettingsInheritanceInputSchema,
+
+  // Tool Catalog W03 (#5218). `document` is an OPEN record on purpose: a
+  // structurally broken or oversized document must reach the flow validator
+  // (byte bound first, then the v1 schema) and come back as FlowIssues, not as
+  // a chat-level schema rejection.
+  draft_flow: z.object({
+    document: z.record(z.string(), z.unknown()),
+    flowId: uuid.optional(),
+    expectedVersion: z.number().int().min(1).optional(),
+    ownerScope: z.enum(['organization', 'partner']).optional(),
+    orgId: uuid.optional(),
+    slug: z.string().min(2).max(48).optional(),
+  }),
+  validate_flow: z.object({
+    document: z.record(z.string(), z.unknown()),
+    ownerScope: z.enum(['organization', 'partner']).optional(),
+    orgId: uuid.optional(),
+  }),
+  get_flow: z.object({ flowId: uuid }),
+  list_flows: z.object({
+    orgId: uuid.optional(),
+    status: z.enum(['draft', 'enabled', 'paused', 'disabled']).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }),
+  // Tool Catalog W04 (#5219, Task A11): flow runs.
+  run_flow: z.object({
+    flowId: uuid,
+    orgId: uuid.optional(),
+    inputs: z.record(z.string(), z.unknown()).optional(),
+    idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  }),
+  list_flow_runs: z.object({
+    flowId: uuid.optional(),
+    orgId: uuid.optional(),
+    status: z.enum(['queued', 'running', 'waiting', 'awaiting_approval', 'succeeded', 'failed', 'cancelled', 'timed_out']).optional(),
+    limit: z.number().int().min(1).max(50).optional(),
+  }),
+  get_flow_run: z.object({ runId: uuid }),
+  cancel_flow_run: z.object({ runId: uuid }),
+  // #8973 W4: read-only business-hours calendars (spec §5.7).
+  list_business_calendars: z.object({
+    orgId: uuid.optional(),
+    includeArchived: z.boolean().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }),
+  // #8883 W5: ticket routing rules. The handler re-validates writes against
+  // the shared create/update/reorder schemas; these are the model-facing shape.
+  list_ticket_routing_rules: z.object({ orgId: uuid.optional(), limit: z.number().int().min(0).max(200).optional() }),
+  test_ticket_routing_rule: z.object({
+    orgId: uuid,
+    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']),
+    subject: z.string().min(1).max(255),
+    requesterEmail: z.string().max(320).nullable(),
+    categoryId: uuid.optional(),
+    priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
+  }),
+  manage_ticket_routing_rules: z.object(ticketRoutingManageShape),
+  ioc_hunt: z.object(iocHuntShape).superRefine((data, ctx) => {
+    for (const key of IOC_HUNT_REQUIRED[data.action]) {
+      if (data[key] === undefined) ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required for ${data.action}` });
+    }
+  }),
+
   export_dataset: z.object({
-    dataset: z.enum(['event_logs', 'agent_logs', 'device_inventory', 'software_inventory', 'metrics', 'vulnerabilities', 'custom_fields']),
+    dataset: z.enum(EXPORT_DATASETS),
     format: z.enum(['jsonl', 'csv']).optional(),
     filters: z.record(z.string(), z.unknown()).optional(),
     deviceIds: z.array(uuid).max(200).optional(),
@@ -1641,6 +2305,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     level: z.enum(['partner', 'organization', 'site', 'device_group', 'device']),
     targetId: uuid,
     priority: z.number().int().min(0).max(1000).optional(),
+    // Advertised by the registry and read by the handler: declared, or they
+    // are refused as unknown (#11861). Same validators as the REST route.
+    roleFilter: assignPolicySchema.shape.roleFilter,
+    osFilter: assignPolicySchema.shape.osFilter,
   }),
 
   remove_configuration_policy_assignment: z.object({
@@ -1653,7 +2321,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     name: z.string().min(1).max(255).optional(),
     description: z.string().optional(),
     status: z.enum(['active', 'inactive', 'archived']).optional(),
-    orgId: uuid.optional(),
+    ...configPolicyOwnerShape,
   }),
 
   get_configuration_policy: z.object({
@@ -1789,10 +2457,16 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     category: z.string().optional(),
     limit: z.number().int().min(1).max(50).optional(),
   }),
+  // #10417: scriptId OR deviceId — "did my push run on device X" has no script id.
   get_script_execution_history: z.object({
-    scriptId: uuid,
+    scriptId: uuid.optional(),
+    deviceId: uuid.optional(),
+    since: z.string().datetime({ offset: true }).optional(),
     limit: z.number().int().min(1).max(50).optional(),
-  }),
+  }).refine(
+    (data) => Boolean(data.scriptId || data.deviceId),
+    { message: 'Either scriptId or deviceId must be provided' }
+  ),
   get_script_execution: z.object({
     executionId: uuid,
     stdoutOffset: z.number().int().min(0).optional(),
@@ -1812,6 +2486,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   manage_monitors: z.object({
     action: z.enum(['get', 'create', 'update', 'delete']),
     monitorId: uuid.optional(),
+    // #11861: a retired create/update argument the registry still advertises
+    // (like name/target below); accepted so an older prompt gets the
+    // retirement guidance instead of an unknown-argument refusal.
+    assetId: uuid.optional(),
     name: z.string().max(255).optional(),
     monitorType: z.enum(['icmp_ping', 'tcp_port', 'http_check', 'dns_check']).optional(),
     target: z.string().max(500).optional(),
@@ -1869,6 +2547,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   search_documentation: z.object({
     query: z.string().min(1).max(500),
     section: z.enum(['getting-started', 'deploy', 'agents', 'security', 'features', 'monitoring', 'reference']).optional(),
+    limit: z.number().int().min(1).max(5).optional().describe('Max pages (default 5, max 5)'),
   }),
 
   query_webhooks: z.object({
@@ -1900,23 +2579,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     { message: 'name, type, and config are required for create' },
   ),
 
-  manage_saved_filters: z.object({
-    action: z.enum(['list', 'get', 'create', 'delete']),
-    filterId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    description: z.string().max(2000).optional(),
-    conditions: z.record(z.string(), z.unknown()).optional(),
-  }).refine(
-    (d) => !['get', 'delete'].includes(d.action) || !!d.filterId,
-    { message: 'filterId is required for get/delete actions' },
-  ).refine(
-    (d) => d.action !== 'create' || (!!d.name && !!d.conditions),
-    { message: 'name and conditions are required for create' },
-  ),
-
   query_custom_fields: z.object({
     action: z.enum(['list_definitions', 'get_device_values']),
     deviceId: uuid.optional(),
+    ...pageZodShape(15, 100),
   }).refine(
     (d) => d.action !== 'get_device_values' || !!d.deviceId,
     { message: 'deviceId is required for get_device_values' },
@@ -1938,8 +2604,18 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     incidentId: uuid,
     deviceId: uuid,
     actionType: z.enum(['process_kill', 'network_isolation', 'account_disable', 'usb_block']),
+    ttlHours: z.number().int().min(1).max(720).optional(),
+    reason: z.string().trim().min(1).max(2000).optional(),
     parameters: z.record(z.string(), z.unknown()).optional(),
     approvalRef: z.string().max(128).optional(),
+  }),
+
+  // Network-isolation W13 (#10101): no generation, org or allowlist field — the
+  // approval binding comes from the pinned effect digest, never from the model.
+  release_containment: z.object({
+    deviceId: uuid,
+    isolationId: uuid,
+    reason: z.string().trim().min(1).max(2000),
   }),
 
   collect_evidence: z.object({
@@ -1970,6 +2646,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     categories: z.array(z.string().max(100)).max(50).optional(),
     excludeCategories: z.array(z.string().max(100)).max(50).optional(),
     autoApprove: ringAutoApproveSchema.optional(),
+    appRules: ringAppRulesSchema.optional(),
+    featureUpdates: ringFeatureUpdatesSchema.optional(),
     enabled: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }),
@@ -1988,12 +2666,21 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     isActive: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
     orgId: uuid.optional(),
+  }).superRefine((data, ctx) => {
+    // Network share local destinations are not supported; the handler
+    // repeats this against the merged settings on update.
+    // providerConfig is optional here (an update may change only other
+    // fields); the handler checks the merged settings.
+    const targetError = data.providerConfig === undefined
+      ? null
+      : localDestinationTargetError(data.provider, data.providerConfig);
+    if (targetError) ctx.addIssue({ code: 'custom', message: targetError, path: ['providerConfig', 'path'] });
   }),
 
   manage_scheduled_tasks: z.object({
     deviceId: uuid,
     action: z.enum(['list', 'run', 'disable', 'enable']),
-    taskName: z.string().min(1).max(1024).optional(),
+    taskName: z.string().min(1).max(512).optional(),
     search: z.string().max(200).optional(),
   }).refine(
     (d) => !['run', 'disable', 'enable'].includes(d.action) || !!d.taskName,
@@ -2003,8 +2690,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   registry_operations: z.object({
     action: z.enum(['read_key', 'get_value', 'set_value', 'create_key', 'delete_key']),
     deviceId: uuid,
-    keyPath: z.string().min(1).max(2048),
-    valueName: z.string().max(255).optional(),
+    keyPath: z.string().min(1).max(1024),
+    valueName: z.string().max(256).optional(),
     valueData: z.string().max(8192).optional(),
     valueType: z.enum(['REG_SZ', 'REG_DWORD', 'REG_QWORD', 'REG_BINARY', 'REG_EXPAND_SZ', 'REG_MULTI_SZ']).optional(),
   }).refine(
@@ -2160,6 +2847,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   ...m365ToolSchemas,
 };
 
+/** The answer for an input refused only because pattern checks were busy (retryable). */
+export const PATTERN_CHECK_BUSY_MESSAGE = 'Pattern checks are busy. Try again in a moment with the same input.';
+
 /**
  * Validate tool input against the registered schema.
  * Returns { success: true } if valid, or { success: false, error } with details.
@@ -2174,20 +2864,40 @@ export function validateToolInput(
     return { success: false, error: `No input schema registered for tool "${toolName}"` };
   }
 
+  // #11861: a plain z.object STRIPS a key it does not define, so an invented
+  // argument used to pass here and be ignored by the handler. Refuse it, naming
+  // the key and the accepted ones (aiToolUnknownKeys.ts says which objects are
+  // checked: plain and strict objects and discriminated unions; records,
+  // passthrough objects and plain unions stay open by design).
+  const unknown = findUnknownInputKeys(schema, input);
   const result = schema.safeParse(input);
-  if (result.success) {
+  if (result.success && unknown.length === 0) {
     return { success: true };
+  }
+
+  // A strict schema reports the same keys as `unrecognized_keys`; the finding
+  // above already names them (with the accepted list), so drop that duplicate —
+  // only when the finding at the same path covers every key it names.
+  const zodIssues = result.success
+    ? []
+    : result.error.issues.filter((i) => !(i.code === 'unrecognized_keys' && unknownKeysCovered(unknown, i.path, i.keys)));
+
+  // A pattern check refused only because the shared per-turn probe budget was
+  // spent says nothing about the input: the same call can pass in a moment.
+  if (unknown.length === 0 && onlyRetryablePatternCheckIssues(zodIssues)) {
+    return { success: false, error: PATTERN_CHECK_BUSY_MESSAGE };
   }
 
   // Object-level refinements (e.g. "install requires patchIds and deviceIds")
   // carry an empty `path`, so prefixing every message with `${path}: ` yields a
   // dangling `: message` and, once joined onto the banner, a doubled colon
   // ("Invalid input: : ..."). Only prefix the path when there is one.
-  const issues = result.error.issues
-    .map(i => {
+  const issues = [
+    ...unknown.map(formatUnknownKeyFinding),
+    ...zodIssues.map(i => {
       const path = i.path.join('.');
       return path ? `${path}: ${i.message}` : i.message;
-    })
-    .join('; ');
+    }),
+  ].join('; ');
   return { success: false, error: `Invalid input: ${issues}` };
 }

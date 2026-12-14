@@ -84,3 +84,24 @@ describe('AlertDetails — acknowledged/resolved actor (#3966)', () => {
     expect(container.textContent).not.toContain(RESOLVE_USER_ID);
   });
 });
+
+describe('AlertDetails — resolution reason (#13577)', () => {
+  const resolved: Alert = { ...baseAlert, status: 'resolved', resolvedAt: '2026-08-24T18:00:00Z' };
+
+  it('shows Automatically and a readable reason for a system resolve', () => {
+    renderDrawer({ ...resolved, resolutionReason: 'source_retired', resolutionNote: 'raw machine text' });
+    const info = screen.getByTestId('alert-resolution-info');
+    expect(info.textContent).toContain('Automatically');
+    expect(info.textContent).toContain('monitor no longer applies');
+  });
+
+  it('shows the note for a manual resolve without a raw user id', () => {
+    const { container } = renderDrawer({
+      ...resolved, resolvedBy: RESOLVE_USER_ID, resolvedByName: 'Dana Tech',
+      resolutionReason: 'manual', resolutionNote: 'Replaced the disk',
+    });
+    expect(screen.getByTestId('alert-resolution-info').textContent).toBe('Replaced the disk');
+    expect(container.textContent).not.toContain('Automatically');
+    expect(container.textContent).not.toContain(RESOLVE_USER_ID);
+  });
+});

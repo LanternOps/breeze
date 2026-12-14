@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/launchdplist"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
@@ -71,6 +71,10 @@ var desktopStartCommandTimeout = 30 * time.Second
 type desktopStartCall struct {
 	done   chan struct{}
 	result tools.CommandResult
+	// generation is the start generation this call runs at, as the canonical
+	// decimal string from the payload ("" for an older server). Only a caller
+	// at the same generation may take this call's result.
+	generation string
 }
 
 // desktopStartInflight maps a desktop session id to its in-flight
@@ -97,47 +101,65 @@ var desktopStartInflight sync.Map
 // start_desktop delivered over both the WebSocket and the heartbeat response:
 // same command id, same offer, so the leader's answer is the joiner's answer.
 //
-// It is deliberately not conditioned on the offers matching. A concurrent start
-// carrying a DIFFERENT offer for the same desktop session is not reachable in
-// practice — the viewer retries the same offer under the same commandId
-// (heartbeat.go, #434), and a genuine renegotiation only follows a completed or
-// failed attempt, sequentially. Deferring such a caller to a second turn instead
-// would cost real correctness: leases are keyed per desktop session
-// (desktopLeaseOpID), so the leader's failure path releases the shared lease out
-// from under the deferred caller, which then streams unleased and gets its
-// helper reaped mid-session. A bounded wrong-SDP failure beats that, and beats
-// today's behaviour, where such a caller is rejected outright.
-func (h *Heartbeat) joinOrRunDesktopStart(sessionID string, run func() tools.CommandResult) tools.CommandResult {
-	call := &desktopStartCall{done: make(chan struct{})}
-	// Pre-set so a panic in run() cannot hand joiners a zero-valued result
-	// (Status "", no Error), which upstream would submit to the API as a
-	// command result with no failure text. Overwritten on the normal path.
-	call.result = tools.NewErrorResult(
-		fmt.Errorf("desktop start for session %s did not complete", sessionID), 0)
+// Joining is conditioned on the start generation. A concurrent start at a
+// DIFFERENT generation for the same desktop session carries a different offer
+// — the viewer posted a second one before the first was answered (#8955) — so
+// the leader's SDP answer is not its answer. Such a caller waits for the
+// leader to finish and then takes its own turn; it never runs concurrently
+// with it. Its run re-checks the start fence first (startDesktopViaHelper), so
+// an older start queued behind a newer one is refused without touching the
+// helper. The per-session lease the two share is protected on the other side:
+// a start that has been superseded does not release per-session state on its
+// failure path (releaseFailedDesktopStart), because the newer start owns it.
+// Generationless starts (an older server) all share "" and keep joining as
+// before.
+func (h *Heartbeat) joinOrRunDesktopStart(sessionID, generation string, run func() tools.CommandResult) tools.CommandResult {
+	for {
+		call := &desktopStartCall{done: make(chan struct{}), generation: generation}
+		// Pre-set so a panic in run() cannot hand joiners a zero-valued result
+		// (Status "", no Error), which upstream would submit to the API as a
+		// command result with no failure text. Overwritten on the normal path.
+		call.result = tools.NewErrorResult(
+			fmt.Errorf("desktop start for session %s did not complete", sessionID), 0)
 
-	existing, loaded := desktopStartInflight.LoadOrStore(sessionID, call)
-	if !loaded {
-		// Released via defer: if run() panics, the entry must still be dropped
-		// and done still closed, or every later start for this desktop session
-		// blocks forever on a leader that will never finish. The panic itself
-		// still propagates.
-		defer func() {
-			desktopStartInflight.Delete(sessionID)
-			close(call.done)
-		}()
-		call.result = run()
-		return call.result
-	}
+		existing, loaded := desktopStartInflight.LoadOrStore(sessionID, call)
+		if !loaded {
+			return runDesktopStartLeader(sessionID, call, run)
+		}
 
-	leader := existing.(*desktopStartCall)
-	log.Info("joining a desktop start already in flight for this session", "sessionId", sessionID)
-	select {
-	case <-leader.done:
-		return leader.result
-	case <-h.stopChan:
-		return tools.NewErrorResult(
-			fmt.Errorf("desktop start aborted during shutdown while waiting on an in-flight start for session %s", sessionID), 0)
+		leader := existing.(*desktopStartCall)
+		sameStart := leader.generation == generation
+		if sameStart {
+			log.Info("joining a desktop start already in flight for this session", "sessionId", sessionID)
+		} else {
+			log.Info("waiting for a desktop start at another generation to finish before taking a turn",
+				"sessionId", sessionID, "generation", generation, "inFlightGeneration", leader.generation)
+		}
+		select {
+		case <-leader.done:
+			if sameStart {
+				return leader.result
+			}
+			// The leader removed its entry before closing done; loop to lead
+			// (or to join whoever got there first).
+		case <-h.stopChan:
+			return tools.NewErrorResult(
+				fmt.Errorf("desktop start aborted during shutdown while waiting on an in-flight start for session %s", sessionID), 0)
+		}
 	}
+}
+
+func runDesktopStartLeader(sessionID string, call *desktopStartCall, run func() tools.CommandResult) tools.CommandResult {
+	// Released via defer: if run() panics, the entry must still be dropped
+	// and done still closed, or every later start for this desktop session
+	// blocks forever on a leader that will never finish. The panic itself
+	// still propagates.
+	defer func() {
+		desktopStartInflight.Delete(sessionID)
+		close(call.done)
+	}()
+	call.result = run()
+	return call.result
 }
 
 // ErrLinuxDesktopHelperUnsupported is returned by spawnHelperForDesktop on
@@ -181,14 +203,35 @@ func (h *Heartbeat) rememberDesktopOwner(desktopSessionID, helperSessionID strin
 	if desktopSessionID == "" || helperSessionID == "" {
 		return
 	}
+	// A session switch re-owns the session on another helper; the previous
+	// one's Session is torn down by the switch and still sends its teardown
+	// report. Tombstone it before handing the session over.
+	if prev, ok := h.desktopOwners.Load(desktopSessionID); ok && prev != helperSessionID {
+		h.tombstoneDesktopOwner(desktopSessionID, prev)
+	}
 	h.desktopOwners.Store(desktopSessionID, helperSessionID)
+	h.endedDesktopOwners.Delete(desktopOwnerKey(desktopSessionID, helperSessionID))
 }
 
 func (h *Heartbeat) forgetDesktopOwner(desktopSessionID string) {
 	if desktopSessionID == "" {
 		return
 	}
-	h.desktopOwners.Delete(desktopSessionID)
+	// A session hosted by a Linux desktop helper is no longer live on it.
+	// The mark is released and the owner removed under one lock, so a
+	// completed start re-asserting its mark sees either both or neither.
+	h.linuxHostedMu.Lock()
+	defer h.linuxHostedMu.Unlock()
+	h.releaseLinuxHostedLocked(desktopSessionID)
+	h.sweepEndedDesktopOwners()
+	owner, ok := h.desktopOwners.Load(desktopSessionID)
+	if !ok {
+		return
+	}
+	// Tombstone first, then remove the owner: a teardown report checked in
+	// between must see one or the other.
+	h.tombstoneDesktopOwner(desktopSessionID, owner)
+	h.desktopOwners.CompareAndDelete(desktopSessionID, owner)
 }
 
 func (h *Heartbeat) desktopOwnerSession(desktopSessionID string) *sessionbroker.Session {
@@ -211,6 +254,13 @@ func (h *Heartbeat) desktopOwnerSession(desktopSessionID string) *sessionbroker.
 // On macOS, it pre-checks TCC Screen Recording permission and returns a clear error
 // if the required permissions haven't been configured yet.
 func (h *Heartbeat) startDesktopViaHelper(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any) tools.CommandResult {
+	return h.startDesktopViaHelperFor(sessionID, offer, iceServers, displayIndex, policy, payload, "")
+}
+
+// startDesktopViaHelperFor is startDesktopViaHelper with the Linux routing
+// decision: a non-empty linuxLogindSession sends the start to that logind
+// session's Linux desktop helper (#12117) instead of a payload-targeted one.
+func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any, linuxLogindSession string) tools.CommandResult {
 	// Log TCC status for diagnostics but don't gate — the cached status may be
 	// stale (e.g. permission just granted). Let the capturer attempt and fail
 	// with the real error instead of blocking on a potentially outdated check.
@@ -256,6 +306,7 @@ func (h *Heartbeat) startDesktopViaHelper(sessionID, offer string, iceServers []
 		StartGeneration:         desktopStartGenerationForHelper(payload),
 		Offer:                   offer,
 		ICEServers:              iceRaw,
+		RelayOnly:               policy.RelayOnly,
 		DisplayIndex:            displayIndex,
 		GPUVendor:               gpuVendor,
 		ClipboardHostToViewer:   &clipHostToViewer,
@@ -265,15 +316,31 @@ func (h *Heartbeat) startDesktopViaHelper(sessionID, offer string, iceServers []
 		RevocationLease:         desktop.RevocationLeaseToIPC(policy.RevocationLease),
 	}
 
+	// The generation this start was admitted at. A malformed value was
+	// already refused by the fence upstream; here it degrades to "no
+	// generation", which stillCurrent checks against the tombstone only.
+	fenceInput, _ := parseDesktopStartGeneration(payload)
+
 	// Only one start may be in flight per desktop session — see
 	// joinOrRunDesktopStart for why the helper cannot tolerate two.
-	return h.joinOrRunDesktopStart(sessionID, func() tools.CommandResult {
+	return h.joinOrRunDesktopStart(sessionID, req.StartGeneration, func() tools.CommandResult {
+		// This start may have waited its turn behind another one, or been
+		// overtaken since the caller's own check. Re-check before the helper
+		// is found or spawned, so a superseded start never reaches it.
+		if ok, reason := h.desktopStartFence.stillCurrent(sessionID, fenceInput); !ok {
+			log.Warn("refusing a desktop start overtaken before it reached the helper",
+				"sessionId", sessionID, "generation", req.StartGeneration, "reason", string(reason))
+			return tools.NewErrorResult(streamStartOvertakenError(reason), 0)
+		}
+		if linuxLogindSession != "" {
+			return h.startDesktopViaLinuxHelper(sessionID, linuxLogindSession, req)
+		}
 		// On-demand (RDS) hosts bypass find-or-spawn entirely: handleStartDesktop
 		// already leased the target session's helper, so the only thing left is to
 		// wait for the lifecycle manager to bring it up. Strict by design (#434) —
 		// no fallback to another session.
 		if h.lifecycleMode() == "on-demand" {
-			return h.startDesktopOnDemand(sessionID, targetSession, req)
+			return h.startDesktopOnDemand(sessionID, targetSession, req, fenceInput)
 		}
 		return h.startDesktopAlwaysOn(sessionID, targetSession, req)
 	})
@@ -298,14 +365,7 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 
 		session := h.helperSessionForTarget(targetSession)
 		if session == nil {
-			// Carry lastError: on the retry pass the reason the FIRST helper
-			// went away is the actionable half of this failure, and it would
-			// otherwise survive only in a log line.
-			if lastError != "" {
-				return tools.NewErrorResult(
-					fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s)", lastError), 0)
-			}
-			return tools.NewErrorResult(fmt.Errorf("no capable helper available after spawn attempt"), 0)
+			return tools.NewErrorResult(noHelperAfterSpawnError(lastError), 0)
 		}
 
 		result, helperDied := h.startDesktopOnSession(session, sessionID, req)
@@ -326,6 +386,27 @@ func (h *Heartbeat) startDesktopAlwaysOn(sessionID, targetSession string, req ip
 	// failures that had nothing to do with a crash (#3107).
 	return tools.NewErrorResult(
 		fmt.Errorf("desktop start failed after %d attempts (helper session dropped each time): %s", maxAttempts, lastError), 0)
+}
+
+// noHelperAfterSpawnError is the always-on start's failure when
+// findOrSpawnHelper found no capable helper. The technician reads it (it
+// becomes the session's error message). One common cause is a start retried
+// right after a desktop session ended, while that session's helper is still
+// reconnecting (#12792): a helper whose healthy connection dropped is back in
+// a second or two the first time, and in 30s or more after repeated drops
+// (userhelper.UserHelperReconnectPolicy). Other causes (a helper that cannot
+// capture, a failed spawn) are not helped by a retry, and this function
+// cannot tell them apart, so the hint is conditional rather than a promise.
+//
+// A non-empty lastError is carried: on the retry pass the reason the FIRST
+// helper went away is the actionable half of this failure, and it would
+// otherwise survive only in a log line.
+func noHelperAfterSpawnError(lastError string) error {
+	const retryHint = "if a desktop session on this device just ended, its helper may still be reconnecting: retry in a few seconds, and wait a minute if it fails again"
+	if lastError != "" {
+		return fmt.Errorf("no capable helper available after spawn attempt (previous attempt failed: %s); %s", lastError, retryHint)
+	}
+	return fmt.Errorf("no capable helper available after spawn attempt; %s", retryHint)
 }
 
 // waitBeforeDesktopRetry sleeps desktopStartRetryBackoff between desktop-start
@@ -439,6 +520,8 @@ func (h *Heartbeat) startDesktopOnSession(session *sessionbroker.Session, sessio
 		return tools.NewErrorResult(fmt.Errorf("failed to unmarshal desktop start response: %w", err), 0), false
 	}
 	h.rememberDesktopOwner(sessionID, session.SessionID)
+	// Only now, with the owner recorded, may the helper trickle (#9182).
+	h.beginHelperICETrickle(session, sessionID, req.StartGeneration)
 
 	return tools.NewSuccessResult(map[string]any{
 		"sessionId": sessionID,
@@ -450,15 +533,18 @@ func (h *Heartbeat) startDesktopOnSession(session *sessionbroker.Session, sessio
 // leased system-role helper in the pinned session, then drive the start
 // against exactly that helper. A non-ready wait surfaces the typed reason
 // rather than a bare timeout, and never substitutes another session (#434).
-func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ipc.DesktopStartRequest) tools.CommandResult {
+//
+// Its failure exits release the session-keyed target and leases through
+// releaseFailedDesktopStart: if a newer start for the session was admitted
+// while this one waited on its helper, those now belong to the newer start.
+func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ipc.DesktopStartRequest, fenceInput desktopStartFenceInput) tools.CommandResult {
 	lc := h.lifecycleController()
 	if lc == nil {
 		return tools.NewErrorResult(errors.New("helper lifecycle manager is not running"), 0)
 	}
 	winID, err := resolveDesktopTargetWinID(targetSession)
 	if err != nil {
-		h.releaseDesktopLeases(sessionID)
-		h.takeDesktopTarget(sessionID)
+		h.releaseFailedDesktopStart(sessionID, fenceInput)
 		return tools.NewErrorResult(err, 0)
 	}
 
@@ -468,8 +554,7 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 	if res.Status != sessionbroker.HelperWaitReady {
 		log.Warn("on-demand desktop helper never became ready",
 			"sessionId", sessionID, "winSession", winID, "status", string(res.Status))
-		h.releaseDesktopLeases(sessionID)
-		h.takeDesktopTarget(sessionID)
+		h.releaseFailedDesktopStart(sessionID, fenceInput)
 		return tools.NewErrorResult(errors.New(helperWaitFailureMessage(res)), 0)
 	}
 
@@ -478,8 +563,7 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 	// a different session is exactly what strict targeting forbids.
 	result, _ := h.startDesktopOnSession(res.Session, sessionID, req)
 	if result.Status == "failed" {
-		h.releaseDesktopLeases(sessionID)
-		h.takeDesktopTarget(sessionID)
+		h.releaseFailedDesktopStart(sessionID, fenceInput)
 		return result
 	}
 	h.startDesktopLeaseRenewal(sessionID)
@@ -491,7 +575,23 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 // session is disconnected, iterates all capable sessions looking for a
 // non-disconnected one (preferring the console). Falls back to a disconnected
 // session only when allowDisconnected is true.
+//
+// The sign-in-console-to-RDP preference (#8434) applies only to a start that
+// had no target from the outset. A targeted start whose session vanished
+// (#434 below) keeps the console-first choice: its banner and notice still go
+// to the session the caller named (afterDesktopStart), so landing it on another
+// user's RDP desktop would capture that user with no indicator.
 func (h *Heartbeat) findActiveHelper(targetSession string, allowDisconnected ...bool) *sessionbroker.Session {
+	return h.findActiveHelperWithPreference(targetSession, targetSession == "", allowDisconnected...)
+}
+
+func (h *Heartbeat) findActiveHelperWithPreference(targetSession string, preferActiveRDPOverSignInConsole bool, allowDisconnected ...bool) *sessionbroker.Session {
+	// On Linux a target is a logind session id, and only the desktop helper
+	// root bound to that session may serve it (#12117). Untargeted Linux
+	// lookups keep the generic selection below.
+	if linuxDesktopRouteHostOS == "linux" && targetSession != "" {
+		return linuxCapableBoundHelper(h.linuxDesktopController(), targetSession)
+	}
 	session := h.sessionBroker.FindCapableSession("capture", targetSession)
 	if runtime.GOOS == "darwin" {
 		if preferred := h.sessionBroker.PreferredDesktopSession(); preferred != nil {
@@ -512,7 +612,7 @@ func (h *Heartbeat) findActiveHelper(targetSession string, allowDisconnected ...
 		if !winSessionStillExists(targetSession) {
 			log.Warn("findActiveHelper: target WTS session no longer exists, falling back to any capable helper",
 				"targetSession", targetSession)
-			return h.findActiveHelper("", allowDisconnected...)
+			return h.findActiveHelperWithPreference("", false, allowDisconnected...)
 		}
 	}
 
@@ -522,6 +622,15 @@ func (h *Heartbeat) findActiveHelper(targetSession string, allowDisconnected ...
 	// switch to if needed.
 	if session != nil && targetSession == "" && runtime.GOOS == "windows" {
 		consoleID := sessionbroker.GetConsoleSessionID()
+
+		// A console at the sign-in screen loses to an active, signed-in RDP
+		// session that has a capable helper (#8434), but only for a start that
+		// had no target from the outset (see findActiveHelper).
+		if preferActiveRDPOverSignInConsole {
+			if alt := h.activeRemoteHelperOverSignInConsole(consoleID); alt != nil {
+				return alt
+			}
+		}
 
 		// If the best session IS the console and it's not disconnected, use it.
 		// Hot path — fires on every start_desktop. Info-level; flip
@@ -627,6 +736,13 @@ func winSessionStillExists(targetSession string) bool {
 
 // findOrSpawnHelper locates a capable helper session, spawning one if needed.
 func (h *Heartbeat) findOrSpawnHelper(targetSession string) *sessionbroker.Session {
+	if linuxDesktopRouteHostOS == "linux" && targetSession != "" {
+		session, err := h.findOrSpawnLinuxHelper(targetSession)
+		if err != nil {
+			log.Warn("no Linux desktop helper for the logind session", "logindSession", targetSession, "error", err.Error())
+		}
+		return session
+	}
 	session := h.findActiveHelper(targetSession)
 
 	// Log when an existing helper is in a disconnected Windows session.
@@ -714,10 +830,11 @@ var darwinHelperPlists = map[string]string{
 // Both must happen before any launchctl kickstart/bootstrap — a helper reads its
 // plist and inherits its group list at start — so every caller invokes this
 // first. The agent runs as root, so it can write to /Library/LaunchAgents/ and
-// edit the group.
-func ensureDarwinHelperPrereqs() {
+// edit the group. It returns the uids whose desktop helper it restarted
+// because their account was just added to the group.
+func ensureDarwinHelperPrereqs() map[string]bool {
 	if runtime.GOOS != "darwin" {
-		return
+		return nil
 	}
 	for path, content := range darwinHelperPlists {
 		if _, err := os.Stat(path); err == nil {
@@ -729,24 +846,37 @@ func ensureDarwinHelperPrereqs() {
 			log.Info("installed helper LaunchAgent plist", "path", path)
 		}
 	}
-	ensureDarwinHelperIPCGroupMembership()
+	return ensureDarwinHelperIPCGroupMembership()
 }
 
 // spawnHelperForDesktop spawns a user helper in the target session.
 // If targetSession is empty, it auto-detects the first active non-services session.
 func (h *Heartbeat) spawnHelperForDesktop(targetSession string) error {
+	if linuxDesktopRouteHostOS == "linux" {
+		// A targeted spawn is a request for the desktop helper of that
+		// logind session (#12117), which the manager starts with systemd-run
+		// after re-checking logind itself. Every other case — the flag off,
+		// no manager, an untargeted spawn — returns the terminal sentinel.
+		return h.spawnLinuxDesktopHelper(targetSession)
+	}
 	if runtime.GOOS == "darwin" {
 		// Ensure the LaunchAgent plists exist on disk and the console users are
 		// in the breeze group before any kickstart/bootstrap.
-		ensureDarwinHelperPrereqs()
+		restarted := ensureDarwinHelperPrereqs()
 
 		if uids := findGUIUserUIDs(); len(uids) > 0 {
 			bootstrapped := false
 			for _, uid := range uids {
+				if restarted[uid] {
+					// Its account was just added to the breeze group and its
+					// helper restarted with it; a second kickstart -k would
+					// only kill that helper again.
+					return nil // let the caller's poll loop wait for the connection
+				}
 				domain := "gui/" + uid
 				label := domain + "/com.breeze.desktop-helper-user"
 				// kickstart -k kills any existing instance and restarts it.
-				if err := exec.Command("launchctl", "kickstart", "-k", label).Run(); err == nil {
+				if err := procspawn.Command("launchctl", "kickstart", "-k", label).Run(); err == nil {
 					log.Info("kickstarted desktop helper LaunchAgent", "uid", uid)
 					return nil // let the caller's poll loop wait for the connection
 				} else {
@@ -754,7 +884,7 @@ func (h *Heartbeat) spawnHelperForDesktop(targetSession string) error {
 						"uid", uid, "label", label, "error", err.Error())
 				}
 				// Fallback: try bootstrap in case the plist was never loaded.
-				if err := exec.Command("launchctl", "bootstrap", domain,
+				if err := procspawn.Command("launchctl", "bootstrap", domain,
 					"/Library/LaunchAgents/com.breeze.desktop-helper-user.plist").Run(); err != nil {
 					log.Warn("launchctl bootstrap also failed",
 						"uid", uid, "domain", domain, "error", err.Error())
@@ -767,13 +897,13 @@ func (h *Heartbeat) spawnHelperForDesktop(targetSession string) error {
 				return nil // let the caller's poll loop wait for the connection
 			}
 		}
-		if err := exec.Command("launchctl", "kickstart", "-k", "loginwindow/com.breeze.desktop-helper-loginwindow").Run(); err == nil {
+		if err := procspawn.Command("launchctl", "kickstart", "-k", "loginwindow/com.breeze.desktop-helper-loginwindow").Run(); err == nil {
 			log.Info("kickstarted login-window desktop helper LaunchAgent")
 			return nil
 		}
 		// Fallback: try bootstrap in case the plist was never loaded into the loginwindow domain.
 		const loginwindowPlist = "/Library/LaunchAgents/com.breeze.desktop-helper-loginwindow.plist"
-		if err := exec.Command("launchctl", "bootstrap", "loginwindow", loginwindowPlist).Run(); err == nil {
+		if err := procspawn.Command("launchctl", "bootstrap", "loginwindow", loginwindowPlist).Run(); err == nil {
 			log.Info("bootstrapped login-window desktop helper LaunchAgent")
 			return nil
 		} else {
@@ -783,10 +913,9 @@ func (h *Heartbeat) spawnHelperForDesktop(targetSession string) error {
 	}
 
 	if runtime.GOOS != "windows" {
-		// Linux (and any other non-darwin GOOS): no desktop-helper binary is
-		// shipped yet. Phase 2 replaces this with a loginctl-based per-session
-		// spawn. Return a terminal sentinel so findOrSpawnHelper does not waste
-		// 10s polling for a helper that can never connect.
+		// Any other non-darwin GOOS: no desktop-helper binary. Return a
+		// terminal sentinel so findOrSpawnHelper does not waste 10s polling
+		// for a helper that can never connect. (Linux is handled above.)
 		return ErrLinuxDesktopHelperUnsupported
 	}
 
@@ -852,7 +981,7 @@ func findGUIUserUIDs() []string {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
-	out, err := exec.Command("ps", "-axo", "uid=,comm=").Output()
+	out, err := procspawn.Command("ps", "-axo", "uid=,comm=").Output()
 	if err != nil {
 		log.Warn("failed to list processes for GUI user detection", "error", err.Error())
 		return nil
@@ -863,31 +992,38 @@ func findGUIUserUIDs() []string {
 // kickstartDarwinDesktopHelpers re-kickstarts the macOS desktop helper
 // LaunchAgents for every logged-in GUI user session. This is called after a
 // self-update restart to force helpers to reconnect to the new IPC socket
-// immediately instead of waiting for their reconnect backoff.
+// immediately instead of waiting for their reconnect backoff. A user helper
+// that is not loaded at all (the pkg postinstall's bootstrap failed, #10868)
+// is bootstrapped rather than left down until the user logs in again.
 func kickstartDarwinDesktopHelpers() {
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	ensureDarwinHelperPrereqs()
+	restarted := ensureDarwinHelperPrereqs()
 
-	uids := findGUIUserUIDs()
-	for _, uid := range uids {
-		label := "gui/" + uid + "/com.breeze.desktop-helper-user"
-		if err := exec.Command("launchctl", "kickstart", "-k", label).Run(); err != nil {
-			log.Warn("post-update: launchctl kickstart failed",
-				"uid", uid, "label", label, "error", err.Error())
-		} else {
-			log.Info("post-update: kickstarted desktop helper", "uid", uid)
-		}
-	}
+	guiUIDs := findGUIUserUIDs()
+	reviveDarwinUserHelpers(defaultLaunchAgentReviver, withoutUIDs(guiUIDs, restarted))
 
 	// Also kickstart the login-window helper.
-	if err := exec.Command("launchctl", "kickstart", "-k",
-		"loginwindow/com.breeze.desktop-helper-loginwindow").Run(); err != nil {
-		log.Warn("post-update: launchctl kickstart login-window helper failed",
-			"error", err.Error())
-	} else {
+	kickstartLoginWindowHelper(runLaunchctl, len(guiUIDs) > 0)
+}
+
+// kickstartLoginWindowHelper kickstarts the loginwindow-domain helper.
+// With a user signed in that service is not loaded in the loginwindow
+// domain, so a failed kickstart is the expected state: log it at info.
+// Warn is kept for a failure with no user signed in, where a login-window
+// session should exist.
+func kickstartLoginWindowHelper(kick launchctlFunc, userSignedIn bool) {
+	code, out := kick("kickstart", "-k", "loginwindow/com.breeze.desktop-helper-loginwindow")
+	switch {
+	case code == 0:
 		log.Info("post-update: kickstarted login-window desktop helper")
+	case userSignedIn:
+		log.Info("post-update: no login-window session while a user is signed in, nothing to restart",
+			"exitCode", code, "output", out)
+	default:
+		log.Warn("post-update: launchctl kickstart login-window helper failed",
+			"exitCode", code, "output", out)
 	}
 }
 

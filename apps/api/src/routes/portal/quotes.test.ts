@@ -10,7 +10,7 @@ const { dbResults, whereCalls } = vi.hoisted(() => ({ dbResults: [] as unknown[]
 vi.mock('../../db', () => {
   const makeChain = () => {
     const chain: Record<string, unknown> = {};
-    for (const m of ['select', 'from', 'orderBy', 'limit']) chain[m] = vi.fn(() => chain);
+    for (const m of ['select', 'from', 'innerJoin', 'leftJoin', 'orderBy', 'limit']) chain[m] = vi.fn(() => chain);
     chain.where = vi.fn((predicate: unknown) => { whereCalls.push(predicate); return chain; });
     (chain as { then: unknown }).then = (resolve: (v: unknown) => unknown) => {
       const rows = dbResults.shift() ?? [];
@@ -111,9 +111,9 @@ describe('portal quotes GET /quotes/:id', () => {
     }]); // quote SELECT
     dbResults.push([]); // quoteBlocks
     dbResults.push([]); // quoteLines
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([{ name: 'Lantern IT' }]); // partners
     dbResults.push([]); // portalBranding
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
   };
 
   it('exposes the sent successor as supersededByQuoteId so the portal can link the replacement', async () => {
@@ -163,9 +163,10 @@ describe('portal quotes GET /quotes/:id', () => {
       { id: 'b2', quoteId: QUOTE_ID, orgId: ORG_ID, blockType: 'heading', content: { text: 'Intro', level: 2 }, sortOrder: 1 },
     ]); // quoteBlocks SELECT — one legacy dirty row, one unrelated block type
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT (no match → silent no-op)
     dbResults.push([{ name: 'Lantern IT' }]); // partners SELECT (system ctx)
     dbResults.push([]); // portalBranding SELECT
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
@@ -192,9 +193,10 @@ describe('portal quotes GET /quotes/:id', () => {
     }]); // quote SELECT
     dbResults.push([]); // quoteBlocks SELECT
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([{ name: 'Lantern IT' }]); // partners SELECT (system ctx)
     dbResults.push([{ logoUrl: 'https://cdn.example.test/logo.png', primaryColor: '#123456', supportEmail: 'help@lantern.test', supportPhone: '+1 555 0100' }]); // portalBranding SELECT
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
@@ -209,10 +211,11 @@ describe('portal quotes GET /quotes/:id', () => {
       supportEmail: 'help@lantern.test',
       supportPhone: '+1 555 0100',
       theme: 'classic',
-      pageSize: 'a4',
+      // #12097: no page-size choice and no country → the (US) deployment default, Letter.
+      pageSize: 'letter',
     });
     // Sibling `presentation` field (Task 12) — same resolved values.
-    expect(body.data.presentation).toEqual({ theme: 'classic', pageSize: 'a4' });
+    expect(body.data.presentation).toEqual({ theme: 'classic', pageSize: 'letter' });
   });
 
   it('resolves presentation.theme="condensed" from the partner default', async () => {
@@ -223,9 +226,10 @@ describe('portal quotes GET /quotes/:id', () => {
     }]); // quote SELECT
     dbResults.push([]); // quoteBlocks SELECT
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([{ name: 'Lantern IT', documentTheme: 'condensed', documentPageSize: 'letter' }]); // partners SELECT (system ctx)
     dbResults.push([]); // portalBranding SELECT
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
@@ -242,14 +246,15 @@ describe('portal quotes GET /quotes/:id', () => {
     }]); // quote SELECT
     dbResults.push([]); // quoteBlocks SELECT
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([]); // partners SELECT (system ctx) → none
     dbResults.push([]); // portalBranding SELECT → none
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.data.branding).toEqual({ partnerName: 'Proposal', logoUrl: null, primaryColor: null, secondaryColor: null, supportEmail: null, supportPhone: null, theme: 'classic', pageSize: 'a4' });
+    expect(body.data.branding).toEqual({ partnerName: 'Proposal', logoUrl: null, primaryColor: null, secondaryColor: null, supportEmail: null, supportPhone: null, theme: 'classic', pageSize: 'letter' }); // #12097: no page-size choice and no country → the (US) deployment default, Letter.
   });
 
   it("falls back to the partner's own Branding settings (logo + colours) when the org has no portal branding", async () => {
@@ -260,9 +265,10 @@ describe('portal quotes GET /quotes/:id', () => {
     }]); // quote SELECT
     dbResults.push([]); // quoteBlocks SELECT
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([{ name: 'Lantern IT', settings: { branding: { logoUrl: 'data:image/png;base64,iVBORw0KGgo=', primaryColor: '#00bfa6', secondaryColor: '#0b1b2d' } } }]); // partners SELECT (system ctx)
     dbResults.push([]); // portalBranding SELECT → none
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
@@ -282,7 +288,6 @@ describe('portal quotes GET /quotes/:id', () => {
       { id: BLOCK_ID, quoteId: QUOTE_ID, orgId: ORG_ID, blockType: 'contract', content: { templateId: TEMPLATE_ID, templateVersionId: VERSION_ID, variableValues: { governing_state: 'Texas' } }, sortOrder: 0 },
     ]); // quoteBlocks SELECT
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([{ name: 'Lantern IT' }]); // partners SELECT (system ctx)
     dbResults.push([]); // portalBranding SELECT
     dbResults.push([{
@@ -295,6 +300,8 @@ describe('portal quotes GET /quotes/:id', () => {
       id: TEMPLATE_ID, orgId: null, partnerId: PARTNER_ID, name: 'MSA', description: null, status: 'active',
       createdBy: 'user-1', createdAt: new Date('2026-07-01T00:00:00Z'), updatedAt: new Date('2026-07-01T00:00:00Z'),
     }]); // contractTemplates SELECT
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
@@ -326,7 +333,6 @@ describe('portal quotes GET /quotes/:id', () => {
       { id: BLOCK_ID, quoteId: QUOTE_ID, orgId: ORG_ID, blockType: 'contract', content: { templateId: TEMPLATE_ID, templateVersionId: VERSION_ID, variableValues: {} }, sortOrder: 0 },
     ]); // quoteBlocks SELECT
     dbResults.push([]); // quoteLines SELECT
-    dbResults.push([]); // markQuoteViewed's own quotes SELECT
     dbResults.push([{ name: 'Lantern IT' }]); // partners SELECT (system ctx)
     dbResults.push([]); // portalBranding SELECT
     dbResults.push([{
@@ -338,6 +344,8 @@ describe('portal quotes GET /quotes/:id', () => {
       id: TEMPLATE_ID, orgId: null, partnerId: PARTNER_ID, name: 'Uploaded MSA', description: null, status: 'active',
       createdBy: 'user-1', createdAt: new Date('2026-07-01T00:00:00Z'), updatedAt: new Date('2026-07-01T00:00:00Z'),
     }]); // contractTemplates SELECT
+
+    dbResults.push([]); // markQuoteViewed's own quotes SELECT — after assembly (#9418)
 
     const res = await app().request(`/quotes/${QUOTE_ID}`, { method: 'GET' });
     expect(res.status).toBe(200);
@@ -507,6 +515,29 @@ describe('portal quotes /:id/pdf', () => {
     expect(body.code).toBe('CONTRACT_PDF_UNREADABLE');
   });
 
+  // #7510 (settings rule 3): the customer-facing PDF resolves the footer through
+  // the shared chain — document line → org footer → partner default.
+  it.each<[string, string | null, string | null, string]>([
+    ['the org footer wins over the partner default', null, 'Org footer', 'Org footer'],
+    ['the partner default when the org sets none', null, null, 'Partner footer'],
+    ["the quote's own frozen line wins over both", 'Quote line', 'Org footer', 'Quote line'],
+  ])('footer: %s', async (_name, terms, orgFooter, expected) => {
+    dbResults.push([{
+      id: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, status: 'sent',
+      quoteNumber: 'Q-1', currencyCode: 'USD', taxRate: null,
+      depositType: 'none', depositPercent: null, sellerSnapshot: null, terms,
+    }]); // quote SELECT
+    dbResults.push([]); // quoteBlocks SELECT
+    dbResults.push([]); // quoteLines SELECT
+    dbResults.push([{ name: 'Lantern IT', billingCompanyName: null, billingEmail: null, billingPhone: null, billingWebsite: null, billingAddressLine1: null, billingAddressLine2: null, billingAddressCity: null, billingAddressRegion: null, billingAddressPostalCode: null, billingAddressCountry: null, invoiceFooter: 'Partner footer', currencyCode: 'USD' }]); // partners SELECT (system ctx)
+    dbResults.push(orgFooter === null ? [] : [{ logoUrl: null, primaryColor: null, footerText: orgFooter }]); // portalBranding SELECT
+
+    const res = await app().request(`/quotes/${QUOTE_ID}/pdf`, { method: 'GET' });
+    expect(res.status).toBe(200);
+    const [, , , , brandingArg] = renderQuotePdfMock.mock.calls[0] as [unknown, unknown, unknown, unknown, { footer: string | null }];
+    expect(brandingArg.footer).toBe(expected);
+  });
+
   it('sanitizes a legacy dirty rich_text block before handing blocks to the PDF renderer', async () => {
     dbResults.push([{
       id: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, status: 'sent',
@@ -526,6 +557,28 @@ describe('portal quotes /:id/pdf', () => {
     const [, blocksArg] = renderQuotePdfMock.mock.calls[0] as [unknown, { content: { html: string } }[]];
     expect(blocksArg[0]!.content.html).toBe('<p>Hi</p>');
     expect(blocksArg[0]!.content.html).not.toContain('script');
+  });
+
+  // The renderer is shared with the unauthenticated public link (#9860), so a
+  // hidden line reaching it would leak internal lines/costs to anyone with the link.
+  it('never hands a customer-hidden line to the PDF renderer', async () => {
+    dbResults.push([{
+      id: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, status: 'sent',
+      quoteNumber: 'Q-1', currencyCode: 'USD', taxRate: null,
+      depositType: 'none', depositPercent: null, sellerSnapshot: null, terms: null,
+    }]); // quote SELECT
+    dbResults.push([]); // quoteBlocks SELECT
+    dbResults.push([
+      { id: 'visible-line', quoteId: QUOTE_ID, description: 'Firewall', quantity: '1', unitPrice: '100.00', unitCost: '60.00', taxable: false, customerVisible: true, recurrence: 'one_time', sortOrder: 0 },
+      { id: 'hidden-line', quoteId: QUOTE_ID, description: 'Internal labour buffer', quantity: '1', unitPrice: '40.00', unitCost: '40.00', taxable: false, customerVisible: false, recurrence: 'one_time', sortOrder: 1 },
+    ]); // quoteLines SELECT
+    dbResults.push([{ name: 'Lantern IT', billingCompanyName: null, billingEmail: null, billingPhone: null, billingWebsite: null, billingAddressLine1: null, billingAddressLine2: null, billingAddressCity: null, billingAddressRegion: null, billingAddressPostalCode: null, billingAddressCountry: null, invoiceFooter: null, currencyCode: 'USD' }]); // partners SELECT (system ctx)
+    dbResults.push([]); // portalBranding SELECT
+
+    const res = await app().request(`/quotes/${QUOTE_ID}/pdf`, { method: 'GET' });
+    expect(res.status).toBe(200);
+    const [, , linesArg] = renderQuotePdfMock.mock.calls[0] as [unknown, unknown, { id: string }[]];
+    expect(linesArg.map((l) => l.id)).toEqual(['visible-line']);
   });
 
   it('feeds renderQuotePdf the same totals sweep as GET /quotes/:id (dueOnAcceptanceTotal + categoryBreakdown), not the raw tax-exclusive fallback', async () => {
@@ -590,7 +643,7 @@ describe('portal quotes GET /quotes/:id/line-image/:lineId', () => {
 
   it('serves the per-line uploaded image bytes', async () => {
     dbResults.push([{ id: QUOTE_ID }]); // quote ownership lookup
-    dbResults.push([{ imageId: 'img-1', catalogItemId: null, customerVisible: true }]); // line
+    dbResults.push([{ imageId: 'img-1', ownCatalogItemId: null, customerVisible: true }]); // line
     dbResults.push([{ data: Buffer.from('PNGDATA'), mime: 'image/png', byteSize: 7 }]); // readQuoteImage
     const res = await app().request(`/quotes/${QUOTE_ID}/line-image/${LINE_ID}`);
     expect(res.status).toBe(200);
@@ -599,7 +652,7 @@ describe('portal quotes GET /quotes/:id/line-image/:lineId', () => {
 
   it('falls back to the line catalog item image when no uploaded image', async () => {
     dbResults.push([{ id: QUOTE_ID }]);
-    dbResults.push([{ imageId: null, catalogItemId: CATALOG_ID, customerVisible: true }]);
+    dbResults.push([{ imageId: null, ownCatalogItemId: CATALOG_ID, customerVisible: true }]);
     dbResults.push([{ data: Buffer.from('JPEG'), mime: 'image/jpeg', byteSize: 4 }]); // readCatalogItemImage
     const res = await app().request(`/quotes/${QUOTE_ID}/line-image/${LINE_ID}`);
     expect(res.status).toBe(200);
@@ -608,7 +661,7 @@ describe('portal quotes GET /quotes/:id/line-image/:lineId', () => {
 
   it('404s a line with no image', async () => {
     dbResults.push([{ id: QUOTE_ID }]);
-    dbResults.push([{ imageId: null, catalogItemId: null, customerVisible: true }]);
+    dbResults.push([{ imageId: null, ownCatalogItemId: null, customerVisible: true }]);
     const res = await app().request(`/quotes/${QUOTE_ID}/line-image/${LINE_ID}`);
     expect(res.status).toBe(404);
   });
@@ -628,7 +681,7 @@ describe('portal quotes GET /quotes/:id/line-image/:lineId', () => {
 
   it('does not serve an image for a non-customer-visible line', async () => {
     dbResults.push([{ id: QUOTE_ID }]);
-    dbResults.push([{ imageId: 'img-1', catalogItemId: null, customerVisible: false }]);
+    dbResults.push([{ imageId: 'img-1', ownCatalogItemId: null, customerVisible: false }]);
     const res = await app().request(`/quotes/${QUOTE_ID}/line-image/${LINE_ID}`);
     expect(res.status).toBe(404);
   });

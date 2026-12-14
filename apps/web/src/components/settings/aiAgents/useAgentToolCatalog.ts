@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { AgentCeilingDto, AgentToolCatalogDto, AiAgentKind } from '@breeze/shared';
+import { AGENT_PICKER_FLOW_ENTRIES_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AgentToolCatalogToolDto, type AiAgentKind } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
+import { listFlows } from '../../flows/api';
 
 export interface UseAgentToolCatalogOptions {
   kind: AiAgentKind;
@@ -60,6 +61,50 @@ function parseCeilingBody(data: unknown): AgentCeilingDto | null | undefined {
 }
 
 /**
+ * Enabled manual flows are callable by agents as `flow__<slug>` tools (#5220), but
+ * the static tool catalog cannot know them: they are per-tenant. Append them here.
+ * Best effort — a 403, a disabled-flows 404 or a malformed body yields no entries and
+ * never fails the catalog. Each carries one synthetic operation so the picker (which
+ * lists operations, not tools) can show and select it.
+ *
+ * Only Tier-1 flows, and never as read-only (#13208): a run starts a flow only when its
+ * name is in the allowlist AND it resolves to Tier 1 (`agentFlowTools.ts`). A read-only
+ * entry would sit under "always available" and never reach the allowlist; a higher tier
+ * would be a tick the run refuses.
+ */
+async function loadFlowTools(): Promise<AgentToolCatalogToolDto[]> {
+  try {
+    const { flows } = await listFlows({ status: 'enabled', limit: AGENT_PICKER_FLOW_ENTRIES_MAX });
+    return flows
+      .filter((flow) => flow.triggerType === 'manual' && flow.effectiveTier === 1)
+      .map((flow) => {
+        const name = `flow__${flow.slug}`;
+        return {
+          name,
+          capability: 'automations_reports',
+          tier: 1,
+          readOnly: false,
+          operations: [
+            {
+              key: name,
+              action: null,
+              tier: 1,
+              readOnly: false,
+              policyDecidable: false,
+              actEligible: false,
+              actRequiresAuthorizedScripts: false,
+            },
+          ],
+        };
+      });
+  } catch (err) {
+    // Flow tools are additive: the base catalog must survive, but say why they are missing.
+    console.error('[useAgentToolCatalog] could not load flow tools', err);
+    return [];
+  }
+}
+
+/**
  * Loads the agent-reachable tool catalog once per mount, and — only for an
  * organization-owned draft, where a partner-wide baseline can narrow what the
  * picker may offer — the live ceiling for the current `kind`. Re-fetches the
@@ -87,8 +132,14 @@ export function useAgentToolCatalog({ kind, ownerScope, orgId = null }: UseAgent
         if (!response.ok) throw new Error(`GET /ai/agents/tool-catalog ${response.status}`);
         const body = (await response.json()) as { data?: AgentToolCatalogDto };
         if (cancelled) return;
-        if (body.data) setCatalog(body.data);
-        else setCatalogError(true);
+        if (!body.data) {
+          setCatalogError(true);
+          return;
+        }
+        const base = body.data;
+        setCatalog(base);
+        const flowTools = await loadFlowTools();
+        if (!cancelled && flowTools.length > 0) setCatalog({ ...base, tools: [...base.tools, ...flowTools] });
       } catch (err) {
         console.error('[useAgentToolCatalog] could not load tool catalog', err);
         if (!cancelled) setCatalogError(true);

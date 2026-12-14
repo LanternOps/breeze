@@ -5,68 +5,58 @@
  * `softwareInstallMethods` has no org_id column (parent-FK join tenancy —
  * see db/schema/software.ts) so ownership is enforced by loading the parent
  * software_catalog row and checking org_id, mirroring the deploy handlers'
- * inline guard in software.ts (loadOwnedCatalogItem below).
+ * inline guard in software.ts (loadOwnedCatalogItem below). Every write also
+ * applies the package routes' ownership check (`authorizeCatalogItemWrite`):
+ * a partner-owned package's methods are changed only by a full-partner caller
+ * of its own partner (canManagePartnerWidePolicies, #2135). Create, update
+ * and delete of a method also need devices.execute and are refused for a
+ * site-restricted caller, as a version change is (installerChangeSiteDenial).
  */
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { z } from 'zod';
 import { and, eq, isNull } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { softwareCatalog, softwareInstallMethods } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
 import { resolveScopedOrgId, type AuthScopeContext } from '../services/softwareVersionShared';
-import { pgErrorCode } from '../utils/pgErrors';
+import { pgErrorCode, isPgForeignKeyViolationCode } from '../utils/pgErrors';
+import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
+import {
+  authorizeCatalogItemWrite,
+  importCatalogPackage,
+  installerChangeSiteDenial,
+  type CatalogPackageOwner,
+} from '../services/softwareCatalogOps';
+import {
+  importPackageSchema,
+  installMethodBodySchema,
+  installMethodPatchSchema,
+  validatePackageIdForKind,
+} from '../services/softwareInstallMethodSchemas';
 
-export const WINGET_PACKAGE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-export const BREW_PACKAGE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9+._/@-]{0,255}$/;
-
-export function validatePackageIdForKind(kind: string, packageId: string): string | null {
-  if (packageId.length > 256) return 'packageId exceeds 256 characters';
-  if (kind === 'winget') {
-    return WINGET_PACKAGE_ID_RE.test(packageId) ? null : 'Invalid winget package ID';
-  }
-  if (
-    !BREW_PACKAGE_NAME_RE.test(packageId) ||
-    packageId.startsWith('-') || packageId.startsWith('/') || packageId.includes('..')
-  ) {
-    return 'Invalid Homebrew package name';
-  }
-  return null;
-}
-
-export const installMethodBodySchema = z.object({
-  platform: z.enum(['windows', 'macos']),
-  kind: z.enum(['winget', 'homebrew_cask', 'homebrew_formula']),
-  packageId: z.string().min(1).max(256),
-  enabled: z.boolean().optional(),
-}).superRefine((data, ctx) => {
-  const platformOk =
-    (data.kind === 'winget' && data.platform === 'windows') ||
-    (data.kind !== 'winget' && data.platform === 'macos');
-  if (!platformOk) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['kind'], message: 'kind does not match platform' });
-  }
-  const err = validatePackageIdForKind(data.kind, data.packageId);
-  if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['packageId'], message: err });
-});
-
-const installMethodPatchSchema = z.object({
-  packageId: z.string().min(1).max(256).optional(),
-  enabled: z.boolean().optional(),
-}).refine(
-  (data) => data.packageId !== undefined || data.enabled !== undefined,
-  { message: 'At least one of packageId or enabled must be provided' },
-);
+export {
+  BREW_PACKAGE_NAME_RE,
+  importPackageSchema,
+  installMethodBodySchema,
+  installMethodPatchSchema,
+  validatePackageIdForKind,
+  WINGET_PACKAGE_ID_RE,
+} from '../services/softwareInstallMethodSchemas';
 
 export const softwareInstallMethodRoutes = new Hono();
 softwareInstallMethodRoutes.use('*', authMiddleware);
 
 const requireInstallMethodRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
 const requireInstallMethodWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action);
+// The auto-install resolver takes an enabled install method before the latest
+// version (services/softwarePolicyInstallRemediation.ts), so adding, editing
+// or removing one changes what armed auto-install runs: devices.execute, as a
+// version change needs (services/softwareInstallerChange.ts).
+const requireInstallMethodExecute = requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action);
 
-async function loadOwnedCatalogItem(catalogId: string, orgId: string) {
+export async function loadOwnedCatalogItem(catalogId: string, orgId: string) {
   const [item] = await db.select().from(softwareCatalog)
     .where(and(eq(softwareCatalog.id, catalogId), isNull(softwareCatalog.deletedAt))).limit(1);
   // RLS restricts visibility; extra guard mirrors software.ts deploy handlers.
@@ -102,26 +92,38 @@ softwareInstallMethodRoutes.post(
   '/catalog/:id/install-methods',
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodWrite,
+  requireInstallMethodExecute,
   requireMfa(),
   zValidator('json', installMethodBodySchema),
   async (c) => {
-    const auth = c.get('auth') as AuthScopeContext;
+    const auth = c.get('auth');
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const item = await loadOwnedCatalogItem(c.req.param('id'), orgResult.orgId);
     if (!item) return c.json({ error: 'Catalog item not found or access denied' }, 404);
-    if (item.integrationProvider !== null) {
+    // Same ownership check as PATCH/DELETE /catalog/:id.
+    const denied = authorizeCatalogItemWrite(auth, item, c.req.query('orgId'));
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
+    // Integration rows and Breeze built-in packages (#6958) alike: the package
+    // definition is not the caller's to extend.
+    if (item.integrationProvider !== null || item.builtinPackageKey != null) {
       return c.json({ error: 'Built-in packages cannot carry install methods' }, 400);
     }
     const payload = c.req.valid('json');
     try {
-      const [method] = await db.insert(softwareInstallMethods).values({
-        catalogId: item.id,
-        platform: payload.platform,
-        kind: payload.kind,
-        packageId: payload.packageId,
-        enabled: payload.enabled ?? true,
-      }).returning();
+      // Savepoint around the insert only (#11203): the caught unique violation
+      // must not poison the request transaction. Audit stays outside it.
+      const [method] = await withDbTransaction(async () =>
+        db.insert(softwareInstallMethods).values({
+          catalogId: item.id,
+          platform: payload.platform,
+          kind: payload.kind,
+          packageId: payload.packageId,
+          enabled: payload.enabled ?? true,
+        }).returning()
+      );
       writeRouteAudit(c, {
         orgId: orgResult.orgId,
         action: 'software.install_method.create',
@@ -146,14 +148,22 @@ softwareInstallMethodRoutes.patch(
   '/catalog/:id/install-methods/:methodId',
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodWrite,
+  requireInstallMethodExecute,
   requireMfa(),
   zValidator('json', installMethodPatchSchema),
   async (c) => {
-    const auth = c.get('auth') as AuthScopeContext;
+    const auth = c.get('auth');
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const item = await loadOwnedCatalogItem(c.req.param('id'), orgResult.orgId);
     if (!item) return c.json({ error: 'Catalog item not found or access denied' }, 404);
+    // Same ownership check as PATCH/DELETE /catalog/:id. A method never moves
+    // to another package: `packageId` is the winget/Homebrew identifier, and
+    // the update below is pinned to this catalog row.
+    const denied = authorizeCatalogItemWrite(auth, item, c.req.query('orgId'));
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
     const existing = await loadInstallMethod(item.id, c.req.param('methodId'));
     if (!existing) return c.json({ error: 'Install method not found' }, 404);
 
@@ -183,36 +193,6 @@ softwareInstallMethodRoutes.patch(
   },
 );
 
-const importPackageSchema = z.object({
-  name: z.string().min(1).max(200),
-  vendor: z.string().max(200).optional(),
-  category: z.string().max(100).optional(),
-  description: z.string().max(2000).optional(),
-  homepageUrl: z.string().url().optional(),
-  iconUrl: z.string().url().optional(),
-  orgId: z.string().guid().optional(),
-  methods: z.array(
-    z.object({
-      platform: z.enum(['windows', 'macos']),
-      kind: z.enum(['winget', 'homebrew_cask', 'homebrew_formula']),
-      packageId: z.string().min(1).max(256),
-    })
-  ).min(1).max(4),
-}).superRefine((data, ctx) => {
-  const seen = new Set<string>();
-  data.methods.forEach((m, i) => {
-    const key = `${m.platform}:${m.kind}`;
-    if (seen.has(key)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['methods', i], message: 'Duplicate platform+kind' });
-    }
-    seen.add(key);
-    const platformOk = (m.kind === 'winget') === (m.platform === 'windows');
-    if (!platformOk) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['methods', i, 'kind'], message: 'kind does not match platform' });
-    const err = validatePackageIdForKind(m.kind, m.packageId);
-    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['methods', i, 'packageId'], message: err });
-  });
-});
-
 // One-shot import: creates a catalog row and its install methods together, so
 // the web import modal (Task 9) never leaves a catalog row with zero install
 // methods (or vice versa) if the request is interrupted partway through.
@@ -223,42 +203,40 @@ softwareInstallMethodRoutes.post(
   requireMfa(),
   zValidator('json', importPackageSchema),
   async (c) => {
-    const auth = c.get('auth') as AuthScopeContext;
+    const auth = c.get('auth');
     const payload = c.req.valid('json');
-    // payload.orgId (if present) is the intended owner; otherwise fall back to
-    // the ?orgId= query param / auth default, same resolution Task 2 uses.
-    // Either way it's passed through resolveScopedOrgId so a caller can't
-    // smuggle in an org they don't have access to via the body.
-    const orgResult = resolveScopedOrgId(auth, payload.orgId ?? c.req.query('orgId'));
-    if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
-    const orgId = orgResult.orgId;
 
-    const { catalogItem, methods } = await db.transaction(async (tx) => {
-      const [catalogItem] = await tx.insert(softwareCatalog).values({
-        orgId,
-        name: payload.name,
-        vendor: payload.vendor,
-        category: payload.category ?? 'application',
-        description: payload.description,
-        iconUrl: payload.iconUrl,
-        websiteUrl: payload.homepageUrl,
-      }).returning();
+    // Ownership axis (#2135, #12675): the same gate as POST /catalog. The
+    // partner is ALWAYS the caller's own, and an explicit 'partner' wins over
+    // the ?orgId= the web client adds for the organization selected in the
+    // header.
+    let owner: CatalogPackageOwner;
+    if (payload.ownerScope === 'partner') {
+      if (auth.scope !== 'system' && !auth.partnerId) {
+        return c.json({ error: 'Partner-wide packages require partner scope' }, 403);
+      }
+      if (!canManagePartnerWidePolicies(auth)) {
+        return c.json({ error: 'Partner-wide packages require full partner org access (orgAccess must be "all")' }, 403);
+      }
+      if (!auth.partnerId) {
+        // System scope has no partner of its own to stamp.
+        return c.json({ error: 'Partner-wide packages require partner scope' }, 403);
+      }
+      owner = { orgId: null, partnerId: auth.partnerId };
+    } else {
+      // payload.orgId (if present) is the intended owner; otherwise fall back to
+      // the ?orgId= query param / auth default, same resolution Task 2 uses.
+      // Either way it's passed through resolveScopedOrgId so a caller can't
+      // smuggle in an org they don't have access to via the body.
+      const orgResult = resolveScopedOrgId(auth, payload.orgId ?? c.req.query('orgId'));
+      if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
+      owner = { orgId: orgResult.orgId, partnerId: null };
+    }
 
-      const methods = await tx.insert(softwareInstallMethods).values(
-        payload.methods.map((m) => ({
-          catalogId: catalogItem!.id,
-          platform: m.platform,
-          kind: m.kind,
-          packageId: m.packageId,
-          enabled: true,
-        }))
-      ).returning();
-
-      return { catalogItem: catalogItem!, methods };
-    });
+    const { catalogItem, methods } = await importCatalogPackage({ owner, payload });
 
     writeRouteAudit(c, {
-      orgId,
+      orgId: owner.orgId,
       action: 'software.catalog.import',
       resourceType: 'software_catalog',
       resourceId: catalogItem.id,
@@ -274,22 +252,32 @@ softwareInstallMethodRoutes.delete(
   '/catalog/:id/install-methods/:methodId',
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodWrite,
+  requireInstallMethodExecute,
   requireMfa(),
   async (c) => {
-    const auth = c.get('auth') as AuthScopeContext;
+    const auth = c.get('auth');
     const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const item = await loadOwnedCatalogItem(c.req.param('id')!, orgResult.orgId);
     if (!item) return c.json({ error: 'Catalog item not found or access denied' }, 404);
+    // Same ownership check as PATCH/DELETE /catalog/:id.
+    const denied = authorizeCatalogItemWrite(auth, item, c.req.query('orgId'));
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    const siteDenied = installerChangeSiteDenial(auth);
+    if (siteDenied) return c.json(siteDenied.body, siteDenied.status);
     const existing = await loadInstallMethod(item.id, c.req.param('methodId')!);
     if (!existing) return c.json({ error: 'Install method not found' }, 404);
 
     try {
-      await db.delete(softwareInstallMethods)
-        .where(and(eq(softwareInstallMethods.id, existing.id), eq(softwareInstallMethods.catalogId, item.id)));
+      // Savepoint so the caught FK violation cannot poison the request
+      // transaction and turn the 409 into a 500 at commit (#11203).
+      await withDbTransaction(async () =>
+        db.delete(softwareInstallMethods)
+          .where(and(eq(softwareInstallMethods.id, existing.id), eq(softwareInstallMethods.catalogId, item.id)))
+      );
     } catch (err: unknown) {
       // Same DrizzleQueryError unwrap as the create handler above (#3881).
-      if (pgErrorCode(err) === '23503') {
+      if (isPgForeignKeyViolationCode(pgErrorCode(err))) {
         return c.json({
           error: 'This install method is referenced by past deployments — disable it instead of deleting it',
         }, 409);

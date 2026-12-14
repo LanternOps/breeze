@@ -1,10 +1,11 @@
+import { isDeviceOwned } from '../services/alertOwner';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { scriptParametersSchema } from '@breeze/shared';
 import { and, asc, desc, eq, gte, ilike, inArray, like, ne, or, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import {
   aiSessions,
   alerts,
@@ -27,16 +28,17 @@ import {
   buildAcknowledgeAlertCas,
   buildResolveAlertCas,
 } from '../services/alertService';
+import { lifecycleForAlert } from '../services/alertLifecycle/resolve';
 import { writeRouteAudit } from '../services/auditEvents';
 import { publishEvent } from '../services/eventBus';
 import { escapeLike } from '../utils/sql';
-import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { canAccessSite, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { dispatchWake } from '../services/wakeOnLan';
 import { executeScriptOnDevices } from '../services/scriptExecution';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { emitAlertStateFeedback } from '../services/mlFeedbackEmitters';
-import { readMobileDeviceId } from '../services/mobileDeviceBinding';
-import { planMobileDeviceId, saltDeviceId } from '../services/mobileDeviceIdentity';
+import { resolveMobileInstallationId } from '../services/mobileDeviceBinding';
+import { planMobileDeviceId, saltDeviceId, unregisterMobileDevices } from '../services/mobileDeviceIdentity';
 import { captureMessage } from '../services/sentry';
 import { createReportThrottle } from '../utils/reportThrottle';
 import { isPgUniqueViolation } from '../utils/pgErrors';
@@ -49,6 +51,7 @@ import {
   assertCommandDeliverable,
   ParkedDeviceCommandRefusedError,
 } from '../services/unassignedPool/deliveryEligibility';
+import { assertDeviceTenantAcceptsCommand, TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 import { trustDenyBody } from '../services/partnerTrust';
 // Shared with the web device routes rather than re-declared locally. This file
 // used to carry a byte-identical private copy, which is precisely why the #2968
@@ -59,6 +62,7 @@ import { alertSiteScopeByDeviceIds, alertTopologySiteGate } from './alerts/helpe
 import { topologySessionAccessCondition } from '../services/topology/aiSessionAccess';
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { wakeFailureStatus } from '../services/wakeFailureStatus';
 export const mobileRoutes = new Hono();
 const requireMobileAlertRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action);
 const requireMobileAlertAcknowledge = requirePermission(PERMISSIONS.ALERTS_ACKNOWLEDGE.resource, PERMISSIONS.ALERTS_ACKNOWLEDGE.action);
@@ -141,7 +145,8 @@ async function loadDeviceDetailsV1Fields(deviceIds: string[], allowedSiteIds?: s
   }
 
   try {
-    const networkRows = await db
+    // Savepoint so a failed statement rolls back and the request transaction survives (#11203).
+    const networkRows = await withDbTransaction(async () => db
       .select({
         deviceId: deviceNetwork.deviceId,
         ipAddress: deviceNetwork.ipAddress,
@@ -150,7 +155,7 @@ async function loadDeviceDetailsV1Fields(deviceIds: string[], allowedSiteIds?: s
         interfaceName: deviceNetwork.interfaceName
       })
       .from(deviceNetwork)
-      .where(and(inArray(deviceNetwork.deviceId, deviceIds), sql`${deviceNetwork.ipAddress} IS NOT NULL`));
+      .where(and(inArray(deviceNetwork.deviceId, deviceIds), sql`${deviceNetwork.ipAddress} IS NOT NULL`)));
 
     const candidatesByDevice = new Map<string, LanIpCandidate[]>();
     for (const row of networkRows) {
@@ -172,15 +177,16 @@ async function loadDeviceDetailsV1Fields(deviceIds: string[], allowedSiteIds?: s
 
   let openAlertCountByDevice: Map<string, number> | null = new Map();
   try {
-    const alertCountRows = await db
+    // Savepoint so a failed statement rolls back and the request transaction survives (#11203).
+    const alertCountRows = await withDbTransaction(async () => db
       .select({ deviceId: alerts.deviceId, count: sql<number>`count(*)::int` })
       .from(alerts)
       // A site-owned topology alert counts on its origin device only when its
       // OWNING topology site is in the caller's scope (M3-D6).
       .where(and(inArray(alerts.deviceId, deviceIds), inArray(alerts.status, OPEN_ALERT_STATUSES), alertTopologySiteGate(allowedSiteIds)))
-      .groupBy(alerts.deviceId);
+      .groupBy(alerts.deviceId));
     for (const row of alertCountRows) {
-      openAlertCountByDevice.set(row.deviceId, Number(row.count));
+      if (isDeviceOwned(row)) openAlertCountByDevice.set(row.deviceId, Number(row.count));
     }
   } catch (error) {
     console.error('[MobileRoutes] Failed to load open alert counts for device list:', error);
@@ -189,11 +195,12 @@ async function loadDeviceDetailsV1Fields(deviceIds: string[], allowedSiteIds?: s
 
   let openTicketCountByDevice: Map<string, number> | null = new Map();
   try {
-    const ticketCountRows = await db
+    // Savepoint so a failed statement rolls back and the request transaction survives (#11203).
+    const ticketCountRows = await withDbTransaction(async () => db
       .select({ deviceId: tickets.deviceId, count: sql<number>`count(*)::int` })
       .from(tickets)
       .where(and(inArray(tickets.deviceId, deviceIds), inArray(tickets.status, OPEN_TICKET_STATUSES)))
-      .groupBy(tickets.deviceId);
+      .groupBy(tickets.deviceId));
     for (const row of ticketCountRows) {
       // tickets.deviceId is nullable in general, but inArray(...) above
       // already excludes NULL rows (`NULL IN (...)` is never true in SQL) —
@@ -386,8 +393,8 @@ async function getOrgIdsForAuth(
 //  - org axis (RLS-backed) via ensureOrgAccess.
 //  - site axis (app-layer ONLY — RLS does NOT enforce it): a site-restricted
 //    org user (`perms.allowedSiteIds` set) must not read/act on an alert whose
-//    device lives in a site outside their allowlist. Deviceless (org-wide)
-//    alerts stay visible; out-of-site alerts return null so the handler surfaces
+//    device lives in a site outside their allowlist. Org-level and out-of-site
+//    alerts return null so the handler surfaces
 //    a 404 (no oracle distinguishing "absent" from "forbidden"). Unrestricted
 //    callers (partner/system scope, or org users with no site restriction —
 //    `allowedSiteIds` undefined) are unaffected.
@@ -417,8 +424,8 @@ async function getAlertWithOrgCheck(
   if (perms?.allowedSiteIds && alert.topologySiteId) {
     return canAccessSite(perms, alert.topologySiteId) ? alert : null;
   }
-  // Deviceless alerts are org-wide and not site-bound, so they pass.
-  if (perms?.allowedSiteIds && alert.deviceId) {
+  if (perms?.allowedSiteIds !== undefined) {
+    if (!alert.deviceId) return null;
     const [device] = await db
       .select({ siteId: devices.siteId })
       .from(devices)
@@ -462,7 +469,8 @@ const registerDeviceSchema = z.object({
 
 const registerPushTokenSchema = z.object({
   token: z.string().min(1),
-  platform: z.enum(['ios', 'android'])
+  platform: z.enum(['ios', 'android']),
+  appVersion: z.string().max(50).optional()
 });
 
 const unregisterPushTokenSchema = z.object({
@@ -525,7 +533,7 @@ mobileRoutes.post(
   zValidator('json', registerPushTokenSchema),
   async (c) => {
     const auth = c.get('auth');
-    const { token, platform } = c.req.valid('json');
+    const { token, platform, appVersion } = c.req.valid('json');
     const now = new Date();
 
     // #2913: key the row on the phone's per-install id (the value the
@@ -539,10 +547,7 @@ mobileRoutes.post(
     // register its row under install Y, so the middleware's lookup on X misses
     // forever — the same inert control this issue is about, re-opened by the
     // very client it constrains (SR-001: the header is forgeable).
-    const installationId =
-      typeof auth.token?.mdid === 'string' && auth.token.mdid.length > 0
-        ? auth.token.mdid
-        : readMobileDeviceId(c);
+    const installationId = resolveMobileInstallationId(c, auth.token);
     const legacyDeviceId = derivePushDeviceId(auth.user.id, platform, token);
     const plan = await planMobileDeviceId({
       userId: auth.user.id,
@@ -570,6 +575,7 @@ mobileRoutes.post(
     }
 
     const tokenFields = {
+      ...(appVersion !== undefined ? { appVersion } : {}),
       fcmToken: platform === 'android' ? token : null,
       apnsToken: platform === 'ios' ? token : null,
       notificationsEnabled: true,
@@ -750,21 +756,18 @@ mobileRoutes.post(
     const auth = c.get('auth');
     const { token } = c.req.valid('json');
 
-    const removed = await db
-      .delete(mobileDevices)
-      .where(
-        and(
-          eq(mobileDevices.userId, auth.user.id),
-          or(eq(mobileDevices.fcmToken, token), eq(mobileDevices.apnsToken, token))
-        )
-      )
-      .returning();
+    const { removed, retainedBlocked } = await unregisterMobileDevices(
+      and(
+        eq(mobileDevices.userId, auth.user.id),
+        or(eq(mobileDevices.fcmToken, token), eq(mobileDevices.apnsToken, token))
+      )!
+    );
 
     writeRouteAudit(c, {
       orgId: auth.orgId,
       action: 'mobile.push.unregister',
       resourceType: 'mobile_device',
-      details: { removedCount: removed.length }
+      details: { removedCount: removed.length, retainedBlockedCount: retainedBlocked.length }
     });
 
     return c.json({ success: true });
@@ -779,6 +782,21 @@ mobileRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const data = c.req.valid('json');
+    // Key the row on the same installation id the blocked-device check looks
+    // up (signed claim, then the pre-binding header). The body id is never a
+    // key: every released app sends the installation header, so a caller
+    // that carries neither is refused rather than keyed on a value the block
+    // check would never look up.
+    const deviceId = resolveMobileInstallationId(c, auth.token);
+    if (!deviceId) {
+      return c.json(
+        {
+          error: 'This request did not identify the app installation. Update the Breeze app and sign in again.',
+          code: 'installation_id_required',
+        },
+        400
+      );
+    }
     const fcmToken = data.platform === 'android' ? data.fcmToken : null;
     const apnsToken = data.platform === 'ios' ? data.apnsToken : null;
     const now = new Date();
@@ -802,7 +820,7 @@ mobileRoutes.post(
     const [existing] = await db
       .select({ status: mobileDevices.status, userId: mobileDevices.userId })
       .from(mobileDevices)
-      .where(eq(mobileDevices.deviceId, data.deviceId))
+      .where(eq(mobileDevices.deviceId, deviceId))
       .limit(1);
     if (existing && existing.userId !== auth.user.id) {
       return c.json(
@@ -821,8 +839,8 @@ mobileRoutes.post(
     // `deviceId` is accepted up to the full 255 chars, so a naive
     // `${id}-${ts}` overflows the column and 500s (22001).
     const insertDeviceId = existing?.status === 'blocked'
-      ? saltDeviceId(data.deviceId, now.getTime())
-      : data.deviceId;
+      ? saltDeviceId(deviceId, now.getTime())
+      : deviceId;
 
     const [device] = await db
       .insert(mobileDevices)
@@ -938,17 +956,14 @@ mobileRoutes.delete(
     const auth = c.get('auth');
     const deviceId = c.req.param('id')!;
 
-    const [deleted] = await db
-      .delete(mobileDevices)
-      .where(
-        and(
-          eq(mobileDevices.id, deviceId),
-          eq(mobileDevices.userId, auth.user.id)
-        )
-      )
-      .returning();
+    // A blocked device is kept as a blocked marker rather than deleted, so
+    // the block still applies if the phone registers again.
+    const { removed, retainedBlocked } = await unregisterMobileDevices(
+      and(eq(mobileDevices.id, deviceId), eq(mobileDevices.userId, auth.user.id))!
+    );
+    const unregistered = removed[0] ?? retainedBlocked[0];
 
-    if (!deleted) {
+    if (!unregistered) {
       return c.json({ error: 'Mobile device not found' }, 404);
     }
 
@@ -956,8 +971,9 @@ mobileRoutes.delete(
       orgId: auth.orgId,
       action: 'mobile.device.unregister',
       resourceType: 'mobile_device',
-      resourceId: deleted.id,
-      resourceName: deleted.deviceId
+      resourceId: unregistered.id,
+      resourceName: unregistered.deviceId,
+      ...(retainedBlocked.length > 0 ? { details: { retainedBlocked: true } } : {})
     });
 
     return c.json({ success: true });
@@ -1239,6 +1255,7 @@ mobileRoutes.post(
         status: 'resolved',
         resolvedAt,
         resolvedBy: auth.user.id,
+        resolutionReason: 'manual',
         resolutionNote: data.note
       })
       .where(buildResolveAlertCas(alertId))
@@ -1249,25 +1266,17 @@ mobileRoutes.post(
       return c.json({ error: ALERT_CAS_LOST_MESSAGE }, 409);
     }
 
+    // Cooldowns are keyed by device; a skip must preserve the resolve fan-out.
+    if (alert.ruleId && !isDeviceOwned(alert)) {
+      console.warn('[MobileRoutes] Skipping device cooldown on resolve', {
+        alertId: alert.id, orgId: alert.orgId, ownerKind: alert.ownerKind, reason: 'alert_has_no_device',
+      });
+    }
     try {
-      if (alert.ruleId) {
-        const [rule] = await db
-          .select()
-          .from(alertRules)
-          .where(eq(alertRules.id, alert.ruleId))
-          .limit(1);
-
-        if (rule) {
-          const [template] = await db
-            .select()
-            .from(alertTemplates)
-            .where(eq(alertTemplates.id, rule.templateId))
-            .limit(1);
-
-          const overrides = (rule.overrideSettings as Record<string, unknown> | null) ?? null;
-          const cooldownMinutes = (overrides?.cooldownMinutes as number) ??
-            template?.cooldownMinutes ?? 15;
-          await setCooldown(alert.ruleId, alert.deviceId, cooldownMinutes, alert.subjectKey ?? undefined);
+      if (alert.ruleId && isDeviceOwned(alert)) {
+        const lifecycle = await lifecycleForAlert(alert);
+        if (lifecycle) {
+          await setCooldown(alert.ruleId, alert.deviceId, lifecycle.cooldownMinutes, alert.subjectKey ?? undefined);
         }
       }
     } catch (error) {
@@ -1502,13 +1511,30 @@ mobileRoutes.post(
     // the single-transaction behaviour they had under the request tx.
     const { action } = data;
     if (action !== 'run_script') {
-      return withAuthDbAccessContext(auth, async () => {
+      const outcome = await withAuthDbAccessContext(auth, async () => {
         const target = await resolveQuickActionTarget(deviceId, auth, permissions);
         if (!target.ok) {
           return c.json({ error: target.error }, target.status);
         }
         return runNonScriptQuickAction(c, auth, target.device, action);
       });
+      if (outcome instanceof Response) return outcome;
+
+      // A prepared wake: its attempt and command have committed, so a fast
+      // relay result can find them.
+      const wake = await outcome.deliver();
+      if (!wake.ok) {
+        return c.json({ error: wake.message, code: wake.code }, wakeFailureStatus(wake.code));
+      }
+      return c.json({
+        action: 'wake',
+        commandId: wake.commandId,
+        wakeAttemptId: wake.wakeAttemptId,
+        relay: { deviceId: wake.relayDeviceId, hostname: wake.relayHostname },
+        network: wake.network,
+        broadcast: wake.broadcast,
+        macs: wake.macs,
+      }, 202);
     }
 
     // run_script: the target read commits on its own, then the service creates
@@ -1537,7 +1563,7 @@ mobileRoutes.post(
     });
 
     if (!result.ok) {
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error, ...('code' in result ? { code: result.code } : {}) }, result.status);
     }
 
     const admission = result.admission.targets.find(
@@ -1637,23 +1663,17 @@ async function runNonScriptQuickAction(
       userAgent: c.req.header('user-agent'),
     });
     if (!wake.ok) {
-      return c.json({ error: wake.message, code: wake.code }, 412);
+      return c.json({ error: wake.message, code: wake.code }, wakeFailureStatus(wake.code));
     }
-    return c.json({
-      action: 'wake',
-      commandId: wake.commandId,
-      wakeAttemptId: wake.wakeAttemptId,
-      relay: { deviceId: wake.relayDeviceId, hostname: wake.relayHostname },
-      network: wake.network,
-      broadcast: wake.broadcast,
-      macs: wake.macs,
-    }, 202);
+    return wake;
   }
 
   let cmdResult;
   try {
     // A device parked in a holding org receives lifecycle removal only.
     await assertCommandDeliverable(db, { deviceId: device.id, commandType: action });
+    // A device of a tenant that is not active receives removal and teardown only.
+    await assertDeviceTenantAcceptsCommand({ deviceId: device.id, commandType: action });
     await assertDeviceExecuteAllowed(device.id, action, auth.user.id);
     cmdResult = await db
       .insert(deviceCommands)
@@ -1666,7 +1686,7 @@ async function runNonScriptQuickAction(
       })
       .returning();
   } catch (e) {
-    if (e instanceof ParkedDeviceCommandRefusedError) {
+    if (e instanceof ParkedDeviceCommandRefusedError || e instanceof TenantInactiveCommandRefusedError) {
       return c.json({ error: e.message, code: e.code }, 409);
     }
     if (e instanceof TrustDeniedError) {
@@ -1889,6 +1909,13 @@ mobileRoutes.get(
 
     const orgFilter = orgCheck.orgIds === null ? undefined : inArray;
     const perms = c.get('permissions') as UserPermissions | undefined;
+    // Each result group needs the permission of the screen that opens it: the
+    // alert inbox (alerts:read) and AI conversations (ai_sessions:use). A
+    // caller without one of them still gets the other groups.
+    const canReadAlerts = !!perms
+      && hasPermission(perms, PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action);
+    const canUseAi = !!perms
+      && hasPermission(perms, PERMISSIONS.AI_SESSIONS_USE.resource, PERMISSIONS.AI_SESSIONS_USE.action);
     const allowedDeviceIds = perms?.allowedSiteIds && auth.orgId
       ? await resolveSiteAllowedDeviceIds(auth.orgId, perms)
       : null;
@@ -1914,8 +1941,11 @@ mobileRoutes.get(
       or(ilike(alerts.title, term), ilike(alerts.message, term))
     );
 
+    // AI conversations are private to the user who started them, as in the
+    // conversation list and the session detail route that opens a result.
     const sessionWhere = and(
       orgCheck.orgIds === null ? sql`true` : inArray(aiSessions.orgId, orgCheck.orgIds),
+      eq(aiSessions.userId, auth.user.id),
       gte(aiSessions.lastActivityAt, thirtyDaysAgo),
       ilike(aiSessions.title, term),
       // Topology M4-D2: a session pinned to an unreadable site never matches.
@@ -1943,7 +1973,7 @@ mobileRoutes.get(
         .where(deviceWhere)
         .orderBy(desc(devices.lastSeenAt))
         .limit(perKind),
-      db
+      canReadAlerts ? db
         .select({
           id: alerts.id,
           orgId: alerts.orgId,
@@ -1963,8 +1993,8 @@ mobileRoutes.get(
         .leftJoin(devices, eq(alerts.deviceId, devices.id))
         .where(alertWhere)
         .orderBy(desc(alerts.triggeredAt))
-        .limit(perKind),
-      db
+        .limit(perKind) : Promise.resolve([]),
+      canUseAi ? db
         .select({
           id: aiSessions.id,
           orgId: aiSessions.orgId,
@@ -1977,7 +2007,7 @@ mobileRoutes.get(
         .from(aiSessions)
         .where(sessionWhere)
         .orderBy(desc(aiSessions.lastActivityAt))
-        .limit(perKind)
+        .limit(perKind) : Promise.resolve([])
     ]);
 
     const severityRank: Record<string, number> = {

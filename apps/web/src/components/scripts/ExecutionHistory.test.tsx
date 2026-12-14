@@ -61,6 +61,11 @@ describe('ExecutionHistory filter selects accessible name (#7156)', () => {
 });
 
 describe('ExecutionHistory', () => {
+  it('shows the device of each run as a link to the device record', () => {
+    render(<ExecutionHistory executions={rows} />);
+    expect(screen.getByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
+  });
+
   it('filters on a search term without throwing when scriptName or deviceHostname is missing', () => {
     render(<ExecutionHistory executions={rows} />);
 
@@ -204,5 +209,58 @@ describe('ExecutionHistory pending/duration rendering', () => {
 
     const row = bodyRows()[0];
     expect(within(row).getByText('1m 0s')).toBeInTheDocument();
+  });
+});
+
+// #9563 — the row chip on /scripts/:id/executions used to read "Queued —
+// device offline" for every queued run; it now follows the device's status.
+describe('ExecutionHistory queued label follows the device status (#9563)', () => {
+  const queuedRow = (deviceStatus?: string) => [{
+    id: 'q1',
+    scriptId: 's1',
+    scriptName: 'Disk Cleanup',
+    deviceId: 'd1',
+    deviceHostname: 'alpha-01',
+    status: 'queued',
+    startedAt: null,
+    deviceStatus,
+  }] as unknown as ScriptExecution[];
+
+  it('an online device reads awaiting pickup, not offline', () => {
+    render(<ExecutionHistory executions={queuedRow('online')} />);
+    expect(within(bodyRows()[0]!).getByText('Queued — awaiting pickup')).toBeInTheDocument();
+    expect(screen.queryByText(/device offline/i)).toBeNull();
+  });
+
+  it('an offline device reads device offline', () => {
+    render(<ExecutionHistory executions={queuedRow('offline')} />);
+    expect(within(bodyRows()[0]!).getByText('Queued — device offline')).toBeInTheDocument();
+  });
+});
+
+// #13159 — list rows: a run cancelled before delivery has no duration/exit code;
+// one stopped while running keeps both.
+describe('ExecutionHistory cancelled rows (#13159)', () => {
+  const cancelledRows = [
+    {
+      id: 'q1', scriptId: 's1', scriptName: 'Clear Temp', deviceId: 'd1', deviceHostname: 'offline-01',
+      status: 'cancelled', cancelState: 'confirmed', cancelPrevStatus: 'queued',
+      startedAt: '2026-12-04T09:00:00.000Z', completedAt: '2026-12-04T09:00:23.000Z',
+    },
+    {
+      id: 'r1', scriptId: 's2', scriptName: 'Long Job', deviceId: 'd2', deviceHostname: 'online-02',
+      status: 'cancelled', cancelState: 'confirmed', cancelPrevStatus: 'running',
+      startedAt: '2026-12-04T10:00:00.000Z', completedAt: '2026-12-04T10:02:05.000Z', exitCode: 137,
+    },
+  ] as unknown as ScriptExecution[];
+
+  it('shows "Did not run" for the queued-cancelled row and real data for the running-cancelled row', () => {
+    render(<ExecutionHistory executions={cancelledRows} />);
+    const [queued, running] = bodyRows();
+    expect(within(queued).getByText('Did not run')).toBeInTheDocument();
+    expect(within(queued).queryByText('23s')).not.toBeInTheDocument();
+    expect(within(running).getByText('2m 5s')).toBeInTheDocument();
+    expect(within(running).getByText('137')).toBeInTheDocument();
+    expect(within(running).queryByText('Did not run')).not.toBeInTheDocument();
   });
 });

@@ -24,6 +24,7 @@
  * the hierarchy resolution, device resolution — is real.
  */
 import './setup';
+import { processAtScanTime } from './scheduleClock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { eq, inArray } from 'drizzle-orm';
@@ -63,9 +64,12 @@ import {
   configPolicyFeatureLinks,
   configPolicyAssignments,
   configPolicyAutomations,
+  deviceCommands,
   devices,
 } from '../../db/schema';
+import { executeConfigPolicyAutomationRun, recordConfigPolicyAutomationRun } from '../../services/automationRuntime';
 import { __testOnly, collectDueConfigPolicyScheduleDispatches } from '../../jobs/automationWorker';
+import { automationRuns as automationRunsTable } from '../../db/schema';
 import { scanScheduledAutomations } from '../../services/featureConfigResolver';
 import { createPartner, createOrganization, createSite } from './db-utils';
 
@@ -218,6 +222,16 @@ function triggerJobData(dispatch: { configPolicyAutomationId: string; configPoli
   } as never;
 }
 
+
+async function recordedTargets(runId: string): Promise<string[] | null> {
+  const [row] = await withDbAccessContext(SYSTEM_CTX, () => db
+    .select({ targetDeviceIds: automationRunsTable.targetDeviceIds })
+    .from(automationRunsTable)
+    .where(eq(automationRunsTable.id, runId))
+    .limit(1));
+  return row?.targetDeviceIds ?? null;
+}
+
 describe('config policy inheritance — automation execution identity (live DB)', () => {
   it('one inherited automation, two children: two dispatches with distinct job ids, each scoped to its own org', async () => {
     const partner = await createPartner();
@@ -246,7 +260,7 @@ describe('config policy inheritance — automation execution identity (live DB)'
 
     for (const dispatch of dispatches) {
       await withDbAccessContext(SYSTEM_CTX, () =>
-        processTriggerConfigPolicySchedule(triggerJobData(dispatch)));
+        processAtScanTime(processTriggerConfigPolicySchedule, triggerJobData(dispatch)));
     }
 
     const runJobs = recordedJobs.filter((j) => j.name === 'execute-config-policy-run');
@@ -264,10 +278,12 @@ describe('config policy inheritance — automation execution identity (live DB)'
     ].sort());
     expect(jobIds.every((jobId) => jobId !== undefined && !jobId.includes(':'))).toBe(true);
 
-    // Each run carries its own assigned policy and only its own org's device.
+    // Each run carries its own assigned policy and only its own org's device,
+    // recorded on the run row the job names.
     const byPolicy = new Map(runJobs.map((j) => [j.data.configPolicyId as string, j.data]));
-    expect(byPolicy.get(childA)!.targetDeviceIds).toEqual([deviceA]);
-    expect(byPolicy.get(childB)!.targetDeviceIds).toEqual([deviceB]);
+    expect(await recordedTargets(byPolicy.get(childA)!.runId as string)).toEqual([deviceA]);
+    expect(await recordedTargets(byPolicy.get(childB)!.runId as string)).toEqual([deviceB]);
+    expect(byPolicy.get(childA)!.targetDeviceIds).toBeUndefined();
   });
 
   it('a device covered by BOTH the parent and the child runs the automation once', async () => {
@@ -289,7 +305,7 @@ describe('config policy inheritance — automation execution identity (live DB)'
 
     for (const dispatch of dispatches) {
       await withDbAccessContext(SYSTEM_CTX, () =>
-        processTriggerConfigPolicySchedule(triggerJobData(dispatch)));
+        processAtScanTime(processTriggerConfigPolicySchedule, triggerJobData(dispatch)));
     }
 
     const runJobs = recordedJobs.filter((j) => j.name === 'execute-config-policy-run');
@@ -298,7 +314,100 @@ describe('config policy inheritance — automation execution identity (live DB)'
     // hierarchy, so the child's assignment is the winning one.
     expect(runJobs).toHaveLength(1);
     expect(runJobs[0]!.data.configPolicyId).toBe(child);
-    expect(runJobs[0]!.data.targetDeviceIds).toEqual([device]);
+    expect(await recordedTargets(runJobs[0]!.data.runId as string)).toEqual([device]);
+  });
+
+  it('a recorded config-policy run dispatches only to the devices on its run row, not extra devices the caller names', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const recordedDevice = await seedDevice(org.id, site.id);
+    const extraDevice = await seedDevice(org.id, site.id);
+    const policy = await seedPolicy({ orgId: org.id, name: 'Recorded run policy' });
+    const automationId = await seedScheduledAutomation(policy, 'Recorded run');
+    await seedAssignment(policy, 'organization', org.id);
+    const cpAutomation = await withDbAccessContext(SYSTEM_CTX, async () => {
+      const [row] = await db.update(configPolicyAutomations)
+        .set({ actions: [{ type: 'execute_command', command: 'synthetic-recorded-cp-run' }] })
+        .where(eq(configPolicyAutomations.id, automationId))
+        .returning();
+      return row!;
+    });
+
+    const occurrenceKey = `${automationId}:schedule:${SLOT_KEY}`;
+    const recorded = await recordConfigPolicyAutomationRun({
+      automation: cpAutomation,
+      configPolicyId: policy,
+      targetDeviceIds: [recordedDevice],
+      triggeredBy: `schedule:${SLOT_KEY}`,
+      occurrenceKey,
+    });
+    expect(await recordedTargets(recorded.runId)).toEqual([recordedDevice]);
+
+    const outcome = await withDbAccessContext(SYSTEM_CTX, () => executeConfigPolicyAutomationRun(
+      cpAutomation, policy, [recordedDevice, extraDevice], `schedule:${SLOT_KEY}`, { occurrenceKey }));
+    expect(outcome.runId).toBe(recorded.runId);
+
+    const commands = await withDbAccessContext(SYSTEM_CTX, () => db
+      .select({ deviceId: deviceCommands.deviceId })
+      .from(deviceCommands)
+      .where(inArray(deviceCommands.deviceId, [recordedDevice, extraDevice])));
+    expect(commands).toEqual([{ deviceId: recordedDevice }]);
+    // The shared cleanup deletes devices; the command this test caused goes first.
+    await withDbAccessContext(SYSTEM_CTX, () =>
+      db.delete(deviceCommands).where(inArray(deviceCommands.deviceId, [recordedDevice, extraDevice])));
+  });
+
+  it('two executes of one recorded run with different job ids: exactly one runs it', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const device = await seedDevice(org.id, site.id);
+    const policy = await seedPolicy({ orgId: org.id, name: 'Claimed run policy' });
+    const automationId = await seedScheduledAutomation(policy, 'Claimed run');
+    await seedAssignment(policy, 'organization', org.id);
+    const cpAutomation = await withDbAccessContext(SYSTEM_CTX, async () => {
+      const [row] = await db.update(configPolicyAutomations)
+        .set({ actions: [{ type: 'execute_command', command: 'synthetic-claimed-cp-run' }] })
+        .where(eq(configPolicyAutomations.id, automationId))
+        .returning();
+      return row!;
+    });
+    const recorded = await recordConfigPolicyAutomationRun({
+      automation: cpAutomation,
+      configPolicyId: policy,
+      targetDeviceIds: [device],
+      triggeredBy: `schedule:${SLOT_KEY}`,
+      occurrenceKey: `${automationId}:schedule:${SLOT_KEY}`,
+    });
+    const data = {
+      type: 'execute-config-policy-run' as const,
+      configPolicyAutomationId: automationId,
+      configPolicyId: policy,
+      runId: recorded.runId,
+    };
+
+    const results = await Promise.all([
+      __testOnly.processExecuteConfigPolicyRun(data, 'cp-run-job-a'),
+      __testOnly.processExecuteConfigPolicyRun(data, 'cp-run-job-b'),
+    ]);
+
+    const commands = await withDbAccessContext(SYSTEM_CTX, () => db
+      .select({ deviceId: deviceCommands.deviceId })
+      .from(deviceCommands)
+      .where(eq(deviceCommands.deviceId, device)));
+    await withDbAccessContext(SYSTEM_CTX, () =>
+      db.delete(deviceCommands).where(eq(deviceCommands.deviceId, device)));
+    expect(commands).toEqual([{ deviceId: device }]);
+    expect(results.filter((r) => r.runId === recorded.runId)).toHaveLength(1);
+    expect(results.filter((r) => r.skipped === 'run_execution_claimed')).toHaveLength(1);
+
+    // The job holding the claim can run it again (a stalled-job re-run); the
+    // finished run is a no-op. Any other job id stays refused.
+    const winner = results[0]!.runId ? 'cp-run-job-a' : 'cp-run-job-b';
+    const loser = winner === 'cp-run-job-a' ? 'cp-run-job-b' : 'cp-run-job-a';
+    expect(await __testOnly.processExecuteConfigPolicyRun(data, winner)).toEqual({ runId: recorded.runId });
+    expect(await __testOnly.processExecuteConfigPolicyRun(data, loser)).toEqual({ skipped: 'run_execution_claimed' });
   });
 
   it('a child that authors its OWN automation link no longer runs the parent\'s', async () => {
@@ -337,7 +446,7 @@ describe('config policy inheritance — automation execution identity (live DB)'
     await seedScheduledAutomation(child, 'Child reboot');
 
     const result = await withDbAccessContext(SYSTEM_CTX, () =>
-      processTriggerConfigPolicySchedule(triggerJobData(dispatch!)));
+      processAtScanTime(processTriggerConfigPolicySchedule, triggerJobData(dispatch!)));
 
     expect(result).toEqual({ skipped: 'automation_not_effective_for_policy' });
     expect(recordedJobs.filter((j) => j.name === 'execute-config-policy-run')).toHaveLength(0);
@@ -363,7 +472,7 @@ describe('config policy inheritance — automation execution identity (live DB)'
         .where(eq(configurationPolicies.id, child)));
 
     const result = await withDbAccessContext(SYSTEM_CTX, () =>
-      processTriggerConfigPolicySchedule(triggerJobData(dispatch!)));
+      processAtScanTime(processTriggerConfigPolicySchedule, triggerJobData(dispatch!)));
 
     expect(result).toEqual({ skipped: 'config_policy_inactive' });
     expect(recordedJobs.filter((j) => j.name === 'execute-config-policy-run')).toHaveLength(0);

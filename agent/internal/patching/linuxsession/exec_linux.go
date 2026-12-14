@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 // loginctlTimeout bounds each loginctl invocation. logind can wedge; the reboot
@@ -80,6 +82,22 @@ func List(ctx context.Context) ([]GraphicalSession, error) {
 				s.Display = socket
 			}
 		}
+		if s.Type == TypeWayland || s.Display == "" || s.XAuthority == "" {
+			display, xauthority := userManagerEnv(ctx, s)
+			if s.Type == TypeWayland {
+				s.XWaylandDisplay = display
+			} else if s.Display == "" {
+				s.Display = display
+			}
+			if s.XAuthority == "" {
+				s.XAuthority = xauthority
+			}
+		}
+		if s.Display == "" {
+			// An x11 session neither logind nor the user's manager could place:
+			// there is nothing to connect to.
+			continue
+		}
 		sessions = append(sessions, s)
 		if len(sessions) >= maxSessions {
 			break
@@ -134,6 +152,23 @@ func resolveWaylandSocket(s GraphicalSession) string {
 	return best
 }
 
+// userManagerEnv asks the session user's systemd manager for DISPLAY and
+// XAUTHORITY. It runs as that user, through Command, so it reaches their
+// manager over their own bus with no root privilege. Best-effort: "" on failure.
+func userManagerEnv(ctx context.Context, s GraphicalSession) (display, xauthority string) {
+	ctx, cancel := context.WithTimeout(ctx, loginctlTimeout)
+	defer cancel()
+	cmd, err := s.Command(ctx, "systemctl", "--user", "show-environment")
+	if err != nil {
+		return "", ""
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return "", ""
+	}
+	return ParseUserManagerEnv(string(out))
+}
+
 // listSessionIDs returns the ids `loginctl list-sessions` reports, capped.
 func listSessionIDs(ctx context.Context, loginctl string) ([]string, error) {
 	out, err := runLoginctl(ctx, loginctl, "list-sessions", "--no-legend", "--no-pager")
@@ -161,7 +196,7 @@ func listSessionIDs(ctx context.Context, loginctl string) ([]string, error) {
 func runLoginctl(ctx context.Context, loginctl string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginctlTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, loginctl, args...)
+	cmd := procspawn.CommandContext(ctx, loginctl, args...)
 	// A fixed environment for the same reason CommandEnv builds one: loginctl
 	// reads $XDG_SESSION_ID and friends, and the daemon's copies are not the
 	// ones we are asking about.
@@ -223,7 +258,7 @@ func (s GraphicalSession) Command(ctx context.Context, name string, args ...stri
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := procspawn.CommandContext(ctx, path, args...)
 	cmd.Env = s.CommandEnv()
 	// Never the user's home, and never the daemon's cwd. This path writes no
 	// files at all; "/" is simply the least interesting place to stand.
@@ -238,6 +273,7 @@ func (s GraphicalSession) Command(ctx context.Context, name string, args ...stri
 			return nil, err
 		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: cred}
+		procspawn.Prepare(cmd)
 	case uint64(euid) == uid:
 		// Already the session user — a user-mode agent, or a developer run.
 		// Nothing to drop.

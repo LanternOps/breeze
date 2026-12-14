@@ -1,3 +1,4 @@
+import type { ContactCreatedVia } from '@breeze/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { contacts } from '../../db/schema/contacts';
 import { INBOUND_CONTACT_LOCK_NAMESPACE } from '../inboundEmail/resolveOrg';
@@ -33,6 +34,8 @@ export interface LinkLoginToContactInput {
   name?: string | null;
   /** The acting Breeze user, or `{ userId: null }` for a self-provisioning login. */
   actor: ContactActor;
+  /** Where a contact this CREATES came from. An existing matched contact keeps its own value. */
+  createdVia: ContactCreatedVia;
   /**
    * Roles stamped on a contact this CREATES. Defaults to `['portal']`.
    *
@@ -161,7 +164,7 @@ export async function linkLoginToContact(
 
   const created = await createContact(
     exec,
-    { orgId: input.orgId, email: normalized, name: input.name ?? null, roles: createRoles },
+    { orgId: input.orgId, email: normalized, name: input.name ?? null, roles: createRoles, createdVia: input.createdVia },
     input.actor,
   );
   return { contactId: created.id, outcome: 'created' };

@@ -1,4 +1,32 @@
 {
+  "ticketReply": {
+    "osAccount": "İşletim sistemi hesabı",
+    "closeLive": "Canlı bağlantıdan ayrılıp Bilet yanıtı panelini kapatmak istiyor musunuz?",
+    "live": "Canlı",
+    "notifyHolder": "İlgili kişiye bildirim gönderilecek.",
+    "stillLive": "Hâlâ canlı bağlantıdasınız: <ticket/>.",
+    "otherTicket": "başka bir bilet",
+    "leaveThere": "Oradaki canlı bağlantıdan ayrıl",
+    "newTicket": "yeni bilet",
+    "closed": "Bu bilet kapalı.",
+    "merged": "Bu bilet başka bir biletle birleştirildi.",
+    "continued": "Görüşme başka bir bilette devam etti.",
+    "noPermission": "Artık bu bilete erişiminiz yok.",
+    "putAway": "Gizle",
+    "loadFailed": "Bu bilet yüklenemedi.",
+    "viaAssist": "Breeze Assist üzerinden",
+    "open": "Bileti aç",
+    "attachAgain": "Bazı dosyaların yüklenmesi tamamlanmadı. Yanıtı göndermeden önce bu dosyaları yeniden ekleyin."
+  },
+  "source": {
+    "portal": "Portal üzerinden",
+    "email": "E-posta ile",
+    "alert": "Uyarıdan",
+    "manual": "Elle oluşturuldu",
+    "api": "API üzerinden",
+    "ai": "Yapay zeka ile",
+    "assist": "Breeze Assist üzerinden"
+  },
   "timesheet": {
     "workTypeColumn": "İş türü"
   },
@@ -20,6 +48,7 @@
     "state": {
       "met": "Buluştuk",
       "notMet": "Karşılanılmadı",
+      "metLate": "Geç karşılandı",
       "breached": "İhlal edildi",
       "pausedLeft": "Duraklatıldı · {{relative}} kaldı",
       "left": "{{relative}} kaldı"
@@ -34,6 +63,12 @@
     "button": "Hazır yanıt"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Önceki sohbetler",
+      "empty": "Önceki sohbet yok.",
+      "readOnly": "Önceki sohbetler salt okunurdur. Yeni bir konuşma için “Sohbeti başlat” seçeneğini kullanın.",
+      "ended": "Sona erdi"
+    },
     "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",
@@ -53,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} okunmamış yanıt",
+    "unreadReplies_other": "{{count}} okunmamış yanıt",
+    "emptyUnreadReplies": "Okunmamış yanıtı olan bilet yok.",
+    "clearUnreadReplies": "Tüm biletleri göster",
     "empty": "Bilet eşleşmesi yok.",
     "clearFilters": "Filtreleri temizle",
     "ariaLabel": "Bilet kuyruğu",
@@ -81,7 +120,13 @@
       "high": "Yüksek",
       "normal": "Normal",
       "low": "Düşük"
-    }
+    },
+    "checklistProgress": "{{done}}/{{total}} adım",
+    "checklistTitle": "Kontrol listesi: {{total}} adımın {{done}} tanesi tamamlandı",
+    "merged": "Birleştirildi",
+    "ageTitle": "Açılış {{created}} · Güncelleme {{updated}}",
+    "imported": "İçe aktarıldı",
+    "wantsPerson": "Bir kişiyle görüşmek istiyor"
   },
   "ticketArchivedList": {
     "emptyTitle": "Arşivlenmiş bilet yok.",
@@ -117,6 +162,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden",
+      "email": "{{name}} adlı kişiye yanıt ver · e-posta ile"
+    },
+    "pendingSend": "Gönderiliyor…",
+    "failedSend": "Gönderilemedi: {{error}}",
+    "dismissSend": "Kapat",
     "reply": "Yanıtla",
     "internalNote": "Dahili not",
     "internalBanner": "Dahili: istekte bulunan kişi tarafından görülemez",
@@ -133,11 +185,37 @@
       "remove": "Dosyayı kaldır",
       "tooMany": "Bir yoruma en fazla {{max}} dosya ekleyebilirsiniz.",
       "tooLarge": "{{name}} 10 MB sınırını aşıyor.",
-      "sentWithoutAttachment_one": "Not gönderildi, ancak ek eklenemedi. Yeniden deneyin veya kaldırın.",
-      "sentWithoutAttachment_other": "Not gönderildi, ancak {{count}} ek eklenemedi. Yeniden deneyin veya kaldırın."
+      "rejectedType": "{{name}} eklenmedi: yalnızca JPEG, PNG, WebP görselleri ve PDF dosyaları desteklenir.",
+      "rejectedEmpty": "{{name}} eklenmedi: dosya boş.",
+      "sentWithoutAttachmentReply_one": "Yanıt gönderildi, ancak ek eklenemedi. Yeniden deneyin veya kaldırın.",
+      "sentWithoutAttachmentNote_one": "Not gönderildi, ancak ek eklenemedi. Yeniden deneyin veya kaldırın.",
+      "sentWithoutAttachmentReply_other": "Yanıt gönderildi, ancak {{count}} ek eklenemedi. Yeniden deneyin veya kaldırın.",
+      "sentWithoutAttachmentNote_other": "Not gönderildi, ancak {{count}} ek eklenemedi. Yeniden deneyin veya kaldırın.",
+      "rejectedTicketDeleted": "{{name}} eklenmedi: bu talep silindi.",
+      "rejectedTicketMerged": "{{name}} eklenmedi: bu talep başka bir talepla birleştirildi.",
+      "rejectedNotFound": "{{name}} eklenmedi: talep bulunamadı.",
+      "rejectedMalformed": "{{name}} eklenmedi: yükleme hatalı biçimlendirilmişti. Yeniden eklemeyi deneyin.",
+      "openMergedTicket": "Birleştirilen talebi aç",
+      "notKept_one": "1 ek bu taslakla birlikte saklanmadı ({{names}}). Yeniden ekleyin veya onsuz göndermek için uyarıyı kapatın.",
+      "notKept_other": "{{count}} ek bu taslakla birlikte saklanmadı ({{names}}). Yeniden ekleyin veya onlarsız göndermek için uyarıyı kapatın.",
+      "notKeptDismiss": "Kapat"
+    },
+    "modeLabel": "Yorum görünürlüğü",
+    "recipient": {
+      "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-posta",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} bu talebi başlattı",
+    "startedRequestUnnamed": "Bir teknisyen bu talebi başlattı",
+    "showEarlier": "Önceki mesajları göster",
+    "aiReplyBadge": "Yapay zeka asistanı",
+    "aiReplyApprovedBy": "{{name}} tarafından onaylandı",
     "empty": "Henüz etkinlik yok.",
     "commentDeleted": "{{author}} — silindi",
     "commentFallback": "Bir yorum",
@@ -173,7 +251,9 @@
       "broken": "{{name}} yüklenemedi",
       "open": "Eki aç",
       "remove": "Eki kaldır"
-    }
+    },
+    "mergedFrom": "{{number}} biletinden",
+    "mergedFromUnknown": "birleştirilmiş bir biletten"
   },
   "ticketPartsCard": {
     "title": "Parçalar",
@@ -233,6 +313,9 @@
     },
     "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
     "includedMinutes": "{{hours}} sa sözleşmeye dahil",
+    "laborBreakdown": "{{hours}} sa × {{rate}} = {{amount}}",
+    "laborRule": "Her kayıt, saate yuvarlanan dakikaları (2 ondalık) × ücreti üzerinden faturalanır.",
+    "noTimeAccess": "Bu biletin zaman kayıtlarını görüntüleme izniniz yok.",
     "missingRateCount_one": "1 kayıtta saatlik ücret yok — yukarıdaki tutara dahil değil",
     "missingRateCount_other": "{{count}} kayıtta saatlik ücret yok — yukarıdaki tutara dahil değil",
     "deleteEntry": "{{tech}} tarafından girilen {{duration}} zaman girişini sil",
@@ -245,7 +328,8 @@
       "deleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
       "notFound": "Bu giriş artık mevcut değil."
     },
-    "deleteEntryWithDescription": "{{tech}} tarafından girilen {{duration}} zaman girişini sil: {{description}}"
+    "deleteEntryWithDescription": "{{tech}} tarafından girilen {{duration}} zaman girişini sil: {{description}}",
+    "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür."
   },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",
@@ -303,12 +387,15 @@
       "normal": "Normal",
       "high": "Yüksek",
       "urgent": "Acil"
-    }
+    },
+    "type": "Tür"
   },
   "ticketFormFields": {
     "selectPlaceholder": "Seçin…"
   },
   "ticketsPage": {
+    "unreadReplies": "Okunmamış yanıtlar",
+    "waitingForTechnician": "Teknisyen bekleniyor",
     "title": "Biletler",
     "createTicket": "Bilet oluştur",
     "reviewQueue": "İnceleme kuyruğu",
@@ -329,6 +416,11 @@
     "selectedCount_other": "{{count}} seçildi",
     "clearSelection": "Temizle",
     "noSelection": "Bir bilet seçin. Taşımak için j/k'yi, genişletmek için Enter'ı kullanın.",
+    "ticketNotInView": "{{number}} numaralı bilet bu görünümde değil.",
+    "movedToClosed": {
+      "message": "{{status}} — artık {{tab}} altında",
+      "view": "{{tab}} içinde görüntüle"
+    },
     "ticketingSettings": "Biletleme ayarları",
     "assignFailed": "Atama başarısız oldu. Tekrar dene.",
     "assignedToYou": "Size atandı",
@@ -345,6 +437,7 @@
       "triage": "Triyaj sırası",
       "newest": "Önce en yeni",
       "oldest": "Önce en eski",
+      "updated": "Son güncellenen",
       "due": "Son tarih"
     },
     "priority": {
@@ -398,13 +491,30 @@
       "title_other": "{{count}} bilet silinsin mi?",
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
       "confirm": "Biletleri sil"
-    }
+    },
+    "filterByType": "Türe göre filtrele",
+    "allTypes": "Tüm türler",
+    "showMerged": "Birleştirilenleri göster",
+    "shortcutsButton": "Kısayollar",
+    "announce": {
+      "ticket": "{{number}} {{subject}}, {{priority}} öncelik",
+      "ticketWithSla": "{{number}} {{subject}}, {{priority}} öncelik, {{sla}}",
+      "sla": {
+        "ok": "SLA: {{relative}} kaldı",
+        "atRisk": "SLA risk altında, {{relative}} kaldı",
+        "paused": "SLA duraklatıldı, {{relative}} kaldı",
+        "breached": "SLA ihlal edildi"
+      }
+    },
+    "importTickets": "Biletleri içe aktar",
+    "importedOnly": "Yalnızca içe aktarılanlar"
   },
   "ticketWorkbench": {
     "notFound": "Bilet bulunamadı. Silinmiş olabilir veya erişiminiz olmayabilir.",
     "loadFailed": "Bilet yüklenemedi.",
     "backToQueue": "Sıraya geri dön",
     "ticketSubject": "Bilet konusu",
+    "subjectEditButton": "Konuyu düzenle",
     "openFullPage": "Tam sayfayı aç",
     "priorityLabel": "Öncelik",
     "categoryLabel": "Kategori",
@@ -451,7 +561,9 @@
       "allMissingRate": "Hiçbir şey faturalanamadı: bu biletteki her faturalanabilir zaman kaydının saatlik ücreti eksik.",
       "missingRateHeading": "Saatlik ücreti olmayan zaman kayıtları (faturalanmadı — bir ücret belirleyip faturayı yeniden oluşturun):",
       "missingRateEntry": "{{description}} — {{hours}} sa",
-      "setRate": "Zaman çizelgesinde bir ücret belirle"
+      "setRate": "Zaman çizelgesinde bir ücret belirle",
+      "heldForHourBlock_one": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak.",
+      "heldForHourBlock_other": "{{count}} zaman kaydı ({{hours}} saat) bu kuruluşun saat paketi için bekletiliyor ve paket dönemi kapandığında faturalanacak."
     },
     "move": {
       "open": "Başka bir kuruluşa taşıyın…",
@@ -462,6 +574,101 @@
       "blockedCurrency": "Bu bilette {{sourceCurrency}} ile fiyatlandırılmış {{timeCount}} faturalanmamış zaman kaydı ve {{partCount}} faturalanmamış parça var, ancak {{targetOrg}} {{targetCurrency}} ile faturalandırıyor. Önce bunları faturalandırın ya da yine de taşıyın: tutarlar {{sourceCurrency}} olarak kalır ve yalnızca {{sourceCurrency}} taslağında faturalandırılabilir.",
       "acceptCurrency": "Bu tutarların {{sourceCurrency}} olarak kalacağını ve dönüştürülmeyeceğini anlıyorum.",
       "moveAnyway": "Yine de taşı"
+    },
+    "merge": {
+      "open": "Birleştir…",
+      "title": "{{number}} biletini başka bir biletle birleştir",
+      "description": "{{number}} biletinin yorumları, süreleri, parçaları ve bağlantıları seçtiğiniz bilete taşınır. Ardından {{number}} kapatılır ve o bileti gösterir.",
+      "pickerLabel": "Hedef bilet",
+      "searchPlaceholder": "Numaraya veya konuya göre ara",
+      "pickerHint": "Yalnızca bu kuruluşun açık biletleri, en eskiden başlayarak listelenir.",
+      "pickerHintAll": "Bu kuruluştaki açık, çözülmüş ve kapatılmış talepler, en eskiden başlayarak listelenir.",
+      "includeClosed": "Çözülmüş ve kapatılmış talepleri dahil et",
+      "reopenFirst": "{{number}} kapatılmış. Yanıtların doğru eşleşmesi için içine birleştirmeden önce yeniden açın.",
+      "reopen": "{{number}} talebini yeniden aç",
+      "reopening": "Yeniden açılıyor…",
+      "reopened": "{{number}} yeniden açıldı.",
+      "reopenFailed": "Talep yeniden açılamadı.",
+      "loading": "Biletler yükleniyor…",
+      "candidatesFailed": "Biletler yüklenemedi. İletişim kutusunu kapatıp tekrar deneyin.",
+      "noCandidates": "Bu kuruluşta başka açık bilet yok.",
+      "noCandidatesAll": "Bu kuruluşta başka talep yok.",
+      "previewLoading": "Birleştirme kontrol ediliyor…",
+      "previewFailed": "Bu birleştirme kontrol edilemedi. Yeniden denemek için bileti tekrar seçin.",
+      "side": {
+        "source": "Bu bilet",
+        "survivor": "Hedef",
+        "both": "Her iki bilet"
+      },
+      "refusal": {
+        "MERGE_SAME_TICKET": "Bir bilet kendisiyle birleştirilemez.",
+        "MERGE_CROSS_ORG": "Her iki bilet de aynı kuruluşa ait olmalıdır.",
+        "MERGE_SOURCE_INELIGIBLE": "Bu bilet birleştirilemez (silinmiş veya zaten birleştirilmiş).",
+        "MERGE_SURVIVOR_INELIGIBLE": "Hedef birleştirme alamaz (kapalı, silinmiş veya zaten birleştirilmiş).",
+        "MERGE_DELIVERABLE_PINNED": "Bir hizmet teslimatına bağlı bilet birleştirilemez.",
+        "MERGE_IMPORT_WINDOW": "Açık bir içe aktarma penceresindeki bilet birleştirilemez.",
+        "MERGE_APPROVAL_STATE": "Onay talebi veya bütçesi olan biletler birleştirilemez.",
+        "MERGE_WORK_KIND_MISMATCH": "Destek işi ile proje işi birleştirilemez.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Breeze Assist üzerinden gönderilen bir talep yalnızca aynı kişinin aynı bilgisayardan gönderdiği başka bir taleple birleştirilebilir.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Aynı yanıt ikisine de gönderildiği için bu iki talep birleştirilemez. Talep sahibinden yanıtı yeniden göndermesini isteyin veya talepleri ayrı tutun.",
+        "MERGE_PENDING_INTENTS": "Bu biletin bekleyen yapay zeka eylemleri var. Bitmelerini bekleyin veya iptal edin.",
+        "ORG_MERGING": "Bu kuruluş birleştiriliyor. Daha sonra tekrar deneyin.",
+        "MERGE_SCOPE_DENIED": "Bu biletlerden birindeki bir cihaza veya konuma erişiminiz yok."
+      },
+      "suggested": "{{number}} daha eski; genellikle korunması gereken odur.",
+      "movesTo": "{{number}} biletine taşınır",
+      "nothingMoves": "Başka hiçbir şey taşınmaz.",
+      "counts": {
+        "ticket_comments": "Yorumlar: {{count}}",
+        "time_entries": "Zaman kayıtları: {{count}}",
+        "ticket_parts": "Parçalar: {{count}}",
+        "ticket_alert_links": "Uyarı bağlantıları: {{count}}",
+        "ticket_attachments": "Ekler: {{count}}",
+        "ticket_email_links": "E-posta bağlantıları: {{count}}",
+        "ticket_checklist_items": "Kontrol listesi öğeleri: {{count}}",
+        "ticket_external_refs": "Dış referanslar: {{count}}",
+        "ticket_links": "Bilet bağlantıları: {{count}}",
+        "device_vulnerabilities": "Güvenlik açıkları: {{count}}",
+        "organization_key_dates": "Önemli tarih hatırlatıcıları: {{count}}",
+        "service_deliverable_occurrences": "Teslimat oluşumları: {{count}}",
+        "ai_operator_task_targets": "Yapay zekâ görevi hedefleri: {{count}}",
+        "ticket_drafts": "Atılan taslaklar: {{count}}"
+      },
+      "droppedHeading": "Kaldırılan bağlantılar",
+      "dropped": {
+        "between_pair": "iki bilet arasındaki bağlantı",
+        "pair_unique": "hedefte zaten bulunan bir bağlantının kopyası",
+        "self": "kendisini gösterirdi",
+        "canonical_duplicate": "yeniden sıralamadan sonra kopya",
+        "cycle": "bir döngü oluştururdu",
+        "limit": "bilet başına bağlantı sınırını aşıyor"
+      },
+      "retained": "{{number}} üzerinde kalır: {{name}}",
+      "anIntegration": "bir entegrasyon",
+      "device": {
+        "keeps": "Birleştirilen bilet {{device}} cihazını korur.",
+        "takes": "Birleştirilen bilet {{device}} cihazını alır.",
+        "unknown": "başka bir cihaz"
+      },
+      "requesterAccess": "{{source}} biletinin istek sahibi, portalda {{survivor}} biletinin herkese açık yazışmasını görür ve oradan yanıt verebilir.",
+      "notify": "{{number}} biletinin istek sahibine talebinin birleştirildiğini e-postayla bildir",
+      "noRequester": "{{number}} biletinin e-posta gönderilecek bir istek sahibi yok.",
+      "warning": "Bu işlem geri alınamaz. {{source}} salt okunur olur ve {{survivor}} biletini gösterir.",
+      "confirm": "Birleştir",
+      "merging": "Birleştiriliyor…",
+      "failed": "Birleştirme başarısız oldu. Tekrar deneyin.",
+      "merged": "{{number}} ile birleştirildi",
+      "mfaRequired": "Biletleri birleştirmek için çok faktörlü kimlik doğrulama gerekir. MFA ile yeniden oturum açıp tekrar deneyin.",
+      "alreadyMerged": "Bu biletlerden biri zaten birleştirilmiş. Başka bir hedef seçin.",
+      "retry": "Bu biletler birleştirme sırasında değişti. Tekrar deneyin."
+    },
+    "mergedBanner": {
+      "mergedInto": "Bu bilet {{date}} tarihinde {{number}} ile birleştirildi.",
+      "pending": "Bu bilet {{date}} tarihinde başka bir biletle birleştirildi.",
+      "deleted": "Bu bilet {{date}} tarihinde, silinmiş veya göremediğiniz bir biletle birleştirildi.",
+      "open": "{{number}} aç",
+      "readOnly": "Birleştirilen biletler salt okunurdur. Birleştirildiği bilette yanıt verin.",
+      "railReadOnly": "Birleştirilen bir bilette zaman, faturalandırma ve parçalar salt okunurdur. Zamanı ve parçaları birleştirildiği bilete kaydedin."
     },
     "triage": {
       "title": "Önerilen önceliklendirme",
@@ -486,7 +693,39 @@
       "sendFailed": "Yapay zeka taslağı gönderilemedi.",
       "sent": "Taslak gönderildi",
       "discardFailed": "Yapay zeka taslağı silinemedi.",
-      "discarded": "Taslak silindi"
+      "discarded": "Taslak silindi",
+      "sendAsAi": "Yapay zeka asistanı olarak gönder",
+      "sendingAsAi": "Gönderiliyor…",
+      "reviewHint": "Yapay zeka asistanı olarak gönderilir, sizin onayınızla",
+      "recipient": "Alıcı: {{recipient}}",
+      "notApprover": "Bu yanıtı onaylayamazsınız. Benim adıma gönder seçeneğini kullanın.",
+      "heldTitle": "Yapay zeka asistanı olarak gönderilmedi",
+      "stepUpHint": "Göndermek için onaylayıcı cihazınızda onaylayın.",
+      "stepUpNeedsDevice": "Yapay zeka asistanı olarak göndermek için bir onaylayıcı cihaz kurun veya Benim adıma gönder seçeneğini kullanın.",
+      "pendingSent": "Onaylandı. Yanıt birazdan görünecek.",
+      "sentAsAi": "Yapay zekâ asistanı olarak gönderildi.",
+      "hold": {
+        "reply_requester_unverified": "Talep sahibinin kimliği doğrulanmadı, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_sensitive_topic": "Talep hassas bir konudan söz ediyor, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_class_not_allowed": "Bu tür bir yanıtı yapay zeka asistanı gönderemez.",
+        "reply_recipient_mismatch": "Yanıt talep sahibine gitmeyeceği için gönderilmedi.",
+        "reply_consecutive_limit": "Yapay zeka asistanı bu talepte art arda birkaç yanıt gönderdi.",
+        "reply_daily_cap": "Yapay zeka asistanının bugünkü yanıt sınırına ulaşıldı.",
+        "reply_loop_suspected": "Konuşma otomatik bir döngüye benziyor, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_multi_requester_ticket": "Bu talebin birden fazla talep sahibi var, bu nedenle bir teknisyen yanıtlamalı.",
+        "reply_claim_unsupported": "Taslak, talebin desteklemediği bir iddia içeriyor.",
+        "reply_intent_invalid": "Onay artık bu yanıtla eşleşmiyor. Gözden geçirip yeniden deneyin.",
+        "reply_mode_inactive": "Yapay zeka asistanı yanıtları bu kuruluş için artık inceleme modunda değil.",
+        "reply_channel_unpinned": "Bu talebin e-posta kanalı yapay zeka asistanı yanıtları için ayarlanmamış.",
+        "reply_content_disallowed": "Yanıt, izin verilmeyen bir bağlantı veya içerik barındırıyor."
+      },
+      "replyClass": {
+        "info_request": "Bilgi ister",
+        "status_update": "Durum güncellemesi",
+        "fix_confirmation": "Düzeltmenin işe yarayıp yaramadığını sorar",
+        "resolution_summary": "Çözüm özeti",
+        "other": "Diğer"
+      }
     },
     "aiProposal": {
       "postAsNote": "Özel not olarak gönder",
@@ -515,7 +754,11 @@
     },
     "device": {
       "none": "Cihaz yok",
-      "unlink": "Bağlantıyı kaldır"
+      "unlink": "Bağlantıyı kaldır",
+      "link": "Cihaz bağla",
+      "change": "Cihazı değiştir",
+      "cancel": "İptal",
+      "assigneeWarning": "Cihazı değiştirmek atanan kişiyi yeniden doğrular. Yeni cihaza erişimi olmayan teknisyenin ataması kaldırılır."
     },
     "toast": {
       "statusUpdated": "Durum güncellendi",
@@ -531,7 +774,8 @@
       "assigned": "Atandı",
       "unassigned": "Atanmamış",
       "assignFailed": "Atama başarısız oldu. Tekrar dene.",
-      "attachmentFailed": "Ek yüklenemedi."
+      "attachmentFailed": "Ek yüklenemedi.",
+      "typeUpdateFailed": "Bilet türü güncellenemedi."
     },
     "delete": {
       "failed": "Silinemedi. Tekrar dene.",
@@ -541,6 +785,51 @@
       "title": "Bu bilet silinsin mi?",
       "message": "Bu, bileti tüm kuyruklardan gizler. Bir yönetici bunu Arşivlendi kuyruğundan geri yükleyebilir.",
       "confirm": "Bileti sil"
+    },
+    "typeLabel": "Bilet türü",
+    "continuedNotice": {
+      "text": "Bu konuşma {{number}} numaralı bilette devam ediyor.",
+      "open": "{{number}} aç"
+    },
+    "assistLive": {
+      "keepOpen": "Yanıtı açık tut",
+      "held": "{{name}} canlı bağlantıda",
+      "takeOver": "Canlı bağlantıyı devral",
+      "confirmTakeOver": "Canlı bağlantıyı {{name}} adlı kişiden devralmak istiyor musunuz?",
+      "elsewhere": "{{number}} numaralı bilette canlı bağlantıdasınız.",
+      "elsewhereLink": "Canlı bağlantıda olduğunuz bilet",
+      "elsewhereUnknown": "Başka bir bilette canlı bağlantıdasınız.",
+      "switchHere": "Oradan ayrıl ve buraya katıl",
+      "continueHere": "Canlı bağlantıya burada devam et",
+      "join": "Canlı katıl",
+      "joining": "Katılınıyor…",
+      "leave": "Canlı bağlantıdan ayrıl",
+      "status": "{{name}} ile canlı bağlantıdasınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
+      "statusUnnamed": "Canlı bağlantıdasınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
+      "internalNote": "Dahili notlar dahili kalır.",
+      "tookOver": "{{name}} adlı teknisyenden devraldınız.",
+      "anotherTechnician": "Başka bir teknisyen",
+      "joinFailed": "Canlı katılım sağlanamadı",
+      "leaveFailed": "Ayrıldınız. Assist sizi bir dakikaya kadar daha gösterebilir.",
+      "refused": {
+        "ticket_closed": "Bu bilet kapalı olduğu için canlı katılım mümkün değil.",
+        "not_assist_ticket": "Bu biletin katılabileceğiniz açık bir Assist isteği yok.",
+        "presence_unavailable": "Canlı katılım şu anda kullanılamıyor. Biraz sonra yeniden deneyin."
+      },
+      "ended": {
+        "not_found": "Artık canlı bağlantıda değilsiniz: bu bilet artık sizin için kullanılabilir değil.",
+        "forbidden": "Artık canlı bağlantıda değilsiniz: bu bilete artık yanıt veremezsiniz.",
+        "not_assist_ticket": "Artık canlı bağlantıda değilsiniz: bu bilet artık bir Assist isteğine bağlı değil.",
+        "ticket_closed": "Artık canlı bağlantıda değilsiniz: bilet kapalı.",
+        "unavailable": "Artık canlı bağlantıda değilsiniz: canlı bağlantı şu anda kullanılamıyor. Biraz sonra yeniden katılın.",
+        "connection": "Artık canlı bağlantıda değilsiniz: Breeze bağlantısı koptu. Bağlantı geri geldiğinde yeniden katılın.",
+        "away": "Artık canlı bağlantıda değilsiniz çünkü bu sekme bir süre arka planda kaldı.",
+        "presence_moved": "Canlı bağlantıya başka bir cihazda devam ettiniz.",
+        "scope_changed": "Kuruluş değiştirdiğiniz için artık canlı bağlantıda değilsiniz.",
+        "ticket_merged": "Bu bilet başka bir biletle birleştirildiği için artık canlı bağlantıda değilsiniz.",
+        "ticket_continued": "Görüşme başka bir bilete taşındığı için artık canlı bağlantıda değilsiniz.",
+        "presence_taken": "{{name}} canlı bağlantıya katıldı. Artık canlı bağlantıda değilsiniz."
+      }
     }
   },
   "billingOutcome": {
@@ -551,5 +840,313 @@
     "missingRate": "Faturalandırılabilir · ücret yapılandırılmamış",
     "recalculated": "Kaydedildiğinde bu iş türü için faturalandırma yeniden hesaplanır.",
     "unavailable": "Faturalandırma sonucu kullanılamıyor"
+  },
+  "ticketApproval": {
+    "errors": {
+      "requestNotPending": "Bu onay talebi artık beklemede değil.",
+      "requestChanged": "Talep siz incelerken değişti. En son sürüm yeniden yüklendi; gözden geçirip tekrar deneyin.",
+      "requestExpired": "Bu onay talebinin süresi doldu. Yenisini göndermek için yeniden isteyin.",
+      "requestAlreadyPending": "Bu kayıtta aynı nedenle bekleyen bir onay talebi zaten var.",
+      "requestNotReaskable": "Yalnızca reddedilmiş, süresi dolmuş veya iptal edilmiş ve hâlâ bekletilen süresi olan bir talep yeniden istenebilir.",
+      "nothingHeld": "Bu kayıtta onay istenecek bekletilen süre yok.",
+      "approvalsDisabled": "Müşteri onayı bu müşteri için etkin değil.",
+      "entryNotResolvable": "Bu süre ancak onay talebi reddedildikten, süresi dolduktan veya iptal edildikten sonra silinebilir.",
+      "approvalRequestPending": "Bu kayıtta müşteriden yanıt bekleyen bir onay talebi var, bu yüzden taşınamaz. Önce talebi iptal edin veya sonuçlandırın.",
+      "sourceAwaitingApproval": "Bu faturadaki sürenin bir kısmı müşteri onayı bekliyor. Faturayı kesmeden önce onaylatın veya silin.",
+      "approvalRequired": "Bu kayıtta faturalanabilir süre izlenmeden önce müşteri onayı gerekir. Onayı kaydın Onaylar panelinden isteyin."
+    },
+    "budget": {
+      "title": "Bütçe ve onay",
+      "hours": "Bütçe (saat)",
+      "amount": "Bütçe tutarı",
+      "save": "Bütçeyi kaydet",
+      "saved": "Bütçe kaydedildi",
+      "saveFailed": "Bütçe kaydedilemedi",
+      "invalidHours": "0'dan büyük bir saat girin veya sınırsız için boş bırakın.",
+      "invalidAmount": "En fazla 2 ondalık basamaklı, 0'dan büyük bir tutar girin veya boş bırakın.",
+      "ceiling": "Üst sınır {{ceiling}}",
+      "ceilingWithExtensions": "Üst sınır {{ceiling}} (bütçe {{budget}} + {{extra}} onaylı)",
+      "noBudget": "Bütçe belirlenmedi",
+      "usedLegend": "Kullanılan {{value}}",
+      "heldLegend": "Onay bekleyen {{value}}",
+      "unpriced_one": "{{count}} bekletilen girişin henüz fiyatı yok.",
+      "unpriced_other": "{{count}} bekletilen girişin henüz fiyatı yok.",
+      "barLabel": "Bütçe kullanımı",
+      "requestApproval": "Onay iste"
+    },
+    "request": {
+      "trigger": "Neden",
+      "triggerBudget": "Bütçe aşıldı",
+      "triggerAfterHours": "Mesai dışı çalışma",
+      "extensionMinutes": "Ek dakika",
+      "extensionAmount": "Ek tutar",
+      "windowStart": "Başlangıç",
+      "windowEnd": "Bitiş",
+      "message": "Müşteriye mesaj (isteğe bağlı)",
+      "submit": "Talebi gönder",
+      "sent": "Onay talebi gönderildi",
+      "failed": "Onay talebi gönderilemedi",
+      "invalidExtension": "0'dan büyük ek dakika veya ek tutar girin.",
+      "invalidWindow": "Bir başlangıç ve bitiş seçin; bitiş başlangıçtan sonra olmalı ve en fazla 14 gün arayla olmalıdır."
+    },
+    "panel": {
+      "title": "Müşteri onayları",
+      "status": {
+        "pending": "Beklemede",
+        "approved": "Onaylandı",
+        "denied": "Reddedildi",
+        "expired": "Süresi doldu",
+        "cancelled": "İptal edildi"
+      },
+      "revision": "Revizyon {{n}}",
+      "ask": "İstenen: {{ask}}",
+      "window": "{{from}} – {{to}} arasını kapsar",
+      "expires": "Bitiş: {{when}}",
+      "heldEntries_one": "{{count}} bekletilen giriş",
+      "heldEntries_other": "{{count}} bekletilen giriş",
+      "approvers": "Onaylayanlar",
+      "notified": "Bilgilendirilenler",
+      "noneListed": "Yok",
+      "noApprover": "Kayıtlı onaylayıcı yok: bir faturalama kişisi ekleyin veya kararı müşteri adına kaydedin.",
+      "decidedByCustomer": "Karar veren: {{who}}",
+      "customerFallback": "müşteri",
+      "decidedOnBehalf": "{{user}} tarafından {{signer}} adına kaydedildi · {{method}} · {{reference}}",
+      "method": {
+        "verbal": "Sözlü",
+        "email": "E-posta",
+        "signedDocument": "İmzalı belge",
+        "other": "Diğer"
+      },
+      "cancel": "Talebi iptal et",
+      "cancelConfirmTitle": "Bu onay talebi iptal edilsin mi?",
+      "cancelConfirmMessage": "Müşteri artık yanıt veremeyecek. Zaten bekletilen süre, yeniden isteyene veya silene kadar bekletilmeye devam eder.",
+      "cancelled": "Onay talebi iptal edildi",
+      "cancelFailed": "Talep iptal edilemedi",
+      "reask": "Yeniden iste",
+      "reaskSubmit": "Tekrar gönder",
+      "reasked": "Onay talebi tekrar gönderildi",
+      "reaskFailed": "Yeniden istenemedi",
+      "record": "Kararı kaydet"
+    },
+    "record": {
+      "title": "Müşterinin kararını kaydet",
+      "intro": "Müşteri kararını Breeze dışında size ilettiyse bunu kullanın. Kayıt sizin adınıza tutulur.",
+      "target": "Revizyon {{revision}} · {{ask}}",
+      "decision": "Karar",
+      "approve": "Onaylandı",
+      "deny": "Reddedildi",
+      "method": "Nasıl iletildi?",
+      "reference": "Referans",
+      "referencePlaceholder": "ör. 12 Eki telefon görüşmesi, e-posta konusu, belge numarası",
+      "signerName": "Müşteri adı",
+      "signerEmail": "Müşteri e-postası (isteğe bağlı)",
+      "note": "Not (isteğe bağlı)",
+      "submit": "Kararı kaydet",
+      "recorded": "Karar kaydedildi",
+      "failed": "Karar kaydedilemedi"
+    },
+    "held": {
+      "chip": "Müşteri onayı bekleniyor",
+      "writeOff": "Sil",
+      "writeOffTitle": "Bekletilen süre silinsin mi?",
+      "writeOffMessage": "Bu süre, müşteri onaylamadığı için bekletiliyor. Silindiğinde ücretsiz olarak işaretlenir ve faturalanmaz.",
+      "writtenOff": "Süre silindi",
+      "writeOffFailed": "Süre silinemedi"
+    },
+    "timer": {
+      "startNonBillable": "Faturalanamaz olarak başlat"
+    },
+    "loadError": "Müşteri onayları yüklenemedi",
+    "retry": "Yeniden dene"
+  },
+  "ticketType": {
+    "incident": "Olay",
+    "service_request": "Hizmet talebi",
+    "problem": "Sorun",
+    "change": "Değişiklik Talebi"
+  },
+  "ticketLinks": {
+    "title": "İlişkili biletler",
+    "loading": "İlişkili biletler yükleniyor…",
+    "loadFailed": "İlişkili biletler yüklenemedi.",
+    "empty": "İlişkili bilet yok.",
+    "deleted": "Silindi",
+    "add": "Bilet bağla",
+    "addTitle": "Bilet bağla",
+    "linkType": "Bu bilet…",
+    "addType": {
+      "related": "şunla ilişkilidir:",
+      "caused_by": "şunun neden olduğu bir sorundur:",
+      "resolves": "şunu çözer:",
+      "duplicate_of": "şunun kopyasıdır:"
+    },
+    "searchLabel": "Bu kuruluştaki bir bileti bul",
+    "searchPlaceholder": "Numara veya konuya göre ara",
+    "searching": "Aranıyor…",
+    "searchFailed": "Arama başarısız oldu. Tekrar deneyin.",
+    "noResults": "Eşleşen bilet yok.",
+    "changePick": "Başka bir bilet seç",
+    "addSubmit": "Bağlantı ekle",
+    "adding": "Ekleniyor…",
+    "added": "Bilet bağlandı.",
+    "addFailed": "Bağlantı eklenemedi.",
+    "removed": "Bağlantı kaldırıldı.",
+    "removeFailed": "Bağlantı kaldırılamadı.",
+    "remove": "{{ticket}} bağlantısını kaldır",
+    "removeTitle": "Bağlantı kaldırılsın mı?",
+    "removeMessage": "{{ticket}} bağlantısı kaldırılsın mı? Biletlerin kendisi değişmez.",
+    "removeConfirm": "Bağlantıyı kaldır",
+    "linkedIncidents": "{{count}} bağlı olay",
+    "linkedIncidents_one": "{{count}} bağlı olay",
+    "linkedIncidents_other": "{{count}} bağlı olay",
+    "group": {
+      "caused_by": "Nedeni",
+      "causes": "Neden olduğu",
+      "resolves": "Çözdüğü",
+      "resolved_by": "Çözen",
+      "duplicate_of": "Şunun kopyası",
+      "duplicates": "Kopyaları",
+      "related": "İlişkili"
+    },
+    "errors": {
+      "ALREADY_LINKED": "Bu biletler zaten bağlı.",
+      "LINK_CYCLE": "Bu bağlantı döngüsel bir neden zinciri oluşturur.",
+      "LINK_LIMIT": "Bir biletin en fazla 50 bağlantısı olabilir; göremediğiniz biletlere olan bağlantılar da buna dahildir. Yenisini eklemeden önce bir bağlantıyı kaldırın.",
+      "SOURCE_ALREADY_DUPLICATE": "Bu bilet zaten başka bir biletin kopyası olarak işaretlenmiş (bu bilet size görünmeyebilir).",
+      "SOURCE_HAS_DUPLICATES": "Diğer biletler (muhtemelen göremedikleriniz) bu biletin kopyası olarak işaretlenmiş; bu nedenle bu bilet kopya olarak işaretlenemez.",
+      "DUPLICATE_TARGET_IS_DUPLICATE": "Bu bilet zaten bir kopya. Bunun yerine asıl bileti bağlayın.",
+      "CROSS_ORG": "Biletler yalnızca aynı kuruluş içinde bağlanabilir.",
+      "SELF_LINK": "Bir bilet kendisine bağlanamaz.",
+      "NOT_FOUND": "Bu bilet bulunamadı veya artık mevcut değil.",
+      "LINK_GONE": "Bu bağlantı zaten kaldırılmış."
+    }
+  },
+  "ticketFocus": {
+    "navLabel": "Bilet gezintisi",
+    "backTo": "{{tab}} listesine dön",
+    "position": "{{total}} içinde {{index}}",
+    "previous": "Önceki bilet",
+    "next": "Sonraki bilet",
+    "more": "Diğer işlemler",
+    "sections": "Bilet bölümleri",
+    "tabs": {
+      "conversation": "Yazışma",
+      "details": "Ayrıntılar"
+    },
+    "descriptionAria": "{{author}} talebi",
+    "invoiceDialogTitle": "Bazı işler faturalanmadı",
+    "nextOffer": {
+      "label": "Sıradaki",
+      "open": "Aç",
+      "openAria": "{{number}} {{subject}} aç",
+      "atRisk": "Risk altında · {{relative}} kaldı",
+      "noSla": "SLA yok"
+    },
+    "requester": {
+      "noEmail": "Kayıtlı e-posta yok",
+      "contactConfirm": {
+        "badge": "Onaylanmamış kişi",
+        "confirm": "Kişiyi onayla",
+        "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+        "confirmed": "Kişi onaylandı",
+        "failed": "Kişi onaylanamadı."
+      },
+      "assist": {
+        "account": "{{host}} üzerindeki {{name}} işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "accountNoHost": "{{name}} işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "accountNoName": "{{host}} üzerindeki bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "accountUnknown": "Bir işletim sistemi hesabı, Breeze ajanı tarafından doğrulandı.",
+        "notLinked": "Bir kişiyle ilişkilendirilmedi.",
+        "contactHint": "En iyi ulaşma yolu: {{hint}}",
+        "blocking": "Çalışamıyor",
+        "conversation": {
+          "open": "Asistan görüşmesini görüntüle",
+          "title": "Asistan görüşmesi",
+          "provenance": "Cihazda son kullanıcı ve asistan tarafından yazıldı.",
+          "scope": "Görüşmeyi, talebin gönderildiği ana kadar gösterir.",
+          "loading": "Görüşme yükleniyor…",
+          "empty": "Bu görüşmede mesaj yok.",
+          "truncated": "En son mesajlar gösteriliyor.",
+          "shortened": "Uzun mesajlar kısaltılır.",
+          "notAvailable": "Bu görüşme kullanılamıyor.",
+          "failed": "Görüşme yüklenemedi.",
+          "roleUser": "Son kullanıcı",
+          "roleAssistant": "Asistan",
+          "fromTicket": "<link>{{number}}</link> numaralı biletten",
+          "fromTicketUnknown": "Önceki bir biletten",
+          "relatedHeading": "Bu talepteki diğer görüşmeler",
+          "relatedTicket": "Bilet {{number}}",
+          "relatedTicketUnknown": "Önceki bir bilet",
+          "back": "Bu biletin görüşmesine dön",
+          "showingRelated": "{{number}} numaralı biletin görüşmesi gösteriliyor.",
+          "showingRelatedUnknown": "Önceki bir biletin görüşmesi gösteriliyor.",
+          "showingHome": "Bu biletin görüşmesi gösteriliyor."
+        }
+      }
+    },
+    "endpoint": {
+      "noDevice": "Bağlı cihaz yok",
+      "lastSeen": "son görülme {{ago}}",
+      "loading": "Cihaz yükleniyor",
+      "loadFailed": "Cihazın canlı durumu yüklenemedi.",
+      "os": "İşletim sistemi",
+      "signedIn": "Oturum",
+      "nobodySignedIn": "Oturum açan yok",
+      "lastUser": "Son kullanıcı {{user}}",
+      "activeAlerts": "Etkin uyarılar",
+      "noAlerts": "Etkin uyarı yok",
+      "alertsFailed": "Uyarılar yüklenemedi.",
+      "untitledAlert": "Başlıksız uyarı",
+      "userSignedIn": "{{user}} oturum açtı",
+      "alertCount": "{{count}} uyarı",
+      "alertCount_one": "{{count}} uyarı",
+      "alertCount_other": "{{count}} uyarı",
+      "openDetails": "{{device}}: cihaz ayrıntılarını aç",
+      "link": {
+        "confirmedBy": "{{name}} tarafından onaylandı {{ago}}",
+        "confirmedBySomeone": "Onaylandı {{ago}}",
+        "fromAlert": "Uyarıdan",
+        "fromAssist": "Bu bilgisayarda Breeze Assist tarafından bağlandı.",
+        "unconfirmedAi": "Yapay zekâ seçti. Onaylanmadı.",
+        "unconfirmedApi": "Bir entegrasyon belirledi. Onaylanmadı.",
+        "unconfirmedOther": "Onaylanmadı.",
+        "confirm": "Cihazı onayla",
+        "confirmedToast": "Cihaz onaylandı",
+        "confirmFailed": "Cihaz onaylanamadı.",
+        "changed": "Cihaz değişti. Onaylamadan önce yeniden kontrol edin."
+      }
+    },
+    "details": {
+      "properties": "Özellikler",
+      "logged": "{{time}} kaydedildi",
+      "partCount": "{{count}} parça",
+      "partCount_one": "{{count}} parça",
+      "partCount_other": "{{count}} parça",
+      "pendingApprovals": "{{count}} beklemede",
+      "pendingApprovals_one": "{{count}} beklemede",
+      "pendingApprovals_other": "{{count}} beklemede",
+      "linkCount": "{{count}} bağlı",
+      "linkCount_one": "{{count}} bağlı",
+      "linkCount_other": "{{count}} bağlı",
+      "approvals": "Onaylar"
+    }
+  },
+  "ticketWork": {
+    "title": "Yapay zekâ tanılaması",
+    "diagnose": "Tanıla",
+    "tryAgain": "Yeniden dene",
+    "limitReached": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+    "refused": {
+      "device_link_untrusted": "Önce bu talepteki cihazı doğrulayın.",
+      "no_device": "Önce bu talebe bir cihaz bağlayın.",
+      "stage_disabled": "Yapay zekâ tanılaması bu organizasyon için açık değil.",
+      "agent_off": "Yardım masası aracısı bu organizasyon için kapalı.",
+      "run_active": "Bir tanılama zaten çalışıyor.",
+      "ticket_run_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+      "ticket_closed": "Bu talep çözüldü veya kapatıldı.",
+      "ticket_work_run_active": "Bir tanılama zaten çalışıyor.",
+      "ticket_work_ceiling": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",
+      "other": "Yapay zekâ tanılaması başlatılamadı."
+    }
   }
 }

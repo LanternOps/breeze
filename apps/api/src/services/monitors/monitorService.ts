@@ -16,11 +16,18 @@ import type { AutomationAction } from '../automationRuntime';
 import { getMonitorKindSpec, MonitorValidationError } from './kinds';
 import { compileMonitorInTx, type CompileOptions, type DbExecutor } from './monitorCompiler';
 import { assertNetworkCheckAssetOwner, NetworkCheckAssetError } from './networkCheckAsset';
+import { presentEndpointTarget } from '../../utils/endpointDisplay';
 import { isPgForeignKeyViolation, pgErrorConstraint } from '../../utils/pgErrors';
-import type {
-  CreateMonitorDefinitionInput,
-  MonitorKind,
-  UpdateMonitorDefinitionInput,
+import { validateConditions } from '../alertConditions';
+import { assertChannelsWritable, DeliveryWriteError } from '../delivery/routingRuleWrites';
+import {
+  isLegacyRecoveryCondition,
+  isValidRearmPair,
+  REARM_PAIR_MESSAGE,
+  recoveryConditionProblem,
+  type CreateMonitorDefinitionInput,
+  type MonitorKind,
+  type UpdateMonitorDefinitionInput,
 } from '@breeze/shared';
 
 export { MonitorValidationError };
@@ -92,16 +99,46 @@ function monitorReadCondition(auth: AuthContext): SQL | undefined {
  * fields from org tokens. Only strips fields on rows the caller cannot write
  * anyway (`assertCanWrite` refuses org scope on a partner-wide row), so this
  * never removes something a caller could otherwise legitimately use.
+ *
+ * The condition keeps what it checks (script id, target, thresholds) but drops
+ * the values an MSP may fill with credentials: script parameters, request
+ * headers, the expected response body, and the user name, password, query
+ * string, fragment and path of a URL target. Every remaining field is optional in
+ * the kind schemas, so the projected condition still compiles (`/test`).
  */
+const PARTNER_WIDE_CONDITION_WITHHELD_KEYS = ['parameters', 'headers', 'expectedBody'] as const;
+
+/**
+ * A URL target is reduced to its origin (scheme, host, port) and a
+ * scheme-less target to its host: an MSP may put a credential in the user
+ * name, password, path, query string or fragment. A bare host is returned as
+ * is (`presentEndpointTarget`, the same reduction endpoint displays use).
+ */
+function withoutTargetCredentials(target: unknown): unknown {
+  if (typeof target !== 'string') return target;
+  return presentEndpointTarget(target).target;
+}
+
+function withoutWithheldConditionKeys<T>(condition: T): T {
+  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return condition;
+  const copy = { ...(condition as Record<string, unknown>) };
+  for (const key of PARTNER_WIDE_CONDITION_WITHHELD_KEYS) delete copy[key];
+  if ('target' in copy) copy.target = withoutTargetCredentials(copy.target);
+  return copy as T;
+}
+
 export function projectMonitorForCaller<T extends MonitorDefinitionRow>(row: T, auth: AuthContext): T {
   if (row.orgId !== null || auth.scope !== 'organization') return row;
   return {
     ...row,
+    condition: withoutWithheldConditionKeys(row.condition),
+    autoResolveConditions: withoutWithheldConditionKeys(row.autoResolveConditions),
     responses: [],
     recurrenceActions: [],
     deliveryChannelIds: [],
     escalationPolicyId: null,
     aiAgentId: null,
+    psaBoardId: null,
   };
 }
 
@@ -118,6 +155,19 @@ function assertCanWrite(auth: AuthContext, owner: MonitorOwner): void {
   if (!owner.orgId) throw new MonitorOwnershipError('Organization context required');
   if (!auth.canAccessOrg(owner.orgId)) {
     throw new MonitorOwnershipError('Access to this organization denied');
+  }
+}
+
+/**
+ * `psa_board_id` names a board in the PARTNER's bound PSA (#10528), so it is
+ * partner-level config even on an org-owned monitor: only a caller who can
+ * manage partner-wide config may change it. "Unchanged" is always allowed, so
+ * an org user can still edit the rest of a monitor that carries a board.
+ */
+function assertCanSetPsaBoard(auth: AuthContext, next: number | null | undefined, current: number | null): void {
+  if (next === undefined || next === current) return;
+  if (!canManagePartnerWidePolicies(auth)) {
+    throw new MonitorOwnershipError(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
   }
 }
 
@@ -160,6 +210,28 @@ function resolveOwnerForCreate(input: CreateMonitorDefinitionInput, auth: AuthCo
  * COALESCE(..., false) posture) rather than letting a bad id fall through to
  * the FK's own error shape.
  */
+/**
+ * Delivery channel ids go through the same check routing rules and escalation
+ * steps use (services/delivery/routingRuleWrites.ts): each new id must be a
+ * channel the writer can see and the monitor's owner can use. Ids the monitor
+ * already holds stay valid on an edit.
+ */
+async function assertDeliveryChannelsWritable(
+  channelIds: readonly string[] | null | undefined,
+  owner: MonitorOwner,
+  auth: AuthContext,
+  keep: readonly string[],
+  executor: DbExecutor,
+): Promise<void> {
+  if (!channelIds || channelIds.length === 0) return;
+  try {
+    await assertChannelsWritable(channelIds, { orgId: owner.orgId, partnerId: owner.partnerId }, auth, { keep: [...keep] }, executor);
+  } catch (error) {
+    if (error instanceof DeliveryWriteError) throw new MonitorValidationError(error.message);
+    throw error;
+  }
+}
+
 async function assertEscalationPolicyCompatible(
   escalationPolicyId: string | null,
   owner: MonitorOwner,
@@ -207,6 +279,21 @@ async function assertEscalationPolicyCompatible(
 function normalizeList(actions: unknown): AutomationAction[] {
   if (!Array.isArray(actions) || actions.length === 0) return [];
   return normalizeAutomationActions(actions);
+}
+
+function assertRecoveryCondition(kind: MonitorKind, value: unknown, options: { allowLegacy: boolean }): void {
+  const problem = recoveryConditionProblem(kind, value, options);
+  if (problem) throw new MonitorValidationError(`autoResolveConditions ${problem}`);
+}
+
+/**
+ * The shared schema checks a raw blob's shape; only the API knows which handler
+ * types exist. An unknown `type` would otherwise save and then never resolve.
+ */
+function assertLegacyRecoveryHandlers(value: unknown): void {
+  if (!isLegacyRecoveryCondition(value)) return;
+  const errors = validateConditions(value);
+  if (errors.length > 0) throw new MonitorValidationError(`autoResolveConditions is invalid: ${errors.join('; ')}`);
 }
 
 function validateDefinitionShape(args: {
@@ -339,14 +426,23 @@ export async function getMonitorDefinition(
   return row ? projectMonitorForCaller(row, auth) : null;
 }
 
+/**
+ * `heldDeliveryChannelIds`: channel ids the definition's source already held
+ * (a conversion carries a legacy rule's own channels), kept valid like the
+ * ids an edited monitor already holds.
+ */
+export type CreateMonitorOptions = CompileOptions & { heldDeliveryChannelIds?: readonly string[] };
+
 export async function createMonitorDefinition(
   input: CreateMonitorDefinitionInput,
   auth: AuthContext,
-  options: CompileOptions = {},
+  options: CreateMonitorOptions = {},
   executor: DbExecutor = db,
 ): Promise<MonitorDefinitionRow> {
   const owner = resolveOwnerForCreate(input, auth);
+  assertCanSetPsaBoard(auth, input.psaBoardId, null);
   await assertEscalationPolicyCompatible(input.escalationPolicyId ?? null, owner, executor);
+  await assertDeliveryChannelsWritable(input.deliveryChannelIds, owner, auth, options.heldDeliveryChannelIds ?? [], executor);
   const shape = validateDefinitionShape({
     kind: input.kind,
     condition: input.condition,
@@ -354,6 +450,7 @@ export async function createMonitorDefinition(
     recurrenceActions: input.recurrenceActions,
     aiAgentId: input.aiAgentId ?? null,
   });
+  assertRecoveryCondition(input.kind, input.autoResolveConditions, { allowLegacy: false });
 
   try {
     await assertNetworkCheckAssetOwner(input.kind, shape.condition, owner, executor);
@@ -382,8 +479,11 @@ async function createValidatedMonitorInTx(
         enabled: input.enabled,
         condition: shape.condition,
         severity: input.severity,
-        cooldownMinutes: input.cooldownMinutes,
-        autoResolve: input.autoResolve,
+        // Omitted or null = inherit (#10765). Never `||`: 0 and false are real overrides.
+        cooldownMinutes: input.cooldownMinutes ?? null,
+        autoResolve: input.autoResolve ?? null,
+        rearmMode: input.rearmMode ?? null,
+        rearmDelayMinutes: input.rearmDelayMinutes ?? null,
         autoResolveConditions: input.autoResolveConditions ?? null,
         responses: shape.responses as unknown as Array<Record<string, unknown>>,
         deliveryMode: input.deliveryMode,
@@ -394,6 +494,7 @@ async function createValidatedMonitorInTx(
         recurrenceActions: shape.recurrenceActions as unknown as Array<Record<string, unknown>>,
         pauseResponsesOnEscalation: input.pauseResponsesOnEscalation,
         aiAgentId: input.aiAgentId ?? null,
+        psaBoardId: input.psaBoardId ?? null,
         createdBy: auth.scope === 'system' ? null : auth.user.id,
       })
       .returning();
@@ -419,6 +520,7 @@ export async function updateMonitorDefinition(
   const existing = await getMonitorDefinition(id, auth, executor);
   if (!existing) throw new MonitorNotFoundError(id);
   assertCanWrite(auth, { orgId: existing.orgId, partnerId: existing.partnerId });
+  assertCanSetPsaBoard(auth, input.psaBoardId, existing.psaBoardId ?? null);
 
   // The MERGED definition is what gets validated: a PATCH that changes only the
   // kind must still be checked against the stored condition, and vice versa.
@@ -430,6 +532,16 @@ export async function updateMonitorDefinition(
     aiAgentId: input.aiAgentId !== undefined ? input.aiAgentId : existing.aiAgentId,
   };
   const shape = validateDefinitionShape(merged);
+  // The schema cannot see the stored kind on a recovery-only patch, nor the
+  // stored recovery condition on a kind-only one. A patch touching neither leaves
+  // the stored value alone, so a row that could not be saved today can still be
+  // renamed or disabled (#10935).
+  if (input.autoResolveConditions !== undefined) {
+    assertRecoveryCondition(merged.kind, input.autoResolveConditions, { allowLegacy: true });
+    assertLegacyRecoveryHandlers(input.autoResolveConditions);
+  } else if (merged.kind !== existing.kind) {
+    assertRecoveryCondition(merged.kind, existing.autoResolveConditions, { allowLegacy: true });
+  }
   try {
     await assertNetworkCheckAssetOwner(merged.kind, shape.condition, existing, executor);
   } catch (error) {
@@ -463,6 +575,24 @@ export async function updateMonitorDefinition(
   if (deliveryMode === 'channels' && (deliveryChannelIds?.length ?? 0) === 0) {
     throw new MonitorValidationError('deliveryChannelIds required when deliveryMode is channels');
   }
+  await assertDeliveryChannelsWritable(
+    deliveryChannelIds,
+    { orgId: existing.orgId, partnerId: existing.partnerId },
+    auth,
+    existing.deliveryChannelIds ?? [],
+    executor,
+  );
+
+  // The re-arm pair is one setting: moving off after_delay clears the delay, and
+  // the MERGED pair is what must satisfy the rule (the schema cannot see the
+  // stored mode on a delay-only patch; the DB CHECK is the backstop).
+  const rearmMode = input.rearmMode !== undefined ? input.rearmMode : existing.rearmMode;
+  const rearmDelayMinutes = input.rearmDelayMinutes !== undefined
+    ? input.rearmDelayMinutes
+    : rearmMode === 'after_delay' ? existing.rearmDelayMinutes : null;
+  if (!isValidRearmPair({ rearmMode, rearmDelayMinutes })) {
+    throw new MonitorValidationError(REARM_PAIR_MESSAGE);
+  }
 
   return executor.transaction(async (tx) => {
     const [updated] = await tx
@@ -474,8 +604,11 @@ export async function updateMonitorDefinition(
         enabled: input.enabled !== undefined ? input.enabled : existing.enabled,
         condition: shape.condition,
         severity: input.severity ?? existing.severity,
-        cooldownMinutes: input.cooldownMinutes ?? existing.cooldownMinutes,
+        // Omitted keeps the stored override; null saves inherit (#10765).
+        cooldownMinutes: input.cooldownMinutes !== undefined ? input.cooldownMinutes : existing.cooldownMinutes,
         autoResolve: input.autoResolve !== undefined ? input.autoResolve : existing.autoResolve,
+        rearmMode,
+        rearmDelayMinutes,
         autoResolveConditions:
           input.autoResolveConditions !== undefined
             ? (input.autoResolveConditions ?? null)
@@ -495,6 +628,7 @@ export async function updateMonitorDefinition(
             ? input.pauseResponsesOnEscalation
             : existing.pauseResponsesOnEscalation,
         aiAgentId: merged.aiAgentId ?? null,
+        psaBoardId: input.psaBoardId !== undefined ? input.psaBoardId : (existing.psaBoardId ?? null),
         updatedAt: new Date(),
       })
       .where(eq(monitorDefinitions.id, id))

@@ -15,14 +15,19 @@ import { changeTicketStatus, createTicket, type TicketActor } from '../ticketSer
 import { resolvePartnerByRecipient } from './resolvePartner';
 import { resolveOrgBySenderDomain, resolveEmailRequester, loadPartnerInboundPolicy } from './resolveOrg';
 import { extractForwardedSender, domainOf } from './forwardParse';
+import { addressDomain } from './authenticationResults';
+import { normalizeMailgunForm } from './mailgun';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { maybeSendAutoresponse } from './autoresponder';
 import { applyDefaultInboundAssignee } from './defaultAssignee';
-import { insertEmailAuthoredComment } from './emailComments';
+import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
+import { matchContactByEmail } from '../contacts/crud';
 import { hasStoredAttachments, persistInboundAttachments, withInboundAttachmentNote } from './inboundAttachments';
 import { captureException, captureMessage } from '../sentry';
 import { getConfig } from '../../config/validate';
+import { portalLoginEmailEquals, soleCaseInsensitiveMatch } from '../portalLoginEmail';
 import type { NormalizedInboundEmail, InboundParseStatus } from './types';
+import { inboundRequesterVerification, senderAuthNamesSender, type EmailTicketRequester } from './requesterVerification';
 import {
   POLLED_MAILBOX_PROVIDERS,
   type MailboxGenerationContext,
@@ -34,9 +39,11 @@ import {
 function isPolledProvider(p: string): p is PolledMailboxProvider {
   return (POLLED_MAILBOX_PROVIDERS as readonly string[]).includes(p);
 }
-import { TICKET_TOKEN_RE, findTicketInPartner, findClosedTicketInPartner, type SenderResolver } from './threadMatcher';
+import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type MatchedTicket, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
+import { loopFactsOf } from './loopFacts';
+import { TicketMergedError } from '../ticketMerge/errors';
 
 // Synthetic actor for the inbound pipeline. Its userId is only ever written to
 // audit_logs.actor_id (NOT NULL, but no FK to users — same pattern as
@@ -52,7 +59,6 @@ const SYSTEM_ACTOR: TicketActor = {
 };
 
 // Per-partner ticket display number, e.g. T-2026-0001.
-const TOKEN_RE = TICKET_TOKEN_RE;
 
 async function logInbound(
   n: NormalizedInboundEmail,
@@ -77,7 +83,14 @@ async function logInbound(
     parseStatus,
     ticketId,
     error: error ?? null,
-    raw: n.raw
+    raw: n.raw,
+    loopHeaders: loopFactsOf(n),
+    // Whether the sender gate's verdict NAMES the sender (`verdictNamesSender`:
+    // verified AND a provenance that authenticated the From domain), recorded on
+    // EVERY row (including the Message-ID fast path, which runs before the gate),
+    // so a row is never mistaken for evidence of who sent it: the AI reply release
+    // gate trusts the newest inbound row as the requester's only when this is true.
+    senderVerified: verdictNamesSender(n)
   });
 }
 
@@ -122,7 +135,9 @@ async function logInboundFailedDurable(
           parseStatus: 'failed' as InboundParseStatus,
           ticketId: null,
           error: message,
-          raw: n.raw
+          raw: n.raw,
+          loopHeaders: loopFactsOf(n),
+          senderVerified: verdictNamesSender(n)
         })
       )
     );
@@ -186,10 +201,13 @@ export interface ProcessInboundEmailDependencies {
 }
 
 export async function processInboundEmail(
-  n: NormalizedInboundEmail,
+  queued: NormalizedInboundEmail,
   mailboxGeneration?: MailboxGenerationContext,
   dependencies: ProcessInboundEmailDependencies = {},
 ): Promise<void> {
+  // Rebuilt below, once the partner is known, so a failed rebuild is recorded
+  // under that partner like any other processing failure.
+  let n = queued;
   // partnerId is tracked outside the try so the durable-failed log records whatever
   // tenant was resolved before the failure (may be null if resolution itself failed).
   let partnerId: string | null = null;
@@ -240,6 +258,9 @@ export async function processInboundEmail(
       return;
     }
 
+    // A job queued by an earlier release is rebuilt before any check reads it.
+    n = withCurrentSenderBinding(queued);
+
     // (1a.5) Idempotency — provider retries / at-least-once delivery, scoped to the
     // partner. Runs BEFORE the suppression/audit checks below (partner-status,
     // self-loop, own-outbound, loop/bounce) so a REDELIVERY of an already-logged
@@ -285,8 +306,10 @@ export async function processInboundEmail(
     // loopPrevention.ts is the separate, defense-in-depth backstop.) When no platform
     // domain is configured (self-hosted without TICKETS_INBOUND_DOMAIN) the helper
     // returns null and this guard is skipped — nothing to compare against.
+    // The envelope sender is checked too: our own outbound carries an envelope on
+    // the inbound domain even when its From is the partner's.
     const inboundDomain = inboundDomainOrNull();
-    if (inboundDomain && senderDomain(n.from) === inboundDomain.toLowerCase()) {
+    if (inboundDomain && [n.from, n.envelopeFrom].some((a) => !!a && senderDomain(a) === inboundDomain.toLowerCase())) {
       await logInbound(n, partnerId, 'ignored', null, `self-loop: sender is inbound domain ${inboundDomain}`);
       return;
     }
@@ -402,9 +425,23 @@ export async function processInboundEmail(
     // known-portal-user match must NOT be trusted to append a PUBLIC comment, reopen a
     // ticket, or create a ticket as a trusted sender unless the sender's domain is
     // authenticated. We rely on the verdicts the provider already computed at its MX
-    // boundary (aligned SPF+DKIM, or DMARC pass). When NOT verified, route the message to
-    // the EXISTING quarantine/review path instead of auto-acting — mail is never dropped.
-    if (!n.senderAuth?.verified) {
+    // boundary (aligned SPF+DKIM, or DMARC pass). On a Microsoft 365 mailbox four more
+    // sources count (senderAuth.source, normalizeGraphMessage): a mailbox-domain
+    // stamp ('mailbox-domain-stamp'), Exchange's intra-tenant stamp
+    // ('exchange-internal', #8299), Exchange's own DMARC stamp on external mail
+    // ('exchange-online') and a trusted ARC sealer's verdict ('trusted-arc-sealer',
+    // #10862). Passing this gate is not proof of WHO sent it: only the sources in
+    // `senderAuthNamesSender` may identify a contact or requester. When NOT verified, route the
+    // message to the EXISTING quarantine/review path instead of auto-acting — mail is
+    // never dropped.
+    //
+    // A verdict authorizes only the From address whose domain it is for
+    // (SenderAuth.authenticatedDomain, set by the normalizer from the verdict).
+    // Everything below — token/thread binding, portal-login attribution, staff
+    // lookup, domain routing, requester resolution, the autoresponse — reads
+    // n.from, so this one check is what makes n.from an authenticated identity.
+    const senderVerdict = senderVerdictFor(n);
+    if (senderVerdict !== 'verified') {
       // A `senderAuthDiagnostic` means we're acting NOT because of a genuine DMARC fail but
       // because no usable provider verdict could be read — the silent mass-quarantine (or, when
       // the partner opts to drop, mass-DROP) failure mode from a provider MX/host or
@@ -413,7 +450,7 @@ export async function processInboundEmail(
       // anomalous rather than ordinary spam rejection. Raise it regardless of the drop policy —
       // a systemic verdict-reading gap matters even more when unverified mail is being dropped.
       const gap = n.senderAuthDiagnostic;
-      if (gap) {
+      if (gap && senderVerdict === 'unverified') {
         captureMessage(
           'Inbound email quarantined: no usable provider sender-auth verdict on a signature-verified webhook',
           {
@@ -421,15 +458,22 @@ export async function processInboundEmail(
           }
         );
       }
-      const reason = gap
-        ? `unverified sender (SPF/DKIM/DMARC): ${gap}`
+      const reasonDetail = senderVerdict === 'other-domain'
+        ? 'verdict is not for the From domain'
+        : senderVerdict === 'queued-before-binding'
+          ? 'queued before the From-domain check'
+          : gap ?? n.senderAuthConsulted;
+      const reason = reasonDetail
+        ? `unverified sender (SPF/DKIM/DMARC): ${reasonDetail}`
         : 'unverified sender (SPF/DKIM/DMARC)';
       // Default: route to the review queue. If the partner opted into dropping
       // unverified mail, silently ignore it instead (audit row only, no review
       // queue, no autoresponse). This gate runs before any sender matching, so
       // the drop applies to ALL unverified senders — known or not (see
       // PartnerInboundPolicy.dropUnverifiedSenders).
-      if (policy.dropUnverifiedSenders) {
+      // A job queued before the From-domain check may be genuine mail, so it is
+      // always held for review, never dropped.
+      if (policy.dropUnverifiedSenders && senderVerdict !== 'queued-before-binding') {
         await logInbound(n, partnerId, 'ignored', null, `drop: ${reason}`);
       } else {
         await logInbound(n, partnerId, 'quarantined', null, reason);
@@ -452,7 +496,7 @@ export async function processInboundEmail(
       }
 
       // Append a public inbound comment, then reopen if resolved.
-      const commentId = await appendInboundComment(matched.id, n, partnerId, senderResolver);
+      const commentId = await appendInboundComment(matched, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
       if (matched.status === 'resolved') {
         await reopenResolvedTicket(matched.id, partnerId);
@@ -498,7 +542,7 @@ export async function processInboundEmail(
       await dependencies.afterTicketMatchLock?.(closedOriginal.id);
       // No requester and NO acknowledgement: a reply to a closed ticket spawns a
       // linked ticket, it is not a fresh submission (spec §5).
-      const t = await createFromEmail(n, partnerId, closedOriginal.orgId, closedOriginal.emailThreadKey, closedOriginal.internalNumber, null, false, policy.defaultAssigneeUserId);
+      const t = await createFromEmail(n, partnerId, closedOriginal.orgId, closedOriginal.emailThreadKey, closedOriginal.internalNumber, null, false, policy.defaultAssigneeUserId, closedOriginal.id);
       await logCreated(n, partnerId, t);
       return;
     }
@@ -552,7 +596,7 @@ export async function processInboundEmail(
     if (sender) {
       // A portal LOGIN. createTicket derives the person from its contact_id —
       // the inbound path must not resolve a second candidate by address.
-      const t = await createFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id }, true, policy.defaultAssigneeUserId);
+      const t = await createFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id, hasContact: Boolean(sender.contactId) }, true, policy.defaultAssigneeUserId);
       // A login with no contact_id yields a ticket attributed to nobody. Not an
       // error (the ticket is right, the login's data is incomplete) — a note,
       // so the gap is visible instead of only showing up as a customer who
@@ -568,8 +612,11 @@ export async function processInboundEmail(
 
     // (6) Sender domain mapped to a customer org (Phase 5) -> ALWAYS create the
     // ticket; optionally onboard a password-less contact so future replies
-    // thread + attribute. This sits behind the senderAuth.verified (DMARC) gate
-    // above, so a forged From: @customer.com can't file into the customer's org.
+    // thread + attribute. This sits behind the senderAuth.verified gate above, so a
+    // forged From: @customer.com from outside can't file into the customer's org.
+    // The one exception is mail verified as intra-tenant on a Microsoft 365 mailbox
+    // (source 'exchange-internal', #8299): that proves the mail came from inside the
+    // mailbox's own tenant, not that the From domain is genuine.
     const domainMatch = await senderResolver.domainOrg();
     if (domainMatch) {
       // `autoCreateContact` is the partner's "onboard people from this domain"
@@ -582,7 +629,7 @@ export async function processInboundEmail(
       if (domainMatch.autoCreateContact) {
         const resolved = await resolveEmailRequester(domainMatch.orgId, n.from, n.fromName ?? null);
         if (resolved.kind === 'contact') {
-          requester = { kind: 'contact', contactId: resolved.contactId };
+          requester = { kind: 'contact', contactId: resolved.contactId, created: resolved.created, trustedOrigin: resolved.trustedOrigin };
         } else {
           requesterNote = unlinkedRequesterNote(resolved.reason, n.from);
         }
@@ -618,6 +665,11 @@ export async function processInboundEmail(
     // (8) 'quarantine' (default) -> review queue for manual handling.
     await logInbound(n, partnerId, 'quarantined', null);
   } catch (err) {
+    // #8972: the matched ticket was merged between the (unlocked) match and the
+    // comment's ticket lock. Not a failure of this message: rethrow so the outer
+    // transaction rolls back and BullMQ retries — the re-run matches through
+    // merged_into_ticket_id and lands the reply on the survivor.
+    if (err instanceof TicketMergedError) throw err;
     // (9) Any guard/error after partner resolution -> failed, logged under the
     // RESOLVED partner. Never a cross-tenant write.
     //
@@ -735,14 +787,19 @@ function unlinkedRequesterNote(
 
 // (4) Sender -> portal user, scoped to the resolved partner via the org->partner join.
 // portal_users has no partner_id; a same-email user under a DIFFERENT partner must not match.
+// The address matches case-insensitively (#11541). The match decides which org a
+// ticket is filed in, so an address that names more than one login (case
+// variants, or one address in several of this partner's orgs) is ambiguous and
+// resolves to no portal user: the message falls through to domain routing,
+// exactly as an unknown sender would, instead of filing into an arbitrary org.
 async function findPortalUserInPartner(email: string, partnerId: string): Promise<{ id: string; orgId: string; name: string | null; contactId: string | null } | null> {
   const rows = await db
     .select({ id: portalUsers.id, orgId: portalUsers.orgId, name: portalUsers.name, contactId: portalUsers.contactId })
     .from(portalUsers)
     .innerJoin(organizations, eq(portalUsers.orgId, organizations.id))
-    .where(and(eq(portalUsers.email, email.toLowerCase()), eq(organizations.partnerId, partnerId)))
-    .limit(1);
-  return rows[0] ?? null;
+    .where(and(portalLoginEmailEquals(email), eq(organizations.partnerId, partnerId)))
+    .limit(2);
+  return soleCaseInsensitiveMatch(rows, 'inbound email sender lookup', { partnerId });
 }
 
 // Resolve TICKETS_INBOUND_DOMAIN defensively. The inbound worker runs `getConfig()`
@@ -805,6 +862,35 @@ async function staffCanReachOrg(access: PartnerStaffAccess, orgId: string, partn
   return rows.length > 0;
 }
 
+/**
+ * Whether the message's sender-auth verdict authorizes its From address:
+ * 'verified' only when the verdict is verified AND is for the domain of `n.from`.
+ * 'other-domain' is a verified verdict that names a different domain or none.
+ * 'queued-before-binding' is a verified verdict with no authenticatedDomain key:
+ * a job an earlier release queued, which cannot be rebuilt (see below).
+ */
+function senderVerdictFor(n: NormalizedInboundEmail): 'verified' | 'unverified' | 'other-domain' | 'queued-before-binding' {
+  if (!n.senderAuth?.verified) return 'unverified';
+  if (!('authenticatedDomain' in n.senderAuth)) return 'queued-before-binding';
+  const fromDomain = addressDomain(n.from);
+  const authDomain = n.senderAuth.authenticatedDomain?.trim().toLowerCase();
+  return fromDomain !== null && authDomain === fromDomain ? 'verified' : 'other-domain';
+}
+
+/**
+ * A Mailgun job queued by an earlier release recorded the SMTP envelope sender as
+ * `from` and no authenticated domain. Its `raw` is the whole webhook form, so
+ * rebuild it with the current normalizer (same dedup key, same verdicts) instead
+ * of trusting the stored identity. Polled-mailbox jobs keep no headers to rebuild
+ * from and are held for review by the sender gate.
+ */
+function withCurrentSenderBinding(n: NormalizedInboundEmail): NormalizedInboundEmail {
+  if (n.provider !== 'mailgun' || !n.senderAuth?.verified || 'authenticatedDomain' in n.senderAuth) return n;
+  const form = n.raw as Record<string, unknown> | null;
+  if (!form || typeof form !== 'object' || typeof form.from !== 'string') return n;
+  return { ...normalizeMailgunForm(form as Record<string, string>), attachments: n.attachments };
+}
+
 // Lower-cased domain part of an email address (everything after the last '@'),
 // or '' when the address is malformed. Used by the ingest-time self-loop drop.
 function senderDomain(addr: string): string {
@@ -823,10 +909,7 @@ function senderDomain(addr: string): string {
  * closed-continuation, or a shared mailbox that matched several contacts. The
  * ticket still carries the submitter name/email snapshot from the message.
  */
-export type EmailTicketRequester =
-  | { kind: 'portal'; portalUserId: string }
-  | { kind: 'contact'; contactId: string }
-  | null;
+export type { EmailTicketRequester };
 
 async function createFromEmail(
   n: NormalizedInboundEmail,
@@ -836,7 +919,10 @@ async function createFromEmail(
   priorNumber: string | null,
   requester: EmailTicketRequester,
   autoresponse: boolean,
-  defaultAssigneeUserId: string | null
+  defaultAssigneeUserId: string | null,
+  // #8883 W5 (Gate B14): the closed ticket this one continues; passed only on
+  // the closed-continuation path, so createTicket skips routing for it.
+  continuationOfTicketId: string | null = null
 ) {
   // GUARD (spec §6 layer 2): the resolved org MUST belong to the resolved partner before create.
   const orgOk = await db
@@ -851,13 +937,20 @@ async function createFromEmail(
   const ticket = await createTicket(
     {
       orgId,
-      subject: n.subject.replace(TOKEN_RE, '').trim() || '(no subject)',
+      subject: stripTicketTokens(n.subject) || '(no subject)',
       description,
       source: 'email',
       submitterEmail: n.from,
       submitterName: n.fromName,
       submittedBy: requester?.kind === 'portal' ? requester.portalUserId : undefined,
-      requesterContactId: requester?.kind === 'contact' ? requester.contactId : undefined
+      requesterContactId: requester?.kind === 'contact' ? requester.contactId : undefined,
+      ...(continuationOfTicketId ? { continuationOfTicketId } : {}),
+      // W03 (W00 C5): stamped once, at insert.
+      requesterVerification: inboundRequesterVerification({
+        requester,
+        senderVerified: senderVerdictFor(n) === 'verified',
+        senderAuthSource: n.senderAuth?.source,
+      }),
     },
     SYSTEM_ACTOR
   );
@@ -925,7 +1018,7 @@ async function createFromEmail(
   if (hasStoredAttachments(n)) {
     const { commentId } = await insertEmailAuthoredComment({
       ticketId: ticket.id,
-      orgId,
+      authorRole: 'requester',
       senderPortalUserId: requester?.kind === 'portal' ? requester.portalUserId : null,
       authorName: n.fromName ?? n.from,
       content: 'Attachments from the original email.',
@@ -1026,22 +1119,63 @@ function warnLostClaim(
   );
 }
 
+/**
+ * #4176 W05 (#12388): does this message's verdict NAME its sender, so the From
+ * address may be attributed to a person? The one predicate every reply
+ * attribution rests on (the contact stamp and the portal-login attribution), so
+ * the two cannot drift. Needs a `verified` verdict (the caller is already past
+ * the R4 gate; this re-checks it so attribution never rides on an
+ * unauthenticated From; intake also records it as `sender_verified` on every
+ * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
+ * authenticated the From domain (`senderAuthNamesSender`, the same rule the
+ * ticket's requester verification applies). An `exchange-internal` or
+ * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail
+ * came from, not who sent it) but names nobody; unknown provenance fails closed.
+ */
+function verdictNamesSender(n: NormalizedInboundEmail): boolean {
+  return senderVerdictFor(n) === 'verified' && senderAuthNamesSender(n.senderAuth?.source);
+}
+
+/**
+ * #4176 W05 (W00 C5): the contact the reply's authenticated sender is, in the
+ * matched ticket's org, or null. Read-only: a reply never creates a contact
+ * (so never `resolveEmailRequester`). Null unless `verdictNamesSender`. One
+ * exact contact only: a shared mailbox, no match or an unusable address stamps
+ * null.
+ */
+async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string): Promise<string | null> {
+  if (!verdictNamesSender(n)) return null;
+  const match = await matchContactByEmail(db, ticketOrgId, n.from);
+  return match.kind === 'contact' ? match.contactId : null;
+}
+
 async function appendInboundComment(
-  ticketId: string,
+  ticket: MatchedTicket,
   n: NormalizedInboundEmail,
   partnerId: string,
   senderResolver: SenderResolver
 ): Promise<string> {
-  const sender = await senderResolver.portalUser();
-  // appendInboundComment is only reached on the verified-sender match path (R4 gate
-  // upstream), so a matched portal user is an authenticated identity: prefer their
-  // STORED name over the spoofable From display name. Fall back to the header only
-  // when the sender isn't a known portal user (still verified by SPF/DKIM/DMARC).
+  // The reply is attributed to the From address's portal login (its id and its
+  // STORED name, preferred over the spoofable From display name) only when the
+  // verdict names the sender: the same predicate as the contact stamp below.
+  // Otherwise the comment carries the header's display name, like any sender
+  // who is not a known portal user.
+  const sender = verdictNamesSender(n) ? await senderResolver.portalUser() : null;
   const authorName = sender?.name ?? n.fromName ?? n.from;
+  const ticketId = ticket.id;
+  const senderContactId = await senderContactIdFor(n, ticket.orgId);
+  const senderPortalUserId = sender?.id ?? null;
+  const staff = await loadPartnerStaffAccess(n.from, partnerId);
+  const role = emailAuthorRole({
+    ticket, senderPortalUserId, senderContactId,
+    ...(staff ? { fromEmail: n.from, technicianEmail: n.from } : {}),
+  });
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
-    orgId: '', // existing wart, preserved — see EmailCommentInput
-    senderPortalUserId: sender?.id ?? null,
+    authorRole: role,
+    announceRequesterReply: role !== 'technician',
+    senderPortalUserId,
+    senderContactId,
     authorName,
     content: withInboundAttachmentNote(n.text, n)
   });

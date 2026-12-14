@@ -1,8 +1,12 @@
+import { REATTACH_TARGET_VERSION_PATTERN } from '../../services/deviceReattach/protocol';
+import { TPM_BASELINE_VERSION_PATTERN } from '../../services/tpmBaseline/version';
 import { z } from 'zod';
+import { isMfaRecoveryCode, orgPaymentSettingsPatchSchema, partnerPaymentSettingsPatchSchema, launchPurchaseSelectionSchema, signupIntentSchema, migrationWindowOpenStepUpResourceSchema, MCP_UNATTENDED_PROPOSAL_CEILINGS, WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_ACKNOWLEDGE_KINDS } from '@breeze/shared';
 import { envFlag } from '../../utils/envFlag';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
 import { PARKED_ASSIGN_MAX_BULK_ITEMS } from '../../services/unassignedPool/limits';
+import { deployKeyImageLabelSchema, deployKeyMintGrantTermsShape, deployKeyRotateGrantTermsShape } from '../../services/deployKeys/schemas';
 
 // ============================================
 // Feature flags
@@ -37,6 +41,10 @@ export const registerSchema = z.object({
 
 export const registerPartnerSchema = z.object({
   companyName: z.string().min(2).max(255),
+  // What the signup is for. `purchaseSelection` is the legacy launch tuple, accepted
+  // only so an old cached client does not break; it normalizes to the default intent.
+  signupIntent: signupIntentSchema.optional(),
+  purchaseSelection: launchPurchaseSelectionSchema.optional(),
   email: z.string().email(),
   password: z.string().min(8),
   name: z.string().min(1).max(255),
@@ -48,10 +56,9 @@ export const registerPartnerSchema = z.object({
 // TOTP/SMS codes are 6 digits; recovery codes are `XXXX-XXXX` (8 [A-Z0-9]
 // with a hyphen). Accept either shape here; the handler routes on `method`.
 const totpOrSmsCode = /^\d{6}$/;
-const recoveryCode = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i;
 export const mfaVerifySchema = z.object({
   code: z.string().refine(
-    (v) => totpOrSmsCode.test(v.trim()) || recoveryCode.test(v.trim()),
+    (v) => totpOrSmsCode.test(v.trim()) || isMfaRecoveryCode(v),
     { message: 'Invalid code format' },
   ),
   tempToken: z.string().optional(),
@@ -161,20 +168,40 @@ const STEP_UP_OPERATIONS = [
   'add_factor',
   'rotate_recovery_codes',
   'delete_passkey',
+  // #10650: POST /auth/mfa/totp/remove. Provable by passkey or TOTP only —
+  // /mfa/step-up refuses SMS for it, and the recovery variant below stays
+  // limited to delete_passkey.
+  'remove_totp',
   'register_approver_device',
   'agent_rollback',
   'device_maintenance',
   'device_move_org',
+  'device_force_reboot',
   'parked_device_assign',
   'parked_device_assign_bulk',
   'pre_assignment_enable',
+  'deploy_key_mint',
+  'deploy_key_rotate',
   'ai_script_lane_grant',
   'ai_partner_script_ceiling_grant',
+  'ai_partner_mcp_proposal_ceiling',
   'topology_arm',
   'backup_unattested_restore',
+  'autopay_charge_now',
+  'partner_payment_settings_update',
+  'autopay_request_recipient',
+  'org_payment_settings_update',
+  'migration_window_open',
+  'caller_verification_administrative_disable',
+  'wisp_grant',
+  'device_reattach',
+  'device_tpm_baseline_accept',
+  'wisp_acknowledge_failures',
+  'recovery_key_reveal',
+  'recovery_credential_mint',
 ] as const satisfies readonly Exclude<
   StepUpOperation,
-  'enroll_first_factor' | 'sso_reauth_manage_factor' | 'approval_decide' | 'backup_unattested_restore_typed'
+  'enroll_first_factor' | 'sso_reauth_manage_factor' | 'approval_decide'
 >[];
 const stepUpOperation = z
   .enum(STEP_UP_OPERATIONS)
@@ -207,6 +234,13 @@ export const moveOrgStepUpResource = z.object({
   targetSiteId: z.string().uuid(),
   acceptCurrencyMismatch: z.boolean().optional(),
 });
+// #8729 force reboot: one device. `.strict()` AND last in `stepUpResource`
+// below: the union parses the body before the per-operation schema does, and a
+// loose `{ deviceId }` member placed earlier would match (and strip) the
+// richer device bindings such as move-org's.
+export const forceRebootStepUpResource = z.object({
+  deviceId: z.string().uuid(),
+}).strict();
 // Parked-device assignment bindings. Mirror the pre-assignment route bodies
 // (routes/preAssignment.ts): one device + destination, or a batch of them.
 export const parkedAssignStepUpResource = z.object({
@@ -217,12 +251,48 @@ export const parkedAssignStepUpResource = z.object({
 export const parkedBulkAssignStepUpResource = z.object({
   items: z.array(parkedAssignStepUpResource).min(1).max(PARKED_ASSIGN_MAX_BULK_ITEMS),
 });
+// Reinstall reattach (#8318 spec §8): mirrors what POST /devices/:id/reattach
+// binds — the pair, the target's install (its opaque `targetVersion`, as the
+// candidates read showed it), the evidence level and the restore choice.
+// Strict, and FIRST in the coarse union below, so no other binding can swallow
+// it and no extra key is silently dropped.
+export const deviceReattachStepUpResource = z.object({
+  sourceDeviceId: z.string().uuid(),
+  targetDeviceId: z.string().uuid(),
+  targetVersion: z.string().regex(REATTACH_TARGET_VERSION_PATTERN),
+  evidenceLevel: z.enum(['hint', 'tpm_continuity']),
+  restoreDecommissioned: z.boolean(),
+}).strict();
+// Accepting a held TPM key change (#8318 wave T2): mirrors what
+// POST /devices/:id/tpm-baseline/mismatch binds. Strict, and first in the
+// coarse union, so no looser `deviceId` binding swallows it.
+export const deviceTpmBaselineAcceptStepUpResource = z.object({
+  deviceId: z.string().uuid(),
+  baselineVersion: z.string().regex(TPM_BASELINE_VERSION_PATTERN),
+}).strict();
 // Turning ON deploy-key enrollment for a partner: bound to the partner, and
 // only ever to enabled=true (turning it off needs no step-up).
 export const preAssignmentEnableStepUpResource = z.object({
   partnerId: z.string().uuid(),
   enabled: z.literal(true),
 });
+// Minting a holding-area deploy key (#8318 wave D-1): bound to the partner,
+// the image label and the key's limits (lifetime, uses, parked cap, source
+// networks), under the same rules the route applies. Rotating one: bound to
+// the partner, the key being rotated and the successor's limits (an omitted
+// limit is inherited, a null sourceCidrs clears the list). Both strict, and
+// FIRST in the coarse union below, so the non-strict { partnerId, ... }
+// members cannot match first and strip the bound fields.
+export const deployKeyMintStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  imageLabel: deployKeyImageLabelSchema,
+  ...deployKeyMintGrantTermsShape,
+}).strict();
+export const deployKeyRotateStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  deployKeyId: z.string().uuid(),
+  ...deployKeyRotateGrantTermsShape,
+}).strict();
 // Coarse pre-filter only. The AUTHORITY on "does this resource match this
 // operation" is RESOURCE_BOUND_OPERATIONS in routes/auth/mfa.ts, which
 // re-parses under the operation's own schema — a union member alone would
@@ -238,6 +308,15 @@ const scriptLaneWideningResource = z.object({
   unattendedAllowedClasses: z.array(z.string()),
   maxUnattendedPerHour: z.number().int().min(0).max(100),
   protectedResourcesEmptied: z.boolean(),
+  // The protected resources the save leaves in force, bounded like the policy
+  // routes' own protectedResources input. Required: a resource without it
+  // cannot name what the grant approves.
+  protectedResources: z.object({
+    services: z.array(z.string().trim().max(200)).max(200),
+    paths: z.array(z.string().trim().max(500)).max(200),
+    registryKeys: z.array(z.string().trim().max(500)).max(200),
+    deviceTags: z.array(z.string().trim().max(100)).max(200),
+  }),
   // reviewerModel retired (W08, #7606). Non-strict object: a cached client that
   // still sends it has the key stripped, and the digest is computed server-side
   // from explicitly picked fields on both the mint and the redeem side.
@@ -256,6 +335,11 @@ export const partnerScriptCeilingStepUpResource = z.object({
   unattendedAllowed: z.boolean(),
   widening: scriptLaneWideningResource.optional(),
 });
+// Partner MCP unattended proposal ceiling — mirrors partnerMcpProposalCeilingResourceDigest.
+export const partnerMcpProposalCeilingStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  mcpUnattendedProposalMaxRisk: z.enum(MCP_UNATTENDED_PROPOSAL_CEILINGS),
+}).strict();
 // Topology M3 arm binding — mirrors topologyArmResourceDigest exactly.
 export const topologyArmStepUpResource = z.object({
   siteId: z.string().uuid(),
@@ -274,7 +358,92 @@ export const unattestedRestoreStepUpResource = z.object({
     'bmr_recover', 'bare_metal_rebuild',
   ]),
 });
-const stepUpResource = z.union([rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, unattestedRestoreStepUpResource]);
+// Autopay charge now: one invoice (routes/invoices/autopay.ts).
+export const autopayChargeNowStepUpResource = z.object({ invoiceId: z.string().uuid() });
+// Partner payment settings: the partner and the exact patch, parsed by the
+// same shared schema the PUT route uses, so a grant can be minted only for a
+// patch the route would accept (routes/billingPaymentSettings.ts).
+export const partnerPaymentSettingsStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  settings: partnerPaymentSettingsPatchSchema,
+});
+// Organization payment settings: the organization and the exact patch, parsed
+// by the same shared schema the org PUT route uses. `guid`, as on that route's
+// path parameter (routes/billingPaymentSettings.ts).
+export const orgPaymentSettingsStepUpResource = z.object({
+  orgId: z.string().guid(),
+  settings: orgPaymentSettingsPatchSchema,
+});
+// Opening a ticket migration window (#8313): mirrors the POST
+// /migration-windows body the grant is consumed by (routes/migrationWindows.ts).
+// The shape lives in @breeze/shared so the import wizard builds exactly what the grant binds.
+export const migrationWindowOpenStepUpResource = migrationWindowOpenStepUpResourceSchema;
+// Redirected authorization request: mirrors the request body of
+// POST /billing/autopay/requests when recipientOverride is set.
+export const autopayRequestRecipientStepUpResource = z.object({
+  orgIds: z.array(z.string().uuid()).min(1).max(500),
+  recipientOverride: z.string().email().max(255),
+  mode: z.enum(['request', 'reauthorize']).optional(),
+});
+// Caller verification administrative disable (#6354 W05): mirrors
+// administrativeCallerVerificationSchema's reason bounds; the digest binds the
+// exact Entra subject so a grant cannot be spent against another contact.
+export const callerVerificationAdministrativeStepUpResource = z.object({
+  orgId: z.string().uuid(),
+  entraTenantId: z.string().min(1).max(64),
+  entraOid: z.string().min(1).max(64),
+  reason: z.string().trim().min(20).max(2000),
+}).strict();
+// Wisp W02 (Wisp design §4.2): grant create/refresh. `requestedCeilingHash` is
+// the server-computed hash from GET /wisp/grants/preview. `.strict()` and FIRST
+// in `stepUpResource`: the non-strict { partnerId } members below would
+// otherwise match first and strip orgId/requestedCeilingHash. No grantor
+// field — the digest always uses the authenticated caller.
+export const wispGrantStepUpResource = z.object({
+  partnerId: z.string().uuid(),
+  orgId: z.string().uuid().nullable(),
+  requestedCeilingHash: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+// Wisp autonomy ladder W02 (#12956, R9): acknowledging the adverse attempts
+// that suspend a Wisp operation. Mirrors wispAcknowledgeResourceDigest and the
+// service's bounds (services/wisp/operationSuspension.ts, restated here so this
+// module does not import the database graph):
+//  - at most WISP_ACKNOWLEDGE_MAX_ATTEMPTS attempts, no id twice;
+//  - `adverseAt` is the wire text the page was given — UTC with microseconds
+//    (WISP_ADVERSE_AT_PATTERN), never re-rendered through a JS Date;
+//  - `reason` trimmed, 1..500 (the DB CHECK on wisp_ack_reason);
+//  - `opKey` 1..200 (the DB CHECK on wisp_op_key).
+// `.strict()` and FIRST in `stepUpResource`, like wispGrantStepUpResource.
+const wispAcknowledgeAttemptResource = z.object({
+  intentId: z.string().uuid(),
+  // W03b: `unconfirmed` is a policy-authorised attempt that could not be confirmed.
+  kind: z.enum(WISP_ACKNOWLEDGE_KINDS),
+  adverseAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+}).strict();
+export const wispAcknowledgeFailuresStepUpResource = z.object({
+  orgId: z.string().uuid(),
+  opKey: z.string().min(1).max(200),
+  attempts: z.array(wispAcknowledgeAttemptResource)
+    .min(1)
+    .max(WISP_ACKNOWLEDGE_MAX_ATTEMPTS)
+    .refine(
+      (attempts) => new Set(attempts.map((attempt) => attempt.intentId.toLowerCase())).size === attempts.length,
+      { message: 'An attempt is listed twice' },
+    ),
+  reason: z.string().trim().min(1).max(500),
+}).strict();
+// Recovery secrets (middleware/provenSecondFactor.ts). Strict and first in the
+// union below, so no looser member swallows or trims them.
+export const recoveryKeyRevealStepUpResource = z.object({
+  deviceId: z.string().uuid(),
+  keyId: z.string().uuid(),
+}).strict();
+export const recoveryCredentialMintStepUpResource = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('bmr_token'), snapshotId: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal('bmr_recovery'), snapshotId: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal('bmr_recovery_code'), recoveryId: z.string().uuid() }).strict(),
+]);
+const stepUpResource = z.union([recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, wispAcknowledgeFailuresStepUpResource, deployKeyMintStepUpResource, deployKeyRotateStepUpResource, deviceTpmBaselineAcceptStepUpResource, deviceReattachStepUpResource, wispGrantStepUpResource, callerVerificationAdministrativeStepUpResource, rollbackStepUpResource, maintenanceStepUpResource, moveOrgStepUpResource, parkedAssignStepUpResource, parkedBulkAssignStepUpResource, scriptLaneStepUpResource, partnerScriptCeilingStepUpResource, partnerMcpProposalCeilingStepUpResource, topologyArmStepUpResource, preAssignmentEnableStepUpResource, unattestedRestoreStepUpResource, autopayChargeNowStepUpResource, partnerPaymentSettingsStepUpResource, autopayRequestRecipientStepUpResource, orgPaymentSettingsStepUpResource, forceRebootStepUpResource]);
 export const mfaStepUpSchema = z.discriminatedUnion('method', [
   z.object({
     method: z.literal('totp'),
@@ -296,6 +465,13 @@ export const mfaStepUpSchema = z.discriminatedUnion('method', [
     operation: stepUpOperation,
     resource: stepUpResource.optional(),
     passkeyId: z.string().uuid().optional(),
+  }),
+  z.object({
+    method: z.literal('recovery'),
+    code: z.string().refine(isMfaRecoveryCode, { message: 'Invalid code' }),
+    operation: z.literal('delete_passkey'),
+    passkeyId: z.string().uuid(),
+    resource: z.never().optional(),
   }),
 ]);
 
@@ -336,7 +512,7 @@ export const TERMS_VERSION = 'v1';
 export const REFRESH_COOKIE_NAME = 'breeze_refresh_token';
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 export const REFRESH_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
-export const INVITE_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+export const INVITE_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days; the stored invite's lifetime is STAFF_INVITE_GRANT_TTL_SECONDS (services/staffInviteGrant.ts)
 export const CSRF_HEADER_NAME = 'x-breeze-csrf';
 export const CSRF_COOKIE_NAME = 'breeze_csrf_token';
 export const CSRF_COOKIE_PATH = '/';

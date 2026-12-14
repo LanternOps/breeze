@@ -41,11 +41,9 @@ vi.mock("../../stores/auth", async (importActual) => ({
 
 // Stub every heavy panel; this suite only asserts the accounting gate.
 vi.mock("../webhooks/WebhooksPage", () => ({ default: () => <div /> }));
-vi.mock("./CommunicationIntegrations", () => ({ default: () => <div /> }));
 vi.mock("../psa/PsaConnectionsPage", () => ({ default: () => <div /> }));
 vi.mock("./SecurityIntegration", () => ({ default: () => <div /> }));
 vi.mock("./HuntressIntegration", () => ({ default: () => <div /> }));
-vi.mock("./MonitoringIntegration", () => ({ default: () => <div /> }));
 vi.mock("./GoogleWorkspaceIntegration", () => ({ default: () => <div /> }));
 vi.mock("./M365Integration", () => ({ default: () => <div /> }));
 vi.mock("./M365CustomerGraphReadCard", () => ({
@@ -95,7 +93,8 @@ describe("IntegrationsPage QuickBooks accounting:read gate", () => {
     // The sub-tab entry itself is gone; Stripe payments stays available.
     const buttons = screen.getAllByRole("button").map((b) => b.textContent ?? "");
     expect(buttons.some((label) => /quickbooks/i.test(label))).toBe(false);
-    expect(buttons.some((label) => /payment/i.test(label))).toBe(true);
+    const links = screen.getAllByRole("link").map((l) => l.textContent ?? "");
+    expect(links.some((label) => /payment/i.test(label))).toBe(true);
   });
 
   it("renders the QuickBooks panel and sub-tab once accounting:read is granted", async () => {

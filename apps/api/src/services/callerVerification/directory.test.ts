@@ -70,8 +70,10 @@ it('rejects a malformed directory response', async () => {
 it('reconciles only absent identities under shared locks and preserves consumed history', async () => {
   const missing = '66666666-6666-4666-8666-666666666666';
   m.queue.push([c], [c], [c], [{ id: missing, entraOid: missing }, { id: oid, entraOid: oid }]);
-  expect(await syncDirectory(auth, org, [{ contactId: oid, entraOid: oid }])).toEqual({ imported: 1, revoked: 1, complete: true });
-  expect(m.import).toHaveBeenCalledWith(auth, { orgId: org, contactId: oid, directoryObjectId: oid, expectedTenantId: tenant }, 'directory_sync');
+  const permissions = { marker: 'caller permissions' } as never;
+  expect(await syncDirectory(auth, org, [{ contactId: oid, entraOid: oid }], permissions)).toEqual({ imported: 1, revoked: 1, complete: true });
+  // The caller's permissions travel with the address refresh, for the scheduled-report recipient rule.
+  expect(m.import).toHaveBeenCalledWith(auth, { orgId: org, contactId: oid, directoryObjectId: oid, expectedTenantId: tenant }, 'directory_sync', permissions);
   expect(m.update).toHaveBeenCalledTimes(1);
   expect(m.locks).toHaveBeenCalledWith([missing]);
   const sqls = m.execute.mock.calls.map(([q]) => new PgDialect().sqlToQuery(q));

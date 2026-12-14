@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { closeDb } from '../../../db';
 import { runSurfaceCapture } from '../toolCapture/runSurface';
+import { GOLDEN_CASES } from '../toolEval/goldenPrompts';
 import { runCli } from './tool-eval';
 
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn().mockResolvedValue(undefined) }));
@@ -52,6 +53,18 @@ vi.mock('../../aiModels/promptVariants', async (orig) => ({
     { id: 'chat/claude-small@1', surface: 'chat', profile: 'claude-small', version: 1, state: 'staged', canaryPercent: 0, guidance: 'Small guidance.', hypothesis: 'h' },
     { id: 'ai_agents/claude-small@1', surface: 'ai_agents', profile: 'claude-small', version: 1, state: 'staged', canaryPercent: 0, guidance: 'Agent guidance.', hypothesis: 'h' },
   ],
+}));
+vi.mock('../toolEval/tuningPrompts', () => ({
+  TUNING_CASES: [
+    { id: 't01', prompt: 'restart the print spooler somewhere', expect: [{ tool: 'manage_services' }] },
+  ],
+}));
+vi.mock('../toolEval/lazyIndexCases', () => ({
+  LAZY_INDEX_CASES: [
+    { id: 'l01', page: 'device', kind: 'page-expanded', prompt: 'disk?', expect: [{ tool: 'query_devices' }] },
+    { id: 'l06', page: 'dashboard', kind: 'unexpanded-domain', prompt: 'invoices?', expect: [{ tool: 'list_invoices' }] },
+  ],
+  buildLazyIndexCasePrompt: async (c: { page: string }) => `page-prompt:${c.page}`,
 }));
 vi.mock('../../aiAgents/runnerPrompt', () => ({
   buildAgentRunSystemPrompt: (ctx: { tag: string }) => `system:${ctx.tag}`,
@@ -138,8 +151,16 @@ it('bounds concurrency and preserves golden case order', async () => {
   });
 });
 
+// Derived, not hard-coded: a literal like 'g99' becomes a real case once a wave
+// adds golden prompts (W11 did exactly that), and this test then passes the CLI.
+const UNKNOWN_CASE_ID = `g${GOLDEN_CASES.length + 100}`;
+
+it('the unknown case id is not a golden case', () => {
+  expect(GOLDEN_CASES.map((c) => c.id)).not.toContain(UNKNOWN_CASE_ID);
+});
+
 it.each([
-  ['--surface', 'unknown'], ['--cases', 'g99'], ['--cases', 'g01,'],
+  ['--surface', 'unknown'], ['--cases', UNKNOWN_CASE_ID], ['--cases', 'g01,'],
   ['--concurrency', '0'], ['--concurrency', '1.5'], ['--model'],
   ['--unknown', 'x'], ['--tool-search', 'auto'],
 ])('rejects invalid arguments %j with exit 2', async (...args) => {
@@ -217,6 +238,31 @@ describe('--suite agent (#7428)', () => {
   });
 });
 
+describe('--suite lazy-index (W19 #10065)', () => {
+  it('runs each case on chat with the production prompt for its page and the chat first-call caps', async () => {
+    expect(await runCli(['--suite', 'lazy-index'])).toBe(0);
+    const calls = vi.mocked(runSurfaceCapture).mock.calls.map(([opts]) => opts);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ surface: expect.objectContaining({ id: 'chat' }), prompt: 'disk?', systemPrompt: 'page-prompt:device', maxTurns: 3 });
+    expect(calls[1]).toMatchObject({ prompt: 'invoices?', systemPrompt: 'page-prompt:dashboard' });
+    const report = JSON.parse(String(vi.mocked(writeFile).mock.calls[0]![1]));
+    expect(report).toMatchObject({ suite: 'lazy-index', surface: 'chat', summary: { total: 2, hits: 1 } });
+    expect(report.cases.map((c: { id: string }) => c.id)).toEqual(['l01', 'l06']);
+  });
+
+  it('keeps the strict 1-turn cap with tool search off', async () => {
+    expect(await runCli(['--suite', 'lazy-index', '--tool-search', 'off', '--cases', 'l06'])).toBe(0);
+    expect(vi.mocked(runSurfaceCapture).mock.calls.map(([o]) => o.maxTurns)).toEqual([1]);
+  });
+
+  it.each([
+    [['--suite', 'lazy-index', '--cases', 'g01']], [['--suite', 'lazy-index', '--surface', 'helper-standard']],
+  ])('rejects %j with exit 2', async (args) => {
+    expect(await runCli(args)).toBe(2);
+    expect(runSurfaceCapture).not.toHaveBeenCalled();
+  });
+});
+
 describe('--prompt-variant (W11)', () => {
   it('appends the variant to the surface prompt and records it in the report', async () => {
     expect(await runCli(['--cases', 'g01', '--model', 'claude-haiku-4-5', '--prompt-variant', 'chat/claude-small@1'])).toBe(0);
@@ -245,5 +291,40 @@ describe('--prompt-variant (W11)', () => {
   ])('exits 2 on %s', async (_n, args) => {
     expect(await runCli(args)).toBe(2);
     expect(runSurfaceCapture).not.toHaveBeenCalled();
+  });
+});
+
+describe('--examples and --suite tuning (W02)', () => {
+  it('--examples off|on parses and is forwarded as toolExamples; default is auto', async () => {
+    expect(await runCli(['--cases', 'g01', '--examples', 'off'])).toBe(0);
+    expect(vi.mocked(runSurfaceCapture).mock.calls.at(-1)![0]).toMatchObject({ toolExamples: 'off' });
+    expect(await runCli(['--cases', 'g01', '--examples', 'on'])).toBe(0);
+    expect(vi.mocked(runSurfaceCapture).mock.calls.at(-1)![0]).toMatchObject({ toolExamples: 'auto' });
+    expect(await runCli(['--cases', 'g01'])).toBe(0);
+    expect(vi.mocked(runSurfaceCapture).mock.calls.at(-1)![0]).toMatchObject({ toolExamples: 'auto' });
+  });
+
+  it('--examples maybe exits 2', async () => {
+    expect(await runCli(['--cases', 'g01', '--examples', 'maybe'])).toBe(2);
+  });
+
+  it('--suite tuning runs TUNING_CASES; --cases accepts a tuning id there and rejects it under chat', async () => {
+    expect(await runCli(['--suite', 'tuning', '--cases', 't01'])).toBe(0);
+    expect(vi.mocked(runSurfaceCapture).mock.calls.at(-1)![0]).toMatchObject({ prompt: 'restart the print spooler somewhere' });
+    const report = JSON.parse(String(vi.mocked(writeFile).mock.calls.at(-2)![1]));
+    expect(report.suite).toBe('tuning');
+    expect(await runCli(['--suite', 'chat', '--cases', 't01'])).toBe(2);
+  });
+
+  it('merges schema validity into each case and the summary', async () => {
+    vi.mocked(runSurfaceCapture).mockResolvedValue({
+      ...capture(),
+      observation: { ...capture().observation, toolUses: [{ name: 'mcp__breeze__query_devices', input: { bogusKey: 1 } }] },
+    });
+    expect(await runCli(['--cases', 'g01'])).toBe(0);
+    const report = JSON.parse(String(vi.mocked(writeFile).mock.calls[0]![1]));
+    expect(report.cases[0]).toMatchObject({ schemaCheckedCalls: 1, schemaValid: false });
+    expect(report.summary.schemaValidRate).toBe(0);
+    expect(report.cases[0].schemaInvalidCalls[0].name).toBe('query_devices');
   });
 });

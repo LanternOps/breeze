@@ -11,6 +11,10 @@ import (
 // avoid a circular import (httputil already imports logging).
 const retryAfterMaxCap = 300 * time.Second
 
+// RetryAfterMaxCap exports the cap so httputil's parity test can assert the
+// two copies agree. It MUST equal httputil.retryAfterMaxCap.
+const RetryAfterMaxCap = retryAfterMaxCap
+
 // parseRetryAfter returns the duration to wait per RFC 7231 §7.1.3.
 //
 // The Retry-After header may be either:
@@ -36,11 +40,12 @@ func parseRetryAfter(h http.Header, now time.Time) time.Duration {
 		if secs <= 0 {
 			return 0
 		}
-		d := time.Duration(secs) * time.Second
-		if d > retryAfterMaxCap {
+		// Compare before multiplying: a huge value would overflow
+		// time.Duration and wrap negative (same form as httputil).
+		if time.Duration(secs) > retryAfterMaxCap/time.Second {
 			return retryAfterMaxCap
 		}
-		return d
+		return time.Duration(secs) * time.Second
 	}
 
 	if t, err := http.ParseTime(raw); err == nil {

@@ -12,7 +12,7 @@ import {
   publishUserRiskScoreEvents
 } from '../services/userRiskScoring';
 import { evaluateUserRiskSignalsForOrg } from '../services/userRiskSignals';
-import { isReusableState } from '../services/bullmqUtils';
+import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
 import { shouldProduceMlOutput } from '../services/mlFeatureFlags';
 import { captureException } from '../services/sentry';
@@ -204,6 +204,8 @@ async function processComputeOrg(data: ComputeOrgJobData): Promise<{
   autoTrainingAssigned: number;
   signalsAppended: number;
   signalsDeduped: number;
+  /** Signals not stored because the user is not an active member of the org. */
+  signalsRefused: number;
   publishedHigh: number;
   publishedSpikes: number;
   publishFailures: number;
@@ -217,6 +219,7 @@ async function processComputeOrg(data: ComputeOrgJobData): Promise<{
       autoTrainingAssigned: 0,
       signalsAppended: 0,
       signalsDeduped: 0,
+      signalsRefused: 0,
       publishedHigh: 0,
       publishedSpikes: 0,
       publishFailures: 0
@@ -254,6 +257,7 @@ async function processComputeOrg(data: ComputeOrgJobData): Promise<{
     autoTrainingAssigned: result.autoTrainingAssigned,
     signalsAppended: signalEvaluation.appended,
     signalsDeduped: signalEvaluation.deduped,
+    signalsRefused: signalEvaluation.refused,
     publishedHigh: published.publishedHigh,
     publishedSpikes: published.publishedSpikes,
     publishFailures: published.failed
@@ -297,10 +301,30 @@ async function processSignalEvent(data: ProcessSignalEventJobData): Promise<{
       details: data.details,
       occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined
     });
+    // Refused: the user is not an active member of the org. Nothing was
+    // written, and there is no score of theirs in this org to recompute.
+    if (!eventId) return { eventId: null, result: null };
 
     const result = await computeAndPersistUserRiskForUser(data.orgId, data.userId);
     return { eventId, result };
   });
+
+  if (!result) {
+    console.warn(
+      `[UserRiskJobs] process-signal-event refused for org ${data.orgId}: user ${data.userId} is not an active member`
+    );
+    return {
+      orgId: data.orgId,
+      userId: data.userId,
+      eventId: null,
+      skipped: true,
+      recomputed: false,
+      changedUsers: 0,
+      publishedHigh: 0,
+      publishedSpikes: 0,
+      publishFailures: 0
+    };
+  }
 
   const published = await publishUserRiskScoreEvents({
     orgId: data.orgId,
@@ -404,7 +428,7 @@ export async function shutdownUserRiskJobs(): Promise<void> {
 export async function triggerUserRiskRecompute(orgId: string): Promise<string> {
   const queue = getUserRiskQueue();
   const slot = Math.floor(Date.now() / USER_RISK_ON_DEMAND_DEDUPE_WINDOW_MS).toString(36);
-  const jobId = `user-risk-recompute:${orgId}:${slot}`;
+  const jobId = bullmqJobId('user-risk-recompute', orgId, slot);
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();

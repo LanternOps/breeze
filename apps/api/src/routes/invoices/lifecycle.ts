@@ -8,16 +8,14 @@ import { voidInvoiceSchema } from '@breeze/shared';
 import { issueInvoice, voidInvoice, requireOrgAccess, requireSiteAccess } from '../../services/invoiceService';
 import { getOrMintInvoiceLink, resetInvoiceLink, buildPublicInvoiceUrl } from '../../services/invoiceLinkToken';
 import { InvoiceServiceError } from '../../services/invoiceTypes';
-import {
-  assertInvoiceSessionsRevoked,
-  requestInvoiceSessionRevocation,
-} from '../../services/stripeSessionRevocation';
+import { requestInvoiceSessionRevocation } from '../../services/stripeSessionRevocation';
 import { db } from '../../db';
 import { invoices, invoiceDocuments } from '../../db/schema';
 import { enqueueInvoicePdfRender } from '../../jobs/invoiceWorker';
 import { and, eq } from 'drizzle-orm';
 import { sendInvoiceEmail, resendInvoiceEmail, type SendInvoiceEmailOptions } from '../../services/invoicePdf'; // added in Phase 5
 import { writeRouteAudit } from '../../services/auditEvents';
+import { assertInvoiceBillingEnabled, assertInvoiceBillingEnabledById } from '../../services/invoiceBillingGate';
 import { invoiceActorFrom, handleServiceError } from './invoices';
 
 export const invoiceLifecycleRoutes = new Hono();
@@ -70,6 +68,8 @@ invoiceLifecycleRoutes.post('/:id/send', scopes, sendPerm, zValidator('param', i
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const id = c.req.valid('param').id;
   try {
+    // Billing master switch FIRST: applyDeviceAppendixOverride below writes.
+    await assertInvoiceBillingEnabledById(id);
     // BEFORE sendInvoiceEmail (which issues, which enqueues the async render).
     if (parsed.data.includeDeviceAppendix !== undefined) {
       await applyDeviceAppendixOverride(id, parsed.data.includeDeviceAppendix);
@@ -88,6 +88,7 @@ invoiceLifecycleRoutes.post('/:id/resend', scopes, sendPerm, zValidator('param',
   const parsed = await parseComposerBody(c, sendComposerSchema);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   try {
+    await assertInvoiceBillingEnabledById(id);
     const result = await resendInvoiceEmail(id, invoiceActorFrom(c), composerOptions(parsed.data));
     writeRouteAudit(c, {
       orgId: result.invoice.orgId,
@@ -118,6 +119,7 @@ async function loadLinkableInvoice(id: string, actor: ReturnType<typeof invoiceA
   if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
   requireOrgAccess(actor, inv.orgId);
   requireSiteAccess(actor, inv.siteId);
+  await assertInvoiceBillingEnabled(inv.orgId);
   if (inv.status === 'draft') {
     throw new InvoiceServiceError('This invoice has not been issued yet — issue it to create a link', 409, 'INVALID_STATE');
   }
@@ -168,7 +170,8 @@ invoiceLifecycleRoutes.post('/:id/reset-link', scopes, sendPerm, zValidator('par
     await requestInvoiceSessionRevocation({
       invoiceId: inv.id, reason: 'link_reset', requestedByUserId: invoiceActorFrom(c).userId,
     });
-    await assertInvoiceSessionsRevoked(inv.id);
+    // Locks the invoice row, refuses while a session is still open, then
+    // replaces the link under that lock (see resetInvoiceLink).
     const link = await resetInvoiceLink({ id: inv.id, dueDate: inv.dueDate });
     // The stored PDF prints the OLD link ("Pay online: …"), and both re-send
     // and download reuse the artifact without re-rendering — purge it so the

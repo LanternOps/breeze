@@ -1,8 +1,10 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, real, bigint, date, primaryKey, index, unique, uniqueIndex, foreignKey } from 'drizzle-orm/pg-core';
-import { ipClassEnum, organizations, sites } from './orgs';
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, integer, smallint, real, bigint, date, primaryKey, index, unique, uniqueIndex, foreignKey, check } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { ipClassEnum, organizations, partners, sites } from './orgs';
 import { users } from './users';
 import { aiInitiatorKindEnum } from './aiInitiator';
-import type { BatteryStatus, DesktopAccessState, InterfaceBandwidth, TCCPermissions, VpnPresence } from '@breeze/shared';
+import type { ControlPlaneBlockRecord } from '../../services/controlPlaneBlockHealth';
+import type { IsolationMechanism, PossibleReplacementReason, BatteryStatus, DesktopAccessState, InterfaceBandwidth, TCCPermissions, VpnPresence } from '@breeze/shared';
 
 export const osTypeEnum = pgEnum('os_type', ['windows', 'macos', 'linux']);
 export const deviceStatusEnum = pgEnum('device_status', ['online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending']);
@@ -39,6 +41,10 @@ export const devices = pgTable('devices', {
   mtlsCertExpiresAt: timestamp('mtls_cert_expires_at'),
   mtlsCertIssuedAt: timestamp('mtls_cert_issued_at'),
   mtlsCertCfId: varchar('mtls_cert_cf_id', { length: 128 }),
+  // #8318 spec §10.4: the serial of a certificate the server wants replaced;
+  // the full heartbeat signals renewCert while it equals mtlsCertSerialNumber.
+  // Set by parked-device assignment, never cleared (renewal ends the match).
+  mtlsRenewalRequestedSerial: varchar('mtls_renewal_requested_serial', { length: 128 }),
   quarantinedAt: timestamp('quarantined_at'),
   quarantinedReason: varchar('quarantined_reason', { length: 255 }),
   // Task 18: Auto-suspend agent tokens after repeated cross-tenant probe
@@ -78,6 +84,14 @@ export const devices = pgTable('devices', {
   // parallels), or null when physical or undetermined.
   isVirtual: boolean('is_virtual').notNull().default(false),
   virtualizationPlatform: varchar('virtualization_platform', { length: 30 }),
+  // Workload HOST axis (#3834): does this device host workloads (containers /
+  // VMs), of which runtime. Distinct from isVirtual above (the GUEST axis).
+  // Written by services/workloads/ingest.ts from runtime DETECTION, never
+  // derived from device_workloads rows — an empty Docker host is still a
+  // container host. workloadRuntimes is the sorted runtimes whose detection is
+  // 'present'; a runtime reported 'unknown' keeps its previous membership.
+  hostsWorkloads: boolean('hosts_workloads').notNull().default(false),
+  workloadRuntimes: varchar('workload_runtimes', { length: 30 }).array().notNull().default([]),
   osVersion: varchar('os_version', { length: 100 }).notNull(),
   // Hardware Lifecycle report: when the device was bought. Source is 'manual'
   // (operator-entered, never overwritten by sync) or 'vendor' (derived from the
@@ -114,12 +128,17 @@ export const devices = pgTable('devices', {
   // logs ingest route (agents/logs.ts), throttled to a conditional UPDATE so
   // a batch that moved the value < 5 min doesn't cost a write on the hot
   // ingest path. NULL = never shipped a log (or predates this column).
-  // Combined with `status`, this is what lets the server tell "a heartbeating
-  // device that is quiet by design" from "a heartbeating device whose log
-  // shipping is mute" without depending on the (possibly broken) log channel
-  // itself — see isDeviceLogSilent in @breeze/shared.
+  // Not a health signal on its own: agents ship warn+ by default, so a
+  // healthy agent can be log-quiet for hours. Shipping health comes from the
+  // agent's heartbeat instead (#7067).
   lastLogAt: timestamp('last_log_at', { withTimezone: true }),
   enrolledAt: timestamp('enrolled_at').defaultNow().notNull(),
+  // #8318 wave T2: when the CURRENT install enrolled. enrolled_at is the row's
+  // first enrollment and never moves; a re-enroll onto this row (the agent
+  // presented the row's own token) sets this. NULL on rows from before the
+  // column (read as enrolled_at). TPM reattach evidence counts only a key
+  // proof made after it (services/deviceReattach/evidence.ts).
+  installEnrolledAt: timestamp('install_enrolled_at', { withTimezone: true }).defaultNow(),
   // Bare-metal recovery W04a: stamped by the heartbeat check-in that completes
   // a recovery. recoveredFromSnapshotId is a soft reference to
   // backup_snapshots.id (no FK, like possibleReplacementOfDeviceId above) —
@@ -199,6 +218,13 @@ export const devices = pgTable('devices', {
   watchdogStatus: watchdogStatusEnum('watchdog_status'),
   watchdogLastSeen: timestamp('watchdog_last_seen'),
   watchdogVersion: varchar('watchdog_version', { length: 50 }),
+  // The watchdog's OWN reported build edition (#4297), written together with
+  // watchdogVersion on every watchdog beat. NULL when the build at
+  // watchdogVersion has not reported one (never beaten, a pre-reporting build,
+  // or the main agent has since reported a different installed watchdog
+  // version). Read via effectiveWatchdogEdition (services/agentEditionCompat),
+  // which falls back to agentEdition when this is NULL.
+  watchdogEdition: varchar('watchdog_edition', { length: 20 }),
   // Installed breeze-backup version, reported by the agent's heartbeat.
   // Nullable: old agents and devices without the backup binary installed
   // never report one.
@@ -225,6 +251,13 @@ export const devices = pgTable('devices', {
   // build correctly reports back down to 0. Task 5 gates managed-software
   // dispatch on this value.
   outboundNetworkPolicyVersion: integer('outbound_network_policy_version').notNull().default(0),
+  // Non-sticky capability truth: written every heartbeat; omission after a downgrade clears it.
+  networkIsolationVersion: integer('network_isolation_version').notNull().default(0),
+  networkIsolationMechanism: text('network_isolation_mechanism').$type<IsolationMechanism>(),
+  networkIsolationUnsupportedReason: text('network_isolation_unsupported_reason'),
+  networkIsolationReady: boolean('network_isolation_ready').notNull().default(false),
+  // securityCapabilities.networkIsolationDeadMan (#10103): its own flag, not a level. Same non-sticky contract.
+  networkIsolationDeadMan: boolean('network_isolation_dead_man').notNull().default(false),
   // #3409 PR4 — agent capability for encrypted secret-env delivery. 0 for every
   // agent build predating PR4b and for any heartbeat omitting the field; only
   // the recognized integer version 1 is written as anything else. Non-sticky
@@ -239,10 +272,48 @@ export const devices = pgTable('devices', {
   peripheralPolicyProtocolVersion: integer('peripheral_policy_protocol_version').notNull().default(0),
   rollbackProtocolVersion: integer('rollback_protocol_version').notNull().default(0),
   pamLifetimeProtocolVersion: integer('pam_lifetime_protocol_version').notNull().default(0),
+  // Independent of PAM availability: unavailable agents can still retry verification.
+  pamReconciliationResetProtocolVersion: integer('pam_reconciliation_reset_protocol_version').notNull().default(0),
+  // #8928: 1 = the agent shows PAM outcome notices and may claim pam_request_notify.
+  pamUserNotifyProtocolVersion: integer('pam_user_notify_protocol_version').notNull().default(0),
   // PAM ownership epochs (#8203): current ownership epoch. Trigger-managed —
   // advanced by exactly +1 on every org_id change; a caller-written change is
   // refused with 42501. Never set it from app code.
   ownershipEpoch: integer('ownership_epoch').notNull().default(1),
+  // PAM ownership epochs W4 (#8206): the ownership epoch whose identity the
+  // agent has loaded, as last reported on a heartbeat (signed identity
+  // assertion v2). Written only by the heartbeat route, monotonically and never
+  // above ownershipEpoch. PAM dispatch requires it to equal ownershipEpoch;
+  // NULL counts as acknowledged only at ownershipEpoch = 1.
+  agentIdentityEpochAck: integer('agent_identity_epoch_ack'),
+  // Reinstall reattach W1a (#8318, spec 2026-10-12-reinstall-reattach-design
+  // §4.1): which agent install owns this row. 1 = the original install (every
+  // device that was never reattached); advanced by exactly one when a reattach
+  // confirm hands the row to a new install, never otherwise
+  // (devices_install_incarnation_guard). device_commands rows are stamped with
+  // it at insert, and claim/result acceptance refuse an earlier incarnation's
+  // rows. incarnation_started_at is NULL exactly while the incarnation is 1
+  // (devices_install_incarnation_chk); last_reattached_at backs the
+  // "Reinstalled on" badge. Written only by services/deviceInstallBoundary.
+  installIncarnation: integer('install_incarnation').notNull().default(1),
+  incarnationStartedAt: timestamp('incarnation_started_at', { withTimezone: true }),
+  lastReattachedAt: timestamp('last_reattached_at', { withTimezone: true }),
+  // Reinstall reattach W1b (#8318 §4.1, §6.2): the agent's declared rebind
+  // capability. 1 = the agent follows the bounded rebind (verifies the signed
+  // `rebind` directive, stages agent-generated credentials, confirms with the
+  // confirm-only token); only such a device can be the SOURCE of a reattach,
+  // and only it is sent the directive. Written by enroll and NON-STICKY on
+  // every main and parked heartbeat. Not reset at the install boundary: the
+  // new install reports its own at enroll.
+  rebindProtocolVersion: integer('rebind_protocol_version').notNull().default(0),
+  // Breeze Assist per-person credentials (#13240 W04): 1 = the agent mints a
+  // per-person credential for each verified Assist session. Non-sticky,
+  // rewritten every beat. Reset to 0 at the install boundary.
+  assistPrincipalProtocolVersion: smallint('assist_principal_protocol_version').notNull().default(0),
+  // Set once, by the first heartbeat that reports protocol 1 inside an enabled
+  // rollout (services/assistRollout.ts). Never cleared: from then on the
+  // personal Assist routes require a per-person credential on this device.
+  assistIdentityEnforcedAt: timestamp('assist_identity_enforced_at', { withTimezone: true }),
   // Revocation-lease capability. 1 = this agent build renews a per-session
   // revocation lease over the command WebSocket and stops the desktop stream
   // when the lease is revoked or expires past its grace window. 0 (default,
@@ -268,6 +339,12 @@ export const devices = pgTable('devices', {
   // refuse to start rather than send a prompt block a capability-0 agent
   // will not honor. Non-sticky, same contract as the versions above.
   consentPromptProtocolVersion: integer('consent_prompt_protocol_version').notNull().default(0),
+  // #3834 — agent capability for workload inventory. 0 for every build
+  // predating the collector and for any heartbeat omitting the field; only the
+  // recognized integer version 1 is written as anything else. Non-sticky
+  // (written every beat), so a downgrade reports back down. The device
+  // Workloads view uses it to say "agent too old" instead of "no data".
+  workloadInventoryProtocolVersion: integer('workload_inventory_protocol_version').notNull().default(0),
   // Brokered storage-read protocol of the INSTALLED backup helper, reported by
   // the main agent as a top-level heartbeat field. 1 = the helper can restore
   // through a short-lived storage session instead of reusable storage
@@ -291,6 +368,12 @@ export const devices = pgTable('devices', {
   // through brokered storage sessions; 0 = it writes with the configured
   // storage destination.
   backupWriteProtocolVersion: integer('backup_write_protocol_version'),
+  // Hyper-V checkpoint backup capability of the same installed helper (#13125
+  // W05a), its own field so the write protocol stays at 2. 1 = supported, 0 =
+  // not supported (absent from the beat = 0). NULL = not reported yet or the
+  // last probe got no answer: a null beat never keeps a stored positive value.
+  backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
+  backupSeedProtocolVersion: integer('backup_seed_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally
@@ -325,6 +408,31 @@ export const devices = pgTable('devices', {
   // the current episode began.
   helperInstallIssue: varchar('helper_install_issue', { length: 50 }),
   helperInstallIssueSince: timestamp('helper_install_issue_since', { withTimezone: true }),
+  // #8620 — agent-reported watchdog install health (#8618 / #7583). NULL =
+  // not reported. State and error class are closed vocabularies (see
+  // services/watchdogInstallHealth); written by the heartbeat ONLY on a
+  // transition. `since` is the server-clock time of the last state change.
+  watchdogInstallState: varchar('watchdog_install_state', { length: 20 }),
+  watchdogInstallErrorClass: varchar('watchdog_install_error_class', { length: 20 }),
+  watchdogInstallSince: timestamp('watchdog_install_since', { withTimezone: true }),
+  // #8868 — agent-reported control-plane block episode (a network filter,
+  // captive portal or untrusted TLS interceptor answered instead of the
+  // server). Written by the heartbeat on transition only (services/
+  // controlPlaneBlockHealth). kind is a closed enum, non-null only while an
+  // episode is active (drives the list badge). The jsonb holds the last
+  // episode incl. network-supplied host/issuer text: export `excludedOpen`,
+  // never in PUBLIC_DEVICE_FIELDS; the detail response returns a derived view.
+  controlPlaneBlockKind: varchar('control_plane_block_kind', { length: 24 }),
+  controlPlaneBlock: jsonb('control_plane_block').$type<ControlPlaneBlockRecord>(),
+  // #8608 — agent-reported log-shipping health (#8406). Classified per beat by
+  // services/logShippingHealth and written ONLY on a state change. NULL state =
+  // unknown (old agent / field absent), never healthy and never failing.
+  // 'failing' episodes are timed on the server receive clock via
+  // logShippingFailureStartedAt; the "sustained" verdict is derived at read time.
+  // lastError is a closed vocabulary (never raw error text), shown only while failing.
+  logShippingState: varchar('log_shipping_state', { length: 16 }),
+  logShippingFailureStartedAt: timestamp('log_shipping_failure_started_at', { withTimezone: true }),
+  logShippingLastError: varchar('log_shipping_last_error', { length: 200 }),
   // Enrollment idempotency (#2764): uninstall intent stamped by the agent's
   // graceful-uninstall notify path (Task 5/6); reaper decommissions once past
   // grace with no re-enrollment heartbeat. possibleReplacementOfDeviceId links
@@ -332,6 +440,15 @@ export const devices = pgTable('devices', {
   // (collision detection, Task 4) for operator review (Task 7).
   uninstallIntentAt: timestamp('uninstall_intent_at', { withTimezone: true }),
   possibleReplacementOfDeviceId: uuid('possible_replacement_of_device_id'),
+  // #8318 §4.1/§7.3 — why and when this (source) row was flagged as a probable
+  // reinstall of possibleReplacementOfDeviceId: 'hostname' (the #2764 collision
+  // path, or a partner-wide hostname match), 'hardware' (SMBIOS UUID or serial
+  // + manufacturer, services/reinstallCandidates) or 'tpm' (reserved, wave T2).
+  // NULL exactly when the link is NULL (devices_possible_replacement_reason_chk);
+  // devices_possible_replacement_reason_sync nulls both when the link is cleared,
+  // including by the link's ON DELETE SET NULL.
+  possibleReplacementReason: text('possible_replacement_reason').$type<PossibleReplacementReason>(),
+  possibleReplacementDetectedAt: timestamp('possible_replacement_detected_at', { withTimezone: true }),
   // #2787 item 4 — WHEN this device was removed (status flipped to
   // 'decommissioned'). NULL for every device that is not removed, and cleared
   // again on Restore. `updated_at` cannot stand in for it: it moves on every
@@ -339,12 +456,43 @@ export const devices = pgTable('devices', {
   // silently extend itself. NULL on a decommissioned row means "removal time
   // unknown" and the purge job treats that as NEVER PURGE (fail closed).
   decommissionedAt: timestamp('decommissioned_at', { withTimezone: true }),
+  // Topology site location W3 (#7887, spec S§11): "Keep at <site>" — a technician confirmed this
+  // assignment, so no wrong-site suggestion is computed. Cleared by the
+  // breeze_devices_site_assignment_confirmation_reset trigger on any site/org change; no expiry.
+  siteAssignmentConfirmedAt: timestamp('site_assignment_confirmed_at', { withTimezone: true }),
+  // Learned networks (#12369, spec §6): the last accepted network-attachment report — its install epoch and
+  // sequence, a digest of its normalized content plus WAN address, and when the server last saw it confirmed.
+  // Cleared, with the device's learned_network_devices rows, by the BEFORE UPDATE OF org_id trigger
+  // breeze_learned_networks_device_moved on a cross-org move (2027-01-29-100000-learned-networks.sql).
+  networkAttachmentEpoch: varchar('network_attachment_epoch', { length: 16 }),
+  networkAttachmentSequence: bigint('network_attachment_sequence', { mode: 'number' }),
+  networkAttachmentDigest: varchar('network_attachment_digest', { length: 64 }),
+  networkAttachmentsConfirmedAt: timestamp('network_attachments_confirmed_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   partnerExportUpdatedAt: timestamp('partner_export_updated_at', { precision: 3 }).defaultNow().notNull()
 }, (table) => ({
   idOrgSiteUnique: uniqueIndex('devices_id_org_id_site_id_uniq').on(table.id, table.orgId, table.siteId),
   idOrgUnique: uniqueIndex('devices_id_org_id_uniq').on(table.id, table.orgId),
+  logShippingFailingIdx: index('devices_log_shipping_failing_idx')
+    .on(table.logShippingFailureStartedAt)
+    .where(sql`log_shipping_failure_started_at IS NOT NULL`),
+  // Bearer-token lookups before any device is known (services/deviceCredentialLookup.ts).
+  agentTokenHashIdx: index('devices_agent_token_hash_idx')
+    .on(table.agentTokenHash)
+    .where(sql`agent_token_hash IS NOT NULL`),
+  previousTokenHashIdx: index('devices_previous_token_hash_idx')
+    .on(table.previousTokenHash)
+    .where(sql`previous_token_hash IS NOT NULL`),
+  helperTokenHashIdx: index('devices_helper_token_hash_idx')
+    .on(table.helperTokenHash)
+    .where(sql`helper_token_hash IS NOT NULL`),
+  previousHelperTokenHashIdx: index('devices_previous_helper_token_hash_idx')
+    .on(table.previousHelperTokenHash)
+    .where(sql`previous_helper_token_hash IS NOT NULL`),
+  pendingHelperTokenHashIdx: index('devices_pending_helper_token_hash_idx')
+    .on(table.pendingHelperTokenHash)
+    .where(sql`pending_helper_token_hash IS NOT NULL`),
 }));
 
 // Linked device profiles for multi-boot systems (#2138). One row per physical
@@ -384,12 +532,19 @@ export const deviceHardware = pgTable('device_hardware', {
   diskTotalGb: integer('disk_total_gb'),
   gpuModel: varchar('gpu_model', { length: 255 }),
   serialNumber: varchar('serial_number', { length: 100 }),
+  // #9593: SMBIOS system SKU (HP's product number). NULL until an agent reports one.
+  productSku: varchar('product_sku', { length: 100 }),
   manufacturer: varchar('manufacturer', { length: 255 }),
   model: varchar('model', { length: 255 }),
   motherboardManufacturer: varchar('motherboard_manufacturer', { length: 255 }),
   motherboardProduct: varchar('motherboard_product', { length: 255 }),
   motherboardVersion: varchar('motherboard_version', { length: 255 }),
   biosVersion: varchar('bios_version', { length: 100 }),
+  // #8318 §7.2 — SMBIOS system UUID, canonical lower-case form; placeholders and
+  // malformed values are stored NULL. A reinstall hint, never authority. Partial
+  // indexes device_hardware_system_uuid_idx and device_hardware_serial_vendor_idx
+  // (2027-01-23-090200) serve the partner-wide candidate search.
+  systemUuid: uuid('system_uuid'),
   // Memory summary (#5351). All NULL until an agent reports a valid `memory`
   // block; `memoryObservedAt` is when one was last applied (updatedAt also
   // advances when memory collection failed). See device_memory_modules.
@@ -397,9 +552,26 @@ export const deviceHardware = pgTable('device_hardware', {
   memoryMaxCapacityMb: integer('memory_max_capacity_mb'),
   memorySoldered: boolean('memory_soldered'),
   memoryObservedAt: timestamp('memory_observed_at'),
+  // #8318 T1 (§12.2): the TPM endorsement-key baseline. tpmEkPubSha256 is the
+  // SHA-256 of the EK's SubjectPublicKeyInfo, written ONLY by the attestation
+  // route after a proof of possession, and only as the FIRST baseline: a
+  // different proven EK lands in tpmEkMismatch* for an operator's review and
+  // never replaces it. Never set by the inventory writer, never returned by
+  // generic reads (DEVICE_HARDWARE_READ_COLUMNS). tpmAvailable is what the
+  // hardware report says. Migration 2027-01-28-190000.
+  tpmEkPubSha256: varchar('tpm_ek_pub_sha256', { length: 64 }),
+  tpmAttestedAt: timestamp('tpm_attested_at', { withTimezone: true }),
+  tpmEkMismatchSha256: varchar('tpm_ek_mismatch_sha256', { length: 64 }),
+  tpmEkMismatchAt: timestamp('tpm_ek_mismatch_at', { withTimezone: true }),
+  tpmAvailable: boolean('tpm_available'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   partnerExportUpdatedAt: timestamp('partner_export_updated_at', { precision: 3 }).defaultNow().notNull()
-});
+}, (table) => [
+  check('device_hardware_tpm_ek_pub_sha256_chk', sql`${table.tpmEkPubSha256} IS NULL OR ${table.tpmEkPubSha256} ~ '^[0-9a-f]{64}$'`),
+  check('device_hardware_tpm_baseline_shape_chk', sql`(${table.tpmEkPubSha256} IS NULL) = (${table.tpmAttestedAt} IS NULL)`),
+  check('device_hardware_tpm_ek_mismatch_sha256_chk', sql`${table.tpmEkMismatchSha256} IS NULL OR ${table.tpmEkMismatchSha256} ~ '^[0-9a-f]{64}$'`),
+  check('device_hardware_tpm_ek_mismatch_shape_chk', sql`(${table.tpmEkMismatchSha256} IS NULL) = (${table.tpmEkMismatchAt} IS NULL) AND (${table.tpmEkMismatchSha256} IS NULL OR ${table.tpmEkPubSha256} IS NOT NULL)`),
+]);
 
 // Resource-specific material fingerprints for reconstruction exports. Deferred
 // database triggers refresh these only when the final durable child state has
@@ -445,10 +617,11 @@ export const deviceNetwork = pgTable('device_network', {
   publicIp: varchar('public_ip', { length: 45 }),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
-  // Every reader of this table filters by device_id (device-detail /network,
+  // Device-detail readers filter by device_id (device-detail /network,
   // cascade delete, the Devices-list LAN IP lookup). See migration
   // 2026-08-07-device-network-device-id-index.sql.
   deviceIdIdx: index('device_network_device_id_idx').on(table.deviceId),
+  orgMacIdx: index('device_network_org_mac_idx').on(table.orgId, sql`lower(${table.macAddress})`),
 }));
 
 export const deviceIpHistory = pgTable('device_ip_history', {
@@ -475,6 +648,7 @@ export const deviceIpHistory = pgTable('device_ip_history', {
 }, (table) => ({
   deviceIdIdx: index('device_ip_history_device_id_idx').on(table.deviceId),
   orgIdIdx: index('device_ip_history_org_id_idx').on(table.orgId),
+  orgMacIdx: index('device_ip_history_org_mac_idx').on(table.orgId, sql`lower(${table.macAddress})`),
   ipAddressIdx: index('device_ip_history_ip_address_idx').on(table.ipAddress),
   firstSeenIdx: index('device_ip_history_first_seen_idx').on(table.firstSeen),
   lastSeenIdx: index('device_ip_history_last_seen_idx').on(table.lastSeen),
@@ -494,6 +668,7 @@ export const deviceDisks = pgTable('device_disks', {
   freeGb: real('free_gb').notNull(),
   usedPercent: real('used_percent').notNull(),
   health: varchar('health', { length: 50 }).default('healthy'),
+  isOsVolume: boolean('is_os_volume'),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
 
@@ -597,6 +772,8 @@ export const deviceRegistryState = pgTable('device_registry_state', {
   valueName: text('value_name').notNull(),
   valueData: text('value_data'),
   valueType: varchar('value_type', { length: 64 }),
+  /** valueData holds only the start of a longer reported value. */
+  valueTruncated: boolean('value_truncated').notNull().default(false),
   collectedAt: timestamp('collected_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -609,6 +786,8 @@ export const deviceConfigState = pgTable('device_config_state', {
   filePath: text('file_path').notNull(),
   configKey: text('config_key').notNull(),
   configValue: text('config_value'),
+  /** configValue holds only the start of a longer reported value. */
+  valueTruncated: boolean('value_truncated').notNull().default(false),
   collectedAt: timestamp('collected_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -617,20 +796,43 @@ export const deviceConfigState = pgTable('device_config_state', {
 
 export const deviceGroups = pgTable('device_groups', {
   id: uuid('id').primaryKey().defaultRandom(),
-  orgId: uuid('org_id').notNull().references(() => organizations.id),
+  // org_id XOR partner_id (#10521). NULL org_id = a partner-owned group whose
+  // members live in every org of the partner; memberships keep the DEVICE's org.
+  // Use services/deviceGroupOwnership.ts helpers, never `group.orgId` alone.
+  orgId: uuid('org_id').references(() => organizations.id),
+  partnerId: uuid('partner_id').references(() => partners.id),
   siteId: uuid('site_id').references(() => sites.id),
   name: varchar('name', { length: 255 }).notNull(),
+  description: text('description'),
   type: deviceGroupTypeEnum('type').notNull().default('static'),
   rules: jsonb('rules'),
   filterConditions: jsonb('filter_conditions'),
   filterFieldsUsed: text('filter_fields_used').array().default([]),
+  filterRevision: integer('filter_revision').notNull().default(1),
+  evaluatedRevision: integer('evaluated_revision').notNull().default(0),
+  evaluatedAt: timestamp('evaluated_at'),
+  evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
+  // The filter revision whose review state a save settled (#13824 C7): a
+  // partner-wide group's evaluation narrows its stored field list in a way
+  // that changes whether it is reviewed only for this revision. NULL: none.
+  reviewSettledRevision: integer('review_settled_revision'),
+  // When an evaluation of this org group last failed; cleared by the next
+  // evaluation that stamps the group (#13430).
+  evaluationFailedAt: timestamp('evaluation_failed_at'),
+  // Set in the transaction of a queued evaluation that changed this org
+  // group's members; cleared once the groups whose rules reference it are
+  // queued, unless a later evaluation set a newer mark. The 15-minute sweep
+  // queues a group whose mark is more than 5 minutes old (#13430).
+  fanOutOwedAt: timestamp('fan_out_owed_at'),
   parentId: uuid('parent_id'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
   // Composite-FK target for contract_lines(device_group_id, org_id) (#3205 W02).
   // Created in SQL migration 2026-10-06-100100; declared here for db:check-drift.
   idOrgUnique: uniqueIndex('device_groups_id_org_id_uniq').on(table.id, table.orgId),
+  partnerIdIdx: index('device_groups_partner_id_idx').on(table.partnerId).where(sql`partner_id IS NOT NULL`),
 }));
 
 export const deviceGroupMemberships = pgTable('device_group_memberships', {
@@ -642,26 +844,50 @@ export const deviceGroupMemberships = pgTable('device_group_memberships', {
   addedBy: membershipSourceEnum('added_by').notNull().default('manual')
 }, (table) => ({
   pk: primaryKey({ columns: [table.deviceId, table.groupId] }),
-  // #3182 — the row's org_id alone is what RLS gates on, so without these the
-  // group_id and device_id are free to name a DIFFERENT org's group/device.
-  // Together they pin the triangle: group.org_id = membership.org_id =
-  // device.org_id. Created in SQL migration
-  // 2026-10-09-000200-device-group-memberships-composite-tenant-fks.sql, which
-  // also declares them DEFERRABLE INITIALLY IMMEDIATE (drizzle-orm's
-  // foreignKey() builder has no deferrable option, so that detail lives in the
-  // migration only) and adds the detach — to breeze_cascade_device_org_id(),
-  // an AFTER trigger — that drops these rows on a cross-org device move.
-  // Declared here for db:check-drift.
-  groupOrgFk: foreignKey({
-    columns: [table.groupId, table.orgId],
-    foreignColumns: [deviceGroups.id, deviceGroups.orgId],
-    name: 'device_group_memberships_group_org_fk',
-  }),
+  // #3182 / #10521 W1: membership.org_id remains the device's organization.
+  // The device composite FK is DEFERRABLE INITIALLY DEFERRED in
+  // 2026-10-09-000200 (Drizzle has no deferrable option). The deferred owner
+  // trigger in 2027-01-12-200100-device-group-membership-owner-integrity.sql
+  // replaces the group composite FK: an org group must match membership.org_id;
+  // a partner group must match that organization's partner. Both checks wait
+  // until COMMIT so the device-move detach and merge repoints can finish.
   deviceOrgFk: foreignKey({
     columns: [table.deviceId, table.orgId],
     foreignColumns: [devices.id, devices.orgId],
     name: 'device_group_memberships_device_org_fk',
   }),
+}));
+
+// A person's decision about one device in one device group (#13824), kept
+// beside the rule's memberships. org_id is the DEVICE's organization, as on
+// memberships. The device composite FK is DEFERRABLE INITIALLY DEFERRED in
+// 2027-02-17-110000-device-group-admissions.sql (Drizzle has no deferrable
+// option): breeze_cascade_device_org_id() deletes these rows on a device org
+// move before COMMIT checks it. The deferred owner trigger in that migration
+// holds an org group's admission to that org and a partner group's to an org
+// of that partner.
+export const deviceGroupAdmissionStateEnum = pgEnum('device_group_admission_state', ['admitted', 'dismissed']);
+
+export const deviceGroupAdmissions = pgTable('device_group_admissions', {
+  groupId: uuid('group_id').notNull().references(() => deviceGroups.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull(),
+  orgId: uuid('org_id').notNull(),
+  state: deviceGroupAdmissionStateEnum('state').notNull(),
+  decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).defaultNow().notNull(),
+  /** device_groups.filter_revision the person saw when deciding. */
+  groupRevision: integer('group_revision').notNull(),
+  /** A person chose to keep the admission while the rule does not match. */
+  keptAt: timestamp('kept_at', { withTimezone: true }),
+}, (table) => ({
+  pk: primaryKey({ name: 'device_group_admissions_pkey', columns: [table.groupId, table.deviceId] }),
+  deviceOrgFk: foreignKey({
+    columns: [table.deviceId, table.orgId],
+    foreignColumns: [devices.id, devices.orgId],
+    name: 'device_group_admissions_device_org_fk',
+  }),
+  deviceIdx: index('device_group_admissions_device_idx').on(table.deviceId),
+  orgIdx: index('device_group_admissions_org_idx').on(table.orgId),
 }));
 
 // Audit log for group membership changes
@@ -682,7 +908,11 @@ export const groupMembershipLog = pgTable('group_membership_log', {
   action: groupMembershipLogActionEnum('action').notNull(),
   reason: groupMembershipLogReasonEnum('reason').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull()
-});
+}, (table) => ({
+  // The fleet-step group gate's (group_id, device_id) lookup (#12666). Built
+  // CONCURRENTLY in 2027-01-30-170000; declared here for db:check-drift.
+  groupDeviceIdx: index('group_membership_log_group_device_idx').on(table.groupId, table.deviceId),
+}));
 
 export const deviceCommands = pgTable('device_commands', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -726,8 +956,25 @@ export const deviceCommands = pgTable('device_commands', {
   // table as system-scoped (both key on the literal column name).
   aiInitiatorKind: aiInitiatorKindEnum('ai_initiator_kind'),
   aiSessionId: uuid('ai_session_id'),
-  aiAgentRunId: uuid('ai_agent_run_id')
-});
+  aiAgentRunId: uuid('ai_agent_run_id'),
+  // Reinstall reattach W1a (#8318 §4.2): the devices.install_incarnation this
+  // row was enqueued for. Stamped by the device_commands_stamp_incarnation
+  // trigger on EVERY insert (a value written here is overwritten) and
+  // immutable after. NULL only on rows from before the trigger, and a NULL
+  // counts as incarnation 1. See services/commandIncarnation.ts.
+  deviceIncarnation: integer('device_incarnation')
+}, (table) => ({
+  // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
+  // terminal-age scan, and its keep-newest-per-reader probe
+  // (jobs/deviceCommandRetention.ts KEEP_NEWEST_COMMAND_READERS). Older
+  // device_commands indexes live only in their migrations.
+  terminalAgeIdx: index('idx_device_commands_terminal_age')
+    .on(sql`(COALESCE(${table.completedAt}, ${table.createdAt}))`)
+    .where(sql`${table.status} IN ('completed', 'failed', 'timeout', 'cancelled')`),
+  keepNewestIdx: index('idx_device_commands_keep_newest')
+    .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
+    .where(sql`${table.type} IN ('patch_scan', 'set_log_level', 'self_uninstall', 'oem_update_run', 'oem_update_release')`),
+}));
 
 export const connectionProtocolEnum = pgEnum('connection_protocol', ['tcp', 'tcp6', 'udp', 'udp6']);
 
@@ -781,5 +1028,7 @@ export const deviceBootMetrics = pgTable('device_boot_metrics', {
   deviceBootIdx: index('device_boot_metrics_device_boot_idx').on(table.deviceId, table.bootTimestamp),
   deviceCreatedIdx: index('device_boot_metrics_device_created_idx').on(table.deviceId, table.createdAt),
   orgDeviceIdx: index('device_boot_metrics_org_device_idx').on(table.orgId, table.deviceId),
+  // export_dataset boot_performance pages (org_id, boot_timestamp, id) DESC.
+  orgBootIdx: index('device_boot_metrics_org_boot_idx').on(table.orgId, table.bootTimestamp.desc(), table.id.desc()),
   deviceBootUnique: unique('device_boot_metrics_device_boot_uniq').on(table.deviceId, table.bootTimestamp),
 }));

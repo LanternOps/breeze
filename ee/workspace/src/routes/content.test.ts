@@ -5,6 +5,22 @@ import { createContentRoutes, type ContentRouteDeps } from './content';
 import type { WorkspaceRouteEnv } from './adminGate';
 import { TransientIngestError } from '../services/ingestErrors';
 
+const { busyPatterns } = vi.hoisted(() => ({
+  /** Patterns whose check is refused as though the turn's probe budget were spent. */
+  busyPatterns: new Set<string>(),
+}));
+// The probe budget is shared by everything in one event-loop turn, so a route
+// test cannot spend it on demand. Every other pattern gets the real check.
+vi.mock('@breeze/shared/validators', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared/validators')>();
+  return {
+    ...actual,
+    validateDlpPattern: (pattern: string) => busyPatterns.has(pattern)
+      ? { ok: false, reason: 'pattern_check_budget_exceeded' }
+      : actual.validateDlpPattern(pattern),
+  };
+});
+
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_B = '99999999-9999-4999-8999-999999999999';
 
@@ -357,6 +373,67 @@ describe('content routes — settings (exempt from the content flag gate)', () =
     expect(body.details[0]).toMatchObject({ name: 'too-long', reason: 'pattern_too_long' });
   });
 
+  it('refuses 50 slow custom DLP patterns within a bounded time', async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    const { app } = makeApp({ db: fakeSettingsDb() });
+    const slow = Array.from({ length: 50 }, (_, i) => ({ name: `slow${i}`, pattern: `(?<g${i}>a|[a])+$`, action: 'redact' }));
+    const started = Date.now();
+    const res = await app.request(`/content/settings?orgId=${ORG_ID}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dlpConfig: { customPatterns: slow } }),
+    });
+    expect(res.status).toBe(400);
+    expect(Date.now() - started).toBeLessThan(1_500);
+    // End the turn, as the end of a request does, so the next test starts fresh.
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+
+  it('answers 503 with Retry-After when pattern checks are refused only for a spent probe budget; nothing is written', async () => {
+    busyPatterns.add('EMP-\\d{6}');
+    try {
+      const db = fakeSettingsDb();
+      const { app, deps } = makeApp({ db });
+      const res = await app.request(`/content/settings?orgId=${ORG_ID}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          dlpConfig: { customPatterns: [{ name: 'employee-id', pattern: 'EMP-\\d{6}', action: 'redact' }] },
+        }),
+      });
+      expect(res.status).toBe(503);
+      expect(res.headers.get('Retry-After')).toBe('1');
+      expect(await res.json()).toMatchObject({ code: 'pattern_check_busy' });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(deps.audit).not.toHaveBeenCalled();
+    } finally {
+      busyPatterns.clear();
+    }
+  });
+
+  it('still answers 400 when a spent-budget refusal comes with a pattern refused outright', async () => {
+    busyPatterns.add('EMP-\\d{6}');
+    try {
+      const { app } = makeApp({ db: fakeSettingsDb() });
+      const res = await app.request(`/content/settings?orgId=${ORG_ID}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          dlpConfig: {
+            customPatterns: [
+              { name: 'employee-id', pattern: 'EMP-\\d{6}', action: 'redact' },
+              { name: 'evil', pattern: '(a+)+$', action: 'redact' },
+            ],
+          },
+        }),
+      });
+      expect(res.status).toBe(400);
+      expect(res.headers.get('Retry-After')).toBeNull();
+    } finally {
+      busyPatterns.clear();
+    }
+  });
+
   it('rejects more than the shared max custom DLP pattern count', async () => {
     const { app } = makeApp({ db: fakeSettingsDb() });
     const many = Array.from({ length: 51 }, (_, i) => ({ name: `p${i}`, pattern: `p${i}`, action: 'redact' }));
@@ -479,6 +556,62 @@ describe('content routes — settings (exempt from the content flag gate)', () =
       orgId: ORG_ID,
       result: 'success',
     }));
+  });
+});
+
+describe('content routes — #3474 cleanup', () => {
+  const put = (app: ReturnType<typeof makeApp>['app'], body: unknown) =>
+    app.request(`/content/settings?orgId=${ORG_ID}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('flag-gate 404 body matches every other 404 ("not found")', async () => {
+    const { app } = makeApp({ db: fakeSettingsDb() }); // content disabled (no row)
+    const res = await app.request(`/content/status?orgId=${ORG_ID}`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not found' });
+  });
+
+  it('audit details carry dlpConfig before/after when dlpConfig is changed', async () => {
+    const { app, deps } = makeApp({ db: fakeSettingsDb() });
+    const res = await put(app, { dlpConfig: { detectors: { email: 'block' } } });
+    expect(res.status).toBe(200);
+    const call = vi.mocked(deps.audit).mock.calls.at(-1)![0] as { details: Record<string, any> };
+    expect(call.details.dlpConfigBefore.detectors.email).toBe('off');
+    expect(call.details.dlpConfigAfter.detectors.email).toBe('block');
+  });
+
+  it('audit details omit dlpConfig when only contentEnabled is patched', async () => {
+    const { app, deps } = makeApp({ db: fakeSettingsDb() });
+    await put(app, { contentEnabled: true });
+    const call = vi.mocked(deps.audit).mock.calls.at(-1)![0] as { details: Record<string, unknown> };
+    expect(call.details).not.toHaveProperty('dlpConfigBefore');
+    expect(call.details).not.toHaveProperty('dlpConfigAfter');
+  });
+
+  it("rejects a typo'd detector key instead of silently dropping it", async () => {
+    const { app } = makeApp({ db: fakeSettingsDb() });
+    const res = await put(app, { dlpConfig: { detectors: { credit_crad: 'block' } } });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify((await res.json()).details)).toContain('credit_crad');
+  });
+
+  it('flag gate: exemption is exact — nested /content/settings 404s, real exempt paths pass', async () => {
+    const { app } = makeApp({ db: fakeSettingsDb() }); // content disabled
+    const q = `orgId=${ORG_ID}`;
+    expect((await app.request(`/content/ingest-run/content/settings?${q}`, { method: 'POST' })).status).toBe(404);
+    expect((await app.request(`/content/settings?${q}`)).status).toBe(200);
+    expect((await app.request(`/content/jobs?${q}`)).status).not.toBe(404);
+  });
+
+  it('still accepts every known detector key', async () => {
+    const { app } = makeApp({ db: fakeSettingsDb() });
+    const res = await put(app, { dlpConfig: { detectors: {
+      credit_card: 'block', iban: 'log', ssn: 'redact', api_key: 'off', email: 'log', phone: 'off',
+    } } });
+    expect(res.status).toBe(200);
   });
 });
 

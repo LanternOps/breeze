@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -15,9 +14,10 @@ import (
 // reclaimConfigFileModes are the files whose contents the agent loads as its
 // configuration and identity, with the mode a fresh copy gets.
 var reclaimConfigFileModes = map[string]os.FileMode{
-	"agent.yaml":        0o644,
-	"secrets.yaml":      0o600,
-	"helper_token.yaml": 0o600, // the agent restores root:breeze 0640 on start
+	"agent.yaml":         0o644,
+	"secrets.yaml":       0o600,
+	"helper_token.yaml":  0o600, // the agent restores root:breeze 0640 on start
+	rebindStagedFileName: 0o600, // #8318, the staged reattach set
 }
 
 // reclaimSkipDirs are left alone when they are real directories root owns:
@@ -75,11 +75,20 @@ func reclaimConfigDir(root string, forEnroll bool) error {
 	return reclaimUnixDir(root, true, forEnroll)
 }
 
-// reclaimSeparateDataDir takes back the data dir when it is not inside the
-// config dir (Linux: /var/lib/breeze). It holds no config files.
+// reclaimSeparateDataDir takes back the data dir after the config dir. It
+// holds no config files.
 func reclaimSeparateDataDir() error {
-	data, root := GetDataDir(), ConfigDir()
-	if data == root || strings.HasPrefix(data, root+string(filepath.Separator)) {
+	return reclaimDataDir(GetDataDir(), ConfigDir())
+}
+
+// reclaimDataDir takes back data, whether it is a separate folder (Linux:
+// /var/lib/breeze) or one inside the config folder root (macOS: .../Breeze/
+// data). The config folder's own pass only looks at its direct entries, so a
+// nested data folder root owns is walked here too: entries in it another
+// account owns (the rollback state file and journal among them) are set
+// aside the same way.
+func reclaimDataDir(data, root string) error {
+	if filepath.Clean(data) == filepath.Clean(root) {
 		return nil
 	}
 	return reclaimUnixDir(data, false, false)
@@ -154,6 +163,7 @@ func reclaimUnixDir(root string, configDir, forEnroll bool) error {
 	if err != nil {
 		return fmt.Errorf("%w: list %s: %v", ErrConfigDirUntrusted, root, err)
 	}
+	recordAside, stateAside := false, false
 	for _, e := range entries {
 		if e.Name() == reclaimQuarantineDir {
 			continue // settled above
@@ -185,13 +195,19 @@ func reclaimUnixDir(root string, configDir, forEnroll bool) error {
 		}
 		mode, isConfig := reclaimConfigFileModes[e.Name()]
 		isConfig = isConfig && configDir && efi.Mode().IsRegular()
-		if uid == 0 {
+		// A rollback record every account could write is set aside even when
+		// root owns it: fixing its mode in place would keep whatever was
+		// written before (isDataRootRecord).
+		writableRecord := uid == 0 && efi.Mode().IsRegular() && efi.Mode().Perm()&reclaimOtherWrite != 0 && isDataRootRecord(e.Name())
+		if uid == 0 && !writableRecord {
 			// Root's own entry, at most world-writable: fixed in place (it
 			// and its parent are root's, so the path cannot be swapped).
 			if efi.Mode().Perm()&reclaimOtherWrite != 0 {
 				want := efi.Mode().Perm() &^ reclaimOtherWrite
 				if isConfig {
 					want = mode
+				} else if configDir && efi.Mode().IsRegular() && isRebindStagedAside(e.Name()) {
+					want = 0o600 // a corrupt staged set moved aside: the staged set's mode
 				}
 				if err := os.Chmod(p, want); err != nil {
 					return fmt.Errorf("%w: %v", ErrConfigDirUntrusted, err)
@@ -199,21 +215,49 @@ func reclaimUnixDir(root string, configDir, forEnroll bool) error {
 			}
 			continue
 		}
-		// Another account's entry: set aside, unread, never walked into,
-		// chowned or (for a config file) adopted.
+		// Another account's entry, or a rollback record any account could
+		// write: set aside, unread, never walked into, chowned or (for a
+		// config file) adopted.
 		if err := q.move(p, e.Name()); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue // removed since the listing
 			}
 			return fmt.Errorf("%w: %v", ErrConfigDirUntrusted, err)
 		}
+		if isDataRootRecord(e.Name()) {
+			recordAside = true
+			if isDataRootStateRecord(e.Name()) {
+				stateAside = true
+			}
+		}
 		switch {
 		case isConfig && forEnroll:
 			log.Warn("Set aside a config file another account wrote; enrollment writes a new one", "path", p, "uid", uid)
 		case isConfig:
 			log.Warn("Set aside a config file another account wrote; the agent starts unenrolled", "path", p, "uid", uid)
+		case writableRecord:
+			log.Warn("Set aside a rollback record every account could write in the agent folder", "path", p)
 		default:
 			log.Warn("Set aside an entry another account controlled in the agent folder", "path", p, "uid", uid)
+		}
+	}
+	if recordAside {
+		// The rollback records belong together: recovery must never act on
+		// a journal or note another account could change, so the note and
+		// journal go with the one set aside. A state that passed its own
+		// check stays (isDataRootStateRecord).
+		for _, e := range entries {
+			if !isDataRootRecord(e.Name()) || (isDataRootStateRecord(e.Name()) && !stateAside) {
+				continue
+			}
+			p := filepath.Join(root, e.Name())
+			if err := q.move(p, e.Name()); err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue // already set aside, or removed since the listing
+				}
+				return fmt.Errorf("%w: %v", ErrConfigDirUntrusted, err)
+			}
+			log.Warn("Set aside a rollback record with the other records set aside", "path", p)
 		}
 	}
 	return nil

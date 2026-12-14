@@ -666,3 +666,211 @@ describe('PamRespondModal non-success outcomes on a 200', () => {
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 });
+
+// #8971: the device user declined (or the prompt timed out) and the agent
+// withdrew the request before the technician answered. The respond route 409s
+// with `currentStatus: 'withdrawn'`; the modal says so instead of silently
+// closing, and a resubmit could only 409 again, so submit stays disabled.
+describe('PamRespondModal withdrawn conflict (#8971)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the withdrew copy on a 409 with currentStatus withdrawn and keeps submit disabled', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse(
+        { success: false, error: 'Request is not pending', currentStatus: 'withdrawn' },
+        false,
+        409,
+      ),
+    );
+    const onActioned = vi.fn();
+    const onClose = vi.fn();
+    render(<PamRespondModal request={requestFixture()} onClose={onClose} onActioned={onActioned} />);
+    submit();
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'The user withdrew this request on the device.',
+      ),
+    );
+    expect(screen.getByTestId('pam-respond-submit')).toBeDisabled();
+    // One message for one event: the inline alert, not also the server's
+    // generic "not pending" error toast.
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    // Dismissing refreshes the list so the row shows its real status.
+    expect(onActioned).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('pam-respond-cancel'));
+    expect(onActioned).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the close-and-refresh behaviour for a 409 with any other status', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse(
+        { success: false, error: 'Request is not pending', currentStatus: 'denied' },
+        false,
+        409,
+      ),
+    );
+    const onActioned = vi.fn();
+    render(<PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={onActioned} />);
+    submit();
+    await waitFor(() => expect(onActioned).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('PamRespondModal deny reason disclosure (#8928)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    respondRecordsRequestedDecision();
+  });
+
+  it('tells the technician the deny reason is shown to the end user, linked by aria-describedby', () => {
+    render(
+      <PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={() => {}} />,
+    );
+    fireEvent.click(screen.getByTestId('pam-respond-deny-toggle'));
+
+    const textarea = screen.getByTestId('pam-respond-reason');
+    expect(screen.getByLabelText('Reason (shown to the user)')).toBe(textarea);
+    const hint = screen.getByTestId('pam-respond-reason-hint');
+    expect(hint).toHaveTextContent(
+      'The end user sees this in their notification (first 500 characters).',
+    );
+    expect(textarea.getAttribute('aria-describedby')).toBe(hint.id);
+    expect(textarea).toHaveAttribute('maxlength', '2000');
+  });
+
+  // The server sends the end-user notice only for uac_intercept (pam.ts), so
+  // for the other flows the reason is audit-only and must not claim otherwise.
+  it.each(['tech_jit_admin', 'ai_tool_action'] as const)(
+    'keeps the optional label and no end-user hint when denying a %s request',
+    (flowType) => {
+      render(
+        <PamRespondModal request={requestFixture({ flowType })} onClose={() => {}} onActioned={() => {}} />,
+      );
+      fireEvent.click(screen.getByTestId('pam-respond-deny-toggle'));
+
+      expect(screen.getByLabelText('Reason (optional)')).toBe(screen.getByTestId('pam-respond-reason'));
+      expect(screen.queryByText('Reason (shown to the user)')).toBeNull();
+      expect(screen.queryByTestId('pam-respond-reason-hint')).toBeNull();
+      expect(screen.getByTestId('pam-respond-reason')).not.toHaveAttribute('aria-describedby');
+    },
+  );
+
+  it('keeps the optional label and no end-user hint on approve', () => {
+    render(
+      <PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={() => {}} />,
+    );
+
+    expect(screen.getByLabelText('Reason (optional)')).toBe(screen.getByTestId('pam-respond-reason'));
+    expect(screen.queryByTestId('pam-respond-reason-hint')).toBeNull();
+    expect(screen.getByTestId('pam-respond-reason')).not.toHaveAttribute('aria-describedby');
+  });
+});
+
+describe('PamRespondModal shows what a remediation approval covers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    respondRecordsRequestedDecision();
+  });
+
+  const remediationApproval = {
+    deviceId: 'dev-1', deviceHostname: 'FS-01', targetType: 'script', scriptId: 'script-1',
+    scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+    builtinAction: null, riskTier: 'high', parameters: { path: 'C:\\Temp', depth: 2 },
+    variables: [{ key: 'api_key', state: 'present' as const, version: 7, isSecret: true }],
+  };
+
+  it('lists the recorded device, script, run-as account, parameters and variable versions', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', deviceHostname: 'FS-01-RENAMED', remediationApproval })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    const summary = screen.getByTestId('pam-remediation-approval');
+    expect(summary).toHaveTextContent('FS-01');
+    expect(summary).toHaveTextContent('Clear temp files');
+    expect(summary).toHaveTextContent('powershell');
+    expect(summary).toHaveTextContent('system');
+    expect(screen.getByTestId('pam-remediation-approval-parameters')).toHaveTextContent('"path": "C:\\\\Temp"');
+    expect(screen.getByTestId('pam-remediation-approval-parameters')).toHaveTextContent('"depth": 2');
+    expect(screen.getByTestId('pam-remediation-approval-variables')).toHaveTextContent('api_key');
+    expect(screen.getByTestId('pam-remediation-approval-variables')).toHaveTextContent('7');
+  });
+
+  it('names the built-in action for a built-in suggestion', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({
+          flowType: 'tech_jit_admin',
+          remediationApproval: {
+            ...remediationApproval, targetType: 'builtin_action', scriptId: null, scriptName: null, scriptLanguage: null,
+            runAs: null, timeoutSeconds: null, builtinAction: 'restart_service', parameters: { serviceName: 'Spooler' }, variables: [],
+          },
+        })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('pam-remediation-approval')).toHaveTextContent('restart_service');
+    expect(screen.queryByTestId('pam-remediation-approval-variables')).toBeNull();
+  });
+
+  it('shows nothing extra for other elevations', () => {
+    render(<PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={() => {}} />);
+    expect(screen.queryByTestId('pam-remediation-approval')).toBeNull();
+  });
+
+  it('lists the value each parameter will receive with its source, and hides a secret', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({
+          flowType: 'tech_jit_admin',
+          remediationApproval: {
+            ...remediationApproval,
+            parameterValues: [
+              { name: 'api_key', source: 'tenantSecret', withheld: true, value: null },
+              { name: 'host', source: 'builtin', withheld: false, value: 'FS-01' },
+              { name: 'target', source: 'deviceCustomField', withheld: false, value: 'C:\\Temp' },
+              { name: 'root', source: 'tenantVariable', withheld: true, value: null },
+            ],
+          },
+        })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    const values = screen.getByTestId('pam-remediation-approval-values');
+    expect(values).toHaveTextContent('target');
+    expect(values).toHaveTextContent('C:\\Temp');
+    expect(values).toHaveTextContent('device custom field');
+    expect(values).toHaveTextContent('host');
+    expect(values).toHaveTextContent('device fact');
+    expect(values).toHaveTextContent('api_key');
+    expect(values).toHaveTextContent('hidden (secret)');
+    expect(values).toHaveTextContent('root');
+    expect(values).toHaveTextContent('set by its tenant variable');
+  });
+
+  it('warns that the request no longer matches what would run, when that is known', () => {
+    const { rerender } = render(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', remediationApproval, remediationApprovalMatchesCurrent: false })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('pam-remediation-approval-stale')).toHaveTextContent(/no longer matches/i);
+    rerender(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', remediationApproval, remediationApprovalMatchesCurrent: true })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId('pam-remediation-approval-stale')).toBeNull();
+  });
+});

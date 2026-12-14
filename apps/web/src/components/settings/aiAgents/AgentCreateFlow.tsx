@@ -11,7 +11,7 @@ import SetupStepper from '../../setup/SetupStepper';
 import { useAgentToolCatalog } from './useAgentToolCatalog';
 import { useAgentFormLists } from './useAgentFormLists';
 import { ALERT_SEVERITY_KINDS, authorizedScriptCountFor, buildAgentSaveBody, type Draft, draftFrom, firstFreeKind, freeKinds } from './agentDraft';
-import { AGENT_ERROR_COPY, agentSaveIssuesFromError } from './agentErrors';
+import { agentFriendlyError, agentSaveIssuesFromError } from './agentErrors';
 import PurposeStep from './steps/PurposeStep';
 import WhatItDoesStep from './steps/WhatItDoesStep';
 import SafetyStep from './steps/SafetyStep';
@@ -187,6 +187,8 @@ export default function AgentCreateFlow({
     setIssues([]);
     setSaving(true);
     const body = buildAgentSaveBody(draft, { isCreate: true, orgId: orgScope.orgId });
+    // #13113: quoted back by the cap sentence if the server refuses the list.
+    const toolAllowlistCount = Array.isArray(body.toolAllowlist) ? body.toolAllowlist.length : undefined;
 
     let created: AiAgentDto | null = null;
     try {
@@ -194,7 +196,7 @@ export default function AgentCreateFlow({
         request: () => fetchWithAuth('/ai/agents', { method: 'POST', body: JSON.stringify(body) }),
         successMessage: t('aiAgentsPage.toasts.saved'),
         errorFallback: t('aiAgentsPage.toasts.saveFailed'),
-        friendly: (code) => AGENT_ERROR_COPY[code]?.(t),
+        friendly: agentFriendlyError(t, { toolAllowlistCount }),
         onUnauthorized: UNAUTHORIZED,
       });
       created = result.data;
@@ -204,7 +206,7 @@ export default function AgentCreateFlow({
       // surfaces can never read a 422 differently. The issues render above
       // whichever step the operator lands on, so an Edit link back to
       // Safety keeps the reason in view.
-      const fieldIssues = agentSaveIssuesFromError(err, t, { recipientsSelected: draft.roleIds.length > 0 });
+      const fieldIssues = agentSaveIssuesFromError(err, t, { recipientsSelected: draft.roleIds.length > 0, toolAllowlistCount });
       if (fieldIssues) setIssues(fieldIssues);
     } finally {
       setSaving(false);

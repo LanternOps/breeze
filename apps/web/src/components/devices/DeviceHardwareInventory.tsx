@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Cpu, HardDrive, MemoryStick, Network } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
-import DeviceWarrantyCard from "./DeviceWarrantyCard";
+import AssetCircuitCard from "./AssetCircuitCard";
+import HashLink from "../shared/HashLink";
 import StorageHealthSection from "./hardware/StorageHealthSection";
 import { formatNumber } from "@/lib/i18n/format";
 import { useTranslation } from "react-i18next";
@@ -577,9 +578,18 @@ export default function DeviceHardwareInventory({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border bg-card p-6 shadow-xs">
-          <h3 className="text-sm font-semibold">
-            {t("deviceHardwareInventory.diskDrives")}
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              {t("deviceHardwareInventory.diskDrives")}
+            </h3>
+            <HashLink
+              hash="performance/storage"
+              data-testid="hardware-disks-storage-link"
+              className="text-xs font-medium text-primary hover:underline"
+            >
+              {t("deviceHardwareInventory.storageHistoryLink")}
+            </HashLink>
+          </div>
           <div className="mt-4 overflow-hidden rounded-md border">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -594,6 +604,9 @@ export default function DeviceHardwareInventory({
                     {t("deviceHardwareInventory.used")}
                   </th>
                   <th className="px-4 py-3">
+                    {t("deviceHardwareInventory.usedPercent")}
+                  </th>
+                  <th className="px-4 py-3">
                     {t("deviceHardwareInventory.health")}
                   </th>
                 </tr>
@@ -602,7 +615,7 @@ export default function DeviceHardwareInventory({
                 {diskRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={5}
                       className="px-4 py-6 text-center text-sm text-muted-foreground"
                     >
                       {t(
@@ -619,6 +632,9 @@ export default function DeviceHardwareInventory({
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {disk.usedLabel}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {disk.percentLabel}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -693,7 +709,10 @@ export default function DeviceHardwareInventory({
         </div>
       </div>
 
-      <DeviceWarrantyCard deviceId={deviceId} />
+      {/* WAN role and circuit sit below the adapters they describe; a
+          workstation lists a "Mark as WAN" link per virtual adapter, which is
+          noise anywhere but here. */}
+      <AssetCircuitCard subject="device" id={deviceId} />
     </div>
   );
 }

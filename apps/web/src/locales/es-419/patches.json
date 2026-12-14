@@ -39,9 +39,10 @@
     },
     "confirm": {
       "title": "Confirmar la aprobación del parche",
-      "selectedOrganization": "la organización seleccionada",
-      "messageOne": "¿Aprobar el parche en el dispositivo {{count}} en {{org}}?",
-      "messageMany": "¿Aprobar el parche en dispositivos {{count}} en {{org}}?"
+      "selectedRing": "(sin nombre)",
+      "messageRingOne": "¿Aprobar el parche en {{count}} dispositivo de todas las organizaciones en el anillo {{ring}}?",
+      "messageRingMany": "¿Aprobar el parche en {{count}} dispositivos de todas las organizaciones en el anillo {{ring}}?",
+      "messagePartnerWide": "¿Aprobar el parche para todas las organizaciones de su partner?"
     },
     "checkingAccess": "Verificando tu acceso..."
   },
@@ -72,7 +73,9 @@
       "queued": "Informe de cumplimiento {{reportId}} en cola. Preparando descarga...",
       "ready": "El informe de cumplimiento {{reportId}} está listo. Iniciando descarga...",
       "failed": "Error en el informe de cumplimiento {{reportId}}",
+      "expired": "El informe de cumplimiento {{reportId}} venció. Genera un informe nuevo para descargarlo.",
       "checkFailed": "No se pudo verificar el estado del informe",
+      "downloadFailed": "No se pudo descargar el informe de cumplimiento {{reportId}}",
       "noReportId": "El informe estaba en cola pero no se devolvió ningún informe ID"
     },
     "summary": {
@@ -81,14 +84,19 @@
       "pendingDevices": "{{count}} tiene parches pendientes",
       "approved": "{{count}} aprobado",
       "pendingApproval": "{{count}} pendiente de aprobación",
+      "failedInstalls_one": "{{count}} instalación fallida",
+      "failedInstalls_other": "{{count}} instalaciones fallidas",
       "critical": "{{count}} crítico",
-      "reboot": "reiniciar {{count}}"
+      "reboot": "reiniciar {{count}}",
+      "imagesNotChecked_one": "{{count}} imagen de contenedor sin verificar",
+      "imagesNotChecked_other": "{{count}} imágenes de contenedor sin verificar"
     },
     "filters": {
       "allDevices": "Todos los dispositivos ({{count}})",
       "statusFilterLabel": "Filtrar por estado de cumplimiento",
       "pendingPatches": "Parches pendientes ({{count}})",
       "critical": "Crítico ({{count}})",
+      "failed": "Instalaciones fallidas ({{count}})",
       "pendingReboot": "Reinicio pendiente ({{count}})",
       "thirdPartyPending": "Pendiente de terceros ({{count}})",
       "compliant": "Cumple ({{count}})"
@@ -107,6 +115,8 @@
       "approvedTitle": "Parches excepcionales aprobados para su instalación",
       "pendingApproval": "Pendiente de aprobación",
       "pendingApprovalTitle": "Parches destacados aún pendientes de aprobación",
+      "failed": "Fallidos",
+      "failedTitle": "Parches pendientes cuyo último intento de instalación falló",
       "osPatches": "Parches OS",
       "osPatchesTitle": "Actualizaciones destacadas de los administradores de paquetes Windows Update, Apple o Linux",
       "thirdParty": "Tercero",
@@ -151,6 +161,11 @@
       "messageOne": "{{action}} en el dispositivo {{count}} en {{org}}?",
       "messageMany": "{{action}} en dispositivos {{count}} en {{org}}?",
       "messageMultiOrg": "¿{{action}} en dispositivos {{count}} en organizaciones {{orgCount}} ({{orgNames}})?"
+    },
+    "pager": {
+      "range": "{{from}}–{{to}} de {{total}}",
+      "previous": "Página anterior",
+      "next": "Página siguiente"
     }
   },
   "patchInstallHistory": {
@@ -251,7 +266,9 @@
       "moderate": "Moderado",
       "low": "Bajo",
       "unrated": "Sin calificar",
-      "unratedNote": "No se aprobará automáticamente"
+      "unratedNote": "No se aprobará automáticamente",
+      "derivedNote": "Calificación derivada",
+      "derivedTooltip": "El proveedor no publicó una calificación para esta actualización. Esta gravedad se derivó de su clasificación y título."
     },
     "approval": {
       "pending": "Pendiente",
@@ -299,6 +316,7 @@
       "os": "OS",
       "release": "Liberar",
       "approval": "Aprobación",
+      "devices": "Dispositivos",
       "actions": "Acciones"
     },
     "releaseUnknown": "Desconocida",
@@ -311,6 +329,23 @@
       "badgeDevices_other": "La instalación falló en {{count}} dispositivos",
       "noReason": "El agente no informó ningún motivo",
       "failedAt": "El último intento de instalación falló: {{when}}"
+    },
+    "outstandingDevices": {
+      "badge_one": "{{count}} dispositivo",
+      "badge_other": "{{count}} dispositivos",
+      "none": "Ningún dispositivo en el alcance necesita aún este parche",
+      "open": "Mostrar los dispositivos que aún necesitan {{title}}",
+      "heading": "Dispositivos que aún necesitan {{title}}",
+      "loading": "Cargando dispositivos…",
+      "error": "No se pudo cargar la lista de dispositivos.",
+      "showing": "Mostrando {{shown}} de {{total}}",
+      "loadMore": "Cargar más",
+      "lastChecked": "Última comprobación: {{when}}"
+    },
+    "disambiguator": {
+      "version": "Versión del paquete {{version}}",
+      "id": "ID de catálogo {{id}}",
+      "title": "Otra entrada del catálogo tiene el mismo título. Cada una se aprueba por separado."
     }
   },
   "patchesPage": {
@@ -321,6 +356,7 @@
     "tabs": {
       "compliance": "Cumplimiento",
       "patches": "Parches",
+      "vendorUpdates": "Actualizaciones de fabricante",
       "jobs": "Trabajos",
       "updateRings": "Actualizar anillos"
     },
@@ -351,7 +387,8 @@
       "createRing": "No se pudo crear el anillo de actualización",
       "deleteRing": "No se pudo eliminar el anillo",
       "approveUnknown": "Estado de aprobación desconocido: no se pudo leer la respuesta del servidor. Actualiza para confirmar qué parches se aprobaron.",
-      "approveAbortedWithFailures": "{{message}} (El servidor también rechazó {{count}} parches antes de esto.)"
+      "approveAbortedWithFailures": "{{message}} (El servidor también rechazó {{count}} parches antes de esto.)",
+      "checkRingLinks": "No se pudo comprobar qué políticas usan este anillo; no se eliminó nada"
     },
     "toast": {
       "ringSaved": "Anillo de actualización guardado",
@@ -381,10 +418,18 @@
       "createTitle": "Crear anillo de actualización"
     },
     "truncatedNotice": "Se muestran {{shown}} de {{total}} parches. Los filtros de aquí solo acotan lo ya cargado, así que el resto no se puede alcanzar desde esta vista: usa la API de parches para recorrer el catálogo completo.",
-    "shiftedNotice": "Se muestran {{shown}} de {{total}} parches: el catálogo cambió mientras se cargaba. Vuelve a cargar para ver el resto."
+    "emptyRingSeverityNotice": "Este anillo aún no tiene dispositivos. La severidad informada por los dispositivos aparece cuando se asignan dispositivos, así que hasta entonces la mayoría de los parches figuran como Sin calificar.",
+    "shiftedNotice": "Se muestran {{shown}} de {{total}} parches: el catálogo cambió mientras se cargaba. Vuelve a cargar para ver el resto.",
+    "ringDelete": {
+      "messageNone": "Ninguna política usa este anillo. Sus reglas de aprobación y su configuración de programación se eliminarán y no se podrán restaurar.",
+      "title": "¿Eliminar {{name}}?",
+      "messageOne": "1 política dejará de aplicar parches programados hasta que elijas otro anillo.",
+      "messageMany": "{{count}} políticas dejarán de aplicar parches programados hasta que elijas otro anillo.",
+      "confirm": "Eliminar anillo"
+    }
   },
   "patchJobsList": {
-    "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o el asistente de IA aparecerán aquí.",
+    "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o Breeze AI aparecerán aquí.",
     "loading": "Cargando trabajos de parches...",
     "columns": {
       "name": "Trabajo",
@@ -441,6 +486,16 @@
     "rebootRequired": "Requerido",
     "rebootDone": "Completado",
     "rebootNotRequired": "—",
+    "skipReasons": {
+      "no_approved_patches": "Omitido: ninguna de las actualizaciones pendientes de este dispositivo está aprobada.",
+      "ring_deleted": "Cancelado antes del envío: se eliminó el anillo de actualización.",
+      "ring_disabled": "Cancelado antes del envío: se deshabilitó el anillo de actualización.",
+      "ring_unavailable": "Omitido: el anillo de actualización se eliminó o deshabilitó antes de enviar a este dispositivo.",
+      "all_managed_by_vendor_updates": "Omitido: todas las actualizaciones pendientes de este dispositivo las administran las actualizaciones del fabricante, por lo que no se requiere aprobación.",
+      "requested_patches_not_eligible": "Omitido: ninguna de las actualizaciones seleccionadas para este trabajo se puede instalar en este dispositivo según su política de actualizaciones actual.",
+      "invalid_patch_ids": "Omitido: la lista de actualizaciones seleccionadas para este trabajo no era válida, por lo que no se instaló nada.",
+      "requested_patches_no_longer_eligible": "Cancelado antes de la entrega: al menos una de las actualizaciones seleccionadas para este trabajo ya no es apta en este dispositivo. Vuelva a ejecutar la instalación para instalar las que todavía lo son."
+    },
     "errors": {
       "load": "No se pudo cargar el trabajo de parche"
     }
@@ -460,6 +515,11 @@
     }
   },
   "updateRingForm": {
+    "discardChanges": {
+      "title": "¿Descartar los cambios sin guardar?",
+      "message": "Este anillo tiene cambios sin guardar. Al cerrar el editor, se descartan.",
+      "confirm": "Descartar"
+    },
     "validation": {
       "selectCategory": "Seleccione una categoría",
       "selectSeverity": "Seleccione al menos una gravedad para la aprobación automática.",
@@ -506,6 +566,23 @@
     "installEnforcement": {
       "title": "Instalar aplicación",
       "description": "Cuánto tiempo tienen los dispositivos para aplicar parches aprobados y cuánto tiempo un usuario puede posponer el reinicio. El comportamiento de reinicio en sí se establece según la política en la pestaña Parche."
+    },
+    "featureUpdates": {
+      "title": "Actualizaciones de funciones de Windows",
+      "description": "Si los dispositivos de este anillo reciben versiones de funciones de Windows (por ejemplo, 25H2). Breeze las instala solo mediante las reglas de aprobación de abajo; agregue una anulación de Actualizaciones de funciones para aprobarlas automáticamente.",
+      "windowsOnly": "Esto se aplica a Windows. Las actualizaciones principales de macOS siempre requieren aprobación manual.",
+      "modeBlock": "Bloquear",
+      "modeAllow": "Permitir la versión más reciente",
+      "modePin": "Fijar a una versión",
+      "productLabel": "Versión de Windows",
+      "productWindows11": "Windows 11",
+      "productWindows10": "Windows 10",
+      "releaseLabel": "Versión",
+      "releasePlaceholder": "25H2",
+      "pinNote": "Windows Update en cada dispositivo se configura para apuntar a esta versión (política de versión objetivo de Windows Update for Business). A menos que la configuración de la política \"Breeze es la única fuente de Windows Update\" esté activada, Windows puede descargar e instalar la versión según su propio calendario, fuera de la aprobación de Breeze.",
+      "validation": {
+        "release": "Ingrese una versión como 25H2."
+      }
     },
     "approvalPolicy": {
       "title": "Política de aprobación",
@@ -562,7 +639,84 @@
     "badges": {
       "manual": "Manual",
       "os": "SO: {{severities}}",
-      "thirdParty": "Apps de terceros"
+      "thirdParty": "Apps de terceros",
+      "appRules_one": "{{count}} regla de aplicación",
+      "appRules_other": "{{count}} reglas de aplicación",
+      "featureUpdatesNewest": "Actualizaciones de funciones: más reciente",
+      "featureUpdatesPinned": "Actualizaciones de funciones: {{release}}"
     }
+  },
+  "ringAppRules": {
+    "applicationRules": "Reglas de aplicación",
+    "blockSpecificApplicationsFromAutomatedPatchingOr": "Bloquee aplicaciones específicas para que no se apliquen parches automatizados o fíjelas a una versión máxima.",
+    "blocked": "Bloqueado",
+    "pinned": "Fijado",
+    "maxVersion": "versión máxima",
+    "pinnedApplicationsNeedAVersion": "Las aplicaciones fijadas necesitan una versión.",
+    "addApplication": "Agregar aplicación",
+    "searchCatalogAndDetectedApplications": "Buscar catálogo y aplicaciones detectadas...",
+    "searching": "Buscando...",
+    "catalog": "catálogo",
+    "couldnTLoadApplicationsYouCanStill": "No se pudieron cargar las aplicaciones; aún puede agregarlas mediante el paquete ID a continuación.",
+    "noMatches": "Sin coincidencias.",
+    "orEnterAPackageIDManually": "O ingrese un paquete ID manualmente",
+    "removeRuleFor": "Eliminar regla para {{application}}",
+    "scopeNote": "Estas reglas se aplican a todos los dispositivos cuya directiva de configuración vincula este anillo.",
+    "linuxPackage": "Paquete de Linux",
+    "appPackage": "Paquete de app",
+    "manualRuleType": "Tipo de regla",
+    "linuxPinHint": "Ingresa la versión completa de la lista de parches, incluida la época si la hay (p. ej., 5:24.0.7-1)."
+  },
+  "patchDetails": {
+    "unknown": "Desconocido",
+    "source": "Origen",
+    "packageId": "KB / ID de paquete",
+    "severity": "Gravedad",
+    "releaseDate": "Fecha de lanzamiento",
+    "firstSeen": "Visto por primera vez en el catálogo",
+    "rings": {
+      "title": "Anillos de actualización",
+      "note": "Cuándo aprueba automáticamente cada anillo este parche (regla a nivel de anillo; no se muestran las excepciones por categoría).",
+      "none": "No hay anillos de actualización configurados.",
+      "manual": "Sin aprobación automática — requiere aprobación manual",
+      "immediate": "Se aprueba automáticamente de inmediato",
+      "needsDate": "Retenido — sin fecha de lanzamiento para iniciar la ventana de {{count}} días",
+      "autoApproves": "Se aprueba automáticamente el {{date}}",
+      "hold_one": "Retraso de {{count}} día",
+      "hold_other": "Retraso de {{count}} días"
+    }
+  },
+  "vendorUpdates": {
+    "description": "La herramienta de actualización de cada fabricante, mantenida en ejecución con una programación mediante una política de configuración. Los dispositivos a los que no llega ninguna política así aparecen como No administrado.",
+    "loadError": "No se pudieron cargar las actualizaciones de fabricante.",
+    "retry": "Intentar de nuevo",
+    "pickOrganization": "Selecciona una organización para ver sus actualizaciones de fabricante.",
+    "loading": "Cargando actualizaciones de fabricante",
+    "empty": "Ningún dispositivo coincide con este filtro.",
+    "vendorFilter": "Fabricante",
+    "allVendors": "Todos los fabricantes",
+    "state": {
+      "upToDate": "Al día",
+      "overdue": "Vencido",
+      "failing": "Con fallas",
+      "notSupported": "No admitido",
+      "notManaged": "No administrado",
+      "waitingForReboot": "Esperando reinicio",
+      "rebootOverdue": "Reinicio vencido"
+    },
+    "columns": {
+      "device": "Dispositivo",
+      "organization": "Organización",
+      "site": "Sitio",
+      "vendor": "Fabricante",
+      "state": "Estado",
+      "lastRun": "Última ejecución",
+      "lastSuccess": "Último éxito"
+    },
+    "never": "Nunca",
+    "scheduleNotHandedBack": "Breeze no pudo devolver la programación de la herramienta del fabricante",
+    "range": "{{from}}–{{to}} de {{total}}",
+    "previous": "Anterior",
+    "next": "Siguiente"
   }
 }

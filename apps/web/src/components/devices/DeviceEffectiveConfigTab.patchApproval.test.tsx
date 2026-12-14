@@ -12,6 +12,8 @@ const PATCH_SETTINGS = {
   autoApprove: false,
   autoApproveSeverities: [],
   autoApproveDeferralDays: 0,
+  // #8187: legacy per-app rules still stored on the link; the ring owns them now.
+  apps: [{ source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' }],
   scheduleFrequency: 'weekly',
 };
 
@@ -37,6 +39,9 @@ function responseWith(featurePolicyId: string | null) {
 }
 
 let current: unknown = responseWith(null);
+// The tab reads JWT scope to decide which policy names link (#12306); these
+// cases do not exercise links, so the scope stays unresolved.
+vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => current })),
 }));
@@ -50,6 +55,7 @@ describe('DeviceEffectiveConfigTab — patch approval source (#7625)', () => {
 
     expect(await screen.findByText('set by the linked update ring')).toBeInTheDocument();
     expect(screen.queryByText(/auto approve/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^apps$/i)).not.toBeInTheDocument();
     expect(screen.getByText('weekly')).toBeInTheDocument();
   });
 

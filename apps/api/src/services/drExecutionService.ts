@@ -1,5 +1,7 @@
-import { and, asc, eq, inArray, notInArray, or } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext, type Database } from '../db';
+import { drPlanDefinitionDigest, readDrPlanDefinition, type VerifiedDrPlan } from './drPlanDefinition';
+import { DR_EXECUTION_ACTIVE_STATUSES } from './drPlanWrites';
 import {
   BARE_METAL_RECOVERY_TERMINAL,
   backupConfigs,
@@ -42,6 +44,10 @@ import {
   ResilienceAuthorizationError,
   type ResilienceResourceRef,
 } from './resilienceSiteAuthorization';
+import { checkpointRestoreRefusal } from '@breeze/shared';
+import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared/constants';
+import { isFeatureVisible } from './featureMaturity';
+import { DR_STEP_FEATURE, DR_STEP_TYPE_UNAVAILABLE, isDrStepTypeHidden } from './drStepFeature';
 import {
   DR_BARE_METAL_REBUILD_DEFAULT_OUTPUT_DIR,
   DR_STEP_BARE_METAL_REBUILD,
@@ -54,15 +60,10 @@ import {
   type DrBareMetalRebuildConfig,
 } from './drBareMetalRebuildStep';
 
-const DR_ALLOWED_COMMAND_TYPES = new Set<string>([
-  CommandTypes.VM_RESTORE_FROM_BACKUP,
-  CommandTypes.VM_INSTANT_BOOT,
-  CommandTypes.HYPERV_RESTORE,
-  CommandTypes.MSSQL_RESTORE,
-  CommandTypes.BMR_RECOVER,
-  // Not a device command for failover/failback — see dispatchBareMetalRebuildGroup.
-  DR_STEP_BARE_METAL_REBUILD,
-]);
+// Every DR step type the editor can save (shared with the web editor, #11856).
+// BARE_METAL_REBUILD is not a device command for failover/failback — see
+// dispatchBareMetalRebuildGroup.
+const DR_ALLOWED_COMMAND_TYPES = new Set<string>(DR_STEP_TYPES);
 
 export type DrPlanGroupRecord = typeof drPlanGroups.$inferSelect;
 type DrExecutionRecord = typeof drExecutions.$inferSelect;
@@ -190,7 +191,20 @@ type GroupResult = {
   devices: GroupDeviceStatus[];
 };
 
+/**
+ * The group definition an execution runs, captured once at creation (under the
+ * plan row lock) and never re-read from the live plan. Internal: status views
+ * strip it (drExecutionView.ts).
+ */
+export type DrExecutionDefinition = {
+  version: 1;
+  planId: string;
+  orgId: string;
+  groups: DrPlanGroupRecord[];
+};
+
 export type DrExecutionResults = {
+  definition?: DrExecutionDefinition;
   dispatchStatus: 'queued' | 'running' | 'partial' | 'failed' | 'completed';
   queuedAt: string;
   groupCount: number;
@@ -461,14 +475,6 @@ export function computeGroupResults(
   });
 }
 
-async function loadDrPlanGroups(planId: string, orgId: string, tx: DrDb = db): Promise<DrPlanGroupRecord[]> {
-  return tx
-    .select()
-    .from(drPlanGroups)
-    .where(and(eq(drPlanGroups.planId, planId), eq(drPlanGroups.orgId, orgId)))
-    .orderBy(asc(drPlanGroups.sequence));
-}
-
 export class DrRecoveryAuthorizationDeniedError extends Error {
   readonly retriable = false;
 
@@ -496,8 +502,40 @@ export const DR_MISSING_PREREQUISITE_DENIAL_CODES: ReadonlySet<string> = new Set
   'no_recovery_source',
 ]);
 
+/**
+ * The plan definition captured for an execution cannot run for this request:
+ * the plan is gone or archived, (for an approved execution) it no longer
+ * matches the definition the approval covered, or a caller check on the
+ * captured groups refused (`validateDefinition`).
+ */
+export type DrPlanDefinitionErrorCode =
+  | 'plan_not_found'
+  | 'plan_archived'
+  | 'dr_plan_changed'
+  | 'dr_plan_execution_in_progress'
+  | 'backup_write_required'
+  | 'step_type_unavailable';
+
+const DR_PLAN_DEFINITION_ERROR_STATUS: Record<DrPlanDefinitionErrorCode, 400 | 403 | 404 | 409> = {
+  plan_not_found: 404,
+  plan_archived: 400,
+  dr_plan_changed: 409,
+  dr_plan_execution_in_progress: 409,
+  backup_write_required: 403,
+  step_type_unavailable: 400,
+};
+
+export class DrPlanDefinitionError extends Error {
+  readonly retriable = false;
+
+  constructor(readonly code: DrPlanDefinitionErrorCode) {
+    super(code);
+    this.name = 'DrPlanDefinitionError';
+  }
+}
+
 export type DrExecutionAuthorizationFailure = {
-  status: 400 | 403 | 404 | 503;
+  status: 400 | 403 | 404 | 409 | 503;
   code: string;
 };
 
@@ -534,6 +572,9 @@ export function classifyDrExecutionAuthorizationError(
       code: error.code,
     };
   }
+  if (error instanceof DrPlanDefinitionError) {
+    return { status: DR_PLAN_DEFINITION_ERROR_STATUS[error.code], code: error.code };
+  }
   return null;
 }
 
@@ -549,21 +590,31 @@ type DrAuthorizationRefDependencies = {
   resolveLatestRestorableSnapshotId?(orgId: string, deviceId: string): Promise<string | null>;
 };
 
-function defaultAuthorizationRefDependencies(tx?: DrDb): DrAuthorizationRefDependencies {
+function defaultAuthorizationRefDependencies(tx?: DrDb) {
+  // Resolve identity first. Never disclose coverage until every source and
+  // target in the plan (or the current reconciliation group) is authorized.
+  let checkpoint: { coverageKind: string } | undefined;
   return {
-    resolveProviderSnapshotId: (ownerOrgId, snapshotId) => resolveProviderSnapshotIdWithDb(ownerOrgId, snapshotId, tx),
-    resolveLatestRestorableSnapshotId: (ownerOrgId, deviceId) =>
+    async resolveProviderSnapshotId(ownerOrgId: string, snapshotId: string) {
+      const row = await resolveProviderSnapshotWithDb(ownerOrgId, snapshotId, tx);
+      if (row.coverageKind === 'seed_checkpoint') checkpoint = { coverageKind: row.coverageKind };
+      return row.id;
+    },
+    assertRestorable() {
+      if (checkpoint) throw new DrRecoveryAuthorizationDeniedError(checkpointRestoreRefusal(checkpoint, 'full').code);
+    },
+    resolveLatestRestorableSnapshotId: (ownerOrgId: string, deviceId: string) =>
       resolveLatestRestorableSnapshotIdWithDb(ownerOrgId, deviceId, tx),
   };
 }
 
-async function resolveProviderSnapshotIdWithDb(
+async function resolveProviderSnapshotWithDb(
   orgId: string,
   snapshotId: string,
   tx: DrDb = db,
-): Promise<string> {
+) {
   const rows = await tx
-    .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId })
+    .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId, coverageKind: backupSnapshots.coverageKind })
     .from(backupSnapshots)
     .where(and(
       eq(backupSnapshots.orgId, orgId),
@@ -573,14 +624,14 @@ async function resolveProviderSnapshotIdWithDb(
     ));
 
   const internal = rows.filter((row) => row.id === snapshotId);
-  if (internal.length === 1) return internal[0]!.id;
+  if (internal.length === 1) return internal[0]!;
   const external = rows.filter((row) => row.snapshotId === snapshotId);
   if (external.length !== 1) {
     throw new DrRecoveryAuthorizationDeniedError(
       external.length > 1 ? 'ambiguous_snapshot_reference' : 'resource_not_found',
     );
   }
-  return external[0]!.id;
+  return external[0]!;
 }
 
 /**
@@ -595,7 +646,7 @@ async function resolveProviderSnapshotIdWithDb(
 async function resolveDrStepStorageReference(
   orgId: string,
   payload: Record<string, unknown>,
-): Promise<{ reference: ReturnType<typeof backupReadCredentialPayload>; snapshotDbId: string } | null> {
+): Promise<{ reference: ReturnType<typeof backupReadCredentialPayload>; snapshotDbId: string } | { refusal: string } | null> {
   const snapshotRef =
     typeof payload.snapshotId === 'string' && payload.snapshotId.trim()
       ? payload.snapshotId
@@ -608,6 +659,7 @@ async function resolveDrStepStorageReference(
     .select({
       id: backupSnapshots.id,
       snapshotId: backupSnapshots.snapshotId,
+      coverageKind: backupSnapshots.coverageKind,
       configId: backupSnapshots.configId,
       provider: backupConfigs.provider,
     })
@@ -626,6 +678,10 @@ async function resolveDrStepStorageReference(
   const internal = rows.filter((row) => row.id === snapshotRef);
   const matches = internal.length === 1 ? internal : rows.filter((row) => row.snapshotId === snapshotRef);
   if (matches.length !== 1 || !matches[0]!.configId) return null;
+  if (matches[0]!.coverageKind === 'seed_checkpoint') {
+    const refusal = checkpointRestoreRefusal(matches[0]!, 'full');
+    return { refusal: `${refusal.code}: ${refusal.error}` };
+  }
   return {
     reference: backupReadCredentialPayload(matches[0]!.configId, orgId, matches[0]!.provider),
     snapshotDbId: matches[0]!.id,
@@ -731,17 +787,61 @@ export async function resolveDrGroupAuthorizationRefs(
   return refs;
 }
 
-async function resolveAllExecutionRefs(
+async function authorizeDrGroups(
+  subject: RecoveryAuthorizationSubjectRow,
   groups: readonly DrPlanGroupRecord[],
   orgId: string,
   tx: DrDb,
-): Promise<ResilienceResourceRef[]> {
+): Promise<void> {
   const refs: ResilienceResourceRef[] = [];
   const deps = defaultAuthorizationRefDependencies(tx);
   for (const group of groups) {
     refs.push(...await resolveDrGroupAuthorizationRefs(group, orgId, deps));
   }
-  return refs;
+  await authorizeQueuedRecoveryWork(subject, orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
+  deps.assertRestorable();
+}
+
+/**
+ * Capture the definition an execution will run, under the plan row lock.
+ *
+ * Plan writers (drPlanWrites.ts) take the same lock and refuse while an
+ * execution is pending or running, so once this transaction commits the
+ * pending execution row exists and the definition cannot change under it.
+ * The same lock makes one execution per plan at a time: a second start (two
+ * approved intents, or two HTTP requests) waits for the first to commit, then
+ * sees its pending execution and refuses, so no restore is sent twice.
+ * An approved execution (`verified`) must still match the definition its
+ * approval digest covered; anything else refuses with `dr_plan_changed`.
+ */
+async function captureExecutionDefinition(
+  planId: string,
+  orgId: string,
+  verified: VerifiedDrPlan | undefined,
+  tx: Database,
+): Promise<DrPlanGroupRecord[]> {
+  if (verified && (verified.definition.planId !== planId || verified.definition.orgId !== orgId)) {
+    throw new DrPlanDefinitionError('dr_plan_changed');
+  }
+  const live = await readDrPlanDefinition(planId, tx, { orgId, lock: true });
+  if (!live) throw new DrPlanDefinitionError('plan_not_found');
+  const [active] = await tx
+    .select({ id: drExecutions.id })
+    .from(drExecutions)
+    .where(and(
+      eq(drExecutions.planId, planId),
+      inArray(drExecutions.status, [...DR_EXECUTION_ACTIVE_STATUSES]),
+    ))
+    .limit(1);
+  if (active) throw new DrPlanDefinitionError('dr_plan_execution_in_progress');
+  if (verified && drPlanDefinitionDigest(live) !== verified.digest) {
+    throw new DrPlanDefinitionError('dr_plan_changed');
+  }
+  if (live.status === 'archived') throw new DrPlanDefinitionError('plan_archived');
+  if (live.groups.some((group) => group.planId !== planId || group.orgId !== orgId)) {
+    throw new Error('DR plan group does not belong to the plan being executed');
+  }
+  return structuredClone(verified ? verified.definition.groups : live.groups);
 }
 
 export async function createDrExecutionAndEnqueue(input: {
@@ -750,6 +850,10 @@ export async function createDrExecutionAndEnqueue(input: {
   executionType: 'rehearsal' | 'failover' | 'failback';
   initiatedBy?: string | null;
   auth: AuthContext;
+  /** The definition an approved release verified; execution refuses unless the plan still matches it. */
+  verifiedDefinition?: VerifiedDrPlan;
+  /** Caller-specific checks run against the captured groups before any execution row exists. */
+  validateDefinition?: (groups: readonly DrPlanGroupRecord[]) => void | Promise<void>;
 }): Promise<DrExecutionRecord | null> {
   const subject = await captureRecoveryAuthorizationSubject(
     input.auth,
@@ -759,9 +863,19 @@ export async function createDrExecutionAndEnqueue(input: {
   const now = new Date();
   const execution = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const tx = db;
-    const groups = await loadDrPlanGroups(input.planId, input.orgId, tx);
-    const refs = await resolveAllExecutionRefs(groups, input.orgId, tx);
-    await authorizeQueuedRecoveryWork(subject, input.orgId, refs, DR_RECOVERY_AUTHORIZATION_INTENT);
+    const groups = await captureExecutionDefinition(input.planId, input.orgId, input.verifiedDefinition, tx);
+    // A plan with a step type of a hidden feature is refused before any group runs, so a failover
+    // never completes its earlier groups and then halts on that one. Dispatch checks again for
+    // executions already running when the feature is hidden.
+    if (groups.some((group) => drStepFeatureHidden(group))) throw new DrPlanDefinitionError(DR_STEP_TYPE_UNAVAILABLE);
+    await input.validateDefinition?.(groups);
+    await authorizeDrGroups(subject, groups, input.orgId, tx);
+    const definition: DrExecutionDefinition = {
+      version: 1,
+      planId: input.planId,
+      orgId: input.orgId,
+      groups: structuredClone(groups),
+    };
     const [created] = await tx
       .insert(drExecutions)
       .values({
@@ -771,7 +885,7 @@ export async function createDrExecutionAndEnqueue(input: {
         status: 'pending',
         startedAt: now,
         initiatedBy: input.initiatedBy ?? null,
-        results: buildInitialResults(groups, now),
+        results: { ...buildInitialResults(groups, now), definition },
         createdAt: now,
         ...subject,
       })
@@ -1028,6 +1142,11 @@ async function dispatchBareMetalRebuildGroup(
   return { results: nextResults, pending };
 }
 
+/** True when the group's step type belongs to a hidden feature this server does not preview. */
+function drStepFeatureHidden(group: DrPlanGroupRecord): boolean {
+  return isDrStepTypeHidden(group.restoreConfig);
+}
+
 /** @internal Exported for tests; reconcile is the only production caller. */
 export async function dispatchGroup(
   execution: DrExecutionRecord,
@@ -1035,7 +1154,11 @@ export async function dispatchGroup(
   currentResults: DrExecutionResults,
 ): Promise<{ results: DrExecutionResults; pending: PendingDrDispatch[] }> {
   const restoreConfig = asRecord(group.restoreConfig);
-  const commandType = typeof restoreConfig.commandType === 'string' ? restoreConfig.commandType : null;
+  // Plans saved by an earlier editor hold upper-case step types (#11856), so
+  // normalise on read; an unrecognised value keeps its raw spelling so the
+  // refusal below still names it.
+  const rawCommandType = typeof restoreConfig.commandType === 'string' ? restoreConfig.commandType : null;
+  const commandType = rawCommandType === null ? null : (normalizeDrStepType(rawCommandType) ?? rawCommandType);
   // Credential-shaped keys never travel from the plan into a command, even for
   // a plan stored before plan writes started refusing them.
   const payload = withoutCredentialShapedKeys(
@@ -1080,6 +1203,21 @@ export async function dispatchGroup(
     return { results: nextResults, pending: [] };
   }
 
+  // Two step types belong to hidden features (feature maturity registry). A saved group keeps its
+  // step type; dispatch records it as not available instead of queuing a command.
+  const stepFeature = DR_STEP_FEATURE[commandType];
+  if (stepFeature && !isFeatureVisible(stepFeature)) {
+    nextResults.failedDispatches.push({
+      groupId: group.id,
+      groupName: group.name,
+      commandType,
+      error: 'Step type not available on this server',
+    });
+    nextResults.dispatchStatus = 'failed';
+    nextResults.haltReason = `Group ${group.name} uses a step type that is not available on this server`;
+    return { results: nextResults, pending: [] };
+  }
+
   if (deviceIds.length === 0) {
     nextResults.failedDispatches.push({
       groupId: group.id,
@@ -1121,8 +1259,10 @@ export async function dispatchGroup(
   let stepSnapshotDbId: string | null = null;
   if (DR_STORAGE_DESTINATION_COMMAND_TYPES.has(commandType)) {
     const resolved = await resolveDrStepStorageReference(execution.orgId, payload);
-    storageReference = resolved?.reference ?? null;
-    stepSnapshotDbId = resolved?.snapshotDbId ?? null;
+    if (resolved && 'reference' in resolved) {
+      storageReference = resolved.reference;
+      stepSnapshotDbId = resolved.snapshotDbId;
+    }
     if (!storageReference) {
       for (const deviceId of deviceIds) {
         if (alreadyQueued.has(deviceId)) continue;
@@ -1131,7 +1271,8 @@ export async function dispatchGroup(
           groupName: group.name,
           deviceId,
           commandType,
-          error: 'The step snapshot has no tracked backup destination; set payload.snapshotId to a snapshot of this organization',
+          error: resolved && 'refusal' in resolved ? resolved.refusal
+            : 'The step snapshot has no tracked backup destination; set payload.snapshotId to a snapshot of this organization',
         });
       }
     }
@@ -1413,14 +1554,37 @@ export async function persistDrAuthorizationDenial(
 }
 
 async function authorizeDrGroup(execution: DrExecutionRecord, group: DrPlanGroupRecord): Promise<Date> {
-  const refs = await resolveDrGroupAuthorizationRefs(group, execution.orgId);
-  await authorizeQueuedRecoveryWork(
-    execution as RecoveryAuthorizationSubjectRow,
-    execution.orgId,
-    refs,
-    DR_RECOVERY_AUTHORIZATION_INTENT,
-  );
+  await authorizeDrGroups(execution as RecoveryAuthorizationSubjectRow, [group], execution.orgId, db);
   return new Date();
+}
+
+function savedExecutionDefinition(
+  execution: Pick<DrExecutionRecord, 'planId' | 'orgId'>,
+  value: unknown,
+): DrPlanGroupRecord[] | null {
+  const definition = asRecord(value);
+  if (
+    definition.version !== 1
+    || definition.planId !== execution.planId
+    || definition.orgId !== execution.orgId
+    || !Array.isArray(definition.groups)
+  ) {
+    return null;
+  }
+  const wellFormed = definition.groups.every((value) => {
+    const group = asRecord(value);
+    return group.planId === execution.planId
+      && group.orgId === execution.orgId
+      && typeof group.id === 'string'
+      && typeof group.name === 'string'
+      && typeof group.sequence === 'number'
+      && Array.isArray(group.devices)
+      && group.devices.every((id: unknown) => typeof id === 'string')
+      && !!group.restoreConfig
+      && typeof group.restoreConfig === 'object'
+      && !Array.isArray(group.restoreConfig);
+  });
+  return wellFormed ? structuredClone(definition.groups) as DrPlanGroupRecord[] : null;
 }
 
 /**
@@ -1475,8 +1639,18 @@ export async function reconcileDrExecution(executionId: string): Promise<DrRecon
     };
   }
 
-  const groups = await loadDrPlanGroups(execution.planId, execution.orgId);
   const currentResultsRecord = asRecord(execution.results);
+  // Run only the definition captured at creation. An execution persisted
+  // without one cannot be reconstructed (plannedGroups holds device counts,
+  // not devices), so it stops instead of adopting the live plan.
+  const groups = savedExecutionDefinition(execution, currentResultsRecord.definition);
+  if (!groups) {
+    return {
+      execution: await persistDrAuthorizationDenial(execution, 'execution_definition_unavailable', new Date()),
+      nextDelayMs: null,
+      pending: [],
+    };
+  }
   let results: DrExecutionResults = {
     ...buildInitialResults(groups, execution.startedAt ?? execution.createdAt),
     ...currentResultsRecord,

@@ -43,6 +43,43 @@
       "description": "Anexe os monitores integrados a uma política."
     }
   },
+  "lifecycle": {
+    "autoResolveOn": "Ativado",
+    "autoResolveOff": "Desativado",
+    "rearmLabel": "Rearme",
+    "rearmNewEvidence": "Nova evidência",
+    "rearmAfterDelay": "Após N minutos",
+    "rearmAfterMinutes_one": "Após {{count}} minuto",
+    "rearmAfterMinutes_other": "Após {{count}} minutos",
+    "rearmDelayLabel": "Rearmar após (minutos)",
+    "rearmHelp": "Nova evidência: somente um evento que o alerta fechado ainda não viu o reabre. Após N minutos: eventos mais antigos também podem reabri-lo depois que se passarem N minutos desde o fechamento.",
+    "inheritOption": "Herdar ({{value}}, {{source}})",
+    "inheritOptionPlain": "Herdar",
+    "sources": {
+      "org": "Padrão da organização",
+      "partner": "Padrão do parceiro",
+      "builtin": "Padrão integrado"
+    },
+    "errors": {
+      "cooldown": "Informe um número inteiro de 0 a 1440.",
+      "cooldownOrInherit": "Informe um número inteiro de 0 a 1440 ou deixe em branco para herdar.",
+      "rearmDelay": "Informe um número inteiro de minutos de 1 a 1440."
+    }
+  },
+  "lifecycleDefaults": {
+    "title": "Padrões do ciclo de vida",
+    "descriptionPartner": "O padrão para os monitores de todas as organizações. Uma organização pode substituí-lo, e a configuração própria de um monitor prevalece sobre ambos.",
+    "descriptionOrg": "Substitui o padrão do parceiro para esta organização. Deixe um campo em branco para herdá-lo. A configuração própria de um monitor prevalece sobre este valor.",
+    "readOnly": "Você não tem permissão para alterar o padrão do parceiro.",
+    "saved": "Padrões do ciclo de vida salvos",
+    "saveAction": "Salvar padrões",
+    "overrideCount_one": "{{count}} monitor substitui isto",
+    "overrideCount_other": "{{count}} monitores substituem isto",
+    "errors": {
+      "load": "Não foi possível carregar os padrões do ciclo de vida.",
+      "save": "Não foi possível salvar os padrões do ciclo de vida."
+    }
+  },
   "editor": {
     "attachedToPolicy": "Monitor criado e anexado à política",
     "titleNew": "Novo monitor",
@@ -53,11 +90,22 @@
     },
     "sections": {
       "watch": "O que observar",
-      "noise": "Gravidade e ruído",
+      "lifecycle": "Ciclo de vida do alerta",
       "respond": "Responder",
       "notify": "Notificar",
       "escalate": "Escalonar para uma pessoa",
       "deployed": "Implantado em"
+    },
+    "lifecycle": {
+      "overrides": {
+        "org": "Este monitor substitui o padrão da organização ({{value}})",
+        "partner": "Este monitor substitui o padrão do parceiro ({{value}})",
+        "builtin": "Este monitor substitui o padrão integrado ({{value}})",
+        "unknown": "Este monitor substitui o padrão herdado."
+      },
+      "partnerWideHint": "Uma organização com padrão próprio usa esse em vez do valor herdado exibido aqui.",
+      "inheritedUnavailable": "Não foi possível carregar os valores herdados. Você ainda pode salvar.",
+      "windowWarning": "A janela de eventos ({{window}} min) é menor que o intervalo de espera ({{cooldown}} min). Um novo evento durante o intervalo de espera pode sair da janela antes de o alerta ser reaberto."
     },
     "tabs": {
       "settings": "Configurações",
@@ -77,7 +125,8 @@
       "recurrenceThreshold": "Escalonar após",
       "recurrenceWindowDays": "episódios em (dias)",
       "pauseResponses": "Pausar as respostas automáticas até que uma pessoa as redefina",
-      "aiAgent": "Agente de IA (habilita respostas de triagem por IA)"
+      "aiAgent": "Agente de IA (habilita respostas de triagem por IA)",
+      "psaBoard": "Quadro do PSA para chamados de alertas"
     },
     "deliveryModes": {
       "inherit": "Usar regras de roteamento",
@@ -122,7 +171,8 @@
     "testDialog": {
       "title": "Testar em um dispositivo",
       "selectDevice": "Dispositivo",
-      "run": "Executar teste"
+      "run": "Executar teste",
+      "saveToTest": "Salve para testar suas alterações"
     },
     "deliveryPreview": {
       "selectOrg": "Selecione uma organização para visualizar a entrega.",
@@ -135,7 +185,8 @@
       "orgRule": "Regra da organização: {{name}}",
       "partnerDefault": "Padrão do parceiro: {{name}}",
       "orgDefault": "Padrão da organização: {{name}}",
-      "noRow": "Nenhuma linha de entrega configurada.",
+      "everythingElse": "Todo o resto",
+      "inboxOnly": "Somente caixa de entrada",
       "monitorOverride": "Configuração própria do monitor",
       "escalation": "Escalona via {{name}}",
       "withoutSite": "Nenhum local selecionado; regras específicas de local são excluídas.",
@@ -169,6 +220,23 @@
       "failed": "Não foi possível carregar os ativos",
       "orgRequired": "Selecione uma organização proprietária para vincular um ativo.",
       "pingName": "Ping para {{label}}"
+    },
+    "psaBoardDefault": "Usar o quadro padrão da conexão",
+    "psaBoardHelp": "Os chamados de alertas deste monitor são criados neste quadro, em vez do padrão da conexão.",
+    "psaBoardReadOnly": "Os chamados de alertas vão para o quadro #{{id}} do PSA",
+    "psaBoardUnavailable": "Não foi possível carregar os quadros do PSA, então a substituição do quadro está indisponível no momento.",
+    "clearsWhen": {
+      "title": "É resolvido quando",
+      "hint": "É resolvido apenas por um evento registrado depois do evento que disparou o alerta.",
+      "noneHint": "Nenhuma condição de recuperação definida: o alerta é resolvido quando o gatilho deixa de corresponder.",
+      "add": "Adicionar uma condição de recuperação",
+      "removeCondition": "Remover",
+      "keepCustom": "Manter a condição personalizada",
+      "customTitle": "Condição de recuperação personalizada (API)",
+      "customHint": "Esta condição foi definida pela API e não pode ser editada aqui. Salvar a mantém como está.",
+      "replaceCustom": "Substituir",
+      "invalid": "Um dos valores da condição de recuperação não é válido.",
+      "customUnusable": "Esta condição não pode ser avaliada, então os alertas deste monitor não serão resolvidos automaticamente. Substitua-a para corrigir isso."
     }
   },
   "kinds": {
@@ -192,7 +260,9 @@
     "script": "Verificação de script",
     "network_check": "Verificação de rede",
     "hardware_health": "Integridade do hardware",
-    "time_sync": "Sincronização de horário"
+    "time_sync": "Sincronização de horário",
+    "container_image_currency": "Atualização de imagens de contêiner",
+    "disk_runway": "Previsão de disco cheio"
   },
   "fields": {
     "operator": "Comparação",
@@ -244,7 +314,9 @@
     "expectedValue": "Valor esperado",
     "nameserver": "Servidor de nomes",
     "degradedIsFailure": "Tratar degradado como falha",
-    "maxResponseMs": "Falhar se mais lento que (ms)"
+    "maxResponseMs": "Falhar se mais lento que (ms)",
+    "eventLogCollectionNoSource": "Os eventos de aplicativo dos níveis Informação e Aviso são coletados somente de {{providers}}. Os eventos de outras origens correspondem a esta regra apenas nos níveis Erro ou Crítico, a menos que uma política de configuração de Logs de Eventos inclua a origem (Política de configuração → Logs de Eventos → Provedores de aplicativos).",
+    "eventLogCollectionSourceNotCollected": "O agente não coleta eventos de aplicativo dos níveis Informação ou Aviso de “{{source}}”, a menos que uma política de configuração de Logs de Eventos o inclua (Política de configuração → Logs de Eventos → Provedores de aplicativos). Caso contrário, esta regra corresponde apenas aos seus eventos de Erro ou Crítico. Provedores integrados: {{providers}}."
   },
   "operators": {
     "gt": "maior que",
@@ -268,6 +340,7 @@
     "system": "Sistema"
   },
   "eventLevels": {
+    "info": "Informação",
     "warning": "Aviso",
     "error": "Erro",
     "critical": "Crítico"
@@ -311,6 +384,11 @@
   },
   "deploy": {
     "title": "Implantar monitor",
+    "monitor": "Monitor a implantar",
+    "selectMonitor": "Selecione um monitor",
+    "noMonitorsForPartnerGroup": "Nenhum monitor pode vigiar este grupo. Um grupo de todo o parceiro aceita apenas monitores de todo o parceiro, e não há nenhum.",
+    "noMonitorsForOrganizationGroup": "Nenhum monitor pode vigiar este grupo. Um grupo da organização aceita apenas monitores dessa organização e monitores de todo o parceiro, e não há nenhum.",
+    "partnerWideMonitorsHidden": "Os monitores de todo o parceiro não são listados: implantá-los exige acesso total ao parceiro.",
     "existingPolicy": "Anexar a uma política de configuração existente",
     "newPolicy": "Criar uma política para",
     "levels": {
@@ -328,10 +406,14 @@
     "cancel": "Cancelar",
     "detachConfirm": "Desanexar de {{policy}}?",
     "errors": {
+      "loadGroups": "Não foi possível carregar os grupos de dispositivos.",
       "attach": "Falha ao anexar o monitor",
       "detach": "Falha ao desanexar o monitor",
-      "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra."
-    }
+      "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra.",
+      "loadMonitors": "Não foi possível carregar os monitores."
+    },
+    "partnerWideGroups": "Todas as org. (de todo o parceiro)",
+    "organizationGroups": "Grupos da organização"
   },
   "policyTab": {
     "title": "Monitores",
@@ -359,7 +441,7 @@
   "legacy": {
     "title": "Regras de alerta legadas",
     "description": "Regras de alerta independentes que não são gerenciadas por um monitor. Converta-as para reunir respostas, entrega e escalonamento em um só lugar.",
-    "empty": "Nenhuma regra legada.",
+    "empty": "Nenhuma regra de alerta independente precisa de conversão.",
     "columns": {
       "name": "Nome",
       "template": "Modelo",
@@ -535,11 +617,13 @@
       "more": "Carregar mais",
       "empty": "Nenhum histórico de conversão.",
       "system": "Sistema",
+      "unknownUser": "Usuário desconhecido",
       "reverted": "Revertido",
       "deadline": "Desfazer fica indisponível após a aposentadoria de alertas legados remover o avaliador de origem."
     },
     "errorCodes": {
       "preview_stale": "A política mudou desde esta pré-visualização. Gere uma nova pré-visualização antes de converter.",
+      "conversion_contended": "Alterações simultâneas interromperam a conversão. Nada foi modificado. Tente novamente.",
       "preview_failed": "Não foi possível gerar a pré-visualização. Tente novamente mais tarde.",
       "equivalence_delta": "Os monitores convertidos não se comportariam como as regras legadas em todos os dispositivos. Revise a pré-visualização antes de converter.",
       "CONVERSION_PREREQUISITE_MISSING": "Uma atualização necessária da plataforma ainda não foi implantada, então a conversão não é possível.",
@@ -643,6 +727,13 @@
           "policy_not_applied": "A política de hora não foi aplicada",
           "policy_conflict_gpo": "A Política de Grupo controla as configurações de hora"
         }
+      },
+      "container_image_currency": {
+        "minDaysBehind": "Mínimo de dias desatualizada"
+      },
+      "disk_runway": {
+        "withinDays": "Previsto para encher em até (dias)",
+        "withinDaysHint": "Verificado uma vez por dia, após a previsão noturna de armazenamento. Somente volumes com cerca de três semanas de histórico registrado e uma tendência estável podem gerar alertas."
       }
     }
   },
@@ -660,5 +751,155 @@
     "CNAME": "CNAME (nome alternativo)",
     "TXT": "TXT (texto)",
     "NS": "NS (servidor de nomes)"
+  },
+  "printers": {
+    "pages30dPartial": "As leituras não cobrem os 30 dias completos",
+    "title": "Impressoras",
+    "subtitle": "Níveis de toner, estimativas de esgotamento e contadores de páginas das suas impressoras.",
+    "loading": "Carregando impressoras…",
+    "cards": {
+      "monitored": "Monitoradas",
+      "low": "Suprimentos baixos",
+      "runsOutSoon": "Acaba em 14 dias",
+      "notReporting": "Sem resposta",
+      "notMonitored": "Não monitoradas"
+    },
+    "tabs": {
+      "supplies": "Suprimentos",
+      "usage": "Uso"
+    },
+    "filters": {
+      "allSites": "Todos os locais",
+      "allStates": "Todas as impressoras",
+      "search": "Pesquisar impressoras",
+      "clear": "Limpar filtros",
+      "site": "Filtrar por local",
+      "state": "Filtrar por estado"
+    },
+    "columns": {
+      "printer": "Impressora",
+      "organization": "Organização",
+      "site": "Local",
+      "supplies": "Suprimentos",
+      "lowest": "Mais baixo",
+      "runsOut": "Acaba em",
+      "pages30d": "Páginas, 30 dias",
+      "lastReading": "Última leitura"
+    },
+    "state": {
+      "notMonitored": "Não monitorada",
+      "noSupplyData": "Sem dados de suprimentos",
+      "notReporting": "Sem resposta",
+      "paused": "Monitoramento pausado",
+      "notReportingSince": "Sem resposta desde {{date}}"
+    },
+    "reason": {
+      "failing": "A coleta está falhando",
+      "noAgent": "Nenhum agente consegue alcançá-la",
+      "noTemplate": "Sem modelo SNMP",
+      "assetMoved": "O dispositivo foi movido",
+      "neverPolled": "Ainda não coletada"
+    },
+    "supply": {
+      "ok": "Ainda resta",
+      "unknown": "Nível desconhecido",
+      "spaceLeft": "{{percent}} % de espaço livre",
+      "level": "{{label}}: restam {{percent}} %"
+    },
+    "flags": {
+      "lowToner": "Toner baixo",
+      "noToner": "Sem toner"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} dia",
+      "days_other": "~{{count}} dias",
+      "days_many": "~{{count}} de dias",
+      "capped": "Mais de 180 dias",
+      "basis": "De {{from}} % para {{to}} % em {{days}} dias",
+      "learning": "Precisa de pelo menos 7 dias de leituras"
+    },
+    "actions": {
+      "setUp": "Configurar monitoramento",
+      "exportCsv": "Exportar CSV",
+      "retry": "Tentar novamente"
+    },
+    "empty": {
+      "noPrinters": "Nenhuma impressora encontrada ainda",
+      "noPrintersHint": "Execute uma descoberta de rede para encontrar impressoras",
+      "noMatch": "Nenhuma impressora corresponde a estes filtros"
+    },
+    "truncated": "Mostrando as primeiras {{count}} impressoras. Escolha uma organização para ver o restante.",
+    "error": "Não foi possível carregar as impressoras",
+    "errors": {
+      "forbidden": "Você não tem acesso às impressoras neste escopo."
+    },
+    "export": {
+      "truncated": "Esta exportação contém apenas as primeiras {{count}} impressoras. Restrinja a organização ou o local para exportar o restante."
+    },
+    "usage": {
+      "period": {
+        "label": "Período",
+        "last30": "Últimos 30 dias",
+        "thisMonth": "Este mês",
+        "lastMonth": "Mês passado",
+        "last90": "Últimos 90 dias",
+        "custom": "Personalizado"
+      },
+      "from": "De",
+      "to": "Até",
+      "pickRange": "Escolha uma data de início e de fim, com o início igual ou anterior ao fim.",
+      "utcHint": "Os dias são contados em UTC.",
+      "columns": {
+        "serial": "Número de série",
+        "startCount": "Contador inicial",
+        "endCount": "Contador final",
+        "pages": "Páginas",
+        "perDay": "Por dia",
+        "replaced": "Substituídos",
+        "coverage": "Cobertura"
+      },
+      "orgTotal": {
+        "pages_one": "{{formatted}} página",
+        "pages_other": "{{formatted}} páginas",
+        "pages_many": "{{formatted}} de páginas",
+        "printers_one": "{{formatted}} impressora",
+        "printers_other": "{{formatted}} impressoras",
+        "printers_many": "{{formatted}} de impressoras",
+        "replaced_one": "{{formatted}} suprimento substituído",
+        "replaced_other": "{{formatted}} suprimentos substituídos",
+        "replaced_many": "{{formatted}} de suprimentos substituídos"
+      },
+      "coverage": "{{covered}} de {{days}} dias",
+      "partial": "Leituras a partir de {{date}}",
+      "break": {
+        "reset": "Contador zerado em {{date}}",
+        "implausibleJump": "Salto do contador em {{date}}, não contabilizado"
+      },
+      "empty": "Nenhuma leitura neste período",
+      "truncated": "Mostrando parte deste relatório. Escolha uma organização para ver o restante.",
+      "error": "Não foi possível carregar o relatório de uso"
+    },
+    "csv": {
+      "organization": "Organização",
+      "site": "Local",
+      "printer": "Impressora",
+      "model": "Modelo",
+      "serial": "Número de série",
+      "state": "Estado",
+      "lowestSupply": "Suprimento mais baixo",
+      "lowestPercent": "Porcentagem mais baixa",
+      "runsOutDays": "Acaba em dias",
+      "pages30d": "Páginas, 30 dias",
+      "lifeCount": "Contador total de páginas",
+      "lastReading": "Última leitura",
+      "startCount": "Contador inicial",
+      "endCount": "Contador final",
+      "pages": "Páginas impressas",
+      "pagesPerDay": "Páginas por dia",
+      "daysCovered": "Dias com leituras",
+      "partial": "Período parcial",
+      "replaced": "Suprimentos substituídos",
+      "notes": "Observações do contador"
+    }
   }
 }

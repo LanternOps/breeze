@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createAiSession, listAiSessions, streamChat } from './aiChat';
+import {
+  abortAiPlan,
+  AiHttpError,
+  continueAiSession,
+  createAiSession,
+  decideAiPlan,
+  getAiApprovalMode,
+  getChatModelChoices,
+  listAiSessions,
+  streamChat,
+  StreamHttpError,
+} from './aiChat';
 import type { AiStreamEvent } from './aiChat';
 import { refreshToken } from './api';
 import { storeToken } from './auth';
@@ -30,9 +41,14 @@ vi.mock('./api', async () => {
   // Mock the low-level POST, but build the single-flight refresher from the
   // real factory around it, so these cases exercise the shared refresh logic
   // (persist, generation guard, null on failure) rather than a stand-in.
-  const { createTokenRefresher } = await import('./tokenRefresh');
+  const { createDetailedTokenRefresher } = await import('./tokenRefresh');
   const refreshToken = vi.fn();
-  return { refreshToken, refreshAccessToken: createTokenRefresher(refreshToken) };
+  const refreshAccessTokenDetailed = createDetailedTokenRefresher(refreshToken);
+  const refreshAccessToken = async () => {
+    const r = await refreshAccessTokenDetailed();
+    return r.kind === 'refreshed' ? r.token : null;
+  };
+  return { refreshToken, refreshAccessToken, refreshAccessTokenDetailed };
 });
 
 vi.mock('./auth', () => ({
@@ -50,6 +66,11 @@ function jsonResponse(body: unknown, status = 200): Response {
     json: async () => body,
     text: async () => JSON.stringify(body),
   } as unknown as Response;
+}
+
+/** What refreshToken() throws on a definitive refusal: an ApiError with the 401. */
+function refusal() {
+  return Object.assign(new Error('Invalid refresh token'), { name: 'ApiError', statusCode: 401 });
 }
 
 const sessionsBody = { data: [{ id: 's1', title: 'hi', status: 'active', turnCount: 1, lastActivityAt: null, createdAt: 'now' }] };
@@ -90,7 +111,7 @@ describe('authedFetch 401 refresh-and-retry (via listAiSessions)', () => {
 
   it('surfaces the original 401 when the refresh itself fails', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
-    refreshMock.mockRejectedValueOnce({ message: 'Failed to refresh token' });
+    refreshMock.mockRejectedValueOnce(refusal());
 
     await expect(listAiSessions()).rejects.toThrow('listAiSessions failed: 401');
     expect(fetchMock).toHaveBeenCalledTimes(1); // no retry without a new token
@@ -145,7 +166,7 @@ describe('authedFetch 401 refresh-and-retry (via listAiSessions)', () => {
 
   it('clears the single-flight guard after a failed refresh so a later 401 refreshes again', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
-    refreshMock.mockRejectedValueOnce({ message: 'offline' });
+    refreshMock.mockRejectedValueOnce(refusal());
     await expect(listAiSessions()).rejects.toThrow('listAiSessions failed: 401');
 
     // A transient failure must not poison the guard: the next 401 refreshes.
@@ -274,13 +295,14 @@ class FakeXhr {
 
 const flushAsync = () => new Promise((r) => setTimeout(r, 0));
 
-function startStream() {
+function startStream(extra: { model?: { offeringId: string; options?: Record<string, string> } } = {}) {
   const events: AiStreamEvent[] = [];
   const onError = vi.fn();
   const onDone = vi.fn();
   const handle = streamChat({
     sessionId: 'sess-1',
     content: 'hello there',
+    ...extra,
     onEvent: (e) => events.push(e),
     onError,
     onDone,
@@ -353,7 +375,7 @@ describe('streamChat 401 refresh-and-reopen', () => {
   });
 
   it('surfaces the original 401 when the refresh fails, without reopening', async () => {
-    refreshMock.mockRejectedValueOnce({ message: 'Failed to refresh token' });
+    refreshMock.mockRejectedValueOnce(refusal());
     const { events, onError, onDone } = startStream();
     await flushAsync();
 
@@ -366,6 +388,24 @@ describe('streamChat 401 refresh-and-reopen', () => {
     expect((onError.mock.calls[0][0] as Error).message).toBe('Unauthorized');
     expect(onDone).not.toHaveBeenCalled();
     expect(events).toEqual([]);
+  });
+
+  // #13507: a refresh with no verdict surfaces as temporary, not as the 401.
+  it('surfaces a temporary 503 when the refresh gives no verdict, without reopening', async () => {
+    refreshMock.mockRejectedValueOnce(Object.assign(new Error('Service temporarily unavailable'), { name: 'ApiError', statusCode: 503 }));
+    const { onError, onDone } = startStream();
+    await flushAsync();
+
+    FakeXhr.instances[0].finish(401, '{"error":"Unauthorized"}');
+    await flushAsync();
+
+    expect(FakeXhr.instances).toHaveLength(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    const err = onError.mock.calls[0][0] as Error & { status?: number };
+    expect(err.status).toBe(503);
+    expect(err.message).toMatch(/still signed in/i);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(storeTokenMock).not.toHaveBeenCalled();
   });
 
   it('reopens only once — a second 401 surfaces without another refresh', async () => {
@@ -484,5 +524,274 @@ describe('streamChat 401 refresh-and-reopen', () => {
     expect(FakeXhr.instances).toHaveLength(1);
     expect(onError).toHaveBeenCalledTimes(1);
     expect((onError.mock.calls[0][0] as Error).message).toBe('boom');
+  });
+});
+
+describe('action plan endpoints', () => {
+  it('decideAiPlan POSTs the decision with the CSRF header and reports success', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, approved: true }));
+
+    await expect(decideAiPlan('sess-1', true)).resolves.toEqual({ ok: true });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/ai/sessions/sess-1/approve-plan');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(JSON.stringify({ approved: true }));
+    expect((init.headers as Record<string, string>)['x-breeze-csrf']).toBe('1');
+  });
+
+  it('decideAiPlan returns the status and server error on failure instead of throwing', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'No pending plan approval' }, 400));
+
+    await expect(decideAiPlan('sess-1', false)).resolves.toEqual({
+      ok: false,
+      status: 400,
+      error: 'No pending plan approval',
+    });
+  });
+
+  it('decideAiPlan maps a transport failure to status 0', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('Network request failed'));
+
+    await expect(decideAiPlan('sess-1', true)).resolves.toEqual({
+      ok: false,
+      status: 0,
+      error: 'Network request failed',
+    });
+  });
+
+  it('abortAiPlan POSTs to abort-plan', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await expect(abortAiPlan('sess-1')).resolves.toEqual({ ok: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/ai/sessions/sess-1/abort-plan');
+    expect(init.method).toBe('POST');
+  });
+});
+
+describe('getAiApprovalMode', () => {
+  it('reads the effective mode from GET /ai/usage', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ budget: { approvalMode: 'hybrid_plan' } }));
+
+    await expect(getAiApprovalMode()).resolves.toBe('hybrid_plan');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/ai/usage');
+    expect(init.method ?? 'GET').toBe('GET');
+  });
+
+  it("asks for the open chat's org, so a partner-scope token gets that org's mode", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ budget: { approvalMode: 'action_plan' } }));
+
+    await expect(getAiApprovalMode('org 1')).resolves.toBe('action_plan');
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/ai/usage?orgId=org%201');
+  });
+
+  it('is null when the caller has no org budget', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ budget: null }));
+    await expect(getAiApprovalMode()).resolves.toBeNull();
+  });
+
+  it('throws on an HTTP failure so the caller can show it could not load', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'nope' }, 403));
+    await expect(getAiApprovalMode()).rejects.toThrow(/403/);
+  });
+});
+
+describe('streamChat plan events', () => {
+  beforeEach(() => {
+    FakeXhr.instances = [];
+    FakeXhr.throwOnNextSend = null;
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  });
+
+  it('passes plan events through as typed events, not unknown', async () => {
+    const { events } = startStream();
+    await flushAsync();
+    const xhr = FakeXhr.instances[0];
+    xhr.emitChunk(
+      200,
+      'event: plan_approval_required\ndata: {"type":"plan_approval_required","planId":"p1","steps":[]}\n\n'
+        + 'event: plan_step_start\ndata: {"type":"plan_step_start","planId":"p1","stepIndex":0,"toolName":"x"}\n\n'
+        + 'event: plan_step_complete\ndata: {"type":"plan_step_complete","planId":"p1","stepIndex":0,"toolName":"x","isError":false}\n\n'
+        + 'event: plan_complete\ndata: {"type":"plan_complete","planId":"p1","status":"completed"}\n\n',
+    );
+
+    expect(events.map((e) => e.type)).toEqual([
+      'plan_approval_required',
+      'plan_step_start',
+      'plan_step_complete',
+      'plan_complete',
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Model picker wire contract (AI model registry W05, mirrored from the web)
+// ---------------------------------------------------------------------------
+
+const OFFERING = '22222222-2222-4222-8222-222222222222';
+const choicesBody = {
+  data: {
+    surface: 'chat',
+    allowUserChoice: true,
+    defaultOfferingId: OFFERING,
+    choices: [{
+      offeringId: OFFERING,
+      displayName: 'Opus',
+      contextTokens: 1000000,
+      funding: 'platform',
+      priceHint: { inputCentsPerM: 500, outputCentsPerM: 2500, fast: null },
+      thinkingMode: 'adaptive',
+      options: { effort: ['low', 'high'], speed: ['standard'], budgetThinking: false },
+      defaults: {},
+      disabled: null,
+    }],
+    current: null,
+  },
+};
+
+describe('getChatModelChoices', () => {
+  it('GETs the chat menu for a session (never with an orgId)', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(choicesBody));
+    await expect(getChatModelChoices({ sessionId: 'sess-1' })).resolves.toEqual({ ok: true, choices: choicesBody.data });
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/ai/models/choices/chat?sessionId=sess-1');
+  });
+
+  it('GETs the caller-org menu when there is no session yet', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(choicesBody));
+    await getChatModelChoices({});
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe('https://api.test/api/v1/ai/models/choices/chat');
+  });
+
+  it('reports registry_unavailable instead of throwing', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'x', code: 'registry_unavailable' }, 503));
+    await expect(getChatModelChoices({})).resolves.toEqual({ ok: false, status: 503, code: 'registry_unavailable' });
+  });
+
+  it('maps a transport failure to status 0', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('Network request failed'));
+    await expect(getChatModelChoices({})).resolves.toEqual({ ok: false, status: 0, code: null });
+  });
+});
+
+describe('createAiSession with a model', () => {
+  it('sends offeringId + options flat, like the web create', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 's2', title: null, orgId: 'o', createdAt: 'now' }, 201));
+    await createAiSession({ model: { offeringId: OFFERING, options: { effort: 'high' } } });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ offeringId: OFFERING, options: { effort: 'high' } });
+  });
+
+  it('a refused create rejects with the status and parsed body, so the caller can classify it', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Not on your plan', code: 'plan_required' }, 409));
+    const err = await createAiSession({ model: { offeringId: OFFERING } }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiHttpError);
+    expect((err as AiHttpError).status).toBe(409);
+    expect((err as AiHttpError).body).toEqual({ error: 'Not on your plan', code: 'plan_required' });
+    expect((err as AiHttpError).message).toMatch(/createAiSession failed: 409/);
+  });
+
+  it('sends an empty body without a model', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 's2', title: null, orgId: 'o', createdAt: 'now' }, 201));
+    await createAiSession({});
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({});
+  });
+
+  it('forwards wispGrantId + orgId flat (Wisp W06 thread reply)', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 's2', title: null, orgId: 'o1', createdAt: 'now' }, 201));
+    await createAiSession({ wispGrantId: 'g1', orgId: 'o1' });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ wispGrantId: 'g1', orgId: 'o1' });
+  });
+
+  it('drops an undefined orgId (a partner-wide grant) from the body', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 's2', title: null, orgId: 'o1', createdAt: 'now' }, 201));
+    await createAiSession({ wispGrantId: 'g1', orgId: undefined });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ wispGrantId: 'g1' });
+  });
+});
+
+describe('continueAiSession', () => {
+  it('POSTs the model choice and returns the new session id', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { sessionId: 'new-1' } }, 201));
+    await expect(continueAiSession('sess-1', { offeringId: OFFERING })).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test/api/v1/ai/sessions/sess-1/continue');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ model: { offeringId: OFFERING } });
+  });
+
+  it('returns the server error instead of throwing', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Not enough AI budget' }, 402));
+    await expect(continueAiSession('sess-1', { offeringId: OFFERING })).resolves.toEqual({ ok: false, status: 402, error: 'Not enough AI budget' });
+  });
+});
+
+describe('streamChat model choice + provenance', () => {
+  beforeEach(() => {
+    FakeXhr.instances = [];
+    FakeXhr.throwOnNextSend = null;
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  });
+
+  it('carries the pending model choice on the message body', async () => {
+    startStream({ model: { offeringId: OFFERING, options: { effort: 'low' } } });
+    await flushAsync();
+    expect(JSON.parse(FakeXhr.instances[0].sentBody!)).toEqual({ content: 'hello there', model: { offeringId: OFFERING, options: { effort: 'low' } } });
+  });
+
+  it('passes turn_model and model_refusal through as typed events', async () => {
+    const { events } = startStream();
+    await flushAsync();
+    const turnModel = { requestedModel: 'a', requestedDisplayName: 'A', servedModel: 'a', servedDisplayName: 'A', fallbackUsed: false, appliedOptions: {}, fastDowngraded: false };
+    FakeXhr.instances[0].emitChunk(
+      200,
+      `event: turn_model\ndata: ${JSON.stringify({ type: 'turn_model', turnModel })}\n\n`
+        + `event: model_refusal\ndata: ${JSON.stringify({ type: 'model_refusal', category: null, alternatives: [{ offeringId: OFFERING, displayName: 'Opus' }], docsUrl: 'x' })}\n\n`,
+    );
+    expect(events.map((e) => e.type)).toEqual(['turn_model', 'model_refusal']);
+  });
+
+  it('surfaces an HTTP failure as a StreamHttpError carrying status and body', async () => {
+    const { onError } = startStream();
+    await flushAsync();
+    const body = { error: 'switch', code: 'continuation_required', reason: 'cross_connection', recoverable: true, target: { offeringId: OFFERING, displayName: 'Opus' } };
+    FakeXhr.instances[0].finish(409, JSON.stringify(body));
+    const err = onError.mock.calls[0][0] as StreamHttpError;
+    expect(err).toBeInstanceOf(StreamHttpError);
+    expect(err.message).toBe('switch');
+    expect(err.status).toBe(409);
+    expect(err.body).toEqual(body);
+  });
+});
+
+// #13507: a refresh with no verdict (503, 429, nothing arrived) fails the call
+// as temporary, not with the original 401, and keeps the stored token for the
+// next attempt.
+describe('authedFetch when refresh gives no verdict (#13507)', () => {
+  it.each([
+    ['503', () => Object.assign(new Error('Service temporarily unavailable'), { name: 'ApiError', statusCode: 503 })],
+    ['429', () => Object.assign(new Error('Too many'), { name: 'ApiError', statusCode: 429 })],
+    ['network failure', () => new TypeError('Network request failed')],
+  ])('a %s fails as a temporary 503 and the next call recovers', async (_label, failure) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
+    refreshMock.mockRejectedValueOnce(failure());
+    await expect(listAiSessions()).rejects.toThrow('listAiSessions failed: 503');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(storeTokenMock).not.toHaveBeenCalled();
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401))
+      .mockResolvedValueOnce(jsonResponse(sessionsBody));
+    refreshMock.mockResolvedValueOnce({ token: 'fresh-token' });
+    await expect(listAiSessions()).resolves.toHaveLength(1);
+    // The later attempt presented the same stored token.
+    const bearers = fetchMock.mock.calls.map(([, init]) => ((init as RequestInit).headers as Record<string, string>).Authorization);
+    expect(bearers).toEqual(['Bearer stale-token', 'Bearer stale-token', 'Bearer fresh-token']);
   });
 });

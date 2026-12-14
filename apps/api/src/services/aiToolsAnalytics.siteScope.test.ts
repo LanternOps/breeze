@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
@@ -7,10 +7,16 @@ vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
 
+const listStorageRunwayMock = vi.hoisted(() => vi.fn());
+vi.mock('./storageRunway', () => ({ listStorageRunway: listStorageRunwayMock }));
+
+import { and, eq } from 'drizzle-orm';
+import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { registerAnalyticsTools } from './aiToolsAnalytics';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
+import { SITE_SCOPE_EMPTY_NOTE } from './aiToolsSiteScope';
 
 const mockDb = db as unknown as { select: ReturnType<typeof vi.fn> };
 
@@ -35,12 +41,12 @@ function isDeviceResolverSelect(cols: unknown): boolean {
   );
 }
 
-describe('query_analytics capacity_predictions — site narrowing', () => {
+describe('query_analytics capacity_predictions (cpu) — site narrowing', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('site-restricted caller does NOT receive predictions for a device in a forbidden site', async () => {
     let predictionScanRan = false;
-    const forbidden = { id: 'p1', deviceId: 'd-siteB', metricType: 'disk', metricName: 'C:' };
+    const forbidden = { id: 'p1', deviceId: 'd-siteB', metricType: 'cpu', metricName: 'C:' };
     mockDb.select.mockImplementation((cols?: unknown) => {
       if (isDeviceResolverSelect(cols)) {
         return { from: () => ({ where: () => Promise.resolve([{ id: 'd-siteB', siteId: 'site-B' }]) }) };
@@ -49,7 +55,7 @@ describe('query_analytics capacity_predictions — site narrowing', () => {
       return { from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([forbidden]) }) }) }) };
     });
 
-    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions' }, makeAuth(['site-A']));
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions', metricType: 'cpu' }, makeAuth(['site-A']));
     const parsed = JSON.parse(r);
     expect(parsed.error).toBeUndefined();
     expect(parsed.showing).toBe(0);
@@ -59,9 +65,9 @@ describe('query_analytics capacity_predictions — site narrowing', () => {
 
   it('unrestricted caller reads predictions normally (no regression)', async () => {
     mockDb.select.mockReturnValue({
-      from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([{ id: 'p1', deviceId: 'd1', metricType: 'disk' }]) }) }) }),
+      from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([{ id: 'p1', deviceId: 'd1', metricType: 'cpu' }]) }) }) }),
     });
-    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions' }, makeAuth(undefined));
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions', metricType: 'cpu' }, makeAuth(undefined));
     const parsed = JSON.parse(r);
     expect(parsed.showing).toBe(1);
   });
@@ -85,7 +91,7 @@ describe('query_analytics capacity_predictions — site narrowing', () => {
       });
 
     const r = await handlerFor('query_analytics')(
-      { action: 'capacity_predictions', metricType: 'disk', limit: 3 },
+      { action: 'capacity_predictions', metricType: 'cpu', limit: 3 },
       makeAuth(undefined),
     );
     const parsed = JSON.parse(r);
@@ -93,8 +99,8 @@ describe('query_analytics capacity_predictions — site narrowing', () => {
     expect(parsed.source).toBe('metric_rollups');
     expect(parsed.showing).toBe(3);
     expect(parsed.capacityPredictions[0]).toMatchObject({
-      metricType: 'disk',
-      metricName: 'disk_percent',
+      metricType: 'cpu',
+      metricName: 'cpu_percent',
       currentValue: 20,
       predictedValue: 30,
       predictionDate: '2026-06-19T00:00:00.000Z',
@@ -102,6 +108,99 @@ describe('query_analytics capacity_predictions — site narrowing', () => {
       trainingDataDays: 2,
     });
     expect(mockDb.select).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * Disk capacity answers from the nightly stored forecasts (#13096, spec §7.3)
+ * through `listStorageRunway`, with the caller's org, site and exact-device
+ * axes passed in as SQL. cpu and memory keep the path above.
+ */
+describe('query_analytics capacity_predictions (disk) — stored forecasts', () => {
+  const dialect = new PgDialect();
+  const ROW = {
+    volumeId: 'v1', deviceId: 'd1', deviceName: 'SRV-01', orgId: 'org-1', orgName: 'Org A',
+    siteId: 'site-A', siteName: 'Site 1', mountPoint: 'D:', totalBytes: 2_000_000_000_000, freeBytes: 100_000_000_000,
+    paceBytesPerDay: 5_000_000_000, projectedFullOn: '2026-12-23', earliestFullOn: null,
+    usesEstimatedHistory: true, computedFor: '2026-12-02',
+  };
+
+  function authWithOrg(allowedSiteIds?: string[]): AuthContext {
+    return { ...makeAuth(allowedSiteIds), orgCondition: (col: PgColumn) => eq(col, 'org-1') } as unknown as AuthContext;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T08:00:00Z'));
+    listStorageRunwayMock.mockResolvedValue({ data: [ROW], pagination: { page: 1, limit: 25, total: 7 }, gatheringCount: 3 });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('the disk answer comes from stored forecasts, scoped by org, site and device', async () => {
+    const r = await handlerFor('query_analytics')(
+      { action: 'capacity_predictions', deviceId: 'd1', limit: 10 },
+      { ...authWithOrg(['site-A']), allowedDeviceIds: ['d1', 'd2'] } as unknown as AuthContext,
+    );
+    expect(listStorageRunwayMock).toHaveBeenCalledTimes(1);
+    const params = listStorageRunwayMock.mock.calls[0]![0];
+    expect(params).toMatchObject({ withinDays: 'all', page: 1, limit: 10, today: '2026-12-03' });
+    const q = dialect.sqlToQuery(and(...params.scope)!);
+    expect(q.sql).toContain('"device_volumes"."org_id" = $1');
+    expect(q.sql).toContain('"devices"."site_id" in ($2)');
+    expect(q.sql).toContain('"device_volumes"."device_id" in ($3, $4)');
+    expect(q.sql).toContain('"device_volumes"."device_id" = $5');
+    expect(q.params).toEqual(['org-1', 'site-A', 'd1', 'd2', 'd1']);
+    // Nothing else is read: no capacity_predictions scan, no rollup fallback.
+    expect(mockDb.select).not.toHaveBeenCalled();
+    expect(JSON.parse(r as string)).toEqual({
+      source: 'volume_forecasts', capacityPredictions: [ROW], showing: 1, total: 7, gatheringCount: 3,
+    });
+  });
+
+  it.each([['disk'], ['DISK'], [undefined]])('metricType %s takes the stored-forecast path', async (metricType) => {
+    await handlerFor('query_analytics')({ action: 'capacity_predictions', ...(metricType ? { metricType } : {}) }, authWithOrg());
+    expect(listStorageRunwayMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['cpu'], ['memory']])('metricType %s keeps the fleet path', async (metricType) => {
+    mockDb.select.mockReturnValue({
+      from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([{ id: 'p1', deviceId: 'd1', metricType }]) }) }) }),
+    });
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions', metricType }, authWithOrg());
+    expect(listStorageRunwayMock).not.toHaveBeenCalled();
+    expect(JSON.parse(r as string).showing).toBe(1);
+  });
+
+  it('the stored-forecast answer carries usesEstimatedHistory', async () => {
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions', metricType: 'disk' }, authWithOrg());
+    const row = JSON.parse(r as string).capacityPredictions[0];
+    expect(row.usesEstimatedHistory).toBe(true);
+    expect(row.computedFor).toBe('2026-12-02');
+  });
+
+  it('an empty site list returns the scope note without reading', async () => {
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions' }, authWithOrg([]));
+    expect(JSON.parse(r as string)).toEqual({ capacityPredictions: [], showing: 0, scopeNote: SITE_SCOPE_EMPTY_NOTE });
+    expect(listStorageRunwayMock).not.toHaveBeenCalled();
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('a failed read is an error, never an empty answer', async () => {
+    listStorageRunwayMock.mockRejectedValue(new Error('connection reset'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const parsed = JSON.parse(await handlerFor('query_analytics')({ action: 'capacity_predictions' }, authWithOrg()) as string);
+    expect(parsed.error).toBeDefined();
+    expect(parsed.capacityPredictions).toBeUndefined();
+    expect(parsed.showing).toBeUndefined();
+    errorSpy.mockRestore();
+  });
+
+  it('a malformed site list fails closed', async () => {
+    const auth = { ...authWithOrg(), allowedSiteIds: null } as unknown as AuthContext;
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions' }, auth);
+    expect(JSON.parse(r as string).showing).toBe(0);
+    expect(listStorageRunwayMock).not.toHaveBeenCalled();
   });
 });
 

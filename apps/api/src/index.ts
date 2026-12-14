@@ -4,6 +4,8 @@ loadDotenv({ quiet: true });
 // on `NODE_ENV === 'production'` at import time). Must stay directly after
 // dotenv so .env is loaded first. See #917 (L-6).
 import './config/normalizeNodeEnv';
+// An empty CLAUDE_CONFIG_DIR (compose `${VAR:-}`) must read as unset for the Agent SDK. #9133.
+import './config/normalizeClaudeConfigDir';
 import { serve } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import { installPerRouteMaxPayload } from './services/wsMaxPayload';
@@ -17,8 +19,13 @@ import { secureHeaders } from 'hono/secure-headers';
 import { securityMiddleware } from './middleware/security';
 import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
+import { notFoundResponse } from './middleware/notFoundResponse';
+import { agentAdmission } from './middleware/agentAdmission';
+import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
-import { globalRateLimit } from './middleware/globalRateLimit';
+import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
+import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
+import { tunnelHostRoutes } from './routes/tunnelHost';
 import { authRoutes } from './routes/auth';
 import { accountDeletionAdminRoutes } from './routes/auth/accountDeletion';
 import { configRoutes } from './routes/config';
@@ -35,21 +42,28 @@ import { alertRoutes } from './routes/alerts';
 import { alertTemplateRoutes } from './routes/alertTemplates';
 import { ticketsRoutes } from './routes/tickets';
 import { callerVerificationRoutes } from './routes/callerVerification';
+import { endpointMessageRoutes } from './routes/endpointMessages';
 import { mailboxRoutes } from './routes/tickets/mailboxConnect';
 import { catalogRoutes } from './routes/catalog';
 import { emailWebhookRoutes } from './routes/tickets/emailWebhook';
 import { invoiceRoutes } from './routes/invoices';
 import { quoteRoutes } from './routes/quotes';
 import { quotesPublicRoutes } from './routes/quotesPublic';
+import { agreementsPublicRoutes } from './routes/agreementsPublic';
+import { routeReferrerPolicyWins } from './middleware/routeReferrerPolicy';
 import { invoicesPublicRoutes } from './routes/invoicesPublic';
 import { stripeConnectRoutes } from './routes/stripeConnect';
 import { stripeWebhookRoutes } from './routes/webhooks/stripe';
 import { quickbooksWebhookRoutes } from './routes/webhooks/quickbooks';
 import { xeroWebhookRoutes } from './routes/webhooks/xero';
 import { resendWebhookRoutes } from './routes/webhooks/emailProvider';
+import { edrWebhookRoutes } from './routes/webhooks/edr';
+import { flowWebhookRoutes } from './routes/flowWebhooks';
 import { invoiceAssemblyRoutes } from './routes/invoices/assembly';
 import { invoiceSettingsRoutes } from './routes/invoices/settings';
 import { billingPaymentSettingsRoutes } from './routes/billingPaymentSettings';
+import { ticketApprovalSettingsRoutes } from './routes/tickets/approvalSettings';
+import { ticketApprovalRoutes } from './routes/tickets/approvals';
 import { autopayRoutes } from './routes/autopay';
 import { mountAutopayChargingRoutes } from './routes/autopay/mount';
 import { publicAutopayRoutes } from './routes/autopay/public';
@@ -59,8 +73,11 @@ import { timeEntriesRoutes } from './routes/timeEntries';
 import { billingProfilesRoutes } from './routes/billingProfiles';
 import { ticketCategoriesRoutes } from './routes/ticketCategories';
 import { ticketConfigRoutes } from './routes/ticketConfig';
+import { businessCalendarRoutes } from './routes/businessCalendars';
+import { ticketRoutingRuleRoutes } from './routes/tickets/routingRules';
 import { ticketResponseTemplateRoutes } from './routes/tickets/ticketResponseTemplates';
 import { ticketFormRoutes } from './routes/tickets/forms';
+import { serviceCatalogRoutes } from './routes/tickets/serviceCatalog';
 import { tenantVariableRoutes } from './routes/tenantVariables';
 import { orgRoutes } from './routes/orgs';
 import { orgMergeRoutes } from './routes/orgMerge';
@@ -71,16 +88,32 @@ import { serviceDeliverableRoutes } from './routes/serviceDeliverables';
 import { deliverableTemplateRoutes } from './routes/deliverableTemplates';
 import { ticketChecklistTemplateRoutes } from './routes/ticketChecklistTemplates';
 import { orgDocumentRoutes } from './routes/orgDocuments';
+import { trustPageRoutes } from './routes/trustPage';
+import { trustPagePublicRoutes } from './routes/trustPagePublic';
+import { trustPageAttestationRoutes } from './routes/trustPageAttestation';
+import { byTrustCrossOriginPath } from './middleware/trustCrossOrigin';
+import { bySameOriginFramePath, isSameOriginFramePath } from './middleware/sameOriginFrame';
+// Trust Center W2 (#8770) — W02a stub routers, filled by W02b/d/f/g.
+import { trustPageDeclarationRoutes } from './routes/trustPageDeclarations';
+import { trustPageContentRoutes } from './routes/trustPageContent';
+import { trustPageAccessRoutes } from './routes/trustPageAccess';
+import { trustAccessPublicRoutes } from './routes/trustAccessPublic';
+import { portalScimRoutes } from './routes/portalScim';
+import { trustPageTemplateRoutes } from './routes/trustPageTemplate';
 import { orgKeyDateRoutes } from './routes/orgKeyDates';
 import { oauthRoutes } from './routes/oauth';
 import { wellKnownRoutes } from './routes/oauthWellKnown';
 import { oauthInteractionRoutes } from './routes/oauthInteraction';
 import { connectedAppsRoutes } from './routes/connectedApps';
 import { userRoutes } from './routes/users';
+import { userListPreferenceRoutes } from './routes/userListPreferences';
 import { roleRoutes } from './routes/roles';
 import { permissionsCatalogRoutes } from './routes/permissionsCatalog';
 import { auditLogRoutes } from './routes/auditLogs';
 import { backupRoutes } from './routes/backup';
+import { edrRoutes } from './routes/edr';
+import { connectionHealthRoutes } from './routes/connectionHealth';
+import { emailUnsubscribeRoutes } from './routes/emailUnsubscribe';
 import { reportRoutes } from './routes/reports';
 import { incidentRoutes } from './routes/incidents';
 import { searchRoutes } from './routes/search';
@@ -89,10 +122,13 @@ import { remoteRoutes } from './routes/remote';
 import { apiKeyRoutes } from './routes/apiKeys';
 import { servicePrincipalRoutes } from './routes/servicePrincipals';
 import { partnerServicePrincipalRoutes } from './routes/partnerServicePrincipals';
+import { migrationWindowRoutes } from './routes/migrationWindows';
+import { ticketImportRoutes } from './routes/ticketImports';
 import { partnerApiRoutes } from './routes/partnerApi';
 import { enrollmentKeyRoutes, publicEnrollmentRoutes, publicShortLinkRoutes } from './routes/enrollmentKeys';
 import { installerRoutes } from './routes/installer';
 import { supportPublicRoutes } from './routes/supportPublic';
+import { callerVerifyPublicRoutes } from './routes/callerVerifyPublic';
 import { ssoRoutes } from './routes/sso';
 import { partnerLoginBrandingRoutes } from './routes/partnerLoginBranding';
 import { preAssignmentRoutes } from './routes/preAssignment';
@@ -103,6 +139,7 @@ import { policyRoutes } from './routes/policyManagement';
 import { configPolicyRoutes } from './routes/configurationPolicies';
 import { psaRoutes } from './routes/psa';
 import { patchRoutes } from './routes/patches/index';
+import { oemUpdatesFleetRoutes } from './routes/oemUpdates/fleet';
 import { thirdPartyCatalogRoutes } from './routes/thirdPartyCatalog';
 import { patchPolicyRoutes } from './routes/patchPolicies';
 import { updateRingRoutes } from './routes/updateRings';
@@ -116,8 +153,12 @@ import { analyticsRoutes } from './routes/analytics';
 import { fleetFindingsRoutes } from './routes/fleetFindings';
 import { discoveryRoutes } from './routes/discovery';
 import { discoveryAssetProbeRoutes } from './routes/discoveryAssetProbe';
+import { discoveryAssetPlacementRoutes } from './routes/discoveryAssetPlacement';
+import { discoveryAssetCircuitsRoutes } from './routes/discoveryAssetCircuits';
 import { monitoringAssetMetricsRoutes } from './routes/monitoringAssetMetrics';
+import { monitoringPrintersRoutes } from './routes/monitoringPrinters';
 import { topologyRoutes } from './routes/topology';
+import { circuitRoutes } from './routes/circuits';
 import { networkBaselineRoutes } from './routes/networkBaselines';
 import { networkChangeRoutes } from './routes/networkChanges';
 import { portalRoutes } from './routes/portal';
@@ -134,6 +175,7 @@ import { monitorRoutes } from './routes/monitors';
 import { monitoringRoutes } from './routes/monitoring';
 import { auditBaselineRoutes } from './routes/auditBaselines';
 import { softwareRoutes } from './routes/software';
+import { softwareBuiltinPackagesRoutes } from './routes/softwareBuiltinPackages';
 import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
@@ -145,6 +187,7 @@ import { integrationRoutes } from './routes/integrations';
 import { partnerRoutes } from './routes/partner';
 import { partnerTrustRoutes } from './routes/partnerTrust';
 import { partnerSendingDomainsRoutes } from './routes/partnerSendingDomains';
+import { partnerDeviceCapacityRoutes } from './routes/partnerDeviceCapacity';
 import { networkKnownGuestsRoutes } from './routes/networkKnownGuests';
 import { tagRoutes } from './routes/tags';
 import { customFieldRoutes } from './routes/customFields';
@@ -164,13 +207,18 @@ import { aiRoutes } from './routes/ai';
 import { aiScriptProposalRoutes } from './routes/ai/scriptProposals';
 import { aiScriptPolicyRoutes } from './routes/ai/scriptPolicy';
 import { partnerAiScriptPolicyRoutes } from './routes/partnerAiScriptPolicy';
+import { aiDataPolicyRoutes } from './routes/ai/dataPolicy';
+import { partnerAiDataPolicyRoutes } from './routes/partnerAiDataPolicy';
 import { aiModelsRoutes } from './routes/aiModels';
 import { aiAgentsRoutes } from './routes/aiAgents';
 import { aiArtifactRoutes } from './routes/aiArtifacts';
 import { aiAgentSchedulesRoutes } from './routes/aiAgentSchedules';
+import { aiAgentWispTrustRoutes } from './routes/aiAgentWispTrust';
 import { fleetDesignRoutes } from './routes/fleetDesign';
 import { patchPlanRoutes } from './routes/patchPlan';
 import { aiOperatorTasksRoutes } from './routes/aiOperatorTasks';
+import { wispRoutes } from './routes/wisp';
+import { wispMemoryRoutes } from './routes/wisp/memory';
 import { scriptAiRoutes } from './routes/scriptAi';
 import { mcpServerRoutes, initMcpBootstrapForStartup } from './routes/mcpServer';
 import { mountInviteLandingRoutes } from './modules/mcpInvites';
@@ -183,12 +231,14 @@ import { seedBuiltInPlaybooks } from './services/builtInPlaybooks';
 import { ensureSystemLibraryScripts } from './services/systemScriptLibrary';
 import { runLegacyAlertingRetirement, LEGACY_ALERTING_RETRY_DELAYS_MS } from './services/monitors/conversion/retirementSweep';
 import { ensureBuiltInMonitorsForAllPartners } from './services/monitors/builtInMonitors';
+import { refreshPinnedBuiltinPackages } from './services/builtinDeploymentPackages';
 import { sealUnsealedSettingsSecrets } from './services/settingsSecretBackfill';
 import { reportableCutoverError } from './services/aiModels/registryCutover';
 import { runEnvOpenAiBootstrapAtBoot } from './services/aiModels/envOpenAiBootstrap';
 import { registerGatewayConnectionCheck } from './services/aiModels/gatewayConnectionState';
 import { sealUnsealedBackupProviderConfigs } from './services/backupProviderConfigBackfill';
 import { hashLegacyInstallerBootstrapTokens } from './services/installerBootstrapTokenHashBackfill';
+import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
@@ -218,6 +268,7 @@ import { extensionsAdminRoutes } from './routes/extensionsAdmin';
 import { extensionsWebRoutes } from './routes/extensionsWeb';
 import { internalSyntheticRoutes } from './routes/internal/synthetic';
 import { toolSourcesRoutes } from './routes/toolSources';
+import { flowsRoutes } from './routes/flows';
 import { bootstrapPlatformAdmins } from './services/platformAdminBootstrap';
 import { reportStalePamRuleTiers } from './services/pamRuleTierDriftCheck';
 import {
@@ -246,6 +297,13 @@ import {
   stopDbPoolHealthMonitor,
 } from './db/dbPoolHealthMonitor';
 import { getWedgedBackendMinAgeMs } from './db/wedgedBackends';
+import { startPolicyPredicatePass, type PolicyPredicatePassHandle } from './db/policyPredicatePass';
+import { startAutoPrepareCounting, withoutAutoPrepareCounting } from './db/autoPrepare';
+import {
+  startReadOnlySessionRecovery,
+  stopReadOnlySessionRecovery,
+} from './db/readOnlySessionRecovery';
+import { stopDeferredWrites } from './db/deferUntilWritable';
 import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redisMemoryMonitor';
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
@@ -268,11 +326,9 @@ import {
 // role, so this file's own import closure no longer has to pull in the
 // entire worker-module graph. The handful of imports below are the
 // "phase 2 specials" that stay directly in index.ts (not registry entries):
-// the webhook-delivery singleton (`shutdownRuntime`'s preamble calls
-// `getWebhookWorker().stop()` before any other shutdown phase runs), and the
-// event-dispatch/relay consumers, which have their own role gating distinct
-// from the registry's placement filter.
-import { getWebhookWorker } from './workers/webhookDelivery';
+// the event-dispatch/relay consumers, which have their own role gating
+// distinct from the registry's placement filter. The registry closes the
+// webhook-delivery BullMQ worker during its shutdown phase.
 import {
   startRegisteredWorkers,
   startRedisIndependentWorkers,
@@ -281,20 +337,28 @@ import {
 import { registerAiAgentEnqueuer } from './jobs/aiAgentEnqueuer';
 import { backfillC2cConnectionSecrets } from './services/c2cSecrets';
 import { backfillDefaultPatchSchedules } from './jobs/patchScheduleBackfill';
+import { reconcileDecommissionedDynamicMemberships } from './jobs/decommissionedGroupMembershipReconcile';
 import { registerAllEventSubscribers } from './services/eventSubscribers';
 import { registerTopologyPhysicalAuthorities } from './services/topology/physicalAuthorities';
 import { initializeDeviceEventHandlers } from './events/deviceEvents';
+import { warmBreezeToolSurface } from './services/aiAgentSdkTools';
 import { buildWebhookFanoutDeps } from './services/webhookFanoutDeps';
 import { closeRedis, getRedis, isRedisAvailable } from './services/redis';
+import { getClusterCacheBus } from './services/clusterCacheBus';
 import { shutdownEventDispatcher } from './services/eventDispatcher';
 import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
 import { shutdownEventDispatchQueue } from './services/eventDispatchQueue';
 import {
+  claimAgentCommandRelayShard,
   initializeAgentCommandRelayWorker,
+  releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
 } from './jobs/agentCommandRelayWorker';
+import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import { wispActingInputsSummary, wispEnabled } from './config/env';
+import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher, warnOnUnsupportedPlatformInferenceGeo } from './services/aiModels/platformModels';
 import { partnerTrustMode } from './config/partnerTrustMode';
@@ -303,35 +367,51 @@ import { auditChainVerifyEnabled } from './config/auditChainVerify';
 import { getEventBus } from './services/eventBus';
 import { writeAuditEvent } from './services/auditEvents';
 import { drainAuditRetryQueue, runWithAuditRequestTracking } from './services/auditService';
-import { runShutdownPhases } from './services/shutdownPhases';
+import { drainAuditWritesForShutdown } from './services/refusalAuditAggregator';
+import { runShutdownPhases, workersShutdownPhase } from './services/shutdownPhases';
 import { drainLlmEgressQueue } from './services/llm/llmEgressRecorder';
 import { closeModelGateway } from './services/aiModels/gateway/server';
-import { createCorsOriginResolver } from './services/corsOrigins';
+import { CORS_MIDDLEWARE_OPTIONS } from './services/corsPolicy';
 import { validateConfig } from './config/validate';
+import { startTurnPreflight } from './services/system/connections/turnPreflight';
 import { initializeDatabaseForStartup } from './db/databaseStartup';
+import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
+import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
+import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
-import { mountExtensionGateway } from './extensions/gateway';
 import { createExtensionStateStore } from './extensions/stateStore';
-import { createEnabledGate } from './extensions/enabledGate';
+import { mountExtensionGatewayWithEnabledGate } from './extensions/enabledGate';
 import {
   attributeExtensionError,
   extensionRootsSnapshot,
 } from './extensions/faultAttribution';
-import { syncBinaries } from './services/binarySync';
+import {
+  isBinarySyncDeferred,
+  scheduleGithubSyncRetry,
+  stopDeferredBinarySyncRetry,
+  stopGithubSyncRetry,
+  syncBinaries
+} from './services/binarySync';
+import { syncBuiltinYaraPack } from './services/yaraBuiltinPack';
 import { startRegularMsiCacheWarmer } from './services/installerBuilder';
 import * as dbModule from './db';
 import { webhookDeliveries } from './db/schema';
 import { resolveFallbackOrgId } from './services/auditFallbackOrg';
 import { ne, sql } from 'drizzle-orm';
 import { envInt } from './utils/envInt';
+import { registerAllEffectProbes } from './services/aiOperator/effectProbes/bootstrap';
 import {
   createReadinessEvaluator,
   type WorkerInitPhase
 } from './services/readiness';
 import { createReadinessHandler } from './routes/readiness';
+import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
+import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
+import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -402,6 +482,8 @@ let warnedWorkersNeverStarted = false;
 
 const readiness = createReadinessEvaluator({
   checkDb: () => checkDatabaseConnectivity(),
+  checkDbReadOnly: () => checkDatabaseReadOnly(),
+  binarySyncPending: () => isBinarySyncDeferred(),
   checkRedis: () => checkRedisConnectivity(),
   workerRegistry: workerReadinessRegistry,
   workersInitialized: () => {
@@ -434,10 +516,6 @@ const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
 // per-route hook for `maxPayload`, so the `ws` library default of 100 MiB
 // would otherwise apply everywhere. Size it per route instead.
 installPerRouteMaxPayload(wss);
-const resolveCorsOrigin = createCorsOriginResolver({
-  configuredOriginsRaw: process.env.CORS_ALLOWED_ORIGINS,
-  nodeEnv: process.env.NODE_ENV
-});
 
 // Global middleware
 // FIRST, deliberately: `http_requests_total` / `http_request_duration_seconds`
@@ -448,6 +526,17 @@ const resolveCorsOrigin = createCorsOriginResolver({
 // but was never mounted, so neither series appeared in a production scrape.
 app.use('*', metricsMiddleware);
 app.use('*', requestPathLogger());
+// W08 (#8147): agent admission control. Directly after the request logger so a
+// refusal is still counted (metricsMiddleware) and logged with its reason, and
+// before everything that costs: secure headers, the body-limit gate, the Redis
+// round trip in globalRateLimit, the partner guard, agent auth's DB transaction
+// and any body read. O(1), no I/O, never inside a DB context. A pass-through
+// until the admission controller starts, and in BREEZE_ADMISSION_MODE=off.
+app.use('*', agentAdmission());
+// Network Proxy host mode (spec 2026-10-06 §3): classify by Host + the Caddy
+// tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
+// and before every app header/CORS middleware (those skip tunnel surfaces).
+app.use('*', tunnelHostClassifier());
 
 // The tunnel-http proxy route (routes/tunnelHttp.ts) sets its own response
 // headers on every request — a restrictive sandboxed CSP that intentionally
@@ -458,7 +547,9 @@ app.use('*', requestPathLogger());
 // wrong for that one route: applied on top, they silently won the merge over
 // the route's own response and broke iframe embedding entirely (the route's
 // sandbox CSP never reached the browser). Skip only the conflicting header
-// output for that path prefix; every other route keeps it unchanged.
+// output for that path prefix; every other route keeps it unchanged. Tunnel
+// hosts (host mode) are exempted the same way via `exceptTunnelSurface` /
+// `skipHeadersWhen`.
 //
 // `securityMiddleware()` also enforces FORCE_HTTPS redirect and
 // canonical-Host rejection, which have nothing to do with the CSP conflict
@@ -466,23 +557,40 @@ app.use('*', requestPathLogger());
 // its own `skipHeadersPathPrefix` option (headers only), not via
 // `exceptTunnelHttp`, which would drop that transport enforcement as well.
 const TUNNEL_HTTP_PATH_PREFIX = '/api/v1/tunnel-http/';
-const exceptTunnelHttp = (mw: MiddlewareHandler) => exceptPathPrefix(TUNNEL_HTTP_PATH_PREFIX, mw);
+const exceptTunnelHttp = (mw: MiddlewareHandler) => exceptPathPrefix(TUNNEL_HTTP_PATH_PREFIX, exceptTunnelSurface(mw));
 
+const SECURE_HEADERS_OPTIONS = {
+  // Override defaults to match Breeze security policy:
+  // - HSTS: 1 year (secureHeaders default is 180 days / 15552000s)
+  strictTransportSecurity: 'max-age=31536000; includeSubDomains; preload',
+  // - X-Frame-Options: DENY (default is SAMEORIGIN)
+  xFrameOptions: 'DENY',
+  // - Referrer-Policy: strict-origin-when-cross-origin (default is no-referrer)
+  referrerPolicy: 'strict-origin-when-cross-origin',
+} as const;
+
+// Trust Center W3b: the public badge and the attestation/JWKS paths get the same headers except
+// `Cross-Origin-Resource-Policy: cross-origin` (middleware/trustCrossOrigin.ts), so other origins can load them.
+// It must be chosen here, not in the handlers: secureHeaders writes its headers after next() and would
+// overwrite a handler's CORP.
+// #10192/#10290: the PDF routes the portal iframes (middleware/sameOriginFrame.ts) get
+// X-Frame-Options: SAMEORIGIN here and CSP `frame-ancestors 'self'` from securityMiddleware below — chosen by
+// path for the same reason. Every other route keeps DENY / 'none'.
 app.use(
   '*',
   exceptTunnelHttp(
-    secureHeaders({
-      // Override defaults to match Breeze security policy:
-      // - HSTS: 1 year (secureHeaders default is 180 days / 15552000s)
-      strictTransportSecurity: 'max-age=31536000; includeSubDomains; preload',
-      // - X-Frame-Options: DENY (default is SAMEORIGIN)
-      xFrameOptions: 'DENY',
-      // - Referrer-Policy: strict-origin-when-cross-origin (default is no-referrer)
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    })
+    routeReferrerPolicyWins(
+      bySameOriginFramePath(
+        byTrustCrossOriginPath(
+          secureHeaders({ ...SECURE_HEADERS_OPTIONS }),
+          secureHeaders({ ...SECURE_HEADERS_OPTIONS, crossOriginResourcePolicy: 'cross-origin' }),
+        ),
+        secureHeaders({ ...SECURE_HEADERS_OPTIONS, xFrameOptions: 'SAMEORIGIN' }),
+      )
+    )
   )
 );
-app.use('*', securityMiddleware({ skipHeadersPathPrefix: TUNNEL_HTTP_PATH_PREFIX }));
+app.use('*', securityMiddleware({ skipHeadersPathPrefix: TUNNEL_HTTP_PATH_PREFIX, skipHeadersWhen: isTunnelSurface, sameOriginFrameWhen: isSameOriginFramePath }));
 app.use(
   '*',
   createGlobalBodyLimitMiddleware({
@@ -491,18 +599,15 @@ app.use(
   })
 );
 app.use('*', globalRateLimit());
+// Tunnel hosts end here: the body limit (fixed policy on tunnel surfaces, not
+// path-keyed), rate limit (tunnel bucket, no path skips), metrics and logging ran; no app route, auth, prettyJSON or CORS is reachable on a tunnel host.
+app.use('*', tunnelHostDispatch(tunnelHostRoutes));
 app.use('*', prettyJSON());
 app.use(
   '*',
   exceptTunnelHttp(
-    cors({
-      origin: (origin) => resolveCorsOrigin(origin),
-      credentials: true,
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-API-Key', 'X-Breeze-CSRF'],
-      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      exposeHeaders: ['Content-Length', 'X-Request-Id'],
-      maxAge: 86400
-    })
+    // Origin resolver + header lists live in services/corsPolicy.ts (B-W03 #6157).
+    cors(CORS_MIDDLEWARE_OPTIONS)
   )
 );
 
@@ -737,6 +842,28 @@ api.use('*', async (c, next) => {
 
 api.route('/auth', authRoutes);
 api.route('/config', configRoutes);
+// Public trust pages (Trust Center W1, no auth). Mounted before every root-mounted
+// router so no `.use('*')` auth middleware can run ahead of these unauthenticated
+// GETs. /trust/card/* is skip-listed from the global limiter (portal SSR shares one
+// IP) and is DB-free on a serving-set miss; /trust/public/* has its own isolated
+// 'trustpublic' bucket. Unrelated to /partner/trust (partnerTrustRoutes).
+registerGlobalRateLimitSkipPrefix('/api/v1/trust/card/');
+// Signed attestation + JWKS (Trust Center W3b): public like the W1 block above and mounted ahead of it for the same
+// reason; its own 'trustattest' bucket; CORP cross-origin comes from byTrustCrossOriginPath above.
+api.route('/trust/attestation', trustPageAttestationRoutes);
+// Gated-document access flow (Trust Center W2, no auth): before /trust so its paths are never read as slugs.
+api.route('/trust/access', trustAccessPublicRoutes);
+api.route('/trust', trustPagePublicRoutes);
+// Portal Entra SCIM provisioning (W9 #11386): public, authenticated by an org's
+// SCIM bearer token inside the router (uniform 401). partnerGuard skips the path;
+// the global limiter meters it in its own 'scim' bucket.
+api.route('/scim/portal/v2', portalScimRoutes);
+// Public, token-gated agreement signing (#9075 W2b, no auth). Mounted with the
+// other public surfaces, before every root-mounted router and before the
+// auth-gated /contracts router, so no `.use('*')` auth middleware can run ahead
+// of it (mirrors /quotes/public). The signed request token is the only
+// authorisation; its own isolated 'agreementpublic' rate bucket.
+api.route('/agreements/public', agreementsPublicRoutes);
 api.route('/', externalServicesRoutes);
 api.route('/agents', agentRoutes);
 api.route('/devices', deviceRoutes);
@@ -759,11 +886,19 @@ api.route('/alert-templates', alertTemplateRoutes);
 // authMiddleware) gate (the Microsoft admin-consent redirect carries no Bearer
 // token). The callback authenticates via signed state + binding cookie instead.
 api.route('/tickets/mailbox', mailboxRoutes);
+// Customer work approval staff routes (#4617 W03): absolute paths spanning
+// /tickets/:id/approval-*, /ticket-approval-requests/:id/* and
+// /time-entries/:id/write-off-held, each with its own authMiddleware. Mounted
+// BEFORE the /tickets and /time-entries hubs so these paths are matched here
+// first and never fall through those hubs' .use('*') chains.
+api.route('/', ticketApprovalRoutes);
 api.route('/tickets', ticketsRoutes);
 // Caller verification (#6354 W01): mounted at the root because its paths
 // span /orgs/:orgId/…, /partner/… and /orgs/:orgId/tickets/:ticketId/…; the
 // router gates itself (404 while CALLER_VERIFICATION_ENABLED !== 'true').
 api.route('/', callerVerificationRoutes);
+// Endpoint messaging (#8741 W1): technician -> end-user message fan-out.
+api.route('/endpoint-messages', endpointMessageRoutes);
 api.route('/catalog', catalogRoutes);
 // Public, token-gated invoice view-and-pay (no auth) — MUST precede the
 // auth-gated /invoices router so the unauthenticated /invoices/public/* sub-path
@@ -789,12 +924,18 @@ api.route('/', invoiceAssemblyRoutes);
 // invoiceSettingsRoutes applies authMiddleware itself.
 api.route('/', invoiceSettingsRoutes);
 api.route('/', billingPaymentSettingsRoutes);
+// Customer work approval policy (#4617): /api/v1/ticketing/approval-settings and
+// /api/v1/orgs/:orgId/ticketing/approval-settings. Each route leads with authMiddleware.
+api.route('/', ticketApprovalSettingsRoutes);
 api.route('/time-entries', timeEntriesRoutes);
 api.route('/ticket-categories', ticketCategoriesRoutes);
 api.route('/billing-profiles', billingProfilesRoutes);
 api.route('/ticket-config', ticketConfigRoutes);
+api.route('/business-calendars', businessCalendarRoutes);
+api.route('/ticket-routing-rules', ticketRoutingRuleRoutes);
 api.route('/', ticketResponseTemplateRoutes);
 api.route('/', ticketFormRoutes);
+api.route('/', serviceCatalogRoutes);
 api.route('/', tenantVariableRoutes);
 // Self-contained autopay auth must run before the broad org/portal routers.
 api.route('/autopay/public', publicAutopayRoutes);
@@ -809,12 +950,22 @@ api.route('/orgs', serviceDeliverableRoutes); // /orgs/:orgId/deliverables/* (#5
 api.route('/deliverable-templates', deliverableTemplateRoutes); // (#5573 W05)
 api.route('/ticket-checklist-templates', ticketChecklistTemplateRoutes); // (#5783 W02)
 api.route('/orgs', orgDocumentRoutes); // /orgs/:orgId/documents/* (#5573 W03)
+api.route('/orgs', trustPageRoutes); // /orgs/:orgId/trust-page/* (Trust Center W1)
+api.route('/orgs', trustPageDeclarationRoutes); // /orgs/:orgId/trust-page/declarations/* (Trust Center W2, W02b)
+api.route('/orgs', trustPageContentRoutes); // /orgs/:orgId/trust-page/{faq,subprocessors}/* (Trust Center W2, W02f)
+api.route('/orgs', trustPageAccessRoutes); // /orgs/:orgId/trust-page/access/* (Trust Center W2, W02d)
+api.route('/trust-page-template', trustPageTemplateRoutes); // partner-wide template (Trust Center W2, W02g)
 api.route('/orgs', orgKeyDateRoutes);         // /orgs/:orgId/key-dates/* (#5573 W01)
+api.route('/users', userListPreferenceRoutes); // /users/me/preferences/lists/:listId; before userRoutes
 api.route('/users', userRoutes);
 api.route('/roles', roleRoutes);
 api.route('/permissions', permissionsCatalogRoutes);
 api.route('/audit-logs', auditLogRoutes);
 api.route('/backup', backupRoutes);
+api.route('/edr', edrRoutes); // EDR provider framework (#8164 W01b)
+api.route('/connection-health', connectionHealthRoutes);
+// Unauthenticated RFC 8058 one-click unsubscribe (signed token; per-IP rate limited in the router).
+api.route('/email', emailUnsubscribeRoutes);
 api.route('/reports', reportRoutes);
 api.route('/incidents', incidentRoutes);
 api.route('/search', searchRoutes);
@@ -831,6 +982,10 @@ api.route('/remote', remoteRoutes);
 api.route('/api-keys', apiKeyRoutes);
 api.route('/service-principals', servicePrincipalRoutes);
 api.route('/partner-service-principals', partnerServicePrincipalRoutes);
+// Ticket migration windows (#8313): partner-wide admin grants of import mode.
+api.route('/migration-windows', migrationWindowRoutes);
+// Ticket import framework (#8313 W4): sources, mappings and import runs.
+api.route('/ticket-imports', ticketImportRoutes);
 api.route('/partner-api', partnerApiRoutes);
 api.route('/enrollment-keys', publicEnrollmentRoutes); // Public download (no auth) — must precede auth-protected routes
 api.route('/enrollment-keys', enrollmentKeyRoutes);
@@ -839,6 +994,11 @@ api.route('/installer', installerRoutes);
 // Guarded by ~44 bits of code entropy, a 15-minute TTL, per-IP rate limits
 // and a single atomic pending->claimed transition.
 api.route('/support', supportPublicRoutes);
+// Public caller-verification card (#6354 W03) — the 32-byte SMS/email link
+// token is the only credential (no bearer). 404 while CALLER_VERIFICATION_ENABLED
+// is off, before any Redis/DB work; per-IP, per-token and miss budgets; one
+// hash lookup in a short system context. See routes/callerVerifyPublic.ts.
+api.route('/verify', callerVerifyPublicRoutes);
 api.route('/sso', ssoRoutes);
 // Mounted directly at /partners (not nested under /orgs' /partners/me or the
 // legacy singular /partner router) — final URL /api/v1/partners/me/login-branding
@@ -878,10 +1038,26 @@ api.route('/webhooks', xeroWebhookRoutes);
 // sit in front of it. NOT in SELF_MANAGED_DB_CONTEXT_ROUTES: there is no ambient
 // auth transaction to opt out of on an unauthenticated route.
 api.route('/webhooks', resendWebhookRoutes);
+// EDR vendor push hints (W03 PR-B, #8167) — no session auth; the per-connection
+// secret the vendor echoes in Authorization is verified in the handler.
+// partnerGuard skips the exact /webhooks/edr/<uuid> path so that secret is never
+// parsed as a JWT; the global body gate caps it at 256 KB and it has its own
+// isolated per-IP bucket. NOT under /edr (whose authMiddleware covers `*`) and
+// NOT in SELF_MANAGED_DB_CONTEXT_ROUTES: no ambient auth transaction exists here.
+api.route('/webhooks', edrWebhookRoutes);
+// Flow webhook ingress (Tool Catalog W05, #5220) — public, no session auth: the
+// Breeze HMAC signature / X-Breeze-Webhook-Token is verified in
+// services/flows/webhook/ingest.ts (uniform 401). partnerGuard skips the exact
+// /webhooks/flows/<uuid> path; the global body gate caps it at 262,144 B and it
+// has its own isolated per-IP bucket. Mounted at its own prefix, not under the
+// authenticated /flows router. NOT in SELF_MANAGED_DB_CONTEXT_ROUTES: no ambient
+// auth transaction exists on an unauthenticated route.
+api.route('/webhooks/flows', flowWebhookRoutes);
 api.route('/policies', policyRoutes);
 api.route('/configuration-policies', configPolicyRoutes);
 api.route('/psa', psaRoutes);
 api.route('/patches', patchRoutes);
+api.route('/oem-updates', oemUpdatesFleetRoutes);
 api.route('/third-party-catalog', thirdPartyCatalogRoutes);
 api.route('/patch-policies', patchPolicyRoutes);
 api.route('/update-rings', updateRingRoutes);
@@ -927,6 +1103,10 @@ api.route('/discovery', discoveryRoutes);
 // probe lives in its own module so routes/discovery.ts does not grow past 2,247
 // lines; no path overlaps, so mount order is immaterial.
 api.route('/discovery', discoveryAssetProbeRoutes);
+// GET/PUT/DELETE /discovery/assets/:id/placement — physical placement, #8134.
+// Another sub-router at the same prefix; no path overlap, so order is immaterial.
+api.route('/discovery', discoveryAssetPlacementRoutes);
+api.route('/discovery', discoveryAssetCircuitsRoutes);
 api.route('/network/baselines', networkBaselineRoutes);
 api.route('/network/changes', networkChangeRoutes);
 api.route('/portal', portalRoutes);
@@ -944,7 +1124,11 @@ api.route('/monitoring', monitoringRoutes);
 // Metric history in its own module (routes/monitoring.ts is already 1,071
 // lines). `/assets/:id` cannot shadow `/assets/:id/metrics`.
 api.route('/monitoring', monitoringAssetMetricsRoutes);
+// Printer supplies fleet and usage reads (#13018).
+api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
+// #6958 D2: deeper mount first so `/software` never shadows it.
+api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
 api.route('/software', softwareRoutes);
 api.route('/software-policies', softwarePoliciesRoutes);
 // Deeper mount first: isolates the platform-admin sync router from the main
@@ -960,10 +1144,13 @@ api.route('/integrations', integrationRoutes);
 api.route('/partner/trust', partnerTrustRoutes);
 // W04 (#5612): the partner CEILING for the unattended script lane.
 api.route('/partner/ai/script-policy', partnerAiScriptPolicyRoutes);
+api.route('/partner/ai/data-policy', partnerAiDataPolicyRoutes);
 // W03 (partner sending domains). MUST stay above the catch-all `/partner`
 // mount below, the same ordering `/partner/trust` relies on — Hono matches in
 // registration order, so a later specific mount is never reached.
 api.route('/partner/sending-domains', partnerSendingDomainsRoutes);
+// Read-only device admission status for Settings → Plan. Also above `/partner`.
+api.route('/partner/device-capacity', partnerDeviceCapacityRoutes);
 api.route('/partner', partnerRoutes);
 api.route('/internal/synthetic', internalSyntheticRoutes);
 api.route('/partner/known-guests', networkKnownGuestsRoutes);
@@ -986,6 +1173,9 @@ api.route('/ai/models', aiModelsRoutes);
 // BEFORE /ai/agents: aiAgentsRoutes owns /:id, which would otherwise capture
 // '/schedules' as an agent id (#4189).
 api.route('/ai/agents/schedules', aiAgentSchedulesRoutes);
+// Wisp trust report (#12956 W02): BEFORE /ai/agents for the same reason —
+// aiAgentsRoutes' /:id would otherwise take 'wisp-trust' as an agent id.
+api.route('/ai/agents/wisp-trust', aiAgentWispTrustRoutes);
 api.route('/ai/agents', aiAgentsRoutes);
 // Fleet Designer (W01, #5651) — trigger/list/detail for `designer`-kind runs.
 // Distinct path prefix from '/ai/agents', so registration order relative to
@@ -997,6 +1187,15 @@ api.route('/ai/patch-plan', patchPlanRoutes);
 // Read-only Operator task surface (W07 of #5205, P3-1e) — a separate route
 // module from the already-large aiAgentsRoutes per spec §12.
 api.route('/ai/operator', aiOperatorTasksRoutes);
+// Wisp W03 (#9909): memory page routes. MUST stay above '/wisp': wispRoutes'
+// use('*') gates (partner scope only) match /wisp/memory/* too, and Hono runs
+// matching handlers in registration order. Registered first, a matched memory
+// handler answers before those gates are reached (pinned in
+// routes/wisp/memory.test.ts). Its own gates: auth → wispEnabled() → ai_sessions:use.
+api.route('/wisp/memory', wispMemoryRoutes);
+// Wisp W02 (#9908): delegation grants. Every route 404s while
+// BREEZE_WISP_ENABLED is off (checked per request inside wispRoutes).
+api.route('/wisp', wispRoutes);
 // W03 (#5612): more specific than '/ai', so it must be registered first — same
 // reason '/ai/agents/schedules' sits above '/ai/agents'. Hono matches in
 // registration order.
@@ -1005,6 +1204,7 @@ api.route('/ai/script-proposals', aiScriptProposalRoutes);
 // registered ahead of '/ai' so the literal paths never fall into a sibling
 // param route.
 api.route('/ai', aiScriptPolicyRoutes);
+api.route('/ai', aiDataPolicyRoutes);
 // BEFORE /ai: aiRoutes owns broad paths. There is no /ai/agents mount here —
 // the per-run artifact LIST lives inside aiAgentsRoutes itself (see
 // routes/aiAgents.ts, above its /runs/:runId), so no second router shares
@@ -1054,44 +1254,44 @@ api.route('/extensions', extensionsWebRoutes);
 // Tool Catalog W1 (#5215 / #5216) — BYO MCP tool sources. 404s whole-router
 // when TOOL_SOURCES_ENABLED is off (routes/toolSources.ts's first `use('*')`).
 api.route('/tool-sources', toolSourcesRoutes);
+// Tool Catalog W03 (#5218) — read-only flows. 404s whole-router when
+// FLOWS_ENABLED is off (routes/flows.ts's first `use('*')`).
+api.route('/flows', flowsRoutes);
 api.route('/topology', topologyRoutes);
+api.route('/circuits', circuitRoutes);
 
 // One system-scoped state store, shared by the per-request enabled gate and the
 // built-in extension loader. The gate checks installed_extensions.enabled on
 // EVERY dispatched extension request (no cache) so an admin disabling an
-// extension takes effect fleet-wide on the next request.
+// extension takes effect fleet-wide on the next request. Agent requests read the
+// flag inside agent auth's device lookup transaction instead (#13615).
 const extensionStateStore = createExtensionStateStore();
-mountExtensionGateway(
-  app,
-  extensionContributionRegistry,
-  createEnabledGate(extensionStateStore),
-);
+mountExtensionGatewayWithEnabledGate(app, extensionContributionRegistry, extensionStateStore);
 
 app.route('/api/v1', api);
 
-// 404 handler
-app.notFound((c) => {
-  return c.json({ error: 'Not Found', path: c.req.path }, 404);
-});
+// 404 handler (requireFeature answers with the same response for a hidden feature)
+app.notFound(notFoundResponse);
 
 // Error handler
 app.onError((err, c) => {
   // Handle HTTPException properly (e.g., 401, 403, etc.)
   if (err instanceof HTTPException) {
-    // A typed HTTPException may carry a machine-readable `code` (e.g.
-    // `lease_unavailable`) that callers switch on. This handler builds the body
-    // itself instead of delegating to `err.getResponse()`, so the code has to
-    // be copied across explicitly or it is silently dropped.
-    const typedCode = (err as { code?: unknown }).code;
-    return c.json(
-      {
-        error: err.message || 'Request failed',
-        message: err.message,
-        ...(typeof typedCode === 'string' && typedCode ? { code: typedCode } : {})
-      },
-      err.status
-    );
+    return httpExceptionResponse(err, c);
   }
+
+  // W08 (#8147): a pool-acquire timeout (#8229/#8243) or an RLS prologue
+  // timeout means the caller's work never ran — answer 503 + Retry-After so
+  // agents make one attempt per cycle instead of four, and keep saturation out
+  // of Sentry (see middleware/dbSaturationResponse.ts).
+  const saturated = dbSaturationResponse(err, c);
+  if (saturated) return saturated;
+
+  // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
+  // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
+  // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
+  const statementTimedOut = dbStatementTimeoutResponse(err, c);
+  if (statementTimedOut) return statementTimedOut;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
@@ -1130,6 +1330,7 @@ const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
+let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
 async function initializeWorkers(): Promise<void> {
   const redisAvailable = startupChecks.redisOk && isRedisAvailable();
@@ -1167,6 +1368,9 @@ async function initializeWorkers(): Promise<void> {
         captureException(error instanceof Error ? error : new Error(String(error)));
       },
     });
+    // #4134: no relay consumer starts, so give up the shard claimed before
+    // serving; producers then answer `offline` instead of enqueuing unread.
+    await releaseAgentCommandRelayClaim();
     return;
   }
 
@@ -1270,6 +1474,20 @@ async function checkDatabaseConnectivity(): Promise<boolean> {
   }
 }
 
+/**
+ * #11731: reachable but read-only (a provider's `default_transaction_read_only
+ * = on`, or a standby). `select 1` still succeeds there, so readiness needs
+ * this to report `db-read-only` instead of claiming a healthy database.
+ * Throws on failure; the readiness evaluator reports it and treats the
+ * answer as unknown. A read-only answer also sets the pool flag that gates
+ * the read-only log throttle (#11741).
+ */
+async function checkDatabaseReadOnly(): Promise<boolean> {
+  return runWithSystemDbAccess(async () =>
+    observeReadOnlyProbeResult(await db.execute(sql.raw(TRANSACTION_READ_ONLY_PROBE_SQL))),
+  );
+}
+
 async function checkRedisConnectivity(): Promise<boolean> {
   try {
     const redis = getRedis();
@@ -1314,19 +1532,31 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   shutdownInProgress = true;
   console.log(`[shutdown] Received ${signal}, shutting down gracefully...`);
+  // The start-up policy pass holds one database connection: cancel it now and
+  // wait for it (bounded) in the drain phase, before the database goes away.
+  const policyPassStopped = policyPredicatePass?.stop() ?? Promise.resolve();
 
-  getWebhookWorker().stop();
   // The sampler is already unref'd, so this is tidiness rather than a
   // requirement — it just stops starvation warnings from being emitted about a
   // process that is deliberately winding down and no longer serving traffic.
   stopEventLoopMonitor();
+  stopAdmissionControl();
   // #3214. Also already unref'd, so this is tidiness — but it additionally stops
   // the watchdog opening a fresh probe connection while the pool is draining,
   // which would report `database-unreachable` about a process that is simply
   // shutting down.
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
+  stopReadOnlySessionRecovery();
+  stopDbStorageSampler();
+  // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
+  // must not retry against a pool that is draining.
+  stopDeferredWrites();
   stopRedisMemoryMonitor();
+  // #11731: a deferred binary registration must not start against a pool
+  // that is draining. Nor must a network retry of the boot sync (#11641).
+  stopDeferredBinarySyncRetry();
+  stopGithubSyncRetry();
   if (auditRetryInterval) {
     clearInterval(auditRetryInterval);
     auditRetryInterval = null;
@@ -1334,12 +1564,9 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   // Best-effort final drain of pending audit retries. Bounded by a hard
   // 5s timeout so a stuck DB doesn't block the rest of shutdown.
-  const boundedAuditDrainTask = async () => {
-    await Promise.race([
-      drainAuditRetryQueue().then(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
-    ]);
-  };
+  // Pending aggregated refusal counts are written first, so their rows join
+  // the drain (services/refusalAuditAggregator.ts).
+  const boundedAuditDrainTask = () => drainAuditWritesForShutdown(5_000);
 
   // #3922: the LLM egress audit queue is in-process and fire-and-forget, so
   // anything still pending at SIGTERM is simply lost unless we wait for it.
@@ -1402,10 +1629,10 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   const report = await runShutdownPhases([
     // 1. Final local drains that need DB/Redis still up.
-    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask] },
+    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask, () => policyPassStopped] },
     // 2. Every worker/consumer close — concurrent, as today, but now
     //    guaranteed to fully settle before shared infrastructure goes away.
-    { name: 'workers', tasks: workerShutdownTasks },
+    workersShutdownPhase(workerShutdownTasks),
     // 3. Producer queues + dispatchers (they enqueue INTO Redis; workers are gone).
     {
       name: 'queues',
@@ -1421,8 +1648,12 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         shutdownEventDispatchWorker,
         shutdownEventDispatchQueue,
         shutdownAgentCommandRelayWorker,
+        // #4134: per-instance producer handles (shared connection; hygiene).
+        shutdownAgentCommandRelayQueue,
       ],
     },
+    // 3b. W05: the cluster cache subscriber owns its own duplicate connection.
+    { name: 'cluster-cache-bus', tasks: [() => getClusterCacheBus().stop()] },
     // 4. Event bus releases its borrowed connection reference (no quit — Task 2).
     { name: 'eventbus', tasks: [async () => getEventBus().close()] },
     // 5. The ONLY owner of the Redis quits.
@@ -1532,6 +1763,11 @@ async function bootstrap(): Promise<void> {
     console.error('[boot] BREEZE_ROLE=worker cannot run the API entrypoint (dist/index.cjs) — use dist/worker.cjs');
     process.exit(78); // EX_CONFIG
   }
+
+  // #11741: one line per source per minute for read-only database errors
+  // (SQLSTATE 25006) instead of a stack per failed write. First, so every
+  // later path that can log one goes through it.
+  installReadOnlyLogThrottle();
 
   console.log(`Breeze API starting on port ${port}...`);
   // #7024: BREEZE_VERSION edited without new image digests — say so at boot.
@@ -1649,6 +1885,14 @@ async function bootstrap(): Promise<void> {
     // record the running version after. Report-only; never blocks boot.
     upgradeChecks: true,
   });
+
+  // #11741: pooled sessions opened while the database was read-only keep that
+  // default after it becomes writable; recycle them instead of waiting out
+  // max_lifetime. One pooled `select` per interval while all is well.
+  startReadOnlySessionRecovery();
+  // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
+  // alerts. One pg_database_size() per 5 minutes.
+  startDbStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -1658,7 +1902,13 @@ async function bootstrap(): Promise<void> {
   // userId bumps the shared Redis version key, so every replica invalidates at
   // once rather than each aging out independently.
   await clearPermissionCache();
+  // Wisp W02: re-evaluate a user's delegation grants whenever their permission
+  // authority changes (pause on lost access, lift its own pauses on recovery).
+  if (wispEnabled()) installWispGrantHooks();
   console.log(`[config] Validated: NODE_ENV=${config.NODE_ENV}, port=${config.API_PORT}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each API instance's effective acting settings are on record.
+  console.log('[wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
   if ((process.env.AGENT_BACKUP_SERVER_URL ?? '').trim()) {
     console.log(`[config] AGENT_BACKUP_SERVER_URL active: ${process.env.AGENT_BACKUP_SERVER_URL!.trim()}`);
   }
@@ -1688,6 +1938,8 @@ async function bootstrap(): Promise<void> {
   } catch (err) {
     console.error('[startup] Platform admin bootstrap failed (non-fatal):', err);
   }
+
+  registerAllEffectProbes(); // Recipe Library E4: provider effect probes, registered once
 
   await runStartupChecks();
 
@@ -1778,6 +2030,21 @@ async function bootstrap(): Promise<void> {
     console.error('[startup] Failed to backfill default patch schedules:', err);
   }
 
+  // #9933: devices removed before dynamic groups started excluding
+  // decommissioned devices kept their non-pinned dynamic rows. Enqueue the
+  // normal device.created re-evaluation for each; once the jobs run the query
+  // finds nothing, so this is a no-op on later boots. Not awaited: it only
+  // enqueues, and boot should not wait on Redis round-trips per device.
+  void reconcileDecommissionedDynamicMemberships()
+    .then((result) => {
+      if (result.scanned > 0) {
+        console.log(`[startup] Queued dynamic-group re-evaluation for ${result.enqueued} removed device(s) (${result.failed} failed)`);
+      }
+    })
+    .catch((err) => {
+      console.error('[startup] Failed to reconcile removed devices out of dynamic groups:', err);
+    });
+
   // Register local agent binaries in DB and optionally sync to S3 (BINARY_SOURCE=local only)
   //
   // #6098: deliberately NOT wrapped in runWithSystemDbAccess. syncBinaries()
@@ -1797,7 +2064,23 @@ async function bootstrap(): Promise<void> {
       throw err;
     }
     console.error('[startup] Binary sync failed (non-fatal in github mode):', err);
+    // #11641: a network failure is retried in the background with backoff
+    // (logged per attempt, explicit error when the retries run out). Not
+    // inline: the server only starts listening after this returns.
+    scheduleGithubSyncRetry(err);
   }
+
+  // #6263 W03b: upsert the built-in YARA pack from this release's signed
+  // manifest. Deliberately NOT awaited: it fetches the release asset and runs
+  // the breeze-yarac pre-check (up to minutes), and a pack problem must never
+  // block or crash boot. It never rejects (every failure logs and returns
+  // 'skipped', leaving the published built-in set as it was) and opens its
+  // own system DB context outside any ambient one. Every replica runs it; an
+  // advisory lock plus the strictly-newer version check make that a no-op
+  // after the first.
+  void syncBuiltinYaraPack()
+    .then((outcome) => console.log(`[startup] Built-in YARA pack: ${outcome}`))
+    .catch((err) => console.error('[startup] Built-in YARA pack sync failed unexpectedly:', err));
 
   // Keeps the regular-MSI download cache (installerBuilder.ts) warm from a
   // background timer instead of the request path: the installer routes that
@@ -1856,9 +2139,38 @@ async function bootstrap(): Promise<void> {
   // issued. Installed before serving, so no request can dial without it.
   registerGatewayConnectionCheck();
 
+  // W05 (#8144): subscribe to cluster cache invalidations before serving, so a
+  // write on another instance reaches this one's hot-path caches. Bounded at
+  // 1 s and never throws; without Redis the caches stay TTL-only.
+  const clusterCacheOutcome = startupChecks.redisOk ? await getClusterCacheBus().start() : 'unavailable';
+  if (clusterCacheOutcome === 'subscribed') console.log('[clusterCache] subscriber subscribed');
+  else console.warn(`[clusterCache] subscriber ${clusterCacheOutcome}: hot-path caches on this instance are TTL-only until it subscribes`);
+
+  // #4134: take this instance's relay shard before any agent socket can name
+  // it in a presence lease (producers answer `offline` for a shard without an
+  // owner). The consumer itself starts in initializeWorkers(). Never throws.
+  if (breezeRole() !== 'worker' && startupChecks.redisOk) await claimAgentCommandRelayShard();
+
+  // W08: start sampling only after migrations and boot work, so their stalls
+  // never enter the controller's history. Admission never affects /ready.
+  startAdmissionControl();
+  // #13913: automatic statement preparation (DB_AUTO_PREPARE=on) counts
+  // executions only from here: migrations, the inline first-install seed()
+  // and the boot seeds above share this pool and must not use up its cap. The
+  // detached startup tasks launched below run under withoutAutoPrepareCounting.
+  // A no-op when the flag is off.
+  startAutoPrepareCounting();
   server = serve({
     fetch: app.fetch,
     port
+  });
+  // #13765: outlast the proxy's idle timeout, or it reuses connections the
+  // API has just closed and answers the request with 502.
+  applyHttpServerTimeouts(server);
+
+  // #9372: one non-blocking TURN preflight (never rejects, never delays boot).
+  startTurnPreflight(process.env).catch(() => {
+    console.warn('[turn-preflight] preflight failed unexpectedly');
   });
 
   injectWebSocket(server);
@@ -1866,159 +2178,215 @@ async function bootstrap(): Promise<void> {
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);
 
-  // Built-in CPU / memory / disk monitors for partners created before the
-  // feature shipped. Detached and AFTER the listener is up: hundreds of
-  // partners × ~40 queries each must never delay /health. One-time per partner
-  // (partners.settings marker), each partner its own transaction; opt out with
-  // BREEZE_BUILTIN_MONITORS_AUTOSEED=false.
-  void runStartupTaskWithRetry('built-in monitors provisioning', () => ensureBuiltInMonitorsForAllPartners(), {
-    hasFailures: (r) => r.failed > 0,
-    onFailure: ({ attempt, error, result }) =>
-      console.error(`[startup] Built-in monitors provisioning attempt ${attempt + 1} failed:`, error ?? `${result?.failed} partner(s) failed`),
-  })
-    .then((result) => {
-      if (result.provisioned > 0 || result.failed > 0) {
+  // #13913: one-shot boot work launched after counting started (above). Each
+  // task can loop one statement over every partner or row; inside this scope
+  // those executions never count toward, or take, an automatic-preparation
+  // slot. Only these detached launches are wrapped: the scope follows their
+  // async chains, and nothing long-lived is started in here.
+  withoutAutoPrepareCounting(() => {
+    // Built-in CPU / memory / disk monitors for partners created before the
+    // feature shipped. Detached and AFTER the listener is up: hundreds of
+    // partners × ~40 queries each must never delay /health. One-time per partner
+    // (partners.settings marker), each partner its own transaction; opt out with
+    // BREEZE_BUILTIN_MONITORS_AUTOSEED=false.
+    void runStartupTaskWithRetry('built-in monitors provisioning', () => ensureBuiltInMonitorsForAllPartners(), {
+      hasFailures: (r) => r.failed > 0,
+      onFailure: ({ attempt, error, result }) =>
+        console.error(`[startup] Built-in monitors provisioning attempt ${attempt + 1} failed:`, error ?? `${result?.failed} partner(s) failed`),
+    })
+      .then((result) => {
+        if (result.provisioned > 0 || result.failed > 0) {
+          console.log(
+            `[startup] Built-in monitors provisioned for ${result.provisioned} partner(s), ${result.failed} failed`
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Failed to provision built-in monitors:', err);
+      });
+
+    // #6958: move every partner's provisioned DNS built-in rows forward to the
+    // code-pinned version. Forward-only (an older replica booting never reverts
+    // a newer pin), one row-locked transaction per catalog row, per-row failures
+    // counted rather than thrown. Detached after serve() like the task above.
+    void runStartupTaskWithRetry('pinned built-in package refresh', () => refreshPinnedBuiltinPackages(), {
+      hasFailures: (r) => r.failed > 0,
+      onFailure: ({ attempt, error, result }) =>
+        console.error(`[startup] pinned built-in package refresh attempt ${attempt + 1} failed:`, error ?? `${result?.failed} row(s) failed`),
+    })
+      .then((result) => {
+        // Counts are from the last attempt. Rows still failing after the retries
+        // are already in Sentry per key; surface the exhaustion as an error too.
+        const line = `[startup] pinned built-in package refresh: refreshed ${result.refreshed}, failed ${result.failed}`;
+        if (result.failed > 0) console.error(`${line} (retries exhausted)`);
+        else console.log(line);
+      })
+      .catch((err) => {
+        console.error('[startup] pinned built-in package refresh failed:', err);
+      });
+
+    // Notification-channel secrets in partner/org/site settings are sealed on
+    // write; this seals values stored before that. Detached after serve() like
+    // the built-ins above: readers open both forms, so nothing waits on it.
+    // Idempotent — once every value is sealed it finds nothing to do.
+    void runStartupTaskWithRetry('settings secret sealing', () => sealUnsealedSettingsSecrets(), {
+      hasFailures: (r) => Object.values(r).some((s) => s.failed > 0),
+      onFailure: ({ attempt, error }) =>
+        console.error(`[startup] Sealing stored settings secrets attempt ${attempt + 1} failed:`, error ?? 'row failures'),
+    })
+      .then((result) => {
+        const touched = Object.entries(result).filter(([, stats]) => stats.scanned > 0);
+        if (touched.length > 0) {
+          console.log(
+            `[startup] Settings secrets sealed: ${touched
+              .map(([table, s]) => `${table} ${s.sealed}/${s.scanned} row(s) (${s.contended} changed concurrently, ${s.failed} failed)`)
+              .join('; ')}`,
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Sealing stored settings secrets failed:', err);
+        captureException(err, undefined, { area: 'settings_secret_backfill' });
+      });
+
+    // Staff and portal invites are sealed by the API on issue; this seals, once,
+    // the invites an earlier release stored (they live 7 days), then records
+    // completion in the database. Readers honour an unsealed invite only until
+    // that record exists or a fixed time after this version first started,
+    // whichever is first. Detached like the sweeps around it; retries in process
+    // with backoff; safe on several replicas at once and a no-op once recorded.
+    void runCachedInviteSealing()
+      .then((outcome) => {
+        const s = 'stats' in outcome ? outcome.stats : undefined;
+        const counts = s
+          ? `; ${s.sealed} sealed, ${s.alreadySealed} already sealed, ${s.skipped} left unsealed, `
+            + `${s.unreadable} of another type, ${s.contended} changed concurrently`
+          : '';
+        if (outcome.status === 'already_complete') return;
+        if (outcome.status === 'done' || outcome.status === 'superseded') {
+          console.log(`[startup] Cached invites: ${outcome.status}${counts}`);
+        } else if (outcome.status === 'expired' && !outcome.firstReport) {
+          // Reported by the first boot that saw it.
+          console.log('[startup] Cached invites: time limit passed earlier; unsealed invites are refused');
+        } else {
+          console.error(`[startup] Cached invites: ${outcome.status}${counts}; unsealed invites are refused once the time limit has passed`);
+          captureException(new Error(`cached invite sealing ended: ${outcome.status}`), undefined, { area: 'cached_invite_sealing' });
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Sealing cached invites failed:', err);
+        captureException(err, undefined, { area: 'cached_invite_sealing' });
+      });
+
+    // Backup destination credentials (backup_configs.provider_config) are sealed
+    // on write by the column type; this seals rows stored before that. Detached
+    // and idempotent like the settings sweep above — readers open both forms.
+    void sealUnsealedBackupProviderConfigs()
+      .then((stats) => {
+        if (stats.scanned > 0) {
+          console.log(
+            `[startup] Backup destination credentials sealed: ${stats.sealed}/${stats.scanned} config(s) `
+              + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
+          );
+        }
+        if (stats.failed > 0 || stats.contended > 0) {
+          captureException(
+            new Error(`backup destination credential sealing left ${stats.failed} failed and ${stats.contended} contended config(s)`),
+            undefined,
+            { area: 'backup_provider_config_backfill' },
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Sealing stored backup destination credentials failed:', err);
+        captureException(err, undefined, { area: 'backup_provider_config_backfill' });
+      });
+
+    // Installer bootstrap tokens are stored as a keyed hash on issue; this hashes
+    // the plaintext rows issued before that. Detached and idempotent like the
+    // sweeps above — redemption matches both forms. A missing
+    // ENROLLMENT_KEY_PEPPER rejects the whole sweep here (logged + reported),
+    // never the boot.
+    void hashLegacyInstallerBootstrapTokens()
+      .then((stats) => {
+        if (stats.scanned > 0) {
+          console.log(
+            `[startup] Installer bootstrap tokens hashed: ${stats.hashed}/${stats.scanned} token(s) `
+              + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
+          );
+        }
+        if (stats.failed > 0 || stats.contended > 0) {
+          captureException(
+            new Error(`installer bootstrap token hashing left ${stats.failed} failed and ${stats.contended} contended token(s)`),
+            undefined,
+            { area: 'installer_bootstrap_token_hash_backfill' },
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Hashing stored installer bootstrap tokens failed:', err);
+        captureException(err, undefined, { area: 'installer_bootstrap_token_hash_backfill' });
+      });
+
+    // W06 (#7604, D6): MCP_LLM_PROVIDER=openai-compatible → one env-managed
+    // OpenAI-compatible connection + priced offering per partner (and the chat
+    // default re-pointed once); unset → those connections are released. Each
+    // partner's registry gate (ensurePartnerCutover, W08 bootstrap) runs FIRST
+    // inside the bootstrap, so the gate can never undo it. Detached and retried on a
+    // bounded schedule; idempotent across restarts and replicas (per-partner
+    // registry lock). One Sentry event if it still ends incomplete; then, every
+    // 10 minutes, partners created since boot get their connection. Never logs
+    // the key.
+    void runEnvOpenAiBootstrapAtBoot()
+      .catch((err) => {
+        console.error('[startup] MCP_LLM_* env bootstrap failed:', safeErrorMessage(err));
+        captureException(reportableCutoverError(err), undefined, { area: 'ai_env_openai_bootstrap' });
+      });
+
+    // Storage keys that S3 backup destinations used before backups were written
+    // only through storage sessions are recorded once, so each stays listed
+    // until there is evidence it was disabled. Detached after serve() like the
+    // backfills above; idempotent (a destination whose current key is recorded is
+    // skipped) and never logs a key.
+    void runStartupTaskWithRetry('backup storage key history', () => baselineCredentialHistory(), {
+      hasFailures: (r) => r.failed > 0,
+      onFailure: ({ attempt, error }) =>
+        console.error(
+          `[startup] Recording backup storage key history attempt ${attempt + 1} failed:`,
+          error instanceof Error ? error.name : error ? 'unknown' : 'destination failures',
+        ),
+    })
+      .then((result) => {
+        if (result.recorded > 0 || result.failed > 0) {
+          console.log(
+            `[startup] Backup storage key history: ${result.recorded} recorded, ${result.failed} failed `
+            + `(${result.scanned} S3 destination(s) scanned)`,
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Recording backup storage key history failed:', err instanceof Error ? err.name : 'unknown');
+        captureException(err, undefined, { area: 'backup_storage_key_history' });
+      });
+
+    // W05d — convert whatever legacy alerting the W05c release left unconverted,
+    // retire what cannot convert (listed in the Monitors banner), then count what
+    // is still unretired. Detached after serve() for the same reason as the
+    // built-ins above; chained so the count runs AFTER the sweep and cannot fire
+    // spuriously on the first boot after upgrade. Never refuses boot.
+    void runLegacyAlertingRetirement({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
+      .then((r) => {
         console.log(
-          `[startup] Built-in monitors provisioned for ${result.provisioned} partner(s), ${result.failed} failed`
+          `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
+          `${r.retired} retired, ${r.failed} failed; unretired rules=${r.remaining.configPolicyAlertRules} ` +
+          `watches=${r.remaining.configPolicyMonitoringWatches}`,
         );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Failed to provision built-in monitors:', err);
-    });
-
-  // Notification-channel secrets in partner/org/site settings are sealed on
-  // write; this seals values stored before that. Detached after serve() like
-  // the built-ins above: readers open both forms, so nothing waits on it.
-  // Idempotent — once every value is sealed it finds nothing to do.
-  void runStartupTaskWithRetry('settings secret sealing', () => sealUnsealedSettingsSecrets(), {
-    hasFailures: (r) => Object.values(r).some((s) => s.failed > 0),
-    onFailure: ({ attempt, error }) =>
-      console.error(`[startup] Sealing stored settings secrets attempt ${attempt + 1} failed:`, error ?? 'row failures'),
-  })
-    .then((result) => {
-      const touched = Object.entries(result).filter(([, stats]) => stats.scanned > 0);
-      if (touched.length > 0) {
-        console.log(
-          `[startup] Settings secrets sealed: ${touched
-            .map(([table, s]) => `${table} ${s.sealed}/${s.scanned} row(s) (${s.contended} changed concurrently, ${s.failed} failed)`)
-            .join('; ')}`,
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Sealing stored settings secrets failed:', err);
-      captureException(err, undefined, { area: 'settings_secret_backfill' });
-    });
-
-  // Backup destination credentials (backup_configs.provider_config) are sealed
-  // on write by the column type; this seals rows stored before that. Detached
-  // and idempotent like the settings sweep above — readers open both forms.
-  void sealUnsealedBackupProviderConfigs()
-    .then((stats) => {
-      if (stats.scanned > 0) {
-        console.log(
-          `[startup] Backup destination credentials sealed: ${stats.sealed}/${stats.scanned} config(s) `
-            + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
-        );
-      }
-      if (stats.failed > 0 || stats.contended > 0) {
-        captureException(
-          new Error(`backup destination credential sealing left ${stats.failed} failed and ${stats.contended} contended config(s)`),
-          undefined,
-          { area: 'backup_provider_config_backfill' },
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Sealing stored backup destination credentials failed:', err);
-      captureException(err, undefined, { area: 'backup_provider_config_backfill' });
-    });
-
-  // Installer bootstrap tokens are stored as a keyed hash on issue; this hashes
-  // the plaintext rows issued before that. Detached and idempotent like the
-  // sweeps above — redemption matches both forms. A missing
-  // ENROLLMENT_KEY_PEPPER rejects the whole sweep here (logged + reported),
-  // never the boot.
-  void hashLegacyInstallerBootstrapTokens()
-    .then((stats) => {
-      if (stats.scanned > 0) {
-        console.log(
-          `[startup] Installer bootstrap tokens hashed: ${stats.hashed}/${stats.scanned} token(s) `
-            + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
-        );
-      }
-      if (stats.failed > 0 || stats.contended > 0) {
-        captureException(
-          new Error(`installer bootstrap token hashing left ${stats.failed} failed and ${stats.contended} contended token(s)`),
-          undefined,
-          { area: 'installer_bootstrap_token_hash_backfill' },
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Hashing stored installer bootstrap tokens failed:', err);
-      captureException(err, undefined, { area: 'installer_bootstrap_token_hash_backfill' });
-    });
-
-  // W06 (#7604, D6): MCP_LLM_PROVIDER=openai-compatible → one env-managed
-  // OpenAI-compatible connection + priced offering per partner (and the chat
-  // default re-pointed once); unset → those connections are released. Each
-  // partner's registry gate (ensurePartnerCutover, W08 bootstrap) runs FIRST
-  // inside the bootstrap, so the gate can never undo it. Detached and retried on a
-  // bounded schedule; idempotent across restarts and replicas (per-partner
-  // registry lock). One Sentry event if it still ends incomplete; then, every
-  // 10 minutes, partners created since boot get their connection. Never logs
-  // the key.
-  void runEnvOpenAiBootstrapAtBoot()
-    .catch((err) => {
-      console.error('[startup] MCP_LLM_* env bootstrap failed:', safeErrorMessage(err));
-      captureException(reportableCutoverError(err), undefined, { area: 'ai_env_openai_bootstrap' });
-    });
-
-  // Storage keys that S3 backup destinations used before backups were written
-  // only through storage sessions are recorded once, so each stays listed
-  // until there is evidence it was disabled. Detached after serve() like the
-  // backfills above; idempotent (a destination whose current key is recorded is
-  // skipped) and never logs a key.
-  void runStartupTaskWithRetry('backup storage key history', () => baselineCredentialHistory(), {
-    hasFailures: (r) => r.failed > 0,
-    onFailure: ({ attempt, error }) =>
-      console.error(
-        `[startup] Recording backup storage key history attempt ${attempt + 1} failed:`,
-        error instanceof Error ? error.name : error ? 'unknown' : 'destination failures',
-      ),
-  })
-    .then((result) => {
-      if (result.recorded > 0 || result.failed > 0) {
-        console.log(
-          `[startup] Backup storage key history: ${result.recorded} recorded, ${result.failed} failed `
-          + `(${result.scanned} S3 destination(s) scanned)`,
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Recording backup storage key history failed:', err instanceof Error ? err.name : 'unknown');
-      captureException(err, undefined, { area: 'backup_storage_key_history' });
-    });
-
-  // W05d — convert whatever legacy alerting the W05c release left unconverted,
-  // retire what cannot convert (listed in the Monitors banner), then count what
-  // is still unretired. Detached after serve() for the same reason as the
-  // built-ins above; chained so the count runs AFTER the sweep and cannot fire
-  // spuriously on the first boot after upgrade. Never refuses boot.
-  void runLegacyAlertingRetirement({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
-    .then((r) => {
-      console.log(
-        `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
-        `${r.retired} retired, ${r.failed} failed; unretired rules=${r.remaining.configPolicyAlertRules} ` +
-        `watches=${r.remaining.configPolicyMonitoringWatches}`,
-      );
-    })
-    .catch((err) => {
-      console.error('[startup] Legacy alerting retirement failed:', err);
-      captureException(err, undefined, { area: 'legacy_alerting_sweep' });
-    });
+      })
+      .catch((err) => {
+        console.error('[startup] Legacy alerting retirement failed:', err);
+        captureException(err, undefined, { area: 'legacy_alerting_sweep' });
+      });
+  });
 
   // Explicit registration (wave 3.5d-b, #4086): the lazy worker registry only
   // loads `jobs/aiAgentRunner` for a process that runs global workers, so an
@@ -2041,6 +2409,21 @@ async function bootstrap(): Promise<void> {
 
   await initializeWorkers();
 
+  // #11004: build the static AI tool surface (~340 Zod tool declarations, their
+  // registry metadata and one throwaway SDK MCP server) now, so the first AI
+  // chat message after a restart does not pay for it on the request path. CPU
+  // only, no I/O.
+  try {
+    const warmed = warmBreezeToolSurface();
+    console.log(`[startup] AI tool surface warmed: ${warmed.tools} chat tools in ${warmed.ms}ms`);
+  } catch (error) {
+    // The template is not cached on failure, so every AI session retries the
+    // same build — and a deterministic failure (e.g. a tool with no registry
+    // description) fails each one until it is fixed.
+    console.error('[startup] AI tool surface warm-up failed; AI chat sessions will retry the build and fail the same way until this is fixed:', error);
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
+
   // Periodically retry failed audit writes. The in-process queue is bounded
   // (10k entries) and per-entry attempts are capped (3) with exponential
   // backoff, so a long DB outage degrades to Sentry-capture rather than
@@ -2055,6 +2438,24 @@ async function bootstrap(): Promise<void> {
   auditRetryInterval.unref?.();
 
   installSignalHandlers();
+
+  // Rewrites the org-access policies of a fixed list of tables so they
+  // evaluate the caller's tenant context once per statement. Detached and
+  // last: the API is already serving, and the pass can leave tables
+  // unconverted but never fails or delays the boot (its promise never
+  // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
+  // try/catch keeps a synchronous throw from ever rejecting bootstrap().
+  try {
+    policyPredicatePass = startPolicyPredicatePass();
+    void policyPredicatePass.done.catch(() => {});
+  } catch (error) {
+    try {
+      console.warn('[policy-predicates] failed {"stage":"start"}', error);
+      captureException(new Error('start-up policy pass failed at stage start'), undefined, { policy_pass_stage: 'start' });
+    } catch {
+      // Logging or reporting must not reject bootstrap() either.
+    }
+  }
 }
 
 if (!process.env.VITEST) {

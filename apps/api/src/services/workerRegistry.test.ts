@@ -28,6 +28,8 @@ import {
 // to catch drift between the plan's documented contract and the actual
 // registry, so it must not import the list from the module under test.
 const EXPECTED_WORKER_NAMES = [
+  'psaTicketingWorker',
+  'psaTicketingReconciler',
   'topologyReconcileWorker',
   'topologyCollectionRetentionWorker',
   'topologyOutboxWorker',
@@ -38,70 +40,119 @@ const EXPECTED_WORKER_NAMES = [
   'topologyDiagnosticSweeper',
   // M3 Task 5 — interface sample partitions, retention and rollups.
   'topologyTelemetryMaintenance',
+  // Site location W2 — presence read-model evaluation.
+  'topologyPresenceWorker',
   'alertWorkers', 'monitorConversionPreviewWorker', 'alertCorrelationWorker', 'metricRollupsWorker', 'metricRollupMaintenance',
-  'metricAnomaliesWorker', 'aiBudgetAlertDeliveryWorker', 'aiArtifactSweeper', 'helperScreenshotRetentionWorker', 'fleetFindingsWorker', 'fleetRemediationDispatchWorker', 'mlOutputRetention',
+  'metricAnomaliesWorker', 'aiBudgetAlertDeliveryWorker', 'connectionHealthReconcileWorker', 'connectionHealthDigestWorker', 'aiArtifactSweeper', 'helperScreenshotRetentionWorker', 'endpointMessageRetention', 'fleetFindingsWorker', 'fleetRemediationDispatchWorker', 'mlOutputRetention', 'aiToolOutputRetention', 'aiTranscriptRetention', 'aiTranscriptSweeper',
   'offlineDetector', 'notificationDispatcher', 'webhookDelivery', 'webhookDeliveryRecovery',
   'policyEvaluationWorker', 'softwareComplianceWorker', 'softwareRemediationWorker', 'aiAgentRunner',
   'agentNotifyRetry', 'fixWatchWorker',
-  'auditBaselineJobs', 'cisJobs', 'automationWorker', 'securityPostureWorker',
+  'auditBaselineJobs', 'cisJobs', 'automationWorker', 'securityPostureWorker', 'trustPageSnapshotWorker',
   'reliabilityWorker', 'userRiskWorker', 'abuseSignalsWorker', 'userRiskRetention',
   'backupVerificationJobs', 'eventLogRetention', 'hardwareHealthRetention', 'timeSyncRetention', 'logCorrelationWorker', 'agentLogRetention',
-  'ticketOutboxRetention', 'intentOutboxRetention', 'metricAnomalyIncidentRetention',
-  'ipHistoryRetention', 'reliabilityRetention', 'processSampleRetention', 'deviceMetricsRetention',
+  'ticketOutboxRetention', 'intentOutboxRetention', 'metricAnomalyIncidentRetention', 'wispConcernRetention', 'aiChatSessionExpirySweep', 'wispNudgeDigest',
+  'ipHistoryRetention', 'deviceVolumeUsageRetention', 'volumeForecast', 'reliabilityRetention', 'processSampleRetention', 'deviceMetricsRetention',
   'm365SyncRetention',
   'serviceProcessCheckRetention', 'changeLogRetention',
   // Disk Cleanup v2 W03 (#6329) — daily sweep of the cleanup-run table.
   'filesystemCleanupRunRetention',
+  // #8581 — daily prune of device_restore_point_attempts.
+  'restorePointAttemptRetention',
+  'wakeAttemptSweep',
+  'wakeAttemptRetention',
+  'helperPrincipalTokenRetention',
+  // #9128 — daily prune of terminal webhook_deliveries rows.
+  'webhookDeliveryRetention',
+  // #10019/#10020 — DNS events/aggregations retention + background integration delete.
+  'dnsSecurityRetention',
   'oauthCleanup', 'authBrowserTransitionCleanup', 'stripeAccountCacheRefresh',
   'exchangeRateSync', 'oauthRevocationRetryWorker', 'mtlsCertificateRevocationWorker', 'authEmailWorker',
   'quoteSendWorker', 'enrollmentKeyCleanup',
+  // Ticket migration windows (#8313) — the per-minute window sweep.
+  'migrationWindowSweep',
+  // Ticket import framework (#8313 W4) — self-continuing import slices.
+  'ticketImportWorker',
   // Partner API tickets wave 3 — daily reaper for X-Idempotency-Key claims.
   'partnerApiIdempotencyRetention',
-  'quickSupportReaper', 'softwareUploadSessionCleanup',
-  'softwareRemediationRequestCleanup', 'auditRetention', 'auditChainVerify', 'auditChainAnchor',
-  'tenantErasure', 'orgMerge', 'deviceBulkPurge', 'removedDevicePurge', 'parkedDeviceExpiry', 'parkedDevicePurge', 'desktopSessionFinalization', 'desktopSessionOrphanRecovery', 'playbookRetention',
+  // Expired device-provisioning credential handle sweep.
+  'provisionCredentialHandleSweep',
+  'quickSupportReaper', 'wispGrantReconciler', 'softwareUploadSessionCleanup',
+  'softwareRemediationRequestCleanup', 'auditRetention', 'pamEvidenceRetention', 'auditChainVerify', 'auditChainAnchor',
+  'tenantErasure', 'orgMerge', 'deviceBulkPurge', 'removedDevicePurge', 'parkedDeviceExpiry', 'parkedDevicePurge', 'deployKeyExpiryWarning', 'deviceReattachIntentSweep', 'desktopSessionFinalization', 'desktopSessionOrphanRecovery', 'playbookRetention',
   'discoveryWorker', 'networkBaselineWorker', 'snmpWorker', 'monitorWorker',
   // #5291 W04 — dispatches `script` monitors' diagnostic probes.
   'monitorScriptWorker',
-  'unifiWorker', 'unifiTelemetryWorker', 'snmpRetention', 'patchComplianceReportWorker',
+  'unifiWorker', 'unifiTelemetryWorker', 'snmpRetention', 'patchComplianceReportWorker', 'patchReportRetention',
   'reportScheduleWorker', 'cveEnrichmentWorker', 'wingetIndexSyncWorker', 'vulnerabilityJobs',
   'dnsSyncWorker', 's1SyncWorker', 'huntressSyncWorker',
   // Backup provider integration W02 (#6008 / #6010).
   'backupProviderSyncWorker',
+  // EDR provider framework W01 (#8164).
+  'edrProviderSyncWorker',
+  // Security agent coverage reconciliation (#6960 W03).
+  'securityAgentCoverageWorker',
   'm365SyncWorker', 'pax8SyncWorker',
   'tdSynnexSftpSyncWorker', 'logForwardingWorker', 'patchJobWorker', 'patchSchedulerWorker',
-  'maintenanceRebootWorker', 'backupWorker', 'backupSnapshotFileIndexWorker', 'backupSnapshotAttestationWorker', 'backupWriteSessionJanitor', 'sensitiveDataWorker',
+  'oemUpdatesWorker', 'maintenanceRebootWorker', 'backupWorker', 'backupSnapshotCleanupWorker', 'backupSnapshotFileIndexWorker', 'backupSnapshotAttestationWorker', 'backupWriteSessionJanitor', 'sensitiveDataWorker',
   // YARA/IOC scanning W01 (#6263) — dispatches security.scan agent commands.
   'securityScanWorker',
   'peripheralJobs',
   'deviceGroupJobs',
+  'partnerGroupEvaluationJobs',
+  // Device groups absorb saved filters W1a (#13184): org-group evaluation queue.
+  'orgGroupEvaluationJobs',
+  'timeRelativeGroupSweep',
+  'savedFilterConversion',
   'browserSecurityWorker', 'c2cBackupWorker', 'backupSlaWorker', 'drExecutionWorker',
-  'recoveryMediaWorker', 'warrantyWorker', 'ssoDomainRecheckWorker',
+  'recoveryMediaWorker', 'warrantyWorker', 'ssoDomainRecheckWorker', 'portalDomainRecheckWorker',
   'incidentCorrelationWorker', 'incidentTimelineEnricher', 'incidentSlaMonitor', 'staleCommandReaper',
-  'softwareDeploymentScheduler', 'pamJobs', 'approvalExpiryReaper', 'workspaceReaper', 'offboardingDrainReaper',
+  'softwareDeploymentScheduler', 'pamJobs', 'networkIsolationSweeper', 'approvalExpiryReaper', 'workspaceReaper', 'offboardingDrainReaper',
   'intentOutboxPublisher', 'aiOperatorTaskOutboxPublisher', 'aiOperatorTaskWorker',
   'pamActuationWorker', 'intentExpiryReaper', 'intentReleaseWorker', 'stripeReconcileSweep', 'stripeSessionRevocationSweep',
-  'ticketAttachmentReaper', 'quoteExpiryReaper', 'suppressionExpiryReaper', 'ticketNotifyWorker', 'ticketOutboxPublisher',
-  'callerVerificationPublisher', 'ticketSlaWorker', 'inboundEmailWorker', 'gmailMarkHandledWorker', 'ticketMailboxPollWorker', 'invoiceWorker', 'autopayWorker',
+  'ticketAttachmentReaper', 'quoteExpiryReaper', 'agreementRequestExpiryReaper',
+  // Retired BullMQ queue cleanup (portal registration W10 retired the W3 drift report).
+  'retiredQueueCleanup',
+  // Portal registration W8 — directory deprovisioning.
+  'portalDirectoryWorker',
+  'agreementRequestAutoReminder', 'suppressionExpiryReaper', 'ticketNotifyWorker', 'ticketOutboxPublisher',
+  'callerVerificationPublisher', 'callerVerificationReconciliation', 'ticketSlaWorker', 'businessCalendarRecomputeWorker', 'inboundEmailWorker', 'gmailMarkHandledWorker', 'ticketMailboxPollWorker', 'invoiceWorker', 'autopayWorker',
   'metricAnomalyIncidentPublisher', 'contractWorker', 'deliverableWorker', 'aiUnattendedExposureRetention',
-  'aiInvocationRetention',
+  'aiInvocationRetention', 'llmEgressRetention',
+  // High-volume table retention W5 (#4342, #11592) — report-only.
+  'historyRetention',
   // AI chargeback W10 (#7608) — daily monthly-close sweep.
   'aiChargebackWorker',
-  'alertVerdictScheduler', 'aiAgentSweepScheduler', 'accountingSyncWorker', 'accountingReconcileWorker',
+  'alertVerdictScheduler', 'aiAgentSweepScheduler',
+  // Wisp W05b Task 9 (#9917) — wake tick + debounced assess jobs.
+  'wispWakeScheduler',
+  'accountingSyncWorker', 'accountingReconcileWorker',
   'aiAgentImpactRollup',
   'aiAgentGraduation',
   'scriptReviewWorker',
   'scriptVerifyWorker',
+  // High-volume table retention W2 (#4342, #11589) — report-only.
+  'scriptExecutionRetention',
   'aiBudgetReservationSweep',
   // #5306 — MFA enrolment grace window email nudge (daily sweep).
   'mfaEnrollmentNoticeWorker',
   // #5290 (Monitoring & automation unification, W03) — daily prune of closed
   // monitor_episodes rows past the 400-day retention window.
   'monitorEpisodeRetention',
+  // EDR provider framework W02 (#8164) — daily prune of terminal edr_detections.
+  'edrDetectionRetentionWorker',
+  // #4342 W3 — closed-alert retention.
+  'alertRetention',
   // #4248 W03 (AI Scorecard #5757) — narrative delivery reconciliation sweep.
   'reportRunDeliveryReconciler',
   // Tool Catalog W1 (#5215 / #5216), Task A6.
   'toolSourceDiscoveryWorker',
+  // Tool catalog W04 (#5219), Task A8 — flow run slices, the 60 s run
+  // reconciler and daily run-body retention.
+  'flowRunner',
+  'flowRunReconciler',
+  'flowRunRetention',
+  // Task A9 — the schedule-trigger tick.
+  'flowScheduleTick',
   // Partner sending domains W03 (#6183) — the one place that calls the
   // email-domain provider; registered only when EMAIL_DOMAINS_PROVIDER is set.
   'sendingDomainsWorker',
@@ -109,6 +160,18 @@ const EXPECTED_WORKER_NAMES = [
   'fixOutcomeWorker',
   // AI model registry W01 (#7599).
   'aiModelDiscoveryWorker',
+  // Workload image currency W05 (#8194).
+  'imageCurrencyWorker',
+  // Portal registration W6 (#11383).
+  'portalSelfRegistrationWorker',
+  // Observation retention (#11737) — report-only.
+  'observationRetention',
+  // Network printer daily readings retention (#13018 W01b) — report-only.
+  'networkPrinterReadingsRetention',
+  // High-volume table retention W1 (#4342, #11588) — report-only.
+  'deviceCommandRetention', 'filesystemSnapshotRetention', 'networkMonitorResultRetention', 'deviceSessionRetention',
+  // Learned networks W01b (#12369).
+  'learnedNetworkMaintenance',
 ];
 
 describe('workerRegistry: losslessness', () => {
@@ -120,6 +183,22 @@ describe('workerRegistry: losslessness', () => {
     expect(WORKER_REGISTRY.length).toBe(EXPECTED_WORKER_NAMES.length);
   });
 
+  it('runs the SDK transcript sweeper on api and all roles only (#9050: transcripts live on API disks, not workers)', () => {
+    const has = (role: 'all' | 'api' | 'worker') => selectWorkers(role).some((w) => w.name === 'aiTranscriptSweeper');
+    expect(has('api')).toBe(true);
+    expect(has('all')).toBe(true);
+    expect(has('worker')).toBe(false);
+  });
+
+  it('registers the Wisp grant reconciler (W02) as global placement', async () => {
+    const entry = WORKER_REGISTRY.find((w) => w.name === 'wispGrantReconciler');
+    expect(entry, 'wispGrantReconciler is not in the worker registry').toBeDefined();
+    expect(entry!.placement).toBe('global');
+    const loaded = await entry!.load();
+    expect(typeof loaded.init).toBe('function');
+    expect(typeof loaded.shutdown).toBe('function');
+  }, 60_000);
+
   it('registers the m365 sync retention worker as global placement', async () => {
     const entry = WORKER_REGISTRY.find((w) => w.name === 'm365SyncRetention');
     expect(entry, 'm365SyncRetention is not in the worker registry').toBeDefined();
@@ -127,19 +206,17 @@ describe('workerRegistry: losslessness', () => {
     const loaded = await entry!.load();
     expect(typeof loaded.init).toBe('function');
     expect(typeof loaded.shutdown).toBe('function');
-  });
+    // #9198: first dynamic import of the job's module graph is slow on a loaded runner.
+  }, 60_000);
 
-  it('registers the m365 sync worker as a socket-owner-placement entry', () => {
-    // NOTE (deviation from plan text): the plan's Step 1 pins 'global', but
-    // workerEntrypointClosure.contract.test.ts's static import-closure walk
-    // shows jobs/m365SyncWorker.ts -> services/m365Sync/run.ts ->
-    // services/m365ControlPlane/readActionService.ts -> services/aiTools.ts
-    // -> ... -> routes/agentWs.ts — reaching socket-local dispatch, same as
-    // policyEvaluationWorker's flip above. Verified by running the closure
-    // contract, per the plan's own instruction to flip and say so if it fails.
+  it('registers the m365 sync worker as a global-placement entry', () => {
+    // Its import closure used to reach routes/agentWs.ts (m365Sync/run.ts ->
+    // readActionService -> aiTools -> commandQueue); it is clean now, so it is
+    // placed global (#4142). workerEntrypointClosure.contract.test.ts enforces
+    // placement in both directions.
     const entry = WORKER_REGISTRY.find((e) => e.name === 'm365SyncWorker');
     expect(entry).toBeDefined();
-    expect(entry!.placement).toBe('socket-owner');
+    expect(entry!.placement).toBe('global');
   });
 
   it('every entry has a well-formed shape', () => {

@@ -1,7 +1,9 @@
+import { isDeviceOwned } from './alertOwner';
 import { and, desc, eq, gte, inArray, isNull, lte, not, or } from 'drizzle-orm';
 
 import { db } from '../db';
 import { SENSITIVE_EVENT_LOG_CATEGORY } from './eventLogSensitivity';
+import { sanitizeUntrustedText, UNTRUSTED_FIELD_MAX_LENGTH } from './aiInputSanitizer';
 import {
   agentLogs,
   alertCorrelationMembers,
@@ -156,6 +158,15 @@ const RCA_LOG_EVIDENCE_OVERALL_CAP = 10;
  * cause"). Capping PER DEVICE at the query layer — not just truncating the
  * merged result — removes the incentive: no device's own volume can cost
  * another device its fair share of the cap.
+ *
+ * The per-device fetch can return more rows than the overall cap (three
+ * devices fetch four each). The rows are taken round-robin across devices,
+ * each device's own rows newest first, until the overall cap is reached, so
+ * every device keeps its share whatever times its rows carry; only the kept
+ * rows are then sorted by time for the timeline. A device's timestamps decide
+ * only which of its OWN rows come first. With more devices than the cap, the
+ * devices whose alerts fired first (the order of `deviceIds`) get one row
+ * each.
  */
 async function fetchPerDeviceLogEvidence<T extends { timestamp: Date }>(
   deviceIds: string[],
@@ -163,18 +174,28 @@ async function fetchPerDeviceLogEvidence<T extends { timestamp: Date }>(
 ): Promise<T[]> {
   if (deviceIds.length === 0) return [];
   const perDeviceCap = Math.max(1, Math.ceil(RCA_LOG_EVIDENCE_OVERALL_CAP / deviceIds.length));
-  const rowsPerDevice = await Promise.all(
+  const byTimeDesc = (a: T, b: T) => asDate(b.timestamp).getTime() - asDate(a.timestamp).getTime();
+  const rowsPerDevice = (await Promise.all(
     deviceIds.map((deviceId) => fetchForDevice(deviceId, perDeviceCap)),
-  );
-  return rowsPerDevice
-    .flat()
-    .sort((a, b) => asDate(b.timestamp).getTime() - asDate(a.timestamp).getTime())
-    .slice(0, RCA_LOG_EVIDENCE_OVERALL_CAP);
+  )).map((rows) => rows.slice(0, perDeviceCap).sort(byTimeDesc));
+
+  const kept: T[] = [];
+  for (let round = 0; round < perDeviceCap && kept.length < RCA_LOG_EVIDENCE_OVERALL_CAP; round++) {
+    for (const rows of rowsPerDevice) {
+      if (kept.length >= RCA_LOG_EVIDENCE_OVERALL_CAP) break;
+      const row = rows[round];
+      if (row) kept.push(row);
+    }
+  }
+  return kept.sort(byTimeDesc);
 }
 
 function clampConfidence(value: number): number {
   return Math.max(0, Math.min(1, Math.round(value * 100) / 100));
 }
+
+/** `brain_device_context.summary` is varchar(255). */
+const DEVICE_NOTE_SUMMARY_MAX_LENGTH = 255;
 
 function summarizeJson(value: unknown, maxLength = 180): string {
   if (value == null) return '';
@@ -391,7 +412,7 @@ function rankEvidence(items: RcaEvidenceItem[], maxItems: number): RcaEvidenceIt
 }
 
 function buildAlertEvidence(
-  alertRows: AlertRow[],
+  alertRows: Array<AlertRow & { deviceId: string }>,
   deviceNames: Map<string, DeviceRow>,
   ruleSources: Map<string, AlertRuleSource>,
   configSources: Map<string, ConfigPolicyAlertSource>,
@@ -585,7 +606,11 @@ function buildSuggestedNextSteps(
 }
 
 export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promise<AlertCorrelationRcaResult> {
-  const alertRows = [...options.alerts].sort((a, b) => a.triggeredAt.getTime() - b.triggeredAt.getTime());
+  const alertRows = options.alerts.filter((alert): alert is typeof alert & { deviceId: string } => {
+    if (isDeviceOwned(alert)) return true;
+    console.info('[alertCorrelationRca] skipping alert', { alertId: alert.id, reason: 'alert_has_no_device' });
+    return false;
+  }).sort((a, b) => a.triggeredAt.getTime() - b.triggeredAt.getTime());
   const alertIds = alertRows.map((alert) => alert.id);
   const deviceIds = [...new Set(alertRows.map((alert) => alert.deviceId))];
   const firstAlertAt = alertRows[0]?.triggeredAt ?? new Date();
@@ -807,6 +832,7 @@ export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promis
   if (eventRows.length === 0 && agentLogRows.length === 0) gaps.push('No warning/error logs were found in the incident window.');
   if (metricRows.length === 0) gaps.push('No 5-minute metric rollups were available in the incident window.');
 
+  const flaggedNotes: Array<{ noteId: string; deviceId: string; flags: string[] }> = [];
   const evidence: RcaEvidenceItem[] = [
     ...buildAlertEvidence(
       alertRows,
@@ -826,15 +852,27 @@ export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promis
       summary: buildCorrelationSummary(link),
       metadata: buildCorrelationMetadata(link),
     })),
-    ...contextRows.map((row) => ({
-      id: `device_context:${row.id}`,
-      source: 'device_context' as const,
-      type: row.contextType,
-      timestamp: toIso(asDate(row.createdAt)),
-      deviceId: row.deviceId,
-      title: row.summary,
-      summary: row.details ? `${row.summary}: ${summarizeJson(row.details)}` : row.summary,
-    })),
+    ...contextRows.map((row) => {
+      // Device notes are text a model or a device user wrote (#12140): sanitise
+      // them like every other reader of brain_device_context (aiAgent.ts
+      // preload, get_device_context) before they reach a model through
+      // get_alert_correlations `explain`. Summary and details separately, as
+      // the preload does; details clipped first so the text shown is the text
+      // sanitised.
+      const noteFlags: string[] = [];
+      const summary = sanitizeUntrustedText(row.summary, DEVICE_NOTE_SUMMARY_MAX_LENGTH, noteFlags);
+      const details = row.details ? sanitizeUntrustedText(summarizeJson(row.details), UNTRUSTED_FIELD_MAX_LENGTH, noteFlags) : '';
+      if (noteFlags.length > 0) flaggedNotes.push({ noteId: row.id, deviceId: row.deviceId, flags: noteFlags });
+      return {
+        id: `device_context:${row.id}`,
+        source: 'device_context' as const,
+        type: row.contextType,
+        timestamp: toIso(asDate(row.createdAt)),
+        deviceId: row.deviceId,
+        title: summary,
+        summary: details ? `${summary}: ${details}` : summary,
+      };
+    }),
     ...changeRows.map((row) => ({
       id: `device_change:${row.id}`,
       source: 'device_change' as const,
@@ -876,6 +914,11 @@ export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promis
         summary: `${row.metricName} averaged ${Number(row.avgValue ?? 0).toFixed(1)} with max ${Number(row.maxValue ?? 0).toFixed(1)} over a 5-minute bucket.`,
       })),
   ];
+
+  if (flaggedNotes.length > 0) {
+    // The text is neutralised; record which device notes needed it.
+    console.warn('[alertCorrelationRca] device notes needed sanitising', { groupId: options.groupId, notes: flaggedNotes });
+  }
 
   const timeline = rankEvidence(evidence, maxEvidenceItems);
   const candidates = [

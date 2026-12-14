@@ -5,12 +5,19 @@ import { eq, and } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupSnapshots, storageEncryptionKeys } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { requireFeature } from '../../middleware/requireFeature';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { PERMISSIONS } from '../../services/permissions';
 import { resolveScopedOrgId } from './helpers';
 import { createEncryptionKeySchema, rotateEncryptionKeySchema } from './schemas';
 
 export const encryptionRoutes = new Hono();
+
+// The client-side encryption-key list is a hidden feature (feature maturity registry): every
+// /backup/encryption route answers like a missing path unless BREEZE_PREVIEW_FEATURES lists
+// backup_client_encryption. Mounted at /backup/encryption, a prefix this router owns alone, after
+// backupRoutes' authentication and scope check; it runs before each route's permission check.
+encryptionRoutes.use('*', requireFeature('backup_client_encryption'));
 
 const keyIdParamSchema = z.object({ id: z.string().guid() });
 

@@ -3,6 +3,7 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/layout"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
 	"github.com/breeze-rmm/agent/internal/backup/vss"
 	"github.com/breeze-rmm/agent/internal/config"
@@ -454,6 +456,14 @@ func (m *BackupManager) RunBackupWithExcludes(excludes []string) (*BackupJob, er
 	return m.RunBackupContext(context.Background(), excludes)
 }
 
+// A non-nil policy replaces the configured defaults, even when empty.
+func (m *BackupManager) runExcludes(excludes []string) []string {
+	if excludes == nil {
+		return m.config.Excludes
+	}
+	return excludes
+}
+
 // RunBackupContext is identical to RunBackupWithExcludes except the run's
 // internal context is derived from the caller-supplied ctx (via
 // context.WithCancel) instead of context.Background(). This lets an external
@@ -468,9 +478,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		return nil, err
 	}
 	defer release()
-	if excludes == nil {
-		excludes = m.config.Excludes
-	}
+	excludes = m.runExcludes(excludes)
 	if m.config.Provider == nil {
 		return nil, errors.New("backup provider is required")
 	}
@@ -619,7 +627,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			readOnly, bindErr := m.bindBrokeredJournal(runCtx, journal, issuer, dispatched)
 			switch {
 			case errors.Is(bindErr, errJournalUnusable):
-				log.Warn("checkpoint journal unusable for this brokered run, proceeding without resume support", "error", bindErr.Error())
+				warnJournalUnusable(job, bindErr)
 				journal.Abandon()
 				journal = nil
 			case bindErr != nil:
@@ -630,23 +638,16 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			default:
 				readOnlyCompletion = readOnly
 			}
-		} else if err := journal.BindRun(m.config.JobID, dispatched); err != nil {
+		} else if err := journal.BindRun(m.config.JobID, dispatched); errors.Is(err, errJournalUnusable) {
+			warnJournalUnusable(job, err)
+			journal.Abandon()
+			journal = nil
+		} else if err != nil {
 			log.Warn("failed to bind checkpoint journal to this run", "error", err.Error())
 		}
 	}
 	if journal != nil {
 		resumedJournal = journal.resumed
-		if resumedJournal {
-			// Temporary upload files an interrupted attempt left under this
-			// snapshot's prefix (local destinations write one per upload).
-			if sw, ok := m.config.Provider.(providers.StaleUploadSweeper); ok {
-				if n, err := sw.SweepStaleUploads(path.Join(snapshotRootDir, journal.snapshotID), staleStagingAge); err != nil {
-					log.Warn("could not sweep stale temporary upload files", "snapshotId", journal.snapshotID, "error", err.Error())
-				} else if n > 0 {
-					log.Info("removed stale temporary upload files", "snapshotId", journal.snapshotID, "count", n)
-				}
-			}
-		}
 		if what := journal.DiscardedOtherRun(); what != "" {
 			appendWarning(job, warnJournalDiscardedOtherRun+": an interrupted run's checkpoint for a different "+what+" was discarded; this run started a new snapshot")
 		}
@@ -668,6 +669,9 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		}
 		if journal.DiscardedOldFormat() {
 			appendWarning(job, warnJournalDiscardedOldFormat+": an interrupted run's checkpoint from an earlier helper version was discarded; this run started a new snapshot")
+		}
+		if journal.CheckpointingDisabled() {
+			appendWarning(job, warnJournalCheckpointingDisabled+": the interrupted run's checkpoint is damaged and could not be repaired, often because the disk is full; this run resumed from it but records no new progress")
 		}
 		if resumedJournal {
 			log.Info("resuming interrupted backup from checkpoint journal",
@@ -747,6 +751,23 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			job.CompletedAt = time.Now().UTC()
 			job.Error = fmt.Errorf("%w: %w", errWriterStillActive, err)
 			return job, job.Error
+		}
+	}
+	if journal != nil && resumedJournal {
+		// Temporary upload files an interrupted attempt left under this
+		// snapshot's files/ tree (local destinations write one per upload).
+		// Only here, after the checks above: a published snapshot is never
+		// swept, since nothing would upload a wrongly removed object again.
+		// And only files/: every object there ends in ".gz" and no temporary
+		// name does, while an object elsewhere can carry a temporary name
+		// (a system-state artifact keeps the name it was collected under).
+		// Leftovers outside files/ stay until the prefix is deleted.
+		if sw, ok := m.config.Provider.(providers.StaleUploadSweeper); ok {
+			if n, err := sw.SweepStaleUploads(path.Join(snapshotRootDir, journal.snapshotID, snapshotFilesDir), staleStagingAge); err != nil {
+				log.Warn("could not sweep stale temporary upload files", "snapshotId", journal.snapshotID, "error", err.Error())
+			} else if n > 0 {
+				log.Info("removed stale temporary upload files", "snapshotId", journal.snapshotID, "count", n)
+			}
 		}
 	}
 	if journal != nil {
@@ -849,7 +870,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		if vssSession != nil {
 			ssOpts.ShadowPaths = vssSession.ShadowPaths
 		}
-		manifest, stagingDir, ssErr := collectSystemState(ssOpts)
+		manifest, stagingDir, ssErr := collectSystemState(runCtx, ssOpts)
 		if ssErr != nil {
 			systemStateErr = ssErr
 			log.Warn("system state collection failed, proceeding without", "error", ssErr.Error())
@@ -1037,6 +1058,9 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	if vssSession != nil {
 		for i := range reparseSkipped.sample {
 			reparseSkipped.sample[i].path = livePathForVSS(reparseSkipped.sample[i].path, vssSession.ShadowPaths)
+		}
+		for i := range reparseSkipped.notLocalSample {
+			reparseSkipped.notLocalSample[i].path = livePathForVSS(reparseSkipped.notLocalSample[i].path, vssSession.ShadowPaths)
 		}
 		// Junctions captured as links (#7325) restore under the live path
 		// they mirror, exactly like files (originalPathsForVSS below).
@@ -1304,7 +1328,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		// before the (throttled) per-file progress calls start arriving.
 		// No snapshot exists yet — createSnapshotWithProgress mints the ID
 		// below and emits it on its own first (forced) progress call.
-		progressFn(0, len(files), 0, bytesTotal, "")
+		progressFn(RunProgress{FilesTotal: len(files), BytesTotal: bytesTotal})
 	}
 
 	// D18 W03 hoisted the journal-open (and its stale-journal handling) to
@@ -1312,7 +1336,12 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// cleanup entirely (D18 §3.5) — see that block earlier in this
 	// function. D15's snapshotOpts/withSystemState wiring is independent of
 	// that and slots in here unchanged.
-	snapshotOpts := []createSnapshotOption{withRunIdentity(runIdentity), withUploadStagingDir(m.config.StagingDir), withJunctions(reparseSkipped.junctions)}
+	snapshotOpts := []createSnapshotOption{
+		withRunIdentity(runIdentity), withUploadStagingDir(m.config.StagingDir), withJunctions(reparseSkipped.junctions),
+		// Mid-pass warnings (the window forecast, #11014) land on the job as
+		// they happen, so a run that later fails still reports them.
+		withRunWarning(func(w string) { appendWarning(job, w) }),
+	}
 	if m.config.SystemStateEnabled && systemStateStagingDir != "" && job.SystemStateManifest != nil && len(job.SystemStateManifest.Artifacts) > 0 {
 		// Publish system state under this call's own snapshot ID, BEFORE its
 		// ordinary manifest.json — see withSystemState's doc comment. This
@@ -1598,6 +1627,14 @@ func removeWarning(job *BackupJob, fragment string) {
 	}
 }
 
+// warnJournalUnusable reports a checkpoint journal that could not be restarted
+// (see errJournalUnusable). The run still completes, but if it dies nothing
+// records how far it got, so the job says so.
+func warnJournalUnusable(job *BackupJob, err error) {
+	log.Warn("checkpoint journal could not be restarted, proceeding without resume support", "error", err.Error())
+	appendWarning(job, warnJournalCheckpointingDisabled+": the checkpoint journal could not be created, often because the disk is full; this run started a new snapshot and cannot resume if interrupted")
+}
+
 func appendWarning(job *BackupJob, fragment string) {
 	if fragment == "" {
 		return
@@ -1639,7 +1676,7 @@ func startRunKeepalive(ctx context.Context, onProgress ProgressFn) (stop func())
 				// the pre-upload phases. filesDone stays 0, so nothing the loop
 				// later reports can appear to go backwards. This keepalive only
 				// runs before the snapshot is created, so it never has an ID.
-				onProgress(0, 0, 0, 0, "")
+				onProgress(RunProgress{})
 			}
 		}
 	}()
@@ -1799,7 +1836,73 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 	return owner.UID != os.Geteuid() || owner.GID != os.Getegid()
 }
 
-func (m *BackupManager) collectBackupFiles() ([]backupFile, error) {
+// inventoryRequest is opt-in. A seed walk streams records to visit without
+// allocating a backupFile slice. No ordinary run supplies this request.
+type inventoryRequest struct {
+	ctx                      context.Context
+	stateDir, layout, filter string
+	excludes                 []string
+	shadows                  map[string]string
+	done                     func(string) bool
+	progress                 func(seedinventory.Progress)
+	visit                    func(seedinventory.Record) error
+}
+
+func (m *BackupManager) collectInventory(req *inventoryRequest) error {
+	dir := inventoryDir(req.stateDir, req.layout)
+	release, err := lockInventoryLayout(req.stateDir, dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	for _, name := range seedinventory.StateFiles() {
+		if _, err := LstatRegularOrMissing(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	roots, _ := rewritePathsForVSS(m.config.Paths, req.shadows, noStagingIdx)
+	for i, root := range roots {
+		if root != "" {
+			roots[i] = cleanBackupRoot(root)
+		}
+	}
+	dirs := []string{req.stateDir}
+	if journal, ok := resolveJournalDir(m.GetStagingDir()); ok {
+		dirs = append(dirs, journal)
+	}
+	shadows, _ := rewritePathsForVSS(dirs, req.shadows, noStagingIdx)
+	excludes := m.runExcludes(req.excludes)
+	// Bind resumed selections to the effective policy even when the caller's
+	// filter fingerprint is unchanged. Leave a missing fingerprint invalid.
+	filter := req.filter
+	if filter != "" {
+		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
+	}
+	return seedinventory.Run(req.ctx, seedinventory.Options{
+		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
+		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
+		Skip: func(path string, info os.FileInfo) bool {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return false // recorded as a link by both walks
+			}
+			if info.IsDir() {
+				_, skip := notStoredLocally(path, info)
+				return skip
+			}
+			_, skip := skipBackupDataFile(path, info)
+			return skip
+		},
+	}, req.visit)
+}
+
+func (m *BackupManager) collectBackupFiles(inventory ...*inventoryRequest) ([]backupFile, error) {
+	if len(inventory) > 0 {
+		if len(inventory) != 1 || inventory[0] == nil {
+			return nil, errors.New("expected one inventory request")
+		}
+		return nil, m.collectInventory(inventory[0])
+	}
 	return m.collectBackupFilesFromPaths(context.Background(), m.config.Paths, newExcludeMatcher(m.config.Excludes), nil)
 }
 
@@ -1907,19 +2010,47 @@ func (m *BackupManager) collectBackupFilesFromPaths(ctx context.Context, paths [
 	return files, err
 }
 
+// Both walks expose placeholders on the walking thread before classifying
+// entries, so an unhydrated file cannot look like ordinary local data.
+func (m *BackupManager) enterBackupWalk() func() {
+	restore := exposePlaceholdersForWalk()
+	if !m.config.CaptureSecurityDescriptors {
+		return restore
+	}
+	releasePrivileges := enableCaptureSDPrivileges()
+	return func() { releasePrivileges(); restore() }
+}
+
+// skipBackupDataFile handles non-directory entries after link handling.
+// Mount points and junctions are never data files, while
+// local WOF and cloud files may be read through their filter (#7326).
+// A skipped Unix special file has no reparse kind to report.
+func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, bool) {
+	if sp, skip := notStoredLocally(path, info); skip {
+		return sp, true
+	}
+	if info.Mode().IsRegular() {
+		return skippedReparsePoint{}, false
+	}
+	sp, classified := skippedReparsePointFor(path, info)
+	if !classified {
+		return skippedReparsePoint{}, true
+	}
+	skip := !captureAsDataFile(&sp)
+	return sp, skip
+}
+
 // collectBackupFilesWithSkips is collectBackupFilesFromPaths plus a record of
 // every reparse point the walk skipped (#7051): junctions, volume mount points
 // and other reparse points Go reports as os.ModeIrregular. Those are neither
-// traversed nor captured, but no longer silently. The returned *reparseSkips
-// is never nil.
+// traversed nor captured, but no longer silently. WOF-compressed and local
+// cloud files are the exception: they are data files and are captured, and
+// unhydrated cloud placeholders are skipped without being read (#7326,
+// placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
 	skips := newReparseSkips()
-	if m.config.CaptureSecurityDescriptors {
-		// Scoped to this walk: SeBackupPrivilege/SeSecurityPrivilege are
-		// disabled again on return, never left enabled process-wide.
-		release := enableCaptureSDPrivileges()
-		defer release()
-	}
+	release := m.enterBackupWalk()
+	defer release()
 	var files []backupFile
 	var errs []error
 	seen := make(map[string]struct{})
@@ -1941,7 +2072,12 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 
 		rootLabel := fmt.Sprintf("path_%d", idx)
 		if !info.IsDir() {
-			if !info.Mode().IsRegular() {
+			if sp, skip := skipBackupDataFile(cleanRoot, info); skip {
+				if sp.kind == reparseKindNotLocal {
+					skips.addNotLocal(sp)
+				} else if sp.kind != "" {
+					skips.add(sp)
+				}
 				continue
 			}
 			relPath := filepath.Base(cleanRoot)
@@ -2053,6 +2189,15 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 					dirs = append(dirs, walkedDir{path: path, rel: slashRel, forced: true})
 					return fs.SkipDir
 				}
+				// A directory with no local representation (RECALL_ON_OPEN,
+				// #7326) is not descended: enumerating it would fetch it,
+				// and nothing under it is on this machine.
+				if dinfo, infoErr := entry.Info(); infoErr == nil {
+					if sp, skip := notStoredLocally(path, dinfo); skip {
+						skips.addNotLocal(sp)
+						return fs.SkipDir
+					}
+				}
 				dirs = append(dirs, walkedDir{path: path, rel: slashRel})
 				childCount[filepath.Dir(path)]++
 				return nil
@@ -2084,24 +2229,14 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				})
 				return nil
 			}
-			if !info.Mode().IsRegular() {
-				// Neither a directory, a regular file nor a symlink: on
-				// Windows that includes junctions and volume mount points,
-				// which Go reports as ModeIrregular and WalkDir therefore
-				// never descends into. Not captured, but recorded so the
-				// run's Warning names it (#7051). Either way the entry is
-				// not in the backup, so it must not count as a child: a
-				// directory whose only child was skipped is empty and
-				// needs its own entry to be recreated on restore.
-				//
-				// A junction with a drive-path target is captured as a
-				// link instead (#7325, junction.go). It still does not
-				// count as a child: junctions sit in their own manifest
-				// array that older readers ignore, so its parent keeps
-				// the KindDir entry it had before and an older restore
-				// recreates exactly what it did before.
+			if sp, skip := skipBackupDataFile(path, info); skip {
+				// A skipped entry cannot make its parent non-empty. Junctions
+				// have their own manifest array ignored by older readers, so
+				// preserve their parent directory entry as well (#7325).
 				childCount[filepath.Dir(path)]--
-				if sp, ok := skippedReparsePointFor(path, info); ok {
+				if sp.kind == reparseKindNotLocal {
+					skips.addNotLocal(sp)
+				} else if sp.kind != "" {
 					if j, captured := capturedJunction(&sp, info); captured {
 						skips.junctions = append(skips.junctions, j)
 					} else {
@@ -2176,6 +2311,11 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 
 // extractVolumes returns unique volume roots from a list of paths.
 // e.g., ["C:\\Users\\data", "C:\\Logs", "D:\\Backups"] -> ["C:", "D:"]
+//
+// On Windows volumes compare by volumeKey and the first spelling seen is
+// kept: `C:` and `c:` are one volume, and asking VSS to add it twice fails
+// the whole snapshot set (#13803). shadowRootForVolume matches every
+// spelling back to it with the same rule.
 func extractVolumes(paths []string) []string {
 	seen := make(map[string]struct{})
 	var volumes []string
@@ -2184,12 +2324,57 @@ func extractVolumes(paths []string) []string {
 		if vol == "" {
 			continue
 		}
-		if _, ok := seen[vol]; !ok {
-			seen[vol] = struct{}{}
+		key := volumeKey(vol)
+		if _, ok := seen[key]; !ok {
+			seen[key] = struct{}{}
 			volumes = append(volumes, vol)
 		}
 	}
 	return volumes
+}
+
+// volumeKey is the one rule deciding whether two volume names are the same
+// volume, used both to build the VSS volume list (extractVolumes) and to look
+// a root up in the session's shadow map (shadowRootForVolume). Keeping it to
+// one function matters: a dedupe that merged two names the lookup then told
+// apart would leave the second reading the live volume. Case-insensitive on
+// Windows, exact elsewhere.
+func volumeKey(vol string) string {
+	if runtime.GOOS != "windows" {
+		return vol
+	}
+	return foldVolumeKey(vol)
+}
+
+// foldVolumeKey upper-cases ASCII letters only. Drive letters are ASCII, and
+// leaving other letters alone means no two names are merged on the strength
+// of a Unicode case mapping that Windows itself might not apply. Pure, so it
+// is tested on every platform.
+func foldVolumeKey(vol string) string {
+	b := []byte(vol)
+	for i, c := range b {
+		if 'a' <= c && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
+// shadowRootForVolume looks vol up in a VSS session's volume -> shadow map,
+// which is keyed on the spelling extractVolumes kept. On Windows a root in
+// another case (`c:\` against `C:`) still finds it (#13803); a miss reads
+// the live volume, reported only by the live-read warning.
+func shadowRootForVolume(shadowPaths map[string]string, vol string) (string, bool) {
+	if shadow, ok := shadowPaths[vol]; ok {
+		return shadow, true
+	}
+	key := volumeKey(vol)
+	for k, shadow := range shadowPaths {
+		if volumeKey(k) == key {
+			return shadow, true
+		}
+	}
+	return "", false
 }
 
 // noStagingIdx is the stagingIdx sentinel for a run with no system-state
@@ -2297,7 +2482,7 @@ func rewritePathsForVSS(paths []string, shadowPaths map[string]string, stagingId
 	var unmapped []int
 	for i, p := range paths {
 		vol := filepath.VolumeName(p)
-		shadow, ok := shadowPaths[vol]
+		shadow, ok := shadowRootForVolume(shadowPaths, vol)
 		// A drive-relative path (`C:foo`, relative to C:'s current
 		// directory) has no separator after the volume; appending it to the
 		// device root would name a different device. Leave it live and

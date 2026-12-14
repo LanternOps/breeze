@@ -6,9 +6,11 @@ import { UNASSIGNED_POOL_ORG_TYPE } from '../services/unassignedPool/orgType';
 import {
   db,
   runOutsideDbContext,
-  withResolvedDbAccessContext,
+  withResolvedRequestDbAccessContext,
   withSystemDbAccessContext,
 } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import {
   organizations,
   partnerServicePrincipalKeys,
@@ -17,9 +19,9 @@ import { getRedis, rateLimiter } from '../services';
 import { writeAuditEventAsync } from '../services/auditEvents';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import {
+  authenticatePartnerServicePrincipalKey,
   hashPartnerApiKey,
   isPartnerServicePrincipalKeyFormat,
-  loadPartnerServicePrincipalCredential,
 } from '../services/partnerServicePrincipalCredential';
 import type { PartnerServicePrincipalScope } from '../services/partnerServicePrincipalScopes';
 import { enforcePreLookupProbeRateLimit } from './apiKeyAuth';
@@ -106,8 +108,10 @@ async function bootstrapCredential(
   trustedClientIp: string | undefined,
 ): Promise<CredentialBootstrap> {
   // Shared with the MCP endpoint (middleware/partnerServicePrincipalMcpAuth.ts)
-  // so both surfaces enforce one credential lifecycle.
-  return (await loadPartnerServicePrincipalCredential(keyHash, trustedClientIp)).credential;
+  // so both surfaces enforce one credential lifecycle and one owner check:
+  // the principal's owner must still hold the authority to delegate every
+  // Partner API scope it carries, re-read on every request.
+  return (await authenticatePartnerServicePrincipalKey(keyHash, trustedClientIp, 'partner_api')).credential;
 }
 
 // The hidden per-partner 'quick_support' org is an internal Quick Support
@@ -318,7 +322,10 @@ export async function partnerApiAuthMiddleware(c: Context, next: Next): Promise<
       );
       principal = { ...bootstrap, accessibleOrgIds };
       c.set('partnerApiPrincipal', principal);
-      await next();
+      // Write handlers open their own partner contexts (inPartnerContext);
+      // each carries the request's default per-statement limit
+      // (requestStatementBudget.ts).
+      await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => next());
     } catch (error) {
       downstreamError = error;
     }
@@ -331,34 +338,37 @@ export async function partnerApiAuthMiddleware(c: Context, next: Next): Promise<
   }
 
   try {
-    await withResolvedDbAccessContext(async () => {
-      // Hold partner discovery shared from allowlist discovery through the
-      // route query. Organization visibility writers take the exclusive form,
-      // so a newly-active org cannot be stamped before this request's
-      // watermark yet remain absent from its discovered allowlist.
-      await db.execute(sql`SELECT public.breeze_partner_export_lock_partners_shared(
+    // The read transaction already carries the limit explicitly; the budget
+    // also covers any context a read handler opens beside it.
+    await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () =>
+      withResolvedRequestDbAccessContext(async () => {
+        // Hold partner discovery shared from allowlist discovery through the
+        // route query. Organization visibility writers take the exclusive form,
+        // so a newly-active org cannot be stamped before this request's
+        // watermark yet remain absent from its discovered allowlist.
+        await db.execute(sql`SELECT public.breeze_partner_export_lock_partners_shared(
         ARRAY[${bootstrap.partnerId}::uuid]
       )`);
-      const resolvedPrincipal: PartnerApiPrincipalContext = {
-        ...bootstrap,
-        accessibleOrgIds: await discoverAccessibleOrgIds(bootstrap.partnerId),
-      };
-      return {
-        context: {
-          scope: 'partner' as const,
-          orgId: null,
-          accessibleOrgIds: resolvedPrincipal.accessibleOrgIds,
-          accessiblePartnerIds: [bootstrap.partnerId],
-          currentPartnerId: bootstrap.partnerId,
-          userId: null,
-        },
-        value: resolvedPrincipal,
-      };
-    }, async (resolvedPrincipal) => {
-      principal = resolvedPrincipal;
-      c.set('partnerApiPrincipal', resolvedPrincipal);
-      await next();
-    });
+        const resolvedPrincipal: PartnerApiPrincipalContext = {
+          ...bootstrap,
+          accessibleOrgIds: await discoverAccessibleOrgIds(bootstrap.partnerId),
+        };
+        return {
+          context: {
+            scope: 'partner' as const,
+            orgId: null,
+            accessibleOrgIds: resolvedPrincipal.accessibleOrgIds,
+            accessiblePartnerIds: [bootstrap.partnerId],
+            currentPartnerId: bootstrap.partnerId,
+            userId: null,
+          },
+          value: resolvedPrincipal,
+        };
+      }, async (resolvedPrincipal) => {
+        principal = resolvedPrincipal;
+        c.set('partnerApiPrincipal', resolvedPrincipal);
+        await next();
+      }));
   } catch (error) {
     downstreamError = error;
   }

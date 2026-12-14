@@ -6,16 +6,24 @@ import {
   Bot,
   FileCode,
   Monitor,
+  Plug,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Ticket,
   UserRound,
+  Volume2,
+  VolumeX,
   Workflow
 } from 'lucide-react';
 import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { showToast } from '../shared/Toast';
+import { replyHref, replyToastsFor, type ReplyFields } from './replyToast';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
+import { hashForConcern } from '@/components/wisp/wispThreadHash';
+import { playNotificationChime } from '@/lib/notificationChime';
 import { fetchWithAuth } from '../../stores/auth';
 import { useEventStream } from '../../hooks/useEventStream';
 import { useTranslation } from 'react-i18next';
@@ -23,10 +31,23 @@ import { useTranslation } from 'react-i18next';
 const POLL_INTERVAL_MS = 30000;
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
 const NOTIFICATION_EVENTS = ['notification.created'];
+// = the bell-ring animation in globals.css (0.8s × 2).
+const RING_DURATION_MS = 1600;
+// Per-browser on purpose, unlike the theme (a synced user preference): muting
+// the office PC must not silence the same user's laptop.
+const SOUND_STORAGE_KEY = 'breeze-notification-sound';
+
+const readSoundEnabled = (): boolean => {
+  try {
+    return window.localStorage.getItem(SOUND_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
 
 type NotificationDisplayType = NotificationType | 'unknown';
 
-type NotificationItem = {
+type NotificationItem = ReplyFields & {
   id: string;
   type: NotificationDisplayType;
   title: string;
@@ -34,6 +55,10 @@ type NotificationItem = {
   createdAt: string;
   read: boolean;
   href?: string;
+  // An approval-type row that reports what happened to a request ("granted",
+  // "denied", "expired", a script proposal's result) rather than asking for a
+  // decision. The API marks those with `metadata.outcome`.
+  isOutcome?: boolean;
   // True when the payload carried no usable timestamp and createdAt fell back to
   // the SSR reference date — so the UI can avoid rendering a misleading
   // "2 years ago" relative time.
@@ -105,6 +130,11 @@ const typeConfig: Record<
     icon: CreditCard,
     className: 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-200'
   },
+  integration: {
+    label: 'nav.integrations',
+    icon: Plug,
+    className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+  },
   unknown: {
     label: 'layout.notifications.types.unknown',
     icon: Bell,
@@ -151,7 +181,7 @@ const getMetadata = (raw: RawNotification): Record<string, unknown> => {
     : {};
 };
 
-const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
+const buildHref = (type: NotificationDisplayType, raw: RawNotification, fields: ReplyFields) => {
   const targetId = getTargetId(raw);
   const metadata = getMetadata(raw);
   const runId = getString(metadata.runId) || getString(metadata.agentRunId);
@@ -159,6 +189,8 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
   const proposalId = getString(metadata.proposalId);
   const alertId = targetId || getString(metadata.alertId);
   const agentId = getString(metadata.agentId);
+  const wispThreadId = getString(metadata.wispThreadId);
+  const concernId = getString(metadata.concernId);
 
   switch (type) {
     case 'device':
@@ -174,7 +206,7 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
     case 'security':
       return '/security';
     case 'ticket':
-      return '/tickets';
+      return replyHref({ type, ...fields }) ?? '/tickets';
     case 'approval':
       if (intentId) return `/approvals#intent-${intentId}`;
       if (proposalId) return `/approvals#proposal-${proposalId}`;
@@ -183,9 +215,15 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
       // No stored link and no id to deep-link with: `/ai-risk` is a dead end
       // for a specific run/agent notification, so surface nothing rather than
       // send the user somewhere unrelated (#4461).
+      // A Wisp nudge (W06) names its thread; it outranks a runId because the
+      // thread page is where the user answers it. Reached only for a row with
+      // no stored `link` (normalizeNotification prefers raw.link).
+      if (wispThreadId) return `/ai/wisp/thread/${encodeURIComponent(wispThreadId)}${hashForConcern(concernId ?? null)}`;
       if (runId) return `/ai-agents/runs/${runId}`;
       if (agentId) return `/ai-agents/runs#agent=${agentId}`;
       return undefined;
+    case 'integration':
+      return '/integrations';
     case 'system':
       return '/settings/organization';
     case 'unknown':
@@ -196,7 +234,7 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
 // Fixed reference date for SSR hydration consistency
 const REFERENCE_DATE_ISO = '2024-01-15T12:00:00.000Z';
 
-const normalizeNotification = (raw: RawNotification, index: number): NotificationItem => {
+export const normalizeNotification = (raw: RawNotification, index: number): NotificationItem => {
   const type = getNotificationType(raw.type);
   const rawCreatedAt =
     getString(raw.createdAt) ||
@@ -216,12 +254,20 @@ const normalizeNotification = (raw: RawNotification, index: number): Notificatio
     getString(raw.details) ||
     '';
   const read = getBoolean(raw.read) ?? getBoolean(raw.isRead) ?? false;
+  const metadata = getMetadata(raw);
+  const fields = {
+    reason: getString(metadata.reason),
+    ticketId: getString(metadata.ticketId),
+    commentId: getString(metadata.commentId),
+  };
   const href =
+    replyHref({ type, ...fields, link: getString(raw.link) }) ||
     getString(raw.href) ||
     getString(raw.link) ||
     getString(raw.url) ||
     getString(raw.targetUrl) ||
-    buildHref(type, raw);
+    buildHref(type, raw, fields);
+  const isOutcome = typeof metadata.outcome === 'string';
 
   return {
     id,
@@ -231,6 +277,8 @@ const normalizeNotification = (raw: RawNotification, index: number): Notificatio
     createdAt,
     read,
     href,
+    ...fields,
+    ...(isOutcome ? { isOutcome } : {}),
     timeUnknown
   };
 };
@@ -248,6 +296,72 @@ export default function NotificationCenter() {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const notificationsRef = useRef<NotificationItem[]>([]);
   const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isRinging, setIsRinging] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastToastAt = useRef(new Map<string, number>());
+  // Ids seen so far. Null until the first successful load, so the backlog that
+  // was already waiting never rings. Only ever grows: a row that scrolls out of
+  // the list and back must not ring twice.
+  const seenIdsRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    const enabled = readSoundEnabled();
+    soundEnabledRef.current = enabled;
+    setSoundEnabled(enabled);
+    return () => {
+      if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
+    };
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    const next = !soundEnabledRef.current;
+    soundEnabledRef.current = next;
+    setSoundEnabled(next);
+    try {
+      window.localStorage.setItem(SOUND_STORAGE_KEY, next ? 'on' : 'off');
+    } catch {
+      // Storage blocked: the choice lasts for this page only.
+    }
+  }, []);
+
+  const ringForArrivals = useCallback((items: NotificationItem[]) => {
+    const seen = seenIdsRef.current;
+    const arrivals = seen ? items.filter((item) => !item.read && !seen.has(item.id)) : [];
+    const nextSeen = seen ?? new Set<string>();
+    for (const item of items) nextSeen.add(item.id);
+    seenIdsRef.current = nextSeen;
+    if (arrivals.length === 0) return;
+
+    setIsRinging(true);
+    if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
+    ringTimerRef.current = setTimeout(() => setIsRinging(false), RING_DURATION_MS);
+
+    // Sound is reserved for approval REQUESTS: something is blocked on this
+    // person. An outcome notice shares the type but asks for nothing.
+    const approval = arrivals.find((item) => item.type === 'approval' && !item.isOutcome);
+    if (approval && soundEnabledRef.current) playNotificationChime(approval.id);
+
+    // A reply toasts unless its thread is already in front of the user (the
+    // ticket on the page, or the reply carried in the dock). The session store
+    // is loaded on demand: ordinary bell updates do not need it. A failure here
+    // costs a toast, never the bell's own state.
+    if (!arrivals.some(replyHref)) return;
+    void import('../../stores/ticketSessionStore').then(({ useTicketSessionStore }) => {
+      const { carried, pageTicketId } = useTicketSessionStore.getState();
+      for (const { title, href } of replyToastsFor(arrivals, {
+        carriedTicketId: carried?.ticketId ?? null, pageTicketId, lastToastAt: lastToastAt.current, now: Date.now(),
+      })) {
+        showToast({
+          type: 'info', message: title,
+          action: { label: t('layout.notifications.replyToast.open'), onClick: () => void navigateTo(href) },
+        });
+      }
+    }).catch((err: unknown) => {
+      console.warn('[NotificationCenter] reply toast skipped', err);
+    });
+  }, [t]);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -275,12 +389,13 @@ export default function NotificationCenter() {
         (a: NotificationItem, b: NotificationItem) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
       setNotifications(normalized);
+      ringForArrivals(normalized);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load notifications');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [ringForArrivals]);
 
   const { subscribe, unsubscribe } = useEventStream({
     onEvent: (event) => {
@@ -293,6 +408,13 @@ export default function NotificationCenter() {
       }, LIVE_REFETCH_DEBOUNCE_MS);
     }
   });
+
+  // Another surface read some of these rows (a thread marking its replies read).
+  useEffect(() => {
+    const refetch = () => { void fetchNotifications(); };
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+  }, [fetchNotifications]);
 
   useEffect(() => {
     fetchNotifications();
@@ -348,6 +470,8 @@ export default function NotificationCenter() {
     [notifications]
   );
   const unreadDisplay = unreadCount > 99 ? '99+' : unreadCount.toString();
+  // Two literal calls, not one with a ternary key: the key-usage check reads literals.
+  const soundLabel = soundEnabled ? t('layout.notifications.muteSound') : t('layout.notifications.unmuteSound');
 
   const persistNotificationRead = useCallback(
     async (payload: { ids?: string[]; all?: boolean; read?: boolean }) => {
@@ -449,8 +573,9 @@ export default function NotificationCenter() {
         aria-label={unreadCount > 0 ? t('layout.notifications.ariaUnread', { count: unreadCount }) : t('layout.notifications.title')}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
+        data-ringing={isRinging ? 'true' : undefined}
       >
-        <Bell className="h-5 w-5" />
+        <Bell className={cn('h-5 w-5', isRinging && 'bell-ring')} />
         {unreadCount > 0 && (
           <span className="absolute right-1 top-1 flex u-min-h-px-18 min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
             {unreadDisplay}
@@ -468,6 +593,16 @@ export default function NotificationCenter() {
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-pressed={!soundEnabled}
+                aria-label={soundLabel}
+                title={soundLabel}
+                className="rounded-md border p-1 transition hover:bg-muted"
+              >
+                {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -590,7 +725,8 @@ export default function NotificationCenter() {
                           )}
                         </div>
                         {notification.message && (
-                          <p className="text-xs text-muted-foreground">
+                          // Clamped: a Wisp run report's body is the whole report (#11673); the thread shows it in full.
+                          <p className="line-clamp-3 break-words text-xs text-muted-foreground">
                             {notification.message}
                           </p>
                         )}

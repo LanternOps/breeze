@@ -4,12 +4,15 @@ import { Hono } from 'hono';
 // --- mutable mock state, set per-test ---
 let selectRows: unknown[] = [];
 let insertRows: unknown[] = [];
+const insertCalls: Array<Record<string, unknown>> = [];
 let deleteRows: unknown[] = [];
 let parseThrows = false;
 let dirGetThrows = false;
 
 const { authOverrides } = vi.hoisted(() => ({ authOverrides: { current: null as Record<string, unknown> | null } }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../config/env', () => ({ GOOGLE_WORKSPACE_ENABLED: true }));
 vi.mock('../services/permissions', () => ({
   PERMISSIONS: {
@@ -21,6 +24,7 @@ vi.mock('../services/permissions', () => ({
 // the site-ceiling suite sets it per-test. Hoisted ref, not a module const —
 // vi.mock factories are hoisted above module initialisation.
 vi.mock('../middleware/auth', () => ({
+  withAuthDbAccessContext: vi.fn(async (_auth, fn) => fn()),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       scope: 'organization', orgId: 'org-1', user: { id: 'user-1' },
@@ -49,7 +53,7 @@ vi.mock('../services/googleClient', () => ({
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(async () => selectRows) })) })) })),
-    insert: vi.fn(() => ({ values: vi.fn(() => ({ onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(async () => insertRows) })) })) })),
+    insert: vi.fn(() => ({ values: vi.fn((v: unknown) => { insertCalls.push({ values: v }); return { onConflictDoUpdate: vi.fn((c: unknown) => { insertCalls.push({ conflict: c }); return { returning: vi.fn(async () => insertRows) }; }) }; }) })),
     delete: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => deleteRows) })) })),
   },
 }));
@@ -112,6 +116,21 @@ describe('google connection routes', () => {
     expect(body.connected).toBe(true);
     expect(JSON.stringify(body)).not.toContain('service_account');
     expect(JSON.stringify(body)).not.toContain('ENCRYPTED-KEY');
+  });
+
+  it('POST /connection resets the connection-health probe result: the save itself verified it (W4)', async () => {
+    insertCalls.length = 0;
+    insertRows = [storedRow];
+    const res = await app().request('/google/connection', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(validBody),
+    });
+    expect(res.status).toBe(201);
+    const values = insertCalls.find((c) => 'values' in c)!.values as Record<string, unknown>;
+    const conflict = insertCalls.find((c) => 'conflict' in c)!.conflict as { set: Record<string, unknown> };
+    for (const written of [values, conflict.set]) {
+      expect(written).toMatchObject({ lastProbeStatus: 'ok', lastProbeError: null });
+      expect(written.lastProbeAt).toBeInstanceOf(Date);
+    }
   });
 
   it('POST /connection returns 400 with a hint when the live Directory verify fails (bad DWD)', async () => {

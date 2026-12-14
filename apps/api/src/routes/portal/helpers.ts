@@ -1,8 +1,8 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
-import { nanoid } from 'nanoid';
+import type Redis from 'ioredis';
 import { envStr } from '../../utils/envStr';
-import { getTrustedClientIp } from '../../services/clientIp';
+import { getTrustedClientIp, getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { isRequestConnectionSecure } from '../auth/helpers';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { DEFAULT_ALLOWED_ORIGINS } from '../../services/corsOrigins';
@@ -22,9 +22,8 @@ import {
   STATE_SWEEP_INTERVAL_MS,
   PORTAL_USE_REDIS,
   PORTAL_REDIS_KEYS,
-  INVITE_TTL_MS,
-  INVITE_TTL_SECONDS,
   PORTAL_INVITE_TOKEN_CAP,
+  PORTAL_SELF_REGISTER_TOKEN_CAP,
 } from './schemas';
 import {
   capMapByOldest,
@@ -41,8 +40,26 @@ export { capMapByOldest, checkRateLimit, portalRateLimitBuckets };
 // ============================================
 
 export const portalSessions = new Map<string, PortalSession>();
-export const portalResetTokens = new Map<string, { userId: string; expiresAt: Date; createdAt: Date }>();
-export const portalInviteTokens = new Map<string, { portalUserId: string; expiresAt: Date; createdAt: Date }>();
+/**
+ * In-memory capability-token store (used only when Redis is off), keyed by the
+ * sha256 of the raw token. `payload` is the serialized purpose-bound payload
+ * written and consumed by ./capabilityTokens.ts.
+ */
+export type PortalTokenEntry = { payload: string; expiresAt: Date; createdAt: Date };
+export const portalResetTokens = new Map<string, PortalTokenEntry>();
+export const portalInviteTokens = new Map<string, PortalTokenEntry>();
+/** Self-registration links (W6, plan D8); same entry shape, 30-minute expiry. */
+export const portalSelfRegisterTokens = new Map<string, PortalTokenEntry>();
+/**
+ * In-memory twins (Redis off) of the portal OIDC flow state and the Entra
+ * tenant proof-run links (W4), keyed by the sha256 of the raw value, the same
+ * entry shape as the capability tokens. Written and consumed by
+ * services/portalOidc/stateStore.ts and the proof-run link routes.
+ */
+export const portalOidcStates = new Map<string, PortalTokenEntry>();
+export const portalEntraProofRuns = new Map<string, PortalTokenEntry>();
+export const PORTAL_OIDC_STATE_CAP = 20000;
+export const PORTAL_ENTRA_PROOF_RUN_CAP = 5000;
 let lastStateSweepAtMs = 0;
 
 // ============================================
@@ -57,6 +74,11 @@ export function normalizeEmail(email: string) {
 
 export function getClientIp(c: Context): string {
   return getTrustedClientIp(c);
+}
+
+/** Who presented a portal token, for the capability refusal audit row. */
+export function capabilityRequestMeta(c: Context): { ipAddress?: string; userAgent?: string } {
+  return { ipAddress: getTrustedClientIpOrUndefined(c), userAgent: c.req.header('user-agent') ?? undefined };
 }
 
 export type PortalCachePolicy = {
@@ -105,6 +127,27 @@ export function isEtagFresh(ifNoneMatchHeader: string | undefined, etag: string)
     .split(',')
     .map((tag) => tag.trim())
     .includes(etag);
+}
+
+export function respondWithPortalPrivateCache(c: Context, payload: unknown) {
+  applyPortalCacheHeaders(c, {
+    scope: 'private',
+    browserMaxAgeSeconds: 30,
+    staleWhileRevalidateSeconds: 0,
+    vary: ['Authorization', 'Cookie'],
+  });
+
+  // `asOf` changes on every request and does not describe the underlying data.
+  // Exclude it from the ETag so an unchanged payload can revalidate to 304.
+  const etagPayload = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>), asOf: undefined }
+    : payload;
+  const etag = buildWeakEtag(etagPayload);
+  c.header('ETag', etag);
+  if (isEtagFresh(c.req.header('if-none-match'), etag)) {
+    return new Response(null, { status: 304, headers: c.res.headers });
+  }
+  return c.json(payload);
 }
 
 // ============================================
@@ -246,10 +289,22 @@ function warnOnPortalCookieTransportMismatch(c: Context, sameSite: SameSiteValue
   );
 }
 
-export function setPortalSessionCookies(c: Context, sessionToken: string): void {
+/**
+ * The SameSite and Secure attributes portal cookies carry on this request:
+ * PORTAL_COOKIE_SAME_SITE, the connection test isRequestConnectionSecure(c)
+ * and PORTAL_COOKIE_FORCE_SECURE, as for the session and CSRF cookies. For
+ * other portal-page cookies (the Checkout return cookie) so they behave like
+ * the session cookie in every deployment the portal supports.
+ */
+export function portalCookieAttributes(c: Context): { sameSite: SameSiteValue; secure: boolean; connectionSecure: boolean } {
   const connectionSecure = isRequestConnectionSecure(c);
   const sameSite = resolvePortalCookieSameSite();
-  warnOnPortalCookieTransportMismatch(c, sameSite, connectionSecure, shouldSetSecureCookie(sameSite, connectionSecure));
+  return { sameSite, secure: shouldSetSecureCookie(sameSite, connectionSecure), connectionSecure };
+}
+
+export function setPortalSessionCookies(c: Context, sessionToken: string): void {
+  const { connectionSecure, sameSite, secure } = portalCookieAttributes(c);
+  warnOnPortalCookieTransportMismatch(c, sameSite, connectionSecure, secure);
   c.header('Set-Cookie', buildPortalSessionCookie(sessionToken, connectionSecure), { append: true });
   c.header('Set-Cookie', buildPortalCsrfCookie(randomBytes(32).toString('hex'), connectionSecure), { append: true });
 }
@@ -311,9 +366,39 @@ export function sweepPortalState(nowMs: number = Date.now()) {
     }
   }
 
+  for (const map of [portalOidcStates, portalEntraProofRuns, portalSelfRegisterTokens]) {
+    for (const [hash, entry] of map.entries()) {
+      if (entry.expiresAt.getTime() <= nowMs) {
+        map.delete(hash);
+      }
+    }
+  }
+
   capMapByOldest(portalSessions, PORTAL_SESSION_CAP, (session) => session.createdAt.getTime());
   capMapByOldest(portalResetTokens, PORTAL_RESET_TOKEN_CAP, (token) => token.createdAt.getTime());
   capMapByOldest(portalInviteTokens, PORTAL_INVITE_TOKEN_CAP, (token) => token.createdAt.getTime());
+  capMapByOldest(portalOidcStates, PORTAL_OIDC_STATE_CAP, (entry) => entry.createdAt.getTime());
+  capMapByOldest(portalEntraProofRuns, PORTAL_ENTRA_PROOF_RUN_CAP, (entry) => entry.createdAt.getTime());
+  capMapByOldest(portalSelfRegisterTokens, PORTAL_SELF_REGISTER_TOKEN_CAP, (entry) => entry.createdAt.getTime());
+}
+
+// ============================================
+// Single-use values on Redis
+// ============================================
+
+/** GET then DEL in one server-side step: exactly one concurrent consumer sees the value. */
+const GET_DEL_LUA = "local v=redis.call('GET',KEYS[1]) if v then redis.call('DEL',KEYS[1]) end return v";
+
+/**
+ * Atomically read and delete `key`: of any number of concurrent callers,
+ * exactly one gets the value and the rest get null. The consume step of every
+ * single-use portal value on Redis — capability tokens (./capabilityTokens.ts),
+ * OIDC flow state and proof-run links (W4). The in-memory twins get the same
+ * guarantee from a get + delete in one synchronous tick.
+ */
+export async function luaGetDel(redis: Redis, key: string): Promise<string | null> {
+  const value = await redis.eval(GET_DEL_LUA, 1, key);
+  return typeof value === 'string' ? value : null;
 }
 
 // ============================================
@@ -464,6 +549,7 @@ export const portalFinancialMutationGuard: MiddlewareHandler = async (c, next) =
 
   const requiresJsonBody =
     /\/quotes\/[^/]+\/(?:accept|decline)$/.test(c.req.path)
+    || /\/agreements\/[^/]+\/(?:accept|decline)$/.test(c.req.path)
     || /\/invoices\/[^/]+\/(?:settle|autopay-confirmation)$/.test(c.req.path)
     || /\/payment-methods\/(?:setup-session|setup-return)$/.test(c.req.path)
     || /\/autopay\/stop$/.test(c.req.path);
@@ -487,7 +573,7 @@ function safeCompareTokens(headerToken: string, cookieToken: string): boolean {
 }
 
 // ============================================
-// Portal URL + invite tokens
+// Portal URL
 // ============================================
 
 /**
@@ -501,35 +587,7 @@ export function buildPortalUrl(path: string): string {
   return `${portalBase()}${suffix}`;
 }
 
-export async function storePortalInviteToken(portalUserId: string): Promise<string | null> {
-  const rawToken = nanoid(48);
-  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null; // redis required but unavailable — don't mint an unredeemable token
-    await redis.setex(PORTAL_REDIS_KEYS.inviteToken(tokenHash), INVITE_TTL_SECONDS, JSON.stringify({ portalUserId }));
-  } else {
-    portalInviteTokens.set(tokenHash, { portalUserId, expiresAt: new Date(Date.now() + INVITE_TTL_MS), createdAt: new Date() });
-    capMapByOldest(portalInviteTokens, PORTAL_INVITE_TOKEN_CAP, (t) => t.createdAt.getTime());
-  }
-  return rawToken;
-}
-
-export async function consumePortalInviteToken(rawToken: string): Promise<string | null> {
-  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null;
-    const raw = await redis.get(PORTAL_REDIS_KEYS.inviteToken(tokenHash));
-    if (!raw) return null;
-    await redis.del(PORTAL_REDIS_KEYS.inviteToken(tokenHash));
-    try { return JSON.parse(raw).portalUserId ?? null; } catch { return null; }
-  }
-  const stored = portalInviteTokens.get(tokenHash);
-  portalInviteTokens.delete(tokenHash);
-  if (stored && stored.expiresAt.getTime() > Date.now()) return stored.portalUserId;
-  return null;
-}
+// Invite and reset tokens: see ./capabilityTokens.ts (purpose-bound, atomically consumed).
 
 /**
  * Drop every live portal session belonging to a set of portal users, across

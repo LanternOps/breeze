@@ -3,7 +3,8 @@ import { zValidator } from '../../lib/validation';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+import { captureException } from '../../services/sentry';
 import {
   approvalRequests,
   devices,
@@ -15,6 +16,8 @@ import {
   pamSignerGroups,
   type SignerGroupEntry,
 } from '../../db/schema';
+import { PAM_PROMPT_RENDERERS } from '../../db/schema/elevations';
+import { pamPendingExpiresAt } from '../../jobs/pamPendingTtl';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
@@ -24,6 +27,7 @@ import { evaluatePamBridge, type PamBridgeVerdict } from '../../services/pamBrid
 import { evaluatePamRules, type PamRuleMatch } from '../../services/pamRuleEngine';
 import { publishEvent, type EventType } from '../../services/eventBus';
 import { resolveElevationApprovers } from '../../services/pamApprovers';
+import { notifyPendingElevation } from '../../services/pamElevationNotify';
 import {
   dispatchApprovalPushToTokens,
   getUserPushTokens,
@@ -32,6 +36,8 @@ import {
 import type { RiskTier } from '@breeze/shared';
 import { createPamDecisionIntent } from '../../services/pamActuationLifecycle';
 import { buildPamConfigUpdate } from './helpers';
+import { currentOwnershipEpochSql } from '../../services/deviceOwnershipEpoch';
+import { resolveMessageBranding } from '../../services/endpointMessaging/brandingSnapshot';
 
 // PAM Track 3: agent-side endpoint that records UAC consent.exe observations
 // as `elevation_requests` rows with flow_type='uac_intercept'. Auth is the
@@ -116,6 +122,10 @@ export const elevationRequestSchema = z.object({
   parent_image: z.string().max(4096).optional(),
   command_line: z.string().max(8192).optional(),
   observed_at: z.string().datetime({ offset: true }).optional(),
+  // #10190 W07: the renderer the agent intends to ask the end user's first
+  // question with (assist | native | headless). Audit only. An unknown value
+  // is dropped rather than failing the submit.
+  first_question_renderer: z.enum(PAM_PROMPT_RENDERERS).optional().catch(undefined),
 });
 
 export type ElevationRequestPayload = z.infer<typeof elevationRequestSchema>;
@@ -145,6 +155,31 @@ async function safePublish(
   }
 }
 
+/** Longest support name sent to the agent, in code points (`NAME_MAX` in brandingSnapshot). */
+const PAM_SUPPORT_NAME_MAX = 120;
+
+/**
+ * #8928: the partner's name as the end user's toasts show it ("Request
+ * approved … by {s}"). Only a real partner name: the generic sender identity
+ * ("Your IT support team") reads badly mid-sentence, so it is omitted and the
+ * agent falls back to "IT". Runs after the org-scoped ingest transaction has
+ * closed, in its own system context (partner branding is partner-axis data).
+ */
+async function resolvePamSupportName(orgId: string): Promise<string | null> {
+  try {
+    const resolved = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(() => resolveMessageBranding(orgId)),
+    );
+    if (!resolved || resolved.senderIdentity !== 'partner') return null;
+    const name = resolved.branding.companyName.trim();
+    if (!name) return null;
+    return Array.from(name).slice(0, PAM_SUPPORT_NAME_MAX).join('');
+  } catch (err) {
+    console.warn(`[ElevationRequests] support-name lookup failed for org=${orgId}; the notices will say "IT":`, err);
+    return null;
+  }
+}
+
 /**
  * #1254 — mobile approval bridge. For a freshly-inserted PENDING uac_intercept
  * elevation, fan out one mobile approval_request per eligible technician
@@ -157,15 +192,24 @@ async function safePublish(
  * each per-approver push is additionally swallowed so one bad token can't drop
  * the rest. No actuate command is enqueued (parity with pam.ts respond — that's
  * deferred to #1150).
+ *
+ * Returns the approver counts the resolver saw plus how many approval rows
+ * were created, so the caller can record a request that asked nobody on
+ * mobile: `asked === 0`, whether no approver resolved (#11231), every
+ * resolved approver's insert failed (#12749), or the approver lookup itself
+ * failed (#12889, counts null). Each failed insert is also logged per approver
+ * below. A failed push-token lookup and push dispatch failures (after the DB
+ * context closes) are logged per approver and not counted: the approval row
+ * exists, so the request was asked.
  */
 async function fanOutMobileApprovals(args: {
   elevationRequestId: string;
-  device: { id: string; orgId: string; hostname: string };
+  device: { id: string; orgId: string; siteId: string | null; hostname: string };
   payload: ElevationRequestPayload;
   reason: string;
   bridgeVerdict: PamBridgeVerdict | null;
   expiresAt: Date;
-}): Promise<void> {
+}): Promise<ApproverReach> {
   const { elevationRequestId, device, payload, reason, bridgeVerdict, expiresAt } = args;
 
   const hasSigner = !!payload.target_executable_signer;
@@ -197,16 +241,29 @@ async function fanOutMobileApprovals(args: {
   // inside this one system context; we then perform the Expo network calls
   // AFTER it closes so we never hold the DB transaction open across the network
   // round-trip (the held-context tripwire in db/index.ts).
-  const pushTargets = await runOutsideDbContext(() =>
+  const { pushTargets, reach } = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
-      const approverIds = await resolveElevationApprovers(device.orgId);
-      if (approverIds.length === 0) return [];
+      // A savepoint, so a caught lookup failure does not rethrow when this
+      // context commits (#11203). Unknown counts are null, not 0 (#12889).
+      const { approverIds, candidates, withDevice } = await withDbTransaction(() =>
+        resolveElevationApprovers(device.orgId),
+      ).catch((err: unknown) => {
+        const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
+        console.error(
+          `[ElevationRequests] approver lookup failed for elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+        );
+        return { approverIds: [], candidates: null, withDevice: null };
+      });
+      const reach: ApproverReach = { candidates, withDevice, asked: 0 };
+      if (approverIds.length === 0) return { pushTargets: [], reach };
 
       const targets: Array<{ approvalId: string; actionLabel: string; tokens: TaggedPushToken[] }> = [];
       for (const userId of approverIds) {
         let approvalId: string;
         try {
-          const [row] = await db
+          // A savepoint, so one approver's failed insert leaves the next approver's
+          // insert and this context's commit intact (#11225).
+          const [row] = await withDbTransaction(() => db
             .insert(approvalRequests)
             .values({
               userId,
@@ -222,21 +279,32 @@ async function fanOutMobileApprovals(args: {
               isRecursive: false,
               expiresAt,
             })
-            .returning({ id: approvalRequests.id });
+            .returning({ id: approvalRequests.id }));
           if (!row) continue;
           approvalId = row.id;
         } catch (err) {
+          // The SQLSTATE or error name only: a Drizzle query error serializes its
+          // bound parameters, which here include the elevated command line.
+          const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
           console.error(
-            `[ElevationRequests] mobile approval insert failed for user=${userId} elevation=${elevationRequestId}:`,
-            err,
+            `[ElevationRequests] mobile approval insert failed for user=${userId} elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
           );
           continue;
         }
 
-        const tokens = await getUserPushTokens(userId);
+        reach.asked += 1;
+        // A savepoint too, so a failed lookup cannot roll back the approval rows
+        // already inserted (#12889). The approver keeps the row, only the push is lost.
+        const tokens = await withDbTransaction(() => getUserPushTokens(userId)).catch((err: unknown) => {
+          const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
+          console.error(
+            `[ElevationRequests] push-token lookup failed for user=${userId} elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+          );
+          return [];
+        });
         targets.push({ approvalId, actionLabel, tokens });
       }
-      return targets;
+      return { pushTargets: targets, reach };
     }),
   );
 
@@ -263,6 +331,96 @@ async function fanOutMobileApprovals(args: {
       );
     }
   }
+  return reach;
+}
+
+/** What the approver resolution found for one request: counts, never identities. */
+interface ApproverReach {
+  /** Active users holding pam:approve for the org; null when the lookup failed. */
+  candidates: number | null;
+  /** Of those, how many have an active, notifications-enabled mobile device; null likewise. */
+  withDevice: number | null;
+  /** Of those, how many got an approval_requests row (#12749). */
+  asked: number;
+}
+
+/**
+ * Why a pending request asked nobody on mobile. The first two mean no approver
+ * resolved (#11231); `approval_insert_failed` means approvers with a notifying
+ * device resolved but every one of their approval_requests inserts failed
+ * (#12749), so `with_notifying_device` is also the number of failed inserts.
+ * `approver_lookup_failed` means the approver lookup itself failed (#12889), so
+ * both counts are unknown and recorded as null.
+ */
+type NoApproverReason =
+  | 'no_permission_holder'
+  | 'no_notifying_device'
+  | 'approval_insert_failed'
+  | 'approver_lookup_failed';
+
+function noApproverReason(reach: ApproverReach): NoApproverReason {
+  if (reach.candidates === null) return 'approver_lookup_failed';
+  if (reach.candidates === 0) return 'no_permission_holder';
+  if (reach.withDevice === 0) return 'no_notifying_device';
+  return 'approval_insert_failed';
+}
+
+/**
+ * #11231 / #12749: a pending request that asked no MOBILE approver: no
+ * approval_requests row was created, so nobody was asked by push. Record it as
+ * one warn line and one audit event, both carrying why as a reason and counts.
+ * `no_permission_holder` means nobody can decide it at all, so it sits unseen
+ * until the stale-pending expirer closes it. `no_notifying_device` means
+ * holders exist but none has a notifying phone. `approval_insert_failed` means
+ * holders with a notifying phone resolved but every approval insert for them
+ * failed (each failure is also logged per approver). In the last two cases
+ * those who can see the device's site are still told in-app and by email
+ * (services/pamElevationNotify.ts, which logs its own warn line when nobody is
+ * left to tell), so the event records a push gap. `approver_lookup_failed`
+ * means the lookup of who can approve failed (#12889): both counts are unknown,
+ * so they are null, never 0 (which would read as nobody holding pam:approve).
+ *
+ * Not in any transaction of the request: `writeAuditEvent` persists on its own
+ * pooled connection in a fresh system context (`persistAuditLog`) and is
+ * fire-and-forget. The write itself never rejects (a failed write goes to the
+ * audit retry queue); a synchronous failure building the audit params would
+ * throw, and the caller's bridge try/catch keeps that from failing the 201.
+ * It runs after the fan-out's system context has closed, so it never holds a
+ * second connection beside that one or rolls back anything the fan-out wrote.
+ * The warn line is written first, so the condition is visible even if the
+ * audit row is eventually dropped.
+ *
+ * Scope: only a request with no approval row. A request whose approval rows
+ * were created but whose pushes all failed is not recorded here (see
+ * fanOutMobileApprovals).
+ */
+function recordNoApproverReached(
+  c: Parameters<typeof writeAuditEvent>[0],
+  args: { orgId: string; actorId: string; elevationRequestId: string; reach: ApproverReach },
+): void {
+  const { orgId, actorId, elevationRequestId, reach } = args;
+  const reason = noApproverReason(reach);
+  console.warn('[ElevationRequests] pending elevation reached no approver', {
+    elevationRequestId,
+    orgId,
+    reason,
+    permissionHolders: reach.candidates,
+    withNotifyingDevice: reach.withDevice,
+  });
+  writeAuditEvent(c, {
+    orgId,
+    actorType: 'agent',
+    actorId,
+    action: 'agent.elevation_request.no_approver',
+    resourceType: 'elevation_request',
+    resourceId: elevationRequestId,
+    details: {
+      flow_type: 'uac_intercept',
+      reason,
+      permission_holders: reach.candidates,
+      with_notifying_device: reach.withDevice,
+    },
+  });
 }
 
 export const elevationRequestsRoutes = new Hono();
@@ -335,7 +493,7 @@ elevationRequestsRoutes.post(
     // to build (see the wrap site there): org scope, no partner-AXIS write
     // access, and the device org's owning partner on the read-only
     // `currentPartnerId` axis.
-    return withDbAccessContext(
+    const ingest = await withDbAccessContext(
       {
         scope: 'organization' as const,
         orgId,
@@ -369,7 +527,7 @@ elevationRequestsRoutes.post(
       // on, which is unbounded table growth and push flooding with zero
       // product value. Mirrors the existing 'ignored' response shape (the
       // agent treats any 200/201 as success and ignores the body either way).
-      const pamSettings = await buildPamConfigUpdate(device.id);
+      const pamSettings = await buildPamConfigUpdate(device.id, { orgId: device.orgId });
       if (!pamSettings.uacInterceptionEnabled) {
         console.warn(
           `[ElevationRequests] ingest refused: PAM/UAC interception disabled for device=${device.id} org=${device.orgId}`,
@@ -397,123 +555,133 @@ elevationRequestsRoutes.post(
       // auto-approval, and degrading a blocklist deny to a pending row is
       // preferable to dropping the observation entirely.
       // ------------------------------------------------------------------
-      let bridgeVerdict: PamBridgeVerdict | null = null;
-      let decision: IngestDecision = { kind: 'pending' };
+      // Assigned inside the savepoint below, so these are cast rather than
+      // annotated: an annotation narrows them to the initial value here.
+      let bridgeVerdict = null as PamBridgeVerdict | null;
+      let decided = { kind: 'pending' } as IngestDecision;
       try {
-        bridgeVerdict = await evaluatePamBridge({
-          orgId: device.orgId,
-          deviceId: device.id,
-          targetExecutablePath: payload.target_executable_path,
-          targetExecutableHash: payload.target_executable_hash,
-          targetExecutableSigner: payload.target_executable_signer,
-        });
+        // A savepoint, so a failed lookup fails safe to pending and the request
+        // row below still commits (#11225).
+        await withDbTransaction(async () => {
+          bridgeVerdict = await evaluatePamBridge({
+            orgId: device.orgId,
+            deviceId: device.id,
+            targetExecutablePath: payload.target_executable_path,
+            targetExecutableHash: payload.target_executable_hash,
+            targetExecutableSigner: payload.target_executable_signer,
+          });
 
-        if (bridgeVerdict.match === 'blocklist') {
-          decision = { kind: 'denied', source: 'policy', policyId: bridgeVerdict.policyId };
-        } else if (bridgeVerdict.match === 'allowlist') {
-          decision = {
-            kind: 'auto_approved',
-            source: 'policy',
-            policyId: bridgeVerdict.policyId,
-            durationMinutes: PAM_DEFAULT_AUTO_APPROVAL_DURATION_MINUTES,
-          };
-        } else {
-          // No software policy bound — fall through to PAM-native rules.
-          const orgRules = await db
-            .select()
-            .from(pamRules)
-            .where(
-              and(
-                eq(pamRules.orgId, device.orgId),
-                eq(pamRules.enabled, true),
-                device.siteId
-                  ? or(isNull(pamRules.siteId), eq(pamRules.siteId, device.siteId))
-                  : isNull(pamRules.siteId),
-              ),
-            );
-          // Resolve any signer groups referenced by the candidate rules so the
-          // engine can match matchSignerGroupId against the group's members.
-          const signerGroupIds = [
-            ...new Set(
-              orgRules
-                .map((r) => r.matchSignerGroupId)
-                .filter((x): x is string => x != null),
-            ),
-          ];
-          let signerGroups: Map<string, SignerGroupEntry[]> | undefined;
-          if (signerGroupIds.length > 0) {
-            const groups = await db
-              .select({ id: pamSignerGroups.id, signers: pamSignerGroups.signers })
-              .from(pamSignerGroups)
+          if (bridgeVerdict.match === 'blocklist') {
+            decided = { kind: 'denied', source: 'policy', policyId: bridgeVerdict.policyId };
+          } else if (bridgeVerdict.match === 'allowlist') {
+            decided = {
+              kind: 'auto_approved',
+              source: 'policy',
+              policyId: bridgeVerdict.policyId,
+              durationMinutes: PAM_DEFAULT_AUTO_APPROVAL_DURATION_MINUTES,
+            };
+          } else {
+            // No software policy bound — fall through to PAM-native rules.
+            const orgRules = await db
+              .select()
+              .from(pamRules)
               .where(
                 and(
-                  eq(pamSignerGroups.orgId, device.orgId),
-                  inArray(pamSignerGroups.id, signerGroupIds),
+                  eq(pamRules.orgId, device.orgId),
+                  eq(pamRules.enabled, true),
+                  device.siteId
+                    ? or(isNull(pamRules.siteId), eq(pamRules.siteId, device.siteId))
+                    : isNull(pamRules.siteId),
                 ),
               );
-            // Normalize the stored jsonb (legacy bare CNs and/or new entry
-            // objects) to canonical entries the engine matches against (#1776).
-            signerGroups = new Map(groups.map((g) => [g.id, normalizeSignerGroupEntries(g.signers)]));
-          }
-          const ruleMatch = evaluatePamRules(
-            orgRules,
-            {
-              targetExecutablePath: payload.target_executable_path,
-              targetExecutableHash: payload.target_executable_hash,
-              targetExecutableSigner: payload.target_executable_signer,
-              targetExecutableSignerThumbprint: payload.target_executable_signer_thumbprint,
-              subjectUsername: payload.subject_username,
-              parentImage: payload.parent_image,
-              commandLine: payload.command_line,
-              at: observedAt,
-            },
-            signerGroups,
-          );
-          if (!ruleMatch) {
-            // No software policy and no PAM rule matched — apply the org's
-            // default verdict for unmatched elevations. The historical default
-            // (and the default when no config row exists) is require_approval,
-            // i.e. leave the request pending; an org can opt into auto_deny.
-            const [cfg] = await db
-              .select({ verdict: pamOrgConfig.defaultUnmatchedVerdict })
-              .from(pamOrgConfig)
-              .where(eq(pamOrgConfig.orgId, device.orgId))
-              .limit(1);
-            if (cfg?.verdict === 'auto_deny') {
-              decision = { kind: 'denied', source: 'default' };
+            // Resolve any signer groups referenced by the candidate rules so the
+            // engine can match matchSignerGroupId against the group's members.
+            const signerGroupIds = [
+              ...new Set(
+                orgRules
+                  .map((r) => r.matchSignerGroupId)
+                  .filter((x): x is string => x != null),
+              ),
+            ];
+            let signerGroups: Map<string, SignerGroupEntry[]> | undefined;
+            if (signerGroupIds.length > 0) {
+              const groups = await db
+                .select({ id: pamSignerGroups.id, signers: pamSignerGroups.signers })
+                .from(pamSignerGroups)
+                .where(
+                  and(
+                    eq(pamSignerGroups.orgId, device.orgId),
+                    inArray(pamSignerGroups.id, signerGroupIds),
+                  ),
+                );
+              // Normalize the stored jsonb (legacy bare CNs and/or new entry
+              // objects) to canonical entries the engine matches against (#1776).
+              signerGroups = new Map(groups.map((g) => [g.id, normalizeSignerGroupEntries(g.signers)]));
             }
-          } else {
-            switch (ruleMatch.verdict) {
-              case 'auto_approve':
-                decision = {
-                  kind: 'auto_approved',
-                  source: 'rule',
-                  rule: ruleMatch,
-                  durationMinutes:
-                    ruleMatch.approvalDurationMinutes ??
-                    PAM_DEFAULT_AUTO_APPROVAL_DURATION_MINUTES,
-                };
-                break;
-              case 'auto_deny':
-                decision = { kind: 'denied', source: 'rule', rule: ruleMatch };
-                break;
-              case 'ignore':
-                decision = { kind: 'ignored', rule: ruleMatch };
-                break;
-              case 'require_approval':
-              default:
-                decision = { kind: 'pending' };
-                break;
+            const ruleMatch = evaluatePamRules(
+              orgRules,
+              {
+                targetExecutablePath: payload.target_executable_path,
+                targetExecutableHash: payload.target_executable_hash,
+                targetExecutableSigner: payload.target_executable_signer,
+                targetExecutableSignerThumbprint: payload.target_executable_signer_thumbprint,
+                subjectUsername: payload.subject_username,
+                parentImage: payload.parent_image,
+                commandLine: payload.command_line,
+                at: observedAt,
+              },
+              signerGroups,
+            );
+            if (!ruleMatch) {
+              // No software policy and no PAM rule matched — apply the org's
+              // default verdict for unmatched elevations. The historical default
+              // (and the default when no config row exists) is require_approval,
+              // i.e. leave the request pending; an org can opt into auto_deny.
+              const [cfg] = await db
+                .select({ verdict: pamOrgConfig.defaultUnmatchedVerdict })
+                .from(pamOrgConfig)
+                .where(eq(pamOrgConfig.orgId, device.orgId))
+                .limit(1);
+              if (cfg?.verdict === 'auto_deny') {
+                decided = { kind: 'denied', source: 'default' };
+              }
+            } else {
+              switch (ruleMatch.verdict) {
+                case 'auto_approve':
+                  decided = {
+                    kind: 'auto_approved',
+                    source: 'rule',
+                    rule: ruleMatch,
+                    durationMinutes:
+                      ruleMatch.approvalDurationMinutes ??
+                      PAM_DEFAULT_AUTO_APPROVAL_DURATION_MINUTES,
+                  };
+                  break;
+                case 'auto_deny':
+                  decided = { kind: 'denied', source: 'rule', rule: ruleMatch };
+                  break;
+                case 'ignore':
+                  decided = { kind: 'ignored', rule: ruleMatch };
+                  break;
+                case 'require_approval':
+                default:
+                  decided = { kind: 'pending' };
+                  break;
+              }
             }
           }
-        }
+        });
       } catch (err) {
         console.error(
           `[ElevationRequests] decisioning failed for device=${device.id} org=${device.orgId} (failing safe to pending):`,
           err,
         );
-        decision = { kind: 'pending' };
+        // A blocklist deny that cannot be evaluated becomes a pending request, so
+        // an outage here has to reach someone.
+        captureException(err instanceof Error ? err : new Error(String(err)));
+        decided = { kind: 'pending' };
       }
+      const decision = decided;
 
       // 'ignore' rules suppress the request entirely: no elevation_requests
       // row (the approval queue stays signal-only), but the observation is
@@ -556,6 +724,7 @@ elevationRequestsRoutes.post(
             orgId: device.orgId,
             siteId: device.siteId ?? null,
             deviceId: device.id,
+            deviceEpoch: currentOwnershipEpochSql(device.id),
             flowType: 'uac_intercept',
             subjectUserId: null,
             subjectUsername: payload.subject_username,
@@ -609,6 +778,7 @@ elevationRequestsRoutes.post(
               details: {
                 subject_username: payload.subject_username,
                 target_executable_path: payload.target_executable_path,
+                ...(payload.first_question_renderer ? { first_question_renderer: payload.first_question_renderer } : {}),
               },
               occurredAt: observedAt,
             },
@@ -689,6 +859,7 @@ elevationRequestsRoutes.post(
             subject_username: payload.subject_username,
             target_executable_path: payload.target_executable_path,
             ingest_status: row.status,
+            ...(payload.first_question_renderer ? { first_question_renderer: payload.first_question_renderer } : {}),
           },
         });
 
@@ -716,34 +887,34 @@ elevationRequestsRoutes.post(
             : {}),
         });
 
-        // #1254: bridge a manually-pending uac_intercept to the mobile approval
-        // surface (fan-out to eligible technicians). Best-effort — the elevation
-        // row + audit are already committed and the agent must get its 201 even
-        // if the entire bridge fails. auto_approved / denied rows skip this (no
-        // human decision is needed).
-        if (decision.kind === 'pending') {
-          try {
-            await fanOutMobileApprovals({
-              elevationRequestId: row.id,
-              device: { id: device.id, orgId: device.orgId, hostname: device.hostname },
-              payload,
-              reason,
-              bridgeVerdict,
-              expiresAt: new Date(now.getTime() + PAM_MOBILE_APPROVAL_TTL_MINUTES * 60_000),
-            });
-          } catch (bridgeErr) {
-            console.error(
-              `[ElevationRequests] mobile bridge failed for request=${row.id}:`,
-              bridgeErr,
-            );
-          }
-        }
-
-        return c.json({
-          id: row.id,
-          status: row.status,
-          ...(row.enforcementStatus ? { enforcementStatus: row.enforcementStatus } : {}),
-        }, 201);
+        // The 201 is built after this org-scoped transaction closes, so the
+        // support-name lookup below never holds a second pooled connection.
+        return {
+          kind: 'created' as const,
+          orgId: device.orgId,
+          // auto_approved / denied rows skip the mobile bridge: no human
+          // decision is needed.
+          mobileFanOut: decision.kind === 'pending'
+            ? {
+                elevationRequestId: row.id,
+                device: { id: device.id, orgId: device.orgId, siteId: device.siteId ?? null, hostname: device.hostname },
+                payload,
+                reason,
+                bridgeVerdict,
+                expiresAt: new Date(now.getTime() + PAM_MOBILE_APPROVAL_TTL_MINUTES * 60_000),
+              }
+            : null,
+          body: {
+            id: row.id,
+            status: row.status,
+            ...(row.enforcementStatus ? { enforcementStatus: row.enforcementStatus } : {}),
+            // #10190 W07: when the stale-pending expirer may expire it (same
+            // basis: requested_at + TTL), for the device's waiting card.
+            // requested_at is the agent's observed_at, so a skewed agent
+            // clock is clamped to [now, now + TTL] on the server clock.
+            ...(row.status === 'pending' ? { pendingExpiresAt: pamPendingExpiresAt(observedAt, now).toISOString() } : {}),
+          },
+        };
       } catch (err) {
         console.error(
           `[ElevationRequests] Failed to insert for device=${device.id} org=${device.orgId}:`,
@@ -753,5 +924,58 @@ elevationRequestsRoutes.post(
       }
       },
     );
+    if (ingest instanceof Response) return ingest;
+
+    // #1254: bridge a manually-pending uac_intercept to the mobile approval
+    // surface (fan-out to eligible technicians). After the org transaction
+    // commits, because the fan-out writes on its own connection and
+    // approval_requests has a foreign key to the elevation row, which that
+    // connection cannot see until then (#11225). Best-effort: the agent gets its
+    // 201 even if the entire bridge fails.
+    if (ingest.mobileFanOut) {
+      try {
+        const reach = await fanOutMobileApprovals(ingest.mobileFanOut);
+        if (reach.asked === 0) {
+          recordNoApproverReached(c, {
+            orgId: ingest.orgId,
+            actorId: agent?.agentId ?? agentId,
+            elevationRequestId: ingest.mobileFanOut.elevationRequestId,
+            reach,
+          });
+        }
+      } catch (bridgeErr) {
+        console.error(
+          `[ElevationRequests] mobile bridge failed for request=${ingest.mobileFanOut.elevationRequestId}:`,
+          bridgeErr,
+        );
+      }
+
+      // #11231: every permission holder hears about the request in-app and by
+      // email, phone or not. Separate from the mobile bridge above so neither
+      // one's failure silences the other; it writes on its own system context,
+      // so it can never roll back the approval rows. Not awaited: the 201 never
+      // waits on the recipient writes or the emails, and a failure here is
+      // logged, never returned to the agent. `emailDelivery` never rejects.
+      const { elevationRequestId, device } = ingest.mobileFanOut;
+      void notifyPendingElevation({
+        elevationRequestId,
+        orgId: device.orgId,
+        siteId: device.siteId,
+        deviceId: device.id,
+        deviceHostname: device.hostname,
+      }).catch((notifyErr: unknown) => {
+        // The SQLSTATE or error name only: a query error carries bound values.
+        const { cause, name } = (notifyErr ?? {}) as { cause?: { code?: unknown }; name?: unknown };
+        console.error(
+          `[ElevationRequests] approver notification failed for request=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+        );
+        captureException(notifyErr instanceof Error ? notifyErr : new Error(String(notifyErr)));
+      });
+    }
+
+    // #8928: the MSP's name, for the end-user notices. Best-effort: a failed
+    // lookup never fails the submit; the agent then says "IT".
+    const supportName = await resolvePamSupportName(ingest.orgId);
+    return c.json({ ...ingest.body, ...(supportName ? { supportName } : {}) }, 201);
   },
 );

@@ -63,6 +63,14 @@ function createFakeRedis() {
         ops.push(() => entries(key).length);
         return chain;
       },
+      zrem(key: string, member: string) {
+        ops.push(() => {
+          const before = entries(key).length;
+          zsets.set(key, entries(key).filter((e) => e.member !== member));
+          return before - entries(key).length;
+        });
+        return chain;
+      },
       expire() { ops.push(() => 1); return chain; },
       exec: () => Promise.resolve(ops.map((op) => [null, op()] as [null, unknown])),
     };
@@ -121,6 +129,8 @@ const selectResults: unknown[][] = [];
 const updateResults: unknown[][] = [];
 const insertedValues: unknown[] = [];
 let updateWhereCalled = 0;
+// What each db.update() was built with, in call order.
+const updateCalls: Array<{ set: unknown; where: unknown }> = [];
 // Every builder handed back by db.select(), in call order — lets a test
 // inspect what a specific `.where(...)` call was actually built with instead
 // of just trusting a mock that returns a fixed row regardless of the query.
@@ -137,9 +147,10 @@ vi.mock('../db', () => {
   });
 
   const update = vi.fn(() => ({
-    set: vi.fn(() => ({
-      where: vi.fn(() => {
+    set: vi.fn((setValues: unknown) => ({
+      where: vi.fn((whereArg: unknown) => {
         updateWhereCalled++;
+        updateCalls.push({ set: setValues, where: whereArg });
         return { returning: vi.fn(() => Promise.resolve(updateResults.shift() ?? [])) };
       }),
     })),
@@ -253,6 +264,7 @@ const fetchMock = vi.fn(() => Promise.resolve(
 beforeEach(() => {
   selectResults.length = 0;
   updateResults.length = 0;
+  updateCalls.length = 0;
   insertedValues.length = 0;
   selectBuilders.length = 0;
   updateWhereCalled = 0;
@@ -640,6 +652,60 @@ describe('two-tier miss budget', () => {
     expect(selectResults).toHaveLength(0);
   });
 
+  it('concurrent misses from one source cannot overshoot its sub-budget', async () => {
+    fakeRedis.seedMisses('support-code:miss-budget:src:203.0.113.9', MISS_BUDGET_PER_SOURCE_PER_WINDOW - 1);
+    for (let i = 0; i < 5; i++) selectResults.push([]);
+    const statuses = (await Promise.all(
+      Array.from({ length: 5 }, () => supportPublicRoutes.request(`/check/${CODE}`)),
+    )).map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(4);
+    expect(fakeRedis.sourceMissCount('203.0.113.9')).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW);
+    // Only the one admitted lookup reached the database.
+    expect(selectResults).toHaveLength(4);
+  });
+
+  it('concurrent misses from many sources cannot overshoot the deployment-wide backstop', async () => {
+    getTrustedClientIp.mockImplementation(((c: { req: { header: (n: string) => string | undefined } }) =>
+      c.req.header('x-test-source') ?? '203.0.113.9') as never);
+    fakeRedis.seedMisses('support-code:miss-budget', MISS_BUDGET_GLOBAL_PER_WINDOW - 2);
+    for (let i = 0; i < 6; i++) selectResults.push([]);
+    const statuses = (await Promise.all(Array.from({ length: 6 }, (_, i) => supportPublicRoutes.request(
+      `/check/${CODE}`, { headers: { 'x-test-source': `198.18.${i}.1` } },
+    )))).map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(2);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(4);
+    expect(fakeRedis.missCount()).toBe(MISS_BUDGET_GLOBAL_PER_WINDOW);
+    expect(selectResults).toHaveLength(4);
+  });
+
+  it('concurrent misses across check, download and redeem share one sub-budget without overshoot', async () => {
+    fakeRedis.seedMisses('support-code:miss-budget:src:203.0.113.9', MISS_BUDGET_PER_SOURCE_PER_WINDOW - 1);
+    for (let i = 0; i < 3; i++) selectResults.push([]);
+    const statuses = (await Promise.all([
+      supportPublicRoutes.request(`/check/${CODE}`),
+      supportPublicRoutes.request(`/download/windows?code=${CODE}`),
+      redeem(),
+    ])).map((r) => r.status);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(2);
+    expect(fakeRedis.sourceMissCount('203.0.113.9')).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW);
+    expect(selectResults).toHaveLength(2);
+  });
+
+  it('concurrent lookups of real codes with budget to spare are all answered and spend nothing', async () => {
+    fakeRedis.seedMisses('support-code:miss-budget:src:203.0.113.9', MISS_BUDGET_PER_SOURCE_PER_WINDOW - 5);
+    for (let i = 0; i < 3; i++) selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+    const responses = await Promise.all(
+      Array.from({ length: 3 }, () => supportPublicRoutes.request(`/check/${CODE}`)),
+    );
+    for (const r of responses) {
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ valid: true, branding: null, signed: false });
+    }
+    expect(fakeRedis.sourceMissCount('203.0.113.9')).toBe(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 5);
+    expect(fakeRedis.missCount()).toBe(0);
+  });
+
   it('lets a caller holding a real code through right up to its sub-budget exhaustion', async () => {
     await burnMisses(MISS_BUDGET_PER_SOURCE_PER_WINDOW - 1);
     selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
@@ -806,6 +872,26 @@ describe('POST /redeem', () => {
     expect(res.status).toBe(400);
   });
 
+  // #11836: the claim must match the hash it looked up, so a "New code" that
+  // commits between the lookup and the claim leaves the old code claiming
+  // nothing; and leaving pending clears the technician-readable sealed copy
+  // in the same statement.
+  it('claims only while the looked-up code is still the session\'s code, clearing the sealed copy', async () => {
+    const session = pendingSession({ codeHash: hashSupportCode(CODE) });
+    selectResults.push([session]);
+    updateResults.push([{ ...session, status: 'claimed' }]);
+    selectResults.push([{ id: 'site-1' }]);
+    expect((await redeem()).status).toBe(200);
+
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0]!.set).toMatchObject({ status: 'claimed', codeEncrypted: null });
+    const leaves = collectSqlLeafStrings(updateCalls[0]!.where);
+    expect(leaves).toContain('supportSessions.status');
+    expect(leaves).toContain('pending');
+    expect(leaves).toContain('supportSessions.codeHash');
+    expect(leaves).toContain(hashSupportCode(CODE));
+  });
+
   it('hashes the code before lookup — the plaintext is never queried', async () => {
     selectResults.push([]);
     await redeem();
@@ -881,7 +967,7 @@ describe('GET /download/:platform', () => {
     // A 302 would hand the browser GitHub's filename and lose the code.
     expect(res.status).toBe(200);
     expect(getGithubAgentUrl).toHaveBeenCalledWith('windows', 'amd64');
-    expect(fetchMock).toHaveBeenCalledWith('https://gh.test/breeze-agent-windows-amd64.exe');
+    expect(fetchMock).toHaveBeenCalledWith('https://gh.test/breeze-agent-windows-amd64.exe', { signal: expect.any(AbortSignal) });
     // Under mode 'off' the trust gate must short-circuit entirely: no
     // capability evaluation, and no second select for the org's partner id —
     // only the one lookup-by-code select above.
@@ -1008,9 +1094,199 @@ describe('GET /download/:platform', () => {
 
     const res = await download();
     expect(res.status).toBe(200);
-    expect(getPresignedUrl).toHaveBeenCalledWith('agent/breeze-agent-windows-amd64.exe');
-    expect(fetchMock).toHaveBeenCalledWith('https://s3.test/agent.exe');
+    expect(getPresignedUrl).toHaveBeenCalledWith('agent/breeze-agent-windows-amd64.exe', undefined, expect.any(AbortSignal));
+    expect(fetchMock).toHaveBeenCalledWith('https://s3.test/agent.exe', { signal: expect.any(AbortSignal) });
     expect(res.headers.get('Content-Disposition'))
       .toBe('attachment; filename="breeze-support-234567892-us.2breeze.app.exe"');
+  });
+
+  it('refuses at the download cap before fetching the upstream binary', async () => {
+    const savedCap = process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT;
+    const { getPublicDownloadStats } = await import('../services/publicDownloadResponses');
+    // No free slot: earlier tests may leave bodies unread, so cap at what is open now.
+    process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT = String(Math.max(1, getPublicDownloadStats().inFlight));
+    const occupy = getPublicDownloadStats().inFlight === 0
+      ? (await import('../services/publicDownloadResponses')).tryAcquirePublicDownloadSlot()
+      : null;
+    try {
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      const res = await download();
+      expect(res.status).toBe(503);
+      expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      occupy?.release();
+      if (savedCap === undefined) delete process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT;
+      else process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT = savedCap;
+    }
+  });
+
+  it('cancels the body of a non-ok upstream response and gives its download slot back', async () => {
+    const { getPublicDownloadStats } = await import('../services/publicDownloadResponses');
+    const before = getPublicDownloadStats().inFlight;
+    let cancelled = false;
+    fetchMock.mockResolvedValue(new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode('not found'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }), { status: 404 }));
+    selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+    const res = await download();
+    expect(res.status).toBe(503);
+    expect(cancelled).toBe(true);
+    expect(getPublicDownloadStats().inFlight).toBe(before);
+  });
+
+  it('counts against the process-wide cap on download responses in flight', async () => {
+    const savedCap = process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT;
+    // Earlier tests in this file leave bodies unread (their slots return when
+    // collected), so allow exactly one more than are open now.
+    const { getPublicDownloadStats } = await import('../services/publicDownloadResponses');
+    process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT = String(getPublicDownloadStats().inFlight + 1);
+    const upstreamCancelled: boolean[] = [];
+    fetchMock.mockImplementation(async () => {
+      const index = upstreamCancelled.push(false) - 1;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(new Uint8Array([0x4d, 0x5a, 0x90]));
+          controller.close();
+        },
+        cancel() {
+          upstreamCancelled[index] = true;
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-length': '3' } });
+    });
+    try {
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+      const first = await download();
+      expect(first.status).toBe(200);
+
+      const second = await download();
+      expect(second.status).toBe(503);
+      expect(Number(second.headers.get('Retry-After'))).toBeGreaterThan(0);
+      // Refused before any upstream fetch was opened.
+      expect(upstreamCancelled).toHaveLength(1);
+
+      // Reading the first response to the end frees its slot.
+      expect(new Uint8Array(await first.arrayBuffer())).toEqual(new Uint8Array([0x4d, 0x5a, 0x90]));
+      const third = await download();
+      expect(third.status).toBe(200);
+      await third.body?.cancel();
+    } finally {
+      if (savedCap === undefined) delete process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT;
+      else process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT = savedCap;
+    }
+  });
+  describe('an upstream call that stalls before responding does not hold the download slot', () => {
+    const inFlight = async () =>
+      (await import('../services/publicDownloadResponses')).getPublicDownloadStats().inFlight;
+    // An upstream that never answers: it settles only when the caller aborts.
+    const stalled = (signal?: AbortSignal | null) =>
+      new Promise<never>((_resolve, reject) => {
+        if (!signal) return;
+        if (signal.aborted) reject(signal.reason);
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('gives the slot back when the client goes away during the upstream fetch', async () => {
+      const before = await inFlight();
+      fetchMock.mockImplementation(((_url: string, init?: RequestInit) => stalled(init?.signal)) as never);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      const client = new AbortController();
+      void supportPublicRoutes.request(`/download/windows?code=${CODE}`, { signal: client.signal });
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(await inFlight()).toBe(before + 1);
+
+      client.abort();
+      await vi.waitFor(async () => expect(await inFlight()).toBe(before), { timeout: 500 });
+    });
+
+    it('gives the slot back when the client goes away during the object-storage check', async () => {
+      getBinarySource.mockReturnValue('local');
+      isS3Configured.mockReturnValue(true);
+      const before = await inFlight();
+      getPresignedUrl.mockImplementation(((_key: string, _ttl?: number, signal?: AbortSignal) => stalled(signal)) as never);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      const client = new AbortController();
+      void supportPublicRoutes.request(`/download/windows?code=${CODE}`, { signal: client.signal });
+      await vi.waitFor(() => expect(getPresignedUrl).toHaveBeenCalled());
+      expect(await inFlight()).toBe(before + 1);
+
+      client.abort();
+      await vi.waitFor(async () => expect(await inFlight()).toBe(before), { timeout: 500 });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('gives the slot back when the upstream fetch passes the pre-response deadline', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const before = await inFlight();
+      fetchMock.mockImplementation(((_url: string, init?: RequestInit) => stalled(init?.signal)) as never);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      const pending = download();
+      for (let i = 0; i < 50 && !fetchMock.mock.calls.length; i++) await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalled();
+      expect(await inFlight()).toBe(before + 1);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await inFlight()).toBe(before);
+      expect((await pending).status).toBe(503);
+    });
+
+    it('does not cut a body that is already streaming when the deadline passes', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let seen: AbortSignal | null | undefined;
+      fetchMock.mockImplementation((async (_url: string, init?: RequestInit) => {
+        seen = init?.signal;
+        return new Response(new Uint8Array([0x4d, 0x5a, 0x90]), { status: 200, headers: { 'content-length': '3' } });
+      }) as never);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      const res = await download();
+      expect(res.status).toBe(200);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(seen).toBeInstanceOf(AbortSignal);
+      expect(seen?.aborted).toBe(false);
+      await res.body?.cancel();
+    });
+  });
+
+  describe('HEAD on the proxied download', () => {
+    it('is refused at the download cap without opening an upstream fetch, like GET', async () => {
+      const savedCap = process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT;
+      const mod = await import('../services/publicDownloadResponses');
+      process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT = String(Math.max(1, mod.getPublicDownloadStats().inFlight));
+      const occupy = mod.getPublicDownloadStats().inFlight === 0 ? mod.tryAcquirePublicDownloadSlot() : null;
+      try {
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+        const res = await supportPublicRoutes.request(`/download/windows?code=${CODE}`, { method: 'HEAD' });
+        expect(res.status).toBe(503);
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        occupy?.release();
+        if (savedCap === undefined) delete process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT;
+        else process.env.PUBLIC_DOWNLOAD_MAX_IN_FLIGHT = savedCap;
+      }
+    });
+
+    it('below the cap answers with the download headers and gives its slot back', async () => {
+      const { getPublicDownloadStats } = await import('../services/publicDownloadResponses');
+      const before = getPublicDownloadStats().inFlight;
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+      const res = await supportPublicRoutes.request(`/download/windows?code=${CODE}`, { method: 'HEAD' });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Length')).toBe('3');
+      expect(res.headers.get('Content-Disposition'))
+        .toBe('attachment; filename="breeze-support-234567892-us.2breeze.app.exe"');
+      expect(getPublicDownloadStats().inFlight).toBe(before);
+    });
   });
 });

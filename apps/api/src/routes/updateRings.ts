@@ -5,21 +5,45 @@ import { and, eq, sql, desc, asc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   patchPolicies,
-  patchApprovals,
   patchJobs,
   patches,
   devicePatches,
 } from '../db/schema';
 import { resolveRingDeviceCountsWithWarnings, resolveRingDeviceIdsWithWarnings } from './updateRingsHelpers';
+import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
 import { getPagination, inferPatchOs } from './patches/helpers';
+import {
+  catalogEffectiveDescriptionSql,
+  catalogEffectiveIdentitySql,
+  catalogEffectiveRequiresRebootSql,
+  catalogRowVisibleSql,
+} from '../services/patchReportedAttributes';
+import { resolveOutstandingDeviceScope } from '../services/patchOutstandingDevices';
+import { SHARED_PATCH_CATEGORY_SQL, SHARED_PATCH_SEVERITY_SQL } from '../services/patchSeverityOverlay';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
+import {
+  cancelQueuedRingPatchWork,
+  type RingQueuedWorkCancellation,
+  type RingQueuedWorkCancelReason,
+} from '../services/updateRingQueuedWork';
+import {
+  manualDecisionScope,
+  resolveLatestManualDecisions,
+  selectRingScopedApprovalRows,
+} from '../services/patchManualDecisions';
 import { PERMISSIONS } from '../services/permissions';
 import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   canManagePartnerWidePolicies,
 } from '../services/partnerWideAccess';
-import { ringAutoApproveSchema, mergeRingAutoApproveWrite } from '@breeze/shared/validators';
+import {
+  ringAutoApproveSchema,
+  ringAppRulesSchema,
+  ringFeatureUpdatesSchema,
+  DEFAULT_RING_FEATURE_UPDATES,
+  mergeRingAutoApproveWrite,
+} from '@breeze/shared/validators';
 
 // Typed default for a ring's autoApprove JSONB (#1317). A freshly created or
 // auto-provisioned ring auto-approves nothing until an operator opts in.
@@ -50,6 +74,21 @@ updateRingRoutes.use('*', authMiddleware);
  * scope (epic #2135; security review 2026-08-16 §1.1 #3). Returns a 403 body
  * for the caller to return, or null when the write may proceed.
  */
+function cancelledWorkPayload(cancelled: RingQueuedWorkCancellation) {
+  return {
+    cancelledPatchJobCount: cancelled.cancelledJobIds.length,
+    cancelledDeviceInstallCount: cancelled.cancelledInstallCount,
+  };
+}
+
+function cancelledWorkAuditDetails(cancelled: RingQueuedWorkCancellation, reason: RingQueuedWorkCancelReason) {
+  return {
+    ...cancelledWorkPayload(cancelled),
+    cancelledPatchJobIds: cancelled.cancelledJobIds,
+    cancelReason: reason,
+  };
+}
+
 function partnerWideRingWriteDenial(
   c: any,
   auth: { scope: 'system' | 'partner' | 'organization'; partnerOrgAccess?: 'all' | 'selected' | 'none' | null },
@@ -101,7 +140,7 @@ const listRingsSchema = z.object({
   partnerId: z.string().guid().optional(),
 });
 
-const categoryRuleSchema = z.object({
+export const categoryRuleSchema = z.object({
   category: z.string().max(100).refine((c) => c.trim().toLowerCase() !== 'third_party_app', {
     message: "The 'third_party_app' category rule was replaced by autoApprove.thirdPartyApps on the ring.",
   }),
@@ -126,6 +165,10 @@ const createRingSchema = z.object({
   // Ring-level auto-approval gate (#1317). Typed shape replaces the old
   // free-form record so the ring owns approval rules with validated severities.
   autoApprove: ringAutoApproveSchema.optional(),
+  // Per-app block/pin rules (#8184). Omitted on update leaves the column alone.
+  appRules: ringAppRulesSchema.optional(),
+  // Windows feature-release policy; omitted on create = block.
+  featureUpdates: ringFeatureUpdatesSchema.optional(),
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -142,6 +185,10 @@ const updateRingSchema = z.object({
   categoryRules: z.array(categoryRuleSchema).optional(),
   // Ring-level auto-approval gate (#1317). See createRingSchema.
   autoApprove: ringAutoApproveSchema.optional(),
+  // Per-app block/pin rules (#8184). Omitted on update leaves the column alone.
+  appRules: ringAppRulesSchema.optional(),
+  // Windows feature-release policy; omitted on update leaves the column alone.
+  featureUpdates: ringFeatureUpdatesSchema.optional(),
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -204,6 +251,9 @@ updateRingRoutes.get(
         excludeCategories: patchPolicies.excludeCategories,
         autoApprove: patchPolicies.autoApprove,
         categoryRules: patchPolicies.categoryRules,
+        // Read-only until W02 adds a writer (#8184).
+        appRules: patchPolicies.appRules,
+        featureUpdates: patchPolicies.featureUpdates,
         targets: patchPolicies.targets,
         createdAt: patchPolicies.createdAt,
         updatedAt: patchPolicies.updatedAt,
@@ -265,6 +315,8 @@ updateRingRoutes.post(
           ? mergeRingAutoApproveWrite(data.autoApprove, undefined)
           : DEFAULT_RING_AUTO_APPROVE,
         categoryRules: data.categoryRules ?? [],
+        appRules: data.appRules ?? [],
+        featureUpdates: data.featureUpdates ?? DEFAULT_RING_FEATURE_UPDATES,
         targets: data.targets ?? {},
         createdBy: auth.user.id,
       })
@@ -304,19 +356,18 @@ updateRingRoutes.get(
       return c.json({ error: 'Access denied' }, 403);
     }
 
-    // Get approval counts for this ring
-    const approvalCounts = await db
-      .select({
-        status: patchApprovals.status,
-        count: sql<number>`count(*)`,
-      })
-      .from(patchApprovals)
-      .where(and(eq(patchApprovals.partnerId, ring.partnerId), eq(patchApprovals.ringId, id)))
-      .groupBy(patchApprovals.status);
-
+    // Approval counts for this ring. Partner-wide (ring_id NULL) rows apply to
+    // every ring, so resolve latest-wins exactly like the evaluator (#9633).
+    const approvalRows = await selectRingScopedApprovalRows(ring.partnerId, id);
+    const { approved, declined } = resolveLatestManualDecisions(approvalRows, { ringId: id });
     const approvalSummary: Record<string, number> = {};
-    for (const row of approvalCounts) {
-      approvalSummary[row.status] = Number(row.count);
+    if (approved.size > 0) approvalSummary.approved = approved.size;
+    if (declined.size > 0) approvalSummary.rejected = declined.size;
+    // Non-decision statuses (pending/deferred) are ring-specific only.
+    for (const row of approvalRows) {
+      if (row.ringId !== id || row.status === 'approved' || row.status === 'rejected') continue;
+      if (approved.has(row.patchId) || declined.has(row.patchId)) continue;
+      approvalSummary[row.status] = (approvalSummary[row.status] ?? 0) + 1;
     }
 
     // Get recent jobs for this ring
@@ -390,7 +441,15 @@ updateRingRoutes.patch(
       updateFields.autoApprove = mergeRingAutoApproveWrite(data.autoApprove, existing.autoApprove);
     }
     if (data.categoryRules !== undefined) updateFields.categoryRules = data.categoryRules;
+    if (data.appRules !== undefined) updateFields.appRules = data.appRules;
+    if (data.featureUpdates !== undefined) updateFields.featureUpdates = data.featureUpdates;
     if (data.targets !== undefined) updateFields.targets = data.targets;
+
+    // Disabling a ring fails closed for every policy linked to it (#8909):
+    // report who is affected. Read before the write so a lookup failure leaves
+    // the ring untouched. The caller is a full-partner admin (gate above), so
+    // RLS does not narrow the count.
+    const linked = data.enabled === false ? await getRingLinkedPolicies(id) : null;
 
     const [updated] = await db
       .update(patchPolicies)
@@ -398,15 +457,31 @@ updateRingRoutes.patch(
       .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
       .returning();
 
+    // Disabling also cancels the ring's not-yet-dispatched patch work (#8909).
+    // AFTER the write, in this same request transaction: the write's row lock
+    // is what waits out in-flight dispatches (see updateRingQueuedWork.ts).
+    const cancelled = data.enabled === false
+      ? await cancelQueuedRingPatchWork(id, 'ring_disabled')
+      : null;
+
     writeRouteAudit(c, {
       orgId: null,
       action: 'update_ring.update',
       resourceType: 'update_ring',
       resourceId: id,
-      details: { partnerId: existing.partnerId, changes: Object.keys(data) },
+      details: {
+        partnerId: existing.partnerId,
+        changes: Object.keys(data),
+        ...(linked ? { linkedPolicyCount: linked.length, linkedPolicyIds: linked.map((p) => p.id) } : {}),
+        ...(cancelled ? cancelledWorkAuditDetails(cancelled, 'ring_disabled') : {}),
+      },
     });
 
-    return c.json(updated);
+    return c.json({
+      ...updated,
+      ...(linked ? linkedPolicyPayload(linked) : {}),
+      ...(cancelled ? cancelledWorkPayload(cancelled) : {}),
+    });
   }
 );
 
@@ -435,10 +510,17 @@ updateRingRoutes.delete(
     const deleteDenial = partnerWideRingWriteDenial(c, auth);
     if (deleteDenial) return deleteDenial.response;
 
+    // Read before the write so a lookup failure is a clean 500 with the ring untouched.
+    const linked = await getRingLinkedPolicies(id);
+
     await db
       .update(patchPolicies)
       .set({ enabled: false, updatedAt: new Date() })
       .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')));
+
+    // Cancel the ring's not-yet-dispatched patch work (#8909) — after the
+    // write, in this same transaction (see updateRingQueuedWork.ts).
+    const cancelled = await cancelQueuedRingPatchWork(id, 'ring_deleted');
 
     writeRouteAudit(c, {
       orgId: null,
@@ -446,10 +528,44 @@ updateRingRoutes.delete(
       resourceType: 'update_ring',
       resourceId: id,
       resourceName: existing.name,
-      details: { partnerId: existing.partnerId },
+      details: {
+        partnerId: existing.partnerId,
+        linkedPolicyCount: linked.length,
+        linkedPolicyIds: linked.map((p) => p.id),
+        ...cancelledWorkAuditDetails(cancelled, 'ring_deleted'),
+      },
     });
 
-    return c.json({ success: true });
+    return c.json({ success: true, ...linkedPolicyPayload(linked), ...cancelledWorkPayload(cancelled) });
+  }
+);
+
+// GET /update-rings/:id/linked-policies — policies a delete/disable would strand.
+// Full-partner admins only: RLS narrows org-policy visibility for restricted
+// partner users, which would silently undercount (#8909).
+updateRingRoutes.get(
+  '/:id/linked-policies',
+  requireScope('partner', 'system'),
+  requireUpdateRingRead,
+  zValidator('param', ringIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+
+    const [ring] = await db
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId })
+      .from(patchPolicies)
+      .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
+      .limit(1);
+
+    if (!ring) return c.json({ error: 'Update ring not found' }, 404);
+    if (auth.scope !== 'system' && auth.partnerId !== ring.partnerId) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+    const denial = partnerWideRingWriteDenial(c, auth);
+    if (denial) return denial.response;
+
+    return c.json(linkedPolicyPayload(await getRingLinkedPolicies(id)));
   }
 );
 
@@ -481,10 +597,10 @@ updateRingRoutes.get(
     // Effective per-patch severity/category for THIS ring's own assigned
     // device set (patchSeverityOverlay.ts): the trusted shared classification
     // when known, else the most recently reported value from one of the
-    // ring's own devices. `patches.severity`/`.category` alone stay
-    // 'unknown'/NULL forever for microsoft/apple/linux/custom sources, which
-    // used to make a severity filter here silently exclude the majority of a
-    // Windows-heavy fleet's patch volume, AND made the displayed
+    // ring's own devices. On microsoft/apple/linux/custom rows only the
+    // devices classify, so the shared values are not read there. Reading the
+    // shared columns alone used to make a severity filter here silently
+    // exclude the majority of a Windows-heavy fleet's patch volume, AND made the displayed
     // severity/category disagree with what patchEligibility.ts's
     // auto-approval check actually sees for the same patch.
     //
@@ -494,28 +610,65 @@ updateRingRoutes.get(
     // already used below for approval-status scoping — rather than the flat
     // per-row overlay fragment used where a query already joins one device's
     // `device_patches` row directly.
+    //
+    // A ring with no devices yet (#9930) has no device reports of its own, so
+    // it reads no device-reported severity/category at all: the trusted
+    // shared classification still shows, and everything else stays 'unknown'
+    // (Unrated). This is deliberate. It must not borrow the partner fleet's
+    // reports (that is not evidence about this ring), and it must not emit
+    // `device_id IN (NULL)`, which only matched nothing by accident.
     const { deviceIds: ringDeviceIds } = await resolveRingDeviceIdsWithWarnings(id);
-    const ringDeviceIdListSql = ringDeviceIds.length > 0
-      ? sql`(${sql.join(ringDeviceIds.map((deviceId) => sql`${deviceId}`), sql`, `)})`
-      : sql`(NULL)`;
-    const effectiveSeveritySql = sql<string>`COALESCE(NULLIF(${patches.severity}::text, 'unknown'), (
-      SELECT "device_patches"."reported_severity"::text
-      FROM "device_patches"
-      WHERE "device_patches"."patch_id" = "patches"."id"
-        AND "device_patches"."device_id" IN ${ringDeviceIdListSql}
-        AND "device_patches"."reported_severity" IS NOT NULL
-      ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
-      LIMIT 1
-    ), 'unknown')::patch_severity`;
-    const effectiveCategorySql = sql<string | null>`COALESCE(${patches.category}, (
-      SELECT "device_patches"."reported_category"
-      FROM "device_patches"
-      WHERE "device_patches"."patch_id" = "patches"."id"
-        AND "device_patches"."device_id" IN ${ringDeviceIdListSql}
-        AND "device_patches"."reported_category" IS NOT NULL
-      ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
-      LIMIT 1
-    ))`;
+    const ringHasDevices = ringDeviceIds.length > 0;
+    // The whole device set is one bound array parameter at each use. It is
+    // read by several correlated subqueries below; one parameter per device
+    // at each of them would reach PostgreSQL's 65,535 bind-parameter limit on
+    // a ring of a few thousand devices.
+    const ringDeviceIdArraySql = sql`${sql.param([...ringDeviceIds])}::uuid[]`;
+    const deviceReportedSeveritySql = ringHasDevices
+      ? sql`(
+        SELECT "device_patches"."reported_severity"::text
+        FROM "device_patches"
+        WHERE "device_patches"."patch_id" = "patches"."id"
+          AND "device_patches"."device_id" = ANY(${ringDeviceIdArraySql})
+          AND "device_patches"."reported_severity" IS NOT NULL
+        ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST, "device_patches"."id" DESC
+        LIMIT 1
+      )`
+      : sql`NULL::text`;
+    const effectiveSeveritySql = sql<string>`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, ${deviceReportedSeveritySql}, 'unknown')::patch_severity`;
+    // Provenance of the severity shown above (#9387): the reported_severity_source
+    // of the very row the fallback picked — same predicate, same ORDER BY with
+    // the same unique tiebreaker, so the two subqueries cannot land on
+    // different rows. NULL when the trusted shared classification supplied the
+    // value (it is not a device report) or nothing was reported. 'derived'
+    // drives the "derived" marker in the web.
+    const deviceReportedSeveritySourceSql = ringHasDevices
+      ? sql`(
+        SELECT "device_patches"."reported_severity_source"
+        FROM "device_patches"
+        WHERE "device_patches"."patch_id" = "patches"."id"
+          AND "device_patches"."device_id" = ANY(${ringDeviceIdArraySql})
+          AND "device_patches"."reported_severity" IS NOT NULL
+        ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST, "device_patches"."id" DESC
+        LIMIT 1
+      )`
+      : sql`NULL`;
+    const effectiveSeveritySourceSql = sql<string | null>`CASE
+      WHEN ${SHARED_PATCH_SEVERITY_SQL} IS NOT NULL THEN NULL
+      ELSE ${deviceReportedSeveritySourceSql}
+    END`;
+    const deviceReportedCategorySql = ringHasDevices
+      ? sql`(
+        SELECT "device_patches"."reported_category"
+        FROM "device_patches"
+        WHERE "device_patches"."patch_id" = "patches"."id"
+          AND "device_patches"."device_id" = ANY(${ringDeviceIdArraySql})
+          AND "device_patches"."reported_category" IS NOT NULL
+        ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
+        LIMIT 1
+      )`
+      : sql`NULL::text`;
+    const effectiveCategorySql = sql<string | null>`COALESCE(${SHARED_PATCH_CATEGORY_SQL}, ${deviceReportedCategorySql})`;
 
     // Mirror GET /patches (patches/list.ts): track the source predicate
     // separately so the per-source counts ignore the source filter and the
@@ -527,16 +680,38 @@ updateRingRoutes.get(
       conditions.push(sourcePredicate);
     }
     if (query.severity) conditions.push(sql`${effectiveSeveritySql} = ${query.severity}`);
+    // Same visibility as GET /patches (patchReportedAttributes.ts): a partner
+    // sees only catalog rows a device in its own organizations reported;
+    // system scope keeps the whole catalog.
+    const callerDeviceScope = resolveOutstandingDeviceScope(auth, {});
+    if (auth.scope !== 'system') {
+      conditions.push(catalogRowVisibleSql(callerDeviceScope));
+    }
+    // Reboot flag and description from this ring's own devices' reports (the
+    // reboot flag else the shared value, the description else none); a ring
+    // with no devices borrows no reports, as above.
+    const ringDeviceScope = ringHasDevices
+      ? [sql`${devicePatches.deviceId} = ANY(${ringDeviceIdArraySql})`]
+      : null;
+    // Identity from the ring's devices, else from the caller's own devices,
+    // per patch: never a label another tenant's device chose
+    // (patchReportedAttributes.ts).
+    const identity = catalogEffectiveIdentitySql(ringDeviceScope, callerDeviceScope);
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const patchList = await db
       .select({
         id: patches.id,
-        title: patches.title,
-        description: patches.description,
+        title: identity.title,
+        description: catalogEffectiveDescriptionSql(ringDeviceScope),
         source: patches.source,
+        // Catalog identity — the web's PatchList shows version/externalId as
+        // the disambiguator when titles collide (#9533, #9930), same as GET /patches.
+        externalId: patches.externalId,
+        version: identity.version,
         severity: effectiveSeveritySql,
+        severitySource: effectiveSeveritySourceSql,
         category: effectiveCategorySql,
         osTypes: patches.osTypes,
         // Same device-derived OS hint as GET /patches (list.ts): the most
@@ -552,8 +727,8 @@ updateRingRoutes.get(
           ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
           LIMIT 1
         )`,
-        releaseDate: patches.releaseDate,
-        requiresReboot: patches.requiresReboot,
+        releaseDate: identity.releaseDate,
+        requiresReboot: catalogEffectiveRequiresRebootSql(ringDeviceScope),
         downloadSizeMb: patches.downloadSizeMb,
         createdAt: patches.createdAt,
       })
@@ -591,26 +766,21 @@ updateRingRoutes.get(
     };
     for (const row of sourceCounts) counts[row.source] = Number(row.count);
 
-    // Get ring-scoped approval statuses
+    // Ring + partner-wide approvals, resolved latest-wins like the evaluator
+    // (#9633). approvalScope says whether the winning decision is this ring's
+    // own row or the partner-wide one.
     const patchIdsInPage = patchList.map((p) => p.id);
-    let ringApprovals: Record<string, string> = {};
+    const ringDecisions = new Map<string, { status: 'approved' | 'rejected'; scope: 'ring' | 'partner' }>();
 
     if (patchIdsInPage.length > 0) {
-      const approvals = await db
-        .select({
-          patchId: patchApprovals.patchId,
-          status: patchApprovals.status,
-        })
-        .from(patchApprovals)
-        .where(
-          and(
-            eq(patchApprovals.partnerId, ring.partnerId),
-            eq(patchApprovals.ringId, id),
-            inArray(patchApprovals.patchId, patchIdsInPage)
-          )
-        );
-
-      ringApprovals = Object.fromEntries(approvals.map((a) => [a.patchId, a.status]));
+      const approvals = await selectRingScopedApprovalRows(ring.partnerId, id, patchIdsInPage);
+      const { approved, declined } = resolveLatestManualDecisions(approvals, { ringId: id });
+      for (const patchId of declined) {
+        ringDecisions.set(patchId, { status: 'rejected', scope: manualDecisionScope(approvals, id, patchId, 'rejected') });
+      }
+      for (const patchId of approved) {
+        ringDecisions.set(patchId, { status: 'approved', scope: manualDecisionScope(approvals, id, patchId, 'approved') });
+      }
     }
 
     const data = patchList.map((patch) => ({
@@ -618,7 +788,8 @@ updateRingRoutes.get(
       // Derived scalar `os` — same field GET /patches returns; the web's
       // normalizePatch reads this to render the OS column (#2215).
       os: inferPatchOs(patch.osTypes, patch.source, patch.inferredOs),
-      approvalStatus: ringApprovals[patch.id] || 'pending',
+      approvalStatus: ringDecisions.get(patch.id)?.status ?? 'pending',
+      approvalScope: ringDecisions.get(patch.id)?.scope ?? null,
     }));
 
     return c.json({
@@ -669,19 +840,9 @@ updateRingRoutes.get(
       });
     }
 
-    // Get ring-approved patch IDs (partner-scoped)
-    const approvedPatches = await db
-      .select({ patchId: patchApprovals.patchId })
-      .from(patchApprovals)
-      .where(
-        and(
-          eq(patchApprovals.partnerId, ring.partnerId),
-          eq(patchApprovals.ringId, id),
-          eq(patchApprovals.status, 'approved')
-        )
-      );
-
-    const approvedPatchIds = approvedPatches.map((a) => a.patchId);
+    // Ring-approved patch IDs: ring + partner-wide rows, latest-wins (#9633).
+    const approvalRows = await selectRingScopedApprovalRows(ring.partnerId, id);
+    const approvedPatchIds = [...resolveLatestManualDecisions(approvalRows, { ringId: id }).approved];
 
     if (approvedPatchIds.length === 0) {
       return c.json({

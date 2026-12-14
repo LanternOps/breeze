@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, desc, gte, lte, sql, inArray } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { backupSnapshotFiles, backupSnapshots, restoreJobs, devices, deviceCommands } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
+import { backupSnapshots, restoreJobs, devices, deviceCommands } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
@@ -13,7 +13,10 @@ import { backupReadCredentialPayload } from '../../services/backupCommandCredent
 import { resolveScopedOrgId } from './helpers';
 import { attachDeviceNames, restoreModeFromTargetConfig } from './deviceNames';
 import { restoreListSchema, restoreSchema } from './schemas';
-import { resolveSelectedSnapshotPaths, selectedSnapshotPathError } from '../../services/backupSelectedPaths';
+import { selectedSnapshotPathError } from '../../services/backupSelectedPaths';
+import { IndexQueryTimeoutError, resolveSelectedSnapshotPathsInDb } from '../../services/backupSnapshotBrowse';
+import { readSnapshotIndexView } from '../../services/backupSnapshotIndexView';
+import { requestFileIndexHydrationAfterContext } from './fileIndexHydrationRequest';
 import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
@@ -21,8 +24,10 @@ import {
 import { BareMetalRecoveryError, cancelBareMetalRecovery } from '../../services/bareMetalRecoveryService';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { randomUUID } from 'node:crypto';
 import { checkRestoreIntegrityRequest, recordRequestAuthorization, restoreIntegrityResponse } from './restoreIntegrityGate';
+import { checkpointRestoreRefusal, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 
 export const restoreRoutes = new Hono();
 
@@ -60,10 +65,10 @@ async function markRestoreJobFailed(orgId: string, restoreJobId: string, error: 
         completedAt: now,
         updatedAt: now,
         targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
-          'error', ${error},
+          'error', ${error}::text,
           'result', jsonb_build_object(
             'status', 'failed',
-            'error', ${error}
+            'error', ${error}::text
           )
         )`,
       })
@@ -216,6 +221,20 @@ restoreRoutes.post(
 
     const payload = c.req.valid('json');
 
+    // #12638: a volume-root target writes every file from that volume back
+    // over its original (the helper keeps each file's full path beneath the
+    // target). This server cannot tell which volume the files came from, so
+    // any root is refused here, before anything is created, unless the
+    // request confirms it: helpers that predate allowOverwriteOriginals
+    // would overwrite without asking.
+    if (payload.targetPath && isVolumeRootRestoreTarget(payload.targetPath) && !payload.allowOverwriteOriginals) {
+      return c.json({
+        error: `${payload.targetPath.trim()} is the root of a drive or share. If the files came from it, restoring there writes each one back over its original. `
+          + 'Choose a new, empty folder instead, or set allowOverwriteOriginals to confirm overwriting the originals.',
+        code: RESTORE_WOULD_OVERWRITE_ORIGINALS,
+      }, 400);
+    }
+
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'snapshot', id: payload.snapshotId, role: 'source' },
       payload.deviceId
@@ -240,23 +259,40 @@ restoreRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, payload.restoreType);
+      if (refusal) return c.json(refusal, 409);
+    }
+
     let selectedPaths: string[] = [];
     if (payload.restoreType === 'selective') {
-      const snapshotFiles = await db
-        .select({ id: backupSnapshotFiles.id, sourcePath: backupSnapshotFiles.sourcePath })
-        .from(backupSnapshotFiles)
-        .where(eq(backupSnapshotFiles.snapshotDbId, snapshot.id));
-
-      if (snapshotFiles.length === 0) {
-        return c.json({ error: 'Selective restore is unavailable for snapshots without indexed files' }, 409);
+      // The browse tree shows forward-slash paths; map each selection back to
+      // the stored original the agent indexed (and matches against), and each
+      // folder to its stored-form prefix. The index is read in pages (#11026).
+      let resolution: Awaited<ReturnType<typeof resolveSelectedSnapshotPathsInDb>>;
+      try {
+        resolution = await resolveSelectedSnapshotPathsInDb(snapshot.id, payload.selectedPaths ?? []);
+      } catch (err) {
+        // The walk is bounded (SELECTION_WALK_DEADLINE_MS); past it the honest
+        // answer is "try again", and nothing has been created yet.
+        if (err instanceof IndexQueryTimeoutError) {
+          return c.json({
+            error: 'Resolving the selected files took too long. Try again in a moment, or select fewer folders.',
+            code: 'index_query_timeout',
+          }, 503);
+        }
+        throw err;
       }
 
-      // The browse tree shows forward-slash paths; map each selection back to
-      // the stored original the agent indexed (and matches against).
-      const resolution = resolveSelectedSnapshotPaths(
-        payload.selectedPaths ?? [],
-        snapshotFiles.map((row) => row.sourcePath)
-      );
+      if (!resolution.ok && resolution.reason === 'no_readable_index') {
+        // #11026: a snapshot that has files but no index yet builds one, so
+        // the selection can be made once its list is ready.
+        const index = await readSnapshotIndexView(snapshot.id, orgId);
+        if (index?.shouldRequestHydration) {
+          requestFileIndexHydrationAfterContext(snapshot.id, 'browse');
+        }
+        return c.json({ error: 'Selective restore is unavailable for snapshots without indexed files', code: 'index_unavailable' }, 409);
+      }
       if (!resolution.ok) {
         return c.json({ error: selectedSnapshotPathError(resolution) }, 400);
       }
@@ -352,7 +388,7 @@ restoreRoutes.post(
     let responseRow = row;
 
     try {
-      const { command, error } = await runInOrg(orgId, () =>
+      const { command, error, refusal } = await runInOrg(orgId, () =>
         queueCommandForExecution(
           row.deviceId,
           CommandTypes.BACKUP_RESTORE,
@@ -361,6 +397,9 @@ restoreRoutes.post(
             snapshotId: snapshot.snapshotId,
             targetPath: row.targetPath ?? '',
             selectedPaths,
+            // Sent only when set: an absent flag is what every older server
+            // sends, and the helper then refuses to overwrite originals.
+            ...(payload.allowOverwriteOriginals ? { allowOverwriteOriginals: true } : {}),
             // A reference only: the destination is resolved when the command
             // is delivered, so it is never written to the command row.
             ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
@@ -388,6 +427,7 @@ restoreRoutes.post(
           },
           result: 'failure',
         });
+        if (isTenantInactiveRefusal({ refusal })) return tenantInactiveRefusalResponse(c);
         return c.json({ error }, mapDispatchErrorStatus(error) as any);
       }
 
@@ -428,7 +468,8 @@ restoreRoutes.post(
         responseRow = updatedRestoreJob;
       }
     } catch (err) {
-      const error = err instanceof Error ? err.message : 'Failed to dispatch restore command to agent';
+      // A fixed message: target_config is tenant-readable, the raw error goes to the log.
+      const error = 'Failed to dispatch restore command to agent';
       console.error('[BackupRestore] Failed to dispatch restore:', err);
       recordBackupDispatchFailure('manual_restore', 'enqueue_failed');
       await markRestoreJobFailed(orgId, row.id, error);
@@ -457,6 +498,7 @@ restoreRoutes.post(
         snapshotId: snapshot.id,
         deviceId: row.deviceId,
         restoreType: row.restoreType,
+        ...(payload.allowOverwriteOriginals ? { allowOverwriteOriginals: true } : {}),
       },
     });
 
@@ -534,10 +576,10 @@ restoreRoutes.post(
           completedAt: now,
           updatedAt: now,
           targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
-            'error', ${reason},
+            'error', ${reason}::text,
             'result', jsonb_build_object(
               'status', 'cancelled',
-              'error', ${reason}
+              'error', ${reason}::text
             )
           )`,
         })
@@ -556,12 +598,14 @@ restoreRoutes.post(
     if (rebuildRecoveryId) {
       // Free the device's recovery slot so the next rebuild isn't refused.
       try {
-        await cancelBareMetalRecovery({
+        // Savepoint so a failed statement rolls back and the request transaction
+        // survives this catch (#11203).
+        await withDbTransaction(async () => cancelBareMetalRecovery({
           recoveryId: rebuildRecoveryId,
           orgId,
           userId: auth?.user?.id ?? null,
           reason,
-        });
+        }));
       } catch (err) {
         // invalid_state = recovery already terminal, which is the goal state.
         if (!(err instanceof BareMetalRecoveryError && err.code === 'invalid_state')) {
@@ -679,6 +723,13 @@ function toRestoreResponse(row: typeof restoreJobs.$inferSelect) {
     selectedPaths: row.selectedPaths ?? [],
     status: row.status,
     targetPath: row.targetPath ?? null,
+    // #12736: the folder the device wrote the files under, each keeping its
+    // full original path beneath it — with no targetPath, the backup
+    // helper's staging folder, never the original locations. Null until the
+    // device reports it, and from a helper that predates the field.
+    restoredTo: typeof resultDetails?.restoredTo === 'string' && resultDetails.restoredTo.trim()
+      ? resultDetails.restoredTo
+      : null,
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,

@@ -2,6 +2,13 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// This suite drives webhook writes, so the caller can read webhooks and manage
+// them (organizations:write). Read-only behaviour is covered in
+// WebhooksPage.permissions.test.tsx.
+const GRANTED = vi.hoisted(() => new Set(['webhooks:read', 'organizations:write']));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => GRANTED.has(`${r}:${a}`) }),
+}));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() };
@@ -23,7 +30,7 @@ const WEBHOOK = {
   orgId: 'org-1',
   name: 'Alert relay',
   url: 'https://hooks.example.com/alerts',
-  events: ['alert.created'],
+  events: ['alert.triggered'],
   status: 'active',
   hasSecret: true,
 };
@@ -76,6 +83,10 @@ describe('WebhooksPage delete confirmation (#3531)', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Delete Webhook' })).toBeNull());
     expect(listFetches()).toBe(2);
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    // #9950: delete used to close the modal with no success toast.
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', message: 'Webhook "Alert relay" deleted' }),
+    );
   });
 
   it('delete 404 (already gone): toasts, closes the modal, and refetches the list (sweep A2)', async () => {

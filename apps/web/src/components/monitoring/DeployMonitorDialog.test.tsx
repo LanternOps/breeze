@@ -1,10 +1,15 @@
-import '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeployMonitorDialog from './DeployMonitorDialog';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// `canManagePartnerWide` as /users/me reports it (the server's canManagePartnerWidePolicies).
+const authState = vi.hoisted(() => ({ user: { canManagePartnerWide: true as boolean | undefined } }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
@@ -18,6 +23,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
 describe('DeployMonitorDialog (#5289)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.user.canManagePartnerWide = true;
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site Policy' }] });
       if (input.startsWith('/orgs/sites')) return json({ data: [{ id: 'site-1', name: 'HQ' }] });
@@ -102,5 +108,162 @@ describe('DeployMonitorDialog (#5289)', () => {
     const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === 'POST');
     const body = JSON.parse((call![1] as RequestInit).body as string);
     expect(body.createPolicyFor.targetId).toBe('org-store-1');
+  });
+  it('loads both ownership scopes for a partner-wide monitor and preserves both optgroups', async () => {
+    fetchMock.mockImplementation(async (url) => json({ data: url.startsWith('/groups') ? [
+      { id: 'partner-g', name: 'All servers', ownerScope: 'partner' },
+      { id: 'org-g', name: 'Office servers', ownerScope: 'organization' },
+    ] : [] }));
+    render(<DeployMonitorDialog monitorId="m1" orgId={null} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/groups?ownerScope=all'));
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'device_group' } });
+    expect(await screen.findByRole('group', { name: 'All orgs (partner-wide)' })).toHaveTextContent('All servers');
+    expect(screen.getByRole('group', { name: 'Organization groups' })).toHaveTextContent('Office servers');
+  });
+
+  it.each(['response', 'network'] as const)('shows an inline groups error for a %s failure', async (failure) => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith('/groups')) {
+        if (failure === 'network') throw new Error('Network unavailable');
+        return json({}, false, 502);
+      }
+      return json({ data: [] });
+    });
+    render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'device_group' } });
+    expect(await screen.findByTestId('deploy-monitor-groups-error')).toHaveTextContent("Couldn't load device groups.");
+    expect(screen.getByTestId('deploy-monitor-groups-error')).toHaveClass('text-destructive');
+    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'site' } });
+    expect(screen.queryByTestId('deploy-monitor-groups-error')).not.toBeInTheDocument();
+  });
+
+  it('keeps an empty successful groups response free of errors', async () => {
+    fetchMock.mockResolvedValue(json({ data: [] }));
+    render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'device_group' } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/groups?ownerScope=all'));
+    expect(screen.queryByTestId('deploy-monitor-groups-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('deploy-monitor-target-select').children).toHaveLength(1);
+  });
+
+  it('keeps the plain groups endpoint for an org-owned monitor', async () => {
+    render(<DeployMonitorDialog monitorId="m1" orgId="org1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/groups'));
+    expect(fetchMock).not.toHaveBeenCalledWith('/groups?ownerScope=all');
+  });
+
+  describe('opened from a group (preselectedGroupId)', () => {
+    const monitors = [
+      { id: 'm-org', name: 'Disk space', orgId: 'org1' },
+      { id: 'm-partner', name: 'CPU load', orgId: null },
+    ];
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return json({}, true, 201);
+        if (input.startsWith('/monitor-definitions')) return json({ data: monitors });
+        if (input.startsWith('/groups')) return json({ data: [{ id: 'group-1', name: 'Workstations', ownerScope: 'organization' }] });
+        return json({ data: [] });
+      });
+    });
+
+    it('opens on a new policy for the device group with that group selected', async () => {
+      render(<DeployMonitorDialog preselectedGroupId="group-1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+      expect(screen.getByTestId('deploy-monitor-mode-new')).toBeChecked();
+      expect(screen.getByTestId('deploy-monitor-level-select')).toHaveValue('device_group');
+      await waitFor(() => expect(screen.getByTestId('deploy-monitor-target-select')).toHaveValue('group-1'));
+    });
+
+    it('asks which monitor to deploy and attaches the chosen one to the group', async () => {
+      const onDeployed = vi.fn();
+      render(<DeployMonitorDialog preselectedGroupId="group-1" open onClose={vi.fn()} onDeployed={onDeployed} />);
+      const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+      expect(fetchMock).toHaveBeenCalledWith('/monitor-definitions');
+      expect(screen.getByTestId('deploy-monitor-submit')).toBeDisabled();
+      await waitFor(() => expect(picker.querySelectorAll('option')).toHaveLength(3));
+      fireEvent.change(picker, { target: { value: 'm-org' } });
+      await waitFor(() => expect(screen.getByTestId('deploy-monitor-target-select')).toHaveValue('group-1'));
+      fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+
+      await waitFor(() => expect(onDeployed).toHaveBeenCalled());
+      const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === 'POST');
+      expect(call![0]).toBe('/monitor-definitions/m-org/attachments');
+      expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({
+        createPolicyFor: { level: 'device_group', targetId: 'group-1', name: 'Monitors — Workstations' },
+      });
+    });
+
+    describe('offers only monitors the server accepts on the group', () => {
+      const owned = [
+        { id: 'm-org1', name: 'Disk space', orgId: 'org1' },
+        { id: 'm-org2', name: 'Memory', orgId: 'org2' },
+        { id: 'm-partner', name: 'CPU load', orgId: null },
+      ];
+      const serveMonitors = (list: typeof owned) => fetchMock.mockImplementation(async (input: string) => {
+        if (input.startsWith('/monitor-definitions')) return json({ data: list });
+        if (input.startsWith('/groups')) return json({ data: [{ id: 'group-1', name: 'Workstations', ownerScope: 'organization' }] });
+        return json({ data: [] });
+      });
+      const optionValues = (picker: HTMLElement) =>
+        Array.from(picker.querySelectorAll('option')).map((option) => option.value).filter(Boolean);
+
+      it('lists only partner-wide monitors for a partner-wide group', async () => {
+        serveMonitors(owned);
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'partner', orgId: null }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+        await waitFor(() => expect(optionValues(picker)).toEqual(['m-partner']));
+      });
+
+      it("lists the group organization's monitors and partner-wide monitors for an organization group", async () => {
+        serveMonitors(owned);
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'organization', orgId: 'org1' }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+        await waitFor(() => expect(optionValues(picker)).toEqual(['m-org1', 'm-partner']));
+      });
+
+      it('leaves out partner-wide monitors, and says so, for a caller who may not deploy them (#13450)', async () => {
+        authState.user.canManagePartnerWide = false;
+        serveMonitors(owned);
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'organization', orgId: 'org1' }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+        await waitFor(() => expect(optionValues(picker)).toEqual(['m-org1']));
+        expect(screen.getByTestId('deploy-monitor-partner-wide-hidden')).toHaveTextContent(
+          i18n.t('monitoring:deploy.partnerWideMonitorsHidden'),
+        );
+      });
+
+      it('says nothing about partner-wide monitors to a caller who may deploy them', async () => {
+        serveMonitors(owned);
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'organization', orgId: 'org1' }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        const picker = await screen.findByTestId('deploy-monitor-monitor-select');
+        await waitFor(() => expect(optionValues(picker)).toEqual(['m-org1', 'm-partner']));
+        expect(screen.queryByTestId('deploy-monitor-partner-wide-hidden')).not.toBeInTheDocument();
+      });
+
+      it('says why no monitor is offered for a partner-wide group', async () => {
+        serveMonitors(owned.filter((monitor) => monitor.orgId !== null));
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'partner', orgId: null }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        expect(await screen.findByTestId('deploy-monitor-no-monitors')).toHaveTextContent(
+          i18n.t('monitoring:deploy.noMonitorsForPartnerGroup'),
+        );
+      });
+
+      it('says why no monitor is offered for an organization group', async () => {
+        serveMonitors(owned.filter((monitor) => monitor.orgId === 'org2'));
+        render(<DeployMonitorDialog preselectedGroupId="group-1" preselectedGroupOwner={{ ownerScope: 'organization', orgId: 'org1' }} open onClose={vi.fn()} onDeployed={vi.fn()} />);
+        expect(await screen.findByTestId('deploy-monitor-no-monitors')).toHaveTextContent(
+          i18n.t('monitoring:deploy.noMonitorsForOrganizationGroup'),
+        );
+      });
+    });
+
+    it('shows no monitor picker when the monitor is given', async () => {
+      render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(screen.queryByTestId('deploy-monitor-monitor-select')).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalledWith('/monitor-definitions');
+    });
   });
 });

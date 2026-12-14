@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { httpUrlErrorMessage } from '@breeze/shared';
+import { partnerDocumentPageSizeDefault } from '@breeze/shared/documents';
 import InheritedField from '../shared/InheritedField';
 
 interface InheritedAddress {
@@ -14,12 +15,23 @@ interface BillingDocumentsTabProps {
   setNotifyOnBehalfAcceptance: (v: boolean) => void;
   deviceAppendix: boolean;
   setDeviceAppendix: (v: boolean) => void;
+  lineShowDate: boolean;
+  setLineShowDate: (v: boolean) => void;
+  lineShowNote: boolean;
+  setLineShowNote: (v: boolean) => void;
+  lineShowWorkedTime: boolean;
+  setLineShowWorkedTime: (v: boolean) => void;
+  lineGrouping: 'entry' | 'day';
+  setLineGrouping: (v: 'entry' | 'day') => void;
   footer: string;
   setFooter: (v: string) => void;
   documentTheme: 'classic' | 'condensed';
   setDocumentTheme: (v: 'classic' | 'condensed') => void;
-  documentPageSize: 'letter' | 'a4';
-  setDocumentPageSize: (v: 'letter' | 'a4') => void;
+  /** '' = no choice: documents follow the region default (#12097). */
+  documentPageSize: 'letter' | 'a4' | '';
+  setDocumentPageSize: (v: 'letter' | 'a4' | '') => void;
+  /** The server's page size for a partner with no country on file (#12097). */
+  pageSizeFallback?: 'letter' | 'a4';
   companyName: string;
   setCompanyName: (v: string) => void;
   phone: string;
@@ -57,7 +69,8 @@ interface BillingDocumentsTabProps {
  */
 export default function BillingDocumentsTab({
   autoEmailInvoice, setAutoEmailInvoice, notifyOnBehalfAcceptance, setNotifyOnBehalfAcceptance, deviceAppendix, setDeviceAppendix, footer, setFooter,
-  documentTheme, setDocumentTheme, documentPageSize, setDocumentPageSize,
+  lineShowDate, setLineShowDate, lineShowNote, setLineShowNote, lineShowWorkedTime, setLineShowWorkedTime, lineGrouping, setLineGrouping,
+  documentTheme, setDocumentTheme, documentPageSize, setDocumentPageSize, pageSizeFallback = 'letter',
   companyName, setCompanyName, phone, setPhone, website, setWebsite, websiteInvalid,
   addr1, setAddr1, addr2, setAddr2, city, setCity, region, setRegion, postal, setPostal,
   country, setCountry, terms, setTerms,
@@ -66,6 +79,21 @@ export default function BillingDocumentsTab({
   const { t } = useTranslation('billing');
   const inheritedSource = t('partnerBillingSettings.company.inheritedFromCompanyDetails');
   const addressOverridden = [addr1, addr2, city, region, postal, country].some((f) => f.trim() !== '');
+  // #12097: what "Region default" prints on, live from the letterhead country
+  // being edited, then the company-details country, then the server default —
+  // the same resolver the API renders with.
+  const pageSizeDefault = partnerDocumentPageSizeDefault(
+    { billingAddressCountry: country, settings: { address: { country: inheritedAddress?.country ?? null } } },
+    pageSizeFallback,
+  );
+  const pageSizeLabel = (size: 'letter' | 'a4') => (size === 'a4'
+    ? t('partnerBillingSettings.defaults.documentPageSizeA4')
+    : t('partnerBillingSettings.defaults.documentPageSizeLetter'));
+  const pageSizeSourceText = {
+    billing_address: t('partnerBillingSettings.defaults.documentPageSizeFromBillingAddress'),
+    company_address: t('partnerBillingSettings.defaults.documentPageSizeFromCompanyAddress'),
+    deployment_region: t('partnerBillingSettings.defaults.documentPageSizeFromServer'),
+  }[pageSizeDefault.source];
   const useCompanyAddress = () => {
     setAddr1(''); setAddr2(''); setCity(''); setRegion(''); setPostal(''); setCountry('');
   };
@@ -120,6 +148,54 @@ export default function BillingDocumentsTab({
             {t('partnerBillingSettings.defaults.deviceAppendixHelp')}
           </p>
         </div>
+        {/* #8604: how time-entry lines print on customer invoices. One home for
+            the partner default; a draft invoice can override each field. */}
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium">{t('partnerBillingSettings.defaults.lineDetailTitle')}</legend>
+          <p className="mt-1 text-xs text-muted-foreground">{t('partnerBillingSettings.defaults.lineDetailHelp')}</p>
+          <div className="mt-2 space-y-2">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox" checked={lineShowDate}
+                onChange={(e) => setLineShowDate(e.target.checked)}
+                data-testid="partner-billing-line-show-date"
+                className="h-4 w-4 rounded border"
+              />
+              <span className="text-sm">{t('partnerBillingSettings.defaults.lineShowDate')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox" checked={lineShowNote}
+                onChange={(e) => setLineShowNote(e.target.checked)}
+                data-testid="partner-billing-line-show-note"
+                className="h-4 w-4 rounded border"
+              />
+              <span className="text-sm">{t('partnerBillingSettings.defaults.lineShowNote')}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox" checked={lineShowWorkedTime}
+                onChange={(e) => setLineShowWorkedTime(e.target.checked)}
+                data-testid="partner-billing-line-show-worked-time"
+                className="h-4 w-4 rounded border"
+              />
+              <span className="text-sm">{t('partnerBillingSettings.defaults.lineShowWorkedTime')}</span>
+            </label>
+            <div className="sm:max-w-xs">
+              <label className="text-sm font-medium" htmlFor="pb-line-grouping">{t('partnerBillingSettings.defaults.lineGrouping')}</label>
+              <select
+                id="pb-line-grouping" value={lineGrouping}
+                disabled={!lineShowDate}
+                onChange={(e) => setLineGrouping(e.target.value === 'day' ? 'day' : 'entry')}
+                data-testid="partner-billing-line-grouping"
+                className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-60"
+              >
+                <option value="entry">{t('partnerBillingSettings.defaults.lineGroupingEntry')}</option>
+                <option value="day">{t('partnerBillingSettings.defaults.lineGroupingDay')}</option>
+              </select>
+            </div>
+          </div>
+        </fieldset>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <label className="text-sm font-medium" htmlFor="pb-document-theme">{t('partnerBillingSettings.defaults.documentTheme')}</label>
@@ -137,13 +213,20 @@ export default function BillingDocumentsTab({
             <label className="text-sm font-medium" htmlFor="pb-document-page-size">{t('partnerBillingSettings.defaults.documentPageSize')}</label>
             <select
               id="pb-document-page-size" value={documentPageSize}
-              onChange={(e) => setDocumentPageSize(e.target.value as 'letter' | 'a4')}
+              onChange={(e) => setDocumentPageSize(e.target.value as 'letter' | 'a4' | '')}
               data-testid="partner-billing-document-page-size"
+              aria-describedby={documentPageSize === '' ? 'pb-document-page-size-source' : undefined}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             >
+              <option value="">{t('partnerBillingSettings.defaults.documentPageSizeRegionDefault', { size: pageSizeLabel(pageSizeDefault.pageSize) })}</option>
               <option value="letter">{t('partnerBillingSettings.defaults.documentPageSizeLetter')}</option>
               <option value="a4">{t('partnerBillingSettings.defaults.documentPageSizeA4')}</option>
             </select>
+            {documentPageSize === '' && (
+              <p id="pb-document-page-size-source" data-testid="partner-billing-document-page-size-source" className="mt-1 text-xs text-muted-foreground">
+                {pageSizeSourceText}
+              </p>
+            )}
           </div>
         </div>
         <div className="mt-4">
@@ -152,8 +235,14 @@ export default function BillingDocumentsTab({
             id="pb-footer" rows={3} value={footer}
             onChange={(e) => setFooter(e.target.value)} placeholder={t('partnerBillingSettings.defaults.invoiceFooterPlaceholder')}
             data-testid="partner-billing-footer"
+            aria-describedby="pb-footer-help"
             className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
+          {/* #7510: the PARTNER level of the one document-footer chain
+              (resolveDocumentFooter): document line → org footer → this. */}
+          <p id="pb-footer-help" data-testid="partner-billing-footer-help" className="mt-1 text-xs text-muted-foreground">
+            {t('partnerBillingSettings.defaults.invoiceFooterHelp')}
+          </p>
         </div>
       </section>
 

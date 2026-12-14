@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   audit: vi.fn(async () => undefined),
   assertTtlWithinCap: vi.fn(async () => null as string | null),
+  clampTtlToCap: vi.fn(async (_orgId: string, ttlMinutes: number) => ttlMinutes),
   partnerContexts: [] as unknown[],
   systemContextOpens: 0,
   // Populated in beforeEach — vi.hoisted runs before module-level constants.
@@ -31,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   sourceCidrs: [] as string[],
   rateLimiter: vi.fn(),
   update: vi.fn(),
+  delete: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -39,6 +41,7 @@ vi.mock('../../db', () => ({
     select: mocks.select,
     insert: mocks.insert,
     update: mocks.update,
+    delete: mocks.delete,
     execute: mocks.execute,
     transaction: mocks.transaction,
   },
@@ -65,6 +68,7 @@ vi.mock('../../services/auditEvents', () => ({
 }));
 vi.mock('../../services/enrollmentDefaults', () => ({
   assertTtlWithinCap: mocks.assertTtlWithinCap,
+  clampTtlToCap: mocks.clampTtlToCap,
 }));
 vi.mock('../../middleware/partnerApiAuth', () => ({
   partnerApiAuthMiddleware: async (c: any, next: any) => {
@@ -127,6 +131,10 @@ function primeDb() {
       };
     }),
   }));
+  mocks.update.mockImplementation(() => ({
+    set: vi.fn(() => ({ where: vi.fn(async () => []) })),
+  }));
+  mocks.delete.mockImplementation(() => ({ where: vi.fn(async () => []) }));
   mocks.execute.mockResolvedValue([]);
 }
 
@@ -240,6 +248,7 @@ beforeEach(() => {
   mocks.systemContextOpens = 0;
   mocks.accessibleOrgIds = [ORG_ID];
   mocks.assertTtlWithinCap.mockResolvedValue(null);
+  mocks.clampTtlToCap.mockImplementation(async (_orgId: string, ttlMinutes: number) => ttlMinutes);
   // A minting-capable principal by construction: both controls present.
   mocks.principalExpiresAt = new Date(Date.now() + 86_400_000);
   mocks.sourceCidrs = ['203.0.113.0/24'];
@@ -287,11 +296,19 @@ describe('POST /organizations', () => {
     expect(res.status).toBe(201);
     const body = await res.json() as any;
     expect(body.schemaVersion).toBe('1');
-    expect(body.data).toMatchObject({ id: ORG_ID, orgId: ORG_ID, name: 'Acme', slug: 'acme', type: 'customer' });
+    expect(body.data).toMatchObject({ id: ORG_ID, orgId: ORG_ID, name: 'Acme', slug: 'acme', type: 'customer', externalLinks: [] });
     expect(body.data.revision).toMatch(/^[a-f0-9]{64}$/);
     expect(mocks.systemContextOpens).toBe(1);
     expect(ensureDefaultProfile).toHaveBeenCalledWith(PARTNER_ID, 'CAD', expect.anything());
     expect(insertedValues[0]).toMatchObject({ partnerId: PARTNER_ID, currencyCode: 'CAD', name: 'Acme', slug: 'acme' });
+  });
+
+  it('refuses a reserved brand name (#10325)', async () => {
+    primeSuccess();
+    const res = await post('/organizations', 'organizations:write', { name: 'Microsoft Support', slug: 'ms' });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/reserved/i);
+    expect(mocks.insert).not.toHaveBeenCalled();
   });
 
   it('ignores a body-supplied partnerId — the principal partner wins', async () => {
@@ -395,12 +412,10 @@ describe('POST /organizations', () => {
 
 describe('POST /sites', () => {
   function primeSuccess() {
-    // Two inserts now, in order: the site row, then the contacts mirror's
-    // insert (`applyToContactRow` reads back `created!.id` from `.returning()`
-    // to record caller-verification destination provenance, #6354) — priming
-    // only the site row leaves that second insert's `.returning()` empty and
-    // `created` undefined.
-    insertResults = [[siteRow], [{ id: 'contact-1' }]];
+    // Four inserts now, in order: site, contacts mirror, canonical
+    // contact_roles assignment, then caller-verification destination provenance.
+    // Only the first two RETURNING payloads are consumed by this path.
+    insertResults = [[siteRow], [{ id: 'contact-1', siteId: SITE_ID, roles: ['site'] }], [], []];
     // Two reads now, in order: the contacts mirror's existing-primary lookup
     // (none — the site was just created), then the partner-export stamp
     // re-read. Priming only the stamp would feed its row to the mirror, which
@@ -537,6 +552,19 @@ describe('POST /enrollment-keys', () => {
     expect(res.status).toBe(201);
     const stored = insertedValues[0] as { expiresAt: Date };
     expect(stored.expiresAt).toBeInstanceOf(Date);
+    const ttlMs = stored.expiresAt.getTime() - before;
+    expect(ttlMs).toBeGreaterThanOrEqual(59 * 60_000);
+    expect(ttlMs).toBeLessThanOrEqual(61 * 60_000);
+  });
+
+  it('bounds an omitted TTL by the partner cap', async () => {
+    mocks.clampTtlToCap.mockImplementation(async (_orgId: string, ttlMinutes: number) => Math.min(ttlMinutes, 60));
+    primeSuccess();
+    const before = Date.now();
+    const res = await post('/enrollment-keys', 'enrollment-keys:write', { orgId: ORG_ID, name: 'k' });
+    expect(res.status).toBe(201);
+    expect(mocks.clampTtlToCap).toHaveBeenCalledWith(ORG_ID, expect.any(Number));
+    const stored = insertedValues[0] as { expiresAt: Date };
     const ttlMs = stored.expiresAt.getTime() - before;
     expect(ttlMs).toBeGreaterThanOrEqual(59 * 60_000);
     expect(ttlMs).toBeLessThanOrEqual(61 * 60_000);

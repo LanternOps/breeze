@@ -19,11 +19,13 @@
  * Attach/detach read and rewrite the monitors link through
  * `monitors/monitorAttachments.ts`, the same helper the REST route uses.
  */
+import { keepReadablePolicies } from './configPolicyReadable';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyMonitors, configPolicyFeatureLinks, configurationPolicies } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
+import { mfaGatedToolError } from './aiToolMfaGate';
 import type { AiTool } from './aiTools';
 import { isMonitorAttachableToPolicy } from './monitors/monitorAttachability';
 import { monitorsLinkSettings, readMonitorsLink, shouldRemoveEmptiedLink } from './monitors/monitorAttachments';
@@ -55,11 +57,13 @@ import { auditPartnerScopeId } from './auditReadScope';
 import {
   createMonitorDefinitionSchema,
   updateMonitorDefinitionSchema,
+  APPLICATION_INFO_EVENT_PROVIDERS,
   MONITOR_KINDS,
   monitorConditionSchemas,
   type MonitorKind,
 } from '@breeze/shared';
 import { z } from 'zod';
+import { policyAwareMonitorEventLogWarnings } from './monitorEventLogWarnings';
 import { presentEndpointTarget } from '../utils/endpointDisplay';
 import { definitionReplacesCondition, resolveMonitorDefinitionInput } from './aiToolsMonitorEndpointInput';
 
@@ -98,27 +102,29 @@ function describeMonitorKind(kind: MonitorKind): Record<string, unknown> {
 }
 
 /**
- * What the Windows agent collects per event_log category, and why an event_log
- * monitor cannot detect app installs/uninstalls (#7060, ported from the retired
- * alert_rule reference, #6669). Shown by `describe` and appended to rejected
- * event_log level/type errors.
+ * What the Windows agent collects per event_log category (#7060, ported from
+ * the retired alert_rule reference, #6669; Application info/warning provider
+ * allowlist #8174). Shown by `describe`; the app-presence hint below is also
+ * appended to rejected event_log level/type errors.
  */
 const EVENT_LOG_COLLECTION_GUIDANCE =
-  'What the Windows agent collects for event_log: application = Application log error/critical only; ' +
+  'What the Windows agent collects for event_log: application = Application log error/critical from every provider, ' +
+  `plus warning/information from ${APPLICATION_INFO_EVENT_PROVIDERS.join(', ')} and providers listed in the winning Event Logs configuration policy; ` +
   'system = System log error/critical from providers other than the hardware ones, plus unexpected-shutdown events; ' +
   'hardware = System log error/critical from disk, NTFS, volume/storage-controller, WHEA machine-check and thermal providers; ' +
   'security = Security log warning and above.';
 
 const EVENT_LOG_APP_PRESENCE_HINT =
-  'Information-level events can never match (the lowest level is "warning"), so an event_log monitor cannot detect software installs or uninstalls (MsiInstaller events are Information). ' +
-  'To detect a missing or removed app, use a configuration policy compliance rule with featureType "compliance" and { type: "required_software", softwareName } instead';
+  'Valid event_log levels are info, warning, error and critical ("information" is not a level). ' +
+  `Information and Warning Application events are collected from ${APPLICATION_INFO_EVENT_PROVIDERS.join(', ')} plus providers added under Configuration policy → Event Logs → Application providers. Other providers are collected only at Error/Critical. ` +
+  'To detect a missing or removed app, prefer a configuration policy compliance rule with featureType "compliance" and { type: "required_software", softwareName }';
 
-const EVENT_LOG_LEVELS: readonly string[] = ['warning', 'error', 'critical'];
+const EVENT_LOG_LEVELS: readonly string[] = ['info', 'warning', 'error', 'critical'];
 
 /**
  * True when an event_log condition carries the shape the model gets wrong when
  * it is trying to detect app presence: a `type` key (copied from the retired
- * alert_rule shape) or a `level` outside the warning|error|critical floor.
+ * alert_rule shape) or a `level` outside info|warning|error|critical.
  * Judged from the input itself because the zod message for a rejected
  * condition is only "condition does not match kind", with no field detail.
  */
@@ -239,11 +245,13 @@ async function attachmentCountsFor(monitorIds: string[]): Promise<Map<string, nu
   return new Map(rows.map((r) => [r.monitorId, r.count]));
 }
 
-async function attachmentsFor(monitorId: string) {
-  return db
+/** The monitor's attachments, naming only the policies the caller may read (W03a). */
+async function attachmentsFor(monitorId: string, auth: AuthContext) {
+  const rows = await db
     .select({
       id: configPolicyMonitors.id,
       configPolicyId: configPolicyFeatureLinks.configPolicyId,
+      policyOrgId: configurationPolicies.orgId,
       policyName: configurationPolicies.name,
       enabled: configPolicyMonitors.enabled,
       overrides: configPolicyMonitors.overrides,
@@ -258,6 +266,8 @@ async function attachmentsFor(monitorId: string) {
       eq(configurationPolicies.id, configPolicyFeatureLinks.configPolicyId),
     )
     .where(eq(configPolicyMonitors.monitorId, monitorId));
+  return (await keepReadablePolicies(auth, rows, (a) => ({ id: a.configPolicyId, orgId: a.policyOrgId })))
+    .map(({ policyOrgId: _policyOrgId, ...attachment }) => attachment);
 }
 
 export function registerMonitorTools(aiTools: Map<string, AiTool>): void {
@@ -345,7 +355,7 @@ export function registerMonitorTools(aiTools: Map<string, AiTool>): void {
       const monitor = await getMonitorDefinition(input.monitorId as string, auth);
       if (!monitor) return JSON.stringify({ error: 'Monitor not found or access denied' });
 
-      const attachments = await attachmentsFor(monitor.id);
+      const attachments = await attachmentsFor(monitor.id, auth);
 
       return JSON.stringify({
         monitor: { ...presentMonitorDefinition(monitor), ownerScope: ownerScopeOf(monitor) },
@@ -429,6 +439,8 @@ export function registerMonitorTools(aiTools: Map<string, AiTool>): void {
       },
     },
     handler: safeHandler('reset_monitor_escalation', async (input, auth) => {
+      const mfaError = mfaGatedToolError('reset_monitor_escalation', undefined, auth);
+      if (mfaError) return mfaError;
       if (!input.monitorId) return JSON.stringify({ error: 'monitorId is required' });
       if (!input.deviceId) return JSON.stringify({ error: 'deviceId is required' });
 
@@ -535,7 +547,12 @@ export function registerMonitorTools(aiTools: Map<string, AiTool>): void {
           });
         }
         const created = await createMonitorDefinition(parsed.data, auth);
-        return JSON.stringify({ success: true, monitor: { ...presentMonitorDefinition(created), ownerScope: ownerScopeOf(created) } });
+        const warnings = await policyAwareMonitorEventLogWarnings(created);
+        return JSON.stringify({
+          success: true,
+          monitor: { ...presentMonitorDefinition(created), ownerScope: ownerScopeOf(created) },
+          ...(warnings.length > 0 ? { warnings } : {}),
+        });
       }
 
       if (action === 'update' || action === 'enable' || action === 'disable') {
@@ -567,9 +584,11 @@ export function registerMonitorTools(aiTools: Map<string, AiTool>): void {
           });
         }
         const updated = await updateMonitorDefinition(input.monitorId as string, parsed.data, auth);
+        const warnings = action === 'update' ? await policyAwareMonitorEventLogWarnings(updated) : [];
         return JSON.stringify({
           success: true,
           monitor: { ...presentMonitorDefinition(updated), ownerScope: ownerScopeOf(updated) },
+          ...(warnings.length > 0 ? { warnings } : {}),
           ...(keptStored.length > 0
             ? { note: `${keptStored.join(' and ')} matched the displayed value, so the stored value was kept.` }
             : {}),

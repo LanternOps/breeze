@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let scope: "system" | "partner" | "organization" | null = "partner";
@@ -9,6 +9,10 @@ const m365State = vi.hoisted(() => ({
 const orgState = vi.hoisted(() => ({
   currentOrgId: "11111111-1111-4111-8111-111111111111" as string | null,
   jwtOrgId: null as string | null,
+  organizations: [
+    { id: "11111111-1111-4111-8111-111111111111", name: "Contoso Ltd" },
+    { id: "22222222-2222-4222-8222-222222222222", name: "Fabrikam Inc" },
+  ] as { id: string; name: string }[],
 }));
 
 // Mock authScope so we can drive the Distributors-tab scope gate.
@@ -16,28 +20,29 @@ vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope, orgId: orgState.jwtOrgId, partnerId: "partner-1" }),
   loginPathWithNext: () => "/login",
 }));
-// The QuickBooks sub-tab and panel are gated on
-// `accounting:read`. This suite covers tab/sub-tab wiring, so it holds the
-// grant throughout; the negative branch lives in
-// IntegrationsPage.accountingPermissions.test.tsx.
+// The QuickBooks sub-tab and panel are gated on `accounting:read`, and the
+// Webhooks tab on `webhooks:read`. This suite covers tab/sub-tab wiring, so it
+// holds both grants throughout; the negative branches live in
+// IntegrationsPage.accountingPermissions.test.tsx and
+// IntegrationsPage.webhooksPermissions.test.tsx.
 vi.mock("../../lib/permissions", () => ({
   usePermissions: () => ({
-    permissions: [{ resource: "accounting", action: "read" }],
+    permissions: [
+      { resource: "accounting", action: "read" },
+      { resource: "webhooks", action: "read" },
+    ],
     can: (resource: string, action: string) =>
-      resource === "accounting" && action === "read",
+      (resource === "accounting" || resource === "webhooks") && action === "read",
   }),
 }));
 vi.mock("../../stores/orgStore", () => ({
-  useOrgStore: (selector: (value: { currentOrgId: string | null }) => unknown) =>
-    selector({ currentOrgId: orgState.currentOrgId }),
+  useOrgStore: (selector: (value: unknown) => unknown) =>
+    selector({ currentOrgId: orgState.currentOrgId, organizations: orgState.organizations }),
 }));
 
 // Stub the heavy child panels so the test stays focused on tab/sub-tab wiring.
 vi.mock("../webhooks/WebhooksPage", () => ({
   default: () => <div data-testid="stub-webhooks" />,
-}));
-vi.mock("./CommunicationIntegrations", () => ({
-  default: () => <div data-testid="stub-notifications" />,
 }));
 vi.mock("../psa/PsaConnectionsPage", () => ({
   default: () => <div data-testid="stub-psa" />,
@@ -47,9 +52,6 @@ vi.mock("./SecurityIntegration", () => ({
 }));
 vi.mock("./HuntressIntegration", () => ({
   default: () => <div data-testid="stub-huntress" />,
-}));
-vi.mock("./MonitoringIntegration", () => ({
-  default: () => <div data-testid="stub-monitoring" />,
 }));
 vi.mock("./GoogleWorkspaceIntegration", () => ({
   default: () => <div data-testid="stub-google" />,
@@ -68,6 +70,7 @@ vi.mock("./M365CustomerGraphReadCard", () => ({
     "consent_cancelled",
     "conditional_access_blocked",
     "consent_provider_error",
+    "user_consent_blocked",
     "admin_role_required",
     "tenant_mismatch",
     "tenant_already_bound",
@@ -106,6 +109,7 @@ vi.mock("./M365CustomerGraphActionsCard", () => ({
     "consent_cancelled",
     "conditional_access_blocked",
     "consent_provider_error",
+    "user_consent_blocked",
     "admin_role_required",
     "tenant_mismatch",
     "tenant_already_bound",
@@ -132,6 +136,9 @@ vi.mock("./M365CustomerGraphActionsCard", () => ({
       data-callback-refresh-key={String(callbackRefreshKey ?? 0)}
     />
   ),
+}));
+vi.mock("./M365ActionsStaleManifestTable", () => ({
+  default: () => <div data-testid="m365-stale-manifest-table" />,
 }));
 vi.mock("./Pax8Integration", () => ({
   default: () => <div data-testid="stub-pax8" />,
@@ -192,6 +199,14 @@ vi.mock("../../stores/helpStore", () => ({
 }));
 
 import IntegrationsPage from "./IntegrationsPage";
+import { orgSwitchKeptHash } from "../../lib/orgSwitch";
+
+// Entries in the page's navigation list (desktop). The select that replaces it
+// below md carries the same entries.
+const navLink = (name: string | RegExp) =>
+  within(screen.getByTestId("integrations-nav")).getByRole("link", { name });
+const queryNavLink = (name: string | RegExp) =>
+  within(screen.getByTestId("integrations-nav")).queryByRole("link", { name });
 
 const PUBLIC_RESULTS = [
   "active",
@@ -201,6 +216,7 @@ const PUBLIC_RESULTS = [
   "consent_cancelled",
   "conditional_access_blocked",
   "consent_provider_error",
+  "user_consent_blocked",
   "admin_role_required",
   "tenant_mismatch",
   "tenant_already_bound",
@@ -245,6 +261,65 @@ describe("IntegrationsPage — M365 coexistence", () => {
     expect(section).toContainElement(legacy);
     expect(section).toContainElement(graphRead);
     expect(section).toContainElement(screen.getByTestId("stub-customer-graph-actions"));
+  });
+});
+
+describe("IntegrationsPage — M365 stale-manifest re-consent table mount", () => {
+  beforeEach(() => {
+    scope = "partner";
+    window.history.replaceState({}, "", "/integrations#m365");
+  });
+
+  it("mounts the table for a partner-scoped session", () => {
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("m365-stale-manifest-table")).toBeInTheDocument();
+  });
+
+  it("does not mount the table for an organization-scoped session", () => {
+    scope = "organization";
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("m365-tenant-section")).toBeInTheDocument();
+    expect(screen.queryByTestId("m365-stale-manifest-table")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Microsoft 365 section selected for the table's row-selection hash", () => {
+    window.history.replaceState({}, "", "/integrations#m365-reconsent-11111111-1111-4111-8111-111111111111");
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("m365-tenant-section")).toBeInTheDocument();
+    expect(screen.getByTestId("m365-stale-manifest-table")).toBeInTheDocument();
+  });
+});
+
+// #9954: the scope bar's "Change" opens the header org switcher, whose switch
+// re-renders the page in place. The page asks the switch to keep the entry the
+// user is on — the entry, never a row or a one-shot callback result.
+describe("IntegrationsPage — keeps the selected entry across an org switch (#9954)", () => {
+  beforeEach(() => {
+    scope = "partner";
+  });
+
+  it("offers the selected entry's hash, following the user's clicks", () => {
+    window.history.replaceState({}, "", "/integrations#m365");
+    const { unmount } = render(<IntegrationsPage />);
+    expect(orgSwitchKeptHash()).toBe("m365");
+
+    fireEvent.click(navLink(/PSA/i));
+    expect(orgSwitchKeptHash()).toBe("psa");
+
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it("offers the entry, not the re-consent row a hash selected", () => {
+    window.history.replaceState({}, "", "/integrations#m365-reconsent-11111111-1111-4111-8111-111111111111");
+    render(<IntegrationsPage />);
+    expect(orgSwitchKeptHash()).toBe("m365");
+  });
+
+  it("offers the entry, not a Microsoft consent callback result", () => {
+    window.history.replaceState({}, "", "/integrations#m365/customer-graph-read/active");
+    render(<IntegrationsPage />);
+    expect(orgSwitchKeptHash()).toBe("m365");
   });
 });
 
@@ -455,25 +530,28 @@ describe("IntegrationsPage — Distributors tab", () => {
     window.location.hash = "";
   });
 
-  it("shows a Distributors top-level tab", () => {
+  it("lists each distributor under a Distributors group", () => {
     render(<IntegrationsPage />);
-    expect(screen.getByRole("button", { name: /Distributors/i })).toBeTruthy();
+    expect(within(screen.getByTestId("integrations-nav")).getByText("Distributors")).toBeTruthy();
+    expect(navLink("Pax8")).toBeTruthy();
+    expect(navLink("TD SYNNEX EC Express")).toBeTruthy();
+    expect(navLink("TD SYNNEX SFTP")).toBeTruthy();
   });
 
-  it("renders Pax8 by default and TD SYNNEX Pricing when the sub-tab is selected (partner scope)", () => {
+  it("renders Pax8 by default and TD SYNNEX EC Express when its entry is selected (partner scope)", () => {
+    window.location.hash = "#distributors";
     render(<IntegrationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Distributors/i }));
 
     // pax8 is the default sub-tab
     expect(screen.getByTestId("stub-pax8")).toBeTruthy();
     expect(screen.queryByTestId("stub-tdsynnex-ec")).toBeNull();
 
     // The legacy Digital Bridge "TD SYNNEX" tab is hidden; EC Express
-    // "TD SYNNEX Pricing" is the surfaced TD SYNNEX connector.
-    expect(screen.queryByRole("button", { name: "TD SYNNEX" })).toBeNull();
+    // is the surfaced TD SYNNEX connector.
+    expect(queryNavLink("TD SYNNEX")).toBeNull();
     expect(screen.queryByTestId("stub-tdsynnex")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "TD SYNNEX Pricing" }));
+    fireEvent.click(navLink("TD SYNNEX EC Express"));
     expect(screen.getByTestId("stub-tdsynnex-ec")).toBeTruthy();
     expect(screen.queryByTestId("stub-pax8")).toBeNull();
   });
@@ -481,7 +559,7 @@ describe("IntegrationsPage — Distributors tab", () => {
   it("lets a system-scope user use the Distributors tab", () => {
     scope = "system";
     render(<IntegrationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Distributors/i }));
+    fireEvent.click(navLink("Pax8"));
     expect(screen.getByTestId("stub-pax8")).toBeTruthy();
     expect(screen.queryByTestId("distributors-org-scope")).toBeNull();
   });
@@ -489,18 +567,18 @@ describe("IntegrationsPage — Distributors tab", () => {
   it("gates the Distributors tab for org-scope users with a partner-only message", () => {
     scope = "organization";
     render(<IntegrationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Distributors/i }));
+    fireEvent.click(navLink("Distributors"));
 
     expect(screen.getByTestId("distributors-org-scope")).toBeTruthy();
-    // No panels and no sub-tab bar for org-scope users.
+    // No panels and no per-distributor entries for org-scope users.
     expect(screen.queryByTestId("stub-pax8")).toBeNull();
     expect(screen.queryByTestId("stub-tdsynnex")).toBeNull();
-    expect(screen.queryByRole("button", { name: "TD SYNNEX" })).toBeNull();
+    expect(queryNavLink("Pax8")).toBeNull();
   });
 });
 
 // The 5 legacy /settings/integrations/* routes 301-redirect here with a hash
-// (#psa, #security, #monitoring, #huntress). This is the contract that makes
+// (#psa, #security, #huntress). This is the contract that makes
 // those redirects land on the right tab — guard it so a refactor of `tabs` or
 // the hash initializer doesn't silently send every old bookmark to Webhooks.
 describe("IntegrationsPage — URL hash deep-linking", () => {
@@ -519,19 +597,6 @@ describe("IntegrationsPage — URL hash deep-linking", () => {
     expect(screen.queryByTestId("stub-webhooks")).toBeNull();
   });
 
-  it("selects the Monitoring tab from #monitoring", () => {
-    window.location.hash = "#monitoring";
-    render(<IntegrationsPage />);
-    expect(screen.getByTestId("stub-monitoring")).toBeTruthy();
-  });
-
-  it("selects the Notifications tab from #notifications", () => {
-    window.location.hash = "#notifications";
-    render(<IntegrationsPage />);
-    expect(screen.getByTestId("stub-notifications")).toBeTruthy();
-    expect(screen.queryByTestId("stub-webhooks")).toBeNull();
-  });
-
   it("selects the Security tab (default SentinelOne sub-tab) from #security", () => {
     window.location.hash = "#security";
     render(<IntegrationsPage />);
@@ -546,17 +611,31 @@ describe("IntegrationsPage — URL hash deep-linking", () => {
     expect(screen.queryByTestId("stub-security")).toBeNull();
   });
 
-  it("falls back to the default tab when the hash is unknown", () => {
+  it("falls back to the connection-health overview when the hash is unknown", () => {
     window.location.hash = "#bogus";
     render(<IntegrationsPage />);
-    expect(screen.getByTestId("stub-webhooks")).toBeTruthy();
+    expect(screen.getByTestId("connection-health-loading")).toBeTruthy();
+    expect(screen.queryByTestId("stub-webhooks")).toBeNull();
     expect(screen.queryByTestId("stub-psa")).toBeNull();
   });
 
-  it("labels the Google Workspace / Microsoft 365 tab 'Cloud tenants'", () => {
+  it("lists Google Workspace and Microsoft 365 by name under 'Cloud tenants'", () => {
     render(<IntegrationsPage />);
-    expect(screen.getByRole("button", { name: "Cloud tenants" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Identity" })).toBeNull();
+    expect(within(screen.getByTestId("integrations-nav")).getByText("Cloud tenants")).toBeTruthy();
+    // Beta tag: the link's accessible name carries "(Beta)" for screen readers.
+    expect(navLink(/^Google Workspace\s*\(Beta\)$/)).toBeTruthy();
+    expect(navLink(/^Microsoft 365\s*\(Beta\)$/)).toBeTruthy();
+    expect(queryNavLink("Identity")).toBeNull();
+  });
+
+  it("tags only the Beta integrations in the nav", () => {
+    render(<IntegrationsPage />);
+    const nav = within(screen.getByTestId("integrations-nav"));
+    expect(nav.getByTestId("maturity-badge-google_workspace")).toBeTruthy();
+    expect(nav.getByTestId("maturity-badge-m365")).toBeTruthy();
+    expect(nav.getByTestId("maturity-badge-edr_framework")).toBeTruthy();
+    // SentinelOne, Huntress, PSA and Backup carry no tag.
+    expect(nav.queryAllByTestId(/^maturity-badge-/)).toHaveLength(3);
   });
 
   it.each(["#cloud-tenants", "#identity"])(
@@ -596,10 +675,10 @@ describe("IntegrationsPage — URL hash deep-linking", () => {
   });
 
   it("lets a valid hash override the initialTab prop", () => {
-    window.location.hash = "#monitoring";
-    render(<IntegrationsPage initialTab="psa" />);
-    expect(screen.getByTestId("stub-monitoring")).toBeTruthy();
-    expect(screen.queryByTestId("stub-psa")).toBeNull();
+    window.location.hash = "#psa";
+    render(<IntegrationsPage initialTab="security" />);
+    expect(screen.getByTestId("stub-psa")).toBeTruthy();
+    expect(screen.queryByTestId("stub-security")).toBeNull();
   });
 });
 
@@ -617,15 +696,16 @@ describe("IntegrationsPage — writing & syncing the URL hash", () => {
 
   it("writes the tab id to the hash when a top-level tab is clicked", () => {
     render(<IntegrationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Monitoring/i }));
-    expect(window.location.hash).toBe("#monitoring");
+    fireEvent.click(navLink("PSA"));
+    expect(window.location.hash).toBe("#psa");
+    expect(navLink("PSA")).toHaveAttribute("aria-current", "page");
   });
 
-  it("writes #cloud-tenants when the Cloud tenants tab is clicked and keeps its docs page", () => {
+  it("writes #google when Google Workspace is selected and keeps the Cloud tenants docs page", () => {
     openMock.mockClear();
     render(<IntegrationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Cloud tenants" }));
-    expect(window.location.hash).toBe("#cloud-tenants");
+    fireEvent.click(navLink(/^Google Workspace\s*\(Beta\)$/));
+    expect(window.location.hash).toBe("#google");
     expect(screen.getByTestId("stub-google")).toBeTruthy();
     fireEvent.click(screen.getByTestId("integrations-docs-link"));
     expect(openMock).toHaveBeenLastCalledWith(
@@ -635,15 +715,14 @@ describe("IntegrationsPage — writing & syncing the URL hash", () => {
 
   it("writes the sub-tab id to the hash when a sub-tab is clicked", () => {
     render(<IntegrationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Security/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Huntress" }));
+    fireEvent.click(navLink("Huntress"));
     expect(window.location.hash).toBe("#huntress");
     expect(screen.getByTestId("stub-huntress")).toBeTruthy();
   });
 
   it("re-syncs the active tab when the hash changes externally (back/forward)", () => {
     render(<IntegrationsPage />);
-    expect(screen.getByTestId("stub-webhooks")).toBeTruthy();
+    expect(screen.queryByTestId("stub-psa")).toBeNull();
 
     window.location.hash = "#psa";
     fireEvent(window, new HashChangeEvent("hashchange"));
@@ -666,20 +745,20 @@ describe("IntegrationsPage — per-tab documentation link", () => {
 
   it("opens the active tab's dedicated doc page", () => {
     render(<IntegrationsPage />);
-    // Default tab is Webhooks.
+    // The default view is the connection-health overview.
     fireEvent.click(screen.getByTestId("integrations-docs-link"));
     expect(openMock).toHaveBeenLastCalledWith(
-      "https://docs.breezermm.com/features/webhooks/",
+      "https://docs.breezermm.com/features/integrations/",
     );
 
-    // Switching tabs points the link at that tab's doc.
-    fireEvent.click(screen.getByRole("button", { name: /Security/i }));
+    // Switching entries points the link at that tab's doc.
+    fireEvent.click(navLink("SentinelOne"));
     fireEvent.click(screen.getByTestId("integrations-docs-link"));
     expect(openMock).toHaveBeenLastCalledWith(
       "https://docs.breezermm.com/features/edr-integrations/",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /UniFi/i }));
+    fireEvent.click(navLink(/UniFi/i));
     fireEvent.click(screen.getByTestId("integrations-docs-link"));
     expect(openMock).toHaveBeenLastCalledWith(
       "https://docs.breezermm.com/features/unifi-integration/",
@@ -838,10 +917,14 @@ describe("IntegrationsPage — accounting provider cards (Xero W01)", () => {
     expect(await screen.findByTestId("accounting-provider-card-quickbooks")).toBeTruthy();
     expect(screen.queryByTestId("accounting-provider-card-xero")).toBeNull();
     expect(await screen.findByTestId("stub-quickbooks")).toBeTruthy();
-    // The Stripe payments sub-tab stays reachable beside the cards.
-    fireEvent.click(screen.getByRole("button", { name: /payments/i }));
+    // Stripe payments is its own entry, not a card among the bookkeeping
+    // providers, and the two are peers rather than a group named after one.
+    expect(within(screen.getByTestId("integrations-nav")).getAllByText("Accounting")).toHaveLength(1);
+    fireEvent.click(navLink(/payments/i));
     expect(await screen.findByTestId("stub-stripe-payments")).toBeTruthy();
     expect(screen.queryByTestId("stub-quickbooks")).toBeNull();
+    expect(screen.queryByTestId("accounting-provider-card-quickbooks")).toBeNull();
+    expect(window.location.hash).toBe("#stripe");
   });
 
   it("does not open an unconfigured provider's panel through its hash", async () => {
@@ -994,5 +1077,182 @@ describe("IntegrationsPage header (#7151)", () => {
     // The docs button must be able to wrap/shrink instead of a bare
     // `shrink-0` that runs it off-screen on mobile.
     expect(docsButton.className).not.toContain("shrink-0");
+  });
+});
+
+describe("IntegrationsPage — scope bar (#9318)", () => {
+  beforeEach(() => {
+    scope = "partner";
+    orgState.currentOrgId = "11111111-1111-4111-8111-111111111111";
+    orgState.jwtOrgId = null;
+    // The bar sits above org-level integrations; PSA is one.
+    window.history.replaceState({}, "", "/integrations#psa");
+  });
+  afterEach(() => {
+    window.history.replaceState({}, "", "/integrations");
+  });
+
+  it("names the org being configured and follows the org store", () => {
+    const view = render(<IntegrationsPage />);
+    expect(screen.getByTestId("integrations-scope-org")).toHaveTextContent("Contoso Ltd");
+
+    orgState.currentOrgId = "22222222-2222-4222-8222-222222222222";
+    view.rerender(<IntegrationsPage />);
+    expect(screen.getByTestId("integrations-scope-org")).toHaveTextContent("Fabrikam Inc");
+  });
+
+  it("offers a Change control that asks the workspace switcher to open", () => {
+    const opened = vi.fn();
+    window.addEventListener("breeze:open-org-switcher", opened);
+    try {
+      render(<IntegrationsPage />);
+      fireEvent.click(screen.getByTestId("integrations-scope-change"));
+      expect(opened).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("breeze:open-org-switcher", opened);
+    }
+  });
+
+  it("falls back to generic copy when the org is not in the loaded list", () => {
+    orgState.currentOrgId = "33333333-3333-4333-8333-333333333333";
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("integrations-scope-org")).toHaveTextContent("this organization");
+  });
+
+  it("renders no scope bar when no org is resolved", () => {
+    orgState.currentOrgId = null;
+    render(<IntegrationsPage />);
+    expect(screen.queryByTestId("integrations-scope-bar")).not.toBeInTheDocument();
+  });
+
+  it("hides Change for an organization-scoped session but still names the org", () => {
+    scope = "organization";
+    orgState.currentOrgId = null;
+    orgState.jwtOrgId = "22222222-2222-4222-8222-222222222222";
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("integrations-scope-org")).toHaveTextContent("Fabrikam Inc");
+    expect(screen.queryByTestId("integrations-scope-change")).not.toBeInTheDocument();
+  });
+});
+
+describe("IntegrationsPage — health overview, status badges, scope (critique 10-20)", () => {
+  const incident = (over: Record<string, unknown>) => ({
+    id: "i1",
+    sourceKind: "huntress",
+    orgId: null,
+    condition: "sync_failed",
+    severity: "permanent",
+    detail: null,
+    displayName: "Huntress",
+    fixHref: "/integrations#huntress",
+    firstFailedAt: new Date().toISOString(),
+    openedAt: new Date().toISOString(),
+    lastObservedAt: new Date().toISOString(),
+    resolvedAt: null,
+    resolution: null,
+    ...over,
+  });
+
+  beforeEach(() => {
+    scope = "partner";
+    orgState.currentOrgId = "11111111-1111-4111-8111-111111111111";
+    orgState.jwtOrgId = null;
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url.includes("/connection-health/incidents?status=open")
+              ? {
+                  data: [
+                    incident({ id: "a" }),
+                    incident({
+                      id: "b",
+                      orgId: "11111111-1111-4111-8111-111111111111",
+                      sourceKind: "m365_connection",
+                      severity: "transient",
+                      displayName: "Microsoft 365",
+                      fixHref: "/integrations#m365",
+                    }),
+                    incident({ id: "c", displayName: "Claude", fixHref: "/settings/connected-apps" }),
+                  ],
+                  truncated: false,
+                }
+              : { data: [], truncated: false },
+          ),
+          { status: 200 },
+        ),
+      ),
+    );
+    window.history.replaceState({}, "", "/integrations");
+  });
+  afterEach(() => {
+    window.history.replaceState({}, "", "/integrations");
+  });
+
+  it("opens on the connection-health overview, with the notification settings beside it", async () => {
+    render(<IntegrationsPage />);
+    expect(await screen.findAllByTestId("connection-health-open-row")).toHaveLength(3);
+    expect(navLink(/Connection health/)).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByTestId("stub-webhooks")).toBeNull();
+    // Overview has no single scope: incidents carry their own.
+    expect(screen.queryByTestId("integrations-scope-bar")).toBeNull();
+    expect(screen.queryByTestId("integrations-scope-partner")).toBeNull();
+    expect(screen.getAllByTestId("connection-health-row-scope").map((el) => el.textContent)).toEqual([
+      "Partner-wide",
+      "Contoso Ltd",
+      "Partner-wide",
+    ]);
+  });
+
+  it("badges each entry with its open problems, colored by the worst severity", async () => {
+    render(<IntegrationsPage />);
+    const huntress = await screen.findByTestId("integrations-nav-status-huntress");
+    expect(huntress).toHaveTextContent("1");
+    expect(huntress.className).toContain("text-red-700");
+    const m365 = screen.getByTestId("integrations-nav-status-m365");
+    expect(m365.className).toContain("text-amber-700");
+    // The overview counts every open incident, including fixes off this page.
+    expect(screen.getByTestId("integrations-nav-status-overview")).toHaveTextContent("3");
+    expect(screen.queryByTestId("integrations-nav-status-psa")).toBeNull();
+    // Accessible name carries the count, not a bare number.
+    expect(navLink(/Huntress/)).toHaveAccessibleName(/Open problems: 1/);
+  });
+
+  it("carries the same entries and counts in the narrow-screen select", async () => {
+    render(<IntegrationsPage />);
+    await screen.findByTestId("integrations-nav-status-huntress");
+    const select = screen.getByTestId("integrations-nav-select") as HTMLSelectElement;
+    expect(within(select).getByRole("option", { name: "Huntress (Open problems: 1)" })).toBeTruthy();
+    fireEvent.change(select, { target: { value: "huntress" } });
+    expect(window.location.hash).toBe("#huntress");
+    expect(screen.getByTestId("stub-huntress")).toBeTruthy();
+  });
+
+  it("marks partner-level integrations as partner-wide instead of naming the org", () => {
+    window.history.replaceState({}, "", "/integrations#huntress");
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("integrations-scope-partner")).toHaveTextContent("Partner-wide");
+    expect(screen.queryByTestId("integrations-scope-bar")).toBeNull();
+  });
+
+  it("names the org above org-level integrations", () => {
+    window.history.replaceState({}, "", "/integrations#m365");
+    render(<IntegrationsPage />);
+    expect(screen.getByTestId("integrations-scope-org")).toHaveTextContent("Contoso Ltd");
+    expect(screen.queryByTestId("integrations-scope-partner")).toBeNull();
+  });
+
+  it("starts an organization-scoped session on its first integration, not the partner-only overview", () => {
+    scope = "organization";
+    render(<IntegrationsPage />);
+    expect(queryNavLink(/Connection health/)).toBeNull();
+    expect(screen.getByTestId("stub-psa")).toBeTruthy();
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith("/connection-health/incidents?status=open");
+  });
+
+  it("renders a single h1 for the page", () => {
+    render(<IntegrationsPage />);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 });

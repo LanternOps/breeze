@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../db', () => ({
   db: {},
@@ -15,11 +15,12 @@ vi.mock('../services/featureConfigResolver', () => ({
   isInMaintenanceWindow: vi.fn(),
   resolvePatchConfigForDevice: vi.fn(),
 }));
-vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
+vi.mock('../services/sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('../services/patchAlerts', () => ({
   REBOOT_PENDING_ALERT_THRESHOLD_DAYS: 7,
   emitRebootPendingAlert: vi.fn().mockResolvedValue(null),
   loadOldestRebootRequiredSince: vi.fn().mockResolvedValue(null),
+  resolveClearedRebootPendingAlerts: vi.fn().mockResolvedValue(0),
 }));
 
 import {
@@ -31,6 +32,12 @@ import {
 } from './maintenanceRebootWorker';
 import { DEFAULT_REBOOT_DELAY_MINUTES, DEFERRAL_OFF } from '../services/patchRebootHandler';
 import { emitRebootPendingAlert, loadOldestRebootRequiredSince } from '../services/patchAlerts';
+import { captureException, captureMessage } from '../services/sentry';
+
+beforeEach(() => {
+  vi.mocked(captureException).mockClear();
+  vi.mocked(captureMessage).mockClear();
+});
 
 // #3197: the grace period is no longer a constant in this module. It resolves
 // from the device's effective patch policy — the same setting the post-patch
@@ -46,19 +53,19 @@ describe('REBOOT_DEDUP_STATUSES', () => {
 
 describe('decideRebootCommand', () => {
   it('returns null when rebootIfPending is false', () => {
-    expect(decideRebootCommand({ rebootIfPending: false, windowActive: true, osType: 'windows', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF })).toBeNull();
+    expect(decideRebootCommand({ rebootIfPending: false, windowActive: true, osType: 'windows', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} })).toBeNull();
   });
 
   it('returns null when the window is not active', () => {
-    expect(decideRebootCommand({ rebootIfPending: true, windowActive: false, osType: 'windows', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF })).toBeNull();
+    expect(decideRebootCommand({ rebootIfPending: true, windowActive: false, osType: 'windows', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} })).toBeNull();
   });
 
   it('returns null on macOS even when active and enabled', () => {
-    expect(decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'macos', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF })).toBeNull();
+    expect(decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'macos', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} })).toBeNull();
   });
 
   it('carries the policy-resolved grace onto the Windows schedule_reboot payload', () => {
-    expect(decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'windows', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF })).toEqual({
+    expect(decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'windows', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} })).toEqual({
       type: 'schedule_reboot',
       payload: {
         delayMinutes: POLICY_DELAY,
@@ -72,22 +79,49 @@ describe('decideRebootCommand', () => {
     });
   });
 
-  it('carries the policy-resolved grace onto the Linux reboot payload', () => {
-    expect(decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'linux', delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF })).toEqual({
-      type: 'reboot',
-      payload: { delay: POLICY_DELAY },
+  // #9181: Linux rides the same warn-then-reboot manager as Windows. The old
+  // `reboot` + bare `delay` path (an OS-scheduled `shutdown -r +N`) could not
+  // carry the deferral budget or the #8030 prompt text, so a Linux user was
+  // never offered Postpone and never saw the operator's custom copy.
+  it('sends Linux the same schedule_reboot payload Windows gets (#9181)', () => {
+    const params = { rebootIfPending: true, windowActive: true, delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} };
+    const linux = decideRebootCommand({ ...params, osType: 'linux' });
+    expect(linux).toEqual({
+      type: 'schedule_reboot',
+      payload: {
+        delayMinutes: POLICY_DELAY,
+        reason: 'Pending reboot — maintenance window',
+        source: 'maintenance_window',
+        deadline: expect.any(String),
+        allowDeferral: false,
+        maxDeferrals: 0,
+        deferralMinutes: 0,
+      },
     });
+    const windows = decideRebootCommand({ ...params, osType: 'windows' });
+    expect(Object.keys(linux!.payload).sort()).toEqual(Object.keys(windows!.payload).sort());
   });
 
-  // #3207: the Linux path is a different command with a different contract
-  // (`shutdown -r +N` via the `delay` wire key). It has no deferral surface
-  // until W4 ships a Linux prompt, and must not grow one by accident.
-  it('leaves the Linux reboot payload a bare delay even when deferral is enabled', () => {
-    expect(decideRebootCommand({
+  it('never sends Linux the legacy reboot command or its bare delay key (#9181)', () => {
+    const decision = decideRebootCommand({
+      rebootIfPending: true, windowActive: true, osType: 'linux',
+      delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {},
+    });
+    expect(decision?.type).not.toBe('reboot');
+    expect(decision!.payload).not.toHaveProperty('delay');
+  });
+
+  it('carries the deferral budget onto the Linux payload when enabled (#9181)', () => {
+    const decision = decideRebootCommand({
       rebootIfPending: true, windowActive: true, osType: 'linux',
       delayMinutes: POLICY_DELAY,
       deferral: { allowDeferral: true, maxDeferrals: 3, deferralMinutes: 60 },
-    })).toEqual({ type: 'reboot', payload: { delay: POLICY_DELAY } });
+      promptText: {},
+    });
+    expect(decision?.type).toBe('schedule_reboot');
+    expect(decision!.payload).toMatchObject({
+      allowDeferral: true, maxDeferrals: 3, deferralMinutes: 60,
+    });
   });
 
   it('carries the deferral budget onto the Windows payload when enabled', () => {
@@ -95,11 +129,48 @@ describe('decideRebootCommand', () => {
       rebootIfPending: true, windowActive: true, osType: 'windows',
       delayMinutes: 15,
       deferral: { allowDeferral: true, maxDeferrals: 2, deferralMinutes: 60 },
+      promptText: {},
     });
     expect(decision?.type).toBe('schedule_reboot');
     expect(decision!.payload).toMatchObject({
       allowDeferral: true, maxDeferrals: 2, deferralMinutes: 60,
     });
+  });
+
+  it('adds no prompt keys to the Windows payload when the policy sets no text (#8030)', () => {
+    const decision = decideRebootCommand({
+      rebootIfPending: true, windowActive: true, osType: 'windows',
+      delayMinutes: 15, deferral: DEFERRAL_OFF, promptText: {},
+    });
+    expect(Object.keys(decision!.payload).sort()).toEqual(
+      ['allowDeferral', 'deadline', 'deferralMinutes', 'delayMinutes', 'maxDeferrals', 'reason', 'source'],
+    );
+  });
+
+  it('carries the #8030 prompt text onto the Linux payload (#9181)', () => {
+    const decision = decideRebootCommand({
+      rebootIfPending: true, windowActive: true, osType: 'linux',
+      delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF,
+      promptText: { title: 'Neustart', body: 'Bitte speichern', button: 'Jetzt' },
+    });
+    expect(decision?.type).toBe('schedule_reboot');
+    expect(decision!.payload).toMatchObject({
+      promptTitle: 'Neustart', promptBody: 'Bitte speichern', promptButton: 'Jetzt',
+    });
+  });
+
+  it('clamps the Linux maintenance-window deadline to the end of the window (#9181)', () => {
+    const decision = decideRebootCommand({
+      rebootIfPending: true, windowActive: true, osType: 'linux',
+      delayMinutes: 15,
+      deferral: { allowDeferral: true, maxDeferrals: 4, deferralMinutes: 60 },
+      promptText: {},
+      windowEndsAt: new Date(Date.now() + 45 * 60_000),
+    });
+    const deadline = (decision!.payload as { deadline: string }).deadline;
+    const minutesOut = (Date.parse(deadline) - Date.now()) / 60000;
+    expect(minutesOut).toBeGreaterThan(44);
+    expect(minutesOut).toBeLessThanOrEqual(45);
   });
 
   it('clamps the maintenance-window deadline to the end of the window', () => {
@@ -108,6 +179,7 @@ describe('decideRebootCommand', () => {
       rebootIfPending: true, windowActive: true, osType: 'windows',
       delayMinutes: 15,
       deferral: { allowDeferral: true, maxDeferrals: 4, deferralMinutes: 60 },
+      promptText: {},
       windowEndsAt: new Date(Date.now() + 45 * 60_000),
     });
     expect(decision?.type).toBe('schedule_reboot');
@@ -120,7 +192,7 @@ describe('decideRebootCommand', () => {
   it('with deferral off, the deadline is the scheduled reboot time itself', () => {
     const decision = decideRebootCommand({
       rebootIfPending: true, windowActive: true, osType: 'windows',
-      delayMinutes: 15, deferral: DEFERRAL_OFF,
+      delayMinutes: 15, deferral: DEFERRAL_OFF, promptText: {},
     });
     const deadline = (decision!.payload as { deadline: string }).deadline;
     const minutesOut = (Date.parse(deadline) - Date.now()) / 60000;
@@ -130,7 +202,7 @@ describe('decideRebootCommand', () => {
 
   it('never hardcodes a grace of its own — the delay always comes from the caller (#3197)', () => {
     for (const delayMinutes of [1, 5, 15, 60, 1440]) {
-      const decision = decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'windows', delayMinutes, deferral: DEFERRAL_OFF });
+      const decision = decideRebootCommand({ rebootIfPending: true, windowActive: true, osType: 'windows', delayMinutes, deferral: DEFERRAL_OFF, promptText: {} });
       expect(decision).not.toBeNull();
       expect((decision as { payload: { delayMinutes: number } }).payload.delayMinutes).toBe(delayMinutes);
     }
@@ -152,7 +224,7 @@ describe('rebootWarranted', () => {
         for (const osType of ['windows', 'linux', 'macos'] as const) {
           const gate = { rebootIfPending, windowActive, osType };
           expect(rebootWarranted(gate)).toBe(
-            decideRebootCommand({ ...gate, delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF }) !== null,
+            decideRebootCommand({ ...gate, delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} }) !== null,
           );
         }
       }
@@ -176,11 +248,13 @@ describe('processRebootCandidate', () => {
     return {
       resolveMaintenanceConfigForDevice: vi.fn().mockResolvedValue({ rebootIfPending: true }),
       isInMaintenanceWindow: vi.fn().mockReturnValue({ active: true }),
+      lockRebootDecision: vi.fn().mockResolvedValue(undefined),
       hasRecentRebootCommand: vi.fn().mockResolvedValue(false),
       queueCommandForExecution: vi.fn().mockResolvedValue({ command: { id: 'cmd-1' } }),
-      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF }),
+      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} }),
       rebootWarranted,
       decideRebootCommand,
+      runAfterCommit: vi.fn(),
       ...overrides,
     } as unknown as Deps;
   }
@@ -193,19 +267,39 @@ describe('processRebootCandidate', () => {
       'dev-1',
       'schedule_reboot',
       expect.objectContaining({ delayMinutes: POLICY_DELAY, source: 'maintenance_window' }),
-      { expectedOrgId: 'org-1' },
+      { expectedOrgId: 'org-1', deferDelivery: true },
     );
   });
 
-  it('issues reboot with grace delay on Linux', async () => {
+  it('issues schedule_reboot with the policy grace on Linux (#9181)', async () => {
     const deps = makeDeps();
     const res = await processRebootCandidate(linuxDevice, deps);
     expect(res.issued).toBe(true);
     expect(deps.queueCommandForExecution).toHaveBeenCalledWith(
       'dev-2',
-      'reboot',
-      expect.objectContaining({ delay: POLICY_DELAY }),
-      { expectedOrgId: 'org-1' },
+      'schedule_reboot',
+      expect.objectContaining({ delayMinutes: POLICY_DELAY, source: 'maintenance_window' }),
+      { expectedOrgId: 'org-1', deferDelivery: true },
+    );
+  });
+
+  it('carries the policy prompt text and deferral budget to a Linux device (#9181)', async () => {
+    const deps = makeDeps({
+      resolveRebootPlan: vi.fn().mockResolvedValue({
+        delayMinutes: POLICY_DELAY,
+        deferral: { allowDeferral: true, maxDeferrals: 2, deferralMinutes: 30 },
+        promptText: { title: 'Restart soon', body: 'Save your work', button: 'OK' },
+      }),
+    } as never);
+    await processRebootCandidate(linuxDevice, deps);
+    expect(deps.queueCommandForExecution).toHaveBeenCalledWith(
+      'dev-2',
+      'schedule_reboot',
+      expect.objectContaining({
+        allowDeferral: true, maxDeferrals: 2, deferralMinutes: 30,
+        promptTitle: 'Restart soon', promptBody: 'Save your work', promptButton: 'OK',
+      }),
+      { expectedOrgId: 'org-1', deferDelivery: true },
     );
   });
 
@@ -235,6 +329,99 @@ describe('processRebootCandidate', () => {
     const res = await processRebootCandidate(winDevice, deps);
     expect(res.issued).toBe(false);
     expect(res.reason).toBe(errorMsg);
+  });
+
+  // #8022 (BREEZE-45): a refused dispatch used to be reported as
+  // `captureException(new Error(<message with the device id and reason>))`.
+  // scrubEvent rewrites every exception value to '[redacted]' and drops
+  // untagged context, so production saw only a contentless "Error" whose top
+  // frame was processRebootCandidate — read as a throw, when the sweep had in
+  // fact reported a refusal and moved on. The refusal must arrive as a warning
+  // whose only content is bounded, allowlisted tags.
+  it('reports a refused dispatch as a tagged warning, not a contentless exception (#8022)', async () => {
+    const deps = makeDeps({
+      queueCommandForExecution: vi.fn().mockResolvedValue({
+        error: 'TRUST_PROBATION',
+        trust: { capability: 'device_execute', reason: 'probation_default_deny' },
+        refusal: 'trust_denied',
+      }),
+    } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await processRebootCandidate(winDevice, deps);
+
+      expect(res).toEqual({ issued: false, reason: 'TRUST_PROBATION' });
+      expect(captureException).not.toHaveBeenCalled();
+      expect(captureMessage).toHaveBeenCalledTimes(1);
+      expect(captureMessage).toHaveBeenCalledWith('[MaintenanceReboot] reboot dispatch refused', {
+        eventCode: 'maintenance_reboot_dispatch_refused',
+        level: 'warning',
+        tags: { org_id: 'org-1', command_dispatch_refusal: 'trust_denied' },
+      });
+      // The unbounded detail (device id, full reason) stays on the console line.
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('dev-1'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('TRUST_PROBATION'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('tags a refusal that carries no class as unclassified rather than dropping the tag (#8022)', async () => {
+    const deps = makeDeps({
+      queueCommandForExecution: vi.fn().mockResolvedValue({ error: 'something new' }),
+    } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await processRebootCandidate(winDevice, deps);
+
+      expect(captureMessage).toHaveBeenCalledWith(
+        '[MaintenanceReboot] reboot dispatch refused',
+        expect.objectContaining({
+          tags: { org_id: 'org-1', command_dispatch_refusal: 'unclassified' },
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a tenant that is not active is a quiet skip: no warning line, no tracker event, and the next device is still issued', async () => {
+    const refusedDevice = { ...winDevice, id: 'dev-refused', orgId: 'org-off' };
+    const depsFor = (device: { id: string }) => makeDeps({
+      queueCommandForExecution: vi.fn().mockResolvedValue(
+        device.id === 'dev-refused'
+          ? { error: 'Organization or partner is not active', refusal: 'tenant_inactive' }
+          : { command: { id: 'cmd-1' } },
+      ),
+    } as never);
+    const process = vi.fn((device: typeof winDevice) => processRebootCandidate(device, depsFor(device)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = await runMaintenanceRebootSweep({
+        getRebootCandidates: vi.fn().mockResolvedValue([refusedDevice, linuxDevice]),
+        processRebootCandidate: process,
+        emitRebootPendingAlert: vi.fn().mockResolvedValue(null),
+        loadOldestRebootRequiredSince: vi.fn().mockResolvedValue(null),
+        resolveClearedRebootPendingAlerts: vi.fn().mockResolvedValue(0),
+      } as never);
+
+      expect(result).toEqual({ issued: 1, checked: 2 });
+      expect(process).toHaveBeenNthCalledWith(2, linuxDevice);
+      await expect(process.mock.results[0]!.value).resolves.toEqual({
+        issued: false,
+        reason: 'Organization or partner is not active',
+      });
+      expect(warn).not.toHaveBeenCalled();
+      expect(captureMessage).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalledWith(expect.stringContaining('dev-refused'));
+    } finally {
+      warn.mockRestore();
+      debug.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it('skips without issuing when the maintenance window is not active (M3)', async () => {
@@ -273,13 +460,31 @@ describe('processRebootCandidate', () => {
       resolveRebootPlan: vi.fn().mockResolvedValue({
         delayMinutes: 15,
         deferral: { allowDeferral: true, maxDeferrals: 2, deferralMinutes: 30 },
+        promptText: {},
       }),
     } as never);
     await processRebootCandidate(winDevice, deps);
     expect(deps.queueCommandForExecution).toHaveBeenCalledWith(
       'dev-1', 'schedule_reboot',
       expect.objectContaining({ allowDeferral: true, maxDeferrals: 2, deferralMinutes: 30 }),
-      { expectedOrgId: 'org-1' },
+      { expectedOrgId: 'org-1', deferDelivery: true },
+    );
+  });
+
+  // #8030: same fan-out risk for the restart-prompt text.
+  it('threads the resolved restart-prompt text onto the dispatched payload', async () => {
+    const deps = makeDeps({
+      resolveRebootPlan: vi.fn().mockResolvedValue({
+        delayMinutes: 15,
+        deferral: DEFERRAL_OFF,
+        promptText: { title: 'Neustart', body: 'In {{countdown}}', button: 'Jetzt' },
+      }),
+    } as never);
+    await processRebootCandidate(winDevice, deps);
+    expect(deps.queueCommandForExecution).toHaveBeenCalledWith(
+      'dev-1', 'schedule_reboot',
+      expect.objectContaining({ promptTitle: 'Neustart', promptBody: 'In {{countdown}}', promptButton: 'Jetzt' }),
+      { expectedOrgId: 'org-1', deferDelivery: true },
     );
   });
 
@@ -290,6 +495,7 @@ describe('processRebootCandidate', () => {
       resolveRebootPlan: vi.fn().mockResolvedValue({
         delayMinutes: 5,
         deferral: { allowDeferral: true, maxDeferrals: 4, deferralMinutes: 60 },
+        promptText: {},
       }),
     } as never);
     await processRebootCandidate(winDevice, deps);
@@ -305,27 +511,27 @@ describe('processRebootCandidate', () => {
 
   it('resolves the delay per device, so two devices can get different graces', async () => {
     const deps = makeDeps({
-      resolveRebootPlan: vi.fn(async (id: string) => ({ delayMinutes: id === 'dev-1' ? 30 : 5, deferral: DEFERRAL_OFF })),
+      resolveRebootPlan: vi.fn(async (id: string) => ({ delayMinutes: id === 'dev-1' ? 30 : 5, deferral: DEFERRAL_OFF, promptText: {} })),
     } as never);
     await processRebootCandidate(winDevice, deps);
     await processRebootCandidate(linuxDevice, deps);
     expect(deps.queueCommandForExecution).toHaveBeenNthCalledWith(
-      1, 'dev-1', 'schedule_reboot', expect.objectContaining({ delayMinutes: 30 }), { expectedOrgId: 'org-1' },
+      1, 'dev-1', 'schedule_reboot', expect.objectContaining({ delayMinutes: 30 }), { expectedOrgId: 'org-1', deferDelivery: true },
     );
     expect(deps.queueCommandForExecution).toHaveBeenNthCalledWith(
-      2, 'dev-2', 'reboot', expect.objectContaining({ delay: 5 }), { expectedOrgId: 'org-1' },
+      2, 'dev-2', 'schedule_reboot', expect.objectContaining({ delayMinutes: 5 }), { expectedOrgId: 'org-1', deferDelivery: true },
     );
   });
 
   it('falls back to the shared default when the device has no patch policy', async () => {
     const deps = makeDeps({
-      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: DEFAULT_REBOOT_DELAY_MINUTES, deferral: DEFERRAL_OFF }),
+      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: DEFAULT_REBOOT_DELAY_MINUTES, deferral: DEFERRAL_OFF, promptText: {} }),
     } as never);
     await processRebootCandidate(winDevice, deps);
     expect(deps.queueCommandForExecution).toHaveBeenCalledWith(
       'dev-1', 'schedule_reboot',
       expect.objectContaining({ delayMinutes: DEFAULT_REBOOT_DELAY_MINUTES }),
-      { expectedOrgId: 'org-1' },
+      { expectedOrgId: 'org-1', deferDelivery: true },
     );
     // The old hardcoded patch-path value warned nobody; the shared default must
     // be high enough to reach the agent's warning ladder.
@@ -349,9 +555,40 @@ describe('runMaintenanceRebootSweep', () => {
       processRebootCandidate: vi.fn().mockResolvedValue({ issued: false, reason: 'no-action' }),
       emitRebootPendingAlert: vi.fn().mockResolvedValue(null),
       loadOldestRebootRequiredSince: vi.fn().mockResolvedValue(null),
+      resolveClearedRebootPendingAlerts: vi.fn().mockResolvedValue(0),
       ...overrides,
     };
   }
+
+  // A restarted device reports pending_reboot = false and so is never a
+  // candidate again; the sweep must still clear its open alert.
+  it('resolves cleared reboot-pending alerts on every tick, even with no candidates', async () => {
+    const deps = makeSweepDeps({ getRebootCandidates: vi.fn().mockResolvedValue([]) });
+
+    await runMaintenanceRebootSweep(deps);
+
+    expect(deps.resolveClearedRebootPendingAlerts).toHaveBeenCalledTimes(1);
+  });
+
+  it('a resolver throw is reported and does not stop the candidate loop', async () => {
+    const boom = new Error('resolve boom');
+    const deps = makeSweepDeps({
+      resolveClearedRebootPendingAlerts: vi.fn().mockRejectedValue(boom),
+      processRebootCandidate: vi.fn().mockResolvedValue({ issued: true, reason: 'issued' }),
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await runMaintenanceRebootSweep(deps);
+
+      expect(result).toEqual({ issued: 2, checked: 2 });
+      expect(captureException).toHaveBeenCalledWith(boom, undefined, {
+        worker: 'maintenanceRebootWorker',
+        stage: 'resolve-cleared-alerts',
+      });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 
   it('isolates per-device errors so a throw on one device does not abort others', async () => {
     const result = await runMaintenanceRebootSweep(
@@ -362,6 +599,35 @@ describe('runMaintenanceRebootSweep', () => {
       }),
     );
     expect(result).toEqual({ issued: 1, checked: 2 });
+  });
+
+  // #8022: a throw on one candidate is caught, logged with its device id and
+  // reported with tags that survive scrubEvent; the candidates after it are
+  // still processed in the same tick.
+  it('reports a per-device throw with worker + org tags and still processes the next candidate (#8022)', async () => {
+    const boom = new Error('boom');
+    const otherOrgCandidate = { ...candidate2, orgId: 'org-2' };
+    const deps = makeSweepDeps({
+      getRebootCandidates: vi.fn().mockResolvedValue([candidate1, otherOrgCandidate]),
+      processRebootCandidate: vi.fn()
+        .mockRejectedValueOnce(boom)
+        .mockResolvedValueOnce({ issued: true, reason: 'issued' }),
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await runMaintenanceRebootSweep(deps);
+
+      expect(result).toEqual({ issued: 1, checked: 2 });
+      expect(deps.processRebootCandidate).toHaveBeenNthCalledWith(2, otherOrgCandidate);
+      expect(captureException).toHaveBeenCalledTimes(1);
+      expect(captureException).toHaveBeenCalledWith(boom, undefined, {
+        worker: 'maintenanceRebootWorker',
+        org_id: 'org-1',
+      });
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('dev-1'), boom);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('calls the reboot-pending emitter for a non-issued candidate with the right args', async () => {
@@ -432,5 +698,139 @@ describe('runMaintenanceRebootSweep', () => {
     // it already reported it did not. The emitter/loader stubs above prove
     // nothing else in the sweep did either.
     expect(deps.processRebootCandidate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('processRebootCandidate — one reboot per device across concurrent sweeps', () => {
+  const device = { id: 'dev-1', orgId: 'org-1', osType: 'windows' as const, hostname: 'WIN-01', uptimeSeconds: 3600 };
+  type Deps = NonNullable<Parameters<typeof processRebootCandidate>[1]>;
+
+  /**
+   * A per-device lock held until the caller's transaction ends, and a command
+   * table both sweeps read and write. `transaction` runs one candidate the way
+   * the sweep does: lock and writes inside, release at the end.
+   */
+  function makeWorld() {
+    const commands: string[] = [];
+    let held: Promise<void> | null = null;
+    let release: (() => void) | null = null;
+    const pendingRelease: Array<() => void> = [];
+    const deps = (afterCommit: Array<() => unknown>): Deps => ({
+      resolveMaintenanceConfigForDevice: vi.fn().mockResolvedValue({ rebootIfPending: true }),
+      isInMaintenanceWindow: vi.fn().mockReturnValue({ active: true }),
+      lockRebootDecision: vi.fn(async () => {
+        while (held) await held;
+        held = new Promise<void>((resolve) => { release = resolve; });
+        const mine = release!;
+        pendingRelease.push(() => { held = null; mine(); });
+      }),
+      hasRecentRebootCommand: vi.fn(async () => {
+        await Promise.resolve();
+        return commands.length > 0;
+      }),
+      queueCommandForExecution: vi.fn(async () => {
+        await Promise.resolve();
+        commands.push('schedule_reboot');
+        return { command: { id: `cmd-${commands.length}` }, deliver: vi.fn() };
+      }),
+      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} }),
+      rebootWarranted,
+      decideRebootCommand,
+      runAfterCommit: (_label: string, work: () => unknown) => { afterCommit.push(work); },
+    } as unknown as Deps);
+    async function transaction() {
+      const afterCommit: Array<() => unknown> = [];
+      try {
+        return await processRebootCandidate(device, deps(afterCommit));
+      } finally {
+        pendingRelease.shift()?.();
+      }
+    }
+    return { commands, transaction };
+  }
+
+  it('two sweeps that start together issue one reboot', async () => {
+    const world = makeWorld();
+    const results = await Promise.all([world.transaction(), world.transaction()]);
+    expect(world.commands).toHaveLength(1);
+    expect(results.map((r) => r.issued).sort()).toEqual([false, true]);
+    expect(results.find((r) => !r.issued)?.reason).toBe('recent-reboot-command');
+  });
+
+  it('a sweep that runs after another has committed issues nothing more', async () => {
+    const world = makeWorld();
+    const first = await world.transaction();
+    const second = await world.transaction();
+    expect(first.issued).toBe(true);
+    expect(second).toEqual({ issued: false, reason: 'recent-reboot-command' });
+    expect(world.commands).toHaveLength(1);
+  });
+
+  it('takes the device lock before reading for a recent reboot', async () => {
+    const order: string[] = [];
+    const deps = {
+      resolveMaintenanceConfigForDevice: vi.fn().mockResolvedValue({ rebootIfPending: true }),
+      isInMaintenanceWindow: vi.fn().mockReturnValue({ active: true }),
+      lockRebootDecision: vi.fn(async () => { order.push('lock'); }),
+      hasRecentRebootCommand: vi.fn(async () => { order.push('read'); return false; }),
+      queueCommandForExecution: vi.fn().mockResolvedValue({ command: { id: 'cmd-1' } }),
+      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} }),
+      rebootWarranted,
+      decideRebootCommand,
+      runAfterCommit: vi.fn(),
+    } as unknown as Deps;
+    await processRebootCandidate(device, deps);
+    expect(order).toEqual(['lock', 'read']);
+    expect(deps.lockRebootDecision).toHaveBeenCalledWith('dev-1');
+  });
+});
+
+describe('processRebootCandidate — the reboot reaches the agent only after commit', () => {
+  const device = { id: 'dev-1', orgId: 'org-1', osType: 'windows' as const, hostname: 'WIN-01', uptimeSeconds: 3600 };
+  type Deps = NonNullable<Parameters<typeof processRebootCandidate>[1]>;
+
+  function makeDeps(afterCommit: Array<() => unknown>, socketSend: () => void): Deps {
+    return {
+      resolveMaintenanceConfigForDevice: vi.fn().mockResolvedValue({ rebootIfPending: true }),
+      isInMaintenanceWindow: vi.fn().mockReturnValue({ active: true }),
+      lockRebootDecision: vi.fn(async () => {}),
+      hasRecentRebootCommand: vi.fn().mockResolvedValue(false),
+      // The queue pushes at once unless asked to defer the push.
+      queueCommandForExecution: vi.fn(async (_d: string, _t: string, _p: unknown, opts: { deferDelivery?: boolean }) => {
+        if (!opts.deferDelivery) {
+          socketSend();
+          return { command: { id: 'cmd-1' }, delivery: 'delivered' };
+        }
+        return { command: { id: 'cmd-1' }, delivery: 'queued_live', deliver: async () => socketSend() };
+      }),
+      resolveRebootPlan: vi.fn().mockResolvedValue({ delayMinutes: POLICY_DELAY, deferral: DEFERRAL_OFF, promptText: {} }),
+      rebootWarranted,
+      decideRebootCommand,
+      runAfterCommit: (_label: string, work: () => unknown) => { afterCommit.push(work); },
+    } as unknown as Deps;
+  }
+
+  it('queues with a deferred push and registers the push to run after commit', async () => {
+    const afterCommit: Array<() => unknown> = [];
+    const socketSend = vi.fn();
+    const deps = makeDeps(afterCommit, socketSend);
+
+    const res = await processRebootCandidate(device, deps);
+
+    expect(res.issued).toBe(true);
+    expect(deps.queueCommandForExecution).toHaveBeenCalledWith(
+      'dev-1', 'schedule_reboot', expect.anything(), { expectedOrgId: 'org-1', deferDelivery: true },
+    );
+    expect(socketSend).not.toHaveBeenCalled();
+    for (const work of afterCommit) await work();
+    expect(socketSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the candidate transaction rolls back', async () => {
+    const afterCommit: Array<() => unknown> = [];
+    const socketSend = vi.fn();
+    await processRebootCandidate(device, makeDeps(afterCommit, socketSend));
+    afterCommit.length = 0; // rollback drops the registered push
+    expect(socketSend).not.toHaveBeenCalled();
   });
 });

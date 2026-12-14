@@ -68,11 +68,16 @@ vi.mock('./mobileDeviceBlocked', () => ({
   }, 403)
 }));
 
+const rateLimitMocks = vi.hoisted(() => ({ rateLimiter: vi.fn() }));
+vi.mock('../services/rate-limit', () => ({ rateLimiter: rateLimitMocks.rateLimiter }));
+vi.mock('../services/redis', () => ({ getRedis: () => ({}) }));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   db: {
     select: vi.fn()
   },
+  withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
@@ -131,10 +136,12 @@ vi.mock('../db/schema', () => ({
 }));
 
 import { Hono } from 'hono';
-import { authMiddleware, requireScope, requirePermission, requireMfa, requireInteractiveSession, requireOrg, requirePartner, requireOrgAccess, requireSiteAccess, resolveOrgAccess, isMfaEnrollmentExemptPath, AuthContext, hasSatisfiedMfa } from './auth';
+import { authMiddleware, computeAccessibleOrgIds, requireScope, requirePermission, requireMfa, requireInteractiveSession, requireOrg, requirePartner, requireOrgAccess, requireSiteAccess, resolveOrgAccess, isMfaEnrollmentExemptPath, AuthContext, hasSatisfiedMfa } from './auth';
 import { verifyToken } from '../services/jwt';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
-import { db, withDbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
+import { userRateLimit } from './userRateLimit';
 import { getUserPermissions, hasPermission, canAccessOrg, canAccessSite } from '../services/permissions';
 import { assertActiveTenantContext, TenantInactiveError } from '../services/tenantStatus';
 import { getEffectiveMfaPolicy } from '../services/mfaPolicy';
@@ -341,7 +348,7 @@ describe('authMiddleware', () => {
       orgId: basePayload.orgId,
       scope: basePayload.scope
     });
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: basePayload.scope,
         orgId: basePayload.orgId,
@@ -363,7 +370,7 @@ describe('authMiddleware', () => {
 
     vi.mocked(verifyToken).mockResolvedValue(basePayload);
     mockUserSelect([activeUser]);
-    vi.mocked(withDbAccessContext).mockImplementationOnce(async (_context, fn) => {
+    vi.mocked(withRequestDbAccessContext).mockImplementationOnce(async (_context, fn) => {
       requestContextActive = true;
       try {
         return await fn();
@@ -383,8 +390,73 @@ describe('authMiddleware', () => {
     expect(res.status).toBe(200);
     expect(handlerSawRequestContext).toBe(true);
     expect(ipGuardMocks.ipAllowlistGuard.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(withDbAccessContext).mock.invocationCallOrder[0]!,
+      vi.mocked(withRequestDbAccessContext).mock.invocationCallOrder[0]!,
     );
+  });
+
+  // #8334 / #1105 — a per-user Redis limiter registered as route middleware must
+  // be evaluated BEFORE authMiddleware takes a pooled connection (opens the
+  // request transaction). `runOutsideDbContext` could not do this: it leaves the
+  // outer transaction held. These assert on the real transaction opener.
+  describe('pre-context rate limiters (#8334)', () => {
+    function limitedApp() {
+      let handlerRuns = 0;
+      const app = new Hono();
+      app.use(authMiddleware);
+      app.post('/limited', userRateLimit('enroll-write', 10, 60), (c) => {
+        handlerRuns++;
+        return c.json({ ok: true });
+      });
+      return { app, runs: () => handlerRuns };
+    }
+
+    it('runs the limiter before the request transaction is opened, and only once', async () => {
+      const { app, runs } = limitedApp();
+      vi.mocked(verifyToken).mockResolvedValue(basePayload);
+      mockUserSelect([activeUser]);
+      let contextOpenAtLimiter: boolean | undefined;
+      let contextOpen = false;
+      vi.mocked(withRequestDbAccessContext).mockImplementationOnce(async (_context, fn) => {
+        contextOpen = true;
+        try {
+          return await fn();
+        } finally {
+          contextOpen = false;
+        }
+      });
+      rateLimitMocks.rateLimiter.mockImplementation(async () => {
+        contextOpenAtLimiter = contextOpen;
+        return { allowed: true, remaining: 9, resetAt: new Date() };
+      });
+
+      const res = await app.request('/limited', { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect(runs()).toBe(1);
+      expect(contextOpenAtLimiter).toBe(false);
+      expect(rateLimitMocks.rateLimiter).toHaveBeenCalledTimes(1);
+      expect(rateLimitMocks.rateLimiter).toHaveBeenCalledWith(expect.anything(), `rl:enroll-write:${activeUser.id}`, 10, 60);
+      expect(rateLimitMocks.rateLimiter.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(withRequestDbAccessContext).mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('a denied limiter answers 429 without ever opening the request transaction', async () => {
+      const { app, runs } = limitedApp();
+      vi.mocked(verifyToken).mockResolvedValue(basePayload);
+      mockUserSelect([activeUser]);
+      vi.mocked(withRequestDbAccessContext).mockClear();
+      vi.mocked(withDbAccessContext).mockClear();
+      rateLimitMocks.rateLimiter.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
+
+      const res = await app.request('/limited', { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(429);
+      expect(runs()).toBe(0);
+      expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+      // Neither request-transaction opener ran.
+      expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects a blocked signed mobile binding on an ordinary authenticated API path', async () => {
@@ -413,7 +485,7 @@ describe('authMiddleware', () => {
 
   it('propagates the ipAllowlistGuard deny Response instead of swallowing it', async () => {
     // Regression: the guard returns its 403 as a value (it does not throw).
-    // authMiddleware must return the withDbAccessContext result, otherwise
+    // authMiddleware must return the withRequestDbAccessContext result, otherwise
     // the Response is dropped, the Hono context is never finalized, and the
     // request 500s with "Context is not finalized" instead of the 403.
     const app = buildAuthApp();
@@ -430,6 +502,8 @@ describe('authMiddleware', () => {
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.code).toBe('ip_not_allowed');
+    expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // Neither request-transaction opener ran.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
@@ -453,7 +527,67 @@ describe('authMiddleware', () => {
     expect(res.status).toBe(200);
     expect(handlerCalled).toBe(true);
     expect(ipGuardMocks.ipAllowlistGuard).toHaveBeenCalledOnce();
+    expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // Neither request-transaction opener ran.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
+  });
+
+  describe('request statement budget', () => {
+    const KNOB = 'DB_REQUEST_STATEMENT_TIMEOUT_MS';
+    const original = process.env[KNOB];
+    const restore = () => {
+      if (original === undefined) delete process.env[KNOB];
+      else process.env[KNOB] = original;
+    };
+
+    it('the handler runs with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget inside the request-long wrap', async () => {
+      process.env[KNOB] = '4321';
+      try {
+        let seen: number | undefined;
+        const app = new Hono();
+        app.use(authMiddleware);
+        app.get('/budget', (c) => {
+          seen = getRequestStatementBudgetMs();
+          return c.json({ ok: true });
+        });
+        vi.mocked(verifyToken).mockResolvedValue(basePayload);
+        mockUserSelect([activeUser]);
+
+        const res = await app.request('/budget', { headers: { Authorization: 'Bearer token' } });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledOnce();
+        expect(seen).toBe(4321);
+      } finally {
+        restore();
+      }
+    });
+
+    it('a self-managed handler (no request-long wrap) runs with the same budget', async () => {
+      process.env[KNOB] = '4321';
+      try {
+        let seen: number | undefined;
+        const app = new Hono();
+        app.use(authMiddleware);
+        app.post('/api/v1/invoices/:id/pay-link', (c) => {
+          seen = getRequestStatementBudgetMs();
+          return c.json({ ok: true });
+        });
+        vi.mocked(verifyToken).mockResolvedValue(basePayload);
+        mockUserSelect([activeUser]);
+
+        const res = await app.request('/api/v1/invoices/invoice-1/pay-link', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token' },
+        });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+        expect(seen).toBe(4321);
+      } finally {
+        restore();
+      }
+    });
   });
 
   it('uses the live owning partner for an organization token whose authorization partnerId is null', async () => {
@@ -1220,6 +1354,43 @@ describe('requirePermission', () => {
     expect(body).toBe('Permission denied');
   });
 
+  // #11621: an opted-in denial names the grant and carries a code, on the
+  // default Hono error path too (no app.onError): PermissionDeniedError.getResponse.
+  it('answers an opted-in coded denial with { error, message, code } and a fresh body per request', async () => {
+    const app = new Hono();
+    app.use(async (c: any, next: any) => {
+      c.set('auth', baseAuth);
+      await next();
+    });
+    app.use(requirePermission('remote', 'access', { denial: { code: 'X_REQUIRED', message: 'needs remote:access' } }));
+    app.get('/test', (c) => c.json({ ok: true }));
+
+    vi.mocked(getUserPermissions).mockResolvedValue(mockPerms);
+    vi.mocked(hasPermission).mockReturnValue(false);
+
+    for (let i = 0; i < 2; i++) {
+      const res = await app.request('/test');
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'needs remote:access', message: 'needs remote:access', code: 'X_REQUIRED' });
+    }
+  });
+
+  it('keeps the plain "No permissions found" for an unresolvable role even with a denial set', async () => {
+    const app = new Hono();
+    app.use(async (c: any, next: any) => {
+      c.set('auth', baseAuth);
+      await next();
+    });
+    app.use(requirePermission('remote', 'access', { denial: { code: 'X_REQUIRED', message: 'needs remote:access' } }));
+    app.get('/test', (c) => c.json({ ok: true }));
+
+    vi.mocked(getUserPermissions).mockResolvedValue(null);
+
+    const res = await app.request('/test');
+    expect(res.status).toBe(403);
+    expect(await res.text()).toBe('No permissions found');
+  });
+
   it('allows when user has the exact required permission', async () => {
     const app = new Hono();
     app.use(async (c: any, next: any) => {
@@ -1717,5 +1888,41 @@ describe('requireOrgAccess', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toEqual({ ok: true });
+  });
+});
+
+// #9529: `accessibleOrgIds[0]` is the last-resort org for an AI session (and
+// the default of every `getOrgId` tool helper). The org query has no ORDER BY,
+// so that element used to be whatever the planner returned first.
+describe('computeAccessibleOrgIds ordering (#9529)', () => {
+  beforeEach(() => {
+    vi.mocked(db.select).mockReset();
+  });
+
+  const ROWS = [
+    { id: 'org-zulu', slug: 'zulu', type: 'customer' },
+    { id: 'org-qs', slug: 'quick-support-partner-123', type: 'quick_support' },
+    { id: 'org-acme', slug: 'Acme', type: 'customer' },
+    { id: 'org-beta', slug: 'beta', type: 'internal' },
+  ];
+
+  it('returns an orgAccess=all list in slug order, the hidden Quick Support org last', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectWithLimit([{ orgAccess: 'all', orgIds: null }]) as any)
+      .mockReturnValueOnce(selectWithWhere(ROWS) as any);
+
+    const reach = await computeAccessibleOrgIds('partner', 'partner-123', null, 'user-123');
+
+    expect(reach).toEqual({ orgIds: ['org-acme', 'org-beta', 'org-zulu', 'org-qs'], partnerOrgAccess: 'all' });
+  });
+
+  it('orders an orgAccess=selected list the same way, regardless of row order', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectWithLimit([{ orgAccess: 'selected', orgIds: ['org-zulu', 'org-acme'] }]) as any)
+      .mockReturnValueOnce(selectWithWhere([...ROWS].reverse()) as any);
+
+    const reach = await computeAccessibleOrgIds('partner', 'partner-123', null, 'user-123');
+
+    expect(reach.orgIds).toEqual(['org-acme', 'org-beta', 'org-zulu', 'org-qs']);
   });
 });

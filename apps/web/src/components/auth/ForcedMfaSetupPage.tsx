@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import MFASetupForm from './MFASetupForm';
 import {
   AuthSessionExpiredError,
+  AuthRefreshUnavailableError,
   AuthThrottledError,
   apiEnableSmsMfa,
   apiEnableTotpMfa,
@@ -12,6 +13,7 @@ import {
   restoreAccessTokenFromCookie,
   type MfaEnrollmentCompletion,
   type MfaEnrollmentOptions,
+  type MfaPrimaryMethod,
   useAuthStore,
 } from '../../stores/auth';
 import { extractApiError } from '../../lib/apiError';
@@ -73,7 +75,7 @@ export default function ForcedMfaSetupPage() {
     return () => { current = false; };
   }, []);
 
-  const finishEnrollment = (result: MfaEnrollmentCompletion, generation: number) => {
+  const finishEnrollment = (result: MfaEnrollmentCompletion, generation: number, method: MfaPrimaryMethod) => {
     if (!mountedRef.current) return false;
     if (!result.success) {
       setError(result.error);
@@ -81,7 +83,7 @@ export default function ForcedMfaSetupPage() {
     }
     // The refresh/CSRF cookies were installed by the terminal API response;
     // adopt only its replacement access metadata before leaving the gate.
-    if (!commitMfaEnrollmentIfCurrent(generation, result.tokens)) return false;
+    if (!commitMfaEnrollmentIfCurrent(generation, method, result.tokens)) return false;
     setRecoveryCodes(result.recoveryCodes);
     setStep('done');
     setInfo(t('forcedMfa.done.saveCodes', { defaultValue: 'MFA is enabled. Save your recovery codes before continuing.' }));
@@ -90,12 +92,13 @@ export default function ForcedMfaSetupPage() {
 
   // NOTE: AuthLayout mounts no AuthOverlay, so the refresh-throttle mask that
   // covers the dashboard (#3696) does NOT appear here. This page therefore has
-  // to recognise AuthThrottledError itself — see the catch blocks below.
+  // to recognise AuthThrottledError and AuthRefreshUnavailableError itself —
+  // see the catch blocks below.
   //
-  // This page renders under AuthLayout (no AuthGuard/DashboardWrapper), and it
+  // This page renders under AuthLayout, not the dashboard shell, and it
   // is always reached via a full-page navigation, so the in-memory access token
   // is gone on mount. Proactively trade the refresh cookie for a fresh access
-  // token now — mirroring AuthGuard — so the Bearer is in place before the user
+  // token now so the Bearer is in place before the user
   // submits their password (rather than discovering a dead session only at
   // submit time). If recovery fails, fetchWithAuth/AuthSessionExpiredError will
   // bounce the user to /login on their first action.
@@ -115,12 +118,12 @@ export default function ForcedMfaSetupPage() {
     try {
       if (selectedMethod === 'sms') {
         const generation = useAuthStore.getState().sessionGeneration;
-        finishEnrollment(await apiEnableSmsMfa(currentPassword), generation);
+        finishEnrollment(await apiEnableSmsMfa(currentPassword), generation, 'sms');
         return;
       }
       if (selectedMethod === 'passkey') {
         const generation = useAuthStore.getState().sessionGeneration;
-        finishEnrollment(await apiEnrollPasskey(currentPassword), generation);
+        finishEnrollment(await apiEnrollPasskey(currentPassword), generation, 'passkey');
         return;
       }
       const response = await fetchWithAuth('/auth/mfa/setup', {
@@ -149,6 +152,14 @@ export default function ForcedMfaSetupPage() {
         }));
         return;
       }
+      // No verdict from the refresh (#13507): the session stays; the server
+      // just could not be reached. Same reasoning as the throttled case.
+      if (err instanceof AuthRefreshUnavailableError) {
+        setError(t('common.refreshUnavailableError', {
+          defaultValue: "Couldn't reach the server — you are still signed in. Please wait a moment and try again."
+        }));
+        return;
+      }
       setError(t('common.networkError', { defaultValue: 'Network error' }));
     } finally {
       setLoading(false);
@@ -161,7 +172,7 @@ export default function ForcedMfaSetupPage() {
     setError(undefined);
     try {
       const generation = useAuthStore.getState().sessionGeneration;
-      finishEnrollment(await apiEnableTotpMfa(code, currentPassword), generation);
+      finishEnrollment(await apiEnableTotpMfa(code, currentPassword), generation, 'totp');
     } catch (err) {
       if (err instanceof AuthSessionExpiredError) return;
       // A rate-limited /auth/refresh is not a network error and not an expiry —
@@ -171,6 +182,14 @@ export default function ForcedMfaSetupPage() {
       if (err instanceof AuthThrottledError) {
         setError(t('common.refreshThrottledError', {
           defaultValue: 'Too many requests — you are still signed in. Please wait a moment and try again.'
+        }));
+        return;
+      }
+      // No verdict from the refresh (#13507): the session stays; the server
+      // just could not be reached. Same reasoning as the throttled case.
+      if (err instanceof AuthRefreshUnavailableError) {
+        setError(t('common.refreshUnavailableError', {
+          defaultValue: "Couldn't reach the server — you are still signed in. Please wait a moment and try again."
         }));
         return;
       }

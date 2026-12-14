@@ -7,6 +7,8 @@ import {
   scrubErrorText,
   toolErrorResult,
 } from './aiToolErrors';
+import { thrown } from './aiToolsNetworkMonitoringShared';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, TenantInactiveCommandRefusedError } from './tenantWorkEligibility';
 
 /**
  * The exact payload reported in #2603 — a Drizzle/postgres.js "Failed query"
@@ -32,6 +34,9 @@ describe('aiToolErrors', () => {
       ['missing relation', 'relation "cis_baselines" does not exist'],
       ['unique violation', 'duplicate key value violates unique constraint "devices_pkey"'],
       ['fk violation', 'insert or update violates foreign key constraint "fk_org"'],
+      // Postgres 18's RESTRICT refusal text (#11624), also when relayed mid-sentence.
+      ['pg18 restrict violation', 'update or delete on table "pam_signer_groups" violates RESTRICT setting of foreign key constraint "pam_rules_match_signer_group_fk" on table "pam_rules"'],
+      ['pg18 restrict violation, relayed', 'Delete failed: violates RESTRICT setting of foreign key constraint "fk_x" on table "y" (retry later)'],
       ['rls violation', 'new row violates row-level security policy for table "devices"'],
       ['sqlstate with context', 'SQLSTATE 23503 raised during insert'],
       ['error code with context', 'pg error code 42703 while planning'],
@@ -290,5 +295,41 @@ describe('aiToolErrors', () => {
       expect(JSON.parse(raw)).toEqual({ error: GENERIC_TOOL_ERROR_MESSAGE });
       expect(raw).not.toContain('benchmark_version');
     });
+  });
+});
+
+describe('a command refused because the device organization or partner is not active', () => {
+  const refusal = () => new TenantInactiveCommandRefusedError('d-1', 'collect_software');
+
+  it('reaches the model as its own failure with the plain message, not the generic one', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(sanitizeThrownToolError('manage_device_software', refusal())).toBe(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE);
+      expect(JSON.parse(toolErrorResult('manage_device_software', refusal()))).toEqual({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        code: 'TENANT_INACTIVE',
+      });
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('is reported the same way by the shared domain-tool error helper', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(JSON.parse(thrown('manage_device_software', refusal()))).toEqual({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        code: 'TENANT_INACTIVE',
+      });
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('does not let another error with the same text through', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(sanitizeThrownToolError('t', new Error(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE))).toBe(GENERIC_TOOL_ERROR_MESSAGE);
   });
 });

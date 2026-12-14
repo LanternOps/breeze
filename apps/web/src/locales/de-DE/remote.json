@@ -49,9 +49,11 @@
       "securityCheckToast": "Remote-Start nicht verfügbar: Sicherheitsprüfung fehlgeschlagen. Bitte wenden Sie sich an Ihren Administrator.",
       "securityPolicy": "Remote-Start durch Sicherheitsrichtlinie blockiert",
       "server": "Remote-Start fehlgeschlagen: Serverfehler. Bitte wenden Sie sich an Ihren Administrator.",
-      "vncTunnelFailed": "VNC-Tunnel konnte nicht geöffnet werden"
+      "vncTunnelFailed": "VNC-Tunnel konnte nicht geöffnet werden",
+      "providerUnavailable": "Dieses Fernwartungstool ist für dieses Gerät nicht mehr verfügbar. Aktualisieren Sie die Seite und versuchen Sie es erneut."
     },
     "fallback": {
+      "linuxLimitation": "Der Linux-Viewer kann noch keinen Remote-Desktop auf einem Gerät öffnen, dessen Agent als Dienst läuft, und das gilt für jedes Windows-Gerät.",
       "linuxFirstRun": "Machen Sie die heruntergeladene Datei unter Linux ausführbar (chmod +x) und starten Sie sie einmal. Damit wird der Viewer registriert und Sitzungen öffnen sich danach automatisch.",
       "linuxFuse": "Wenn sie sich ohne Fenster beendet, fehlt FUSE 2: Installieren Sie libfuse2t64 (Debian 13 / Ubuntu 24.04+) bzw. libfuse2 auf älteren Versionen, oder starten Sie sie mit --appimage-extract-and-run.",
       "title": "Viewer nicht geöffnet?",
@@ -61,7 +63,7 @@
     "launcherSkip": {
       "configError": "Das vom Partner konfigurierte Remote-Tool konnte nicht aufgelöst werden (Konfigurationsfehler). Es wird auf den integrierten Remote-Desktop zurückgegriffen.",
       "emptyUrlTemplate": "Für das vom Partner konfigurierte Remote-Tool ist keine URL-Vorlage festgelegt. Es wird auf den integrierten Remote-Desktop zurückgegriffen.",
-      "missingIdentifier": "Diesem Gerät fehlt die gerätespezifische Kennung, die das vom Partner konfigurierte Remote-Tool benötigt (z. B. die RustDesk-Peer-ID). Zurückgreifen auf den integrierten Remote-Desktop. Legen Sie die Kennung unter Geräteeinstellungen → Benutzerdefinierte Felder fest.",
+      "missingIdentifier": "Diesem Gerät fehlt die gerätespezifische Kennung, die das vom Partner konfigurierte Remote-Tool benötigt (z. B. die RustDesk-Peer-ID). Zurückgreifen auf den integrierten Remote-Desktop. Legen Sie die Kennung unter im Tab „Details“ des Geräts → Benutzerdefinierte Felder fest.",
       "providerDisabled": "Das vom Partner konfigurierte Remote-Tool für dieses Gerät ist derzeit deaktiviert. Zurückgreifen auf den integrierten Remote-Desktop."
     },
     "launching": "Start...",
@@ -103,12 +105,21 @@
       "manualInstall": "Der Anmeldefenster-Desktop wird nur für verwaltete Installationen unterstützt",
       "missingEntitlement": "Der Desktop im Anmeldefenster ist blockiert, bis die erforderliche Apple-Berechtigung genehmigt wurde",
       "missingPermission": "Es fehlen noch die für den unbeaufsichtigten Desktop-Zugriff erforderlichen macOS-Berechtigungen",
-      "noDisplaySession": "Keine aktive grafische Sitzung — melden Sie sich zuerst per RDP oder an der Konsole an",
+      "noDisplaySession": "Keine aktive grafische Sitzung — melden Sie sich zuerst an der Konsole des Geräts bei einer Desktop-Sitzung an",
+      "remoteAccessPermission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
       "unsupportedOs": "macOS blockiert im Anmeldefenster entfernte Tastatur- und Mauseingaben, daher kann Remote Desktop diesen Mac dort nicht steuern. Aktivieren Sie VNC Relay in der Konfigurationsrichtlinie des Geräts, um eine Verbindung auf dem Anmeldebildschirm herzustellen.",
       "virtualDisplay": "Für diesen Mac ist keine erfassbare Anzeige verfügbar. Aktivieren Sie VNC Relay, um eine Verbindung über macOS Screen Sharing herzustellen.",
-      "waylandUnsupported": "Dies ist ein Wayland-Desktop — Remote-Desktop erfordert einen neueren Agenten",
+      "waylandUnsupported": "Remote-Desktop wird in Wayland-Sitzungen noch nicht unterstützt",
       "x11AuthFailed": "Authentifizierung am Anzeigeserver (X-Authority) nicht möglich",
       "x11ConnectFailed": "Verbindung zum Anzeigeserver auf diesem Gerät nicht möglich"
+    },
+    "opensNewWindow": "(öffnet ein neues Fenster)",
+    "split": {
+      "builtInViewer": "Integrierter Viewer",
+      "connectWith": "Mit {{name}} verbinden",
+      "connectWithBuiltIn": "Mit dem integrierten Viewer verbinden",
+      "menuLabel": "Verbindungsart wählen",
+      "opensInBrowser": "Öffnet sich in einem neuen Browser-Tab"
     }
   },
   "connectVncButton": {
@@ -138,7 +149,7 @@
     "headingSingle": "{{name}} löschen?",
     "itemCount": "Anzahl der Elemente",
     "moveToTrash": "In den Papierkorb verschieben",
-    "recycleBinNotice": "Hinweis zum Papierkorb",
+    "recycleBinNotice": "Beim Verschieben in den Papierkorb bleiben Elemente wiederherstellbar. Endgültiges Löschen kann nicht rückgängig gemacht werden.",
     "totalSize": "Gesamt: {{size}}",
     "itemCount_one": "{{count}} Element",
     "itemCount_other": "{{count}} Elemente"
@@ -152,7 +163,7 @@
     "dateRange": "Datumsbereich",
     "detailsTitle": "Details Titel",
     "eventCount": "Ereignisanzahl",
-    "eventIdPlaceholder": "Platzhalter für die Ereignis-ID",
+    "eventIdPlaceholder": "z. B. 7036",
     "eventLogs": "Ereignisprotokolle",
     "eventsTitle": "{{name}} – Ereignisse",
     "fields": {
@@ -180,9 +191,9 @@
     },
     "logTitle": "{{name}} Protokoll",
     "lookupEventId": "Suchereignis-ID",
-    "noEvents": "Keine Ereignisse",
-    "noHandler": "Kein Handler",
-    "noMatches": "Keine Übereinstimmungen",
+    "noEvents": "Keine Ereignisprotokolle verfügbar.",
+    "noHandler": "Keine Ereignisprotokolle verfügbar. Verbinden Sie einen Abfrage-Handler, um Ereignisse von diesem Gerät abzurufen.",
+    "noMatches": "Keine Ereignisse gefunden. Passen Sie Ihre Filter an.",
     "page": "Seite {{current}} von {{total}}",
     "ranges": {
       "allTime": "Alle Zeit",
@@ -208,6 +219,7 @@
       "copy": "Kopieren",
       "delete": "Löschen",
       "download": "Herunterladen",
+      "mkdir": "Neuer Ordner",
       "move": "Verschieben",
       "purge": "Endgültig löschen",
       "restore": "Wiederherstellen",
@@ -231,9 +243,10 @@
       "minutesAgo": "Vor {{count}}m"
     },
     "title": "Dateiaktivität",
-    "unverifiedHint": "Unbestätigter Hinweis"
+    "unverifiedHint": "Das Gerät hat nicht rechtzeitig geantwortet – aktualisieren Sie zur Überprüfung"
   },
   "fileManager": {
+    "absolutePathHint": "Absoluten Ordnerpfad eingeben",
     "activeCount": "{{count}} aktiv",
     "activity": "Aktivität",
     "cancelled": "Abgesagt",
@@ -249,6 +262,7 @@
     "emptyDirectory": "Leeres Verzeichnis",
     "errors": {
       "copy": "Kopieren fehlgeschlagen",
+      "createFolder": "Ordner konnte nicht erstellt werden",
       "delete": "Fehler beim Löschen",
       "download": "Download fehlgeschlagen",
       "downloadTooLarge": "Zu groß für den Download ({{size}}). Der Dateibrowser überträgt Dateien bis {{max}}.",
@@ -258,11 +272,22 @@
       "upload": "Hochladen fehlgeschlagen",
       "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung."
     },
+    "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
     "goUp": "Übergeordneten Ordner öffnen",
     "home": "Zuhause",
     "modified": "Geändert",
     "moveTo": "Verschieben nach",
+    "newFolder": {
+      "action": "Neuer Ordner",
+      "title": "Neuer Ordner",
+      "nameLabel": "Ordnername",
+      "location": "Wird erstellt in {{path}}",
+      "created": "Ordner {{name}} erstellt",
+      "invalidName": "Ordnernamen dürfen keine Pfadtrennzeichen oder vom Dateisystem dieses Geräts nicht erlaubte Zeichen enthalten.",
+      "nameExists": "Hier gibt es bereits eine Datei oder einen Ordner mit diesem Namen."
+    },
+    "openFolder": "Ordner öffnen",
     "selectedCount": "Ausgewählte Anzahl",
     "size": "Größe",
     "title": "Dateimanager",
@@ -305,7 +330,7 @@
     "noMatches": "Keine Übereinstimmungen",
     "processMemory": "Prozess-Arbeitsspeicher",
     "processes": "Prozesse",
-    "searchPlaceholder": "Prozesse suchen...",
+    "searchPlaceholder": "Nach Name oder PID suchen...",
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
     "status": {
       "idle": "Leerlauf",
@@ -317,15 +342,24 @@
     "title": "Prozessmanager",
     "totalCpu": "Insgesamt CPU",
     "pid": "PID",
-    "cpu": "CPU"
+    "cpu": "CPU",
+    "monitorThis": "Überwachen"
   },
   "proxyTunnelPage": {
     "errors": {
+      "closeFailed": "Tunnel konnte nicht geschlossen werden",
+      "invalidProxyUrl": "Der Server hat eine ungültige Proxy-Adresse zurückgegeben.",
       "invalidTicket": "Dieser Link ist ungültig oder abgelaufen.",
       "obtainTicket": "Tunnel-Ticket konnte nicht abgerufen werden",
+      "popupBlocked": "Ihr Browser hat den neuen Tab blockiert. Erlauben Sie Pop-ups für diese Website und versuchen Sie es erneut.",
       "prepareConnection": "Proxy-Verbindung konnte nicht vorbereitet werden",
       "tlsUntrusted": "Dieses Gerät hat ein nicht vertrauenswürdiges oder selbstsigniertes Zertifikat vorgelegt.",
       "tunnelFailed": "Tunnel konnte nicht geöffnet werden"
+    },
+    "cookieBlocked": {
+      "title": "Dieser Browser hat die eingebettete Proxy-Sitzung blockiert.",
+      "body": "Öffnen Sie das Gerät in einem neuen Tab, um fortzufahren.",
+      "storageBody": "Er blockiert den Website-Speicher in eingebetteten Seiten, den die Geräteseite benötigt. Ein neuer Tab funktioniert."
     },
     "openInNewTab": "In neuem Tab öffnen",
     "preparingConnection": "Proxy-Verbindung wird vorbereitet…",
@@ -358,11 +392,11 @@
     "device": "Gerät: {{id}}",
     "editValue": "Wert bearbeiten",
     "enterDecimalValue": "Geben Sie den Dezimalwert ein",
-    "enterHexBytes": "Geben Sie Hex-Bytes ein",
+    "enterHexBytes": "Geben Sie Hex-Bytes durch Leerzeichen getrennt ein (z. B. 00 01 02 03)",
     "enterHexValue": "Geben Sie den Hex-Wert ein",
     "enterKeyName": "Geben Sie den Schlüsselnamen ein",
     "enterStringValue": "Geben Sie den Zeichenfolgenwert ein",
-    "enterStrings": "Geben Sie Zeichenfolgen ein",
+    "enterStrings": "Geben Sie jede Zeichenfolge in einer neuen Zeile ein",
     "enterValueName": "Geben Sie den Wertnamen ein",
     "errors": {
       "createKey": "Registrierungsschlüssel konnte nicht erstellt werden",
@@ -394,7 +428,7 @@
     "noValues": "Keine Werte",
     "parentPath": "Übergeordneter Pfad",
     "root": "Wurzel",
-    "searchPlaceholder": "Registrierungswerte suchen...",
+    "searchPlaceholder": "Werte suchen...",
     "title": "Registrierungseditor",
     "value": "Wert",
     "valueCount": "Wertanzahl",
@@ -423,21 +457,21 @@
         "title": "Starten Sie die Terminalsitzung"
       }
     },
-    "noOnlineDevices": "Keine Online-Geräte",
-    "noSearchMatches": "Keine Suchtreffer",
+    "noOnlineDevices": "Es sind keine Geräte online verfügbar.",
+    "noSearchMatches": "Keine Geräte entsprechen Ihrer Suche.",
     "openDeviceList": "Öffnen Sie die Geräteliste",
     "os": "Os",
-    "searchPlaceholder": "Geräte suchen..."
+    "searchPlaceholder": "Online-Geräte suchen..."
   },
   "remoteFilesPage": {
     "breadcrumbs": {
       "devices": "Geräte",
       "fileManager": "Dateimanager"
     },
-    "deviceNotFoundDescription": "Beschreibung des Geräts nicht gefunden",
-    "deviceNotFoundTitle": "Titel „Gerät nicht gefunden“.",
+    "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
+    "deviceNotFoundTitle": "Gerät nicht gefunden",
     "deviceOfflineDescription": "Das Gerät ist derzeit {{status}}. Der Fernzugriff auf Dateien ist nur verfügbar, wenn das Gerät online ist.",
-    "deviceOfflineTitle": "Geräte-Offline-Titel",
+    "deviceOfflineTitle": "Gerät ist offline",
     "errorTitle": "Fehlertitel",
     "errors": {
       "deviceNotFound": "Gerät nicht gefunden",
@@ -458,6 +492,7 @@
       "connection": "Verbindungsfehler",
       "createSession": "Sitzung konnte nicht erstellt werden",
       "createTicket": "Verbindungsticket konnte nicht erstellt werden",
+      "endSession": "Sitzung konnte nicht beendet werden",
       "failed": "Verbindung fehlgeschlagen",
       "initialize": "Initialisierung fehlgeschlagen",
       "invalidTicket": "Ungültige Antwort für Verbindungsticket",
@@ -477,8 +512,8 @@
     "welcome": "Willkommen"
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "Beschreibung des Geräts nicht gefunden",
-    "deviceNotFoundTitle": "Titel „Gerät nicht gefunden“.",
+    "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
+    "deviceNotFoundTitle": "Gerät nicht gefunden",
     "errorTitle": "Fehlertitel",
     "errors": {
       "deviceNotFound": "Gerät nicht gefunden",
@@ -535,7 +570,7 @@
       "start": "Starten",
       "stop": "Stopp"
     },
-    "adjustSearch": "Passen Sie die Suche an",
+    "adjustSearch": "Versuchen Sie, Ihre Suchanfrage anzupassen",
     "arguments": "Argumente",
     "author": "Autor",
     "deviceId": "Geräte-ID: {{id}}",
@@ -604,11 +639,13 @@
       "stop": "Stopp"
     },
     "actionBlocked": "Aktion blockiert",
-    "adjustHint": "Hinweis anpassen",
-    "agentRestartConfirm": "Bestätigen Sie den Neustart des Agenten",
-    "agentStopBlocked": "Agent Stop blockiert",
+    "adjustHint": "Passen Sie Ihre Suche oder Filter an.",
+    "agentRestartConfirm": "Beim Neustart des Breeze-Agenten wird dieses Gerät kurz von Breeze getrennt. Fortfahren?",
+    "agentStopBlocked": "Der Breeze-Agent kann von hier aus nicht gestoppt werden – das würde die Fernverwaltung dieses Geräts unterbrechen.",
     "allStatus": "Alle Status",
+    "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
+    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
@@ -634,9 +671,8 @@
     },
     "stopService": "Stoppen Sie den Dienst",
     "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
-    "title": "Titel",
-    "windowsOnlyDescription": "Der Dienstemanager ist nur für Windows-Geräte verfügbar. {{device}} läuft {{os}}.",
-    "windowsOnlyTitle": "Nur Windows-Titel"
+    "title": "Dienste",
+    "monitorThis": "Überwachen"
   },
   "sessionHistory": {
     "columns": {
@@ -658,7 +694,7 @@
     },
     "noSessions": "Keine Sitzungen",
     "page": "Seite {{current}} von {{total}}",
-    "searchPlaceholder": "Sitzungen suchen...",
+    "searchPlaceholder": "Nach Gerät oder Benutzer suchen...",
     "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
     "stats": {
       "averageDuration": "Durchschnittliche Dauer",
@@ -683,7 +719,22 @@
       "terminal": "Terminal"
     },
     "viewDetails": "Details anzeigen",
-    "yesterdayAt": "Gestern {{time}}"
+    "yesterdayAt": "Gestern {{time}}",
+    "endReasons": {
+      "endedByUser": "Vom Benutzer beendet",
+      "operatorEnded": "Von einem Techniker beendet",
+      "viewerClosed": "Viewer geschlossen",
+      "connectionLost": "Verbindung zum Viewer verloren",
+      "peerDisconnected": "Verbindung geschlossen",
+      "neverConnected": "Nie verbunden",
+      "superseded": "Durch eine neuere Sitzung ersetzt",
+      "captureFailed": "Bildschirmaufnahme gestoppt",
+      "startFailed": "Start fehlgeschlagen",
+      "consentDenied": "Zustimmung abgelehnt",
+      "accessRevoked": "Zugriff widerrufen",
+      "maxDuration": "Maximale Sitzungsdauer erreicht",
+      "deviceRemoved": "Gerät entfernt oder neu installiert"
+    }
   },
   "sessionHistoryPage": {
     "detailsTitle": "Details Titel",
@@ -700,7 +751,8 @@
       "started": "Begonnen",
       "userId": "Benutzer-ID",
       "os": "Betriebssystem",
-      "email": "E-Mail"
+      "email": "E-Mail",
+      "error": "Fehler"
     },
     "sections": {
       "recording": "Aufnahme",
@@ -724,7 +776,7 @@
     "deletePermanently": "Dauerhaft löschen",
     "deleteSelected": "Endgültig löschen ({{count}})",
     "empty": "Leer",
-    "emptyConfirm": "Papierkorb leeren? Alle enthaltenen Dateien werden endgültig gelöscht.",
+    "emptyConfirm": "Den gesamten Papierkorb leeren? Alle Elemente werden endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
     "emptyTrash": "Papierkorb leeren",
     "errors": {
       "empty": "Papierkorb konnte nicht geleert werden",
@@ -743,13 +795,13 @@
   "vncViewer": {
     "connect": "Verbinden",
     "credentials": {
-      "macDescription": "Mac-Beschreibung",
+      "macDescription": "Der Mac verwendet die Apple-Remote-Desktop-Authentifizierung. Geben Sie ein macOS-Benutzerkonto mit Zugriff auf die Bildschirmfreigabe ein (Anmeldename und Passwort des Benutzers).",
       "macLoginRequired": "Mac-Anmeldung erforderlich",
       "macPassword": "Mac-Passwort",
-      "macUsername": "Mac-Benutzername",
+      "macUsername": "macOS-Benutzername",
       "password": "Passwort",
       "passwordRequired": "Passwort erforderlich",
-      "vncDescription": "Vnc-Beschreibung"
+      "vncDescription": "Geben Sie das Passwort ein, das unter System Settings > General > Sharing > Screen Sharing > Computer Settings festgelegt wurde."
     },
     "disconnect": "Trennen",
     "errors": {
@@ -771,7 +823,7 @@
       "error": "Fehler",
       "passwordRequired": "Passwort erforderlich"
     },
-    "syncClipboard": "Zwischenablage synchronisieren",
+    "syncClipboard": "Zwischenablage mit Remote-Gerät synchronisieren",
     "tunnel": "Tunnel {{id}}"
   },
   "vncViewerPage": {
@@ -800,18 +852,24 @@
     },
     "code": {
       "heading": "Lesen Sie diesen Code der Person vor, der Sie helfen",
-      "shownOnce": "Kopieren Sie diesen Code jetzt. Breeze speichert nur einen Hash davon; sobald Sie diese Seite verlassen oder neu laden, lässt er sich nicht mehr wiederherstellen — Sie müssten eine neue Sitzung starten.",
+      "visibleWhilePending": "Der Code bleibt hier, bis die Person ihn verwendet oder er abläuft. Er funktioniert nur einmal.",
       "expires": "Läuft ab um {{time}}",
+      "expiresIn": "Läuft ab in {{time}}",
+      "expired": "Dieser Code ist abgelaufen. Erstellen Sie einen neuen Code, um diese Sitzung weiter zu nutzen.",
       "instructions": "Senden Sie den Link, lassen Sie den heruntergeladenen Client ausführen und den Code eingeben.",
       "copyCode": "Code kopieren",
       "copyLink": "Download-Link kopieren",
       "copiedCode": "Code in die Zwischenablage kopiert",
       "copiedLink": "Download-Link in die Zwischenablage kopiert",
-      "copyFailed": "Kopieren in die Zwischenablage nicht möglich"
+      "copyFailed": "Kopieren in die Zwischenablage nicht möglich",
+      "newCode": "Neuer Code",
+      "newCodeSubmitting": "Code wird erstellt…",
+      "newCodeSuccess": "Neuer Code erstellt. Der vorherige Code funktioniert nicht mehr.",
+      "newCodeError": "Neuer Code konnte nicht erstellt werden"
     },
     "detail": {
       "heading": "Sitzungsdetails",
-      "noCode": "Der Einmalcode wurde nur beim Erstellen dieser Sitzung angezeigt und kann nicht erneut abgerufen werden. Starten Sie eine neue Sitzung, wenn die Person einen weiteren Code braucht.",
+      "noCode": "Für diese Sitzung wird kein Code angezeigt. Erstellen Sie einen neuen Code, wenn die Person noch einen braucht.",
       "attribution": "Referenz",
       "close": "Sitzungsdetails schließen"
     },

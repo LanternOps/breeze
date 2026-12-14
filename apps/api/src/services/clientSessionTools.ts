@@ -19,8 +19,11 @@
  * carries another session's id) and are drained on session teardown.
  */
 
+import { HELPER_LOCAL_TOOL_TIERS } from './helperToolFilter';
+import type { createProposeRequestTool } from './assistRequests/proposeTool';
 import { z } from 'zod';
-import { tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { createArgCheckedSdkMcpServer } from './aiSdkToolArgGuard';
 import type { ActiveSession } from './streamingSessionManager';
 import { claimToolUseId, sdkToolUseIdFromExtra } from './aiToolUseCorrelation';
 
@@ -78,8 +81,12 @@ const jsonSchemaObjectSchema = z
     message: `inputSchema must be at most ${MAX_CLIENT_DECLARED_SCHEMA_DEPTH} levels deep`,
   });
 
+function isClientToolName(name: string): boolean {
+  return !Object.hasOwn(HELPER_LOCAL_TOOL_TIERS, name);
+}
+
 export const clientToolDeclarationSchema = z.object({
-  name: z.string().regex(TOOL_NAME_RE, 'invalid tool name'),
+  name: z.string().regex(TOOL_NAME_RE, 'invalid tool name').refine(isClientToolName, 'Choose a client tool name distinct from helper tools'),
   description: z.string().min(1).max(2048),
   inputSchema: jsonSchemaObjectSchema,
 });
@@ -319,8 +326,10 @@ export function dispatchClientDeclaredTool(
 }
 
 /** Prefixed MCP tool names (the SDK allowlist) for a set of declarations. */
-export function clientDeclaredToolMcpNames(decls: ClientToolDeclaration[]): string[] {
-  return decls.map((d) => `mcp__${CLIENT_DECLARED_MCP_SERVER_NAME}__${d.name}`);
+export function clientDeclaredToolMcpNames(decls: ClientToolDeclaration[], requestsAvailable = false): string[] {
+  const names = decls.map(d => d.name).filter(isClientToolName);
+  if (requestsAvailable) names.push(...Object.keys(HELPER_LOCAL_TOOL_TIERS));
+  return names.map(name => `mcp__${CLIENT_DECLARED_MCP_SERVER_NAME}__${name}`);
 }
 
 /**
@@ -329,17 +338,22 @@ export function clientDeclaredToolMcpNames(decls: ClientToolDeclaration[]): stri
  * server into streamingSessionManager.getOrCreate via its mcpServerFactory
  * parameter (the clientAi/sessions.ts precedent).
  */
-export function createClientDeclaredMcpServer(decls: ClientToolDeclaration[], dispatch: ClientToolDispatch) {
-  return createSdkMcpServer({
+export function createClientDeclaredMcpServer(
+  decls: ClientToolDeclaration[],
+  dispatch: ClientToolDispatch,
+  helperRequestProposal?: ReturnType<typeof createProposeRequestTool>,
+) {
+  const clientTools = decls.filter(decl => isClientToolName(decl.name)).map(decl =>
+    tool(
+      decl.name,
+      decl.description,
+      jsonSchemaObjectToZodShape(decl.inputSchema),
+      makeClientDeclaredToolHandler(decl.name, dispatch),
+    ),
+  );
+  return createArgCheckedSdkMcpServer({
     name: CLIENT_DECLARED_MCP_SERVER_NAME,
     version: '1.0.0',
-    tools: decls.map((decl) =>
-      tool(
-        decl.name,
-        decl.description,
-        jsonSchemaObjectToZodShape(decl.inputSchema),
-        makeClientDeclaredToolHandler(decl.name, dispatch),
-      ),
-    ),
+    tools: helperRequestProposal ? [...clientTools, helperRequestProposal] : clientTools,
   });
 }

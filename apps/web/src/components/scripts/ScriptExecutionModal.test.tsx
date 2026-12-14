@@ -10,7 +10,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// The group picker reads the signed-in user's partner-wide access; none here.
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -313,7 +314,7 @@ describe('ScriptExecutionModal admission truth', () => {
     expect(screen.getByText('Some devices were admitted and queued. Review the remaining targets.')).toBeInTheDocument();
     expect(screen.getAllByText('ws-01').length).toBeGreaterThan(0);
     expect(screen.getAllByText('ws-02').length).toBeGreaterThan(0);
-    expect(screen.getByText(/maintenance_suppressed/)).toBeInTheDocument();
+    expect(screen.getByText(/Skipped: device is in a maintenance window/)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -329,7 +330,7 @@ describe('ScriptExecutionModal admission truth', () => {
     await execute();
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText('No devices were admitted. Review the reasons below.')).toBeInTheDocument();
-    expect(screen.getByText(/site_access_denied/)).toBeInTheDocument();
+    expect(screen.getByText(/You don't have access to this device's site/)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -428,6 +429,38 @@ describe('ScriptExecutionModal secret parameters (#3409 PR4c-2)', () => {
 
     await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
     expect(onExecute.mock.calls[0][3]).toBe('user');
+  });
+});
+
+// #13076 — this dialog is the reference behaviour the device script picker was
+// brought in line with: Run as starts from the script's saved context, via the
+// shared `launchRunContextFor`.
+describe('ScriptExecutionModal starts from the saved Run as (#13076)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['user', 'user'],
+    ['system', 'system'],
+    ['elevated', 'system'],
+    [undefined, 'system'],
+  ] as const)('submits a script saved as %s as %s when Run as is untouched', async (saved, expected) => {
+    const onExecute = vi.fn().mockResolvedValue(admittedResult);
+    render(
+      <ScriptExecutionModal
+        script={{ ...baseScript, runAs: saved }}
+        devices={devices}
+        isOpen
+        onClose={vi.fn()}
+        onExecute={onExecute}
+      />
+    );
+
+    await execute();
+
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0][3]).toBe(expected);
   });
 });
 

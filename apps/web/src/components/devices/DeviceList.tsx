@@ -1,5 +1,8 @@
-import { Fragment, useMemo, useState, useEffect, useRef } from "react";
+import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat } from "./startChat/useStartChat";
+import { Fragment, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePermissions } from "../../lib/permissions";
+import { ENABLE_ENDPOINT_MESSAGING } from "../../lib/featureFlags";
+import { useFeatureAvailable } from "../../lib/featureMaturity";
 import { createPortal } from "react-dom";
 import {
   ChevronLeft,
@@ -14,11 +17,10 @@ import {
   Terminal,
   FileCode,
   RotateCcw,
-  Settings,
+  Pencil,
   Shield,
   Trash2,
   Zap,
-  Columns3,
   Network,
   Package,
   Cpu,
@@ -27,6 +29,8 @@ import {
   BatteryWarning,
   Plug,
   Link2,
+  MapPin,
+  Download,
 } from "lucide-react";
 import type {
   BatteryStatus,
@@ -36,13 +40,25 @@ import type {
   FilterConditionGroup,
   HardwareHealth,
 } from "@breeze/shared";
-import { HARDWARE_HEALTH_RANK, isAgentUpdateStuck, isDeviceLogSilent } from "@breeze/shared";
+import { HARDWARE_HEALTH_RANK, isAgentUpdateStuck } from "@breeze/shared";
+import {
+  DiskUsageBars,
+  displayedDisks,
+  diskUsageSortValue,
+  readDiskUsageScope,
+  writeDiskUsageScope,
+  type DeviceDiskUsage,
+  type DiskUsageScope,
+} from "./diskUsage";
 import ComponentStatePill from "./hardware/ComponentStatePill";
+import { WARRANTY_STATUS_BADGE } from "./DeviceWarrantyCard";
+import { formatDateOnly, parseDateOnly } from "@/lib/dateOnly";
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import {
   matchesMergedListFilters,
   sortByDisplayName,
 } from "./mergedListFilter";
-import ConnectDesktopButton from "../remote/ConnectDesktopButton";
+import ConnectDesktopButton, { type RemoteToolOption } from "../remote/ConnectDesktopButton";
 // Single source of truth for "can this device still accept a queued command?".
 // Hoisted out of this file (#2465): the bulk bar in DevicesPage needs the SAME
 // rule, and re-deriving it per surface is exactly how the false "must be online"
@@ -50,6 +66,10 @@ import ConnectDesktopButton from "../remote/ConnectDesktopButton";
 // verified API contract lives next to it — read that before changing this.
 import {
   actionGateHint,
+  BULK_GROUP_MEMBERSHIP_CAP,
+  BULK_SITE_MOVE_CAP,
+  bulkGroupMembershipBlock,
+  bulkMoveSiteBlock,
   classifyBulkSelection,
   isCommandQueueable,
   notOnlineTitle,
@@ -58,6 +78,7 @@ import {
 import { widthPercentClass, formatUptime } from "@/lib/utils";
 import { formatLastSeen } from "@/lib/formatTime";
 import { formatNumber } from "@/lib/i18n/format";
+import { toPercent } from "@/lib/deviceUtils";
 import {
   getDeviceRoleLabel,
   getDeviceRoleIcon,
@@ -70,6 +91,7 @@ import {
   getVpnProviderLabel,
   getVpnBadgeClass,
   formatVpnTooltip,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import {
   PAGE_SIZE_OPTIONS,
@@ -79,18 +101,21 @@ import {
 import {
   COLUMN_IDS,
   COLUMN_LABELS,
+  DEVICES_PAGE_COLUMN_PRESET,
   readColumnOrder,
   readColumnVisibility,
   resetColumns,
   writeColumnOrder,
   writeColumnVisibility,
   type ColumnId,
+  type ColumnPreset,
 } from "./columnVisibility";
 import {
   readVisibleCustomFieldKeys,
   writeVisibleCustomFieldKeys,
 } from "./customFieldColumnVisibility";
 import { useCustomFieldDefinitionsStore } from "../../stores/customFieldDefinitions";
+import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
 import {
   densityTableClasses,
   readDensity,
@@ -114,6 +139,18 @@ import { OSIcon } from "./osIcons";
 import { formatDeviceOsVersion } from "./osDisplay";
 import { type ListFilters, DEFAULT_LIST_FILTERS } from "./deviceListFilters";
 import { getAgentVersionRelation } from "./agentVersionRelation";
+import { EntityLink } from "@/components/shared/EntityLink";
+import { ColumnChooser, type ColumnGateReason } from "./ColumnChooser";
+import { readSortFromHash, writeSortToHash } from "./deviceListSort";
+import {
+  DeviceAttentionPills,
+  loadDeviceAttentionCounts,
+  useDeviceAttentionCounts,
+} from "./deviceAttentionCounts";
+import { buildDevicesCsv, devicesCsvFilename, type AttentionExportValue } from "./deviceCsvExport";
+import { downloadBlob } from "../../lib/downloadBlob";
+import { showToast } from "../shared/Toast";
+import { helperInstallIssueKey, helperInstalledDespiteIssue } from "./promptRenderer";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -136,6 +173,25 @@ export type DeviceStatus =
    */
   | "unknown";
 export type OSType = "windows" | "macos" | "linux";
+/** Stored device_warranty.status values (#9863). */
+export type WarrantyStatus = "active" | "expiring" | "expired" | "unknown" | "subscription_active";
+
+/**
+ * Server-decided Wake-on-LAN button availability (#10838). The client only
+ * honours an explicit `show: false`; an absent field (older API) keeps Wake.
+ */
+export type WakeAvailability = {
+  show: boolean;
+  mode: "none" | "verified" | "always" | "unknown";
+  state: string;
+  testWakeAllowed: boolean;
+  flaggedTimeouts: boolean;
+};
+
+/** Wake is offered unless the server said otherwise. */
+export function wakeAllowedByServer(device: { wakeAvailability?: WakeAvailability }): boolean {
+  return device.wakeAvailability?.show !== false;
+}
 
 /**
  * Presentation-level discriminator for the unified Devices list (#1322, #4622).
@@ -207,13 +263,25 @@ export type Device = {
   updateAttemptTargetVersion?: string | null;
   updateAttemptStartedAt?: string | null;
   updateAttemptLastAt?: string | null;
-  /** Latest agent-logs ingest time (#7067); drives the logs-silent badge. */
-  lastLogAt?: string | null;
   watchdogVersion?: string | null;
   /** Installed Breeze Assist helper version (devices.helper_version, #6751). */
   helperVersion?: string | null;
   /** Agent-reported Breeze Assist install problem (#6925); null/absent = none. */
   helperInstallIssue?: string | null;
+  /**
+   * Active control-plane block kind (#8868): a network filter, captive portal
+   * or untrusted TLS interceptor answers in place of the server. null/absent =
+   * none. The detail (filter host, issuer) is on the device page only.
+   */
+  controlPlaneBlockKind?: string | null;
+  /**
+   * Set (server time of the last report) when the device has not reported
+   * since its block was last asserted: the pill renders in a muted
+   * "last known" form. null/absent = the block is current.
+   */
+  controlPlaneBlockLastKnownAt?: string | null;
+  /** Server-decided Wake button availability (#10838); absent on older APIs. */
+  wakeAvailability?: WakeAvailability;
   /**
    * Control-plane URL the agent last heartbeated to (devices.agent_server_url,
    * #2288). The opt-in Server column renders only its hostname. Any current
@@ -292,6 +360,12 @@ export type Device = {
    */
   possibleReplacementOfDeviceId?: string | null;
   /**
+   * When this record last took over a reinstalled machine (#8318,
+   * `devices.last_reattached_at`): drives the "Reinstalled on <date>" badge on
+   * the device page. Null/absent for a record never reattached.
+   */
+  lastReattachedAt?: string | null;
+  /**
    * What became of the agent-uninstall this device's Remove queued (#3987).
    *
    * Present ONLY on the `GET /devices/:id` detail payload, and only ever
@@ -316,6 +390,13 @@ export type Device = {
   desktopAccess?: DesktopAccessState | null;
   remoteAccessPolicy?: RemoteAccessPolicy | null;
   /**
+   * #10922 — detail endpoint only: the third-party tools this device can be
+   * opened with, and which one the Connect button's primary click launches.
+   * Empty unless the caller holds remote:access.
+   */
+  remoteAccessProviders?: RemoteToolOption[];
+  remoteAccessDefaultProviderId?: string | null;
+  /**
    * Server-detected asymmetry: timestamp at which the API stopped
    * receiving main-agent heartbeats while the watchdog is still
    * reporting in. Set by the heartbeat handler (#851 / Layer C).
@@ -330,17 +411,28 @@ export type Device = {
    * case `status === 'offline'` is the load-bearing signal).
    */
   watchdogStatus?: "connected" | "failover" | "offline" | null;
+  /**
+   * When the watchdog last heartbeated (ISO). The watchdog only heartbeats
+   * while it is in failover, so a recent value means it can take a "Restart
+   * agent" request (#9234); null means it has never reported.
+   */
+  watchdogLastSeen?: string | null;
+  disks?: DeviceDiskUsage[];
   hardware?: {
     cpuModel?: string;
     cpuCores?: number;
     ramTotalMb?: number;
     diskTotalGb?: number;
     /**
-     * device_hardware.serial_number, when the API sends it. Read by the
+     * device_hardware.serial_number from the list API. Read by the
      * opt-in Serial column (#4622 W04) so an agent row's serial can sit
      * beside a manual asset's `serialNumber` in the same column.
      */
     serialNumber?: string;
+    /** device_hardware.product_sku (#9593); the opt-in Product Number column. */
+    productSku?: string;
+    /** device_hardware.model (#11332), as reported; the opt-in Model column. */
+    model?: string;
   };
   /**
    * Headline device reliability score (0-100) from the existing
@@ -351,12 +443,21 @@ export type Device = {
   reliabilityScore?: number | null;
   /** Reliability trend from the same subsystem; drives the small arrow indicator. */
   reliabilityTrend?: "improving" | "stable" | "degrading" | null;
+  /** True while the score is provisional (recent fix or reimage baseline, #5876). */
+  reliabilityProvisional?: boolean;
   /**
    * Hardware & RAID health rollup (#6854 W04). Null/undefined when no report
    * has been received yet — the Hardware column renders a dash.
    */
   hardwareHealth?: HardwareHealth | null;
   hardwareHealthSummary?: Record<string, number> | null;
+  /**
+   * Warranty column (#9863): device_warranty end date (bare YYYY-MM-DD) and
+   * its stored status — the same value the device's Warranty card shows.
+   * Both null when the device has no warranty record; the column dashes.
+   */
+  warrantyEndDate?: string | null;
+  warrantyStatus?: WarrantyStatus | null;
   /**
    * Current-state power/battery snapshot (#2142). null/undefined = no data
    * reported yet (old agent or network device) → the Power column renders a
@@ -384,6 +485,12 @@ export type Device = {
    * implies the group's kind is 'vm_host' — no group fetch needed.
    */
   linkGroupRole?: 'host' | 'guest' | null;
+  /**
+   * Workload host axis (#8193): true once the agent detects any container or
+   * VM runtime (devices.hosts_workloads). Gates the device page Workloads tab.
+   * undefined = not carried by this payload.
+   */
+  hostsWorkloads?: boolean;
   /**
    * RDS per-session helper mode reported by the agent heartbeat
    * (devices.helper_lifecycle_mode). 'on-demand' gates Tasks 13/14's session
@@ -450,6 +557,7 @@ const AGENT_ONLY_COLUMNS: ReadonlySet<ColumnId> = new Set<ColumnId>([
   "cores",
   "ramTotal",
   "diskTotal",
+  "diskUsage",
   "agentVersion",
   "watchdogVersion",
   "helperVersion",
@@ -461,13 +569,21 @@ const AGENT_ONLY_COLUMNS: ReadonlySet<ColumnId> = new Set<ColumnId>([
   "desktopAccess",
   "reliability",
   "hardwareHealth",
+  // #9863 — the list joins device_warranty on the device subject only.
+  "warranty",
+  "productSku",
+  "hardwareModel",
   "vpn",
+  // #9038 — alerts/tickets hang off the device record, which non-agent rows lack.
+  "attention",
 ]);
 
 type DeviceListProps = {
   devices: Device[];
   orgs?: { id: string; name: string }[];
   sites?: { id: string; name: string }[];
+  // Still accepted by callers but unused: the device-group filter lives in the
+  // chip bar, and group creation lives on the Device Groups page (#9865).
   groups?: {
     id: string;
     name: string;
@@ -477,9 +593,6 @@ type DeviceListProps = {
   // Still accepted by callers, but the device-group filter now lives in the
   // chip bar (server-resolved), so DeviceList no longer filters by membership.
   groupMembershipMap?: Map<string, Set<string>>;
-  onCreateGroup?: () => void;
-  autoSelectGroupId?: string | null;
-  onAutoSelectConsumed?: () => void;
   timezone?: string;
   onSelect?: (device: Device) => void;
   onAction?: (action: string, device: Device) => void;
@@ -492,6 +605,8 @@ type DeviceListProps = {
   // through `onListFiltersChange` so the page's counts can see it.
   listFilters?: ListFilters;
   onListFiltersChange?: (next: ListFilters) => void;
+  onWarrantyRequiredChange?: (required: boolean) => void;
+  onDiskUsageColumnVisibilityChange?: (visible: boolean) => void;
   // Initial page size if the user has no stored preference for this browser.
   // Once the component mounts, the live page size comes from localStorage
   // (see pageSizePreference.ts); subsequent changes to this prop are ignored.
@@ -538,6 +653,13 @@ type DeviceListProps = {
   // could be viewing this org's record while the switcher points at "All
   // organizations" or a different org entirely.
   forceSingleOrg?: boolean;
+  // The org record's Devices tab (#9023): drop the whole "Showing x to y" /
+  // per-page / pager footer while every row fits on one page. Off by default
+  // so the fleet page keeps its footer at any size.
+  // Which persisted column list this instance reads/writes. Read once at mount
+  // (like `pageSize`); the org record's Devices tab passes its own so its
+  // customisation never leaks into the fleet page.
+  columnPreset?: ColumnPreset;
   // Issue #5285: each visible org's effective agent-version target (its
   // agentVersionPins.agent pin, or the globally promoted version when
   // unpinned), resolved ONCE per page load by the caller (DevicesPage) — not
@@ -545,6 +667,18 @@ type DeviceListProps = {
   // means "not resolved yet" and the column renders unchanged (plain dash
   // stays plain, no tint).
   effectiveAgentVersionByOrgId?: Record<string, string | null | undefined>;
+  // #9035: page-owned controls (the list/grid toggle) rendered in the table's
+  // header strip next to Columns, so the count, view and column controls share
+  // one row instead of stacking above the table.
+  headerActions?: React.ReactNode;
+  // #9036: clears the page's clearable filters (advanced group, search, VPN).
+  // The page passes it only while one of those is active; when given, the
+  // no-match row offers "Clear filters".
+  onClearFilters?: () => void;
+  // #9037: mirror the sort into the URL hash (`sort=<column>.<dir>`) so a
+  // sorted view survives reload. Off by default: the organization record's
+  // Devices tab owns its hash for tab state.
+  sortInHash?: boolean;
 };
 
 // Agent Version column tint (#5285). No new colours: reuses the same
@@ -649,8 +783,23 @@ const osLabels: Record<OSType, string> = {
   linux: "Linux",
 };
 
+// SSR-safe layout effect for post-mount hash adoption (lib/useHashState.ts pattern).
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 type SortField = ColumnId | null;
 type SortDirection = "asc" | "desc";
+
+// Short headers that wrapped to two lines at their natural width (#9037).
+const NOWRAP_HEADERS: ReadonlySet<ColumnId> = new Set<ColumnId>(["cpu", "ram"]);
+
+// The chip bar renders a flat AND group as chips; only an OR or nested group
+// (the Advanced builder's territory) is invisible there and earns the
+// "Advanced filter active" pill (#9037). With no group to inspect (standalone
+// renders) the pill keeps its old meaning.
+function filterNeedsBuilder(group: FilterConditionGroup | null | undefined): boolean {
+  if (!group) return true;
+  return group.operator !== "AND" || group.conditions.some((c) => "conditions" in c);
+}
 
 // Meaningful ordering for the Status sort. Raw enum alphabetics would put
 // "decommissioned" before "online"; rank by operational severity instead.
@@ -694,7 +843,7 @@ function serverHost(raw: string | null | undefined): string | null {
 // `null` means "renders as a dash" — those rows sort last in BOTH
 // directions so blanks never bury the real data. Strings compare with
 // numeric collation (host-2 < host-10, agent 0.9.x < 0.10.x).
-const sortValue: Record<ColumnId, (d: Device) => string | number | null> = {
+const sortValue: Record<Exclude<ColumnId, "diskUsage">, (d: Device) => string | number | null> = {
   hostname: (d) => d.displayName || d.hostname,
   // Unified-list columns (#1322, #4622): sort by the same value the cell
   // renders so header sort stays consistent with every other column (#1284
@@ -730,6 +879,9 @@ const sortValue: Record<ColumnId, (d: Device) => string | number | null> = {
   isHeadless: (d) =>
     typeof d.isHeadless === "boolean" ? (d.isHeadless ? 1 : 0) : null,
   status: (d) => statusSortRank[d.status],
+  // #9038: the header is not sortable (counts arrive per page, outside the
+  // list payload); this keeps the Record total and is never reached.
+  attention: () => null,
   // false/absent renders as a dash (see the cell), so it maps to null like
   // isHeadless — keeping the blanks-last invariant consistent for booleans.
   pendingReboot: (d) => (d.pendingReboot ? 1 : null),
@@ -786,6 +938,11 @@ const sortValue: Record<ColumnId, (d: Device) => string | number | null> = {
   // < "warning" would otherwise put the worst rows in the middle).
   hardwareHealth: (d) =>
     d.hardwareHealth ? HARDWARE_HEALTH_RANK[d.hardwareHealth] : null,
+  // Chronological by end date (#9863); no warranty record sorts blanks-last.
+  warranty: (d) =>
+    (d.deviceClass ?? "agent") === "agent" && d.warrantyEndDate
+      ? parseDateOnly(d.warrantyEndDate).getTime() || null
+      : null,
   // Sort by the first badge's provider label — active VPNs sort ahead of
   // running-but-disconnected ones because vpnList orders them first. Devices
   // with no VPN at all sort blanks-last (null) to match the dash the cell
@@ -799,6 +956,8 @@ const sortValue: Record<ColumnId, (d: Device) => string | number | null> = {
     const cls = d.deviceClass ?? "agent";
     return (cls === "manual" ? d.serialNumber : cls === "agent" ? d.hardware?.serialNumber : null) || null;
   },
+  productSku: (d) => ((d.deviceClass ?? "agent") === "agent" ? d.hardware?.productSku || null : null),
+  hardwareModel: (d) => ((d.deviceClass ?? "agent") === "agent" ? d.hardware?.model || null : null),
   assetTag: (d) => ((d.deviceClass ?? "agent") === "manual" ? d.assetTag || null : null),
   location: (d) => ((d.deviceClass ?? "agent") === "manual" ? d.location || null : null),
   // #5213 — network-only, like class/type above; agent rows sort blanks-last.
@@ -806,11 +965,11 @@ const sortValue: Record<ColumnId, (d: Device) => string | number | null> = {
     (d.deviceClass ?? "agent") === "network" ? (d.source ?? null) : null,
 };
 
+// Ids per export wave = 5 attention-counts requests (100 ids each) in flight.
+const ATTENTION_EXPORT_WAVE = 500;
+
 export default function DeviceList({
   devices,
-  groups = [],
-  autoSelectGroupId,
-  onAutoSelectConsumed,
   timezone,
   onSelect,
   onAction,
@@ -827,12 +986,39 @@ export default function DeviceList({
   networkDevicesEnabled = false,
   listFilters,
   onListFiltersChange,
+  onWarrantyRequiredChange,
+  onDiskUsageColumnVisibilityChange,
   forceSingleOrg = false,
+  columnPreset = DEVICES_PAGE_COLUMN_PRESET,
   effectiveAgentVersionByOrgId,
+  headerActions,
+  onClearFilters,
+  sortInHash = false,
 }: DeviceListProps) {
   const { t } = useTranslation("devices");
+  // Compare is a hidden feature (device_compare): the bulk item shows only while the server previews it.
+  const { available: compareAvailable } = useFeatureAvailable("device_compare");
+  // Tooltip copy follows the reason the server is withholding update offers;
+  // edition_unconfirmed and any unrecognized reason keep the edition copy.
+  const withheldTooltip = (reason: string | null | undefined): string => {
+    switch (reason) {
+      case "os_below_minimum":
+        return t("deviceList.updateWithheldTooltipOs");
+      case "os_version_unknown":
+        return t("deviceList.updateWithheldTooltipOsUnknown");
+      default:
+        return t("deviceList.updateWithheldTooltip");
+    }
+  };
   const { can } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
+  const canSendMessage = ENABLE_ENDPOINT_MESSAGING && can("endpoint_messages", "send"); // UX gate; POST /endpoint-messages requires endpoint_messages.send; #8968: hidden until the build enables messaging
   const canWake = can("devices", "execute"); // UX gate; POST /devices/:id/commands requires devices.execute
+  // UX gate; PATCH /devices/:id and POST /devices/bulk/site (#9796) both require devices.write (+ MFA).
+  const canMoveSite = can("devices", "write");
+  // UX gate; POST /device-groups/:id/devices and .../devices/remove (#9866) require devices.write (+ MFA).
+  const canEditGroupMembership = can("devices", "write");
   // UX gate; the terminal session (routes/remote) requires remote.access.
   const canRemoteTerminal = can("remote", "access");
   // Use provided timezone or browser default
@@ -869,13 +1055,26 @@ export default function DeviceList({
   // Checkbox + Actions are always-on first/last; the rest live in
   // COLUMN_IDS and the order in columnOrder controls render sequence.
   const [visibleColumns, setVisibleColumns] = useState<Set<ColumnId>>(
-    () => new Set(readColumnVisibility()),
+    () => new Set(readColumnVisibility(columnPreset)),
   );
+  const warrantyVisible = visibleColumns.has('warranty');
+  useEffect(() => {
+    onWarrantyRequiredChange?.(warrantyVisible);
+  }, [warrantyVisible, onWarrantyRequiredChange]);
   const [columnOrder, setColumnOrder] = useState<ColumnId[]>(() =>
-    readColumnOrder(),
+    readColumnOrder(columnPreset),
   );
-  const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
-  const columnsMenuRef = useRef<HTMLDivElement>(null);
+  const hasAgentRows = useMemo(
+    () =>
+      (!networkDevicesEnabled && !devices.some((d) => (d.deviceClass ?? "agent") === "manual")) ||
+      devices.some((d) => (d.deviceClass ?? "agent") === "agent"),
+    [networkDevicesEnabled, devices],
+  );
+  const diskUsageVisible = hasAgentRows && visibleColumns.has("diskUsage");
+  useEffect(() => {
+    onDiskUsageColumnVisibilityChange?.(diskUsageVisible);
+  }, [diskUsageVisible, onDiskUsageColumnVisibilityChange]);
+  const [diskUsageScope, setDiskUsageScope] = useState<DiskUsageScope>(readDiskUsageScope);
   // Custom field columns (#6594) — additive, NOT part of ColumnId/COLUMN_IDS
   // (see customFieldColumnVisibility.ts for why). Definitions come from the
   // same store the advanced filter picker uses; visibility is a separate,
@@ -931,6 +1130,19 @@ export default function DeviceList({
   // expanded, guests visible) — deliberately NOT persisted/hash-encoded.
   const [collapsedVmGroups, setCollapsedVmGroups] = useState<Set<string>>(new Set());
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const bulkMenuRootRef = useRef<HTMLDivElement>(null);
+  const bulkTriggerRef = useRef<HTMLButtonElement>(null);
+  // #9037: the Bulk Actions popover closes on an outside click like the other
+  // list menus (Escape is handled on the menu itself, which returns focus).
+  useEffect(() => {
+    if (!bulkMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (bulkMenuRootRef.current?.contains(e.target as Node)) return;
+      setBulkMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [bulkMenuOpen]);
   const [rowMenuOpenId, setRowMenuOpenId] = useState<string | null>(null);
   // Flip the row dropdown direction when the click happens close to the
   // viewport bottom — the menu has ~7 items × ~36px, so any row whose
@@ -949,6 +1161,16 @@ export default function DeviceList({
   const rowMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [sortField, setSortField] = useState<SortField>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  // #9037: adopt a hash-carried sort post-mount but pre-paint, so the first
+  // client render still matches SSR (#2421; same pattern as useDeviceClassFilter).
+  useIsomorphicLayoutEffect(() => {
+    if (!sortInHash) return;
+    const fromHash = readSortFromHash(window.location.hash);
+    if (!fromHash) return;
+    setSortField(fromHash.field);
+    setSortDirection(fromHash.direction);
+    // Mount-only: later sorts are written by handleSort, not read back.
+  }, []);
 
   // Close row action menu on outside click
   useEffect(() => {
@@ -975,37 +1197,25 @@ export default function DeviceList({
     };
   }, [rowMenuOpenId]);
 
-  // Close columns visibility menu on outside click
-  useEffect(() => {
-    if (!columnsMenuOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        columnsMenuRef.current &&
-        !columnsMenuRef.current.contains(e.target as Node)
-      ) {
-        setColumnsMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [columnsMenuOpen]);
-
   // Hiding does not change columnOrder, so re-showing restores the slot.
   const toggleColumn = (id: ColumnId) => {
     setVisibleColumns((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      writeColumnVisibility(next);
+      writeColumnVisibility(next, columnPreset);
       return next;
     });
   };
 
-  // Neighbor is the visible column above/below; hidden columns in
-  // columnOrder are skipped so the swap matches what the user sees.
+  // Neighbor is the drawn column above/below; hidden, unavailable and
+  // class-gated columns are skipped so the swap matches what the user sees
+  // (the chooser's up/down state is computed from the same drawn set).
   const moveColumn = (id: ColumnId, direction: -1 | 1) => {
     setColumnOrder((prev) => {
-      const visibleIds = prev.filter((c) => visibleColumns.has(c));
+      const visibleIds = prev.filter(
+        (c) => visibleColumns.has(c) && isColumnAvailable(c) && classAllowsColumn(c),
+      );
       const visibleIdx = visibleIds.indexOf(id);
       if (visibleIdx === -1) return prev;
       const targetVisibleIdx = visibleIdx + direction;
@@ -1017,26 +1227,17 @@ export default function DeviceList({
       const next = [...prev];
       next[a] = swapWith;
       next[b] = id;
-      writeColumnOrder(next);
+      writeColumnOrder(next, columnPreset);
       return next;
     });
   };
 
   // Restores both visibility and order to the catalog defaults.
   const resetColumnsToDefault = () => {
-    const cols = resetColumns();
+    const cols = resetColumns(columnPreset);
     setColumnOrder(cols.map((c) => c.id));
     setVisibleColumns(new Set(cols.filter((c) => c.visible).map((c) => c.id)));
   };
-
-  // Notify the parent that a freshly-created group has been handled. The group
-  // filter itself now lives in the chip bar (server-resolved), so there is no
-  // local group selection to toggle here — just consume the one-shot signal.
-  useEffect(() => {
-    if (autoSelectGroupId && groups.some((g) => g.id === autoSelectGroupId)) {
-      onAutoSelectConsumed?.();
-    }
-  }, [autoSelectGroupId, groups, onAutoSelectConsumed]);
 
   // Reset to page 1 whenever a list-local narrowing changes (device search,
   // the VPN facet, the server-resolved id set). The page-level class segment
@@ -1141,13 +1342,14 @@ export default function DeviceList({
     }
   }, [vpnFilter, availableVpnProviders]);
 
+  const activeSortField = sortField === "diskUsage" && !diskUsageVisible ? null : sortField;
+
   const handleSort = (field: ColumnId) => {
-    if (sortField === field) {
-      setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortField(field);
-      setSortDirection("asc");
-    }
+    const direction: SortDirection =
+      activeSortField === field ? (sortDirection === "asc" ? "desc" : "asc") : "asc";
+    setSortField(field);
+    setSortDirection(direction);
+    if (sortInHash) writeSortToHash({ field, direction });
   };
 
   const sortedDevices = useMemo(() => {
@@ -1160,9 +1362,21 @@ export default function DeviceList({
     // key across the whole union: the same `displayName || hostname` the Device
     // column sorts on, with `id` as a stable tiebreaker so client-side
     // pagination is deterministic (a row can't hop pages between renders).
-    if (!sortField) return sortByDisplayName(filteredDevices);
+    if (!activeSortField) return sortByDisplayName(filteredDevices);
 
-    const value = sortValue[sortField];
+    let value: (device: Device) => string | number | null;
+    if (activeSortField === "diskUsage") {
+      // Compute the key once for each device; the comparator runs repeatedly.
+      const diskValues = new Map(filteredDevices.map((device) => [
+        device,
+        (device.deviceClass ?? "agent") === "agent"
+          ? diskUsageSortValue(device.disks, diskUsageScope, device.os)
+          : null,
+      ]));
+      value = (device) => diskValues.get(device) ?? null;
+    } else {
+      value = sortValue[activeSortField];
+    }
     const dir = sortDirection === "desc" ? -1 : 1;
 
     return [...filteredDevices].sort((a, b) => {
@@ -1178,7 +1392,7 @@ export default function DeviceList({
           : nameCollator.compare(String(av), String(bv));
       return dir * cmp;
     });
-  }, [filteredDevices, sortField, sortDirection]);
+  }, [filteredDevices, activeSortField, sortDirection, diskUsageScope]);
 
   const totalPages = Math.ceil(sortedDevices.length / effectivePageSize);
 
@@ -1278,6 +1492,29 @@ export default function DeviceList({
   // funnel in DevicesPage still refuses network/manual rows, this just says
   // so before the click instead of after.
   const agentOnlyDisabled = filterBlocked || selectedAgentCount === 0;
+  // Bulk "Move to site" (#9796): agents only, one org, at most the API cap.
+  // Disabled with a VISIBLE reason (not just a title) for the same touch /
+  // keyboard reasons as actionGateHint; never chunked past the cap.
+  const moveSiteBlock = useMemo(() => bulkMoveSiteBlock(selectedDevices), [selectedDevices]);
+  const moveSiteBlockReason =
+    moveSiteBlock === "mixed_org"
+      ? t("deviceList.moveSiteMixedOrgs")
+      : moveSiteBlock === "over_cap"
+        ? t("deviceList.moveSiteOverCap", { count: BULK_SITE_MOVE_CAP })
+        : moveSiteBlock === "no_agents"
+          ? t("deviceList.agentOnlyBulkAction")
+          : undefined;
+  // Bulk "Add to group" / "Remove from group" (#9866): same one-org agent rule
+  // as Move to site, its own cap; one visible reason under both items.
+  const groupBlock = useMemo(() => bulkGroupMembershipBlock(selectedDevices), [selectedDevices]);
+  const groupBlockReason =
+    groupBlock === "mixed_org"
+      ? t("deviceList.moveSiteMixedOrgs")
+      : groupBlock === "over_cap"
+        ? t("deviceList.groupMembershipOverCap", { count: BULK_GROUP_MEMBERSHIP_CAP })
+        : groupBlock === "no_agents"
+          ? t("deviceList.agentOnlyBulkAction")
+          : undefined;
   const agentOnlyTitle = agentOnlyDisabled
     ? t("deviceList.agentOnlyBulkAction")
     : undefined;
@@ -1363,12 +1600,6 @@ export default function DeviceList({
   // view has no use for Class/Type). The manual arm carries no feature flag
   // (independent of PUBLIC_ENABLE_NETWORK_DEVICES_IN_LIST), so `hasManualRows`
   // is never gated on `networkDevicesEnabled`.
-  const hasAgentRows = useMemo(
-    () =>
-      (!networkDevicesEnabled && !devices.some((d) => (d.deviceClass ?? "agent") === "manual")) ||
-      devices.some((d) => (d.deviceClass ?? "agent") === "agent"),
-    [networkDevicesEnabled, devices],
-  );
   const hasNetworkRows = useMemo(
     () =>
       networkDevicesEnabled &&
@@ -1393,11 +1624,17 @@ export default function DeviceList({
     if (!hasAgentRows && vpnFilter !== "all") setVpnFilter("all");
   }, [hasAgentRows, vpnFilter]);
 
-  const classAllowsColumn = (id: ColumnId) =>
-    (hasAgentRows || !AGENT_ONLY_COLUMNS.has(id)) &&
-    (hasNetworkRows || hasManualRows || !NON_AGENT_COLUMNS.has(id)) &&
-    (hasManualRows || !MANUAL_ONLY_COLUMNS.has(id)) &&
-    (hasAgentRows || hasManualRows || !NETWORK_EXCLUDED_COLUMNS.has(id));
+  // Why the classes on screen keep a column off the table (null = drawn). The
+  // column chooser shows this reason instead of a checked box (#9034), so the
+  // table and the chooser read from one rule.
+  const columnGateReason = (id: ColumnId): ColumnGateReason | null => {
+    if (!hasAgentRows && AGENT_ONLY_COLUMNS.has(id)) return "networkOnlyView";
+    if (!hasNetworkRows && !hasManualRows && NON_AGENT_COLUMNS.has(id)) return "agentOnlyFleet";
+    if (!hasManualRows && MANUAL_ONLY_COLUMNS.has(id)) return "noManualAssets";
+    if (!hasAgentRows && !hasManualRows && NETWORK_EXCLUDED_COLUMNS.has(id)) return "networkOnlyView";
+    return null;
+  };
+  const classAllowsColumn = (id: ColumnId) => columnGateReason(id) === null;
 
   // Effective render sequence: user-chosen order, filtered to visible.
   // Checkbox and Actions are rendered separately as the first/last cells.
@@ -1405,6 +1642,84 @@ export default function DeviceList({
     (id) =>
       visibleColumns.has(id) && isColumnAvailable(id) && classAllowsColumn(id),
   );
+
+  // #9038 Attention column: one batched count request per page of rows, only
+  // while the column is rendered. Non-agent rows have no device record.
+  const attentionIds = useMemo(
+    () =>
+      paginatedDevices
+        .filter((d) => (d.deviceClass ?? "agent") === "agent")
+        .map((d) => d.id),
+    [paginatedDevices],
+  );
+  const attentionFor = useDeviceAttentionCounts(
+    attentionIds,
+    renderedColumns.includes("attention"),
+  );
+
+  // #9726 Export CSV. Scope: the checked rows when any are checked, else EVERY
+  // device the current view matches (sortedDevices = all filters applied, in
+  // the drawn order, before paging — the page size only controls what is
+  // drawn). Columns: exactly what is drawn, in drawn order.
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const exportInFlight = useRef(false);
+  const handleExportCsv = async () => {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
+    setExportingCsv(true);
+    try {
+      const rows =
+        selectedIds.size > 0
+          ? sortedDevices.filter((d) => selectedIds.has(d.id))
+          : sortedDevices;
+      let attention: Map<string, AttentionExportValue> | undefined;
+      let attentionFailed = false;
+      if (renderedColumns.includes("attention")) {
+        // Same loader + 100-id batching the column uses; only agent rows have
+        // counts, and only a rendered column pays for the request.
+        const ids = rows
+          .filter((d) => (d.deviceClass ?? "agent") === "agent")
+          .map((d) => d.id);
+        // Bounded fan-out: the loader fires every 100-id request of one call at
+        // once, so feed it a few requests' worth of ids at a time instead of
+        // ~100 simultaneous requests on a 10k-device fleet.
+        attention = new Map<string, AttentionExportValue>();
+        for (let i = 0; i < ids.length; i += ATTENTION_EXPORT_WAVE) {
+          const wave = ids.slice(i, i + ATTENTION_EXPORT_WAVE);
+          const { counts, failed } = await loadDeviceAttentionCounts(wave);
+          if (failed.size > 0) attentionFailed = true;
+          for (const id of wave) {
+            attention.set(id, failed.has(id) ? "failed" : (counts[id] ?? null));
+          }
+        }
+      }
+      const csv = buildDevicesCsv({
+        devices: rows,
+        columns: renderedColumns,
+        diskUsageScope,
+        customFieldDefs: visibleCustomFieldDefs,
+        statusLabel: (d) => t(/* i18n-dynamic */ statusFullLabelKeys[d.status]),
+        attention,
+      });
+      downloadBlob(
+        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+        devicesCsvFilename(),
+      );
+      if (attentionFailed) {
+        showToast({
+          type: "warning",
+          message: t("deviceList.exportCsvAttentionPartial"),
+          duration: 8000,
+        });
+      }
+    } catch (err) {
+      console.error("[devices] CSV export failed", err);
+      showToast({ type: "error", message: t("deviceList.exportCsvFailed") });
+    } finally {
+      exportInFlight.current = false;
+      setExportingCsv(false);
+    }
+  };
 
   // sortHeader factors out the repeated header pattern for sortable
   // columns to keep the column-defs table below readable. The column id
@@ -1418,7 +1733,7 @@ export default function DeviceList({
     <th
       key={id}
       scope="col"
-      className={`px-3 py-3 select-none${alignRight ? " text-right" : ""}`}
+      className={`px-3 py-3 select-none${alignRight ? " text-right" : ""}${NOWRAP_HEADERS.has(id) ? " whitespace-nowrap" : ""}`}
       aria-sort={
         sortField === id
           ? sortDirection === "asc"
@@ -1459,8 +1774,10 @@ export default function DeviceList({
   // We still escalate amber → red at genuine pressure (≥75% / ≥90%) because a
   // pegged box is exactly what a tech must catch at a glance; the bar width
   // and the trailing number carry the exact value at every level.
-  const metricBar = (percent: number, online: boolean) =>
-    online ? (
+  const metricBar = (rawPercent: number, online: boolean) => {
+    // Round defensively: rows from any source may carry a raw float.
+    const percent = toPercent(rawPercent);
+    return online ? (
       <div className="flex items-center gap-2">
         <div className="h-2 w-16 overflow-hidden rounded-full bg-muted">
           <div
@@ -1472,6 +1789,7 @@ export default function DeviceList({
     ) : (
       <span className="text-muted-foreground">{t("deviceList.text")}</span>
     );
+  };
 
   // Format helpers for hardware columns. RAM is reported in MB; convert
   // to GB rounded to one decimal. Disk is already reported in GB.
@@ -1567,13 +1885,41 @@ export default function DeviceList({
   // so don't imply 0/blank.
   const agentCell = (device: Device, node: React.ReactNode): React.ReactNode =>
     (device.deviceClass ?? "agent") !== "agent" ? dash : node;
-  // Static keys per known code (#6925); a code from a newer agent falls back.
-  const helperInstallIssueTooltip = (issue: string): string =>
-    issue === "awaiting_server_offer"
-      ? t("deviceList.helperInstallIssueTooltip.awaitingServerOffer")
-      : issue === "install_abandoned"
-        ? t("deviceList.helperInstallIssueTooltip.installAbandoned")
-        : t("deviceList.helperInstallIssueTooltip.unknown");
+  // Static keys per known code (#6925, #10183, #10185); a code from a newer
+  // agent falls back.
+  const helperInstallIssueTooltip = (issue: string): string => {
+    switch (helperInstallIssueKey(issue)) {
+      case "awaitingServerOffer":
+        return t("deviceList.helperInstallIssueTooltip.awaitingServerOffer");
+      case "installAbandoned":
+        return t("deviceList.helperInstallIssueTooltip.installAbandoned");
+      case "webview2Outdated":
+        return t("deviceList.helperInstallIssueTooltip.webview2Outdated");
+      case "crashLoop":
+        return t("deviceList.helperInstallIssueTooltip.crashLoop");
+      case "unmanagedInstall":
+        return t("deviceList.helperInstallIssueTooltip.unmanagedInstall");
+      case "noDesktopSession":
+        return t("deviceList.helperInstallIssueTooltip.noDesktopSession");
+      default:
+        return t("deviceList.helperInstallIssueTooltip.unknown");
+    }
+  };
+  // Assist on disk but not run by the agent (#10183, #10185) is not "Not installed".
+  // #8868 — closed-enum kind from the list row; an unknown kind from a newer
+  // API still gets the generic network-filter label.
+  const controlPlaneBlockLabel = (kind: string): string => {
+    switch (kind) {
+      case "untrusted_certificate":
+        return t("deviceList.controlPlaneBlockBadgeCertificate");
+      default:
+        return t("deviceList.controlPlaneBlockBadge");
+    }
+  };
+  const helperInstallIssueLabel = (issue: string): string =>
+    helperInstalledDespiteIssue(issue)
+      ? t("deviceList.helperUnavailable")
+      : t("deviceList.helperNotInstalled");
   const columnDefs: Record<
     ColumnId,
     { header: () => React.ReactNode; cell: (device: Device) => React.ReactNode }
@@ -1588,7 +1934,11 @@ export default function DeviceList({
           <td key="hostname" className="max-w-[220px] px-3 py-3 text-sm">
             <div className="min-w-0">
               <span className="block truncate font-medium" title={primaryName}>
-                {primaryName}
+                {(device.deviceClass ?? "agent") === "agent" ? (
+                  <EntityLink kind="device" id={device.id} name={primaryName} tabIndex={-1} />
+                ) : (
+                  primaryName
+                )}
               </span>
               {hasDisplayName && (
                 <span
@@ -1625,7 +1975,7 @@ export default function DeviceList({
             <span
               data-testid={`device-${device.id}-class-badge`}
               title={title}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${badgeClass}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${badgeClass}`}
             >
               {isManual ? (
                 <Package className="h-3 w-3" />
@@ -1695,7 +2045,7 @@ export default function DeviceList({
             data-testid={`device-${device.id}-source`}
           >
             {device.source === "manual" ? (
-              <span className="inline-flex items-center rounded-full border border-info/30 bg-info/15 px-2 py-0.5 text-[10px] font-medium text-info">
+              <span className="inline-flex items-center rounded-full border border-info/30 bg-info/15 px-2 py-0.5 text-[11px] font-medium text-info">
                 {sourceLabel}
               </span>
             ) : (
@@ -1711,10 +2061,12 @@ export default function DeviceList({
       cell: (device) => (
         <td
           key="organization"
-          className="max-w-[160px] px-3 py-3 text-sm text-muted-foreground"
+          // #9037: grows into spare width (up to a quarter of the viewport)
+          // instead of truncating at a fixed 160px.
+          className="min-w-0 max-w-[min(20rem,25vw)] px-3 py-3 text-sm text-muted-foreground"
         >
           <span className="block truncate" title={device.orgName}>
-            {device.orgName}
+            <EntityLink kind="org" id={device.orgId} name={device.orgName} tone="muted" tabIndex={-1} />
           </span>
         </td>
       ),
@@ -1727,7 +2079,7 @@ export default function DeviceList({
           className="max-w-[160px] px-3 py-3 text-sm text-muted-foreground"
         >
           <span className="block truncate" title={device.siteName}>
-            {device.siteName}
+            <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" tabIndex={-1} />
           </span>
         </td>
       ),
@@ -1826,7 +2178,133 @@ export default function DeviceList({
     },
     status: {
       header: () => sortHeader("status", t("deviceList.tableColumns.status"), t("deviceList.sortBy.status")),
-      cell: (device) => (
+      cell: (device) => {
+        // #8407: primary status + at most ONE secondary pill (most severe
+        // first); the rest fold into a "+N" chip whose popover keeps every
+        // per-condition testid reachable. Order: update stuck > agent silent >
+        // collision > Assist install issue > updates withheld.
+        // Rule for new conditions: a list pill is only for something a tech
+        // must act on for this device — diagnostics go on the detail page.
+        const pillClass =
+          "inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium bg-warning/15 text-warning border-warning/30";
+        const mutedPillClass =
+          "inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground border-muted";
+        const secondary: Array<{ key: string; node: React.ReactNode }> = [];
+        if (
+          isAgentUpdateStuck({
+            targetVersion: device.updateAttemptTargetVersion,
+            startedAt: device.updateAttemptStartedAt,
+            lastAttemptAt: device.updateAttemptLastAt,
+          })
+        ) {
+          secondary.push({
+            key: "stuck",
+            node: (
+              <span
+                data-testid={`device-${device.id}-status-update-stuck`}
+                title={t("deviceList.updateStuckTooltip", { target: device.updateAttemptTargetVersion })}
+                className={pillClass}
+              >
+                {t("deviceList.updateStuck")}
+              </span>
+            ),
+          });
+        }
+        if (shouldShowAgentSilentBadge(device)) {
+          secondary.push({
+            key: "agent-silent",
+            node: (
+              <span
+                data-testid={`device-${device.id}-agent-silent-badge`}
+                title={`Main agent has been silent for ${formatSilentDuration(device.mainAgentSilentSince!)}. Watchdog is still reporting in, so the box is alive but the agent has wedged.`}
+                className={pillClass}
+              >
+                {t("deviceList.agentSilent")}{" "}
+                {formatSilentDuration(device.mainAgentSilentSince!)}
+              </span>
+            ),
+          });
+        }
+        // Collision enrollment (#2764): NOT suppressed on an offline row — the
+        // duplicate still needs a human decision.
+        if (device.possibleReplacementOfDeviceId) {
+          secondary.push({
+            key: "duplicate",
+            node: (
+              <span
+                data-testid={`device-${device.id}-possible-duplicate-badge`}
+                title={t("deviceList.possibleDuplicateTitle")}
+                className={pillClass}
+              >
+                {t("deviceList.possibleDuplicate")}
+              </span>
+            ),
+          });
+        }
+        if (device.helperInstallIssue) {
+          secondary.push({
+            key: "helper",
+            node: (
+              <span
+                data-testid={`device-${device.id}-status-helper-install-issue`}
+                title={helperInstallIssueTooltip(device.helperInstallIssue)}
+                className={pillClass}
+              >
+                {helperInstallIssueLabel(device.helperInstallIssue)}
+              </span>
+            ),
+          });
+        }
+        if (device.controlPlaneBlockKind) {
+          const lastKnownAt = device.controlPlaneBlockLastKnownAt ?? null;
+          secondary.push({
+            key: "cpblock",
+            node: (
+              <span
+                data-testid={`device-${device.id}-status-control-plane-block`}
+                data-last-known={lastKnownAt ? "true" : undefined}
+                title={
+                  lastKnownAt
+                    ? t("deviceList.controlPlaneBlockLastKnownTooltip", {
+                        time: formatDateTime(lastKnownAt, { dateStyle: "medium", timeStyle: "short" }),
+                      })
+                    : undefined
+                }
+                className={lastKnownAt ? mutedPillClass : pillClass}
+              >
+                {controlPlaneBlockLabel(device.controlPlaneBlockKind)}
+              </span>
+            ),
+          });
+        }
+        if (device.updateOfferWithheldReason) {
+          secondary.push({
+            key: "withheld",
+            node: (
+              <span
+                data-testid={`device-${device.id}-status-update-withheld`}
+                title={withheldTooltip(device.updateOfferWithheldReason)}
+                className={pillClass}
+              >
+                {t("deviceList.updateWithheld")}
+              </span>
+            ),
+          });
+        }
+        const secondaryLabels: Record<string, string> = {
+          stuck: t("deviceList.updateStuck"),
+          "agent-silent": t("deviceList.agentSilent"),
+          duplicate: t("deviceList.possibleDuplicate"),
+          helper: device.helperInstallIssue
+            ? helperInstallIssueLabel(device.helperInstallIssue)
+            : t("deviceList.helperNotInstalled"),
+          withheld: t("deviceList.updateWithheld"),
+          cpblock: device.controlPlaneBlockKind
+            ? controlPlaneBlockLabel(device.controlPlaneBlockKind)
+            : t("deviceList.controlPlaneBlockBadge"),
+        };
+        const [topSecondary, ...restSecondary] = secondary;
+        return (
         <td key="status" className="px-3 py-3 text-sm">
           <div className="flex items-center gap-1">
             <span
@@ -1835,45 +2313,29 @@ export default function DeviceList({
             >
               {t(/* i18n-dynamic */ statusFullLabelKeys[device.status])}
             </span>
-            {shouldShowAgentSilentBadge(device) && (
-              <span
-                data-testid={`device-${device.id}-agent-silent-badge`}
-                title={`Main agent has been silent for ${formatSilentDuration(device.mainAgentSilentSince!)}. Watchdog is still reporting in, so the box is alive but the agent has wedged.`}
-                className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30"
-              >
-                {t("deviceList.agentSilent")}{" "}
-                {formatSilentDuration(device.mainAgentSilentSince!)}
+            {topSecondary && (
+              <span key={topSecondary.key} className="contents">
+                {topSecondary.node}
               </span>
             )}
-            {/* #7067: a heartbeating device that has shipped no logs for over 6h —
-                distinct from agent-silent above (which fires on a dead main agent
-                with a live watchdog). This can fire even when the agent process
-                itself is healthy but its log-shipping channel is dead. */}
-            {isDeviceLogSilent({
-              status: device.status,
-              lastLogAt: device.lastLogAt,
-              enrolledAt: device.enrolledAt,
-            }) && (
+            {restSecondary.length > 0 && (
+              // Native title tooltip for sighted users (a positioned popover
+              // would be clipped by the table's overflow-x-auto wrapper); the
+              // folded pills stay in the DOM, visually hidden, so screen
+              // readers and testids still reach every condition.
               <span
-                data-testid={`device-${device.id}-logs-silent-badge`}
-                title={t("deviceList.logsSilentTooltip")}
-                className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30"
+                data-testid={`device-${device.id}-status-overflow`}
+                title={restSecondary.map((s) => secondaryLabels[s.key]).join(", ")}
+                className="inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground bg-muted/40 cursor-default"
               >
-                {t("deviceList.logsSilent")}
-              </span>
-            )}
-            {/* Collision enrollment (#2764): this row may be replacing an
-                earlier device with the same hostname. Unlike pending-reboot
-                below it is NOT suppressed on an offline row — the duplicate
-                still needs a human decision, and an offline collider is the
-                likeliest one to be the stale record. */}
-            {device.possibleReplacementOfDeviceId && (
-              <span
-                data-testid={`device-${device.id}-possible-duplicate-badge`}
-                title={t("deviceList.possibleDuplicateTitle")}
-                className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30"
-              >
-                {t("deviceList.possibleDuplicate")}
+                <span aria-hidden="true">+{restSecondary.length}</span>
+                <span className="sr-only">
+                  {restSecondary.map((s) => (
+                    <span key={s.key} className="contents">
+                      {s.node}
+                    </span>
+                  ))}
+                </span>
               </span>
             )}
             {/* Pending-reboot is only actionable while the box is reachable. On an
@@ -1888,44 +2350,30 @@ export default function DeviceList({
                 className="inline-block h-2 w-2 shrink-0 rounded-full bg-warning"
               />
             )}
-            {/* #7214 (paper cut #23): the agent-health badges below duplicate
-                the ones in the Agent Version / Helper Version columns, which
-                are opt-in and hidden by default — most users never saw them.
-                Status is default-visible, so mirror the same three badges
-                here as compact pills, matching the agent-silent/logs-silent
-                pattern above. */}
-            {device.updateOfferWithheldReason && (
-              <span
-                data-testid={`device-${device.id}-status-update-withheld`}
-                title={t("deviceList.updateWithheldTooltip")}
-                className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30"
-              >
-                {t("deviceList.updateWithheld")}
-              </span>
-            )}
-            {isAgentUpdateStuck({
-              targetVersion: device.updateAttemptTargetVersion,
-              startedAt: device.updateAttemptStartedAt,
-              lastAttemptAt: device.updateAttemptLastAt,
-            }) && (
-              <span
-                data-testid={`device-${device.id}-status-update-stuck`}
-                title={t("deviceList.updateStuckTooltip", { target: device.updateAttemptTargetVersion })}
-                className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30"
-              >
-                {t("deviceList.updateStuck")}
-              </span>
-            )}
-            {device.helperInstallIssue && (
-              <span
-                data-testid={`device-${device.id}-status-helper-install-issue`}
-                title={helperInstallIssueTooltip(device.helperInstallIssue)}
-                className="inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30"
-              >
-                {t("deviceList.helperNotInstalled")}
-              </span>
-            )}
           </div>
+        </td>
+        );
+      },
+    },
+    // #9038: not sortable yet — a server-side sort needs the counts in the
+    // list query; the counts are fetched per page instead.
+    attention: {
+      header: () => (
+        <th
+          key="attention"
+          scope="col"
+          data-testid="device-list-header-attention"
+          className="px-3 py-3"
+        >
+          {t("deviceList.tableColumns.attention")}
+        </th>
+      ),
+      cell: (device) => (
+        <td key="attention" className="px-3 py-3 text-sm">
+          {agentCell(
+            device,
+            <DeviceAttentionPills deviceId={device.id} entry={attentionFor(device.id)} />,
+          )}
         </td>
       ),
     },
@@ -1935,7 +2383,7 @@ export default function DeviceList({
       cell: (device) => (
         <td key="pendingReboot" className="px-3 py-3 text-sm whitespace-nowrap">
           {device.pendingReboot ? (
-            <span className="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium bg-warning/15 text-warning border-warning/30">
+            <span className="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium bg-warning/15 text-warning border-warning/30">
               {t("deviceList.rebootPending")}{" "}
             </span>
           ) : (
@@ -2070,6 +2518,22 @@ export default function DeviceList({
         </td>
       ),
     },
+    diskUsage: {
+      header: () => sortHeader("diskUsage", t("deviceList.diskUsage"), t("deviceList.sortByDiskUsage")),
+      cell: (device) => {
+        const disks = displayedDisks(device.disks, diskUsageScope, device.os);
+        const osVolumeUnknown = diskUsageScope === "os" && device.os === "windows"
+          && device.disks?.length && !device.disks.some((disk) => disk?.isOsVolume === true);
+        const missing = osVolumeUnknown
+          ? <span title={t("deviceList.osDiskUsageUnavailable")}>{dash}</span>
+          : dash;
+        return (
+          <td key="diskUsage" data-testid={`device-${device.id}-disk-usage`} className="px-3 py-3 text-sm">
+            {agentCell(device, disks.length > 0 ? <DiskUsageBars disks={disks} /> : missing)}
+          </td>
+        );
+      },
+    },
     diskTotal: {
       header: () => sortHeader("diskTotal", "Disk", "Sort by total disk", true),
       cell: (device) => (
@@ -2113,7 +2577,7 @@ export default function DeviceList({
         const withheldBadge = device.updateOfferWithheldReason ? (
           <span
             data-testid={`device-${device.id}-update-withheld`}
-            title={t("deviceList.updateWithheldTooltip")}
+            title={withheldTooltip(device.updateOfferWithheldReason)}
             className="ml-1.5 rounded bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning"
           >
             {t("deviceList.updateWithheld")}
@@ -2193,8 +2657,8 @@ export default function DeviceList({
       header: () =>
         sortHeader(
           "helperVersion",
-          "Helper Version",
-          "Sort by helper version",
+          "Assist version",
+          "Sort by Assist version",
         ),
       cell: (device) => (
         <td
@@ -2204,14 +2668,15 @@ export default function DeviceList({
         >
           {agentCell(device, fmtOptionalVersion(device.helperVersion))}
           {/* #6925: Assist is enabled but not installed — without this the
-              cell shows the same dash as a device with Assist turned off. */}
+              cell shows the same dash as a device with Assist turned off.
+              #10183/#10185: or installed but not run by the agent. */}
           {device.helperInstallIssue ? (
             <span
               data-testid={`device-${device.id}-helper-install-issue`}
               title={helperInstallIssueTooltip(device.helperInstallIssue)}
               className="ml-1.5 rounded bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning"
             >
-              {t("deviceList.helperNotInstalled")}
+              {helperInstallIssueLabel(device.helperInstallIssue)}
             </span>
           ) : null}
         </td>
@@ -2393,7 +2858,9 @@ export default function DeviceList({
             </td>
           );
         }
-        const trend = device.reliabilityTrend
+        // A provisional score has no trend yet; a glyph labelled "Stable" would
+        // contradict the provisional title.
+        const trend = device.reliabilityTrend && !device.reliabilityProvisional
           ? reliabilityTrendGlyph[device.reliabilityTrend]
           : null;
         return (
@@ -2403,11 +2870,17 @@ export default function DeviceList({
             data-testid={`device-${device.id}-reliability`}
           >
             <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${reliabilityBandClass(score)}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${
+                device.reliabilityProvisional
+                  ? "border-border bg-muted text-muted-foreground"
+                  : reliabilityBandClass(score)
+              }`}
               title={
-                trend
-                  ? `Reliability ${score}/100 · ${trend.label}`
-                  : `Reliability ${score}/100`
+                device.reliabilityProvisional
+                  ? `Reliability ${score}/100 · provisional (recent fix or reimage)`
+                  : trend
+                    ? `Reliability ${score}/100 · ${trend.label}`
+                    : `Reliability ${score}/100`
               }
             >
               {score}
@@ -2446,6 +2919,40 @@ export default function DeviceList({
         </td>
       ),
     },
+    warranty: {
+      header: () => sortHeader("warranty", COLUMN_LABELS.warranty, "Sort by warranty end date"),
+      cell: (device) => {
+        const badge = device.warrantyStatus ? WARRANTY_STATUS_BADGE[device.warrantyStatus] : null;
+        return (
+          <td
+            key="warranty"
+            className="px-3 py-3 text-sm whitespace-nowrap"
+            data-testid={`device-${device.id}-warranty`}
+          >
+            {agentCell(
+              device,
+              device.warrantyEndDate || badge ? (
+                <span className="inline-flex items-center gap-2">
+                  {device.warrantyEndDate && (
+                    <span className="tabular-nums">{formatDateOnly(device.warrantyEndDate)}</span>
+                  )}
+                  {badge && (
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${badge.color}`}
+                      data-testid={`device-${device.id}-warranty-status`}
+                    >
+                      {t(/* i18n-dynamic */ `deviceWarrantyCard.status.${badge.label}`)}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                dash
+              ),
+            )}
+          </td>
+        );
+      },
+    },
     vpn: {
       header: () => sortHeader("vpn", "VPN", "Sort by VPN provider"),
       cell: (device) => {
@@ -2470,7 +2977,11 @@ export default function DeviceList({
         const shown = active.slice(0, VPN_CHIP_CAP);
         const overflow = active.length - shown.length;
         const stateLabel = (vpn: (typeof active)[number]) =>
-          vpn.active ? undefined : t("deviceList.vpnDisconnected");
+          vpn.active
+            ? undefined
+            : isVpnTunnelStateUnknown(vpn)
+              ? t("deviceList.vpnClientRunning")
+              : t("deviceList.vpnDisconnected");
         // Full list on the cell title so hover reveals every provider/IP/DNS.
         const fullTitle = active
           .map((vpn) => formatVpnTooltip(vpn, stateLabel(vpn)))
@@ -2512,7 +3023,7 @@ export default function DeviceList({
       },
     },
     // Manual-asset inventory columns (#4622 W04). `serial` is shared with
-    // agent rows (device_hardware.serial_number, once the API sends it);
+    // agent rows (device_hardware.serial_number);
     // `assetTag`/`location` exist only for a manual asset.
     serial: {
       header: () => sortHeader("serial", t("deviceList.tableColumns.serial"), t("deviceList.sortBy.serial")),
@@ -2520,8 +3031,31 @@ export default function DeviceList({
         const cls = device.deviceClass ?? "agent";
         const value = cls === "manual" ? device.serialNumber : cls === "agent" ? device.hardware?.serialNumber : null;
         return (
-          <td key="serial" className="px-3 py-3 text-sm text-muted-foreground" data-testid={`device-${device.id}-serial`}>
+          <td key="serial" className="max-w-[200px] px-3 py-3 text-sm text-muted-foreground" data-testid={`device-${device.id}-serial`}>
+            {value ? <span className="block truncate" title={value}>{value}</span> : dash}
+          </td>
+        );
+      },
+    },
+    productSku: {
+      header: () => sortHeader("productSku", t("deviceList.tableColumns.productSku"), t("deviceList.sortBy.productSku")),
+      cell: (device) => {
+        const value = (device.deviceClass ?? "agent") === "agent" ? device.hardware?.productSku : null;
+        return (
+          <td key="productSku" className="px-3 py-3 text-sm text-muted-foreground" data-testid={`device-${device.id}-product-sku`}>
             {value ? <span className="truncate" title={value}>{value}</span> : dash}
+          </td>
+        );
+      },
+    },
+    // #11332 - SMBIOS model shown exactly as reported (no derived label).
+    hardwareModel: {
+      header: () => sortHeader("hardwareModel", t("deviceList.tableColumns.hardwareModel"), t("deviceList.sortBy.hardwareModel")),
+      cell: (device) => {
+        const value = (device.deviceClass ?? "agent") === "agent" ? device.hardware?.model : null;
+        return (
+          <td key="hardwareModel" className="max-w-[200px] px-3 py-3 text-sm text-muted-foreground" data-testid={`device-${device.id}-model`}>
+            {value ? <span className="block truncate" title={value}>{value}</span> : dash}
           </td>
         );
       },
@@ -2556,8 +3090,13 @@ export default function DeviceList({
   // sortValue are keyed by the closed ColumnId union, and threading a
   // per-org dynamic key through them is the same exhaustive-Record problem
   // this design sidesteps.
-  const formatCustomFieldValue = (value: unknown): React.ReactNode => {
+  const formatCustomFieldValue = (
+    def: (typeof visibleCustomFieldDefs)[number],
+    value: unknown,
+  ): React.ReactNode => {
     if (value === null || value === undefined || value === "") return dash;
+    const choiceLabel = dropdownChoiceLabel(def, value);
+    if (choiceLabel !== undefined) return choiceLabel;
     if (typeof value === "boolean") return value ? t("common:labels.yes") : t("common:labels.no");
     if (Array.isArray(value)) return value.length > 0 ? value.join(", ") : dash;
     return String(value);
@@ -2575,7 +3114,7 @@ export default function DeviceList({
         className="max-w-[200px] px-3 py-3 text-sm text-muted-foreground"
         data-testid={`device-${device.id}-custom-${def.fieldKey}`}
       >
-        <span className="block truncate">{formatCustomFieldValue(value)}</span>
+        <span className="block truncate">{formatCustomFieldValue(def, value)}</span>
       </td>
     );
   };
@@ -2585,6 +3124,7 @@ export default function DeviceList({
   // instead of disappearing (#5023 paper cut). Shared by the active and the
   // all-removed branches of the menu.
   const renderCompareItem = () => {
+    if (!compareAvailable) return null;
     // Only agents can be compared, so the cap counts agents, not rows.
     const overCap = selectedAgentCount > COMPARE_MAX_DEVICES;
     const capLabel = t("deviceList.compareMaxDevices", { count: COMPARE_MAX_DEVICES });
@@ -2604,12 +3144,18 @@ export default function DeviceList({
 
   return (
     <div>
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">
-            {filteredDevices.length} {t("deviceList.of")}{" "}
-            {countLineTotal}{" "}
-            {t("deviceList.devices")}{" "}
+      {startChat.dialog}
+      {/* #9035: one bordered card — header strip (count + list controls),
+          optional bulk bar, then the table — instead of a free-standing count
+          row and a gap above the table. Not overflow-hidden: the Columns and
+          Bulk Actions popovers hang out of it. */}
+      <div data-testid="device-list-table-card" className="rounded-md border">
+        <div
+          data-testid="device-list-header-strip"
+          className="flex flex-col gap-2 border-b px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p data-testid="device-list-count" className="text-sm text-muted-foreground">
+            {t("deviceList.countLine", { shown: filteredDevices.length, count: countLineTotal })}{" "}
             {serverFilterError ? (
               <span
                 className="ml-2 inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
@@ -2621,7 +3167,7 @@ export default function DeviceList({
                 {onRetryServerFilter && <button type="button" onClick={onRetryServerFilter}>{t('common:actions.retry')}</button>}
               </span>
             ) : (
-              serverFilterIds !== null && (
+              serverFilterIds !== null && filterNeedsBuilder(advancedFilter) && (
                 <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                   <Filter className="h-3 w-3" />
                   {t("deviceList.advancedFilterActive")}{" "}
@@ -2652,7 +3198,8 @@ export default function DeviceList({
           {/* Search / Status / OS / quick chips / More / Advanced live in
               DeviceFilterToolbar and the class segment in DevicesPage. What
               stays next to the count is list-local: the VPN facet, the
-              "Collapse linked" toggle and the Columns menu. */}
+              "Collapse linked" toggle, the Columns chooser, the page's
+              headerActions (list/grid toggle) and per-page. */}
           <div className="flex flex-wrap items-center gap-2">
             {visibleColumns.has("vpn") && hasAgentRows && (
               <select
@@ -2660,7 +3207,7 @@ export default function DeviceList({
                 data-testid="device-vpn-filter"
                 value={vpnFilter}
                 onChange={(e) => setVpnFilter(e.target.value)}
-                className="h-10 rounded-md border bg-background px-2 text-sm text-muted-foreground"
+                className="h-8 rounded-md border bg-background px-2 text-sm text-muted-foreground"
               >
                 <option value="all">{t("deviceList.allVpn")}</option>
                 <option value="any">{t("deviceList.anyActiveVpn")}</option>
@@ -2682,7 +3229,7 @@ export default function DeviceList({
                   )
                 }
                 title={t("deviceList.multiBootMachinesTuckExpectedOffline")}
-                className={`flex h-10 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-sm font-medium ${
+                className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-sm font-medium ${
                   linkedCollapse === "on"
                     ? "border-primary/40 bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-muted"
@@ -2696,129 +3243,85 @@ export default function DeviceList({
                 top-bar theme/display menu (Header.tsx). The table still
                 reflects the saved preference via densityTableClasses +
                 subscribeDensity below. */}
-            <div className="relative" ref={columnsMenuRef}>
-              <button
-                type="button"
-                onClick={() => setColumnsMenuOpen((o) => !o)}
-                aria-haspopup="true"
-                aria-expanded={columnsMenuOpen}
-                className="h-10 whitespace-nowrap rounded-md border px-3 text-sm font-medium hover:bg-muted flex items-center gap-1.5"
-              >
-                <Columns3 className="h-3.5 w-3.5" />
-                {t("deviceList.columns")}{" "}
-              </button>
-              {columnsMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 z-20 mt-1 max-h-96 w-72 overflow-y-auto rounded-md border bg-card p-1 shadow-md"
+            {renderedColumns.includes("diskUsage") && (
+              <label className="flex items-center gap-2 text-sm">
+                <span>{t("deviceList.diskUsage")}</span>
+                <select
+                  data-testid="disk-usage-scope"
+                  aria-label={t("deviceList.diskUsageScope")}
+                  className="h-8 rounded-md border bg-background px-2 text-sm"
+                  value={diskUsageScope}
+                  onChange={(event) => {
+                    const scope = event.target.value as DiskUsageScope;
+                    setDiskUsageScope(scope);
+                    writeDiskUsageScope(scope);
+                  }}
                 >
-                  <p className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {t("deviceList.visibleInOrder")}{" "}
-                  </p>
-                  {columnOrder
-                    .filter(
-                      (id) => visibleColumns.has(id) && isColumnAvailable(id),
-                    )
-                    .map((id, idx, arr) => (
-                      <div
-                        key={id}
-                        className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
-                      >
-                        <input
-                          type="checkbox"
-                          checked
-                          onChange={() => toggleColumn(id)}
-                          className="h-4 w-4 rounded border-border"
-                          aria-label={`Hide ${COLUMN_LABELS[id]}`}
-                        />
-                        <span className="flex-1 cursor-default">
-                          {COLUMN_LABELS[id]}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveColumn(id, -1)}
-                          className="rounded p-0.5 hover:bg-background disabled:cursor-not-allowed disabled:opacity-30"
-                          aria-label={`Move ${COLUMN_LABELS[id]} up`}
-                          title={t("deviceList.moveUp")}
-                        >
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === arr.length - 1}
-                          onClick={() => moveColumn(id, 1)}
-                          className="rounded p-0.5 hover:bg-background disabled:cursor-not-allowed disabled:opacity-30"
-                          aria-label={`Move ${COLUMN_LABELS[id]} down`}
-                          title={t("deviceList.moveDown")}
-                        >
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  <hr className="my-1" />
-                  <p className="px-2 pt-0.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {t("deviceList.hidden")}{" "}
-                  </p>
-                  {columnOrder
-                    .filter(
-                      (id) => !visibleColumns.has(id) && isColumnAvailable(id),
-                    )
-                    .map((id) => (
-                      <label
-                        key={id}
-                        className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={false}
-                          onChange={() => toggleColumn(id)}
-                          className="h-4 w-4 rounded border-border"
-                        />
-                        <span>{COLUMN_LABELS[id]}</span>
-                      </label>
-                    ))}
-                  {customFieldDefinitions.length > 0 && (
-                    <>
-                      <hr className="my-1" />
-                      <p className="px-2 pt-0.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {t("deviceList.customFields")}{" "}
-                      </p>
-                      {customFieldDefinitions.map((def) => (
-                        <label
-                          key={def.id}
-                          className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
-                        >
-                          <input
-                            type="checkbox"
-                            data-testid={`custom-column-toggle-${def.fieldKey}`}
-                            checked={visibleCustomFieldKeys.has(def.fieldKey)}
-                            onChange={() => toggleCustomFieldColumn(def.fieldKey)}
-                            className="h-4 w-4 rounded border-border"
-                          />
-                          <span>{def.name}</span>
-                        </label>
-                      ))}
-                    </>
-                  )}
-                  <hr className="my-1" />
-                  <button
-                    type="button"
-                    onClick={resetColumnsToDefault}
-                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {t("deviceList.resetToDefaults")}{" "}
-                  </button>
-                </div>
-              )}
-            </div>
+                  <option value="all">{t("deviceList.allDisks")}</option>
+                  <option value="os">{t("deviceList.osDiskOnly")}</option>
+                </select>
+              </label>
+            )}
+            <ColumnChooser
+              columnOrder={columnOrder}
+              visibleColumns={visibleColumns}
+              isColumnAvailable={isColumnAvailable}
+              gateReason={columnGateReason}
+              onToggle={toggleColumn}
+              onMove={moveColumn}
+              onReset={resetColumnsToDefault}
+              customFieldDefinitions={customFieldDefinitions}
+              visibleCustomFieldKeys={visibleCustomFieldKeys}
+              onToggleCustomField={toggleCustomFieldColumn}
+            />
+            <button
+              type="button"
+              data-testid="device-list-export-csv"
+              onClick={() => void handleExportCsv()}
+              disabled={exportingCsv || sortedDevices.length === 0}
+              className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-sm font-medium text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {exportingCsv
+                ? t("deviceList.exportingCsv")
+                : selectedIds.size > 0
+                  ? t("deviceList.exportCsvSelected", { count: selectedIds.size })
+                  : t("deviceList.exportCsv")}
+            </button>
+            {headerActions}
+            {/* A per-page picker only earns its slot when some page size could
+                split the list; below the smallest option it is a dead control
+                (#9023, #9035). */}
+            {sortedDevices.length > PAGE_SIZE_OPTIONS[0] && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="device-page-size"
+                  className="whitespace-nowrap text-sm text-muted-foreground"
+                >
+                  {t("deviceList.perPage")}
+                </label>
+                <select
+                  id="device-page-size"
+                  value={effectivePageSize}
+                  aria-label={t("deviceList.devicesPerPage")}
+                  onChange={(event) =>
+                    handlePageSizeChange(Number(event.target.value))
+                  }
+                  className="h-8 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                >
+                  {PAGE_SIZE_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
-      </div>
 
       {selectedIds.size > 0 && (
-        <div className="mt-4 flex items-center gap-3 rounded-md border bg-muted/40 px-4 py-2">
+        <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2">
           <span className="text-sm font-medium" data-testid="bulk-selection-summary">
             {selectedIds.size} {t("deviceList.selected")}
             {selectedNonAgentCount > 0 && (
@@ -2834,10 +3337,14 @@ export default function DeviceList({
               </span>
             )}
           </span>
-          <div className="relative">
+          <div className="relative" ref={bulkMenuRootRef}>
             <button
+              ref={bulkTriggerRef}
               type="button"
+              data-testid="bulk-actions-trigger"
               disabled={filterBlocked}
+              aria-haspopup="menu"
+              aria-expanded={bulkMenuOpen && !filterBlocked}
               onClick={() => setBulkMenuOpen(!bulkMenuOpen)}
               className="flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
@@ -2847,6 +3354,12 @@ export default function DeviceList({
             {bulkMenuOpen && !filterBlocked && (
               <div
                 data-testid="bulk-actions-menu"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.stopPropagation();
+                  setBulkMenuOpen(false);
+                  bulkTriggerRef.current?.focus();
+                }}
                 className="absolute left-0 top-full z-10 mt-1 w-48 rounded-md border bg-card shadow-lg"
               >
                 {selectionKind !== "removed" && (
@@ -2861,6 +3374,19 @@ export default function DeviceList({
                   {t("deviceList.rebootSelected")}
                   {agentOnlySuffix}
                 </button>
+                {canSendMessage && (
+                  <button
+                    type="button"
+                    data-testid="bulk-send-message"
+                    onClick={() => handleBulkAction("send-message")}
+                    disabled={agentOnlyDisabled}
+                    title={agentOnlyTitle}
+                    className="w-full px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {t("endpointMessages.sendAction")}
+                    {agentOnlySuffix}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleBulkAction("run-script")}
@@ -2901,6 +3427,65 @@ export default function DeviceList({
                   {t("deviceList.disableMaintenance")}
                   {agentOnlySuffix}
                 </button>
+                {canMoveSite && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="devices-bulk-move-site"
+                      onClick={() => handleBulkAction("move-site")}
+                      disabled={filterBlocked || moveSiteBlock !== null}
+                      aria-describedby={moveSiteBlock ? "devices-bulk-move-site-disabled-reason" : undefined}
+                      className="w-full px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {t("deviceList.moveSelectedToSite")}
+                      {agentOnlySuffix}
+                    </button>
+                    {moveSiteBlockReason && (
+                      <p
+                        id="devices-bulk-move-site-disabled-reason"
+                        data-testid="devices-bulk-move-site-disabled-reason"
+                        className="px-4 pb-2 text-xs text-muted-foreground"
+                      >
+                        {moveSiteBlockReason}
+                      </p>
+                    )}
+                  </>
+                )}
+                {canEditGroupMembership && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="devices-bulk-add-to-group"
+                      onClick={() => handleBulkAction("add-to-group")}
+                      disabled={filterBlocked || groupBlock !== null}
+                      aria-describedby={groupBlock ? "devices-bulk-group-disabled-reason" : undefined}
+                      className="w-full px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {t("deviceList.addToGroup")}
+                      {agentOnlySuffix}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="devices-bulk-remove-from-group"
+                      onClick={() => handleBulkAction("remove-from-group")}
+                      disabled={filterBlocked || groupBlock !== null}
+                      aria-describedby={groupBlock ? "devices-bulk-group-disabled-reason" : undefined}
+                      className="w-full px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {t("deviceList.removeFromGroup")}
+                      {agentOnlySuffix}
+                    </button>
+                    {groupBlockReason && (
+                      <p
+                        id="devices-bulk-group-disabled-reason"
+                        data-testid="devices-bulk-group-disabled-reason"
+                        className="px-4 pb-2 text-xs text-muted-foreground"
+                      >
+                        {groupBlockReason}
+                      </p>
+                    )}
+                  </>
+                )}
                 <hr className="my-1" />
                 {canWake && (
                 <button
@@ -3005,9 +3590,9 @@ export default function DeviceList({
         </div>
       )}
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
+      <div className="overflow-x-auto rounded-b-md">
         <table className={`w-full divide-y ${densityTableClasses(density)}`}>
-          <thead className="bg-muted/40">
+          <thead className="bg-muted/30">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-3 py-3">
                 <input
@@ -3015,6 +3600,7 @@ export default function DeviceList({
                   checked={allSelected}
                   disabled={filterBlocked}
                   aria-label={t("deviceList.selectAllDevicesOnThisPage")}
+                  data-testid="device-list-select-all"
                   ref={(el) => {
                     if (el) el.indeterminate = someSelected && !allSelected;
                   }}
@@ -3040,7 +3626,26 @@ export default function DeviceList({
                   }
                   className="px-3 py-6 text-center text-sm text-muted-foreground"
                 >
-                  {t("deviceList.noDevicesFoundTryAdjustingYour")}{" "}
+                  {devices.length > 0 ? (
+                    // Rows exist; the filters (search, VPN, advanced group) or
+                    // the hidden-removed rule excluded all of them (#9036 c).
+                    // The removed case has its own "show" hint on the count line.
+                    <div data-testid="device-list-no-matches" className="flex flex-col items-center gap-2">
+                      <p className="font-medium text-foreground">{t("deviceList.noMatchesTitle")}</p>
+                      {onClearFilters && (
+                        <button
+                          type="button"
+                          data-testid="device-list-clear-filters"
+                          onClick={onClearFilters}
+                          className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+                        >
+                          {t("deviceFilters.clearFilters")}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    t("deviceList.noDevicesFoundTryAdjustingYour")
+                  )}
                 </td>
               </tr>
             ) : (
@@ -3048,14 +3653,24 @@ export default function DeviceList({
                 <Fragment key={device.id}>
                   <tr
                     onClick={() => onSelect?.(device)}
+                    // #9037: the row is the one keyboard stop for the record
+                    // (its cell links are tabIndex -1); the checkbox and the
+                    // row actions keep their own stops.
                     tabIndex={0}
+                    aria-label={[
+                      device.displayName || device.hostname,
+                      t(/* i18n-dynamic */ statusFullLabelKeys[device.status]),
+                    ].join(t("common:lists.separator"))}
                     onKeyDown={(e) => {
+                      // Keys typed on the checkbox or a button inside the row
+                      // are theirs, not an "open the device" gesture.
+                      if (e.target !== e.currentTarget) return;
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         onSelect?.(device);
                       }
                     }}
-                    className="cursor-pointer transition hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="cursor-pointer transition hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <td
                       className={`px-3 py-3 ${offlineGroup || vmRole ? "border-l-2 border-l-primary/40" : ""}`}
@@ -3133,6 +3748,7 @@ export default function DeviceList({
                           disabled={filterBlocked}
                           checked={selectedIds.has(device.id)}
                           aria-label={t("deviceList.selectDevice", { hostname: device.hostname })}
+                          data-testid={`device-${device.id}-select`}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) =>
                             handleSelectOne(device.id, e.target.checked)
@@ -3308,6 +3924,15 @@ export default function DeviceList({
                                     <FileCode className="h-4 w-4" />
                                     {t("deviceList.runScript")}{" "}
                                   </button>
+                                  {canStartChat && device.status !== "decommissioned" && (
+                                    <StartChatMenuItem
+                                      gate={startChat.gateFor(device.id)}
+                                      onSelect={() => {
+                                        startChat.open(startChatDeviceFrom(device));
+                                        setRowMenuOpenId(null);
+                                      }}
+                                    />
+                                  )}
                                   {/* Reboot is ALSO a queued command, so it is
                                       gated like Run Script: the API refuses only
                                       decommissioned, and an offline box reboots
@@ -3333,7 +3958,7 @@ export default function DeviceList({
                                     <RotateCcw className="h-4 w-4" />
                                     {t("deviceList.reboot")}{" "}
                                   </button>
-                                  {canWake && device.status === "offline" && (
+                                  {canWake && device.status === "offline" && wakeAllowedByServer(device) && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -3352,14 +3977,32 @@ export default function DeviceList({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      onAction?.("settings", device);
+                                      onAction?.("edit-details", device);
                                       setRowMenuOpenId(null);
                                     }}
                                     className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
                                   >
-                                    <Settings className="h-4 w-4" />
-                                    {t("deviceList.settings")}{" "}
+                                    <Pencil className="h-4 w-4" />
+                                    {t("deviceList.editDetails")}{" "}
                                   </button>
+                                  {/* #9796: a site move is a DB write, not an
+                                      agent command — not gated on status (the
+                                      API refuses none). Agent rows only: this
+                                      menu never renders for network/manual. */}
+                                  {canMoveSite && (
+                                    <button
+                                      type="button"
+                                      data-testid="device-row-move-site"
+                                      onClick={() => {
+                                        onAction?.("move-site", device);
+                                        setRowMenuOpenId(null);
+                                      }}
+                                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
+                                    >
+                                      <MapPin className="h-4 w-4" />
+                                      {t("deviceList.moveToSite")}
+                                    </button>
+                                  )}
                                   {/* #4936: maintenance mode was reachable only
                                       through Bulk Actions, so acting on ONE
                                       device meant ticking its checkbox and
@@ -3543,7 +4186,7 @@ export default function DeviceList({
                             </span>
                             <span>{t("deviceList.inactive")}</span>
                           </span>
-                          <span className="inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-px text-[10px] font-medium">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full border px-1.5 py-px text-[11px] font-medium">
                             {t("deviceList.expectedOffline")}{" "}
                           </span>
                           <span>
@@ -3566,65 +4209,46 @@ export default function DeviceList({
           </tbody>
         </table>
       </div>
+      </div>
 
-      {sortedDevices.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <p className="text-sm text-muted-foreground">
-              {t("deviceList.showing")} {startIndex + 1} {t("deviceList.to")}{" "}
-              {Math.min(startIndex + effectivePageSize, sortedDevices.length)}{" "}
-              {t("deviceList.of")} {sortedDevices.length}
-            </p>
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="device-page-size"
-                className="text-sm text-muted-foreground"
-              >
-                {t("deviceList.perPage")}{" "}
-              </label>
-              <select
-                id="device-page-size"
-                value={effectivePageSize}
-                aria-label={t("deviceList.devicesPerPage")}
-                onChange={(event) =>
-                  handlePageSizeChange(Number(event.target.value))
-                }
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-32"
-              >
-                {PAGE_SIZE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
+      {/* The count line already says "N of M devices"; the range and pager
+          only earn a row when there is a second page (#9035). */}
+      {totalPages > 1 && (
+        <div
+          data-testid="device-list-pagination"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2"
+        >
+          <p className="text-sm text-muted-foreground">
+            {t("deviceList.showing")} {startIndex + 1} {t("deviceList.to")}{" "}
+            {Math.min(startIndex + effectivePageSize, sortedDevices.length)}{" "}
+            {t("deviceList.of")} {sortedDevices.length}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              aria-label={t("common:actions.previousPage")}
+              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="text-sm">
+              {t("deviceList.page")} {currentPage} {t("deviceList.of")}{" "}
+              {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setCurrentPage((p) => Math.min(totalPages, p + 1))
+              }
+              disabled={currentPage === totalPages}
+              aria-label={t("common:actions.nextPage")}
+              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
-          {totalPages > 1 && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-sm">
-                {t("deviceList.page")} {currentPage} {t("deviceList.of")}{" "}
-                {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setCurrentPage((p) => Math.min(totalPages, p + 1))
-                }
-                disabled={currentPage === totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
         </div>
       )}
     </div>

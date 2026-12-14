@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import {
   discoveryProfiles,
   networkBaselines,
@@ -11,7 +11,7 @@ import {
   type NetworkBaselineScanSchedule
 } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { enqueueBaselineScan } from '../jobs/networkBaselineWorker';
+import { runManualBaselineScan } from '../jobs/networkBaselineWorker';
 import {
   normalizeBaselineAlertSettings,
   normalizeBaselineScanSchedule
@@ -30,7 +30,7 @@ import {
   mapNetworkChangeRow,
   resolveOrgId
 } from './networkShared';
-import { pgErrorCode } from '../utils/pgErrors';
+import { pgErrorCode, isPgForeignKeyViolationCode } from '../utils/pgErrors';
 
 export const networkBaselineRoutes = new Hono();
 
@@ -537,12 +537,14 @@ networkBaselineRoutes.post(
       return c.json({ error: 'Background job service unavailable. Redis is required.' }, 503);
     }
 
-    const queueJobId = await enqueueBaselineScan(
-      baseline.id,
-      baseline.orgId,
-      baseline.siteId,
-      baseline.subnet
-    );
+    // The request dispatches the scan itself, in its own authorized DB
+    // context: it writes the discovery job row and enqueues the agent dispatch
+    // after commit. No interactive-scan payload is queued for a worker to trust.
+    const dispatched = await runManualBaselineScan(baseline.id);
+    if (!dispatched.queued || !dispatched.discoveryJobId) {
+      return c.json({ error: 'Baseline not found' }, 404);
+    }
+    const discoveryJobId = dispatched.discoveryJobId;
 
     writeRouteAudit(c, {
       orgId: baseline.orgId,
@@ -550,13 +552,16 @@ networkBaselineRoutes.post(
       resourceType: 'network_baseline',
       resourceId: baseline.id,
       resourceName: baseline.subnet,
-      details: { queueJobId }
+      // queueJobId is the key earlier entries used; kept for audit filters.
+      details: { discoveryJobId, queueJobId: discoveryJobId }
     });
 
     return c.json({
       success: true,
       baselineId: baseline.id,
-      queueJobId
+      discoveryJobId,
+      // Kept for existing clients, which display it as the scan's reference.
+      queueJobId: discoveryJobId
     });
   }
 );
@@ -646,9 +651,13 @@ networkBaselineRoutes.delete(
             .where(eq(networkBaselines.id, baseline.id));
         });
       } else {
-        await db
-          .delete(networkBaselines)
-          .where(eq(networkBaselines.id, baseline.id));
+        // Savepoint so the caught FK violation cannot poison the request
+        // transaction and turn the 409 into a 500 at commit (#11203).
+        await withDbTransaction(async () =>
+          db
+            .delete(networkBaselines)
+            .where(eq(networkBaselines.id, baseline.id))
+        );
       }
     } catch (error) {
       // Read the SQLSTATE through `pgErrorCode` (utils/pgErrors.ts, which owns
@@ -664,7 +673,7 @@ networkBaselineRoutes.delete(
       // network_baselines, narrow this to that constraint name -- otherwise the
       // new violation inherits this hint, `?deleteChanges=true` will not clear
       // it, and the caller retries into the same wall.
-      if (!deleteChanges && pgErrorCode(error) === '23503') {
+      if (!deleteChanges && isPgForeignKeyViolationCode(pgErrorCode(error))) {
         return c.json({
           error: 'Cannot delete baseline without deleting associated change events',
           hint: 'Use ?deleteChanges=true to delete events with the baseline'

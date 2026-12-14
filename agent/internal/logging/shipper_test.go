@@ -51,8 +51,9 @@ func TestNewShipperCustomHTTPClient(t *testing.T) {
 		AgentID:    "a",
 		HTTPClient: client,
 	})
-	if s.httpClient != client {
-		t.Fatal("should use provided HTTP client")
+	// The client is copied to add the redirect policy; its settings are kept.
+	if s.httpClient.Timeout != client.Timeout || s.httpClient.Transport != client.Transport {
+		t.Fatal("should use provided HTTP client settings")
 	}
 }
 
@@ -251,7 +252,7 @@ func TestShipBatchSendsGzipJSON(t *testing.T) {
 		},
 	}
 
-	s.shipBatch(entries)
+	_ = s.shipBatch(entries)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -434,7 +435,7 @@ func TestShipBatchChunksFullBatch(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(defaultMaxBatchSize))
+	_ = s.shipBatch(makeEntries(defaultMaxBatchSize))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -479,7 +480,7 @@ func TestShipBatchSmallBatchSingleRequest(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(maxEntriesPerShipRequest))
+	_ = s.shipBatch(makeEntries(maxEntriesPerShipRequest))
 
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 request for a %d-entry batch, got %d", maxEntriesPerShipRequest, got)
@@ -520,7 +521,7 @@ func TestShipBatchMidChunk4xxDropsOnlyThatChunk(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -576,7 +577,7 @@ func TestShipBatchRetries5xxPerChunk(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -614,7 +615,7 @@ func TestShipBatch401AbortsRemainingChunks(t *testing.T) {
 		AuthMonitor: auth,
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 request (401 is terminal, not retried), got %d", got)
@@ -647,7 +648,7 @@ func TestShipBatchAbortsRemainingChunksOnTerminalFailure(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	if got, want := requests.Load(), int64(shipRetryCount+1); got != want {
 		t.Fatalf("expected %d requests (only chunk 1's retry cycle), got %d", want, got)
@@ -673,7 +674,7 @@ func TestShipBatchURLFormat(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch([]LogEntry{{Message: "test"}})
+	_ = s.shipBatch([]LogEntry{{Message: "test"}})
 
 	if receivedPath != "/api/v1/agents/abc-123/logs" {
 		t.Fatalf("unexpected URL path: %s", receivedPath)

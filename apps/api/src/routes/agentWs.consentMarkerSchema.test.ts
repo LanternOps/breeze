@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { desktopCommandResultSchema } from './agentWs';
+import { AGENT_WS_CAPABILITIES, desktopCommandResultSchema } from './agentWs';
 
 // The desk-start `result` is `.strict()`: a field the agent sends that the
 // schema does not declare drops the whole result as malformed, which leaves the
@@ -94,5 +94,39 @@ describe('desktopCommandResultSchema accepts version 2 consent markers', () => {
 
   it('still rejects an undeclared key, so .strict() is intact', () => {
     rejected({ sessionId: SESSION, answer: 'v=0', somethingNobodyDeclared: 1 });
+  });
+});
+
+// #10190 W06: which renderer asked (spec §4 "Audit": assist | native |
+// headless), so "the user says they never saw it" is answerable. Agents send it
+// only when the API advertises the consent_renderer capability (#12796).
+describe('desktopCommandResultSchema accepts the consent renderer', () => {
+  const SESSION = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const parse = (consentRenderer: unknown) => desktopCommandResultSchema.safeParse({
+    type: 'command_result',
+    commandId: `desk-start-${SESSION}`,
+    status: 'completed',
+    result: { sessionId: SESSION, answer: 'v=0', consentReason: 'user', consentOutcome: 'granted', consentProtocol: 2, consentRenderer },
+  }).success;
+  it.each(['assist', 'native', 'headless'])('accepts %s', (renderer) => {
+    expect(parse(renderer)).toBe(true);
+  });
+  it('accepts an unknown but well-formed renderer token instead of dropping the whole result', () => {
+    expect(parse('future_renderer')).toBe(true);
+  });
+  it('rejects a malformed renderer value', () => {
+    expect(parse('Not A Token!')).toBe(false);
+    expect(parse('x'.repeat(33))).toBe(false);
+    expect(parse(1)).toBe(false);
+  });
+});
+
+// #12796: the agent sends consentRenderer only to a server that advertises
+// this capability, because an API that predates the field drops the whole
+// .strict() result. Pinned to consentRendererCapability in
+// agent/internal/heartbeat/consent_gate.go.
+describe('consent renderer capability', () => {
+  it('is advertised to agents', () => {
+    expect(AGENT_WS_CAPABILITIES).toContain('consent_renderer');
   });
 });

@@ -3,7 +3,8 @@
     "errors": {
       "fetch": "Otomasyon getirilemedi",
       "generic": "Bir hata oluştu",
-      "save": "Otomasyon kaydedilemedi"
+      "save": "Otomasyon kaydedilemedi",
+      "invalidTarget": "Cihaz hedefi geçersiz: {{detail}}"
     },
     "loading": "Otomasyon yükleniyor...",
     "breadcrumb": {
@@ -84,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Cihaz Çevrimiçi",
       "deviceOffline": "Cihaz Çevrimdışı",
+      "deviceEnrolled": "Cihaz kaydedildi",
       "alertTriggered": "Uyarı Tetiklendi",
       "alertResolved": "Uyarı Çözümlendi",
       "scriptCompleted": "Komut Dosyası Tamamlandı",
@@ -210,7 +212,9 @@
     },
     "empty": {
       "noActions": "Tanımlanmış eylem yok. Bir tane oluşturmak için \"Eylem Ekle\"yi tıklayın."
-    }
+    },
+    "partnerTargetBlocked": "Bu ortak geneli otomasyon belirli cihazları veya bir kuruluşun cihaz gruplarını hedefliyor; bu desteklenmez. Kaydetmeden önce bunları kaldırın ya da hedefi Tüm Cihazlar, ortağın cihaz grupları veya Gelişmiş Filtre olarak değiştirin.",
+    "groupsTargetEmpty": "Kaydetmeden önce en az bir cihaz grubu seçin ya da hedefi Tüm Cihazlar veya Gelişmiş Filtre olarak değiştirin."
   },
   "automationList": {
     "elevated": "Yükseltilmiş yetkiler",
@@ -259,7 +263,8 @@
       "running": "Çalışıyor",
       "success": "Başarılı",
       "failed": "Başarısız",
-      "partial": "Kısmi"
+      "partial": "Kısmi",
+      "skipped": "Atlandı"
     }
   },
   "automationRunHistory": {
@@ -296,7 +301,8 @@
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu."
+      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
+      "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
       "started": "Başlangıç: {{date}}",
@@ -345,8 +351,21 @@
       "truncated": "Çıktı kısaltıldı — tam metin bu görünümde gösterilmez."
     },
     "errors": {
-      "cancelRun": "Çalıştırma iptal edilemedi."
-    }
+      "cancelRun": "Çalıştırma iptal edilemedi.",
+      "load": "Çalıştırma geçmişi yüklenemedi.",
+      "forbidden": "Çalıştırma geçmişini görüntüleme izniniz yok."
+    },
+    "skipReason": {
+      "no_target_devices": "Hedeflenen cihaz yoktu.",
+      "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
+      "policy_inactive": "Yapılandırma ilkesi etkin değil.",
+      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi."
+    },
+    "notAdmitted_one": "{{count}} öneri kabul edilmedi",
+    "notAdmitted_other": "{{count}} öneri kabul edilmedi",
+    "summaryMore": "Gösterilen çalıştırma: {{shown}}. Daha eski çalıştırmalar mevcut.",
+    "loading": "Yükleniyor…",
+    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil."
   },
   "automationsPage": {
     "fallback": {
@@ -381,297 +400,11 @@
       "event-rules": "Uyarı iş akışları"
     }
   },
-  "complianceDashboard": {
-    "relativeTime": {
-      "justNow": "Az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
-    },
-    "noData": "Veri yok",
-    "status": {
-      "compliant": "Uyumlu",
-      "nonCompliant": "Uyumlu Değil",
-      "unknown": "Bilinmiyor"
-    },
-    "trend": {
-      "notEnoughData": "Trend için yeterli veri yok",
-      "noChange": "Değişiklik yok",
-      "vsLastPeriod": "vs son dönem"
-    },
-    "overview": {
-      "overall": "Genel Uyumluluk",
-      "deviceRatio": "{{compliant}} / {{total}} cihaz",
-      "passingAllPolicies": "tüm politikaları geçen cihazlar",
-      "withViolations": "ihlalleri olan cihazlar",
-      "pendingEvaluation": "değerlendirilmeyi bekleyen cihazlar"
-    },
-    "sections": {
-      "byStatus": "Duruma Göre Uyumluluk",
-      "trend": "Uyumluluk Trendi",
-      "policyBreakdown": "Politika Dökümü",
-      "nonCompliantDevices": "Uyumlu Olmayan Cihazlar"
-    },
-    "legend": {
-      "compliant": "Uyumlu ({{count}})",
-      "nonCompliant": "Uyumlu Değil ({{count}})",
-      "unknown": "Bilinmiyor ({{count}})"
-    },
-    "empty": {
-      "noPolicies": "Hiçbir politika yapılandırılmadı",
-      "allCompliant": "Tüm cihazlar uyumludur!",
-      "noMatchingDevices": "Eşleşen cihaz bulunamadı."
-    },
-    "policyComplianceRatio": "{{compliant}} / {{total}} uyumlu",
-    "searchDevices": "Cihazları arayın...",
-    "violationCount": "{{count}} ihlali",
-    "moreViolations": "+{{count}} daha fazla ihlal",
-    "lastChecked": "Son kontrol: {{date}}",
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
-    }
-  },
-  "compliancePage": {
-    "errors": {
-      "fetch": "Uyumluluk verileri getirilemedi",
-      "generic": "Bir hata oluştu"
-    },
-    "loading": "Uyumluluk verileri yükleniyor...",
-    "backToPolicies": "Politikalara Dön",
-    "policyTitle": "Uyumluluk: {{policy}}",
-    "policyFallback": "Politika",
-    "title": "Uyumluluk Kontrol Paneli",
-    "description": {
-      "policy": "Bu politikanın uyumluluk durumunu görüntüleyin.",
-      "overview": "Tüm cihazlarda politika uyumluluğuna genel bakış."
-    }
-  },
-  "policiesPage": {
-    "errors": {
-      "fetch": "Politikalar getirilemedi",
-      "generic": "Bir hata oluştu",
-      "enable": "Politika etkinleştirilemedi",
-      "disable": "Politika devre dışı bırakılamadı",
-      "delete": "Politika silinemedi"
-    },
-    "loading": "Politikalar yükleniyor...",
-    "title": "Politikalar",
-    "description": "Cihazlarınız genelinde uyumluluk politikalarını tanımlayın ve uygulayın.",
-    "actions": {
-      "complianceDashboard": "Uyumluluk Kontrol Paneli",
-      "new": "Yeni Politika",
-      "deleting": "Siliniyor..."
-    },
-    "stats": {
-      "activePolicies": "Aktif Politikalar",
-      "overallCompliance": "Genel Uyumluluk",
-      "devicesMonitored": "İzlenen Cihazlar"
-    },
-    "deleteDialog": {
-      "title": "Politikayı Sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "Bu işlem geri alınamaz."
-    }
-  },
-  "policyEditPage": {
-    "errors": {
-      "fetch": "Politika getirilemedi",
-      "generic": "Bir hata oluştu",
-      "save": "Politika kaydedilemedi"
-    },
-    "loading": "Politika yükleniyor...",
-    "breadcrumb": {
-      "policies": "Politikalar",
-      "new": "Yeni Politika",
-      "edit": "Politikayı Düzenle"
-    },
-    "title": {
-      "create": "Politika Oluştur",
-      "edit": "Politikayı Düzenle"
-    },
-    "description": {
-      "create": "Uyumluluk kurallarını ve yaptırım davranışını tanımlayın.",
-      "edit": "İlke yapılandırmasını değiştirin."
-    },
-    "actions": {
-      "create": "Politika Oluştur",
-      "saveChanges": "Değişiklikleri Kaydet",
-      "backToPolicies": "Politikalara Dön"
-    }
-  },
-  "policyForm": {
-    "validation": {
-      "softwareNameRequired": "Yazılım adı gerekli",
-      "versionRequired": "Tam/minimum/maksimum operatörler için sürüm gereklidir",
-      "diskSpacePositive": "Minimum boş alan 0'dan büyük olmalıdır",
-      "registryPathRequired": "Kayıt defteri yolu gerekli",
-      "registryValueRequired": "Kayıt defteri değeri adı gerekli",
-      "configPathRequired": "Yapılandırma dosyası yolu gerekli",
-      "configKeyRequired": "Yapılandırma anahtarı gerekli",
-      "nameRequired": "Politika adı gerekli",
-      "ruleRequired": "En az bir kural gerekli",
-      "minimumInterval": "Minimum aralık 5 dakikadır",
-      "maximumInterval": "Maksimum aralık 24 saattir"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Monitör",
-        "description": "Herhangi bir işlem yapmadan uyumluluk durumunu takip edin. İlk politikanın kullanıma sunulması için idealdir."
-      },
-      "warn": {
-        "label": "Uyar",
-        "description": "İhlaller tespit edildiğinde uyarı oluşturun. Yöneticileri bilgilendirir ancak otomatik olarak düzeltme yapmaz."
-      },
-      "enforce": {
-        "label": "Zorunlu kıl",
-        "description": "İhlaller tespit edildiğinde otomatik olarak düzeltme komut dosyalarını çalıştırın. Dikkatli kullanın."
-      }
-    },
-    "ruleTypes": {
-      "requiredSoftware": "Gerekli Yazılım",
-      "prohibitedSoftware": "Yasaklı Yazılım",
-      "minimumDiskSpace": "Minimum Disk Alanı",
-      "osVersion": "İşletim Sistemi Versiyon Gereksinimi",
-      "registryCheck": "Kayıt Kontrolü (Windows)",
-      "configFileCheck": "Yapılandırma Dosyası Kontrolü"
-    },
-    "targetTypes": {
-      "allDevices": "Tüm Cihazlar",
-      "specificSites": "Belirli Siteler",
-      "specificGroups": "Belirli Gruplar",
-      "specificTags": "Belirli Etiketler"
-    },
-    "versionOperators": {
-      "any": "Herhangi bir sürüm",
-      "exact": "Tam sürüm",
-      "minimum": "Minimum sürüm",
-      "maximum": "Maksimum sürüm"
-    },
-    "osTypes": {
-      "any": "Herhangi bir işletim sistemi",
-      "windows": "Windows",
-      "macos": "macOS",
-      "linux": "Linux"
-    },
-    "actions": {
-      "savePolicy": "Kaydetme politikası",
-      "addRule": "Kural Ekle",
-      "removeRule": "Kuralı Kaldır"
-    },
-    "fields": {
-      "name": "Politika adı",
-      "targetType": "Hedef Türü",
-      "softwareName": "Yazılım Adı",
-      "versionCheck": "Sürüm Kontrolü",
-      "version": "Sürüm",
-      "minimumFreeSpace": "Minimum Boş Alan (GB)",
-      "diskPath": "Disk/Yol (isteğe bağlı)",
-      "operatingSystem": "İşletim Sistemi",
-      "minimumVersion": "Minimum Sürüm",
-      "registryPath": "Kayıt Defteri Yolu",
-      "valueName": "Değer Adı",
-      "expectedValue": "Beklenen Değer",
-      "configFilePath": "Yapılandırma Dosyası Yolu",
-      "configKey": "Yapılandırma Anahtarı",
-      "remediationScript": "Düzeltme Komut Dosyası",
-      "evaluateEvery": "Her Şeyi Değerlendirin",
-      "ruleType": "Kural türü"
-    },
-    "placeholders": {
-      "name": "Güvenlik temel politikası",
-      "description": "Bu politikanın neyi zorunlu kıldığını açıklayın...",
-      "softwareNameRequired": "örneğin, Google Chrome",
-      "version": "Sürüm",
-      "softwareNameProhibited": "örneğin BitTorrent",
-      "diskPath": "C: veya /home",
-      "minimumVersion": "örneğin, 10,0 veya 22,04",
-      "registryPath": "HKLM\\SOFTWARE\\Policies\\...",
-      "remediationScript": "Bir düzeltme komut dosyası seçin..."
-    },
-    "sections": {
-      "targetDevices": "Hedef Cihazlar",
-      "targetDevicesDescription": "Bu politikanın hangi cihazlara uygulanacağını seçin",
-      "rules": "Politika Kuralları",
-      "rulesDescription": "Bu politikanın neyi kontrol ettiğini tanımlayın",
-      "enforcement": "Yaptırım Düzeyi",
-      "enforcementDescription": "İhlallerin nasıl ele alınacağını seçin",
-      "checkInterval": "Kontrol Aralığı"
-    },
-    "selectTargets": "{{target}} seçeneğini seçin",
-    "targetLabels": {
-      "sites": "Siteler",
-      "groups": "Gruplar",
-      "tags": "Etiketler",
-      "sitesLower": "siteler",
-      "groupsLower": "gruplar",
-      "tagsLower": "etiketleri"
-    },
-    "empty": {
-      "noTargets": "{{target}} mevcut değil.",
-      "noRules": "Tanımlanmış kural yok. Bir tane oluşturmak için \"Kural Ekle\"ye tıklayın."
-    },
-    "hints": {
-      "prohibitedSoftware": "Bu yazılımın yüklü olduğu tespit edilirse ihlal",
-      "checkInterval": "Cihazların uyumluluk açısından ne sıklıkta kontrol edilmesi gerekir?"
-    },
-    "remediation": {
-      "title": "Otomatik Düzeltme",
-      "description": "Uygulama etkinleştirildiğinde, uyumlu olmayan cihazlarda otomatik olarak bir düzeltme komut dosyası çalıştırılacaktır."
-    }
-  },
-  "policyList": {
-    "relativeTime": {
-      "justNow": "Az önce",
-      "minutesAgo": "{{count}}m önce",
-      "hoursAgo": "{{count}}h önce",
-      "daysAgo": "{{count}}d önce"
-    },
-    "notAvailable": "Yok",
-    "title": "Politikalar",
-    "summary": "{{shown}} / {{total}} politikaları",
-    "searchPlaceholder": "Arama politikaları...",
-    "filters": {
-      "allEnforcement": "Tüm Yaptırımlar",
-      "allStatus": "Tüm Durumlar",
-      "enforcementLabel": "Uygulama",
-      "statusLabel": "Durum"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Monitör"
-      },
-      "warn": {
-        "label": "Uyar"
-      },
-      "enforce": {
-        "label": "Zorunlu kıl"
-      }
-    },
-    "headers": {
-      "enforcement": "Yaptırım",
-      "compliance": "Uyumluluk",
-      "lastEvaluated": "Son Değerlendirilen"
-    },
-    "empty": "Hiçbir politika bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
-    "partnerWideTitle": "İş ortağı çapında politika — her kuruluştaki cihazları değerlendirir",
-    "allOrgs": "İş ortağı çapında",
-    "ruleCount": "{{count}} kuralı",
-    "moreTargets": "+{{count}} daha fazla",
-    "actions": {
-      "viewDetails": "Ayrıntıları görüntüle",
-      "viewCompliance": "Uyumluluğu görüntüle"
-    },
-    "never": "Hiçbir zaman",
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
-    }
-  },
   "executionDetails": {
     "output": {
       "emptyMarker": "(boş)",
       "noOutput": "Çıkış yok",
+      "purged": "Çıktı saklama süresi sonrasında kaldırıldı ({{date}})",
       "title": "Çıkış",
       "stdout": "Standart Çıkış (stdout)",
       "stderr": "Standart Hata (stderr)"
@@ -712,12 +445,16 @@
       "timeout": "Komut dosyası yürütme zaman aşımına uğradı",
       "pending": "Komut dosyası çalıştırılmayı bekliyor",
       "queued": "Komut dosyası cihaza gönderilmek üzere sırada",
+      "queuedAwaitingPickup": "Henüz etkin bir ajan oturumu bunu almadı. Betik, cihazın ajanı bir sonraki bağlantısında teslim edilir.",
+      "deviceOffline": "Cihaz çevrimdışı. Betik, cihaz yeniden bağlandığında teslim edilir.",
       "cancelling": "Durdurma istendi — cihazdan onay bekleniyor.",
-      "cancelled": "Komut dosyası cihazda durduruldu"
+      "cancelled": "Komut dosyası cihazda durduruldu",
+      "cancelledBeforeDelivery": "Cihaza ulaşmadan iptal edildi — hiçbir şey çalışmadı"
     },
     "fields": {
       "startedAt": "Başlangıç Tarihi",
       "duration": "Süre",
+      "durationNotRun": "Çalışmadı",
       "exitCode": "Çıkış Kodu",
       "completedAt": "Tamamlanma Tarihi",
       "runAs": "Çalıştırma Bağlamı"
@@ -735,7 +472,8 @@
       "failedCancelTooLate": "Başarısız — durdurma isteğiniz çok geç geldi",
       "timeoutCancelTooLate": "Zaman aşımına uğradı — durdurma isteğiniz çok geç geldi",
       "cancelFailed": "Durdurma başarısız — cihaz işlemi durduramadı",
-      "queuedOffline": "Sırada — cihaz çevrimdışı"
+      "queuedOffline": "Sırada — cihaz çevrimdışı",
+      "queuedAwaitingPickup": "Kuyrukta — cihazın almasını bekliyor"
     }
   },
   "executionHistory": {
@@ -766,7 +504,8 @@
       "failedCancelTooLate": "Başarısız — durdurma isteğiniz çok geç geldi",
       "timeoutCancelTooLate": "Zaman aşımına uğradı — durdurma isteğiniz çok geç geldi",
       "cancelFailed": "Durdurma başarısız — cihaz işlemi durduramadı",
-      "queuedOffline": "Sırada — cihaz çevrimdışı"
+      "queuedOffline": "Sırada — cihaz çevrimdışı",
+      "queuedAwaitingPickup": "Kuyrukta — alınmayı bekliyor"
     },
     "summary": "{{shown}} / {{total}}",
     "headers": {
@@ -795,7 +534,7 @@
   "scriptAiInput": {
     "placeholder": {
       "ready": "İhtiyacınız olan komut dosyasını açıklayın...",
-      "opening": "Yapay zeka asistanı açılıyor..."
+      "opening": "Breeze AI açılıyor..."
     },
     "actions": {
       "stopGenerating": "Oluşturmayı durdur",
@@ -811,15 +550,17 @@
     "approval": {
       "title": "Onay Gerekli",
       "approve": "Onayla",
-      "reject": "Reddet"
+      "reject": "Reddet",
+      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
+      "openInApprovals": "Onaylar'da aç"
     },
     "empty": {
-      "title": "Komut Dosyası Yapay Zekası Asistanı",
-      "description": "Neye ihtiyacınız olduğunu açıklayın, ben de sizin için senaryoyu yazayım."
+      "title": "Breeze AI",
+      "description": "Breeze AI'dan bu komut dosyasını yazmasını veya incelemesini isteyin."
     }
   },
   "scriptAiPanel": {
-    "title": "AI Komut Dosyası Yardımcısı",
+    "title": "Breeze AI",
     "actions": {
       "redoTitle": "AI değişikliğini yeniden uygulayın",
       "redo": "Yinele",
@@ -958,11 +699,34 @@
       "allAdmitted": "Seçilen tüm cihazlar kabul edildi ve kuyruğa alındı.",
       "partiallyAdmitted": "Bazı cihazlar kabul edildi ve kuyruğa alındı. Kalan hedefleri inceleyin.",
       "rejected": "Hiçbir cihaz kabul edilmedi. Aşağıdaki nedenleri inceleyin.",
-      "queued": "Kuyruğa alındı"
+      "queued": "Kuyruğa alındı",
+      "reasons": {
+        "not_found_or_inaccessible": "Cihaz bulunamadı veya erişilemiyor",
+        "site_access_denied": "Bu cihazın sitesine erişiminiz yok",
+        "script_org_mismatch": "Komut dosyası, cihazdan farklı bir kuruluşa ait",
+        "os_incompatible": "Komut dosyası bu cihazın işletim sistemiyle uyumlu değil",
+        "device_decommissioned": "Cihaz hizmet dışı bırakıldı",
+        "maintenance_suppressed": "Atlandı: cihaz bir bakım penceresinde",
+        "secret_delivery_unavailable": "Bu sunucuda gizli bilgi iletimi yapılandırılmamış (etkin gizli bilgi şifreleme anahtarı yok); komut dosyası çalıştırılmadı",
+        "secrets_unsupported_run_as": "Bu komut dosyası sistem bağlamında çalıştırma gerektiren gizli değişkenler kullanıyor; kullanıcı olarak çalışacak şekilde yapılandırılmış ve çalıştırılmadı",
+        "secret_gate_unavailable": "Sunucu bu cihazın gizli bilgi iletim yeteneğini doğrulayamadı ve bu komut dosyası gizli değişkenler kullanıyor; komut dosyası çalıştırılmadı",
+        "agent_upgrade_required": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
+        "agent_upgrade_required_recorded": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
+        "unresolved_variables": "Bu komut dosyası bu cihaz için tanımlı olmayan değişkenlere başvuruyor; komut dosyası çalıştırılmadı",
+        "unresolved_parameters": "Bu komut dosyasının doldurulamayan parametreleri var; komut dosyası çalıştırılmadı",
+        "unknown": "Sunucu bu komut dosyasını bu cihazda çalıştırmayı reddetti",
+        "device_offline": "Cihaz çevrimdışı; komut dosyası sıraya alınmadı",
+        "device_pending_assignment": "Cihaz bir kuruluşa atanmayı bekliyor; komut dosyası sıraya alınmadı",
+        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini denetleyemedi; komut dosyası sıraya alınmadı",
+        "insert_failed": "Sunucu bu komut dosyası çalıştırmasını kaydedemedi; komut dosyası sıraya alınmadı",
+        "delivery_cancelled_recorded": "Cihaz artık bu komut dosyasını almaya uygun değil; çalıştırma iptal edildi",
+        "requester_no_authority": "Hesabınızın bu cihazda komut dosyası çalıştırmasına izin veren bir iş ortağı veya kuruluş üyeliği yok"
+      }
     },
     "confirm": {
       "title": "Yürütmeyi Onayla",
-      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Komut dosyaları sıraya alınır ve hemen yürütülmeye başlar."
+      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Komut dosyaları sıraya alınır ve hemen yürütülmeye başlar.",
+      "descriptionOffline": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır."
     },
     "selectedCount": "{{count}} cihaz seçildi",
     "executeBlocked": "Çalıştırma kullanılamıyor: seçili bir cihaz bu betiği burada çalıştıramıyor (gösterilenden farklı bir kuruluşa ait olabilir veya artık erişilebilir değil).",
@@ -979,6 +743,45 @@
     },
     "toasts": {
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır"
+    },
+    "targetMode": {
+      "label": "Çalıştırılacak yer",
+      "devices": "Cihazlar",
+      "groups": "Cihaz grupları"
+    },
+    "groups": {
+      "title": "Cihaz gruplarını seçin",
+      "searchPlaceholder": "Gruplarda ara",
+      "selectedCount": "{{count}} grup seçildi",
+      "dynamic": "Dinamik",
+      "deviceCount": "{{count}} cihaz",
+      "loading": "Cihaz grupları yükleniyor...",
+      "loadFailed": "Cihaz grupları yüklenemedi.",
+      "retry": "Yeniden dene",
+      "empty": "Cihaz grubu bulunamadı.",
+      "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
+      "countingMembers": "Üyeler sayılıyor...",
+      "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",
+      "summaryUnique": "Seçilen gruplarda {{count}} benzersiz cihaz",
+      "summaryCompatible": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
+      "summaryOffline": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
+      "membershipNote": "Dinamik grup üyeliği son değerlendirmeye göredir ve çalıştırma başlarken yeniden okunur.",
+      "overCap": "Bu gruplar {{count}} benzersiz cihaz içeriyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
+      "submitting": "{{count}} gruba gönderiliyor...",
+      "warningsTitle": "Sunucudan notlar",
+      "confirmDescription": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler sıraya alınır ve hemen çalışmaya başlar.",
+      "confirmDescriptionOffline": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "confirmMembers": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
+      "confirmMembersUnknown": "Cihaz sayısı henüz bilinmiyor; üyelik onayladığınızda okunur.",
+      "errors": {
+        "selectGroup": "Lütfen en az bir cihaz grubu seçin",
+        "tooManyTargets": "Bu gruplar {{count}} cihaza karşılık geliyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
+        "perGroup": "Grup başına cihazlar: {{groups}}.",
+        "groupNotFound": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
+        "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı.",
+        "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
+        "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
+      }
     }
   },
   "secretParameters": {
@@ -1077,8 +880,8 @@
       "exitCodeSeverity": "Çıkış Kodu Önem Derecesi"
     },
     "ai": {
-      "toggleTitle": "AI Komut Dosyası Yardımcısını Aç/Kapat (⌘⇧I)",
-      "button": "Yapay Zeka Asistanı"
+      "toggleTitle": "Breeze AI'ı Aç/Kapat (⌘⇧I)",
+      "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Henüz parametre yok. Parametreler, kullanıcıların çalışma zamanında değerler sağlamasına olanak tanır; komut dosyanızda bunlara şu şekilde başvurun:",
@@ -1099,6 +902,7 @@
       "notSecret": "\"{{key}}\" gizli değil. Gizli bir değişken seçin veya kaynağı \"Bir değişkenden\" olarak değiştirin.",
       "notSecretRow": "Gizli değil — \"Bir değişkenden\" kullanın",
       "secretHint": "Yalnızca {{env}} ortam değişkeni olarak iletilir; komut dosyasına asla yazılmaz. Sistem bağlamında çalıştırma ve güvenli gizli bilgi iletimini destekleyen bir aracı gerektirir.",
+      "secretRequiredHelp": "İşaretli değilse: bu gizli değişken cihazın kuruluşu için tanımlanmamışsa betik yine de çalışır ve {{env}} ayarlanmaz. Var olan ancak okunamayan bir gizli değişken çalıştırmayı yine de başarısız kılar.",
       "hint": "Komut dosyası çalıştığında her hedef cihaz için çözülür; kimseden istenmez."
     },
     "securityReview": {
@@ -1493,6 +1297,22 @@
     "riskLow": "Düşük",
     "riskMedium": "Orta",
     "riskHigh": "Yüksek",
-    "riskCritical": "Kritik"
+    "riskCritical": "Kritik",
+    "reviewInApprovals": "Onaylar’da incele",
+    "status": {
+      "proposed": "İnceleme bekliyor",
+      "scan_rejected": "Güvenlik taramasında reddedildi",
+      "review_failed": "Yapay zekâ incelemesi başarısız",
+      "reviewed": "İncelendi",
+      "approved": "Onaylandı",
+      "rejected": "Reddedildi",
+      "changes_requested": "Değişiklik istendi",
+      "expired": "Süresi doldu",
+      "superseded": "Yerine yenisi geçti",
+      "executed": "Çalıştırıldı",
+      "verified": "Doğrulandı",
+      "verification_failed": "Doğrulama başarısız",
+      "promoted": "Kütüphaneye kaydedildi"
+    }
   }
 }

@@ -51,6 +51,8 @@ vi.mock('../../services/permissions', () => ({
   userCanDecideApprovals: vi.fn(() => permissionsState.approvalsDecide),
 }));
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+const TOOL_CATALOG = vi.hoisted(() => ({ sentinel: 'tool-catalog' }));
+vi.mock('../../services/aiModels/toolProfileCatalog', () => ({ breezeToolProfileCatalog: () => TOOL_CATALOG }));
 vi.mock('../../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../../db', () => ({ db: {}, runOutsideDbContext: vi.fn((fn: () => unknown) => fn()), withSystemDbAccessContext: vi.fn() }));
 vi.mock('../../services/redis', () => ({ getRedis: vi.fn(() => ({})) }));
@@ -75,6 +77,7 @@ vi.mock('../../services/aiModels/offeringWrites', () => ({
   setOfferingEnabled: vi.fn(),
   updateOfferingDetails: vi.fn(),
   listOfferingDefaultUses: vi.fn(),
+  removeOffering: vi.fn(),
 }));
 vi.mock('../../services/aiModels/assignmentWrites', () => ({
   putPartnerAssignments: vi.fn(),
@@ -95,7 +98,6 @@ vi.mock('../../services/aiModels/connectionProbe', () => {
   return { ConnectionCheckError };
 });
 vi.mock('../../services/aiModels/anthropicConnectionWrites', () => ({
-  hasAnthropicConnection: vi.fn(),
   createAnthropicKeyConnection: vi.fn(),
   rotateAnthropicKey: vi.fn(),
   changeAnthropicEndpoint: vi.fn(),
@@ -114,14 +116,13 @@ import { createGatewayConnection, createManualOffering, deleteGatewayConnection,
 import { ByoEndpointRejected } from '../../services/aiModels/gateway/byoEndpointPolicy';
 import { updateConnectionSettings } from '../../services/aiModels/connectionSettings';
 import { clearConnectionCooldowns } from '../../services/aiModels/offeringHealth';
-import { ensurePlatformOffering, listOfferingDefaultUses, setOfferingEnabled, updateOfferingDetails } from '../../services/aiModels/offeringWrites';
+import { ensurePlatformOffering, listOfferingDefaultUses, removeOffering, setOfferingEnabled, updateOfferingDetails } from '../../services/aiModels/offeringWrites';
 import { putPartnerAssignments } from '../../services/aiModels/assignmentWrites';
 import { previewResidencyImpact, setResidencyRequired } from '../../services/aiModels/residency';
 import {
   changeAnthropicEndpoint,
   createAnthropicKeyConnection,
   deleteAnthropicConnection,
-  hasAnthropicConnection,
   rotateAnthropicKey,
 } from '../../services/aiModels/anthropicConnectionWrites';
 import { ConnectionCheckError } from '../../services/aiModels/connectionProbe';
@@ -150,7 +151,10 @@ const WRITE_ROUTES: Array<[method: string, path: string, body?: unknown]> = [
   ['POST', `/offerings/platform/${PM}`, { enabled: true }],
   ['POST', `/offerings/${A}/enabled`, { enabled: true }],
   ['PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', displayName: 'x' }],
+  // #11398: the tool profile / window override write rides the same gates.
+  ['PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', toolProfile: 'standard', contextWindowOverride: 32768 }],
   ['POST', `/offerings/${A}/verify`],
+  ['DELETE', `/offerings/${A}`],
   ['PUT', '/assignments', { assignments: [chatRow] }],
   ['PUT', '/residency', { required: false }],
   // W06 (#7604) gateway arms.
@@ -165,7 +169,7 @@ const WRITE_ROUTES: Array<[method: string, path: string, body?: unknown]> = [
 
 const ALL_WRITE_SERVICE_MOCKS = [
   createAnthropicKeyConnection, rotateAnthropicKey, changeAnthropicEndpoint, deleteAnthropicConnection, updateConnectionSettings,
-  ensurePlatformOffering, setOfferingEnabled, updateOfferingDetails, putPartnerAssignments, setResidencyRequired,
+  ensurePlatformOffering, setOfferingEnabled, updateOfferingDetails, removeOffering, putPartnerAssignments, setResidencyRequired,
   enqueueConnectionSync, enqueueOfferingVerification,
   createGatewayConnection, updateGatewayConnection, deleteGatewayConnection, createManualOffering,
 ].map((m) => vi.mocked(m));
@@ -190,8 +194,7 @@ beforeEach(() => {
   vi.mocked(rateLimiter).mockResolvedValue({ allowed: true, remaining: 10, resetAt: new Date(Date.now() + 60_000) });
   vi.mocked(buildPartnerModelsSnapshot).mockResolvedValue({ connections: [] } as any);
   // The partner already has its Anthropic connection C (getConnection below
-  // resolves it, live): creating another is the R1-cap 409.
-  vi.mocked(hasAnthropicConnection).mockResolvedValue(true);
+  // resolves it, live); W08b (#7606) lets it create another.
   vi.mocked(createAnthropicKeyConnection).mockResolvedValue({ connectionId: C, last4: 'xxxx', configVersion: 1 });
   vi.mocked(rotateAnthropicKey).mockResolvedValue({ last4: 'xxxx', configVersion: 2 });
   vi.mocked(changeAnthropicEndpoint).mockResolvedValue({ connectionId: C, catalogEntryId: null, configVersion: 3, slug: null, revision: null });
@@ -200,6 +203,7 @@ beforeEach(() => {
   vi.mocked(ensurePlatformOffering).mockResolvedValue(offeringRow as any);
   vi.mocked(setOfferingEnabled).mockResolvedValue({ offering: offeringRow as any, inUse: [] });
   vi.mocked(updateOfferingDetails).mockResolvedValue(offeringRow as any);
+  vi.mocked(removeOffering).mockResolvedValue(offeringRow as any);
   vi.mocked(listOfferingDefaultUses).mockResolvedValue([]);
   vi.mocked(getOffering).mockImplementation(async (id: string) => (id === GO
     ? { id: GO, partnerId: P, connectionId: G, modelId: 'qwen2.5-coder:7b', source: 'discovered' }
@@ -220,8 +224,6 @@ beforeEach(() => {
 
 describe('/ai/models partner routes — authz matrix', () => {
   it.each(WRITE_ROUTES)('%s %s succeeds for a full partner admin with MFA (control)', async (method, path, body) => {
-    // POST /connections is a 409 when an Anthropic connection already exists.
-    if (path === '/connections' && (body as { kind?: string }).kind === 'anthropic_byok') vi.mocked(hasAnthropicConnection).mockResolvedValueOnce(false);
     const res = await call(method, path, body);
     expect(res.status).toBeLessThan(300);
   });
@@ -268,7 +270,7 @@ describe('/ai/models partner routes — authz matrix', () => {
   it('GET / needs BILLING_MANAGE but not MFA', async () => {
     authGates.mfaDenied = true;
     expect((await call('GET', '/')).status).toBe(200);
-    expect(buildPartnerModelsSnapshot).toHaveBeenCalledWith(P);
+    expect(buildPartnerModelsSnapshot).toHaveBeenCalledWith(P, TOOL_CATALOG);
     authGates.permissionDenied = true;
     expect((await call('GET', '/')).status).toBe(403);
   });
@@ -341,23 +343,20 @@ describe('/ai/models partner routes — behaviour', () => {
     expect((await call('PATCH', `/connections/${C}`, { name: 'x' })).status).toBe(404);
     expect(updateConnectionSettings).not.toHaveBeenCalled();
   });
-  it('409s creating a second Anthropic connection', async () => {
+  it('201s creating a second Anthropic connection while one exists (W08b: compat_uq dropped, #7606)', async () => {
     const res = await call('POST', '/connections', { kind: 'anthropic_byok', apiKey: KEY });
-    expect([res.status, (await res.json()).code]).toEqual([409, 'conflict']);
-    expect(createAnthropicKeyConnection).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(createAnthropicKeyConnection).toHaveBeenCalledWith({ partnerId: P, apiKey: KEY, userId: baseAuth().user.id });
   });
   it('creates the first connection with the partner id from auth, then applies name/geo', async () => {
-    vi.mocked(hasAnthropicConnection).mockResolvedValueOnce(false);
     const res = await call('POST', '/connections', { kind: 'anthropic_byok', apiKey: KEY, name: 'Ours', inferenceGeo: 'us' });
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ id: C });
-    expect(hasAnthropicConnection).toHaveBeenCalledWith(P);
     expect(createAnthropicKeyConnection).toHaveBeenCalledWith({ partnerId: P, apiKey: KEY, userId: baseAuth().user.id });
     expect(updateConnectionSettings).toHaveBeenCalledWith({ partnerId: P, connectionId: C, patch: { name: 'Ours', inferenceGeo: 'us' } });
     expect(JSON.stringify(vi.mocked(writeRouteAudit).mock.calls)).not.toContain(KEY);
   });
   it('does not call updateConnectionSettings when create carries no name/geo', async () => {
-    vi.mocked(hasAnthropicConnection).mockResolvedValueOnce(false);
     expect((await call('POST', '/connections', { kind: 'anthropic_byok', apiKey: KEY })).status).toBe(201);
     expect(updateConnectionSettings).not.toHaveBeenCalled();
   });
@@ -376,6 +375,30 @@ describe('/ai/models partner routes — behaviour', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'in use', code: 'offering_in_use', details: { inUse: [{ surface: 'chat', level: 'partner', orgId: null }] } });
     expect(captureException).not.toHaveBeenCalled();
+  });
+  it('DELETE /offerings/:id removes the model, audits it, and returns deleted:true', async () => {
+    vi.mocked(removeOffering).mockResolvedValue({ ...offeringRow, source: 'manual', connectionId: G, modelId: 'qwen' } as any);
+    const res = await call('DELETE', `/offerings/${A}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, id: A });
+    expect(removeOffering).toHaveBeenCalledWith({ partnerId: P, offeringId: A });
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'ai_models.offering.removed',
+      details: expect.objectContaining({ offeringId: A, connectionId: G, modelId: 'qwen' }),
+    }));
+  });
+  it('DELETE /offerings/:id surfaces not_removable / offering_in_use / not_found from the service', async () => {
+    vi.mocked(removeOffering).mockRejectedValueOnce(new RegistryWriteError('x', 'not_removable', 409));
+    const nr = await call('DELETE', `/offerings/${A}`);
+    expect(nr.status).toBe(409);
+    expect(await nr.json()).toMatchObject({ code: 'not_removable' });
+    vi.mocked(removeOffering).mockRejectedValueOnce(new RegistryWriteError('x', 'offering_in_use', 409, { inUse: [] }));
+    const res = await call('DELETE', `/offerings/${A}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'offering_in_use' });
+    vi.mocked(removeOffering).mockRejectedValueOnce(new RegistryWriteError('x', 'not_found', 404));
+    expect((await call('DELETE', `/offerings/${A}`)).status).toBe(404);
+    expect(writeRouteAudit).not.toHaveBeenCalled();
   });
   it('a busy partner registry lock is a 503 registry_busy, not reported to Sentry (expected contention)', async () => {
     vi.mocked(putPartnerAssignments).mockRejectedValue(
@@ -492,6 +515,39 @@ describe('/ai/models partner routes — behaviour', () => {
       action: 'ai_models.offering.updated', details: { offeringId: A, fields: ['displayName'] },
     }));
   });
+  it('a tool settings patch passes the tool catalog and audits the settings before and after (#11398)', async () => {
+    const from = { toolProfile: 'auto', toolAllowlist: null, contextWindowOverride: null };
+    const to = { toolProfile: 'standard', toolAllowlist: null, contextWindowOverride: 32768 };
+    vi.mocked(updateOfferingDetails).mockResolvedValue({ ...offeringRow, toolSettingsChange: { from, to } } as any);
+    const res = await call('PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', toolProfile: 'standard', contextWindowOverride: 32768 });
+    expect(res.status).toBe(200);
+    expect(updateOfferingDetails).toHaveBeenCalledWith(expect.objectContaining({
+      partnerId: P, offeringId: A, toolCatalog: TOOL_CATALOG,
+      patch: expect.objectContaining({ toolProfile: 'standard', contextWindowOverride: 32768 }),
+    }));
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'ai_models.offering.updated',
+      details: { offeringId: A, fields: ['toolProfile', 'contextWindowOverride'], toolSettings: { from, to } },
+    }));
+  });
+  it('a patch without tool fields never loads the tool catalog (#11398)', async () => {
+    await call('PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', displayName: 'x' });
+    expect(vi.mocked(updateOfferingDetails).mock.calls[0]![0]).not.toHaveProperty('toolCatalog');
+  });
+  it('a tool profile refusal is a 422 with the per-surface gaps, and nothing is audited (#11398)', async () => {
+    const surfaces = [{ surface: 'script_builder', missing: ['execute_script_on_device'] }];
+    vi.mocked(updateOfferingDetails).mockRejectedValue(
+      new RegistryWriteError('This tool profile drops tools…', 'tool_profile_underpowered', 422, { field: 'toolProfile', surfaces }));
+    const res = await call('PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', toolProfile: 'minimal' });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'tool_profile_underpowered', details: { field: 'toolProfile', surfaces } });
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+  it('the PATCH body rejects a malformed tool field before any write (#11398)', async () => {
+    const res = await call('PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', contextWindowOverride: 1023 });
+    expect(res.status).toBe(400);
+    expect(updateOfferingDetails).not.toHaveBeenCalled();
+  });
   it('rethrows non-registry errors (programming bugs stay visible)', async () => {
     vi.mocked(updateOfferingDetails).mockRejectedValue(new TypeError('boom'));
     const res = await call('PATCH', `/offerings/${A}`, { expectedUpdatedAt: '2026-10-01T00:00:00.000Z', displayName: 'x' });
@@ -531,6 +587,13 @@ describe('/ai/models partner routes — script reviewer offering gate', () => {
     vi.mocked(listOfferingDefaultUses).mockResolvedValue([{ surface: 'chat', level: 'partner', orgId: null }]);
     permissionsState.approvalsDecide = false;
     expect((await patch({ allowedOptions: { effort: ['low'] } })).status).toBe(200);
+    expect(updateOfferingDetails).toHaveBeenCalled();
+  });
+  it('reviewer default + tool profile / window patch without approvals:decide → 200 (#11398: exposure, not reviewer behaviour)', async () => {
+    // The reviewer runs no tools; the window only caps request size. Neither widens what the reviewer may do.
+    vi.mocked(listOfferingDefaultUses).mockResolvedValue([{ surface: 'script_reviewer', level: 'partner', orgId: null }]);
+    permissionsState.approvalsDecide = false;
+    expect((await patch({ toolProfile: 'standard', toolAllowlist: null, contextWindowOverride: 32768 })).status).toBe(200);
     expect(updateOfferingDetails).toHaveBeenCalled();
   });
   it('reviewer default rename / price patch without approvals:decide → 200', async () => {
@@ -694,8 +757,7 @@ describe('/ai/models partner routes — openai_compatible connections (W06 #7604
       expect(createGatewayConnection).toHaveBeenCalledWith(expect.objectContaining({ apiKey: undefined }));
       expect(audits()[0]!.details).toMatchObject({ hasKey: false });
     });
-    it('is allowed while an Anthropic connection exists (the R1-cap 409 belongs to the anthropic_byok arm only)', async () => {
-      vi.mocked(hasAnthropicConnection).mockResolvedValue(true);
+    it('is allowed while an Anthropic connection exists', async () => {
       expect((await call('POST', '/connections', BYO_BODY)).status).toBe(201);
       expect(createGatewayConnection).toHaveBeenCalled();
     });
@@ -819,6 +881,26 @@ describe('/ai/models partner routes — openai_compatible connections (W06 #7604
       const res = await call('PATCH', `/connections/${G}/gateway`, { baseUrl: 'http://example.com', expectedConfigVersion: 3 });
       expect(res.status).toBe(err.status);
       expect((await res.json()).code).toBe(code);
+      expect(enqueueConnectionSync).not.toHaveBeenCalled();
+      expect(clearConnectionCooldowns).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+    it('an unresolvable new base URL → 400 baseUrl field error, resolver text never returned (#7803)', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.mocked(updateGatewayConnection).mockRejectedValueOnce(
+        Object.assign(new Error('getaddrinfo ENOTFOUND example.invalid'), { code: 'ENOTFOUND' }),
+      );
+      const res = await call('PATCH', `/connections/${G}/gateway`, { baseUrl: 'http://example.invalid/v1', apiKey: null, expectedConfigVersion: 3 });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body).toEqual({
+        error: 'The endpoint host could not be resolved or reached. Check the base URL.',
+        code: 'endpoint_unreachable',
+        details: { field: 'baseUrl' },
+      });
+      expect(JSON.stringify(body)).not.toMatch(/getaddrinfo|ENOTFOUND|example\.invalid/);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
       expect(enqueueConnectionSync).not.toHaveBeenCalled();
       expect(clearConnectionCooldowns).not.toHaveBeenCalled();
       expect(writeRouteAudit).not.toHaveBeenCalled();

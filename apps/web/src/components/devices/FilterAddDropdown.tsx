@@ -20,14 +20,17 @@ export interface FilterAddDropdownProps {
   // trigger sits near the right edge (the Devices toolbar) so the 320px menu
   // doesn't spill off-screen.
   align?: 'left' | 'right';
-  // Optional footer shortcut to create a new device group — restores the
-  // "+ New Group" affordance the old group-filter dropdown had. Shown only when
-  // provided. The "Device Group" field above is the start of the group-filter
-  // journey, so creating one from here keeps that flow in one place.
+  // Optional footer action to create a new device group. Shown only when
+  // provided. The caller opens the shared DeviceGroupFormDialog (#13184 W3b),
+  // the one create form for groups (an inline form here once made empty
+  // static groups with no org owner, #9865).
   onCreateGroup?: () => void;
+  // Field keys left out of the picker (an organization's Devices tab has no
+  // Organization field: every row is that organization's).
+  hiddenFields?: readonly string[];
 }
 
-export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup }: FilterAddDropdownProps) {
+export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup, hiddenFields }: FilterAddDropdownProps) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -45,8 +48,10 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
   // module cache with no signal of its own, so useMemo needs a reactive
   // dependency to know when to recompute.
   const customFieldCount = useCustomFieldDefinitionsStore((s) => s.definitions.length);
+  const hiddenKey = (hiddenFields ?? []).join('\u0000');
   const groups = useMemo(() => {
-    const allFields = getAllFilterFields();
+    const hidden = new Set(hiddenFields ?? []);
+    const allFields = getAllFilterFields().filter((f) => !hidden.has(f.key));
     const lcq = q.toLowerCase().trim();
     const filtered = lcq
       ? allFields.filter(f =>
@@ -60,7 +65,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
       byCat.set(f.category, list);
     }
     return Array.from(byCat.entries());
-  }, [q, customFieldCount]);
+  }, [q, customFieldCount, hiddenKey]);
 
   return (
     <div className="relative inline-block" ref={containerRef}>
@@ -127,9 +132,9 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
               type="button"
               data-testid="filter-add-new-group"
               onClick={() => {
-                onCreateGroup();
                 setOpen(false);
                 setQ('');
+                onCreateGroup();
               }}
               className="flex w-full items-center gap-2 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
             >

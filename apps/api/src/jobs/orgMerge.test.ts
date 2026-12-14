@@ -21,6 +21,7 @@ const {
   createAuditLogMock,
   removeOrgFromPartnerOrderMock,
   resolveMergePerformerRefusalMock,
+  findEvidenceHoldMock,
   dbContextCalls,
   capturedWorkerProcessor,
 } = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ const {
   createAuditLogMock: vi.fn(),
   removeOrgFromPartnerOrderMock: vi.fn(),
   resolveMergePerformerRefusalMock: vi.fn(),
+  findEvidenceHoldMock: vi.fn(),
   dbContextCalls: [] as string[],
   capturedWorkerProcessor: {
     current: null as null | ((job: unknown) => Promise<unknown>),
@@ -94,12 +96,32 @@ vi.mock('../services/orgMerge', () => ({
   executeOrgMerge: (...args: unknown[]) => executeOrgMergeMock(...(args as [])),
 }));
 
+const { ensureSystemErasureRequestMock } = vi.hoisted(() => ({
+  ensureSystemErasureRequestMock: vi.fn(),
+}));
+
+vi.mock('../services/orgJobRequests', () => ({
+  ensureSystemErasureRequest: (...args: unknown[]) => ensureSystemErasureRequestMock(...(args as [])),
+  // The claimed merge request names the same requester the payload displays.
+  claimOrgJobRequest: vi.fn(async () => ({
+    ok: true,
+    request: { id: 'req-merge', kind: 'org_merge', subjectOrgId: 'org-loser', survivorOrgId: 'org-survivor', subjectPartnerId: 'partner-1', requestedBy: 'admin-1', basis: 'org_merge' },
+  })),
+  closeOrgJobRequest: vi.fn(async () => undefined),
+  requesterEmail: vi.fn(async () => 'admin@example.com'),
+}));
+
 vi.mock('./tenantErasure', () => ({
   enqueueTenantErasure: (...args: unknown[]) => enqueueTenantErasureMock(...(args as [])),
 }));
 
 vi.mock('../services/auditService', () => ({
   createAuditLog: (...args: unknown[]) => createAuditLogMock(...(args as [])),
+}));
+
+vi.mock('../services/orgEvidenceHold', async (importActual) => ({
+  ...(await importActual<typeof import('../services/orgEvidenceHold')>()),
+  findEvidenceHold: (...args: unknown[]) => findEvidenceHoldMock(...(args as [])),
 }));
 
 vi.mock('../services/orgOrdering', () => ({
@@ -119,6 +141,7 @@ const PAYLOAD = {
   loserOrgId: 'org-loser',
   survivorOrgId: 'org-survivor',
   partnerId: 'partner-1',
+  requestId: 'req-merge',
   performedBy: 'admin-1',
   performedByEmail: 'admin@example.com',
 };
@@ -139,9 +162,12 @@ describe('orgMerge worker', () => {
     workerCloseMock.mockResolvedValue(undefined);
     executeOrgMergeMock.mockResolvedValue(MERGE_RESULT);
     enqueueTenantErasureMock.mockResolvedValue({ id: 'tenant-erasure-org-loser' });
+    ensureSystemErasureRequestMock.mockResolvedValue({ id: 'req-erase-loser' });
     createAuditLogMock.mockResolvedValue(undefined);
     removeOrgFromPartnerOrderMock.mockResolvedValue(undefined);
     resolveMergePerformerRefusalMock.mockResolvedValue(null);
+    // PAM ownership epochs W5 (#8207): no evidence hold unless a test says so.
+    findEvidenceHoldMock.mockResolvedValue(null);
     dbContextCalls.length = 0;
     capturedWorkerProcessor.current = null;
   });
@@ -243,6 +269,21 @@ describe('orgMerge worker', () => {
     });
   });
 
+  it('hands the merged-away organization to erasure through a request record written after the merge committed', async () => {
+    const { runMergePhaseC } = await import('./orgMerge');
+    await runMergePhaseC(
+      { loserOrgId: 'org-loser', survivorOrgId: 'org-survivor', partnerId: 'partner-1', performedBy: 'admin-1', performedByEmail: 'admin@example.com' },
+      MERGE_RESULT as never,
+    );
+    expect(ensureSystemErasureRequestMock).toHaveBeenCalledWith('org-loser', 'merge_shell', 'admin-1');
+    expect(enqueueTenantErasureMock).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: 'org-loser',
+      requestId: 'req-erase-loser',
+    }));
+    expect(ensureSystemErasureRequestMock.mock.invocationCallOrder[0]!)
+      .toBeLessThan(enqueueTenantErasureMock.mock.invocationCallOrder[0]!);
+  });
+
   it('initializeOrgMergeWorker registers an error/failed handler', async () => {
     await initializeOrgMergeWorker();
     expect(capturedWorkerProcessor.current).not.toBeNull();
@@ -329,6 +370,7 @@ describe('orgMerge worker', () => {
 
       expect(enqueueTenantErasureMock).toHaveBeenCalledWith({
         orgId: 'org-loser',
+        requestId: 'req-erase-loser',
         performedBy: 'admin-1',
         performedByEmail: 'admin@example.com',
       });
@@ -366,6 +408,39 @@ describe('orgMerge worker', () => {
       await expect(
         processor({ name: 'org-merge', id: 'org-merge-org-loser', data: PAYLOAD }),
       ).resolves.toBeDefined();
+    });
+
+    it('hands a held shell to (scoped) erasure: deferred-evidence audit, enqueue, erasure_enqueued audit marked scoped, ordering cleanup still runs', async () => {
+      findEvidenceHoldMock.mockResolvedValueOnce({
+        loserOrgId: 'org-loser',
+        partnerId: 'partner-1',
+        survivorOrgId: 'org-survivor',
+        mergeEventId: 'merge-event-1',
+        reason: 'pam_evidence',
+      });
+      createOrgMergeWorker();
+      const processor = capturedWorkerProcessor.current!;
+      await processor({ name: 'org-merge', id: 'org-merge-org-loser', data: PAYLOAD });
+
+      expect(findEvidenceHoldMock).toHaveBeenCalledWith('org-loser');
+      expect(createAuditLogMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: null,
+          action: 'tenant.erasure.deferred_evidence_hold',
+          resourceId: 'org-loser',
+          details: expect.objectContaining({ stage: 'merge_phase_c', survivorOrgId: 'org-survivor' }),
+        }),
+      );
+      // #8746: the hold scopes the erasure (cascadeDeleteOrg keeps the
+      // evidence); it no longer keeps the shell out of erasure.
+      expect(enqueueTenantErasureMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-loser' }));
+      expect(createAuditLogMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'org.merge.erasure_enqueued',
+          details: expect.objectContaining({ evidenceHoldScoped: true }),
+        }),
+      );
+      expect(removeOrgFromPartnerOrderMock).toHaveBeenCalledWith('partner-1', 'org-loser');
     });
   });
 
@@ -413,7 +488,13 @@ describe('orgMerge worker', () => {
         performedByEmail: 'admin@example.com',
       });
       expect(order).toEqual(['recheck', 'executeOrgMerge']);
-      expect(dbContextCalls).toEqual(['runOutsideDbContext', 'withSystemDbAccessContext']);
+      // First pair: the performer re-check. Second pair: Phase C's evidence-hold lookup.
+      expect(dbContextCalls).toEqual([
+        'runOutsideDbContext',
+        'withSystemDbAccessContext',
+        'runOutsideDbContext',
+        'withSystemDbAccessContext',
+      ]);
     });
 
     it.each([

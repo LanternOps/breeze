@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
@@ -11,8 +11,15 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT } from '@breeze/shared';
+import {
+  PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT,
+  PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES,
+} from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
+import InstallerDownloadDialog, {
+  type InstallerDownloadTarget,
+  type InstallerPlatform,
+} from './InstallerDownloadDialog';
 
 interface EnrollmentKey {
   id: string;
@@ -87,10 +94,44 @@ interface CreateFormValues {
 
 type ModalMode = 'closed' | 'create' | 'delete';
 
+/** "7 days" / "12 hours" / "90 minutes" in the user's locale. */
+function formatDefaultDuration(minutes: number, locale: string): string {
+  const [value, unit] =
+    minutes % 1440 === 0
+      ? [minutes / 1440, 'day']
+      : minutes % 60 === 0
+        ? [minutes / 60, 'hour']
+        : [minutes, 'minute'];
+  try {
+    return new Intl.NumberFormat(locale, { style: 'unit', unit: unit as string, unitDisplay: 'long' }).format(value as number);
+  } catch {
+    return `${value} ${unit}${value === 1 ? '' : 's'}`;
+  }
+}
+
 export default function EnrollmentKeyManager() {
-  const { t } = useTranslation('settings');
+  const formId = useId();
+  const { t, i18n } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { currentOrgId, organizations } = useOrgStore();
+  const { currentOrgId, organizations, enrollmentDefaults: storeDefaults } = useOrgStore();
+  // #9876: the store only fills `enrollmentDefaults` on an org-switcher
+  // fetchSites, so a direct page load sees null. Fetch them here in that case.
+  const [fetchedDefaults, setFetchedDefaults] = useState<{
+    orgId: string;
+    defaults: NonNullable<typeof storeDefaults>;
+  } | null>(null);
+  const enrollmentDefaults =
+    storeDefaults ?? (fetchedDefaults?.orgId === currentOrgId ? fetchedDefaults.defaults : null);
+  // #9616: the partner->org resolved enrollment defaults ride on the sites
+  // response (same source as Add Device). Until they load, or if the API
+  // soft-failed the read, fall back to the product defaults.
+  const defaultDeviceCount =
+    enrollmentDefaults?.deviceCount ?? PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT;
+  const defaultTtlMinutes =
+    enrollmentDefaults?.ttlMinutes ?? PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES;
+  // Keys created this session whose device limit came from the default (the
+  // API doesn't record provenance, so the hint can't outlive the page).
+  const [defaultedKeyIds, setDefaultedKeyIds] = useState<Set<string>>(() => new Set());
   const [keys, setKeys] = useState<EnrollmentKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -101,12 +142,13 @@ export default function EnrollmentKeyManager() {
   const [selectedKey, setSelectedKey] = useState<EnrollmentKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<{ id: string; key: string } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
   const [downloadDropdownId, setDownloadDropdownId] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [installerTarget, setInstallerTarget] = useState<InstallerDownloadTarget | null>(null);
   const [hideExpired, setHideExpired] = useState(false);
   const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false);
 
@@ -165,6 +207,29 @@ export default function EnrollmentKeyManager() {
   useEffect(() => {
     fetchKeys();
   }, [fetchKeys]);
+
+  useEffect(() => {
+    if (storeDefaults || !currentOrgId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetchWithAuth(
+          `/orgs/sites?organizationId=${currentOrgId}&includeEnrollmentDefaults=1&page=1&limit=1`,
+        );
+        if (!res.ok) return;
+        const body = await res.json();
+        if (!cancelled && body?.enrollmentDefaults) {
+          setFetchedDefaults({ orgId: currentOrgId, defaults: body.enrollmentDefaults });
+        }
+      } catch {
+        // Soft-fail: the form falls back to product defaults and omits the
+        // fields so the server resolves them.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [storeDefaults, currentOrgId]);
 
   useEffect(() => {
     if (!downloadDropdownId) return;
@@ -251,9 +316,18 @@ export default function EnrollmentKeyManager() {
     }
   };
 
+  // datetime-local values are local wall-clock time without a zone, which is
+  // exactly how `new Date(value)` parses them. `min` uses the same format.
+  const expiryMin = (() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  })();
+  const expiryInPast = formExpiresAt !== '' && new Date(formExpiresAt).getTime() <= Date.now();
+
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formSiteId) return;
+    if (!formSiteId || expiryInPast) return;
     setSubmitting(true);
     try {
       const body: Record<string, unknown> = { name: formName, siteId: formSiteId };
@@ -277,11 +351,29 @@ export default function EnrollmentKeyManager() {
       // such bootstrap token, so an unset field here IS the enrollment budget,
       // and the "Unlimited"-styled placeholder must resolve to the product
       // default device count (#4126), not a single-use key.
-      body.maxUsage = formMaxUsage
-        ? parseInt(formMaxUsage, 10)
-        : PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT;
+      // #9616: blank resolves to the partner/org default (what the field's
+      // placeholder says), falling back to the product default.
+      // When the resolved defaults haven't loaded (or the read soft-failed) the
+      // fields are OMITTED so the server resolves them: posting product values
+      // would be treated as an explicit choice (and 400 against a lower
+      // partner TTL cap) and would ignore the real partner/org defaults.
+      // The store's defaults belong to the org switcher's org; a partner admin
+      // can aim the form at another org, whose defaults we don't have: omit and
+      // let the server resolve for the right org.
+      const defaultsApply =
+        enrollmentDefaults != null && (!body.orgId || body.orgId === currentOrgId);
+      const usedDefaultCount = !formMaxUsage;
+      if (formMaxUsage) {
+        body.maxUsage = parseInt(formMaxUsage, 10);
+      } else if (defaultsApply) {
+        body.maxUsage = defaultDeviceCount;
+      }
       if (formExpiresAt) {
         body.expiresAt = new Date(formExpiresAt).toISOString();
+      } else if (defaultsApply) {
+        // ttlMinutes, not a computed expiresAt: the server does the time math
+        // and applies the partner cap to it.
+        body.ttlMinutes = defaultTtlMinutes;
       }
 
       const created = await runAction<Record<string, unknown> | null>({
@@ -294,7 +386,11 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (created && typeof created.key === 'string' && created.key.length > 0) {
-        setNewlyCreatedKey(created.key);
+        setNewlyCreatedKey({ id: String(created.id), key: created.key });
+      }
+      if (usedDefaultCount && created && typeof created.id === 'string') {
+        const createdId = created.id;
+        setDefaultedKeyIds((prev) => new Set(prev).add(createdId));
       }
 
       await fetchKeys(currentPage);
@@ -321,6 +417,7 @@ export default function EnrollmentKeyManager() {
       });
 
       const deletedName = selectedKey.name;
+      setNewlyCreatedKey((prev) => (prev?.id === selectedKey.id ? null : prev));
       await fetchKeys(currentPage);
       handleCloseModal();
       showToast({ message: t('enrollmentKeys.deleted', { name: deletedName }), type: 'success' });
@@ -354,7 +451,7 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (rotated && typeof rotated.key === 'string' && rotated.key.length > 0) {
-        setNewlyCreatedKey(rotated.key);
+        setNewlyCreatedKey({ id: rotateTarget.id, key: rotated.key });
       }
       await fetchKeys(currentPage);
     } catch (err) {
@@ -397,11 +494,25 @@ export default function EnrollmentKeyManager() {
     }
   };
 
-  const handleDownloadInstaller = async (keyId: string, platform: 'windows' | 'macos') => {
+  // #9615: the installer route sizes the embedded credential from `count`
+  // and defaults to ONE device without it, so the row asks first (the same
+  // device-count question Add Device asks) instead of downloading directly.
+  const openInstallerDialog = (key: EnrollmentKey, platform: InstallerPlatform) => {
+    setInstallerTarget({
+      keyId: key.id,
+      keyName: key.name,
+      platform,
+      remainingUses: key.maxUsage === null ? null : Math.max(0, key.maxUsage - key.usageCount),
+    });
+  };
+
+  const handleDownloadInstaller = async (keyId: string, platform: InstallerPlatform, count: number) => {
     if (downloading) return;
     setDownloading(true);
+    setError(undefined);
     try {
-      const response = await fetchWithAuth(`/enrollment-keys/${keyId}/installer/${platform}`);
+      const params = new URLSearchParams({ count: String(count) });
+      const response = await fetchWithAuth(`/enrollment-keys/${keyId}/installer/${platform}?${params.toString()}`);
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({ error: t('enrollmentKeys.downloadFailed') }));
@@ -426,6 +537,9 @@ export default function EnrollmentKeyManager() {
       setError(t('enrollmentKeys.installerFailed', { message }));
     } finally {
       setDownloading(false);
+      // The dialog stays open (showing "Downloading...") until the request
+      // settles; any failure then surfaces in the page's error banner.
+      setInstallerTarget(null);
     }
   };
 
@@ -577,12 +691,12 @@ export default function EnrollmentKeyManager() {
             {t('enrollmentKeys.saveNow')}
           </p>
           <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
-            {newlyCreatedKey}
+            {newlyCreatedKey.key}
           </code>
           <div className="mt-2 flex gap-2">
             <button
               type="button"
-              onClick={() => handleCopyKey(newlyCreatedKey, '__newly-created__')}
+              onClick={() => handleCopyKey(newlyCreatedKey.key, '__newly-created__')}
               className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
             >
               {copiedId === '__newly-created__' ? t('enrollmentKeys.copied') : t('enrollmentKeys.copyKey')}
@@ -696,6 +810,15 @@ export default function EnrollmentKeyManager() {
                         <div data-testid={`key-usage-${key.id}`}>
                           {key.usageCount}{key.maxUsage !== null ? ` / ${key.maxUsage}` : ''}
                         </div>
+                        {defaultedKeyIds.has(key.id) && (
+                          <div
+                            data-testid={`key-usage-default-${key.id}`}
+                            className="text-xs text-muted-foreground"
+                            title={t('enrollmentKeys.usageFromDefaultTitle')}
+                          >
+                            {t('enrollmentKeys.usageFromDefault')}
+                          </div>
+                        )}
                         {/*
                           #2992 — device slots across the installers minted from
                           this key. A second line rather than a replacement for
@@ -787,7 +910,7 @@ export default function EnrollmentKeyManager() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      handleDownloadInstaller(key.id, 'windows');
+                                      openInstallerDialog(key, 'windows');
                                       setDownloadDropdownId(null);
                                     }}
                                     className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
@@ -797,7 +920,7 @@ export default function EnrollmentKeyManager() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      handleDownloadInstaller(key.id, 'macos');
+                                      openInstallerDialog(key, 'macos');
                                       setDownloadDropdownId(null);
                                     }}
                                     className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
@@ -871,8 +994,9 @@ export default function EnrollmentKeyManager() {
             </p>
             <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
               <div>
-                <label className="text-sm font-medium">{t('common:labels.name')}</label>
+                <label htmlFor={`${formId}-name`} className="text-sm font-medium">{t('common:labels.name')}</label>
                 <input
+                  id={`${formId}-name`}
                   type="text"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
@@ -883,8 +1007,9 @@ export default function EnrollmentKeyManager() {
               </div>
               {organizations.length > 1 && (
                 <div>
-                  <label className="text-sm font-medium">{t('common:labels.organization')}</label>
+                  <label htmlFor={`${formId}-org`} className="text-sm font-medium">{t('common:labels.organization')}</label>
                   <select
+                    id={`${formId}-org`}
                     data-testid="enrollment-key-org-select"
                     value={formOrgId}
                     onChange={(e) => {
@@ -901,7 +1026,14 @@ export default function EnrollmentKeyManager() {
                 </div>
               )}
               <div>
-                <label className="text-sm font-medium">{t('common:labels.site')}</label>
+                {/* With no select to point at (the sites request failed, or the
+                    org has no sites) a <label htmlFor> would name a missing id
+                    (#12853), so the heading is plain text there. */}
+                {formSitesResolved && (sitesError || formSites.length === 0) ? (
+                  <span className="text-sm font-medium">{t('common:labels.site')}</span>
+                ) : (
+                  <label htmlFor={`${formId}-site`} className="text-sm font-medium">{t('common:labels.site')}</label>
+                )}
                 {formSitesResolved && sitesError ? (
                   <div className="mt-1 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
                     {t('enrollmentKeys.sitesLoadFailed')}{' '}
@@ -925,6 +1057,8 @@ export default function EnrollmentKeyManager() {
                   </div>
                 ) : (
                   <select
+                    id={`${formId}-site`}
+                    aria-describedby={`${formId}-site-help`}
                     data-testid="enrollment-key-site-select"
                     value={formSiteId}
                     onChange={(e) => setFormSiteId(e.target.value)}
@@ -938,32 +1072,49 @@ export default function EnrollmentKeyManager() {
                     ))}
                   </select>
                 )}
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p id={`${formId}-site-help`} className="mt-1 text-xs text-muted-foreground">
                   {t('enrollmentKeys.siteHelp')}
                 </p>
               </div>
               <div>
-                <label className="text-sm font-medium">{t('enrollmentKeys.maxUsage')}</label>
+                <label htmlFor={`${formId}-max-usage`} className="text-sm font-medium">{t('enrollmentKeys.maxUsage')}</label>
                 <input
+                  id={`${formId}-max-usage`}
+                  aria-describedby={`${formId}-max-usage-help`}
                   type="number"
                   value={formMaxUsage}
                   onChange={(e) => setFormMaxUsage(e.target.value)}
-                  placeholder={t('enrollmentKeys.defaultDeviceLimit')}
+                  placeholder={t('enrollmentKeys.defaultDeviceLimit', { count: defaultDeviceCount })}
                   min={1}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p id={`${formId}-max-usage-help`} className="mt-1 text-xs text-muted-foreground">
                   {t('enrollmentKeys.maxUsageHelp')}
                 </p>
               </div>
               <div>
-                <label className="text-sm font-medium">{t('enrollmentKeys.expiresAt')}</label>
+                <label htmlFor={`${formId}-expires-at`} className="text-sm font-medium">{t('enrollmentKeys.expiresAt')}</label>
                 <input
+                  id={`${formId}-expires-at`}
+                  aria-describedby={`${formId}-expires-at-help`}
                   type="datetime-local"
+                  data-testid="enrollment-key-expires-at"
                   value={formExpiresAt}
+                  min={expiryMin}
+                  aria-invalid={expiryInPast}
                   onChange={(e) => setFormExpiresAt(e.target.value)}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
+                <p id={`${formId}-expires-at-help`} className="mt-1 text-xs text-muted-foreground">
+                  {t('enrollmentKeys.expiresAtHelp', {
+                    duration: formatDefaultDuration(defaultTtlMinutes, i18n.language),
+                  })}
+                </p>
+                {expiryInPast && (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('enrollmentKeys.expiresAtPast')}
+                  </p>
+                )}
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button
@@ -975,7 +1126,7 @@ export default function EnrollmentKeyManager() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading}
+                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast}
                   className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? t('enrollmentKeys.creating') : t('enrollmentKeys.createKey')}
@@ -1019,6 +1170,14 @@ export default function EnrollmentKeyManager() {
           </div>
         </div>
       )}
+      <InstallerDownloadDialog
+        target={installerTarget}
+        downloading={downloading}
+        onCancel={() => setInstallerTarget(null)}
+        onConfirm={(target, count) => {
+          void handleDownloadInstaller(target.keyId, target.platform, count);
+        }}
+      />
       <ConfirmDialog
         open={rotateTarget !== null}
         onClose={() => setRotateTarget(null)}

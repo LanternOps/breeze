@@ -14,6 +14,7 @@ import { decryptForColumn, encryptSecret } from './secretCrypto';
 import { DEFAULT_PAX8_API_BASE_URL, DEFAULT_PAX8_TOKEN_URL, Pax8Client, type Pax8CompanyRecord, type Pax8SubscriptionRecord } from './pax8Client';
 
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
@@ -28,11 +29,11 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-type Pax8IntegrationSnapshot = typeof pax8Integrations.$inferSelect;
+export type Pax8IntegrationSnapshot = typeof pax8Integrations.$inferSelect;
 
-class Pax8IntegrationGenerationChangedError extends Error {
-  constructor() {
-    super('Pax8 integration configuration changed during sync');
+export class Pax8IntegrationGenerationChangedError extends Error {
+  constructor(context = 'during sync') {
+    super(`Pax8 integration configuration changed ${context}`);
     this.name = 'Pax8IntegrationGenerationChangedError';
   }
 }
@@ -42,7 +43,7 @@ class Pax8IntegrationGenerationChangedError extends Error {
  * Re-entering the same plaintext creates fresh ciphertext, so this exact tuple
  * is ABA-safe without adding a separate schema revision.
  */
-function integrationGenerationPredicate(integration: Pax8IntegrationSnapshot) {
+export function integrationGenerationPredicate(integration: Pax8IntegrationSnapshot) {
   return and(
     eq(pax8Integrations.id, integration.id),
     eq(pax8Integrations.partnerId, integration.partnerId),
@@ -443,6 +444,17 @@ export async function syncPax8Integration(
   }
 }
 
+/**
+ * `mapPax8Company` refused the request (foreign or holding-org target, unknown
+ * company). Routes answer it with a 400; any other error is unexpected.
+ */
+export class Pax8MapRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'Pax8MapRefusedError';
+  }
+}
+
 export async function mapPax8Company(input: {
   integrationId: string;
   partnerId: string;
@@ -456,8 +468,9 @@ export async function mapPax8Company(input: {
       .from(organizations)
       .where(eq(organizations.id, input.orgId))
       .limit(1);
-    if (!org || org.partnerId !== input.partnerId) throw new Error('Target organization does not belong to this partner');
-    if (isUnassignedPoolOrgType(org.type)) throw new Error('The unassigned-device holding area cannot be a mapping target');
+    if (!org || org.partnerId !== input.partnerId) throw new Pax8MapRefusedError('Target organization does not belong to this partner');
+    if (isUnassignedPoolOrgType(org.type)) throw new Pax8MapRefusedError('The unassigned-device holding area cannot be a mapping target');
+    if (managedOrgRefusalForType(org.type)) throw new Pax8MapRefusedError('The Quick Support organization cannot be a mapping target');
   }
 
   const [updated] = await db.update(pax8CompanyMappings).set({
@@ -473,7 +486,7 @@ export async function mapPax8Company(input: {
     orgId: pax8CompanyMappings.orgId,
     ignored: pax8CompanyMappings.ignored,
   });
-  if (!updated) throw new Error('Pax8 company mapping not found. Run sync first to discover companies.');
+  if (!updated) throw new Pax8MapRefusedError('Pax8 company mapping not found. Run sync first to discover companies.');
   await db.update(pax8SubscriptionSnapshots).set({
     orgId: input.ignored ? null : input.orgId,
     updatedAt: new Date(),

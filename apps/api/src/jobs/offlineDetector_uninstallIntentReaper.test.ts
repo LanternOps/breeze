@@ -18,7 +18,8 @@ interface FleetDevice {
   status?: string;
 }
 
-const { createAuditLogAsyncMock, updateSetMock, updateWhereMock, selectFleetState, warnSpy } = vi.hoisted(() => ({
+const { createAuditLogAsyncMock, updateSetMock, updateWhereMock, selectFleetState, warnSpy, requestReevaluationMock } = vi.hoisted(() => ({
+  requestReevaluationMock: vi.fn(async () => null),
   createAuditLogAsyncMock: vi.fn(),
   updateSetMock: vi.fn(),
   updateWhereMock: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('drizzle-orm', () => ({
   inArray: (col: unknown, vals: unknown[]) => ({ op: 'inArray', col, vals }),
   isNull: (col: unknown) => ({ op: 'isNull', col }),
   notInArray: (col: unknown, vals: unknown[]) => ({ op: 'notInArray', col, vals }),
+  sql: (strings: TemplateStringsArray, ...vals: unknown[]) => ({ op: 'sql', strings: [...strings], vals }),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -47,6 +49,7 @@ vi.mock('../db/schema', () => ({
     status: 'devices.status',
     lastSeenAt: 'devices.lastSeenAt',
     uninstallIntentAt: 'devices.uninstallIntentAt',
+    editionMigrationDispatchedAt: 'devices.editionMigrationDispatchedAt',
     possibleReplacementOfDeviceId: 'devices.possibleReplacementOfDeviceId',
   },
   alertRules: {},
@@ -78,6 +81,7 @@ function findNotInArrayVals(condition: unknown, col: string): string[] | null {
   return null;
 }
 
+const runAfterDbContextCommitMock = vi.hoisted(() => vi.fn());
 vi.mock('../db', () => ({
   db: {
     select: () => ({
@@ -121,6 +125,7 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: undefined,
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runAfterDbContextCommit: runAfterDbContextCommitMock,
   withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
@@ -172,9 +177,12 @@ vi.mock('../services/alertConditions', () => ({ interpolateTemplate: vi.fn() }))
 
 vi.mock('../services/bullmqUtils', () => ({ isReusableState: vi.fn(() => false) }));
 
+vi.mock('./deviceGroupJobs', () => ({ requestDeviceGroupReevaluation: requestReevaluationMock }));
+
 import { processReapUninstallIntent } from './offlineDetector';
 
 beforeEach(() => {
+  requestReevaluationMock.mockClear();
   createAuditLogAsyncMock.mockClear();
   updateSetMock.mockClear();
   updateWhereMock.mockClear();
@@ -194,6 +202,26 @@ afterEach(() => {
 });
 
 describe('processReapUninstallIntent — predicate + decommission (#2764)', () => {
+  // #9933: a reaped device is a removed device, and dynamic groups leave those
+  // out — re-evaluate its org's groups so the stale rows drop now.
+  it('re-evaluates dynamic groups for a reaped device, and not for a skipped one', async () => {
+    selectFleetState.fleet = [
+      { id: 'dev-stale', orgId: 'org-1', hostname: 'host-stale', displayName: null },
+      { id: 'dev-raced', orgId: 'org-1', hostname: 'host-raced', displayName: null },
+    ];
+    updateReturns.set('dev-raced', []);
+
+    await processReapUninstallIntent();
+
+    expect(requestReevaluationMock).toHaveBeenCalledTimes(1);
+    expect(requestReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'dev-stale',
+      orgId: 'org-1',
+      eventType: 'device.created',
+      reason: 'device_decommissioned',
+    });
+  });
+
   it('decommissions a device whose intent is older than the default 24h window with no heartbeat since', async () => {
     selectFleetState.fleet = [{ id: 'dev-stale', orgId: 'org-1', hostname: 'host-stale', displayName: null }];
 
@@ -252,6 +280,39 @@ describe('processReapUninstallIntent — predicate + decommission (#2764)', () =
       col: 'devices.status',
       vals: ['decommissioned', 'quarantined'],
     });
+  });
+
+  // #5016 — the edition migration's own `msiexec /x` fires UninstallNotify, so a
+  // device whose reinstall then failed carries an uninstall-intent stamp and,
+  // 24h later, was silently decommissioned: hidden from the fleet, its token
+  // 403'd (so even a hand-restored identity cannot come back), and the per-org
+  // canary hold released. An intent stamped inside the migration window is the
+  // migration's, not a real removal, and must not be reaped.
+  it('never reaps an uninstall intent the edition migration itself stamped (#5016)', async () => {
+    selectFleetState.fleet = [{ id: 'dev-stale', orgId: 'org-1', hostname: 'host-stale', displayName: null }];
+
+    await processReapUninstallIntent();
+
+    const whereArg = updateWhereMock.mock.calls[0]![0] as { op: string; args: unknown[] };
+    const migrationExclusion = whereArg.args.find((a) => {
+      const c = a as { op: string; args?: unknown[] };
+      return c.op === 'or' && JSON.stringify(c.args).includes('devices.editionMigrationDispatchedAt');
+    }) as { args: unknown[] } | undefined;
+    expect(migrationExclusion).toBeDefined();
+    // Reapable only when no migration was dispatched, or the intent falls
+    // outside [dispatched, dispatched + settle window].
+    expect(migrationExclusion!.args[0]).toEqual({ op: 'isNull', col: 'devices.editionMigrationDispatchedAt' });
+    expect(migrationExclusion!.args[1]).toEqual({
+      op: 'lt',
+      col: 'devices.uninstallIntentAt',
+      val: 'devices.editionMigrationDispatchedAt',
+    });
+    const upper = migrationExclusion!.args[2] as { op: string; col: unknown; val: { op: string; vals: unknown[] } };
+    expect(upper.op).toBe('gt');
+    expect(upper.col).toBe('devices.uninstallIntentAt');
+    expect(upper.val.op).toBe('sql');
+    expect(upper.val.vals).toEqual(['devices.editionMigrationDispatchedAt', '2 hours']);
+    // Same predicate on the SELECT (the scan) as on the guarded UPDATE.
   });
 
   it('respects UNINSTALL_INTENT_DECOMMISSION_HOURS in the actual cutoff math (not hardcoded 24)', async () => {
@@ -383,16 +444,20 @@ describe('processReapUninstallIntent — predicate + decommission (#2764)', () =
       });
       // Same org scoping as the surrounding per-candidate writes.
       expect(whereArg.args).toContainEqual({ op: 'eq', col: 'devices.orgId', val: 'org-42' });
+      // #8318 §7.3: links from the partner's other orgs are cleared after commit.
+      expect(runAfterDbContextCommitMock).toHaveBeenCalledWith('reinstall-link-clear', expect.any(Function));
     });
 
     it('does not clear linkage for a row the TOCTOU guard skipped', async () => {
       selectFleetState.fleet = [{ id: 'dev-recovered', orgId: 'org-1', hostname: 'host-recovered', displayName: null }];
       updateReturns.set('dev-recovered', []);
+      runAfterDbContextCommitMock.mockClear();
 
       await processReapUninstallIntent();
 
       // Only the (0-row) status-flip attempt ran; no linkage write followed.
       expect(updateSetMock).toHaveBeenCalledTimes(1);
+      expect(runAfterDbContextCommitMock).not.toHaveBeenCalled();
       expect(updateSetMock).not.toHaveBeenCalledWith(
         expect.objectContaining({ possibleReplacementOfDeviceId: null })
       );

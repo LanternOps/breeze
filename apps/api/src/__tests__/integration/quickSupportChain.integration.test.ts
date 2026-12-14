@@ -27,7 +27,7 @@
 import './setup';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   db,
   runOutsideDbContext,
@@ -238,6 +238,56 @@ describe('getOrCreateQuickSupportOrg — hidden per-partner org', () => {
     expect(siteRows).toHaveLength(1);
   });
 
+  it('reactivates a deleted or suspended hidden org instead of returning a row nobody can reach', async () => {
+    const partner = await createPartner();
+    createdPartners.push(partner.id);
+    const first = await getOrCreateQuickSupportOrg(partner.id);
+    createdOrgs.push(first.orgId);
+
+    for (const dead of [
+      { status: 'churned' as const, deletedAt: new Date() },
+      { status: 'suspended' as const, deletedAt: null },
+    ]) {
+      await asSystem(() =>
+        db.update(organizations).set(dead).where(eq(organizations.id, first.orgId)),
+      );
+
+      const again = await getOrCreateQuickSupportOrg(partner.id);
+
+      expect(again.orgId).toBe(first.orgId);
+      const [row] = await asSystem(() =>
+        db
+          .select({ status: organizations.status, deletedAt: organizations.deletedAt })
+          .from(organizations)
+          .where(eq(organizations.id, first.orgId)),
+      );
+      expect(row).toEqual({ status: 'active', deletedAt: null });
+    }
+  });
+
+  it('provisions under a free slug when a customer org of the partner holds the default slug', async () => {
+    const partner = await createPartner();
+    createdPartners.push(partner.id);
+    // For example a Quick Support org retyped to a customer org before the type was protected.
+    const holder = await createOrganization({ partnerId: partner.id, slug: `quick-support-${partner.id}` });
+    createdOrgs.push(holder.id);
+
+    const qs = await getOrCreateQuickSupportOrg(partner.id);
+    createdOrgs.push(qs.orgId);
+
+    expect(qs.orgId).not.toBe(holder.id);
+    const [row] = await asSystem(() =>
+      db
+        .select({ type: organizations.type, slug: organizations.slug })
+        .from(organizations)
+        .where(eq(organizations.id, qs.orgId)),
+    );
+    expect(row?.type).toBe('quick_support');
+    expect(row?.slug).toMatch(new RegExp(`^quick-support-${partner.id}-[0-9a-f]{8}$`));
+    // Idempotent afterwards.
+    expect((await getOrCreateQuickSupportOrg(partner.id)).orgId).toBe(qs.orgId);
+  });
+
   it('gives DIFFERENT partners different hidden orgs', async () => {
     const a = await createPartner();
     const b = await createPartner();
@@ -358,6 +408,73 @@ describe('POST /agents/enroll with a support child key', () => {
     );
     expect(key?.usageCount).toBe(1);
   });
+
+  // The session is ended after the enrollment's claim check passed and
+  // before its bind: the end holds the session row while the enrollment
+  // waits on it, then commits. The bind then matches no row, and the
+  // enrollment must leave nothing behind: no device row with live
+  // credentials that no session links, and an unused key.
+  it('a session ended while the enrollment waits on it refuses the enrollment and leaves no device', async () => {
+    const tenant = await seedSupportTenant();
+    const session = await mintSession(tenant.orgId, tenant.techId);
+    const hostname = `qs-race-host-${Math.random().toString(36).slice(2, 8)}`;
+
+    const redeemRes = await postJson(redeemApp(), '/support/redeem', redeemBody(session.code, hostname));
+    expect(redeemRes.status).toBe(200);
+    const redeem = (await redeemRes.json()) as Record<string, string>;
+
+    let releaseEnd!: () => void;
+    const endMayCommit = new Promise<void>((resolve) => { releaseEnd = resolve; });
+    let endHoldsRow!: () => void;
+    const endHolding = new Promise<void>((resolve) => { endHoldsRow = resolve; });
+    const end = asSystem(() => db.transaction(async (tx) => {
+      await tx.update(supportSessions)
+        .set({ status: 'ended', endedAt: new Date(), endedReason: 'tech', codeEncrypted: null })
+        .where(eq(supportSessions.id, session.id));
+      endHoldsRow();
+      await endMayCommit;
+    }));
+    await endHolding;
+
+    const enrolling = postJson(
+      enrollApp(),
+      '/agents/enroll',
+      enrollBody(redeem.enrollmentKey!, redeem.enrollmentSecret!, hostname),
+    );
+
+    // Let the end commit only once the enrollment is waiting on the row.
+    let waiting = false;
+    for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+      const rows = await asSystem(() => db.execute(sql`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+         WHERE wait_event_type = 'Lock' AND state = 'active' AND query ILIKE '%support_sessions%'
+      `)) as unknown as Array<{ n: number }>;
+      waiting = (rows[0]?.n ?? 0) > 0;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    releaseEnd();
+    await end;
+    expect(waiting).toBe(true);
+
+    const enrollRes = await enrolling;
+    const body = (await enrollRes.json()) as Record<string, unknown>;
+    if (typeof body.deviceId === 'string') createdDevices.push(body.deviceId);
+    expect(enrollRes.status).toBe(401);
+    expect(body.reason).toBe('enrollment_key_expired');
+
+    const leftover = await asSystem(() =>
+      db.select({ id: devices.id }).from(devices)
+        .where(and(eq(devices.orgId, tenant.orgId), eq(devices.hostname, hostname))),
+    );
+    expect(leftover).toEqual([]);
+    const ended = await readSession(session.id);
+    expect(ended?.status).toBe('ended');
+    expect(ended?.deviceId).toBeNull();
+    const [key] = await asSystem(() =>
+      db.select().from(enrollmentKeys).where(eq(enrollmentKeys.supportSessionId, session.id)),
+    );
+    expect(key?.usageCount).toBe(0);
+  });
 });
 
 // ============================================
@@ -475,6 +592,29 @@ describe('endSupportSession', () => {
     const row = await readSession(session.id);
     expect(row?.endedReason).toBe('tech');
     expect(row?.deviceId).toBe(deviceId);
+  });
+
+  // #4142 W2: the end reads the session, sends support_end outside any
+  // transaction, then ends it with a CAS on its non-terminal status. Two ends
+  // that both read it live (a technician's End racing the reaper's hard cap)
+  // must not both win.
+  it('two concurrent ends: exactly one wins the CAS, and the row records the winner', async () => {
+    const tenant = await seedSupportTenant();
+    const session = await mintSession(tenant.orgId, tenant.techId);
+    const { deviceId } = await redeemAndEnroll(session.code, 'qs-end-race');
+
+    const [byTech, byReaper] = await Promise.all([
+      endSupportSession(session.id, 'tech'),
+      endSupportSession(session.id, 'expired'),
+    ]);
+
+    expect([byTech.ended, byReaper.ended].filter(Boolean)).toHaveLength(1);
+    const row = await readSession(session.id);
+    expect(row?.endedReason).toBe(byTech.ended ? 'tech' : 'expired');
+    expect(row?.status).toBe(byTech.ended ? 'ended' : 'expired');
+    const device = await readDevice(deviceId);
+    expect(device?.status).toBe('decommissioned');
+    expect(device?.agentTokenHash).toBeNull();
   });
 });
 

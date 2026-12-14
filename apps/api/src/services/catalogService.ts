@@ -266,6 +266,91 @@ async function upsertPriceRow(tx: DbExecutor, itemId: string, partnerId: string,
   return rows[0]!;
 }
 
+/** What `readCatalogPreviousState` reads for one AI billing-catalog write (W02, #6756). */
+export interface CatalogPreviousTarget {
+  catalogId: string;
+  currencyCode?: string;
+  orgId?: string;
+  /** update_item / archive_item: the item columns the write will change. */
+  fields?: string[];
+}
+
+/**
+ * The value an AI `manage_billing_catalog` write is about to replace, so the
+ * tool result can carry it and a supervised approval stays reversible within
+ * a minute (W02 class review: without it set_price/remove_price/
+ * set_bundle_components would be four-eyes).
+ *
+ * Read immediately BEFORE the write under the same caller's RLS context — not
+ * inside the write's transaction, so a concurrent edit in between is not
+ * reflected. It is an undo hint for the approving human, not an audit record.
+ * Returns null when nothing exists yet (a first price, a new override).
+ */
+export async function readCatalogPreviousState(
+  action: string,
+  target: CatalogPreviousTarget,
+  actor: CatalogActor,
+): Promise<unknown> {
+  const partnerId = requirePartner(actor);
+  const { catalogId } = target;
+  switch (action) {
+    case 'update_item':
+    case 'archive_item': {
+      const [row] = await db.select().from(catalogItems)
+        .where(and(eq(catalogItems.id, catalogId), eq(catalogItems.partnerId, partnerId)))
+        .limit(1);
+      if (!row) return null;
+      const record = row as unknown as Record<string, unknown>;
+      const item = Object.fromEntries((target.fields ?? []).filter((f) => f in record).map((f) => [f, record[f]]));
+      if (action === 'archive_item') return item;
+      // update_item can also write the partner-currency price row, so the
+      // price book is part of what it may replace.
+      const prices = await db.select({ currencyCode: catalogItemPrices.currencyCode, unitPrice: catalogItemPrices.unitPrice })
+        .from(catalogItemPrices)
+        .where(and(eq(catalogItemPrices.itemId, catalogId), eq(catalogItemPrices.partnerId, partnerId)));
+      return { item, prices };
+    }
+    case 'set_price':
+    case 'remove_price': {
+      if (!target.currencyCode) return null;
+      const [row] = await db.select({ currencyCode: catalogItemPrices.currencyCode, unitPrice: catalogItemPrices.unitPrice })
+        .from(catalogItemPrices)
+        .where(and(
+          eq(catalogItemPrices.itemId, catalogId),
+          eq(catalogItemPrices.partnerId, partnerId),
+          eq(catalogItemPrices.currencyCode, target.currencyCode),
+        ))
+        .limit(1);
+      return row ?? null;
+    }
+    case 'set_org_price':
+    case 'remove_org_price': {
+      if (!target.orgId) return null;
+      const [row] = await db.select({ currencyCode: catalogItemOrgPricing.currencyCode, unitPrice: catalogItemOrgPricing.unitPrice })
+        .from(catalogItemOrgPricing)
+        .where(and(
+          eq(catalogItemOrgPricing.catalogItemId, catalogId),
+          eq(catalogItemOrgPricing.orgId, target.orgId),
+          eq(catalogItemOrgPricing.partnerId, partnerId),
+        ))
+        .limit(1);
+      return row ?? null;
+    }
+    case 'set_bundle_components':
+      return db.select({
+        componentItemId: catalogBundleComponents.componentItemId,
+        quantity: catalogBundleComponents.quantity,
+        showOnInvoice: catalogBundleComponents.showOnInvoice,
+        revenueAllocation: catalogBundleComponents.revenueAllocation,
+        allocationCurrency: catalogBundleComponents.allocationCurrency,
+      })
+        .from(catalogBundleComponents)
+        .where(and(eq(catalogBundleComponents.bundleItemId, catalogId), eq(catalogBundleComponents.partnerId, partnerId)));
+    default:
+      return null;
+  }
+}
+
 export async function setItemPrice(itemId: string, currencyCode: string, input: SetItemPriceInput, actor: CatalogActor) {
   const partnerId = requirePartner(actor);
   const unitPrice = input.unitPrice.toFixed(2);
@@ -306,19 +391,28 @@ export async function removeItemPrice(itemId: string, currencyCode: string, acto
  * markup derivation here either. A cost without a currency (the importedCost
  * gap) leaves the stored cost untouched.
  *
+ * The item is found by SKU, or by id when the importer already knows it (the
+ * Pax8 product mapping, #12527). Found by id, the item takes the imported SKU
+ * only while it still holds `replacesSku` (a SKU the importer itself once
+ * wrote) and no other of the partner's items holds the new one. Any other SKU,
+ * such as one the partner set by hand, stays, and the pricing still lands.
+ *
  * Runs under the catalog-side lock order (item row FIRST, then price rows) and
  * returns the same item-plus-price-book shape createCatalogItem does, plus
  * `pricingApplied`.
  */
-export async function applyImportedPricingBySku(
-  sku: string,
+export async function applyImportedPricing(
+  target: { sku: string } | { itemId: string; sku: string | null; replacesSku: string | null },
   input: Pick<CreateCatalogItemInput, 'unitPrice' | 'prices' | 'costBasis' | 'costCurrency' | 'markupPercent'>,
   actor: CatalogActor
 ) {
   const partnerId = requirePartner(actor);
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(catalogItems)
-      .where(and(eq(catalogItems.partnerId, partnerId), eq(catalogItems.sku, sku))).limit(1).for('update');
+      .where(and(
+        eq(catalogItems.partnerId, partnerId),
+        'itemId' in target ? eq(catalogItems.id, target.itemId) : eq(catalogItems.sku, target.sku),
+      )).limit(1).for('update');
     if (!existing) throw new CatalogServiceError('Catalog item not found', 404, 'ITEM_NOT_FOUND');
     const partnerCurrency = await resolvePartnerCurrency(partnerId, tx);
 
@@ -331,13 +425,22 @@ export async function applyImportedPricingBySku(
       assertPriceInRange(v);
       assertRepresentable(v, code);
     }
-    const costPatch: Partial<typeof catalogItems.$inferInsert> = {};
+    const patch: Partial<typeof catalogItems.$inferInsert> = {};
     if (input.costBasis != null && input.costCurrency) {
       const costBasis = input.costBasis.toFixed(2);
       assertRepresentable(costBasis, input.costCurrency);
-      costPatch.costBasis = costBasis;
-      costPatch.costCurrency = input.costCurrency;
-      if (input.markupPercent != null) costPatch.markupPercent = input.markupPercent.toFixed(2);
+      patch.costBasis = costBasis;
+      patch.costCurrency = input.costCurrency;
+      if (input.markupPercent != null) patch.markupPercent = input.markupPercent.toFixed(2);
+    }
+    // Pre-checked rather than left to the unique index, for the same reason as
+    // updateCatalogItem: a raised violation aborts the caller's request transaction.
+    if ('itemId' in target && target.sku != null && target.sku !== existing.sku
+      && target.replacesSku != null && existing.sku === target.replacesSku) {
+      const [taken] = await tx.select({ id: catalogItems.id }).from(catalogItems)
+        .where(and(eq(catalogItems.partnerId, partnerId), eq(catalogItems.sku, target.sku), ne(catalogItems.id, existing.id)))
+        .limit(1);
+      if (!taken) patch.sku = target.sku;
     }
 
     // Which currencies already have a row? Read under the item lock, before any
@@ -354,8 +457,8 @@ export async function applyImportedPricingBySku(
     for (const currencyCode of added) {
       await upsertPriceRow(tx, existing.id, partnerId, currencyCode, priceMap.get(currencyCode)!);
     }
-    if (Object.keys(costPatch).length > 0) {
-      const rows = await tx.update(catalogItems).set({ ...costPatch, updatedAt: new Date() })
+    if (Object.keys(patch).length > 0) {
+      const rows = await tx.update(catalogItems).set({ ...patch, updatedAt: new Date() })
         .where(and(eq(catalogItems.id, existing.id), eq(catalogItems.partnerId, partnerId))).returning();
       item = rows[0] ?? item;
     }
@@ -600,7 +703,7 @@ export async function removeOrgPriceOverride(itemId: string, orgId: string, acto
  * would miss and report ITEM_NOT_FOUND for a row this transaction is holding.
  *
  * The HTTP route is not the exposure — `z.string().guid()` pins it to canonical
- * 8-4-4-4-12. The AI tool is: `manage_catalog` passes `String(input.catalogId)`
+ * 8-4-4-4-12. The AI tool is: `manage_billing_catalog` passes `String(input.catalogId)`
  * with no GUID parse at all (its `setBundleComponentsSchema.parse` covers only
  * `components`/`allocationCurrency`), so a braced or unhyphenated id reaches
  * here intact.

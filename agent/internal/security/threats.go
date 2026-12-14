@@ -3,17 +3,18 @@ package security
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/breeze-rmm/agent/internal/obfuscate"
+	"github.com/breeze-rmm/agent/internal/yarascan"
 )
 
 // Threat represents a detected security threat.
@@ -29,6 +30,24 @@ type Threat struct {
 	// and be indistinguishable to the server. Set only when AutoQuarantine
 	// was on and QuarantineThreat returned an error for this threat.
 	QuarantineFailed bool `json:"quarantineFailed,omitempty"`
+
+	// #6263 W02 — rule-level detail for YARA hits (contract C3). Empty for
+	// legacy signature hits, which keep the W01 shape plus SHA256.
+	RuleName       string                   `json:"ruleName,omitempty"`
+	RuleSetID      string                   `json:"ruleSetId,omitempty"`
+	RuleID         string                   `json:"ruleId,omitempty"`
+	Tags           []string                 `json:"tags,omitempty"`
+	MatchedStrings []yarascan.MatchedString `json:"matchedStrings,omitempty"`
+	// SHA256 of the file at scan time; empty when the file exceeds the
+	// hashing cap (maxHashBytes) or could not be re-read.
+	SHA256 string `json:"sha256,omitempty"`
+
+	// autoQuarantine is the matching rule set's own opt-in (spec D7): a YARA
+	// hit is auto-quarantined only when the policy AND its set allow it.
+	autoQuarantine bool
+	// hashFailed: the file matched but could not be hashed at scan time, so
+	// its identity cannot be re-verified and it is never auto-quarantined.
+	hashFailed bool
 }
 
 const (
@@ -39,11 +58,36 @@ const (
 )
 
 type threatSignature struct {
-	Name             string
-	Type             string
-	Severity         string
+	Name     string
+	Type     string
+	Severity string
+	// FilenamePatterns match as substrings of the lower-cased file name OR
+	// the full path (a tool's own directory counts as a hit).
 	FilenamePatterns []string
-	ContentPattern   []byte
+	// NoteName, when set, matches the file NAME only — never the directory
+	// path — against ransom-note-shaped names; see noteNameRule.
+	NoteName       *noteNameRule
+	ContentPattern []byte
+}
+
+// noteNameRule matches ransom-note file names (issue #12986). The bare tokens
+// "recover"/"decrypt" matched anywhere in the path used to flag ordinary files
+// such as the stock Windows "Administrative Tools\RecoveryDrive.lnk"
+// shortcut, so a note rule:
+//   - looks at the file name only, never at the directories above it;
+//   - requires a note-type extension (Extensions, lower-case with the dot);
+//   - compares Prefixes (HasPrefix) and Contains (substring) against the stem
+//     (name minus its last extension), lower-cased with every run of
+//     non-letter, non-digit runes (Unicode) folded to one '_'. So
+//     "How-To-Decrypt", "HOW TO DECRYPT" and "!!!HOW_TO_DECRYPT!!!" all
+//     contain "how_to_decrypt", while "recovery_plan" or "decrypt_notes"
+//     never match. A leading separator becomes a leading '_': the "_readme"
+//     prefix matches "_readme" and "!_readme!" but not "readme" or
+//     "project_readme".
+type noteNameRule struct {
+	Extensions []string
+	Prefixes   []string
+	Contains   []string
 }
 
 // The threat-signature table is stored XOR-obfuscated (see internal/obfuscate)
@@ -124,11 +168,30 @@ func buildDefaultThreatSignatures() []threatSignature {
 			Name:     dec([]byte{0x08, 0x3b, 0x34, 0x29, 0x35, 0x37, 0x2d, 0x3b, 0x28, 0x3f, 0x77, 0x14, 0x35, 0x2e, 0x3f}), // "Ransomware-Note"
 			Type:     "ransomware",
 			Severity: ThreatSeverityHigh,
-			FilenamePatterns: []string{
-				dec([]byte{0x05, 0x28, 0x3f, 0x3b, 0x3e, 0x37, 0x3f}),                                           // "_readme"
-				dec([]byte{0x32, 0x35, 0x2d, 0x05, 0x2e, 0x35, 0x05, 0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}), // "how_to_decrypt"
-				dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28}),                                           // "recover"
-				dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}),                                           // "decrypt"
+			NoteName: &noteNameRule{
+				Extensions: []string{
+					dec([]byte{0x74, 0x2e, 0x22, 0x2e}),       // ".txt"
+					dec([]byte{0x74, 0x32, 0x2e, 0x37}),       // ".htm"
+					dec([]byte{0x74, 0x32, 0x2e, 0x37, 0x36}), // ".html"
+					dec([]byte{0x74, 0x32, 0x2e, 0x3b}),       // ".hta"
+					dec([]byte{0x74, 0x28, 0x2e, 0x3c}),       // ".rtf"
+				},
+				Prefixes: []string{
+					dec([]byte{0x05, 0x28, 0x3f, 0x3b, 0x3e, 0x37, 0x3f}), // "_readme"
+				},
+				Contains: []string{
+					dec([]byte{0x32, 0x35, 0x2d, 0x05, 0x2e, 0x35, 0x05, 0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}),                                                       // "how_to_decrypt"
+					dec([]byte{0x32, 0x3f, 0x36, 0x2a, 0x05, 0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}),                                                                   // "help_decrypt"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x33, 0x34, 0x29, 0x2e, 0x28, 0x2f, 0x39, 0x2e, 0x33, 0x35, 0x34, 0x29}),                   // "decrypt_instructions"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x33, 0x35, 0x34, 0x05, 0x33, 0x34, 0x29, 0x2e, 0x28, 0x2f, 0x39, 0x2e, 0x33, 0x35, 0x34, 0x29}), // "decryption_instructions"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                                             // "decrypt_files"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x37, 0x23, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                           // "decrypt_my_files"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x23, 0x35, 0x2f, 0x28, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                               // "decrypt_your_files"
+					dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                                             // "recover_files"
+					dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x37, 0x23, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                           // "recover_my_files"
+					dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x23, 0x35, 0x2f, 0x28, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                               // "recover_your_files"
+					dec([]byte{0x32, 0x35, 0x2d, 0x05, 0x2e, 0x35, 0x05, 0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x3e, 0x3b, 0x2e, 0x3b}),                         // "how_to_recover_data"
+				},
 			},
 		},
 	}
@@ -155,152 +218,45 @@ func detectThreats(paths []string, options threatScanOptions) ([]Threat, error) 
 // A cancelled context returns what was found so far plus ctx.Err(); callers
 // decide whether that is a timeout (partial results, reported) or a real error.
 //
-// Deliberately still single-goroutine: the legacy signature table is cheap and
-// the walk is IO-bound. W02 replaces the matcher with YARA-X and lifts the
-// worker pool from tools.ScanSensitiveData at the same time — splitting those
-// two changes keeps this wave's blast radius on scheduling, not throughput.
+// Since #6263 W02 it is the legacy signature table driven through the shared
+// worker-pool walk (walkpool.go) with W01's exact semantics: one worker,
+// every regular file offered (filename signatures ignore the size cap), and
+// per-file errors joined into the returned error.
 func detectThreatsCtx(ctx context.Context, paths []string, options threatScanOptions) ([]Threat, int, error) {
-	cleanPaths := uniquePaths(paths)
-	var threats []Threat
-	seen := make(map[string]struct{})
-	var errs []error
-	filesScanned := 0
+	res, err := walkAndMatch(ctx, paths, options, legacyMatcher{options: options}, legacyWalkConfig())
+	return res.Threats, res.FilesScanned, err
+}
 
-	checkCtx := func() error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-			return nil
-		}
+// legacyMatcher adapts the XOR-obfuscated signature table to the
+// yarascan.Matcher interface so both engines share one walk. Used whenever no
+// rule set is usable (no ruleSets, all failed, or the YARA engine could not
+// start).
+type legacyMatcher struct{ options threatScanOptions }
+
+func (legacyMatcher) Engine() string { return yarascan.EngineLegacy }
+func (legacyMatcher) Close()         {}
+func (l legacyMatcher) NewWorker() (yarascan.Worker, error) {
+	return legacyWorker(l), nil
+}
+
+type legacyWorker legacyMatcher
+
+func (legacyWorker) Close() {}
+
+func (l legacyWorker) ScanFile(f *os.File, size int64, path string) ([]yarascan.Match, error) {
+	// The caller opened f without following a link, checked it and measured
+	// it; the signatures read at most size bytes of the content through f.
+	// f is nil for a file over the size limit, which is matched by name only.
+	var content io.ReaderAt
+	if f != nil {
+		content = io.NewSectionReader(f, 0, size)
 	}
-
-pathLoop:
-	for _, path := range cleanPaths {
-		if err := checkCtx(); err != nil {
-			errs = append(errs, err)
-			break
-		}
-
-		if path == "" {
-			continue
-		}
-		if isExcludedPath(path, options.ExcludePaths) {
-			continue
-		}
-
-		info, err := os.Lstat(path)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			errs = append(errs, err)
-			continue
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			continue
-		}
-
-		if info.IsDir() {
-			walkErr := filepath.WalkDir(path, func(current string, entry fs.DirEntry, walkErr error) error {
-				if err := checkCtx(); err != nil {
-					return err
-				}
-
-				if walkErr != nil {
-					if os.IsPermission(walkErr) {
-						return fs.SkipDir
-					}
-					errs = append(errs, walkErr)
-					return nil
-				}
-
-				if isExcludedPath(current, options.ExcludePaths) {
-					if entry.IsDir() {
-						return fs.SkipDir
-					}
-					return nil
-				}
-
-				if entry.Type()&os.ModeSymlink != 0 {
-					if entry.IsDir() {
-						return fs.SkipDir
-					}
-					return nil
-				}
-
-				if entry.IsDir() {
-					return nil
-				}
-
-				info, err := entry.Info()
-				if err != nil {
-					if os.IsPermission(err) {
-						return nil
-					}
-					errs = append(errs, err)
-					return nil
-				}
-
-				if !info.Mode().IsRegular() {
-					return nil
-				}
-
-				filesScanned++
-
-				found, err := scanFileForThreats(current, info, options)
-				if err != nil {
-					if !os.IsPermission(err) {
-						errs = append(errs, err)
-					}
-					return nil
-				}
-
-				for _, threat := range found {
-					key := threat.Name + "|" + threat.Path
-					if _, ok := seen[key]; ok {
-						continue
-					}
-					seen[key] = struct{}{}
-					threats = append(threats, threat)
-				}
-
-				return nil
-			})
-			if walkErr != nil {
-				if errors.Is(walkErr, context.Canceled) || errors.Is(walkErr, context.DeadlineExceeded) {
-					errs = append(errs, walkErr)
-					break pathLoop
-				}
-				if !os.IsPermission(walkErr) {
-					errs = append(errs, walkErr)
-				}
-			}
-			continue
-		}
-
-		if info.Mode().IsRegular() {
-			filesScanned++
-
-			found, err := scanFileForThreats(path, info, options)
-			if err != nil {
-				if !os.IsPermission(err) {
-					errs = append(errs, err)
-				}
-				continue
-			}
-			for _, threat := range found {
-				key := threat.Name + "|" + threat.Path
-				if _, ok := seen[key]; ok {
-					continue
-				}
-				seen[key] = struct{}{}
-				threats = append(threats, threat)
-			}
-		}
+	found, err := scanFileForThreats(path, size, content, l.options)
+	out := make([]yarascan.Match, 0, len(found))
+	for _, th := range found {
+		out = append(out, yarascan.Match{RuleName: th.Name, Severity: th.Severity, ThreatType: th.Type})
 	}
-
-	return threats, filesScanned, errors.Join(errs...)
+	return out, err
 }
 
 // QuarantineThreat neutralizes a detected threat and moves it into the
@@ -319,8 +275,8 @@ func RemoveThreat(threat Threat) error {
 	return nil
 }
 
-func scanFileForThreats(path string, info fs.FileInfo, options threatScanOptions) ([]Threat, error) {
-	nameLower := strings.ToLower(info.Name())
+func scanFileForThreats(path string, size int64, content io.ReaderAt, options threatScanOptions) ([]Threat, error) {
+	nameLower := strings.ToLower(filepath.Base(path))
 	pathLower := strings.ToLower(path)
 	var matches []Threat
 
@@ -343,11 +299,11 @@ func scanFileForThreats(path string, info fs.FileInfo, options threatScanOptions
 		return matches, nil
 	}
 
-	if info.Size() <= 0 || (options.MaxFileSize > 0 && info.Size() > options.MaxFileSize) {
+	if content == nil || size <= 0 || (options.MaxFileSize > 0 && size > options.MaxFileSize) {
 		return matches, nil
 	}
 
-	content, err := readFileSample(path, options.MaxReadBytes)
+	sample, err := readFileSample(content, options.MaxReadBytes)
 	if err != nil {
 		return matches, err
 	}
@@ -356,7 +312,7 @@ func scanFileForThreats(path string, info fs.FileInfo, options threatScanOptions
 		if len(signature.ContentPattern) == 0 {
 			continue
 		}
-		if bytes.Contains(content, signature.ContentPattern) {
+		if bytes.Contains(sample, signature.ContentPattern) {
 			matches = append(matches, Threat{
 				Name:     signature.Name,
 				Type:     signature.Type,
@@ -370,6 +326,9 @@ func scanFileForThreats(path string, info fs.FileInfo, options threatScanOptions
 }
 
 func signatureMatchesName(signature threatSignature, nameLower string, pathLower string) bool {
+	if signature.NoteName != nil && signature.NoteName.matches(nameLower) {
+		return true
+	}
 	for _, pattern := range signature.FilenamePatterns {
 		if pattern == "" {
 			continue
@@ -382,23 +341,57 @@ func signatureMatchesName(signature threatSignature, nameLower string, pathLower
 	return false
 }
 
-func readFileSample(path string, maxReadBytes int64) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
+// matches reports whether the lower-cased file name (no directory) has a
+// note-type extension and a ransom-note-shaped stem.
+func (r *noteNameRule) matches(nameLower string) bool {
+	ext := filepath.Ext(nameLower)
+	if ext == "" || !slices.Contains(r.Extensions, ext) {
+		return false
 	}
-	defer func() {
-		if closeErr := file.Close(); closeErr != nil {
-			log.Warn("failed to close scanned file", "path", path, "error", closeErr.Error())
+	stem := normalizeNoteStem(strings.TrimSuffix(nameLower, ext))
+	if stem == "" {
+		return false
+	}
+	for _, prefix := range r.Prefixes {
+		if prefix != "" && strings.HasPrefix(stem, prefix) {
+			return true
 		}
-	}()
+	}
+	for _, token := range r.Contains {
+		if token != "" && strings.Contains(stem, token) {
+			return true
+		}
+	}
+	return false
+}
 
+// normalizeNoteStem folds every run of characters that are neither letters nor
+// digits into a single '_' ("!!!how-to decrypt!!!" -> "_how_to_decrypt_").
+// The input is already lower-cased.
+func normalizeNoteStem(stem string) string {
+	var b strings.Builder
+	b.Grow(len(stem))
+	sep := false
+	for _, r := range stem {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			sep = false
+			continue
+		}
+		if !sep {
+			b.WriteByte('_')
+			sep = true
+		}
+	}
+	return b.String()
+}
+
+// readFileSample reads up to maxReadBytes from the start of r.
+func readFileSample(r io.ReaderAt, maxReadBytes int64) ([]byte, error) {
 	if maxReadBytes <= 0 {
 		maxReadBytes = 1024 * 1024
 	}
-
-	reader := io.LimitReader(file, maxReadBytes)
-	return io.ReadAll(reader)
+	return io.ReadAll(io.NewSectionReader(r, 0, maxReadBytes))
 }
 
 func copyFile(src string, dest string) error {

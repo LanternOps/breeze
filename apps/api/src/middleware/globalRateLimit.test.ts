@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // Hoisted so individual tests can flip between the in-memory fallback
@@ -34,6 +34,7 @@ import {
   __resetSkipPrefixesForTests,
   globalRateLimit,
   ISOLATED_BUCKETS,
+  TUNNEL_HOST_BUCKET,
   registerGlobalRateLimitSkipPrefix,
 } from './globalRateLimit';
 
@@ -158,6 +159,27 @@ describe('globalRateLimit — isolated desktop-ws bucket', () => {
     );
   });
 
+  // Prod 2026-11-04: one operator opening ~7 device detail pages in 80 s
+  // (each fans out ~15 reads plus the shell's partners/me, ws-ticket, feature
+  // flags) sent 328 dashboard requests in a minute and tripped the old 300
+  // cap. 600 keeps the runaway-client ceiling at ~10 req/s while leaving room
+  // for an ordinary browsing burst.
+  it('defaults the shared bucket to 600 requests per minute', async () => {
+    const fakeRedis = { marker: 'redis' };
+    mocks.getRedis.mockReturnValue(fakeRedis);
+    mocks.rateLimiter.mockResolvedValue({
+      allowed: true,
+      remaining: 599,
+      resetAt: new Date(Date.now() + 60_000),
+    });
+    const app = new Hono();
+    app.use('*', globalRateLimit());
+    app.get('/api/v1/devices', (c) => c.json({ ok: true }));
+
+    await app.request('/api/v1/devices');
+    expect(mocks.rateLimiter).toHaveBeenCalledWith(fakeRedis, `global:${TEST_IP}`, 600, 60);
+  });
+
   it('exhausting the shared bucket does not throttle viewer traffic', async () => {
     const app = buildApp({ limit: 1, windowSeconds: 60 });
 
@@ -171,7 +193,7 @@ describe('globalRateLimit — isolated desktop-ws bucket', () => {
 
 // D13: the bare-metal-recovery helper fetches ONE object per file through
 // /backup/bmr/recover/download, so a 10k-file server would blow through the
-// shared 300/min budget in under half a minute. Only the download route is
+// shared 600/min budget in about a minute. Only the download route is
 // isolated — /recover/authenticate and /recover/complete deliberately keep
 // the shared budget (they're low-volume, human-in-the-loop calls, and each
 // already carries its own tighter per-route limiter).
@@ -222,7 +244,33 @@ describe('globalRateLimit — isolated bmr recovery download bucket', () => {
 });
 
 describe('ISOLATED_BUCKETS pins', () => {
-  it('meters bare-metal recovery object downloads separately from the shared 300/min budget (D13)', async () => {
+  it('meters public agreement signing links in their own small per-IP bucket (#9075 W2b)', async () => {
+    const { ISOLATED_BUCKETS } = await import('./globalRateLimit');
+    expect(ISOLATED_BUCKETS).toContainEqual({ prefix: '/api/v1/agreements/public/', name: 'agreementpublic', limit: 60 });
+    // Only the public sub-path; nothing staff-facing shares it.
+    expect(ISOLATED_BUCKETS.some((b) => '/api/v1/contracts/agreement-requests/x'.startsWith(b.prefix))).toBe(false);
+  });
+
+  it('meters EDR vendor push deliveries in their own per-IP bucket (W03 PR-B)', async () => {
+    const { ISOLATED_BUCKETS } = await import('./globalRateLimit');
+    expect(ISOLATED_BUCKETS).toContainEqual({ prefix: '/api/v1/webhooks/edr/', name: 'edrwebhook', limit: 1200 });
+    // The org webhook CRUD router keeps the shared budget.
+    expect(ISOLATED_BUCKETS.some((b) => '/api/v1/webhooks/abc'.startsWith(b.prefix))).toBe(false);
+  });
+
+  it('meters flow webhook deliveries in their own per-IP bucket (W05)', async () => {
+    const { ISOLATED_BUCKETS } = await import('./globalRateLimit');
+    expect(ISOLATED_BUCKETS).toContainEqual({ prefix: '/api/v1/webhooks/flows/', name: 'flowwebhook', limit: 1200 });
+    expect(ISOLATED_BUCKETS.some((b) => '/api/v1/flows/abc'.startsWith(b.prefix))).toBe(false);
+  });
+
+  it('meters portal SCIM provisioning in its own per-IP bucket (W9 #11386, D9)', async () => {
+    const { ISOLATED_BUCKETS } = await import('./globalRateLimit');
+    expect(ISOLATED_BUCKETS).toContainEqual({ prefix: '/api/v1/scim/', name: 'scim', limit: 6000 });
+    expect(ISOLATED_BUCKETS.some((b) => '/api/v1/scim/portal/v2/Users'.startsWith(b.prefix) && b.name === 'scim')).toBe(true);
+  });
+
+  it('meters bare-metal recovery object downloads separately from the shared 600/min budget (D13)', async () => {
     const { ISOLATED_BUCKETS } = await import('./globalRateLimit');
     const bucket = ISOLATED_BUCKETS.find((b) => b.prefix === '/api/v1/backup/bmr/recover/download');
     // authenticate/complete must NOT inherit the wide budget.
@@ -232,5 +280,82 @@ describe('ISOLATED_BUCKETS pins', () => {
     expect(bucket).toBeDefined();
     expect(bucket!.limit).toBeGreaterThanOrEqual(10_000);
   });
+  it('meters tunnel-host traffic in its own bucket, never the shared dashboard bucket', async () => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      if (c.req.header('x-test-tunnel') === '1') c.set('tunnelSurface', true);
+      return next();
+    });
+    app.use('*', globalRateLimit({ limit: 2, windowSeconds: 60 }));
+    app.get('*', (c) => c.text('ok'));
+
+    for (let i = 0; i < 5; i += 1) {
+      expect((await app.request('/any/device/path.js', { headers: { 'x-test-tunnel': '1' } })).status).toBe(200);
+    }
+    expect((await app.request('/api/v1/dashboard')).status).toBe(200);
+    expect((await app.request('/api/v1/dashboard')).status).toBe(200);
+    expect((await app.request('/api/v1/dashboard')).status).toBe(429);
+  });
+  it.each(['/health', '/api/v1/agents/x'])('never path-skips tunnel-surface requests (%s) but still skips them on app hosts', async (path) => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      if (c.req.header('x-test-tunnel') === '1') c.set('tunnelSurface', true);
+      return next();
+    });
+    app.use('*', globalRateLimit({ limit: 2, windowSeconds: 60 }));
+    app.get('*', (c) => c.text('ok'));
+    let last = 0;
+    for (let i = 0; i < TUNNEL_HOST_BUCKET.limit; i += 1) {
+      last = (await app.request(path, { headers: { 'x-test-tunnel': '1' } })).status;
+      expect(last).toBe(200);
+    }
+    expect((await app.request(path, { headers: { 'x-test-tunnel': '1' } })).status).toBe(429);
+    // App host: the same path stays unmetered.
+    for (let i = 0; i < 5; i += 1) expect((await app.request(path)).status).toBe(200);
+  });
 });
 
+
+describe('globalRateLimit — public trust pages (spec trust-center §8, §10)', () => {
+  afterEach(() => { __resetSkipPrefixesForTests(); });
+
+  it('the SSR card prefix is not counted once registered (as index.ts does)', async () => {
+    registerGlobalRateLimitSkipPrefix('/api/v1/trust/card/');
+    const app = new Hono();
+    app.use('*', globalRateLimit({ limit: 1, windowSeconds: 60 }));
+    app.get('/api/v1/trust/card/:p/:o', (c) => c.json({ ok: true }));
+    app.get('/api/v1/devices', (c) => c.json({ ok: true }));
+
+    for (let i = 0; i < 3; i++) expect((await app.request('/api/v1/trust/card/nw/acme')).status).toBe(200);
+    // The shared budget is untouched by the card requests above.
+    expect((await app.request('/api/v1/devices')).status).toBe(200);
+  });
+
+  it('meters /api/v1/trust/public/ in its own trustpublic bucket at 120/min', async () => {
+    const bucket = ISOLATED_BUCKETS.find((b) => b.prefix === '/api/v1/trust/public/');
+    expect(bucket).toEqual({ prefix: '/api/v1/trust/public/', name: 'trustpublic', limit: 120 });
+
+    const fakeRedis = { marker: 'redis' };
+    mocks.getRedis.mockReturnValue(fakeRedis);
+    mocks.rateLimiter.mockResolvedValue({ allowed: true, remaining: 119, resetAt: new Date(Date.now() + 60_000) });
+    const app = new Hono();
+    app.use('*', globalRateLimit({ limit: 300, windowSeconds: 60 }));
+    app.get('/api/v1/trust/public/:p/:o', (c) => c.json({ ok: true }));
+    await app.request('/api/v1/trust/public/nw/acme');
+    expect(mocks.rateLimiter).toHaveBeenCalledWith(fakeRedis, `global:trustpublic:${TEST_IP}`, 120, 60);
+  });
+
+  it('meters /api/v1/trust/attestation/ in its own trustattest bucket at 60/min', async () => {
+    const bucket = ISOLATED_BUCKETS.find((b) => b.prefix === '/api/v1/trust/attestation/');
+    expect(bucket).toEqual({ prefix: '/api/v1/trust/attestation/', name: 'trustattest', limit: 60 });
+
+    const fakeRedis = { marker: 'redis' };
+    mocks.getRedis.mockReturnValue(fakeRedis);
+    mocks.rateLimiter.mockResolvedValue({ allowed: true, remaining: 59, resetAt: new Date(Date.now() + 60_000) });
+    const app = new Hono();
+    app.use('*', globalRateLimit({ limit: 300, windowSeconds: 60 }));
+    app.get('/api/v1/trust/attestation/:p/:o', (c) => c.json({ ok: true }));
+    await app.request('/api/v1/trust/attestation/nw/acme');
+    expect(mocks.rateLimiter).toHaveBeenCalledWith(fakeRedis, `global:trustattest:${TEST_IP}`, 60, 60);
+  });
+});

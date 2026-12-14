@@ -9,19 +9,23 @@ import { fetchWithAuth } from '../stores/auth';
  *
  * Extracted from stores/authenticator.ts's `mintRegisterGrant` so the
  * maintenance dialog and approver-device registration cannot drift on the
- * ceremony or on the `skipUnauthorizedRetry` rationale. The store's `password`
- * branch stays there: it targets a different endpoint
- * (/authenticator/register-grant) and `password` is not a valid step-up method
- * for a resource-bound operation.
+ * ceremony or on 401 handling (since #4470 / #9007 neither road sets
+ * `skipUnauthorizedRetry`). The store's `password` and `sso` branches stay
+ * there: they target a different endpoint (/authenticator/register-grant), and
+ * neither is a valid step-up method for a resource-bound operation.
  */
-export type StepUpReauth = { method: 'totp'; code: string } | { method: 'passkey' };
+export type StepUpReauth =
+  | { method: 'totp'; code: string }
+  /** A code sent first with {@link sendStepUpSmsCode} to the account's own verified phone. */
+  | { method: 'sms'; code: string }
+  | { method: 'passkey' };
 
 export class StepUpMintError extends Error {
   constructor(
     readonly code: 'invalid_factor' | 'unavailable',
     message: string,
     /** Preserved so the approver-device store can keep exposing `status` to
-     * its callers, which map 401/403/429 to distinct copy. */
+     * its callers, which map 400/401/403/429 to distinct copy. */
     readonly status?: number,
     readonly responseCode?: string,
   ) {
@@ -67,8 +71,8 @@ export async function mintStepUpGrant(opts: {
   reauth: StepUpReauth;
 }): Promise<string> {
   let body: Record<string, unknown>;
-  if (opts.reauth.method === 'totp') {
-    body = { method: 'totp', code: opts.reauth.code, operation: opts.operation };
+  if (opts.reauth.method === 'totp' || opts.reauth.method === 'sms') {
+    body = { method: opts.reauth.method, code: opts.reauth.code, operation: opts.operation };
   } else {
     // Passkey: fetch an authenticated step-up challenge, run the assertion
     // ceremony, then prove it to /auth/mfa/step-up.
@@ -89,4 +93,22 @@ export async function mintStepUpGrant(opts: {
   const data = await postOrThrow('/auth/mfa/step-up', body, 'Verification failed.');
   if (!data?.stepUpGrantId) throw new StepUpMintError('unavailable', 'Verification failed.');
   return data.stepUpGrantId as string;
+}
+
+/**
+ * Send a step-up code to the signed-in account's own verified phone (the
+ * server never takes a number from the client). The code is then proven with
+ * `mintStepUpGrant({ reauth: { method: 'sms', code } })`.
+ */
+export async function sendStepUpSmsCode(): Promise<void> {
+  const response = await fetchWithAuth('/auth/mfa/step-up/sms/send', { method: 'POST' });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new StepUpMintError(
+      'unavailable',
+      (data as { error?: string } | null)?.error ?? 'Could not send a code.',
+      response.status,
+      typeof data?.code === 'string' ? data.code : undefined,
+    );
+  }
 }

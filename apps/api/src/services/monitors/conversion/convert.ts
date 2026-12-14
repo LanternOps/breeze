@@ -197,10 +197,12 @@ export async function inCallerTransaction<T>(auth: AuthContext, fn: (tx: DbExecu
       // 40001 = serialization_failure; 40P01 = deadlock_detected.
       // pgErrorCode unwraps Drizzle's .cause, including errors from revert.
       if (!['40001', '40P01'].includes(pgErrorCode(error) ?? '')) throw error;
-      if (attempt === 1) throw new ConversionError('preview_stale', 'Conversion inputs changed concurrently');
+      if (attempt === 1) break;
     }
   }
-  throw new ConversionError('preview_stale', 'Conversion inputs changed concurrently');
+  // Retries exhausted by concurrent writes: nothing is known to be stale, so
+  // do not tell the caller to re-preview (#8944).
+  throw new ConversionError('conversion_contended', 'Conversion was aborted by concurrent changes; try again');
 }
 export async function lockConversion(tx: DbExecutor, owner: Owner) {
   let partnerId = owner.partnerId;
@@ -609,7 +611,9 @@ async function applyTemplateGroupInTx(group: Awaited<ReturnType<typeof loadTempl
       const monitor = await createMonitorDefinition({
         ...proposed, ownerScope: plan.rule.orgId ? 'organization' : 'partner',
         orgId: plan.rule.orgId ?? undefined, recurrenceActions: [], pauseResponsesOnEscalation: true,
-      } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId }, {}, tx);
+      } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId },
+      // The legacy rule's own channels, carried over.
+      { heldDeliveryChannelIds: proposed.deliveryChannelIds }, tx);
       created.push({ proposed, monitor });
     }
     const link = await addFeatureLink(policy.id, 'monitors', null, {
@@ -882,7 +886,7 @@ async function validTemplateTarget(owner: Owner, target: NonNullable<ReturnType<
   else {
     const table = target.level === 'site' ? sites : target.level === 'device_group' ? deviceGroups : devices;
     const [row] = await tx.select({ id: table.id, orgId: table.orgId }).from(table).where(eq(table.id, target.targetId)).limit(1);
-    if (!row || row.id !== target.targetId) return false;
+    if (!row || row.orgId === null || row.id !== target.targetId) return false;
     orgId = row.orgId;
   }
   if (owner.orgId) return orgId === owner.orgId;

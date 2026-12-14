@@ -1,8 +1,10 @@
 /** Offline-only durable alert admission. DB preparation and admission never await Redis. */
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { DEFAULT_ALERT_COOLDOWN_MINUTES } from '@breeze/shared';
 import { db, withSystemDbAccessContext } from '../db';
 import { alerts, alertRules, alertTemplates, devices, offlineTransitionEffects as effects, type OfflineEffect } from '../db/schema';
 import { alertRuleOwnershipConditionForOrg, getApplicableRules } from './alertService';
+import { createLifecycleLoader, hasMalformedLegacyCooldownOverride } from './alertLifecycle/resolve';
 import { interpolateTemplate } from './alertConditions';
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
 import { getRedisConnection } from './redis';
@@ -49,6 +51,7 @@ export async function expandOfflineAlertPlan(effect: OfflineEffect): Promise<str
         and(eq(alertRules.targetType, 'device'), eq(alertRules.targetId, device.id)),
       )));
     const plans: OfflineRulePlan[] = [];
+    const loadLifecycle = createLifecycleLoader();
     for (const { rule, template } of rules) {
       const overrides = rule.overrideSettings as Record<string, unknown> | null;
       const conditions = overrides?.conditions ?? template.conditions;
@@ -57,7 +60,10 @@ export async function expandOfflineAlertPlan(effect: OfflineEffect): Promise<str
         ruleId: rule.id, name: rule.name, templateId: template.id,
         conditions, severity: (overrides?.severity as OfflineRulePlan['severity']) ?? template.severity,
         titleTemplate: template.titleTemplate, messageTemplate: template.messageTemplate,
-        cooldownMinutes: (overrides?.cooldownMinutes as number) ?? template.cooldownMinutes,
+        // Throwing here would fail the whole plan and starve this rule's siblings.
+        cooldownMinutes: hasMalformedLegacyCooldownOverride(rule)
+          ? null
+          : (await loadLifecycle({ rule, template, deviceOrgId: device.orgId })).cooldownMinutes,
       });
     }
     // Reuse effective monitor resolution, including disabled attachments,
@@ -132,11 +138,57 @@ async function durableSuppression(effect: OfflineEffect, rule: OfflineRulePlan) 
   return { cooling: summary?.cooling ?? false, flapping: (summary?.triggers ?? 0) + (resolved?.count ?? 0) >= 4, multiplier };
 }
 
+type CachedSuppression = Awaited<ReturnType<typeof readOfflineAlertRedisSuppression>>;
+const NO_CACHED_SUPPRESSION = { cooling: false, flapping: false, multiplier: 1 } as const;
+
+/**
+ * The cache-held cooldown, flap and adaptive state can only add suppression,
+ * so it counts only when PostgreSQL holds an alert for this device and rule
+ * that triggered or resolved recently enough to have produced it: within the
+ * longest adaptive cooldown for a cooldown, ten minutes for flapping, and an
+ * hour for the adaptive multiplier. Cache state with no such alert is ignored.
+ */
+async function corroborateCachedSuppression(
+  effect: OfflineEffect, rule: OfflineRulePlan, cached: CachedSuppression | null,
+): Promise<CachedSuppression> {
+  if (!cached || (!cached.cooling && !cached.flapping && cached.multiplier <= 1)) return NO_CACHED_SUPPRESSION;
+  const cooldownMinutes = rule.cooldownMinutes ?? DEFAULT_ALERT_COOLDOWN_MINUTES;
+  // Activity older than the longest window below cannot corroborate anything,
+  // so both reads are bounded by it, each through an index the bound can use:
+  // alerts triggered since then (device, triggered_at) and closed alerts
+  // resolved since then (the closed-alert index on rule and device).
+  const now = Date.now();
+  const since = new Date(now - Math.max(cooldownMinutes * 4, 60) * 60_000);
+  const [triggered] = await db.select({
+    lastActivityAt: sql<Date | null>`max(${alerts.triggeredAt})`,
+  }).from(alerts).where(and(
+    eq(alerts.deviceId, effect.deviceId), eq(alerts.orgId, effect.orgId), eq(alerts.ruleId, rule.ruleId),
+    gt(alerts.triggeredAt, since),
+  ));
+  const [resolved] = await db.select({
+    lastActivityAt: sql<Date | null>`max(${alerts.resolvedAt})`,
+  }).from(alerts).where(and(
+    eq(alerts.ruleId, rule.ruleId), eq(alerts.deviceId, effect.deviceId), eq(alerts.orgId, effect.orgId),
+    inArray(alerts.status, ['resolved', 'dismissed']), gt(alerts.resolvedAt, since),
+  ));
+  const times = [triggered?.lastActivityAt, resolved?.lastActivityAt]
+    .map((value) => (value ? new Date(value).getTime() : Number.NaN))
+    .filter((value) => !Number.isNaN(value));
+  if (times.length === 0) return NO_CACHED_SUPPRESSION;
+  const age = now - Math.max(...times);
+  return {
+    cooling: cached.cooling && age < cooldownMinutes * 4 * 60_000,
+    flapping: cached.flapping && age < 10 * 60_000,
+    multiplier: age < 60 * 60_000 ? cached.multiplier : 1,
+  };
+}
+
 export async function admitOfflineAlertRule(effect: OfflineEffect): Promise<string[]> {
   const payload = effect.payload;
   if (payload.type !== 'alert-rule') throw new Error('Expected alert rule');
   const { observation, rule } = payload;
-  if (!Number.isInteger(rule.cooldownMinutes) || rule.cooldownMinutes < 0 || rule.cooldownMinutes > 10080) {
+  const { cooldownMinutes } = rule;
+  if (cooldownMinutes === null || !Number.isInteger(cooldownMinutes) || cooldownMinutes < 0 || cooldownMinutes > 10080) {
     throw new Error('Invalid offline alert cooldown');
   }
   const children: string[] = [];
@@ -161,16 +213,17 @@ export async function admitOfflineAlertRule(effect: OfflineEffect): Promise<stri
     const [exists] = await db.select({ id: alertRules.id }).from(alertRules).where(eq(alertRules.id, rule.ruleId));
     if (!exists) return finishOfflineEffect(effect);
     const durable = await durableSuppression(effect, rule);
-    if (durable.cooling || redis?.cooling) return finishOfflineEffect(effect);
+    const cached = await corroborateCachedSuppression(effect, rule, redis);
+    if (durable.cooling || cached.cooling) return finishOfflineEffect(effect);
     const [open] = await db.select({ id: alerts.id }).from(alerts).where(and(
       eq(alerts.deviceId, device.id), eq(alerts.ruleId, rule.ruleId),
       inArray(alerts.status, ['active', 'acknowledged', 'suppressed']),
     )).limit(1);
     if (open) return finishOfflineEffect(effect);
-    const flapping = durable.flapping || redis?.flapping === true;
-    const multiplier = Math.max(durable.multiplier, redis?.multiplier ?? 1);
+    const flapping = durable.flapping || cached.flapping;
+    const multiplier = Math.max(durable.multiplier, cached.multiplier);
     const occurredAt = new Date().toISOString();
-    const cooldownUntil = new Date(new Date(occurredAt).getTime() + rule.cooldownMinutes * multiplier * 60_000);
+    const cooldownUntil = new Date(new Date(occurredAt).getTime() + cooldownMinutes * multiplier * 60_000);
     const alertId = flapping ? null : offlineEffectId(effect.transitionId, 'alert', rule.ruleId);
     if (alertId) {
       const context = {
@@ -181,13 +234,14 @@ export async function admitOfflineAlertRule(effect: OfflineEffect): Promise<stri
       const title = interpolateTemplate(rule.titleTemplate, context);
       const message = interpolateTemplate(rule.messageTemplate, context);
       const [inserted] = await db.insert(alerts).values({
+        ownerKind: 'device',
         id: alertId, ruleId: rule.ruleId,
         ...(rule.monitorId ? { monitorId: rule.monitorId } : {}),
         configPolicyId: null, configItemName: null,
         deviceId: device.id, orgId: device.orgId, severity: rule.severity, title, message,
         status: 'active', triggeredAt: new Date(occurredAt),
         context: { ...context, conditionsMet: prepared.conditionsMet, conditionsNotMet: prepared.conditionsNotMet,
-          cooldownMinutes: rule.cooldownMinutes, templateId: rule.templateId },
+          cooldownMinutes, templateId: rule.templateId },
       }).onConflictDoNothing().returning({ id: alerts.id });
       // Existing stable alert identity means this observation already admitted it,
       // even if it is now resolved; never reconstruct consequences from current config.

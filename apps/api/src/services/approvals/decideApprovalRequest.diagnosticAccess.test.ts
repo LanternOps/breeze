@@ -65,8 +65,10 @@ vi.mock('../../db/schema/diagnosticAccess', () => ({
   },
 }));
 
+// Same predicate as the real helper with ENABLE_2FA on: the session's `mfa` claim.
 vi.mock('../../middleware/auth', () => ({
   isInteractiveUserSession: (auth: any) => auth?.principal?.kind === 'user_session',
+  hasSatisfiedMfa: (auth: any) => auth?.token?.mfa === true,
 }));
 
 vi.mock('../actionIntents/intentService', () => ({
@@ -102,6 +104,15 @@ vi.mock('../permissions', () => ({
   userCanDecideApprovals: vi.fn(() => false),
   canAccessOrg: vi.fn(() => false),
 }));
+// The decider's permissions for a row org (resolved in the org's owning
+// partner in production) go through the mocked getUserPermissions above.
+vi.mock('./deciderPermissions', async () => {
+  const permissions = await import('../permissions');
+  return {
+    getDeciderPermissionsForOrg: vi.fn((userId: string, orgId: string) =>
+      permissions.getUserPermissions(userId, { orgId })),
+  };
+});
 
 vi.mock('../authenticatorAssurance', () => ({
   assertDecisionConsistent: vi.fn(() => undefined),
@@ -136,12 +147,14 @@ vi.mock('../diagnosticAccess/grants', () => ({
   resolveEligibleApprovers: vi.fn(async () => []),
   decideDiagnosticGrantInTx: vi.fn(async () => null),
   auditDiagnosticDecision: vi.fn(async () => undefined),
+  auditDiagnosticSelfApproval: vi.fn(async () => undefined),
 }));
 
 import { db } from '../../db';
 import { assertApprovalAssurance } from '../authenticatorAssurance';
 import {
   auditDiagnosticDecision,
+  auditDiagnosticSelfApproval,
   decideDiagnosticGrantInTx,
   isEligibleApprover,
   resolveEligibleApprovers,
@@ -158,7 +171,8 @@ const AUTH = {
   partnerId: 'partner-123',
   orgId: null,
   user: { id: USER_ID, email: 't@example.com', name: 'Test User', isPlatformAdmin: false },
-  token: { sid: 'sid-1' },
+  // A session signed in with MFA: an approve of these rows needs a second factor.
+  token: { sid: 'sid-1', mfa: true },
   accessibleOrgIds: [],
   canAccessOrg: () => false,
   orgCondition: () => undefined,
@@ -212,6 +226,7 @@ function queueGrantTarget(row: Record<string, unknown> | null) {
 function pendingTarget(overrides: Record<string, unknown> = {}) {
   return {
     orgId: 'org-9',
+    deviceId: 'dev-1',
     status: 'pending_approval',
     deviceOrgId: 'org-9',
     siteId: 'site-1',
@@ -254,6 +269,7 @@ beforeEach(() => {
   vi.mocked(resolveEligibleApprovers).mockResolvedValue([]);
   vi.mocked(decideDiagnosticGrantInTx).mockResolvedValue(null);
   vi.mocked(auditDiagnosticDecision).mockResolvedValue(undefined);
+  vi.mocked(auditDiagnosticSelfApproval).mockResolvedValue(undefined);
   vi.mocked(assertApprovalAssurance).mockResolvedValue({
     requiredLevel: 2,
     decidedAssuranceLevel: 2,
@@ -322,8 +338,10 @@ describe('decideApprovalRequest: diagnostic access grant branch', () => {
         decidedVia: 'session_tap',
       }),
     );
-    expect(auditDiagnosticDecision).toHaveBeenCalledWith(activated, USER_ID, APPROVAL_ID);
+    expect(auditDiagnosticDecision).toHaveBeenCalledWith(activated, USER_ID, APPROVAL_ID, { selfApproved: false });
     expect(order).toEqual(['decideInTx', 'commit', 'audit']);
+    // An approval by someone other than the requester is not a self-approval.
+    expect(auditDiagnosticSelfApproval).not.toHaveBeenCalled();
   });
 
   it('deny path records a deny on the grant and audits it', async () => {
@@ -341,16 +359,19 @@ describe('decideApprovalRequest: diagnostic access grant branch', () => {
       expect.anything(),
       expect.objectContaining({ grantId: GRANT_ID, status: 'denied', reason: 'not needed', deciderUserId: USER_ID }),
     );
-    expect(auditDiagnosticDecision).toHaveBeenCalledWith(denied, USER_ID, APPROVAL_ID);
+    expect(auditDiagnosticDecision).toHaveBeenCalledWith(denied, USER_ID, APPROVAL_ID, { selfApproved: false });
   });
 
-  it('404s diagnostic_access_grant_not_found when the grant (or its device/org) is gone', async () => {
+  it('answers the expiry refusal naming target_removed when the grant (or its device/org) is gone', async () => {
     queueApprovalPrefetch(approvalRow());
     queueGrantTarget(null);
 
     const res = await decideApprovalRequest({ auth: AUTH, id: APPROVAL_ID, status: 'approved' });
 
-    expect(res).toEqual({ httpStatus: 404, body: { error: 'diagnostic_access_grant_not_found' } });
+    expect(res).toEqual({
+      httpStatus: 410,
+      body: { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' },
+    });
     expect(isEligibleApprover).not.toHaveBeenCalled();
     expect(db.transaction).not.toHaveBeenCalled();
   });
@@ -474,7 +495,7 @@ describe('decideApprovalRequest: diagnostic access grant branch', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
-  it('lets a genuine sole operator approve their own grant at L3', async () => {
+  function soleOperatorAt(assurance: Record<string, unknown>) {
     queueApprovalPrefetch(approvalRow({ riskTier: 'critical' }));
     queueGrantTarget(pendingTarget({ requestedByUserId: USER_ID }));
     vi.mocked(resolveEligibleApprovers).mockResolvedValue([USER_ID]);
@@ -483,9 +504,30 @@ describe('decideApprovalRequest: diagnostic access grant branch', () => {
       decidedAssuranceLevel: 3,
       decidedVia: 'webauthn_platform',
       authenticatorDeviceId: 'auth-1',
+      ...assurance,
     } as any);
-    mockDecideTx('approved');
-    vi.mocked(decideDiagnosticGrantInTx).mockResolvedValue(grantRow('active'));
+  }
+
+  it('lets a genuine sole operator approve their own grant with a fresh second factor, recorded before activation', async () => {
+    soleOperatorAt({});
+    const { tx } = mockDecideTx('approved');
+    const order: string[] = [];
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
+      const out = await fn(tx);
+      order.push('commit');
+      return out;
+    });
+    const activated = grantRow('active');
+    vi.mocked(auditDiagnosticSelfApproval).mockImplementation(async () => {
+      order.push('selfApprovalRecord');
+    });
+    vi.mocked(decideDiagnosticGrantInTx).mockImplementation(async () => {
+      order.push('decideInTx');
+      return activated;
+    });
+    vi.mocked(auditDiagnosticDecision).mockImplementation(async () => {
+      order.push('audit');
+    });
 
     const res = await decideApprovalRequest({ auth: AUTH, id: APPROVAL_ID, status: 'approved' });
 
@@ -493,6 +535,72 @@ describe('decideApprovalRequest: diagnostic access grant branch', () => {
     expect(decideDiagnosticGrantInTx).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ grantId: GRANT_ID, status: 'approved', deciderUserId: USER_ID }),
+    );
+    expect(auditDiagnosticSelfApproval).toHaveBeenCalledWith({
+      grantId: GRANT_ID,
+      orgId: 'org-9',
+      deviceId: 'dev-1',
+      deciderUserId: USER_ID,
+      approvalRequestId: APPROVAL_ID,
+      decidedAssuranceLevel: 3,
+      decidedVia: 'webauthn_platform',
+      authenticatorDeviceId: 'auth-1',
+    });
+    expect(auditDiagnosticDecision).toHaveBeenCalledWith(activated, USER_ID, APPROVAL_ID, { selfApproved: true });
+    expect(order).toEqual(['selfApprovalRecord', 'decideInTx', 'commit', 'audit']);
+  });
+
+  it.each([
+    ['a session tap reported at L3', { decidedVia: 'session_tap' }],
+    ['a reused step-up grant', { stepUpGrantReuse: true }],
+  ])('refuses a sole operator self-approve backed by %s', async (_label, assurance) => {
+    soleOperatorAt(assurance);
+
+    const res = await decideApprovalRequest({ auth: AUTH, id: APPROVAL_ID, status: 'approved' });
+
+    expect(res).toEqual({ httpStatus: 403, body: { error: 'step_up_required', requiredLevel: 3 } });
+    expect(auditDiagnosticSelfApproval).not.toHaveBeenCalled();
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses the self-approval when its audit record cannot be written', async () => {
+    soleOperatorAt({});
+    mockDecideTx('approved');
+    vi.mocked(auditDiagnosticSelfApproval).mockRejectedValue(new Error('audit down'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await decideApprovalRequest({ auth: AUTH, id: APPROVAL_ID, status: 'approved' });
+
+    expect(res).toEqual({ httpStatus: 503, body: { error: 'audit_unavailable', retryable: true } });
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(decideDiagnosticGrantInTx).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('refuses an approve from a session without the MFA claim with 403 MFA_REQUIRED, before the ladder or any write; a deny lands', async () => {
+    const noMfa = { ...AUTH, token: { sid: 'sid-1', mfa: false } };
+    queueApprovalPrefetch(approvalRow());
+    queueGrantTarget(pendingTarget());
+
+    const res = await decideApprovalRequest({ auth: noMfa, id: APPROVAL_ID, status: 'approved' });
+
+    expect(res).toEqual({ httpStatus: 403, body: { error: 'MFA required', code: 'MFA_REQUIRED' } });
+    expect(assertApprovalAssurance).not.toHaveBeenCalled();
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(decideDiagnosticGrantInTx).not.toHaveBeenCalled();
+
+    queueApprovalPrefetch(approvalRow());
+    queueGrantTarget(pendingTarget());
+    mockDecideTx('denied');
+    vi.mocked(decideDiagnosticGrantInTx).mockResolvedValue(grantRow('denied'));
+
+    const denied = await decideApprovalRequest({ auth: noMfa, id: APPROVAL_ID, status: 'denied' });
+
+    expect(denied.httpStatus).toBe(200);
+    expect(decideDiagnosticGrantInTx).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ grantId: GRANT_ID, status: 'denied' }),
     );
   });
 

@@ -3,7 +3,7 @@ import { createHmac, randomBytes, randomUUID } from 'crypto';
 import { db, hasDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { captureException } from '../../services/sentry';
 import { remoteSessionStaleCondition } from '../../services/remoteSessionStaleness';
-import { terminalIntentSet } from '../../services/remoteDesktopTerminalIntent';
+import { runTerminalWrite, terminalIntentSet } from '../../services/remoteDesktopTerminalIntent';
 import {
   remoteSessions,
   devices,
@@ -22,6 +22,7 @@ import { RemoteSessionPromptPolicyError } from './consentGate';
 import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
 import { markRequestAuditWritten } from '../../services/auditRequestTracking';
+import { stricterPromptConfig } from '../../services/remoteAccessRestriction';
 
 // ============================================
 // TURN CREDENTIAL GENERATION (RFC 5389 time-limited HMAC)
@@ -65,8 +66,8 @@ export function generateTurnCredentials(scope: TurnCredentialScope): { username:
   return { username, credential, ttlSeconds: ttl, expiresAt: expiry };
 }
 
-export function getIceServers(scope?: TurnCredentialScope): Array<{ urls: string | string[]; username?: string; credential?: string }> {
-  const servers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+export function getIceServers(scope?: TurnCredentialScope, opts?: { relayOnly?: boolean }): Array<{ urls: string | string[]; username?: string; credential?: string }> {
+  const servers: Array<{ urls: string | string[]; username?: string; credential?: string }> = opts?.relayOnly ? [] : [
     { urls: 'stun:stun.l.google.com:19302' }
   ];
 
@@ -246,9 +247,9 @@ export async function expireStaleSessions(orgId: string) {
   // Kill viewer tokens for sessions we just force-ended so a still-valid token
   // can't resurrect them via /viewer/offer (#5). Revocation must ALWAYS run, so
   // capture the expired ids via `.returning()` directly — no duck-type guard.
-  const expired = await db
+  const expired = await runTerminalWrite(() => db
     .update(remoteSessions)
-    .set(terminalIntentSet({ status: 'disconnected', endedAt: now }, 'pending'))
+    .set(terminalIntentSet({ status: 'disconnected', endedAt: now, endReason: 'never_connected' }, 'pending'))
     .where(
       and(
         inArray(remoteSessions.deviceId,
@@ -257,7 +258,7 @@ export async function expireStaleSessions(orgId: string) {
         remoteSessionStaleCondition(now)
       )
     )
-    .returning({ id: remoteSessions.id });
+    .returning({ id: remoteSessions.id }));
   await Promise.all(expired.map((row) => revokeViewerSession(row.id)));
 }
 
@@ -267,16 +268,16 @@ export async function expireStaleSessionsForUser(userId: string) {
   // Kill viewer tokens for sessions we just force-ended so a still-valid token
   // can't resurrect them via /viewer/offer (#5). Revocation must ALWAYS run, so
   // capture the expired ids via `.returning()` directly — no duck-type guard.
-  const expired = await db
+  const expired = await runTerminalWrite(() => db
     .update(remoteSessions)
-    .set(terminalIntentSet({ status: 'disconnected', endedAt: now }, 'pending'))
+    .set(terminalIntentSet({ status: 'disconnected', endedAt: now, endReason: 'never_connected' }, 'pending'))
     .where(
       and(
         eq(remoteSessions.userId, userId),
         remoteSessionStaleCondition(now)
       )
     )
-    .returning({ id: remoteSessions.id });
+    .returning({ id: remoteSessions.id }));
   await Promise.all(expired.map((row) => revokeViewerSession(row.id)));
 }
 
@@ -432,21 +433,36 @@ export type UnsolicitedConsentReason = typeof UNSOLICITED_CONSENT_REASONS[number
  * "the prompt could not be shown") from a version 2 one. Only values the
  * result schema already validated reach here; anything else is omitted.
  */
+/**
+ * #10190 W06: which renderer asked for consent (spec §4 "Audit"). The wire
+ * accepts any bounded token so a future renderer never drops the result; an
+ * unknown one is recorded as 'unknown'.
+ */
+export const CONSENT_RENDERERS = ['assist', 'native', 'headless'] as const;
+export type ConsentRenderer = (typeof CONSENT_RENDERERS)[number] | 'unknown';
+
 export function consentMarkerAuditDetails(result: Record<string, unknown>): {
   consentProtocol: number;
   consentOutcome?: string;
   consentOccupancy?: string;
   consentDetail?: string;
+  consentRenderer?: ConsentRenderer;
 } {
   const details: {
     consentProtocol: number;
     consentOutcome?: string;
     consentOccupancy?: string;
     consentDetail?: string;
+    consentRenderer?: ConsentRenderer;
   } = { consentProtocol: result.consentProtocol === 2 ? 2 : 1 };
   if (typeof result.consentOutcome === 'string') details.consentOutcome = result.consentOutcome;
   if (typeof result.consentOccupancy === 'string') details.consentOccupancy = result.consentOccupancy;
   if (typeof result.consentDetail === 'string') details.consentDetail = result.consentDetail;
+  if (typeof result.consentRenderer === 'string') {
+    details.consentRenderer = (CONSENT_RENDERERS as readonly string[]).includes(result.consentRenderer)
+      ? result.consentRenderer as ConsentRenderer
+      : 'unknown';
+  }
   return details;
 }
 
@@ -515,6 +531,8 @@ export interface RemoteSessionPromptConfig {
   notifyOnEnd: boolean;
   showIndicator: boolean;
   identityLevel: TechnicianIdentityLevel;
+  /** #10190 W06 (OD-5 (c)): the user may end the session from the indicator. */
+  allowUserEndSession: boolean;
 }
 
 // Spec defaults applied when the device positively resolves with no
@@ -524,10 +542,13 @@ export interface RemoteSessionPromptConfig {
 // silently drop a consent requirement the device's policy may carry.
 export const DEFAULT_REMOTE_SESSION_PROMPT_CONFIG: RemoteSessionPromptConfig = {
   mode: 'notify',
-  consentUnavailableBehavior: 'proceed',
+  // Only consulted in consent mode; matches the policy default (block unless
+  // a policy explicitly chooses to proceed).
+  consentUnavailableBehavior: 'block',
   notifyOnEnd: true,
   showIndicator: true,
   identityLevel: 'name_email',
+  allowUserEndSession: true,
 };
 
 // System-scope auth used to resolve the effective config without an org filter.
@@ -567,6 +588,7 @@ const PROMPT_SETTING_KEYS = [
   'notifyOnSessionEnd',
   'showActiveIndicator',
   'technicianIdentityLevel',
+  'allowUserEndSession',
 ] as const;
 
 function linkCarriesPromptSettings(inlineSettings: unknown): boolean {
@@ -582,13 +604,45 @@ async function resolvePromptConfigInCurrentContext(
   if (!effective) {
     throw new RemoteSessionPromptPolicyError(deviceId, 'effective configuration did not resolve');
   }
-  const feature = effective.features?.remote_access;
-  if (!feature) {
-    // Positively established: the device resolved and no remote_access
-    // policy applies to it.
-    return { ...DEFAULT_REMOTE_SESSION_PROMPT_CONFIG };
-  }
+  return promptConfigFromEffective(deviceId, effective);
+}
 
+/**
+ * The prompt config a device gets from one resolved effective configuration:
+ * the winner's settings row (or the defaults when no remote_access policy
+ * applies), narrowed by a restrict-only row. Shared by the session start and
+ * by the views that show an administrator what the device gets. Reads in the
+ * caller's DB context; throws `RemoteSessionPromptPolicyError` when a row
+ * cannot be read. A synthesized defaults layer counts as no winner.
+ */
+export async function promptConfigFromEffective(
+  deviceId: string,
+  effective: {
+    features?: Record<string, { sourcePolicyId: string; sourceLevel?: string } | undefined>;
+    restrictOnlyFeatures?: Record<string, { sourcePolicyId: string } | undefined>;
+  },
+): Promise<RemoteSessionPromptConfig> {
+  const winner = effective.features?.remote_access;
+  const feature = winner && winner.sourceLevel !== 'default' ? winner : undefined;
+  // Positively established when absent: the device resolved and no
+  // remote_access policy applies to it.
+  const base = feature
+    ? await readPromptConfigForPolicy(deviceId, feature.sourcePolicyId)
+    : { ...DEFAULT_REMOTE_SESSION_PROMPT_CONFIG };
+
+  // A remote_access row from a device group keyed on fields the device reports
+  // about itself may only restrict: take the stricter prompt setting, field by
+  // field. Its settings are read the same way, and an unreadable one refuses
+  // the start like any other.
+  const restriction = effective.restrictOnlyFeatures?.remote_access;
+  if (!restriction) return base;
+  return stricterPromptConfig(base, await readPromptConfigForPolicy(deviceId, restriction.sourcePolicyId));
+}
+
+async function readPromptConfigForPolicy(
+  deviceId: string,
+  sourcePolicyId: string,
+): Promise<RemoteSessionPromptConfig> {
   // Find the remote_access feature link for the source policy, then read
   // the normalized settings row keyed on that link. The authoritative
   // values live in config_policy_remote_access_settings (the JSONB on the
@@ -603,6 +657,7 @@ async function resolvePromptConfigInCurrentContext(
       notifyOnSessionEnd: configPolicyRemoteAccessSettings.notifyOnSessionEnd,
       showActiveIndicator: configPolicyRemoteAccessSettings.showActiveIndicator,
       technicianIdentityLevel: configPolicyRemoteAccessSettings.technicianIdentityLevel,
+      allowUserEndSession: configPolicyRemoteAccessSettings.allowUserEndSession,
     })
     .from(configPolicyEffectiveFeatureLinks)
     .leftJoin(
@@ -611,7 +666,7 @@ async function resolvePromptConfigInCurrentContext(
     )
     .where(
       and(
-        eq(configPolicyEffectiveFeatureLinks.configPolicyId, feature.sourcePolicyId),
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, sourcePolicyId),
         eq(configPolicyEffectiveFeatureLinks.featureType, 'remote_access')
       )
     )
@@ -620,7 +675,7 @@ async function resolvePromptConfigInCurrentContext(
   if (!row) {
     throw new RemoteSessionPromptPolicyError(
       deviceId,
-      `remote_access feature link not found for policy ${feature.sourcePolicyId}`
+      `remote_access feature link not found for policy ${sourcePolicyId}`
     );
   }
 
@@ -653,6 +708,9 @@ async function resolvePromptConfigInCurrentContext(
     notifyOnEnd: row.notifyOnSessionEnd ?? DEFAULT_REMOTE_SESSION_PROMPT_CONFIG.notifyOnEnd,
     showIndicator: row.showActiveIndicator ?? DEFAULT_REMOTE_SESSION_PROMPT_CONFIG.showIndicator,
     identityLevel: coerceIdentityLevel(row.technicianIdentityLevel),
+    // NOT NULL in the schema; ?? covers only a row read through a projection
+    // that predates the column.
+    allowUserEndSession: row.allowUserEndSession ?? DEFAULT_REMOTE_SESSION_PROMPT_CONFIG.allowUserEndSession,
   };
 }
 
@@ -820,6 +878,9 @@ export async function buildRemoteSessionPromptPayload(
     consentTimeoutMs: DESKTOP_CONSENT_TIMEOUT_MS,
     notifyOnEnd: promptCfg.notifyOnEnd,
     showIndicator: promptCfg.showIndicator,
+    // #10190 W06: ipc.DesktopPrompt.AllowUserEndSession (omitempty on the
+    // agent: absent = false = no End session action, safe against an old server).
+    allowUserEndSession: promptCfg.allowUserEndSession,
   };
 }
 

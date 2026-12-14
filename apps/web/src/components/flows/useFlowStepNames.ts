@@ -1,0 +1,24 @@
+import { useMemo } from 'react';
+import { isDenied, useFlowLookup } from './flowLookups';
+
+export interface FlowStepNames {
+  scripts: ReadonlyMap<string, string>;
+  channels: ReadonlyMap<string, string>;
+}
+
+function warnUnlessDenied(reason: unknown) {
+  // A viewer without read access to the list falls back to ids by design.
+  if (!isDenied(reason)) console.warn('[useFlowStepNames] showing ids; could not load names', reason);
+}
+
+const toMap = (rows: ReadonlyArray<{ id: string; name: string }>) => new Map(rows.map((r) => [r.id, r.name]));
+
+/**
+ * Script and notification-channel names for the ids a step list shows, from the lists shared across the
+ * Flows pages. A list is requested only when a step references it; a failed load leaves ids (display-only).
+ */
+export function useFlowStepNames(steps: ReadonlyArray<{ tool: string }>): FlowStepNames {
+  const scripts = useFlowLookup('scripts', steps.some((s) => s.tool === 'run_script_on_targets'), warnUnlessDenied);
+  const channels = useFlowLookup('channels', steps.some((s) => s.tool === 'notify'), warnUnlessDenied);
+  return useMemo(() => ({ scripts: toMap(scripts.rows), channels: toMap(channels.rows) }), [scripts.rows, channels.rows]);
+}

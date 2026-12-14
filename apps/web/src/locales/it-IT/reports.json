@@ -12,6 +12,7 @@
         "low": "Bassa",
         "medium": "Media"
       },
+      "customRangeIncomplete": "Scegli una data di inizio e una di fine (prima l'inizio, al massimo 366 giorni di distanza) per applicare un intervallo personalizzato.",
       "dashboardOptions": {
         "capacity": "Pianificazione capacità",
         "operations": "Panoramica operativa",
@@ -31,16 +32,14 @@
       "subtitle": "Insight su flotta e servizi",
       "title": "Analisi",
       "trend": {
-        "operationalHealth": "Stato operativo"
+        "operationalHealth": "Stato operativo",
+        "weekOf": "Settimana del {{date}}"
       },
       "widgets": {
         "alertTable": {
           "count": "Conteggio",
           "severity": "Gravità",
           "title": "Statistiche avvisi"
-        },
-        "capacity": {
-          "title": "Previsione capacità"
         },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} policy valutate",
@@ -61,21 +60,11 @@
           "title": "Sessioni remote"
         },
         "uptime": {
-          "label": "Uptime della flotta",
+          "label": "Online ora",
           "title": "Uptime"
         }
       },
       "dateRangeSelectLabel": "Intervallo di date"
-    },
-    "capacityForecast": {
-      "actual": "Effettivo",
-      "critical": "Critico",
-      "criticalValue": "Critico {{value}}{{unit}}",
-      "current": "Corrente",
-      "description": "Proiezione della capacità basata sull'utilizzo recente",
-      "trend": "Trend",
-      "warnValue": "Avviso {{value}}{{unit}}",
-      "warning": "Avviso"
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile"
@@ -104,6 +93,7 @@
     },
     "gaugeWidget": {
       "criticalValue": "Critico {{value}}",
+      "noData": "Nessun controllo di conformità da valutare",
       "warnValue": "Avviso {{value}}"
     },
     "queryBuilder": {
@@ -114,7 +104,8 @@
         "p95": "P95",
         "sum": "Somma"
       },
-      "description": "Configura metriche e aggregazioni per la dashboard",
+      "coverageNote": "Le query coprono solo i primi {{count}} dispositivi online. I dispositivi offline e il resto di una flotta più grande non sono inclusi.",
+      "description": "Scegli una metrica e un'aggregazione per interrogare i dispositivi online",
       "errors": {
         "failedToExecuteQuery": "Impossibile eseguire la query",
         "noDevicesSelected": "Nessun dispositivo selezionato per la query"
@@ -150,7 +141,16 @@
     "slaComplianceCard": {
       "defaultPeriodLabel": "Ultimi 30 giorni",
       "downtime": "Downtime {{value}}",
+      "exclusions": {
+        "maintenanceApplied": "Finestre di manutenzione escluse",
+        "maintenanceSkipped": "Finestre di manutenzione non escluse: troppi dispositivi da verificare",
+        "maintenanceUnavailable": "Finestre di manutenzione non escluse: stato non disponibile",
+        "none": "Nessuna esclusione",
+        "title": "Esclusioni",
+        "weekends": "Fine settimana esclusi"
+      },
       "incidents": "{{count}} incidenti",
+      "noDevices": "Nessun dispositivo ancora misurato",
       "status": {
         "atRisk": "A rischio",
         "breach": "Violazione",
@@ -158,6 +158,64 @@
       },
       "targetUptime": "Obiettivo {{target}}% uptime",
       "title": "Conformità SLA"
+    },
+    "slaEmptyState": {
+      "create": "Crea definizione SLA",
+      "created": "Definizione SLA creata",
+      "description": "Una definizione SLA stabilisce l'obiettivo di disponibilità con cui questa scheda misura i tuoi dispositivi. Creane una per iniziare a monitorare la conformità.",
+      "errors": {
+        "create": "Impossibile creare la definizione SLA"
+      },
+      "form": {
+        "cancel": "Annulla",
+        "excludeMaintenance": "Escludi i dispositivi in una finestra di manutenzione",
+        "excludeWeekends": "Escludi i fine settimana",
+        "measurementWindow": "Periodo di misurazione",
+        "name": "Nome",
+        "organization": "Organizzazione",
+        "scopeNote": "Misura tutti i dispositivi dell'organizzazione.",
+        "selectOrganization": "Seleziona un'organizzazione",
+        "submit": "Crea",
+        "uptimeTarget": "Obiettivo di disponibilità (%)",
+        "uptimeTargetInvalid": "Inserisci un valore compreso tra 0 e 100.",
+        "windows": {
+          "daily": "Giornaliero",
+          "monthly": "Mensile",
+          "weekly": "Settimanale"
+        }
+      },
+      "noPermission": "Chiedi a un amministratore con accesso alla gestione delle organizzazioni di creare una definizione SLA.",
+      "title": "Nessuna definizione SLA"
+    },
+    "storageRunway": {
+      "title": "Autonomia dello spazio su disco",
+      "description": "Volumi che si prevede si riempiano, prima i più vicini",
+      "windowLabel": "Pieno entro",
+      "windowDays_one": "{{count}} giorno",
+      "windowDays_other": "{{count}} giorni",
+      "windowAll": "Tutti quelli in crescita",
+      "columns": {
+        "device": "Dispositivo",
+        "organization": "Organizzazione",
+        "volume": "Volume",
+        "used": "Usato",
+        "pace": "Ritmo",
+        "projected": "Pieno previsto"
+      },
+      "pacePerMonth": "{{pace}}/mese",
+      "dueNow": "{{date}} (scaduto)",
+      "inDays_one": "{{date}} (tra {{count}} giorno)",
+      "inDays_other": "{{date}} (tra {{count}} giorni)",
+      "asOf": "al {{date}}",
+      "estimated": "Stimato",
+      "estimatedTitle": "Questa previsione si basa in parte su una cronologia stimata: utilizzo precedente all’inizio della registrazione del disco",
+      "empty": "Nessun volume dovrebbe riempirsi in questo periodo",
+      "gathering_one": "{{count}} volume sta ancora raccogliendo la cronologia",
+      "gathering_other": "{{count}} volumi stanno ancora raccogliendo la cronologia",
+      "range": "{{from}}–{{to}} di {{total}}",
+      "previous": "Precedente",
+      "next": "Successivo",
+      "loadError": "Impossibile caricare l’autonomia dello spazio su disco."
     },
     "tableWidget": {
       "filterPlaceholder": "Filtra",
@@ -248,6 +306,19 @@
     },
     "reportEditPage": {
       "backToReports": "Torna ai report",
+      "backupPreview": {
+        "description": "Genera lo snapshot di backup corrente con le opzioni sopra. Viene eseguito solo su richiesta.",
+        "error": "Impossibile generare l'anteprima.",
+        "run": "Genera anteprima",
+        "title": "Anteprima"
+      },
+      "lifecyclePreview": {
+        "title": "Anteprima",
+        "description": "Crea il report del ciclo di vita attuale, con la sezione Archiviazione, con le opzioni sopra. Viene eseguito solo su richiesta.",
+        "run": "Genera anteprima",
+        "error": "Impossibile generare l’anteprima.",
+        "empty": "Nessun computer o altra apparecchiatura corrisponde a questo report."
+      },
       "description": "Aggiorna la configurazione per \"{{name}}\".",
       "errors": {
         "fetchReport": "Impossibile recuperare il report",
@@ -294,6 +365,23 @@
         "otherEquipment": "Altre apparecchiature",
         "recommendations": "Cosa raccomandiamo",
         "replaceNow": "Sostituire ora",
+        "storage": {
+          "asOf": "Previsioni al {{date}}.",
+          "drive": "Unità {{drive}}",
+          "estimated": "Stimato",
+          "estimatedNote": "Stimato: basato in parte su misurazioni dell’unità di sistema precedenti all’inizio della cronologia giornaliera del disco.",
+          "full": "Piena {{when}}",
+          "gathering": "Raccolta della cronologia in corso",
+          "growth": "Crescita {{pace}}",
+          "inUse": "{{used}} di {{total}} in uso",
+          "more_one": "e {{count}} altra.",
+          "more_other": "e altre {{count}}.",
+          "notAvailable": "Le previsioni di archiviazione non sono ancora disponibili. Ogni unità richiede circa tre settimane di cronologia giornaliera.",
+          "nothingProjected": "Nessuna unità dovrebbe riempirsi entro 180 giorni.",
+          "title": "Archiviazione",
+          "within180": "Piene previste tra 91 e 180 giorni",
+          "within90": "Piene previste entro 90 giorni"
+        },
         "unknownAge": "Età sconosciuta"
       },
       "backupStatus": {
@@ -330,14 +418,18 @@
         "technician_time_billability": "Tempo e fatturabilità dei tecnici",
         "ar_aging": "Analisi anzianità crediti (AR aging)",
         "ai_usage_by_client": "Utilizzo dell'IA per cliente",
+        "mrr_renewals": "MRR e rinnovi",
+        "quote_win_rate": "Tasso di successo dei preventivi",
+        "client_profitability": "Redditività per cliente",
+        "ticket_sla_performance": "Prestazioni SLA",
         "backup_status": "Stato dei backup"
       },
       "threatDetection": {
-        "agents": "Endpoint con agente di rilevamento",
         "breezeDevices": "Dispositivi gestiti da Breeze",
         "carriedIn": "Riportati, ancora aperti",
         "coverage": "Limiti di questo rapporto",
-        "devicesWithoutAgent": "Dispositivi gestiti senza agente",
+        "devicesWithAgent": "Dispositivi gestiti con agente di rilevamento",
+        "devicesWithoutAgent": "Dispositivi gestiti senza agente di rilevamento",
         "notMeasured": "N/D",
         "opened": "Rilevamenti segnalati",
         "resolved": "Rilevamenti risolti"
@@ -359,6 +451,29 @@
         "noncompliant": "Non conformi",
         "notMeasured": "N/D",
         "staleEnrolments": "Registrazioni obsolete"
+      },
+      "slaPerformance": {
+        "priority": "Priorità",
+        "ticketsOpened": "Ticket aperti",
+        "firstResponse": "Prima risposta",
+        "resolution": "Risoluzione",
+        "target": "Obiettivo",
+        "measured": "Misurati",
+        "withinSla": "% entro lo SLA",
+        "median": "Mediana",
+        "mean": "Media",
+        "varies": "variabile",
+        "breaches": "Violazioni",
+        "breachCount_one": "{{count}} violazione",
+        "breachCount_other": "{{count}} violazioni",
+        "unavailable": "Non è stato possibile leggere il riepilogo SLA di questa esecuzione, quindi non può essere mostrato qui. Genera di nuovo il report.",
+        "notes": "Cosa viene misurato",
+        "priorities": {
+          "urgent": "Urgente",
+          "high": "Alta",
+          "normal": "Normale",
+          "low": "Bassa"
+        }
       },
       "identityAccess": {
         "notMeasured": "N/D",
@@ -433,6 +548,10 @@
         "technician_time_billability": "Tempo e fatturabilità dei tecnici",
         "ar_aging": "Analisi anzianità crediti (AR aging)",
         "ai_usage_by_client": "Utilizzo dell'IA per cliente",
+        "mrr_renewals": "MRR e rinnovi",
+        "quote_win_rate": "Tasso di successo dei preventivi",
+        "client_profitability": "Redditività per cliente",
+        "ticket_sla_performance": "Prestazioni SLA",
         "backup_status": "Stato dei backup"
       },
       "runsTable": {
@@ -695,6 +814,7 @@
       "emailDistributionList": "Lista di distribuzione email",
       "errors": {
         "generatePreview": "Impossibile generare l'anteprima",
+        "generateReport": "Impossibile generare il report",
         "generic": "Si è verificato un errore",
         "loadLivePreview": "Impossibile caricare l'anteprima live",
         "reportNameRequired": "Il nome del report è obbligatorio.",
@@ -759,6 +879,7 @@
           "os": "OS",
           "owner": "Proprietario",
           "patch_level": "Livello patch",
+          "product_number": "Numero di prodotto",
           "serial": "Seriale",
           "site": "Sito",
           "status": "Stato"
@@ -982,6 +1103,10 @@
         "technician_time_billability": "Tempo e fatturabilità dei tecnici",
         "ar_aging": "Analisi anzianità crediti (AR aging)",
         "ai_usage_by_client": "Utilizzo dell'IA per cliente",
+        "mrr_renewals": "MRR e rinnovi",
+        "quote_win_rate": "Tasso di successo dei preventivi",
+        "client_profitability": "Redditività per cliente",
+        "ticket_sla_performance": "Prestazioni SLA",
         "backup_status": "Stato dei backup"
       },
       "schedules": {
@@ -1055,6 +1180,22 @@
           "name": "Utilizzo dell'IA per cliente",
           "description": "Utilizzo dell'IA della piattaforma per cliente nel periodo: richieste, token, costo Breeze, importo da addebitare in base al profilo di fatturazione del cliente e quanto è già stato fatturato. L'utilizzo incluso e i modelli senza prezzo sono mostrati separatamente, mai sommati."
         },
+        "mrr_renewals": {
+          "name": "MRR e rinnovi",
+          "description": "Ricavi ricorrenti mensili e annuali dei contratti attivi, misurati il giorno in cui il report viene eseguito, con i contratti in rinnovo entro l'orizzonte scelto e ciò che è stato effettivamente fatturato come ricorrente. Un set di totali per valuta, senza conversione."
+        },
+        "quote_win_rate": {
+          "name": "Tasso di successo dei preventivi",
+          "description": "La quota di preventivi inviati che sono stati vinti, contata per opportunità, così un preventivo rivisto e reinviato conta una sola volta. Il tasso principale riguarda solo le opportunità concluse, con il numero di quelle ancora aperte accanto. I valori sono al netto delle imposte, un insieme per valuta, senza conversione."
+        },
+        "ticket_sla_performance": {
+          "name": "Prestazioni SLA",
+          "description": "Tempi di risposta e risoluzione rispetto allo SLA, pronti per il cliente, per priorità e con le violazioni."
+        },
+        "client_profitability": {
+          "name": "Redditività per cliente",
+          "description": "Ricavi fatturati per cliente nel periodo, per fonte (ricorrenti, manodopera, prodotti, IA, altro), con le ore registrate e una stima facoltativa del costo del lavoro basata su un'unica tariffa oraria. I valori che usano quella tariffa sono indicati come stime. Un insieme di totali per valuta, mai convertito."
+        },
         "backup_status": {
           "name": "Report sullo stato dei backup",
           "description": "Stato di backup di ogni dispositivo su Breeze e sui provider di backup collegati, in un’unica istantanea: categorie di copertura, ultimo backup riuscito e cronologia di 28 giorni per dispositivo."
@@ -1066,7 +1207,14 @@
       "groups": {
         "business": "Attività",
         "general": "Generale",
-        "businessDescription": "Numeri interni dell’MSP — rispetto degli SLA, fatturabilità dei tecnici e crediti scaduti — riservati al personale."
+        "businessDescription": "Numeri sull’attività dell’MSP stesso, non sui dispositivi dei clienti — riservati al personale."
+      },
+      "delivery": {
+        "contactsLoading": "Caricamento dei contatti dell’organizzazione…",
+        "contactsFailed": "Impossibile caricare i contatti di questa organizzazione. Puoi comunque aggiungere indirizzi email.",
+        "noContacts": "Questa organizzazione non ha contatti con un indirizzo email.",
+        "removeEmail": "Rimuovi {{email}}",
+        "recipientsFailed": "Il report \"{{name}}\" è stato creato, ma non è stato possibile aggiungere tutti i destinatari. Aggiungili dal report."
       }
     },
     "threatDetectionOptions": {
@@ -1173,6 +1321,52 @@
       "cancel": "Annulla",
       "createReport": "Crea report"
     },
+    "mrrRenewalsOptions": {
+      "runTimeNote": "Questo report è sempre misurato il giorno in cui viene eseguito. Non ci sono periodi o date di riferimento da impostare.",
+      "groupBy": "Raggruppa per",
+      "groupByValues": {
+        "organization": "Organizzazione",
+        "contract": "Contratto"
+      },
+      "renewalHorizon": "Orizzonte di rinnovo",
+      "renewalHorizonOption": "Prossimi {{days}} giorni",
+      "renewalHorizonHelp": "I contratti la cui scadenza cade in questa finestra sono elencati come rinnovi.",
+      "cancel": "Annulla",
+      "createReport": "Crea report"
+    },
+    "quoteWinRateOptions": {
+      "groupBy": "Raggruppa per",
+      "groupByAutomatic": "Automatico: per organizzazione per tutte le organizzazioni, per autore per una singola organizzazione",
+      "groupByValues": {
+        "organization": "Organizzazione",
+        "author": "Autore",
+        "currency": "Valuta"
+      },
+      "periodNote": "Il periodo si riferisce alla data del primo invio del preventivo. Un preventivo rivisto e reinviato conta una sola volta, come una singola opportunità.",
+      "cancel": "Annulla",
+      "createReport": "Crea report"
+    },
+    "ticketSlaPerformanceOptions": {
+      "includeSubjects": "Includi gli oggetti dei ticket",
+      "includeSubjectsHelp": "I report consegnati sono visibili a tutti gli utenti del portale di questa organizzazione. Lascia disattivato, a meno che ogni utente non possa vedere l’oggetto di ogni ticket.",
+      "cancel": "Annulla",
+      "createReport": "Crea report"
+    },
+    "clientProfitabilityOptions": {
+      "groupBy": "Raggruppa per",
+      "groupByDefault": "Predefinito per l'ambito del report",
+      "groupByValues": {
+        "organization": "Organizzazione",
+        "source": "Fonte"
+      },
+      "groupByHelp": "Per impostazione predefinita si raggruppa per organizzazione in un report di tutte le organizzazioni e per fonte per una singola organizzazione.",
+      "laborEnabled": "Stima il costo del lavoro",
+      "laborAmount": "Costo del lavoro per ora",
+      "laborCurrency": "Valuta",
+      "laborHelp": "Un’unica tariffa per tutti i tecnici. I valori che la usano sono indicati come stime.",
+      "cancel": "Annulla",
+      "createReport": "Crea report"
+    },
     "ownerScope": {
       "legend": "Il report copre",
       "allOrganizations": "Tutte le organizzazioni",
@@ -1198,8 +1392,7 @@
         "series": "Un report per organizzazione",
         "seriesHint": "Una definizione, con una copia separata per ogni organizzazione coperta, inviata ai contatti di quella organizzazione.",
         "combined": "Tutte le organizzazioni combinate",
-        "combinedHint": "Un report combinato su tutte le tue organizzazioni, per il tuo team.",
-        "seriesUnavailableType": "Questo tipo di report non può essere inviato come un report per organizzazione."
+        "combinedHint": "Un report combinato su tutte le tue organizzazioni, per il tuo team."
       },
       "schedule": {
         "label": "Frequenza di invio della copia di ogni organizzazione",

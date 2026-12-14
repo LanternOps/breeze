@@ -8,21 +8,24 @@ import { palette, radii, spacing, type } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
 import {
   fetchTickets,
-  selectTicketAssignee,
-  selectTicketQueue,
+  selectTicketListParams,
   selectTickets,
   selectTicketsError,
   selectTicketsLoading,
   setAssignee,
   setQueue,
+  setReplies,
 } from '../../store/ticketsSlice';
 import type { TicketSummary } from '../../services/tickets';
 import type { TicketsStackParamList } from '../../navigation/MainNavigator';
 import { relativeTime } from '../../lib/relativeTime';
+import { requestArrivalCheck } from '../time/arrivalTrigger';
 
 import {
   emptyStateCopy,
   emptyStateKind,
+  hasUnreadReplies,
+  replyFilterLabels,
   isBreached,
   priorityColor,
   priorityLabel,
@@ -59,6 +62,9 @@ function TicketRow({ ticket, onPress }: { ticket: TicketSummary; onPress: () => 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={styles.row}>
       <View style={styles.rowHeader}>
+        {hasUnreadReplies(ticket) ? (
+          <View accessibilityLabel={replyFilterLabels.unread} style={styles.unreadDot} />
+        ) : null}
         {ref ? <Text style={styles.ref}>{ref}</Text> : null}
         <View style={[styles.priorityDot, { backgroundColor: priorityColor(ticket.priority) }]} />
         <Text style={styles.priority}>{priorityLabel(ticket.priority)}</Text>
@@ -86,14 +92,14 @@ export function TicketsScreen() {
   const tickets = useAppSelector(selectTickets);
   const loading = useAppSelector(selectTicketsLoading);
   const error = useAppSelector(selectTicketsError);
-  const queue = useAppSelector(selectTicketQueue);
-  const assignee = useAppSelector(selectTicketAssignee);
+  const params = useAppSelector(selectTicketListParams);
+  const { statusGroup: queue, assignee, replies } = params;
 
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
-    return dispatch(fetchTickets({ statusGroup: queue, assignee }));
-  }, [dispatch, queue, assignee]);
+    return dispatch(fetchTickets(params));
+  }, [dispatch, params]);
 
   useFocusEffect(
     useCallback(() => {
@@ -103,6 +109,9 @@ export function TicketsScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    // #8211: a pull-to-refresh is the technician asking "where am I" — it
+    // bypasses the arrival check's read debounce.
+    requestArrivalCheck(true);
     try {
       await load();
     } finally {
@@ -110,7 +119,7 @@ export function TicketsScreen() {
     }
   }, [load]);
 
-  const empty = emptyStateCopy(queue, assignee);
+  const empty = emptyStateCopy(queue, assignee, replies);
   const emptyKind = emptyStateKind(loading, error);
 
   return (
@@ -138,6 +147,17 @@ export function TicketsScreen() {
         <View style={styles.filterSpacer} />
         <Chip label="Mine" active={assignee === 'me'} onPress={() => dispatch(setAssignee('me'))} />
         <Chip label="All" active={assignee === 'all'} onPress={() => dispatch(setAssignee('all'))} />
+      </View>
+
+      <View style={[styles.filters, styles.replyFilters]}>
+        {(['unread', 'waiting'] as const).map(filter => (
+          <Chip
+            key={filter}
+            label={replyFilterLabels[filter]}
+            active={replies === filter}
+            onPress={() => dispatch(setReplies(replies === filter ? null : filter))}
+          />
+        ))}
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -218,6 +238,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing['4'],
     paddingVertical: spacing['3'],
   },
+  replyFilters: { flexWrap: 'wrap', paddingTop: 0 },
   filterSpacer: { flex: 1 },
   chip: {
     paddingHorizontal: spacing['3'],
@@ -242,6 +263,7 @@ const styles = StyleSheet.create({
   },
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing['2'] },
   ref: { ...type.monoMd, color: palette.dark.textMd },
+  unreadDot: { width: 10, height: 10, borderRadius: radii.full, backgroundColor: palette.brand.base },
   priorityDot: { width: 8, height: 8, borderRadius: radii.full },
   priority: { ...type.meta, color: palette.dark.textMd },
   breach: { ...type.metaCaps, color: palette.deny.base },

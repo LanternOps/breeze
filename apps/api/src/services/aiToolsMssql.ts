@@ -6,6 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import {
   backupChains,
@@ -461,6 +462,9 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
       if (!restoreAuthorization.ok) {
         return JSON.stringify({ error: restoreAuthorization.error, ...(restoreAuthorization.code ? { code: restoreAuthorization.code } : {}) });
       }
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
 
       const metadata =
         snapshot.metadata && typeof snapshot.metadata === 'object' && !Array.isArray(snapshot.metadata)
@@ -544,7 +548,8 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
   // ============================================
 
   registerTool({
-    tier: 2,
+    // W03 (#6757): tier 3 supervised — queues MSSQL_VERIFY on the device.
+    tier: 3,
     domain: 'backup',
     searchHint: 'Microsoft SQL Server backup snapshot verification',
     definition: {

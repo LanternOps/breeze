@@ -5,11 +5,13 @@ import {
   SERVICES_DIR,
   SCHEMA_DIR,
   aiToolsSources,
+  axisReachingFunctions,
   blankComments,
   blankGuardedBlocks,
   delegatesToGuardedHelper,
   enclosingWindow,
   guardedLocalHelpers,
+  handlerWindow,
   matchClose,
   siteAttributableTables,
   tablesWithColumnIn,
@@ -95,6 +97,13 @@ const SITE_AXIS_MARKERS = [
   // site axis, so naming it is naming the site axis.
   'deviceInSiteScope',
   'ticketSiteScopeCondition',
+  // #11677: the list reach of `query_devices` (`aiToolsSiteScope.ts`, via
+  // `resolveSiteAllowedDeviceIds`) and of the `manage_tickets` list action
+  // (`routes/tickets/siteScope.ts`, via `ticketSiteScopeCondition`), moved
+  // into helpers so Wisp's standing state reads the same rows. Naming either
+  // is naming the site axis.
+  'deviceListReachConditions',
+  'ticketListReachConditions',
   // `services/siteScope.ts` — the reports subsystem expresses the SAME axis as
   // a resolved `SiteScopeV1` authority (`{kind:'restricted', siteIds}`) derived
   // from the caller's live grants, rather than as `auth.allowedSiteIds`.
@@ -161,6 +170,11 @@ const CROSS_FILE_GUARDED_DELEGATES: ReadonlyArray<readonly [string, string]> = [
   // `list_time_sync_issues`: `listFleetTimeStatus` names both axes at its entry
   // point (siteScopeCondition + deviceScopeCondition, idempotent with fleetScope).
   ['listFleetTimeStatus', join('timeSync', 'fleet.ts')],
+  // `export_dataset`'s set-based adapters (`aiToolsExportDatasets/*.ts`):
+  // resolves the export's device set through the frozen frame,
+  // `allowedDeviceIds` and `deviceSiteDenied`; behaviour pinned by
+  // `aiToolsExportShared.test.ts`.
+  ['exportDeviceSet', 'aiToolsExportShared.ts'],
 ];
 
 /**
@@ -176,6 +190,49 @@ function verifiedCrossFileDelegates(deviceBlanked = false): string[] {
     if (guardedLocalHelpers(src, namesSiteAxis).includes(fn)) verified.push(fn);
   }
   return verified;
+}
+
+// ------------------------------------------------ shared reach predicates
+
+/**
+ * Shared reach predicates: `[exported function, module path relative to
+ * services/]`. A predicate of a shared access module that a tool's query
+ * applies in the same statement, so the REST routes and the tools keep ONE
+ * rule rather than a tool-local copy that can drift from it.
+ *
+ * Verified like `CROSS_FILE_GUARDED_DELEGATES`, never trusted on its word, but
+ * through the module's own chain (`axisReachingFunctions`): the predicate
+ * counts while it reaches a SITE marker through same-file functions of its
+ * module. Take the site axis out of the module and the predicate stops
+ * counting; take the predicate out of the tool's query and the call site is
+ * reported. Both are pinned by the tests below.
+ */
+const SHARED_REACH_PREDICATES: ReadonlyArray<readonly [string, string]> = [
+  // The incident tools' admission (`findIncidentWithAccess`, `list_incidents`):
+  // `incidentAccessConditions` → `incidentDeviceReachCondition` →
+  // `deviceInReach` → `siteScopeCondition` + `deviceScopeCondition`, the same
+  // rule GET /incidents and GET /incidents/:id apply.
+  ['incidentAccessConditions', 'incidentAccess.ts'],
+  ['incidentDeviceReachCondition', 'incidentAccess.ts'],
+];
+
+/**
+ * @param deviceBlanked as for `verifiedCrossFileDelegates`.
+ * @param mutate applied to each module source first (mutation controls only).
+ */
+function verifiedSharedReachPredicates(deviceBlanked = false, mutate: (src: string) => string = (src) => src): string[] {
+  const verified: string[] = [];
+  for (const [fn, rel] of SHARED_REACH_PREDICATES) {
+    let src = mutate(blankComments(readFileSync(join(SERVICES_DIR, rel), 'utf8')));
+    if (deviceBlanked) src = blankDeviceGuarded(src);
+    if (axisReachingFunctions(src, namesSiteAxis).includes(fn)) verified.push(fn);
+  }
+  return verified;
+}
+
+/** The verified out-of-file helpers a table-scan call site may delegate to. */
+function tableScanHelpers(deviceBlanked = false): string[] {
+  return [...verifiedCrossFileDelegates(deviceBlanked), ...verifiedSharedReachPredicates(deviceBlanked)];
 }
 
 // --------------------------------------------- site-attributable tables
@@ -194,6 +251,25 @@ const AI_TOOLS_SOURCES = aiToolsSources();
  * write one, it is a gap, not an exception.
  */
 const SITE_TABLE_EXCEPTIONS: readonly string[] = [
+  // Full-control W12 (#6782, quorum QW7). `manage_software_deployments` `deploymentOutsideDeviceAxis`: reads the device
+  // ids of ONE deployment only to check them against a device-bound session's exact-device allowlist (an extra, stricter
+  // axis); it returns a boolean, and the deployment itself is then read through the route's own site-scoped services.
+  'aiToolsSoftwareDeployments.ts:deploymentResults#0',
+  // Full-control W13 PR B (#6783, W13-D8). `manage_support_sessions`: Quick Support sessions and their temporary
+  // devices live in the partner's hidden Quick Support org, which has no site of the caller's. The tool refuses every
+  // site- or device-restricted session before any read (scopeDenied) and pins the partner in SQL; the device and
+  // remote-session reads only probe the online / live status of the session devices just read.
+  'aiToolsSupportSessions.ts:supportSessions#0',
+  'aiToolsSupportSessions.ts:devices#0',
+  'aiToolsSupportSessions.ts:remoteSessions#0',
+  // Full-control W11 (#6781). `manage_access_reviews` `isScopeMember`: an existence check that a create's
+  // `reviewerId` is a member of the review's own partner or org (W11-D7). Only reached after `reviewOwner`, which
+  // refuses every site- or device-restricted session; it selects no member data.
+  'aiToolsAccessReviews.ts:organizationUsers#0',
+  // `manage_pam_rules` `otherAutoApproveRule`: the W11-D3 safety count of the org's auto-approving rules,
+  // deliberately across EVERY site (a stricter answer than the caller's own view), run inside the write's
+  // transaction after the target rule passed `ruleSiteDenied`. Returns a boolean; selects no rule content.
+  'aiToolsPamRules.ts:pamRules#0',
   // `markBackupJobDispatchFailed` / `markRestoreJobFailed`: internal status
   // writes keyed by a job id the SAME handler just created — no caller input,
   // nothing to attribute to a site.
@@ -313,7 +389,7 @@ function scanSource(
 function unguardedSiteTableCalls(opts: { reachable?: boolean } = {}): { all: string[]; total: number } {
   const all: string[] = [];
   let total = 0;
-  const crossFile = verifiedCrossFileDelegates(opts.reachable === true);
+  const crossFile = tableScanHelpers(opts.reachable === true);
   for (const file of AI_TOOLS_SOURCES) {
     const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
     const { hits, total: n } = scanSource(file, src, { ...opts, crossFile });
@@ -418,11 +494,13 @@ describe('contract: the site axis is reachable for a caller with no device axis'
 /** REVIEWED EXCEPTIONS — tools whose optional id genuinely needs no site axis. */
 const OPTIONAL_SITE_ARG_EXCEPTIONS: readonly string[] = [
   // FALSE POSITIVE of the same-file scan: `export_dataset` fans out to
-  // per-dataset adapters in `aiToolsExportDatasets.ts`, each of which narrows
-  // (the device-scoped ones call `verifyDeviceAccess` per device). One adapter
-  // per dataset rather than a single read model, so it does not fit
-  // `CROSS_FILE_GUARDED_DELEGATES` either. Pinned by
-  // `aiToolsExportDatasets.test.ts`.
+  // per-dataset adapters in `aiToolsExportDatasets.ts` and the adapter
+  // directory `aiToolsExportDatasets/`, each of which narrows (the device-scoped
+  // ones call `verifyDeviceAccess` per device; the set-based ones resolve their
+  // devices through `exportDeviceSet`). One adapter per dataset rather than a
+  // single read model, so the tool itself does not fit
+  // `CROSS_FILE_GUARDED_DELEGATES`. Pinned by `aiToolsExportDatasets.test.ts`
+  // and `aiToolsExportShared.test.ts`.
   'aiToolsExport.ts:export_dataset',
   // `m365_query_sites`' `siteId` is a Microsoft Graph composite SHAREPOINT site
   // id read live from the customer tenant — unrelated to `sites.id` and to the
@@ -483,10 +561,11 @@ function scanOptionalArgTools(
     const declared = [...props.matchAll(/\b(deviceIds?|siteIds?)\s*:/g)].map((d) => d[1]!);
     if (declared.every((d) => new RegExp(`'${d}'`).test(required))) continue;
     total++;
-    // Handler window: from `handler` to the next tool definition's `name:`.
+    // Handler window: from `handler` to the next tool definition's `name:`,
+    // following a `handler: <identifier>` reference to its body (#8600).
     nameRe.lastIndex = handlerIdx;
     const next = nameRe.exec(src);
-    const window = src.slice(handlerIdx, next ? next.index : src.length);
+    const window = handlerWindow(src, handlerIdx, next ? next.index : src.length);
     nameRe.lastIndex = handlerIdx;
     if (namesSiteAxis(window) || delegatesToGuardedHelper(window, helpers)) continue;
     unguarded.push(`${file}:${m[1]!}`);
@@ -536,6 +615,32 @@ describe('contract: every cross-file site delegate is actually verified', () => 
 
   it('each entry still narrows on the no-device-axis path', () => {
     expect(verifiedCrossFileDelegates(true)).toHaveLength(CROSS_FILE_GUARDED_DELEGATES.length);
+  });
+});
+
+describe('contract: every shared reach predicate reaches the site axis in its own module', () => {
+  it('each SHARED_REACH_PREDICATES entry resolves to a site-axis chain', () => {
+    expect(verifiedSharedReachPredicates()).toHaveLength(SHARED_REACH_PREDICATES.length);
+  });
+
+  it('each entry still narrows on the no-device-axis path', () => {
+    expect(verifiedSharedReachPredicates(true)).toHaveLength(SHARED_REACH_PREDICATES.length);
+  });
+
+  it('an entry stops counting once its module no longer applies the site axis', () => {
+    const noSiteAxis = (src: string) => src.replace(/\bsiteScopeCondition\b/g, 'unscopedCondition');
+    expect(verifiedSharedReachPredicates(false, noSiteAxis)).toEqual([]);
+  });
+
+  it('the incident by-id read is covered only while its query applies the shared predicate', () => {
+    const file = 'aiToolsIncident.ts';
+    const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
+    const withoutPredicate = src.replace(/\bincidentAccessConditions\(/g, 'unscopedConditions(');
+    for (const reachable of [false, true]) {
+      const crossFile = tableScanHelpers(reachable);
+      expect(scanSource(file, src, { reachable, crossFile }).hits).not.toContain(`${file}:incidents#0`);
+      expect(scanSource(file, withoutPredicate, { reachable, crossFile }).hits).toContain(`${file}:incidents#0`);
+    }
   });
 });
 
@@ -907,6 +1012,47 @@ describe('scanner: the optional-argument scan discriminates the optional-id shap
       });
     `);
     expect(scanOptionalArgTools('f.ts', src)).toEqual({ unguarded: [], total: 1 });
+  });
+
+  // #8600: `run_script` registers `handler: runScriptHandler`, a module-level
+  // const. The window used to stop at the reference, so the handler's
+  // per-device `verifyDeviceAccess` calls were invisible and the tool read as
+  // unguarded the moment its schema stopped requiring `deviceIds`.
+  const referencedHandlerTool = (handlerName: string, helpers: string) => blankComments(`
+    ${helpers}
+    registerTool({
+      definition: {
+        name: 'fixture_tool',
+        input_schema: {
+          type: 'object',
+          properties: { deviceIds: { type: 'array' }, groupId: { type: 'string' } },
+          required: [],
+        },
+      },
+      handler: ${handlerName},
+    });
+  `);
+
+  it('a `handler: <identifier>` reference is followed to its same-file body', () => {
+    const src = referencedHandlerTool('fixtureHandler', `
+      const fixtureHandler: AiTool['handler'] = async (input, auth, context) => {
+        for (const id of input.deviceIds) await verifyDeviceAccess(id, auth);
+        return 'ok';
+      };
+    `);
+    expect(scanOptionalArgTools('f.ts', src)).toEqual({ unguarded: [], total: 1 });
+  });
+
+  it('following the reference does not borrow a NEIGHBOUR\'s marker', () => {
+    // The referenced body is unguarded; a different same-file const is guarded.
+    // Only the identifier the tool registers may clear it.
+    const src = referencedHandlerTool('fixtureHandler', `
+      const otherHandler: AiTool['handler'] = async (input, auth) => verifyDeviceAccess(input.deviceId, auth);
+      const fixtureHandler: AiTool['handler'] = async (input, auth) => {
+        return db.select().from(alerts);
+      };
+    `);
+    expect(scanOptionalArgTools('f.ts', src)).toEqual({ unguarded: ['f.ts:fixture_tool'], total: 1 });
   });
 
   it('a site marker named only in a COMMENT does not clear the tool', () => {

@@ -93,6 +93,18 @@ export function CreateTicketForm({
   );
 
   const draftRequestedRef = useRef(false);
+  // The form unmounts on an item switch and on Cancel. A create that settles
+  // afterwards updates no state of its own; its outcome still goes to the
+  // pane's callbacks, which drop it when the pane has moved to another email
+  // (TechPane checks the rendered item), so a dismissal on the same email
+  // still reports a failure.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (draftRequestedRef.current || !org) return;
@@ -158,23 +170,26 @@ export function CreateTicketForm({
         requester,
         followUpOf: null,
       });
-      setSuccess(
-        result.alreadyExisted
-          ? `This email already has a ticket — ${result.ticket.internalNumber ?? result.ticket.id}.`
-          : 'Ticket created.',
-      );
+      if (mountedRef.current) {
+        setSuccess(
+          result.alreadyExisted
+            ? `This email already has a ticket — ${result.ticket.internalNumber ?? result.ticket.id}.`
+            : 'Ticket created.',
+        );
+      }
       onDone(result);
     } catch (err) {
       if (err instanceof TechApiError && err.status === 409 && err.code === 'message_linked_elsewhere') {
         // Same recovery affordance LinkEmailAction gives this 409: show the
         // winner ticket instead of a generic banner.
+        if (!mountedRef.current) return;
         const body = err.body as { ticket?: unknown } | null;
         setLinkedElsewhere((body?.ticket ?? null) as AddinTicketSummary | null);
         return;
       }
       onBanner(err instanceof TechApiError ? `Failed to create ticket (${err.code}).` : 'Failed to create ticket.');
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   }
 

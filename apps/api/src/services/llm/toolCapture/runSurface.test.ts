@@ -14,13 +14,14 @@ import { CAPTURE_SURFACES, type CaptureSurface } from './surfaces';
 import { buildBreezeSdkTools, listChatSurfaceToolNames } from '../../aiAgentSdkTools';
 import { AI_SYSTEM_PROMPT_TAIL } from '../../aiAgentSystemPrompt';
 
-import { composeStaticSystemPrompt } from '../../aiToolIndex';
+import { composeConstrainedSystemPrompt, composeStaticSystemPrompt } from '../../aiToolIndex';
+import { CHAT_MINIMAL_TOOLS, PROFILE_PREFIX_TOKENS } from '../../aiModels/toolProfiles';
 import { buildScriptBuilderSystemPrompt } from '../../scriptBuilderPrompt';
 import { buildHelperSystemPrompt } from '../../helperAiAgent';
 import { getHelperAllowedTools } from '../../helperToolFilter';
 import { buildAgentRunSystemPrompt } from '../../aiAgents/runnerPrompt';
 import { HELPER_CAPTURE_FIXTURE, AGENT_CAPTURE_FIXTURE } from './promptFixtures';
-import { SDK_CHILD_HOST_CONTEXT_GUARDS } from '../sdkChildEnvGuards';
+import { SDK_CHILD_HOST_CONTEXT_GUARDS, SDK_PERMISSION_MODE } from '../sdkChildEnvGuards';
 
 /** An async generator standing in for the SDK's `query()` return value. */
 async function* messages(items: unknown[]): AsyncGenerator<unknown> {
@@ -73,17 +74,38 @@ describe('runSurfaceCapture', () => {
       const expected = buildHelperSystemPrompt({ ...HELPER_CAPTURE_FIXTURE, permissionLevel });
       // Every capability in the builder is gated by this list. Check the whole
       // list (including tools with no prose capability) against SDK permissions.
-      for (const tool of getHelperAllowedTools(permissionLevel)) {
+      for (const tool of getHelperAllowedTools(permissionLevel, HELPER_CAPTURE_FIXTURE.requestsAvailable)) {
         expect(surface.allowedTools, `${surface.id}: ${tool}`).toContain(`mcp__breeze__${tool}`);
       }
       expect(expected).toContain('## Your Capabilities');
       expect(getCaptureSystemPrompt(surface)).toBe(expected);
       expect(getCaptureSystemPrompt(surface)).not.toContain('## Available Tools by Domain');
       queryMock.mockReturnValueOnce(messages([]));
-      await runSurfaceCapture({ ...baseOpts, surface });
+      const capture = await runSurfaceCapture({ ...baseOpts, surface });
+      expect(capture.registeredToolNames).not.toContain('propose_request');
       expect(queryMock.mock.lastCall![0].options.systemPrompt).toBe(expected);
     },
   );
+
+  it('registers the offered proposal with a deny-bound capture handler', async () => {
+    const surface = CAPTURE_SURFACES['helper-basic-requests'];
+    expect(surface).toBeDefined();
+    queryMock.mockReturnValueOnce(messages([]));
+    const capture = await runSurfaceCapture({ ...baseOpts, surface });
+    expect(capture.registeredToolNames).toContain('propose_request');
+    const registry = queryMock.mock.lastCall![0].options.mcpServers.breeze.instance._registeredTools;
+    expect(registry.propose_request).toBeDefined();
+    const result = await registry.propose_request.handler({ subject: 'Printer', summary: 'Offline' }, {});
+    expect(result.isError).toBe(true);
+  });
+
+  it('reserves proposals for personal Assist sessions when capturing technician chat', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const capture = await runSurfaceCapture({ ...baseOpts, surface: CAPTURE_SURFACES.chat });
+    const options = queryMock.mock.lastCall![0].options;
+    expect(capture.registeredToolNames).not.toContain('propose_request');
+    expect(options.allowedTools).not.toContain('mcp__breeze__propose_request');
+  });
 
   it('sends the production full agent prompt with synthetic context', async () => {
     const surface = CAPTURE_SURFACES['agent-full'];
@@ -169,10 +191,13 @@ describe('runSurfaceCapture', () => {
         resume: 'prior-session',
         systemPrompt: composeStaticSystemPrompt(listChatSurfaceToolNames()),
         settingSources: [],
+        // #11817: the production mode; ToolSearch runs under it without an allow entry.
+        permissionMode: SDK_PERMISSION_MODE,
         thinking: { type: 'disabled' },
         persistSession: true,
       }),
     });
+    expect(queryMock.mock.lastCall![0].options.allowedTools).not.toContain('ToolSearch');
   });
 
   it('sends adaptive thinking + effort medium for a current model, never disabled (#7587)', async () => {
@@ -307,5 +332,52 @@ describe('runSurfaceCapture', () => {
         })).rejects.toThrow(/only.*chat/);
       },
     );
+  });
+});
+
+describe('exposure-aware capture: --profile (#11395)', () => {
+  it('chat --profile minimal registers exactly the curated set + set_device_context, the compact prompt, no tool search', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const result = await runSurfaceCapture({ ...baseOpts, profile: 'minimal', toolSearchOverride: 'on' });
+    const expected = [...CHAT_MINIMAL_TOOLS, 'set_device_context'].sort();
+    expect(result.registeredToolNames).toEqual(expected);
+    const options = queryMock.mock.lastCall![0].options;
+    expect([...options.allowedTools].sort()).toEqual(expected.map((n) => `mcp__breeze__${n}`));
+    expect(options.systemPrompt).toBe(composeConstrainedSystemPrompt(expected));
+    expect(options.tools).toEqual([]);
+    expect(result.profile).toBe('minimal');
+    expect(result.advertisedPrefixTokens).toBe(PROFILE_PREFIX_TOKENS.chat.minimal);
+  });
+
+  it('without --profile the capture is unchanged (no profile field)', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const result = await runSurfaceCapture(baseOpts);
+    expect(result.profile).toBeUndefined();
+    expect(result.registeredToolNames.length).toBeGreaterThan(100);
+  });
+});
+
+describe('runSurfaceCapture onRawMessage', () => {
+  it('is called once per SDK message, in order, beside the observer', async () => {
+    const stream = [
+      { type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'hi' }] } },
+      { type: 'user', message: { content: [] } },
+      { type: 'result', subtype: 'success', num_turns: 1 },
+    ];
+    queryMock.mockReturnValueOnce(messages(stream));
+    const seen: unknown[] = [];
+    const result = await runSurfaceCapture({ ...baseOpts, onRawMessage: (m) => seen.push(m) });
+    expect(seen).toEqual(stream);
+    expect(result.observation.result).not.toBeNull();
+  });
+});
+
+describe('runSurfaceCapture toolExamples', () => {
+  it('threads toolExamples into the server options without changing registered tools', async () => {
+    queryMock.mockReturnValueOnce(messages([]));
+    const off = await runSurfaceCapture({ ...baseOpts, toolExamples: 'off' });
+    queryMock.mockReturnValueOnce(messages([]));
+    const auto = await runSurfaceCapture({ ...baseOpts, toolExamples: 'auto' });
+    expect(off.registeredToolNames).toEqual(auto.registeredToolNames);
   });
 });

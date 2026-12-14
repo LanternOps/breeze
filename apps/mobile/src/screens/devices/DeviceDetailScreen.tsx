@@ -20,6 +20,7 @@ import { Spinner } from '../../components/Spinner';
 import { reportInternalError } from '../../lib/errorReporting';
 import { osLabel } from '../../lib/osLabel';
 import { relativeTime } from '../../lib/relativeTime';
+import { StartChatSheet } from './StartChatSheet';
 import { formatCountLabel, formatDetailValue, formatIpValue, formatOsVersionValue } from './deviceDetailFields';
 
 interface Props {
@@ -478,17 +479,20 @@ export function DeviceDetailScreen({ route }: Props) {
           border={theme.border}
           brand={theme.brand}
         />
-        <ActionButton
-          label="Wake"
-          onPress={() => handleAction('wake')}
-          loading={actionLoading === 'wake'}
-          disabled={actionLoading !== null}
-          textHi={theme.textHi}
-          bg={theme.bg2}
-          border={theme.border}
-          brand={theme.brand}
-        />
+        {device.status !== 'online' && device.wakeAvailability?.show !== false && (
+          <ActionButton
+            label="Wake"
+            onPress={() => handleAction('wake')}
+            loading={actionLoading === 'wake'}
+            disabled={actionLoading !== null}
+            textHi={theme.textHi}
+            bg={theme.bg2}
+            border={theme.border}
+            brand={theme.brand}
+          />
+        )}
       </View>
+      <StartChatSheet key={device.id} deviceId={device.id} hostname={device.hostname || device.name} offline={offline} />
     </ScrollView>
   );
 }

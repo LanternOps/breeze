@@ -271,6 +271,12 @@ const _agentGuardrailCheckFields: Record<keyof ReturnType<typeof checkAgentGuard
   // #7906: the payload a chat read-only event_logs_query dispatches with.
   // Never set for an agent run (checkAgentGuardrails strips the chat opt-in).
   pinnedEventLogsQuery: true,
+  // #12453: the System / Setup browse_device_event_log read a chat call
+  // dispatches with. Never set for an agent run (the chat opt-in is stripped).
+  pinnedDeviceEventLogRead: true,
+  // #10973: a chat-only Security query under the grant switch. Never set for an
+  // agent run (checkAgentGuardrails strips the flag).
+  wispUnattendedRead: true,
   // Human-readable approval blurb only — see TOOLS_ECHOING_PROSE_INTO_APPROVAL_TEXT.
   description: false,
 };
@@ -312,7 +318,13 @@ function authorityVerdict(verdict: ReturnType<typeof checkAgentGuardrails>): {
  * screen — a reviewed decision, never a silent one. Authority is unaffected
  * either way; that is what the parity sweep above proves.
  */
-const TOOLS_ECHOING_PROSE_INTO_APPROVAL_TEXT: string[] = ['manage_startup_items'];
+const TOOLS_ECHOING_PROSE_INTO_APPROVAL_TEXT: string[] = [
+  'manage_startup_items',
+  // Wisp W07: the approval text quotes the request's reason and, for a bulk
+  // ticket reply, the EXACT message that will be sent — the approver must read
+  // it (w00 A30). Agents are denied launch_specialist outright anyway.
+  'launch_specialist',
+];
 
 beforeEach(() => {
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
@@ -967,6 +979,7 @@ describe('K. hostile ticket content — bounded context and device-less shadow d
           + PII_MARKER,
         status: 'open',
         priority: 'urgent',
+        ticketType: 'incident',
         category: 'security',
         tags: ['injection-attempt'],
         dueDate: null,

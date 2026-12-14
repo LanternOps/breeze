@@ -27,6 +27,17 @@ func NewPatchManager(providers ...PatchProvider) *PatchManager {
 	}
 }
 
+// SetFeatureUpdatePolicy hands the ring's Windows feature-release decision to
+// every provider that filters on it (FeatureUpdatePolicySetter). Providers
+// without the method are left alone.
+func (m *PatchManager) SetFeatureUpdatePolicy(policy FeatureUpdatePolicy) {
+	for _, provider := range m.providers {
+		if setter, ok := provider.(FeatureUpdatePolicySetter); ok {
+			setter.SetFeatureUpdatePolicy(policy)
+		}
+	}
+}
+
 // Scan aggregates available patches from all providers.
 func (m *PatchManager) Scan() ([]AvailablePatch, error) {
 	patches, _, err := m.ScanWithCoverage()
@@ -38,6 +49,8 @@ func (m *PatchManager) Scan() ([]AvailablePatch, error) {
 // ErrScanSkipped (couldn't run, e.g. winget without a user helper session) or
 // failed with an error is NOT covered: its previously reported patches must
 // not be treated as gone just because this scan didn't include them (#2217).
+// A provider that returned *ScanDegradedError contributes the patches it found
+// but is likewise not covered, and its error is returned (#13263).
 func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 	var patches []AvailablePatch
 	covered := make([]string, 0, len(m.providers))
@@ -46,6 +59,14 @@ func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 	for _, provider := range m.providers {
 		providerPatches, err := provider.Scan()
 		if errors.Is(err, ErrScanSkipped) {
+			continue
+		}
+		var degraded *ScanDegradedError
+		if errors.As(err, &degraded) {
+			// Report what was found, but do not count the provider as
+			// covered and keep the error with the result (#13263).
+			errs = append(errs, fmt.Errorf("%s %w", provider.ID(), err))
+			patches = append(patches, m.decorateAvailable(provider.ID(), providerPatches)...)
 			continue
 		}
 		if err != nil {
@@ -66,6 +87,28 @@ func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 
 // Install installs a patch by ID.
 func (m *PatchManager) Install(patchID string) (InstallResult, error) {
+	return m.InstallWithHook(patchID, nil)
+}
+
+// BeforeInstallFunc is called once per patch immediately before a provider
+// mutates the system for it — after the provider's own "already installed /
+// no longer offered" detection and any download. category is the provider's
+// normalized category for the update ("definitions", "security", ...), or ""
+// when the provider does not know it. #4609 W07 takes its System Restore
+// checkpoint here.
+type BeforeInstallFunc func(category string)
+
+// HookedInstaller is implemented by providers that can call a
+// BeforeInstallFunc at their true mutation boundary (WindowsUpdateProvider).
+type HookedInstaller interface {
+	InstallWithHook(patchID string, before BeforeInstallFunc) (InstallResult, error)
+}
+
+// InstallWithHook is Install with a before-mutation hook. A provider that
+// implements HookedInstaller calls it itself (and not at all for a patch it
+// skips); any other provider gets it called with an empty category
+// immediately before its Install. A nil hook is plain Install.
+func (m *PatchManager) InstallWithHook(patchID string, before BeforeInstallFunc) (InstallResult, error) {
 	providerID, localID, err := m.splitPatchID(patchID)
 	if err != nil {
 		return InstallResult{}, err
@@ -76,7 +119,15 @@ func (m *PatchManager) Install(patchID string) (InstallResult, error) {
 		return InstallResult{}, fmt.Errorf("unknown patch provider: %s", providerID)
 	}
 
-	result, err := provider.Install(localID)
+	var result InstallResult
+	if hooked, ok := provider.(HookedInstaller); ok && before != nil {
+		result, err = hooked.InstallWithHook(localID, before)
+	} else {
+		if before != nil {
+			before("")
+		}
+		result, err = provider.Install(localID)
+	}
 	if err != nil {
 		return InstallResult{}, err
 	}

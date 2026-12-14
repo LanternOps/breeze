@@ -81,10 +81,36 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `POST` | `/devices/:id/move-org` | Relocate a device to a different organization within the same partner. Requires an interactive user session (API keys are refused), an MFA-assured session, and — when two-factor authentication is enabled — a single-use step-up grant for operation `device_move_org` (`POST /auth/mfa/step-up`) bound to the exact device, destination and currency acknowledgement; otherwise `403 STEP_UP_REQUIRED`. See [Moving a Device to Another Organization](/features/devices/#moving-a-device-to-another-organization). |
 | `POST` | `/devices/:id/commands` | Send command to device. Rejects a duplicate `refresh_inventory` with `409 ALREADY_PENDING`. |
 | `POST` | `/devices/bulk/commands` | Send the same command to many devices. Returns `commands`, `skipped`, and `failed` arrays. |
+| `GET` | `/devices/attention-counts?ids=…` | Open alert and ticket counts for up to 100 devices at once (the devices list's **Attention** column). Comma-separated ids; more than 100 is refused. |
 | `GET` | `/devices/:id/billing` | Which contract line, if any, bills this device. Requires **partner or system scope** plus both `devices:read` and `contracts:read`. Returns the covering contract and line with how it matched (organization-wide, site, role, or group), or a reason the device is not billable. A device-group evaluation failure is reported as an error rather than as "not covered". |
 | `DELETE` | `/devices/:id` | Decommission device |
+| `GET` | `/devices/:id/placement` | Physical placement (room, rack, rack unit, height in U). Requires `devices:read` |
+| `PUT` | `/devices/:id/placement` | Set the placement; an all-`null` body removes it. Requires `devices:write` and MFA |
+| `DELETE` | `/devices/:id/placement` | Remove the placement. Requires `devices:write` and MFA |
+| `GET` | `/devices/:id/disks/history` | Per-drive daily disk history and a forecast computed on read. Query `range` (`30d`, `90d`, `1y`, `all`; default `90d`) or `startDate` and `endDate` (`YYYY-MM-DD`, together, at most 3650 days). Requires `devices:read`. See [Disk Space Over Time](/features/disk-space-over-time/#api-reference) |
 
 `GET /devices` supports a cursor-based paging mode in addition to the legacy `page`/`limit` shape. Pass `cursor`, `sort` (`hostname` / `lastSeen` / `enrolled`), `sortDir`, `limit` (max 1000), and optional filters like `orgIds`, `siteIds`, `groupIds`, `includeDecommissioned`, and `includeTotal`. The response carries `{ devices, nextCursor, limit, total? }`; pass `nextCursor` back as `cursor` to fetch the next page. The list payload also exposes `mainAgentSilentSince` and `watchdogStatus` per device so callers can render the **Agent silent (watchdog OK)** badge described in [Agent Watchdog](/features/watchdog/).
+
+### Start chat
+
+[Start chat](/features/endpoint-messaging/) creates a Breeze Assist request and a ticket in the device's organization, assigned to the caller. Use an interactive user session with `endpoint_messages:send` and `tickets:write`. The POST also requires multi-factor authentication.
+
+1. Call `GET /devices/:id/assist-recipients`. A successful lookup returns `{ available: true, recipients: [{ ref, displayName, signedInNow?, openRequests: [{ ticketId, number, subject }] }] }`. The list covers eligible OS accounts that used Breeze Assist on the device in the last 30 days, with signed-in accounts first.
+2. Send `POST /devices/:id/assist-requests` with JSON `{ recipientRef, subject, message, clientNonce }`. Pass the chosen account's opaque `ref` as `recipientRef`. Supply a subject of up to 120 characters (use an empty string to derive it from the message), a message of 1 to 10,000 characters and a new UUID for `clientNonce`.
+3. A new request returns `201 { ticketId, ticketNumber, requestId, commentId, created: true }`. The message is the first public comment. Retry the same submission with the same nonce to get the original IDs and `200` with `created: false`.
+
+When Start chat is unavailable, the lookup returns `200 { available: false, reason, recipients: [] }`. The `reason` is `no_permission`, `requests_off`, `messaging_off`, `agent_unsupported` or `no_recipient`.
+
+| Status | Start chat `error` | Meaning |
+|---|---|---|
+| `403` | `human_session_required` | Both endpoints require an interactive user session. |
+| `404` | `not_found` | The device is missing or inaccessible. |
+| `409` | `requests_off`, `messaging_off`, `agent_unsupported` | The POST rechecks request availability, endpoint messaging and agent support. |
+| `409` | `recipient_changed` | The server rechecked the account at submission and could no longer match it. Fetch the recipients again. |
+| `409` | `nonce_conflict` | The nonce conflicts with a previous submission on this device. |
+| `429` | `rate_limited` | The caller exceeded the start limit. |
+
+`POST /endpoint-messages/conversations` refuses new ticket-less chats with `409 { error: "chat_retired" }`. Replaying an existing conversation ID for the same device and caller still returns `200`. Read earlier chats with `GET /endpoint-messages/conversations?deviceId=<uuid>` (`hasText` indicates whether message text remains) and `GET /endpoint-messages/conversations/:id`.
 
 ## Partners & Organizations
 
@@ -108,28 +134,38 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/orgs/sites` | List sites |
+| `GET` | `/orgs/sites` | List sites (`?search=` filters by name) |
 | `POST` | `/orgs/sites` | Create site |
 | `GET` | `/orgs/sites/:id` | Get site details |
-| `PATCH` | `/orgs/sites/:id` | Update site |
+| `PATCH` | `/orgs/sites/:id` | Update site. Also accepts `latitude`/`longitude` (both or neither) and `geofenceRadiusM`; requires `sites:write` and MFA |
+| `POST` | `/orgs/sites/:id/location` | Pin the site's coordinate and optional 50–1000 m geofence radius from the field. Requires `sites:set_location`, deliberately no MFA; audited as `site.location_set`. See [Site location](/reference/organizations-and-sites/#site-location) |
 | `DELETE` | `/orgs/sites/:id` | Delete site |
 
 ## Device Groups
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/groups` | List groups |
+| `GET` | `/groups` | List groups; `ownerScope=organization` (default), `partner`, or `all` |
+| `GET` | `/groups/unconverted-saved-filters` | List saved filters with conversion blockers or evaluation failures in the caller's accessible organizations; optional `orgId` narrows to one of them (the web client sends the pinned organization). Requires `devices:read` |
 | `GET` | `/groups/:id` | Get group details |
-| `POST` | `/groups` | Create group (static or dynamic) |
-| `PATCH` | `/groups/:id` | Update group |
+| `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only); a static group's `deviceIds` holds at most 500 (`400` `TOO_MANY_DEVICES` above it), and `filterConditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `PATCH` | `/groups/:id` | Update group; `filterConditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`); a rule change that moves the group into or out of [review](/features/device-groups/#saving-a-group-into-or-out-of-review) answers `409` `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` until re-sent with `confirmReviewChange: [{ groupId, direction, revision }]`; leaving review without a signed-in person answers `403` `REVIEW_EXIT_REQUIRES_PERSON` |
 | `DELETE` | `/groups/:id` | Delete group |
 | `GET` | `/groups/:id/devices` | List devices in group |
-| `POST` | `/groups/:id/devices` | Add devices to group |
+| `POST` | `/groups/:id/devices` | Add up to 500 devices to a static group; body `{ deviceIds }`; more answer `400` with `code: "TOO_MANY_DEVICES"` and add none |
 | `DELETE` | `/groups/:id/devices/:deviceId` | Remove device from group |
+| `POST` | `/groups/:id/devices/remove` | Remove up to 500 devices from a static group; body `{ deviceIds }`; answers 200 with one outcome per device (`removed`, `not_member`, `forbidden`); more answer `400` `TOO_MANY_DEVICES` |
 | `POST` | `/groups/:id/preview` | Preview dynamic group membership |
 | `POST` | `/groups/:id/devices/:deviceId/pin` | Pin device to dynamic group |
 | `DELETE` | `/groups/:id/devices/:deviceId/pin` | Unpin device |
 | `GET` | `/groups/:id/membership-log` | Group membership change log |
+| `GET` | `/groups/:id/admissions` | The review list of a [reviewed group](/features/device-groups/#reviewed-groups). Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`. Requires `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }` |
+| `POST` | `/groups/:id/admissions` | Admit, dismiss, remove, undismiss or keep devices of a reviewed group; body `{ action, deviceIds (1 to 1000), groupRevision }`. Requires a signed-in person (not an API key), MFA, `devices:write` and `devices:execute`. Answers `{ results: [{ deviceId, outcome }] }`; a stale `groupRevision` answers `409` `GROUP_REVISION_CHANGED`, a group that is not reviewed `409` `GROUP_NOT_REVIEWED` |
+| `POST` | `/groups/execution-verdicts` | What an execution feature does with each of up to 20 groups; body `{ groupIds, policyId? }`. Requires `devices:read` |
+
+`GET /groups/unconverted-saved-filters` returns `{ data: Array<{ id, orgId, name, description, conditions, reason, details }>, truncated, nextCursor, retryStateAvailable }`. The `reason` is `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed`, or `classification_failed` (the check itself failed; `details` holds the error). `id_conflict` includes an ID already used by a device group in another organization. The `details` field is an array of strings. At most 500 unconverted filters are examined per request, ordered by organization and ID; `truncated` is `true` when more exist, and `nextCursor` is then an opaque string to pass as `cursor` for the next page (`null` otherwise). A malformed `cursor` returns `400`; a cursor only sets a position and never widens the organizations listed. A check that fails for a transient reason (a lock, a timeout or a lost database connection) fails the request instead of returning a partial list. For a partner caller, `orgId` lists only that organization, and an organization outside the caller's access returns `403`; an organization-scoped caller always gets its own organization. An `orgId` that is not a UUID returns `400`. `retryStateAvailable` is `false` when the job's retry state (Redis) cannot be read; filters whose last conversion attempt failed may then be missing from `data`.
+
+`POST /groups/execution-verdicts` takes `{ groupIds: string[] (1 to 20 UUIDs), policyId?: string }` and returns `{ data: Array<{ groupId, execution, policyEffect? }> }`, one entry per distinct group id in request order. `execution` is the verdict of the execution-target judge that scripts, automations, deployments and execution-gated policy features use: `{ source: 'members', memberCount }` when a feature runs on the group's stored members, or `{ source: 'refused', reason, fields?, causeGroupId?, memberCount }` when it runs on none. `reason` is `refused_fields` (the rules use a field the device reports about itself; `fields` names them), `unavailable` (a referenced group is not found or belongs to another owner), `cycle`, `limit`, `unexplained_members` or `unreadable_rules`; `causeGroupId` is the group in the reference graph that decided. When that is a group the requested group's rules reference and the caller cannot read it (for example, a group bound to a site outside the caller's sites), the answer is still `refused`, with `reason: 'unavailable'` and no `fields` or `causeGroupId`. A group the caller cannot read, or an unknown id, answers `{ source: 'refused', reason: 'unavailable', memberCount: 0 }`. `memberCount` counts the stored members in the organizations the caller can access. Group list, read and save answers carry `execution`: `source` (`members`, `admissions` or `refused`), `memberCount` and, for a reviewed group, `admitted`, `proposed` and `removalProposed`; a redacted partner group shows `null`. With `policyId`, each entry carries `policyEffect: { skips, applies }`: the policy's feature types that do not apply through the group (its execution-gated features, when the group is refused) and those that do. A policy the caller cannot read returns `404`.
 
 ## Tags
 
@@ -186,7 +222,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `GET` | `/api-keys/:id` | Get API key |
 | `PATCH` | `/api-keys/:id` | Update API key |
 | `DELETE` | `/api-keys/:id` | Revoke API key |
-| `POST` | `/api-keys/:id/rotate` | Rotate API key |
+| `POST` | `/api-keys/:id/rotate` | Rotate API key. Only the key's creator can rotate it (`403 API_KEY_CREATOR_REQUIRED` for anyone else, who can still revoke it). See [API Keys](/reference/api-keys/) |
 
 ## Partner API (Service Principals)
 
@@ -195,10 +231,42 @@ key (`X-API-Key: brz_sp_…`), not a user JWT. Reads are cursor-paginated
 exports; the provisioning writes let migration scripts and integrations
 create tenancy unattended — no MFA challenge is involved because no human is.
 Each route requires the listed scope on the principal.
+A principal is bounded by its owner, the admin who created it: every request
+re-checks that the owner is still a partner member with all-organization
+access whose current role grants every scope the principal holds, or, for a
+principal a platform administrator created without being a partner member,
+that the owner is still a platform administrator (see
+[Who can manage a partner service principal](/reference/api-keys/#who-can-manage-a-partner-service-principal)).
+The full contract (response envelope, cursors, idempotency, enrollment keys)
+is in the repository's
+[Partner API guide](https://github.com/LanternOps/breeze/blob/main/docs/integrations/partner-api.md).
+Open-source projects that already use these routes are listed in the
+[Community Ecosystem](/features/community-ecosystem/).
+
+### Scope presets
+
+When you create a service principal (**Settings → Service principals**), the
+dialog offers task-named presets. A preset only fills in the scope checkboxes;
+you can still add or remove scopes before saving, and the principal does not
+record which preset you started from. Each scope is listed with a one-line
+description of what it exposes.
+
+| Preset | Scopes selected |
+|---|---|
+| Read-only documentation / asset sync (the default) | `organizations:read`, `sites:read`, `devices:read`, `inventory:read`, `configuration:read`, `scripts:read`, `backup-configuration:read`, `custom-fields:read` |
+| Tenant provisioning | The read-only set above, plus `organizations:write`, `sites:write`, `enrollment-keys:write`. `enrollment-keys:write` requires an expiry and at least one source IP or CIDR. |
+| Alert feed | `organizations:read`, `alerts:read` |
+| Ticketing integration | `organizations:read`, `tickets:read`, `tickets:write` |
+| AI / MCP client | `ai:read`. Add `ai:write` or `ai:execute` only if the client needs them; `ai:execute_admin` is never pre-selected. |
+| Custom | None. Choose each scope yourself. |
+
+### Endpoints
+
+Each route requires the listed scope on the principal.
 
 | Method | Path | Scope | Description |
 |---|---|---|---|
-| `GET` | `/partner-api/organizations` | `organizations:read` | Export organizations |
+| `GET` | `/partner-api/organizations` | `organizations:read` | Export organizations, including `externalLinks: [{ system, externalId, label }]` (empty array when none). Link insert, exported-field update, or deletion advances the org watermark so incremental polls re-emit it. |
 | `GET` | `/partner-api/sites` | `sites:read` | Export sites |
 | `GET` | `/partner-api/devices` | `devices:read` | Export devices |
 | `GET` | `/partner-api/device-inventory` | `inventory:read` | Export device inventory |
@@ -211,11 +279,16 @@ Each route requires the listed scope on the principal.
 | `GET` | `/partner-api/backup-configurations` | `backup-configuration:read` | Export backup configuration |
 | `GET` | `/partner-api/custom-fields` | `custom-fields:read` | Export custom field definitions |
 | `GET` | `/partner-api/custom-field-values` | `custom-fields:read` | Export custom field values |
-| `GET` | `/partner-api/alerts` | `alerts:read` | Latest-state alert feed with signed cursor and checkpoint |
+| `GET` | `/partner-api/alerts` | `alerts:read` | Latest-state alert feed with signed cursor and checkpoint. The feed does not report deletions: once the operator enables alert retention (`ALERT_RETENTION_ENFORCE`), closed alerts past its window (`ALERT_RETENTION_DAYS`, default 365) are removed without a tombstone, so keep your own copy if you need older history |
+| `POST` | `/partner-api/alerts/:id/acknowledge` | `alerts:write` | Acknowledge an active alert as the principal. No body or `{}`; repeated acknowledgment returns `200` with `changed: false`. No alert content is returned. |
+| `POST` | `/partner-api/alerts/:id/resolve` | `alerts:write` | Resolve an active, acknowledged, or suppressed alert as the principal. Optional `note` (max 2,000 characters); repeated resolution returns `200` with `changed: false`. No alert content is returned. |
+| `PUT` | `/partner-api/alerts/:id/external-ticket` | `alerts:write` | Set the caller's reference: `{ externalId, externalUrl?, externalNumber? }`. HTTPS URL only, max 2,048 characters; ids/numbers are trimmed, 1–255 characters; control characters other than newlines/tabs are rejected. Unknown keys return `400`. Optional fields may be null; omission clears them. `201` on create; `200` on replacement or identical input (`changed: false`). |
+| `DELETE` | `/partner-api/alerts/:id/external-ticket` | `alerts:write` | Delete only the caller's reference. Idempotent `200 { schemaVersion: "1", deleted: boolean }`. |
+| `GET` | `/partner-api/alerts/:id/external-tickets` | `alerts:read` | Read all principals' references and PSA mappings from connections owned by the viewing partner or alert's org. Returns `{ schemaVersion: "1", data: [...] }`. |
 | `GET` | `/partner-api/tickets` | `tickets:read` | Latest-state ticket feed with signed cursor and checkpoint; soft-deletes arrive as tombstones. Filters: `orgId`, `status`, `priority`, `assigneeId`, `externalId` (this principal's ref). |
 | `GET` | `/partner-api/tickets/ids` | `tickets:read` | Reconciliation list of live ticket ids + `changeVersion` in the accessible set, keyset-paged. |
-| `GET` | `/partner-api/tickets/:id` | `tickets:read` | Read one ticket (404 outside the principal's partner/organizations, or when soft-deleted). |
-| `GET` | `/partner-api/tickets/:id/comments` | `tickets:read` | The ticket's comments and feed entries in creation order, keyset-paged; edits change `revision`, deletes are tombstones. |
+| `GET` | `/partner-api/tickets/:id` | `tickets:read` | Read one ticket (404 outside the principal's partner/organizations, or when soft-deleted). Here and in the feed, `source` can be `portal`, `email`, `alert`, `manual`, `api`, `ai` or `assist` (Breeze Assist). Every ticket record carries `mergedIntoTicketId` and `mergedAt`: both are set when this ticket was merged into another, and the record is then read-only; both are `null` otherwise. |
+| `GET` | `/partner-api/tickets/:id/comments` | `tickets:read` | The ticket's comments and feed entries in creation order, keyset-paged; edits change `revision`, deletes are tombstones. Includes every internal note on the ticket (`isPublic: false`), whoever wrote it; forward only `isPublic: true` comments to end customers. |
 | `GET` | `/partner-api/device-status` | `device-status:read` | Live device status, last-seen time and agent version, keyset-paged with a signed cursor. No `updatedSince` or checkpoint; poll the full list |
 | `POST` | `/partner-api/organizations` | `organizations:write` | Create an organization under the principal's partner. Enforces the partner's `maxOrganizations` cap (409 when reached). Body: `name`, `slug`, `type?`, `status?` (`active`/`trial`). |
 | `POST` | `/partner-api/sites` | `sites:write` | Create a site. `orgId` must be in the principal's accessible organizations (403 otherwise). Body: `orgId`, `name`, `timezone?`, `address?`, `contact?`. |
@@ -225,12 +298,43 @@ Each route requires the listed scope on the principal.
 | `PATCH` | `/partner-api/contracts/:id` | `contracts:write` | Update header fields. Schedule fields (`billingTiming`, `intervalMonths`, `startDate`) are draft-only. |
 | `POST` | `/partner-api/contracts/:id/lines` | `contracts:write` | Add a line. Same field rules as the human editor. |
 | `PATCH` | `/partner-api/contracts/:id/lines/:lineId` | `contracts:write` | Patch a line, including `manualQuantity`. |
-| `DELETE` | `/partner-api/contracts/:id/lines/:lineId` | `contracts:write` | Remove a line. This is contract contents, not tenancy deletion. |
-| `POST` | `/partner-api/tickets` | `tickets:write` | Create a ticket (`source` is always `api`). `orgId` must be in the principal's accessible organizations. Supports `X-Idempotency-Key`; `409 EXTERNAL_ID_CONFLICT` names the ticket already holding `externalTicketId` for this integration (`existingTicketId`, `existingDeleted`). |
+| `DELETE` | `/partner-api/contracts/:id/lines/:lineId` | `contracts:write` | Remove a line. This is contract contents, not tenancy deletion. Responds `{ "data": { "ok": true, "retired": <boolean> } }`; `retired` is `true` when a block-hours line with billing history was retired instead of deleted. |
+| `POST` | `/partner-api/tickets` | `tickets:write` | Create a ticket (`source` is always `api`). `orgId` must be in the principal's accessible organizations. Optional UUID `alertId` links an alert in that org with `created_from`, atomically with the ticket. Supports `X-Idempotency-Key`; `409 EXTERNAL_ID_CONFLICT` names the ticket already holding `externalTicketId` for this integration (`existingTicketId`, `existingDeleted`). `submitterEmail` is stored as given and is not verified. |
 | `PATCH` | `/partner-api/tickets/:id` | `tickets:write` | Update fields (not status/assignee, never SLA targets). Unknown keys are rejected. |
 | `POST` | `/partner-api/tickets/:id/status` | `tickets:write` | Change status (`status` or `statusId`, `resolutionNote` required when resolving). |
 | `POST` | `/partner-api/tickets/:id/assign` | `tickets:write` | Assign (`assigneeId`, or `null` to unassign). |
 | `POST` | `/partner-api/tickets/:id/comments` | `tickets:write` | Add a comment; `isPublic` is required (a public comment emails the requester). Supports `X-Idempotency-Key`. |
+
+Alert external references are namespaced by principal: one reference per
+principal and alert, with the same external ticket allowed on several alerts.
+PUT/DELETE cannot change another principal's reference. Partner-level viewers
+can read every principal's references plus mappings from their partner's or the
+alert organization's PSA connections. Org-scoped users and org-owned webhooks
+see only mappings from PSA connections owned by the alert's organization with
+no partner owner; they do not see partner-principal references or partner-owned
+PSA connection mappings. An identical PUT performs no write or audit,
+and repeated DELETE returns `deleted: false`. Neither requires an
+`X-Idempotency-Key`. PUT responds with `{ schemaVersion: "1", changed, data }`;
+`data` contains `alertId`, `orgId`, `partnerServicePrincipalId`, `externalId`,
+nullable `externalUrl`/`externalNumber`, and ISO `createdAt`/`updatedAt`.
+GET items contain `source` (`partner_api` or `psa`), nullable
+`partnerServicePrincipalId`, `externalId`, nullable `externalUrl`,
+`externalNumber`, `state`, ISO `createdAt`, and nullable ISO `updatedAt`.
+All three routes return `404 partner_alert_not_found` for unknown or
+out-of-reach alerts and `403` without the required scope. PUT/DELETE share the
+default 120/hour write budget.
+
+When creating a ticket with `alertId`, an unknown or out-of-reach alert returns
+`404 partner_alert_not_found`; an alert in another accessible org returns
+`422 partner_ticket_alert_org_mismatch`. A failure rolls back the ticket,
+external reference, alert link, and idempotency claim together. Reusing the
+same `X-Idempotency-Key` with a different `alertId` returns
+`409 partner_tickets_idempotency_key_reused`.
+
+Organization export `externalLinks` entries have string `system` and
+`externalId`, plus nullable string `label`. They are limited to the exporting
+partner, sorted by `system` and `externalId`, and read in the same snapshot as
+the org record. Deleting the last link re-emits the org with an empty array.
 
 Tenancy provisioning is deliberately **create-only**: there are no `DELETE` routes
 for organizations, sites, or enrollment keys, and organization deletion remains
@@ -266,6 +370,13 @@ Every export response carries a `schemaVersion` (currently `"1"`). Within one
   making a nullable field non-null or a non-null field nullable, or changing what
   an existing field means.
 
+One exception within schema `"1"`: from v0.124.0, patch feature settings in the
+configuration export no longer carry `autoApprove`, `autoApproveSeverities`,
+`autoApproveDeferralDays` or `apps`, because policy-level patch auto-approve was
+retired (it lives only on the Update Ring, whose `appRules` carries the per-app
+rules). The keys are absent, not empty, so every exported patch policy's
+revision changes once after the upgrade.
+
 **Consumers must ignore keys they do not recognize.** A client that rejects a
 whole page on an unknown key breaks on the next Breeze release that adds a field.
 If you validate responses strictly, validate the fields you read and strip the
@@ -280,6 +391,7 @@ schemas in
 | `GET` | `/alerts` | List alerts |
 | `GET` | `/alerts/summary` | Alert summary counts |
 | `GET` | `/alerts/:id` | Get alert details |
+| `GET` | `/alerts/:id/external-tickets` | Read external tickets using the usual alert read permission, organization and site scope. Org-scoped users see only org-owned PSA mappings, never partner-principal refs or partner-owned PSA mappings; partner-level viewers also see those refs and their partner’s PSA mappings. Returns `404` when the alert is not accessible. |
 | `POST` | `/alerts/:id/acknowledge` | Acknowledge alert. Valid only from `active`; returns `409` if the alert left that status first (another user, or the auto-resolve sweep, got there first) |
 | `POST` | `/alerts/:id/resolve` | Resolve alert. Returns `409` if the alert already reached a terminal status |
 | `POST` | `/alerts/:id/suppress` | Suppress alert. Returns `409` if the alert already reached a terminal status |
@@ -356,29 +468,43 @@ correlation endpoints remain active.
 | `POST` | `/scripts` | Create script |
 | `PUT` | `/scripts/:id` | Update script |
 | `DELETE` | `/scripts/:id` | Delete script |
-| `POST` | `/scripts/:id/execute` | Execute on device(s) |
+| `POST` | `/scripts/:id/execute` | Execute on device(s) or device groups |
 | `GET` | `/scripts/:id/executions` | List executions |
 | `GET` | `/scripts/executions/:id` | Get execution details |
 | `POST` | `/scripts/executions/:id/cancel` | Cancel execution |
 
+`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. From v0.132.0, for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
+
+| Status | Code | Meaning |
+|---|---|---|
+| `403` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | A partner user without access to all organizations named their partner's group. |
+| `400` | `PARTNER_GROUP_TARGET_UNSUPPORTED` | An organization user or system scope named a partner-wide group. |
+| `404` | `GROUP_NOT_FOUND` | A group does not exist or is not accessible (one message for both, including another partner's group). `groupIds` lists them. |
+| `400` | `NO_TARGETS` | Every group was refused as an execution target, or the groups have no members. |
+| `400` | `TOO_MANY_TARGETS` | The groups resolve to more than 500 devices. Includes `count` and `perGroupCounts`; nothing is dispatched. |
+
+See [Running on device groups](/features/scripts/#running-on-device-groups) for resolution rules and audit entries.
+
 ## Script Library
+
+**Deprecated.** These endpoints will be removed; use the Scripts API under `/scripts`. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/script-library/categories` | List categories |
-| `POST` | `/script-library/categories` | Create category |
-| `GET` | `/script-library/categories/:id` | Get category |
-| `PATCH` | `/script-library/categories/:id` | Update category |
-| `DELETE` | `/script-library/categories/:id` | Delete category |
-| `GET` | `/script-library/tags` | List script tags |
-| `POST` | `/script-library/tags` | Create tag |
-| `DELETE` | `/script-library/tags/:id` | Delete tag |
-| `GET` | `/script-library/scripts/:id/versions` | List script versions |
-| `POST` | `/script-library/scripts/:id/versions` | Create new version |
-| `POST` | `/script-library/scripts/:id/rollback/:versionId` | Rollback to version |
-| `GET` | `/script-library/templates` | List templates |
-| `POST` | `/script-library/from-template/:templateId` | Create script from template |
-| `GET` | `/script-library/scripts/:id/usage-stats` | Script usage statistics |
+| `GET` | `/script-library/categories` | List categories (deprecated) |
+| `POST` | `/script-library/categories` | Create category (deprecated) |
+| `GET` | `/script-library/categories/:id` | Get category (deprecated) |
+| `PATCH` | `/script-library/categories/:id` | Update category (deprecated) |
+| `DELETE` | `/script-library/categories/:id` | Delete category (deprecated) |
+| `GET` | `/script-library/tags` | List script tags (deprecated) |
+| `POST` | `/script-library/tags` | Create tag (deprecated) |
+| `DELETE` | `/script-library/tags/:id` | Delete tag (deprecated) |
+| `GET` | `/script-library/scripts/:id/versions` | List script versions (deprecated) |
+| `POST` | `/script-library/scripts/:id/versions` | Create new version (deprecated) |
+| `POST` | `/script-library/scripts/:id/rollback/:versionId` | Rollback to version (deprecated) |
+| `GET` | `/script-library/templates` | List templates (deprecated) |
+| `POST` | `/script-library/from-template/:templateId` | Create script from template (deprecated) |
+| `GET` | `/script-library/scripts/:id/usage-stats` | Script usage statistics (deprecated) |
 
 ## Automations
 
@@ -387,12 +513,39 @@ correlation endpoints remain active.
 | `GET` | `/automations` | List automations |
 | `GET` | `/automations/runs/:runId` | Get automation run |
 | `GET` | `/automations/:id` | Get automation |
-| `POST` | `/automations` | Create automation |
-| `PATCH` | `/automations/:id` | Update automation |
+| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `DELETE` | `/automations/:id` | Delete automation |
 | `POST` | `/automations/:id/trigger` | Trigger automation |
 | `POST` | `/automations/:id/run` | Run automation immediately |
 | `GET` | `/automations/:id/runs` | List runs for automation |
+
+## Flows
+
+Flow routes are mounted only when `FLOWS_ENABLED` is on; with it off they all answer `404`. Editing routes work on a flow's draft document. A flow in status `draft`, `disabled` or `paused` can be edited; an enabled flow must be disabled first.
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `POST` | `/flows` | `automations.read` and `automations.write` | Create a draft. Body `{ document, ownerScope?, orgId?, slug? }`, where `ownerScope` is `organization` (default) or `partner`. Returns `201 { flow, validation }`. No MFA. |
+| `PUT` | `/flows/:id` | `automations.read` and `automations.write` | Replace a draft's document. Body `{ document, expectedVersion }`. Returns `200 { flow, validation }`. No MFA. |
+| `DELETE` | `/flows/:id` | `automations.delete` | Delete a draft. Body `{ expectedVersion }`. Returns `204` with no body. Requires MFA. |
+| `POST` | `/flows/validate` | `automations.read` | Validate a document without saving. Body `{ document, ownerScope?, orgId?, flowId? }`. Always `200 { validation }`, whether the document is valid or not. With `flowId`, the owner comes from the stored flow. |
+
+`expectedVersion` is required on `PUT` and `DELETE`: send the version you loaded. A request without it is a `400`, and a stale value is a `409 version_conflict`. Delete is only for a draft that was never published and never converted from a Job; any other flow answers `409 { error: "flow_has_history" }` (with `conversionId` or `automationId` when they apply).
+
+A partner-wide ("all organizations") flow also needs the caller to be allowed to manage partner-wide policies for create, update and delete; otherwise the answer is `403 { error: "partner_wide_forbidden" }`. An organization-scoped token acting on a partner-wide flow gets `404`, not `403`.
+
+| Status | Body | Meaning |
+|---|---|---|
+| `400` / `403` | `{ error: "owner_invalid", message }` | The owner could not be resolved (`403` when access is denied). |
+| `404` | `{ error: "flow_not_found" }` | No such flow, or not visible to the caller. |
+| `409` | `version_conflict` | `expectedVersion` is stale. |
+| `409` | `flow_not_draft` | The flow is enabled; disable it before editing. |
+| `409` | `slug_unavailable`, `slug_conflict` | The slug is taken or collides with another flow. |
+| `409` | `flow_has_history` | Delete refused: the flow was published or converted. |
+| `422` | `{ error: "invalid", validation }` | The document is invalid (`invalid_slug` is also `422`). |
+
+Breeze AI's `draft_flow` tool follows the same version rule: an update without `expectedVersion` still works for now but returns an `expected_version_required_soon` warning, and a later release will refuse it. See [Flows](/features/flows/) for the editor.
 
 ## Patching
 
@@ -431,13 +584,12 @@ Platform-admin scope. Backs the third-party application patching catalog and AI 
 
 ### Patch Policies
 
+**Deprecated.** Read-only. Use patch settings on configuration policies and Update Rings (`/update-rings`). See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/patch-policies` | List patch policies |
-| `POST` | `/patch-policies` | Create policy |
-| `GET` | `/patch-policies/:id` | Get policy |
-| `PATCH` | `/patch-policies/:id` | Update policy |
-| `DELETE` | `/patch-policies/:id` | Delete policy |
+| `GET` | `/patch-policies` | List patch policies (deprecated) |
+| `GET` | `/patch-policies/:id` | Get policy (deprecated) |
 
 ## Security
 
@@ -572,11 +724,13 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `GET` | `/software/catalog/search` | Search catalog |
 | `GET` | `/software/catalog/:id/versions` | List versions |
 | `POST` | `/software/catalog/:id/versions` | Add version |
+| `POST` | `/software/catalog/:id/versions/uploads` | Start a chunked installer upload (then `PUT` chunks and complete). The session belongs to the catalog item's owner; on a partner-wide package it ignores `?orgId` and requires full partner access |
+| `POST` | `/software/catalog/:id/versions/upload` | Single-request multipart installer upload, same ownership rules |
 | `GET` | `/software/catalog/:id` | Get software details |
 | `PATCH` | `/software/catalog/:id` | Update software |
 | `DELETE` | `/software/catalog/:id` | Remove from catalog |
 | `GET` | `/software/deployments` | List deployments |
-| `POST` | `/software/deployments` | Create deployment |
+| `POST` | `/software/deployments` | Create deployment; a `targetFilter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/software/deployments/:id` | Get deployment |
 | `POST` | `/software/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/software/deployments/:id/results` | Get results |
@@ -607,9 +761,9 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/discovery/profiles` | List scan profiles |
-| `POST` | `/discovery/profiles` | Create profile |
+| `POST` | `/discovery/profiles` | Create profile. A subnet larger than /16 is refused with `400` unless `deepScan` is on |
 | `GET` | `/discovery/profiles/:id` | Get profile |
-| `PATCH` | `/discovery/profiles/:id` | Update profile |
+| `PATCH` | `/discovery/profiles/:id` | Update profile. Same /16 subnet rule as create |
 | `DELETE` | `/discovery/profiles/:id` | Delete profile |
 | `POST` | `/discovery/scan` | Start discovery scan |
 | `GET` | `/discovery/jobs` | List scan jobs |
@@ -624,6 +778,9 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `GET` | `/discovery/assets/:id/monitoring` | Get monitoring config |
 | `PATCH` | `/discovery/assets/:id/monitoring` | Update monitoring config |
 | `GET` | `/discovery/topology` | Network topology map (classic view) |
+| `GET` | `/discovery/assets/:id/placement` | Physical placement of a discovered asset (room, rack, rack unit, height in U). Requires `devices:read` |
+| `PUT` | `/discovery/assets/:id/placement` | Set the placement; an all-`null` body removes it. Requires `devices:write` and MFA |
+| `DELETE` | `/discovery/assets/:id/placement` | Remove the placement. Requires `devices:write` and MFA |
 
 ## Site Map (Network Topology)
 
@@ -710,6 +867,9 @@ Endpoints for the next-generation, per-site logical topology map (site coverage,
 | `POST` | `/remote/sessions/:id/offer` | WebRTC SDP offer |
 | `POST` | `/remote/sessions/:id/ice` | ICE candidate exchange |
 | `POST` | `/remote/sessions/:id/end` | End session |
+| `GET` | `/remote/devices/:deviceId/active-sessions` | Who is connected to one device right now: every user's live Desktop or Terminal session and live VNC tunnel on it (the "Who's connected" banner). Returns no session or user ids; colleagues' emails only to callers with `users:read`. Requires `remote:access` |
+| `GET` | `/desktop-ws/:id/viewer/session` | The viewer's view of a desktop session. Since v0.124.0 it also returns `agentIceCandidates`, the ICE candidates the agent has trickled so far, so a session that can only connect through a relay no longer depends on the candidate arriving with the answer. |
+| `POST` | `/desktop-ws/:id/viewer/ice` | Trickle a viewer ICE candidate to the agent (new in v0.124.0). Needs the 0.124.0 agent and viewer; an older agent ignores it. |
 
 ### Network Proxy
 
@@ -754,6 +914,7 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/system-tools/devices/:deviceId/files` | List/read files |
 | `GET` | `/system-tools/devices/:deviceId/files/download` | Download file |
 | `POST` | `/system-tools/devices/:deviceId/files/upload` | Upload file |
+| `POST` | `/system-tools/devices/:deviceId/files/mkdir` | Create folder |
 
 ## Maintenance Windows
 
@@ -781,10 +942,6 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/policies/compliance/summary` | Compliance summary |
 | `GET` | `/policies/compliance/device/:deviceId` | Per-device compliance across every assigned policy |
 | `GET` | `/policies/:id` | Get policy |
-| `POST` | `/policies` | Create policy |
-| `PUT` | `/policies/:id` | Replace policy |
-| `PATCH` | `/policies/:id` | Update policy |
-| `DELETE` | `/policies/:id` | Delete policy |
 | `POST` | `/policies/:id/deactivate` | Deactivate policy |
 | `GET` | `/policies/:id/compliance` | Policy compliance details |
 
@@ -793,7 +950,7 @@ Device-scoped management commands exposed as REST endpoints.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/deployments` | List deployments |
-| `POST` | `/deployments` | Create deployment |
+| `POST` | `/deployments` | Create deployment; a `targetConfig.filter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/deployments/:id` | Get deployment |
 | `PATCH` | `/deployments/:id` | Update deployment |
 | `DELETE` | `/deployments/:id` | Delete deployment |
@@ -804,6 +961,8 @@ Device-scoped management commands exposed as REST endpoints.
 | `POST` | `/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/deployments/:id/devices` | List deployment devices |
 | `POST` | `/deployments/:id/devices/:deviceId/retry` | Retry failed device |
+
+A deployment, a software deployment (`POST /software/deployments`, `POST /software/deploy`) or an automation whose target names device groups is checked against the execution-target judge when it is saved. A group whose definition is broken (it references a group that is not found or belongs to another owner, references groups in a cycle or past the limit, holds members its rules do not explain, or has rules that cannot be read) returns `400` with `code: 'GROUP_TARGET_BROKEN'`, `groupIds`, and, except on the automation routes, `groups: Array<{ groupId, reason, causeGroupId? }>`; nothing is saved. A group refused only because its rules use a field the device reports about itself is saved; the deployment responses then carry `warnings: string[]`. The automation saves carry them the same way, in the `201` of `POST /automations` and the `200` of `PUT` and `PATCH /automations/:id`; the field is left out when no target group is refused. A configuration policy assignment to such a group is saved too, and its `warningDetails` entry has `code: 'broken_group'` with `reason` and `causeGroupId`. A named group the caller cannot read (for example, one bound to a site outside the caller's sites) is checked as an unknown id is: it neither refuses the save nor adds a warning or a notice, and the route answers as it does for an unknown id. Among the groups the caller can read, whether a save is refused does not depend on who saves; when the group that decided is a referenced group the caller cannot read, the body, the warnings and the notice report `reason: 'unavailable'` and name neither that group nor its fields.
 
 ## Reports
 
@@ -839,7 +998,8 @@ Saved reports schedule via `schedule` (`daily` / `weekly` / `monthly`) plus a `c
 | `POST` | `/analytics/dashboards/:id/widgets` | Add widget |
 | `PATCH` | `/analytics/widgets/:id` | Update widget |
 | `DELETE` | `/analytics/widgets/:id` | Delete widget |
-| `GET` | `/analytics/capacity` | Capacity planning data |
+| `GET` | `/analytics/capacity` | Capacity planning data. No longer backs the Analytics **Capacity Planning** dashboard, which uses `/analytics/storage-runway` |
+| `GET` | `/analytics/storage-runway` | Drives whose stored forecast is growing, soonest to fill first. Query `withinDays` (`30`, `90`, `180`, `all`; default `90`), `orgId`, `page` (default 1), `limit` (1 to 100, default 50). Response `{ data, pagination, gatheringCount }`; each row carries `computedFor`. Requires `devices:read`. See [Disk Space Over Time](/features/disk-space-over-time/#api-reference) |
 | `GET` | `/analytics/sla` | SLA compliance overview |
 | `POST` | `/analytics/sla` | Create SLA |
 | `GET` | `/analytics/sla/:id/compliance` | SLA compliance details |
@@ -884,6 +1044,8 @@ Saved reports schedule via `schedule` (`daily` / `weekly` / `monthly`) plus a `c
 | `POST` | `/webhooks/:id/test` | Test webhook |
 | `POST` | `/webhooks/:id/retry/:deliveryId` | Retry delivery |
 
+Reading webhooks and their delivery log requires `webhooks:read`; creating, updating, deleting, testing and retrying require `organizations:write`. The delivery log lists status and timing only, without the delivery `payload` or the receiver's `responseBody`. See [Webhooks](/features/webhooks/#api-reference).
+
 ### Inbound: QuickBooks Online
 
 `POST /api/v1/webhooks/quickbooks` is an **inbound** endpoint Intuit calls, not one you call. It takes no user token: every request is verified against the app's `intuit-signature` HMAC and is IP rate-limited. A valid notification only wakes the reconcile sweep for the affected company — the sweep, not the webhook, is the authoritative path, so a missed delivery costs latency and nothing else.
@@ -898,18 +1060,20 @@ Saved reports schedule via `schedule` (`daily` / `weekly` / `monthly`) plus a `c
 
 ## Plugins
 
+**Deprecated.** See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/plugins/catalog` | List available plugins |
-| `GET` | `/plugins/catalog/:slug` | Get plugin details |
-| `GET` | `/plugins/installations` | List installations |
-| `POST` | `/plugins/installations` | Install plugin |
-| `GET` | `/plugins/installations/:id` | Get installation |
-| `PATCH` | `/plugins/installations/:id` | Update config |
-| `DELETE` | `/plugins/installations/:id` | Uninstall |
-| `POST` | `/plugins/installations/:id/enable` | Enable |
-| `POST` | `/plugins/installations/:id/disable` | Disable |
-| `GET` | `/plugins/installations/:id/logs` | Plugin logs |
+| `GET` | `/plugins/catalog` | List available plugins (deprecated) |
+| `GET` | `/plugins/catalog/:slug` | Get plugin details (deprecated) |
+| `GET` | `/plugins/installations` | List installations (deprecated) |
+| `POST` | `/plugins/installations` | Install plugin (deprecated) |
+| `GET` | `/plugins/installations/:id` | Get installation (deprecated) |
+| `PATCH` | `/plugins/installations/:id` | Update config (deprecated) |
+| `DELETE` | `/plugins/installations/:id` | Uninstall (deprecated) |
+| `POST` | `/plugins/installations/:id/enable` | Enable (deprecated) |
+| `POST` | `/plugins/installations/:id/disable` | Disable (deprecated) |
+| `GET` | `/plugins/installations/:id/logs` | Plugin logs (deprecated) |
 
 ## Custom Fields
 
@@ -923,15 +1087,21 @@ Saved reports schedule via `schedule` (`daily` / `weekly` / `monthly`) plus a `c
 
 ## Saved Filters
 
+The saved filter CRUD endpoints and saved filter preview are **deprecated** and retained for one release. Each returns `Deprecation: true` and `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc preview is exempt from deprecation and keeps its existing behavior. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
+
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/filters/preview` | Preview filter results |
-| `GET` | `/filters` | List saved filters |
-| `POST` | `/filters` | Create filter |
-| `GET` | `/filters/:id` | Get filter |
-| `PATCH` | `/filters/:id` | Update filter |
-| `DELETE` | `/filters/:id` | Delete filter |
-| `POST` | `/filters/:id/preview` | Preview saved filter |
+| `POST` | `/filters/preview` | Preview ad-hoc filter results; `conditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (500 conditions, 200 levels), or `400` `FILTER_TOO_LARGE` |
+| `GET` | `/filters` | List saved filters (deprecated) |
+| `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`; a rule over the [filter limits](/reference/filters-and-search/#condition-group) returns `400` `FILTER_TOO_LARGE` |
+| `GET` | `/filters/:id` | Get filter (deprecated) |
+| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does, and so does one over the filter limits (`FILTER_TOO_LARGE`) |
+| `DELETE` | `/filters/:id` | Delete unconverted filter (deprecated) |
+| `POST` | `/filters/:id/preview` | Preview saved filter (deprecated). For converted filters, preview the group's current rule |
+
+Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For a converted filter, the response uses the group's current name, description and rule. If the group was deleted or the caller cannot see it, the list omits the filter and the single-filter request returns `404`. Site-restricted users cannot see organization-wide groups.
+
+`PATCH /filters/:id` and `DELETE /filters/:id` return `410` for a converted filter, with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Use `/groups/:id` to update or delete the group. If the group was deleted or the caller cannot see it, they return `404`, as `GET /filters/:id` does. Updates and deletes still work for unconverted filters.
 
 ## Catalog & Billing
 
@@ -956,7 +1126,7 @@ Selected catalog and billing operations. Resource CRUD follows the standard REST
 | `POST` | `/contracts/bulk-delete` | Delete multiple draft contracts |
 | `POST` | `/contracts/:id/lines` | Add a contract line |
 | `PATCH` | `/contracts/:id/lines/:lineId` | Edit a line in place. The line **type** is immutable — remove and re-add to change it |
-| `DELETE` | `/contracts/:id/lines/:lineId` | Remove a line. Returns `404 LINE_NOT_FOUND` when the line does not exist (it used to answer `200` and do nothing) |
+| `DELETE` | `/contracts/:id/lines/:lineId` | Remove a line. Returns `404 LINE_NOT_FOUND` when the line does not exist (it used to answer `200` and do nothing). Responds `{ "data": { "ok": true, "retired": <boolean> } }`; `retired` is `true` when a block-hours line with billing history was retired instead of deleted |
 | `GET` | `/contracts/:id/periods/:periodId/outcome` | What a billing period actually billed: snapshot device total, uncovered total (with a per-role breakdown), flagged total, and billed overage total. `404 PERIOD_NOT_FOUND` |
 | `GET` | `/invoices/:id/lines/:lineId/devices` | Per-device evidence for one generated invoice line — hostname, role, and whether the device counted as included, overage, or flagged. Cursor-paginated (`limit` default 100, max 500). Lines from invoices generated before this shipped return `recorded: false`. `404 INVOICE_LINE_NOT_FOUND` |
 
@@ -1189,17 +1359,56 @@ Accepting a Pax8-backed quote stages its order transactionally without sending a
 
 ## Tickets
 
-Core ticket CRUD follows the standard REST pattern under `/tickets`; the endpoints below cover soft-delete, restore, and bulk actions.
+Core ticket CRUD follows the standard REST pattern under `/tickets`. The endpoints below cover filters, Breeze Assist requests, soft-delete, restore and bulk actions.
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/tickets?deleted=only` | List soft-deleted tickets (the Archived queue). Requires `tickets:manage`. |
+| `GET` | `/tickets?ticketType=incident,problem` | Filter the list by ticket type (`incident`, `service_request`, `problem`, `change`; one to four, comma-separated). Combines with the other list filters. Create and `PATCH` accept `ticketType`; an invalid value returns `400`. |
+| `GET` | `/tickets?wantsPerson=true` | Only tickets whose Breeze Assist request asked for a person; `false` lists every other ticket, tickets with no request included. Combines with the other list filters. |
+| `GET` | `/tickets?unreadReplies=true` | Tickets with unread reply notifications for the caller. Each list row carries the count in `unreadReplies`. |
+| `GET` | `/tickets?waitingForTechnician=true` | Tickets in `new`, `open`, `pending` or `on_hold` whose latest public comment is from a requester or participant. Ignores deleted and system comments. Both reply filters accept `false` for the inverse and combine with other filters. |
+| `POST` | `/tickets/:id/reply-notifications/read` | Mark the caller's reply notifications for this ticket as read. Returns `{ marked }`. |
+| `GET` / `PATCH` | `/users/me/ticket-push-preferences` | Read `settings.repliesEnabled` (default `true`) or send `{ "repliesEnabled": false }` to disable phone pushes for replies. |
+| `GET` | `/tickets`, `/tickets/:id` | Each ticket carries `assist`, which is `null` or, for a Breeze Assist request, `{ entryPoint, startedBy, wantsPerson, blocking, ownerDisplayName, deviceHostname, contactHint, hasConversation }`. The `entryPoint` is `form`, `chat` or `technician`. For a technician-started request, `startedBy` is `{ name }`, otherwise `null`. `deviceHostname` is `null` when your site and device access does not cover the computer linked to the request. The detail also carries `continuedAs`: `null`, or `{ ticketId, ticketNumber }` of the ticket where the person's conversation continues, when you can open it. On the detail only, `assist.live` is `null`, or `{ name, self }` for the technician who is live on the ticket, where `self` is `true` when that is you; it is `null` when the live store is unavailable. List rows do not carry `live`. Additive fields. |
+| `GET` | `/tickets/:id/assist-conversation` | The assistant conversation behind a request sent from the assistant, read-only: what the person typed and the assistant's written answers, oldest first, up to when the request was sent, at most the newest 500 messages (`truncated`, `shortened` flags). Requires `tickets:read` and access to the computer's site. Each read is written to the audit log first; `503` when that write fails. `404` when there is no conversation to show. |
+| `GET` | `/tickets/:id/links` | List the ticket's related-ticket links. Requires `tickets:read`. Counterparts outside your site scope are left out; deleted counterparts are flagged. |
+| `POST` | `/tickets/:id/links` | Link two tickets in the same organization: `{ targetTicketId \| targetTicketNumber, linkType }`, where `linkType` is `related`, `caused_by`, `resolves` or `duplicate_of`. Requires `tickets:write`. Refusals: `422` for a self or cross-organization link, `409` for an existing link, a `caused_by`/`resolves` cycle (`LINK_CYCLE`), a duplicate rule (`SOURCE_ALREADY_DUPLICATE`, `SOURCE_HAS_DUPLICATES`, `DUPLICATE_TARGET_IS_DUPLICATE`) or the 50-link cap (`LINK_LIMIT`). |
+| `DELETE` | `/tickets/:id/links/:linkId` | Remove a link. Requires `tickets:write`. |
 | `DELETE` | `/tickets/:id` | Soft-delete a ticket. Requires `tickets:manage`. Reversible; by-id operations on a deleted ticket return `404`. |
 | `POST` | `/tickets/:id/restore` | Restore a soft-deleted ticket. Requires `tickets:manage`. |
+| `GET` | `/tickets/:id/merge-preview`, `POST /tickets/:id/merge` | A merge involving a Breeze Assist request is refused with `MERGE_ASSIST_OWNER_MISMATCH` unless both tickets are requests from the same person on the same computer, sent since the computer was last enrolled or moved, and with `MERGE_ASSIST_REPLY_NONCE_CONFLICT` when both hold the same reply. |
 | `POST` | `/tickets/bulk` | Bulk `assign` / status change / `delete` across up to 100 ticket IDs. The `delete` action requires `tickets:manage`; `assign` and status changes require `tickets:write`. Returns per-ticket `updated`/`skipped`/`failed` counts. |
 | `POST` | `/tickets/:id/attachments` | Upload one file (`multipart/form-data`, field `file`) and get back a **pending** attachment. Requires `tickets:write`. |
 | `GET` | `/tickets/:id/attachments/:attachmentId/content` | Stream an attachment's bytes. Requires `tickets:read`. |
-| `DELETE` | `/tickets/:id/attachments/:attachmentId` | Delete an attachment and its bytes. `tickets:write` for your own pending upload or your own comment's file; `tickets:manage` for anyone else's. |
+| `DELETE` | `/tickets/:id/attachments/:attachmentId` | Delete an attachment and its bytes. `tickets:write` for your own pending upload or your own comment's file; `tickets:manage` for anyone else's. `409 ATTACHMENT_DELETE_INCOMPLETE` means the attachment changed while it was being deleted (for example, its ticket moved to another organization): reload the ticket. A delete of an attachment that another request already removed answers `404`. |
+
+### Ticket comments and live replies
+
+In `GET /tickets/:id`, each item in `data.comments` carries `channel` (`assist`, `email`, `portal` or `console`) and `authorRole` (`requester`, `participant`, `technician`, `ai_assistant` or `system`). For a technician-started ticket, show the opening comment once and omit the duplicate description.
+
+Use an interactive session with `tickets:write` to go live on a Breeze Assist ticket. A technician can be live on one ticket at a time. Pass all options as query parameters.
+
+| Method | Path | Description |
+|---|---|---|
+| `PUT` | `/tickets/:id/assist-presence?client=web` | Join with `client=web` or `client=mobile`. Joining the same ticket again moves your claim to the new client. |
+| `PUT` | `/tickets/:id/assist-presence?renew=1&claim=<claimId>` | Renew the current claim every 20 seconds. The claim expires after 45 seconds without renewal. |
+| `DELETE` | `/tickets/:id/assist-presence?claim=<claimId>` | Leave live. Returns `204` even if the claim is stale. Only a matching claim is released. |
+
+A successful PUT returns `200 { claimId, live: { name }, previous, expiresInMs }`. Save the UUID in `claimId` for renewal and release. On takeover, `previous` is `{ name }` for the previous technician, otherwise `null`.
+
+A PUT conflict returns `409` with a top-level `code`. Both `takeover=1` and `switch=1` require a `client` and apply only when joining.
+
+| `code` | Meaning and next step |
+|---|---|
+| `presence_held` | Another technician is live (`live.name`). After confirmation, add `takeover=1` to take over. |
+| `live_elsewhere` | You are live on another ticket (`ticket` is `{ id, number }` or `null` if inaccessible). Add `switch=1` to leave it and join this one. |
+| `presence_moved` | Your claim moved to another client or ticket. Stop renewing the old claim. |
+| `presence_taken` | Another technician took over. Stop renewing. |
+| `ticket_closed` | The ticket is closed. |
+| `not_assist_ticket` | The ticket has no active Breeze Assist request of its own. |
+
+More than 12 PUTs on one ticket in a minute return `429`. If presence is unavailable, PUT returns `503 { code: "presence_unavailable" }` with `Retry-After: 30`.
 
 ### Comment attachments
 
@@ -1236,6 +1445,12 @@ Canned reply templates are partner-scoped. Management operations require `partne
 | `POST` | `/ticket-response-templates` | Create a canned response template |
 | `PATCH` | `/ticket-response-templates/:id` | Update a canned response template |
 | `DELETE` | `/ticket-response-templates/:id` | Delete a canned response template |
+| `GET` | `/ticketing/approval-settings` | Customer approval of ticket work: the partner default, resolved with the source of each field. Requires `organizations:read` |
+| `PATCH` | `/ticketing/approval-settings` | Update the partner default. Requires `organizations:write`, MFA and all-organization access |
+| `GET` | `/orgs/:orgId/ticketing/approval-settings` | The organization's resolved approval settings (partner default plus org override) |
+| `PATCH` | `/orgs/:orgId/ticketing/approval-settings` | Update the organization override. Requires `organizations:write` and MFA |
+
+Customer approval of ticket work is off by default (`enabled: false`). From v0.123.0 the approval workflow acts on these settings; see [Customer approval of ticket work](/features/ticket-customer-approval/).
 
 ## PSA Integrations
 
@@ -1247,8 +1462,8 @@ Canned reply templates are partner-scoped. Management operations require `partne
 | `PATCH` | `/psa/connections/:id` | Update connection |
 | `DELETE` | `/psa/connections/:id` | Delete connection |
 | `POST` | `/psa/connections/:id/test` | Test connection |
-| `POST` | `/psa/connections/:id/sync` | Trigger sync |
-| `GET` | `/psa/connections/:id/status` | Sync status |
+| `POST` | `/psa/connections/:id/sync` | Trigger sync (deprecated; returns `501`) |
+| `POST` | `/psa/connections/:id/status` | Update connection status |
 | `GET` | `/psa/tickets` | List tickets |
 | `GET` | `/psa/connections/:id/tickets` | Tickets for connection |
 
@@ -1263,7 +1478,8 @@ Canned reply templates are partner-scoped. Management operations require `partne
 | `PATCH` | `/sso/providers/:id` | JWT | Update provider |
 | `DELETE` | `/sso/providers/:id` | JWT | Delete provider |
 | `GET` | `/sso/login/:orgId` | None | Initiate SSO login |
-| `GET` | `/sso/callback` | None | SSO callback |
+| `GET` | `/sso/callback/:providerId` | None | SSO callback for one provider |
+| `GET` | `/sso/callback` | None | Shared SSO callback (providers that have not switched) |
 | `POST` | `/sso/exchange` | None | Token exchange |
 | `GET` | `/sso/check/:orgId` | None | Check SSO availability |
 
@@ -1272,7 +1488,7 @@ Canned reply templates are partner-scoped. Management operations require `partne
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/enrollment-keys` | List enrollment keys |
-| `POST` | `/enrollment-keys` | Create enrollment key |
+| `POST` | `/enrollment-keys` | Create enrollment key. An `expiresAt` in the past is refused with `400` ("Expiry must be in the future"), here and on rotate |
 | `DELETE` | `/enrollment-keys/:id` | Delete enrollment key |
 | `POST` | `/enrollment-keys/:id/rotate` | Rotate key |
 | `GET` | `/enrollment-keys/:id` | Get key details |
@@ -1293,7 +1509,7 @@ Canned reply templates are partner-scoped. Management operations require `partne
 | `GET` | `/agent-versions/:version/download` | Download specific version |
 | `GET` | `/agent-versions` | List all versions |
 
-## AI Assistant
+## Breeze AI
 
 | Method | Path | Description |
 |---|---|---|
@@ -1336,16 +1552,20 @@ The API behind **Partner Settings → AI Providers & Models** (v0.121.0+). Conne
 | `GET` | `/ai/models/usage` | AI usage by model, feature, technician and organization |
 | `GET` | `/ai/models/usage/quality` | Model quality view |
 
-<Aside type="caution" title="Deprecated in v0.121.0, removed in v0.122.0">
-  `/ai/provider` (`GET`, `PATCH`, `DELETE`, `POST /key`, `POST /endpoint`) is replaced by the registry above: connect a key with `POST /ai/models/connections`, rotate it with `POST /ai/models/connections/:id/key`, set an endpoint with `POST /ai/models/connections/:id/endpoint`, and disconnect with `DELETE /ai/models/connections/:id`. The single partner default model becomes per-feature defaults (`PUT /ai/models/assignments`). Three request fields are retired the same way: `reviewerModel` on the script policy routes (use the `script_reviewer` feature default), `allowedModels` on the AI for Office organization policy (use the `office_chat` feature's permitted models or `PUT /ai/models/orgs/:orgId/assignments`), and `model` on AI agents (send `offeringId`, an enabled model from `GET /ai/models`; `null` follows the AI agents default). In v0.121.0 the retired fields are ignored; from v0.122.0 `/ai/provider` returns `404` and a request carrying a retired field is rejected with `400`.
+<Aside type="caution" title="Deprecated in v0.121.0, removed in v0.122.1">
+  `/ai/provider` (`GET`, `PATCH`, `DELETE`, `POST /key`, `POST /endpoint`) is replaced by the registry above: connect a key with `POST /ai/models/connections`, rotate it with `POST /ai/models/connections/:id/key`, set an endpoint with `POST /ai/models/connections/:id/endpoint`, and disconnect with `DELETE /ai/models/connections/:id`. The single partner default model becomes per-feature defaults (`PUT /ai/models/assignments`). Three request fields are retired the same way: `reviewerModel` on the script policy routes (use the `script_reviewer` feature default), `allowedModels` on the AI for Office organization policy (use the `office_chat` feature's permitted models or `PUT /ai/models/orgs/:orgId/assignments`), and `model` on AI agents (send `offeringId`, an enabled model from `GET /ai/models`; `null` follows the AI agents default). In v0.121.0 the retired fields are ignored; from v0.122.1 `/ai/provider` returns `404` and a request carrying a retired field is rejected with `400`.
 </Aside>
 
 ## MCP Server
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/mcp/sse` | API key | SSE transport for MCP |
-| `POST` | `/mcp/message` | API key | Send MCP message |
+| `GET` | `/mcp/sse` | API key or OAuth bearer | Legacy SSE transport for MCP |
+| `POST` | `/mcp/message` | API key or OAuth bearer | Send an MCP message on the SSE transport |
+| `POST` | `/mcp/sse` | API key or OAuth bearer | Streamable HTTP transport: JSON-RPC requests, with `Mcp-Session-Id` after `initialize` |
+| `DELETE` | `/mcp/sse` | API key or OAuth bearer | Streamable HTTP session end. The server is stateless, so it answers `204` |
+
+An unauthenticated request answers `401` with a `WWW-Authenticate` challenge that points at the OAuth metadata, and a grant limited to tool areas refuses tools outside them; see [MCP Server](/features/mcp-server/) and [API Keys](/reference/api-keys/).
 
 Over the transport, the server speaks JSON-RPC 2.0. Alongside `tools/*` and `resources/*`, it advertises an `instructions` string on `initialize` and a **prompts** capability with five guided MSP workflows, exposed via the `prompts/list` and `prompts/get` methods. See [MCP Server → Guided prompts](/features/mcp-server/#guided-prompts).
 
@@ -1379,7 +1599,7 @@ Over the transport, the server speaks JSON-RPC 2.0. Alongside `tools/*` and `res
 | `POST` | `/portal/tickets` | Portal session | Create ticket |
 | `GET` | `/portal/tickets/:id` | Portal session | Get ticket |
 | `POST` | `/portal/tickets/:id/comments` | Portal session | Add comment |
-| `GET` | `/portal/assets` | Portal session | List assets |
+| `GET` | `/portal/assets` | Portal session | List the devices currently checked out to the signed-in portal user |
 | `POST` | `/portal/assets/:id/checkout` | Portal session | Check out asset |
 | `POST` | `/portal/assets/:id/checkin` | Portal session | Check in asset |
 | `GET` | `/portal/profile` | Portal session | Get profile |
@@ -1401,7 +1621,11 @@ A few mounted route groups are documented on their feature pages rather than rep
 | `/backup` | Device backup, restore, boot-media, and SLA endpoints. See [Backup Overview](/backup/overview/). |
 | `/ai/agents`, `/ai/agents/schedules`, `/ai/operator` | Autonomous scheduled AI agents (triage, sweeps, reports) — distinct from the interactive `/ai` chat assistant above. See [AI Agents](/features/ai-agents/). |
 | `/s1`, `/huntress` | SentinelOne and Huntress EDR integration endpoints (credentials, mappings, webhooks, sync). See [EDR Integrations](/features/edr-integrations/). |
+| `/edr` | Provider-framework EDR integrations (Bitdefender GravityZone first): connections, company-to-organization mappings, and synced endpoints with their device links and open detection counts. API only in v0.122.1. See [EDR Integrations](/features/edr-integrations/). |
 | `/m365`, `/onedrive`, `/office-addin` | Microsoft 365 tenant connection, Graph sync, OneDrive helper, and Office add-in endpoints. See [Cloud Tenant Integrations (M365)](/features/identity-integrations/) and [OneDrive Helper](/features/onedrive-helper/). |
+| `/browser-security` | **Deprecated.** Browser extension inventory and policies. See [Browser Security](/features/browser-security/). |
+| `/integrations` | **Deprecated.** Communication, monitoring, ticketing, and legacy PSA settings. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). |
+| `/trust`, `/trust/access`, `/trust/attestation` | Public Trust Center endpoints: the published page payload, document access requests, and the signed attestation (`/trust/attestation/jwks.json`, `/trust/attestation/:partnerSlug[/:orgSlug]`). Unauthenticated. See [Trust Center](/security/trust-center/) and [Trust Center attestation](/security/trust-center-attestation/). |
 
 ## Search
 
@@ -1435,7 +1659,7 @@ Response:
 
 ## Error Format
 
-All errors follow a consistent format:
+Many endpoints return errors in this format:
 
 ```json
 {
@@ -1446,6 +1670,8 @@ All errors follow a consistent format:
   }
 }
 ```
+
+Some endpoints use a flat shape instead. [Start chat](#start-chat) refusals carry a top-level `error` string, and [live reply](#ticket-comments-and-live-replies) conflicts carry a top-level `code`. Invalid request fields on those endpoints return `400` with `error` and `details`.
 
 <Aside>
   Enable the interactive Swagger UI by setting `ENABLE_API_DOCS_UI=true` in your environment (on by default outside production).

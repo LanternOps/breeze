@@ -29,6 +29,20 @@ export const CONFIG_FEATURE_TYPES = [
   'hardware_monitoring',
   // Time sync — inherited NTP/timezone management settings, inline-only.
   'time_sync',
+  // #3834 — workload host inventory enumeration settings, inline-only.
+  'workload_inventory',
+  // #4609 — Windows System Restore checkpoint toggles, inline-only.
+  'system_protection',
+  // #6960 — third-party security agents (Huntress, SentinelOne, DNS filters),
+  // inline-only desired state; the install policy is generated from the link.
+  'security_agents',
+  // #10100 — network-isolation containment tuning, inline-only, partner-wide
+  'containment',
+  // #11065 — vendor (Dell, Surface, HP, Lenovo) update schedule and categories,
+  // inline-only, partner-wide
+  'oem_updates',
+  // #10838 — Wake-on-LAN: wake button visibility mode, inline-only, partner-wide
+  'wake_on_lan',
 ] as const;
 
 export type ConfigFeatureType = typeof CONFIG_FEATURE_TYPES[number];
@@ -47,6 +61,10 @@ export type ConfigFeatureType = typeof CONFIG_FEATURE_TYPES[number];
  * partner-agnostic inline settings) — this set should stay small and shrink
  * further only when a feature's underlying storage moves off a required
  * org_id (see the partner-wide-first rule in CLAUDE.md).
+ *
+ * system_protection is deliberately absent: its settings are partner-agnostic
+ * booleans with no per-tenant anchor, so it is authorable partner-wide from
+ * day one (#4609, epic #2135).
  *
  * SINGLE SOURCE OF TRUTH for this restriction — consumed by:
  *  - `apps/api/src/routes/configurationPolicies/featureLinks.ts`
@@ -113,6 +131,10 @@ export const CONFIG_POLICY_FEATURE_TRUST_TIER: Record<ConfigFeatureType, 'protec
   pam: 'execution_gated', // privileged elevation rules
   onedrive_helper: 'execution_gated', // delivers OneDrive helper library-mapping/credential config
   helper: 'execution_gated', // Breeze Assist technician/AI-chat capability grants on the device
+  security_agents: 'execution_gated', // arms installation of third-party security agents (with per-customer keys substituted at dispatch)
+  // extraAllow grants an isolated device network permits it would not otherwise have. A device
+  // self-selecting into a group must fall back to "no grant": the fixed W1 defaults (strictest containment).
+  containment: 'execution_gated',
   maintenance: 'execution_gated', // grants suppression of alerting/monitoring for the window — capability to evade detection, not merely a restriction
 
   // protective — restricts the device or only detects/reports; never grants a
@@ -128,6 +150,8 @@ export const CONFIG_POLICY_FEATURE_TRUST_TIER: Record<ConfigFeatureType, 'protec
   monitors: 'protective', // monitor definitions — detection only
   hardware_monitoring: 'protective', // RAID/disk-health collection — detection only
   time_sync: 'protective', // NTP/timezone enforcement settings — no execution capability
+  system_protection: 'protective', // takes a Windows restore point before risky actions — grants nothing; dropping it only removes a protection
+  workload_inventory: 'protective', // opt-in, read-only enumeration of containers/VMs — nothing executes, installs or receives a secret
   warranty: 'protective', // informational warranty alerts — no execution capability
   // A device that self-selects into a group
   // gains nothing new from patch/backup that it doesn't already have as an
@@ -135,6 +159,12 @@ export const CONFIG_POLICY_FEATURE_TRUST_TIER: Record<ConfigFeatureType, 'protec
   // creates a silent-regression risk (unpatched/unbacked-up real fleets).
   patch: 'protective', // resolves to ring/schedule metadata only — no credential delivered; dropping it silently unpatches real hostname/tag-ringed fleets
   backup: 'protective', // resolves to a backup-profile/destination REFERENCE, not storage credentials — dropping it silently stops backups for real hostname/tag-keyed groups
+  // #11065 spec 4.1: like patch, a fixed vendor payload that carries no credential or admin-authored
+  // content, so it grants nothing. Gating would be unsafe: dropping a group override that turns BIOS off
+  // could expose a broader policy that turns it on. Arming is gated at write time (devices.execute + MFA).
+  oem_updates: 'protective',
+  // #10838: gates the wake button only; writes arrive in W03/W04 and are gated at write time in W06.
+  wake_on_lan: 'protective',
 };
 
 export const EXECUTION_GATED_FEATURE_TYPES: ReadonlySet<ConfigFeatureType> = new Set(
@@ -143,4 +173,34 @@ export const EXECUTION_GATED_FEATURE_TYPES: ReadonlySet<ConfigFeatureType> = new
 
 export function isExecutionGatedFeatureType(featureType: ConfigFeatureType): boolean {
   return CONFIG_POLICY_FEATURE_TRUST_TIER[featureType] === 'execution_gated';
+}
+
+/**
+ * Execution-gated feature types whose ABSENCE widens what the device allows.
+ * With no resolved `remote_access` row a device falls back to the next
+ * assignment, or to a baseline that allows every remote capability, so simply
+ * dropping a row from a group keyed on fields the device reports about itself
+ * could only ever loosen it. For these types the resolver keeps such a row as
+ * a restriction: the device gets, setting by setting, the stricter of that row
+ * and what it otherwise resolves to. Membership decided by the device's own
+ * report may restrict a device but never grant it anything.
+ *
+ * `containment` follows the same rule: a dropped row could fall back to a
+ * winner with more permits while isolated, or to one that does not require a
+ * signed release token. Its own resolver (`resolveContainmentPolicy`) applies
+ * the stricter settings; the shared resolver returns the row so the views can
+ * show it.
+ *
+ * The other execution-gated types keep the plain drop in the shared resolver.
+ * One exception lives in its own resolver: the `helper` permission level
+ * (`helperPermissions.ts`) is applied as a ceiling the same way, because its
+ * levels are ordered and a dropped lower level would raise the device.
+ */
+export const SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES: ReadonlySet<ConfigFeatureType> = new Set<ConfigFeatureType>([
+  'remote_access',
+  'containment',
+]);
+
+export function isRestrictOnlyFromSelfReportedGroup(featureType: ConfigFeatureType): boolean {
+  return SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES.has(featureType);
 }

@@ -1,8 +1,10 @@
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { eq, and, inArray } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
+import { pgErrorCode } from '../../utils/pgErrors';
 import { backupJobs, backupSnapshots, devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { sqlInstances, backupChains } from '../../db/schema/applicationBackup';
@@ -15,6 +17,7 @@ import { PERMISSIONS } from '../../services/permissions';
 import { dispatchTrackedDbRestore } from './dbRestoreJob';
 import { gateRestoreCommand, restoreIntegrityResponse } from './restoreIntegrityGate';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 import { restoreIntegrityConfirmationFields } from './schemas';
 import { resolveScopedOrgId } from './helpers';
@@ -218,6 +221,9 @@ mssqlRoutes.post(
       { userId: auth?.user?.id, timeoutMs: 60000 }
     );
 
+    if (isTenantInactiveRefusal(result)) {
+      return tenantInactiveRefusalResponse(c);
+    }
     if (result.status === 'failed') {
       return c.json(
         { error: result.error || 'MSSQL discovery failed' },
@@ -247,24 +253,16 @@ mssqlRoutes.post(
           ? data.instances
           : null;
       if (instances) {
-        for (const inst of instances) {
-          await db
-            .insert(sqlInstances)
-            .values({
-              orgId,
-              deviceId,
-              instanceName: inst.name,
-              version: inst.version || null,
-              edition: inst.edition || null,
-              port: inst.port || null,
-              authType: inst.authType || 'windows',
-              databases: inst.databases || [],
-              status: inst.status || 'unknown',
-              lastDiscoveredAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: [sqlInstances.deviceId, sqlInstances.instanceName],
-              set: {
+        // One savepoint around the upserts: a failed statement rolls back and the
+        // request transaction survives the fallback below (#11203).
+        await withDbTransaction(async () => {
+          for (const inst of instances) {
+            await db
+              .insert(sqlInstances)
+              .values({
+                orgId,
+                deviceId,
+                instanceName: inst.name,
                 version: inst.version || null,
                 edition: inst.edition || null,
                 port: inst.port || null,
@@ -272,13 +270,29 @@ mssqlRoutes.post(
                 databases: inst.databases || [],
                 status: inst.status || 'unknown',
                 lastDiscoveredAt: new Date(),
-                updatedAt: new Date(),
-              },
-            });
-        }
+              })
+              .onConflictDoUpdate({
+                target: [sqlInstances.deviceId, sqlInstances.instanceName],
+                set: {
+                  version: inst.version || null,
+                  edition: inst.edition || null,
+                  port: inst.port || null,
+                  authType: inst.authType || 'windows',
+                  databases: inst.databases || [],
+                  status: inst.status || 'unknown',
+                  lastDiscoveredAt: new Date(),
+                  updatedAt: new Date(),
+                },
+              });
+          }
+        });
       }
       return c.json({ data });
-    } catch {
+    } catch (err) {
+      // Now reachable for a failed upsert too, so say so: the raw output below
+      // reads as a success with nothing persisted (#11203).
+      // The code, not the error: its message carries query params or raw stdout.
+      console.error('[backup:mssql] discovery result not parsed or not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
       return c.json({ data: result.stdout });
     }
   }
@@ -400,6 +414,12 @@ mssqlRoutes.post(
     if (result.status === 'failed' && isBackupWriteHelperUpdateRequiredError(result.error)) {
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return c.json({ error: result.error, reason: 'helper_update_required' }, 409);
+    }
+    // Refused because the device's organization or partner is not active: the
+    // job fails with the refusal message, as the helper-update branch does.
+    if (isTenantInactiveRefusal(result)) {
+      await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
+      return tenantInactiveRefusalResponse(c);
     }
 
     // Phase 3 — record the reply, each write in a short context of its own.
@@ -538,6 +558,7 @@ mssqlRoutes.post(
     const [snapshot] = await db
       .select({
         id: backupSnapshots.id,
+        coverageKind: backupSnapshots.coverageKind,
         providerSnapshotId: backupSnapshots.snapshotId,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
@@ -553,6 +574,9 @@ mssqlRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
 
     const metadata =
@@ -643,6 +667,7 @@ mssqlRoutes.post(
     });
 
     if (!queued.ok) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error }, mapDispatchErrorStatus(queued.error) as any);
     }
 
@@ -749,6 +774,9 @@ mssqlRoutes.post(
       { userId: auth?.user?.id, timeoutMs: 120000 }
     );
 
+    if (isTenantInactiveRefusal(result)) {
+      return tenantInactiveRefusalResponse(c);
+    }
     if (result.status === 'failed') {
       return c.json(
         { error: result.error || 'MSSQL verify failed' },

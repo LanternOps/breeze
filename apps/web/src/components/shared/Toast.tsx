@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { AlertTriangle, CheckCircle, X, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, MessageSquare, X, Undo2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -10,9 +10,16 @@ interface ToastData {
   id: string;
   message: string;
   detail?: string;
-  type: 'success' | 'error' | 'undo' | 'warning';
+  type: 'success' | 'error' | 'undo' | 'warning' | 'info';
   onUndo?: () => void;
+  /** One labelled action button (any type); the toast closes after it runs. */
+  action?: { label: string; onClick: () => void };
+  /** Milliseconds before auto-dismiss (default 5000). `0` keeps the toast until dismissed. */
   duration?: number;
+  /** A value (e.g. a manual invite link) shown in a read-only field with a copy button. */
+  copyValue?: string;
+  copyLabel?: string;
+  copiedLabel?: string;
 }
 
 // Single emitter slot: only one ToastContainer is ever the registered emitter at
@@ -92,6 +99,34 @@ export function _resetToastQueueForTests() {
   bus.emit = null;
 }
 
+function CopyField({ value, label = 'Copy', copiedLabel = 'Copied' }: { value: string; label?: string; copiedLabel?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="mt-2 flex items-center gap-2">
+      <input
+        type="text"
+        readOnly
+        value={value}
+        className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs text-foreground"
+        onFocus={e => e.target.select()}
+      />
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          } catch { /* clipboard not available */ }
+        }}
+        className="shrink-0 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground transition hover:opacity-90"
+      >
+        {copied ? copiedLabel : label}
+      </button>
+    </span>
+  );
+}
+
 export default function ToastContainer() {
   const { t } = useTranslation('common');
   const [toasts, setToasts] = useState<ToastData[]>([]);
@@ -99,6 +134,7 @@ export default function ToastContainer() {
   const addToast = useCallback((toast: Omit<ToastData, 'id'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setToasts(prev => [...prev, { ...toast, id }]);
+    if (toast.duration === 0) return; // sticky: stays until dismissed
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, toast.duration || 5000);
@@ -126,7 +162,9 @@ export default function ToastContainer() {
     // matching rule in styles/globals.css.
     // z-index was never the issue: the toast sat on top of the rail's
     // interactive controls, so the anchor is what has to move.
-    <div className="fixed right-6 z-50 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
+    // z-70 sits above every modal layer (Dialog/Drawer z-50, nested modals
+    // z-60), which portal later and won the z-50 tie, hiding errors (#11821).
+    <div className="fixed right-6 z-70 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
       {toasts.map(toast => {
         const isError = toast.type === 'error';
         const isWarning = toast.type === 'warning';
@@ -151,6 +189,8 @@ export default function ToastContainer() {
               <XCircle className="h-4 w-4 shrink-0" />
             ) : isWarning ? (
               <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+            ) : toast.type === 'info' ? (
+              <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
             ) : (
               <CheckCircle className="h-4 w-4 shrink-0 text-success" />
             )}
@@ -158,6 +198,9 @@ export default function ToastContainer() {
               {toast.message}
               {toast.detail && (
                 <span className="mt-0.5 line-clamp-3 block text-xs opacity-80">{toast.detail}</span>
+              )}
+              {toast.copyValue && (
+                <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
               )}
             </span>
             {toast.type === 'undo' && toast.onUndo && (
@@ -168,6 +211,16 @@ export default function ToastContainer() {
               >
                 <Undo2 className="h-3 w-3" />
                 {t('shared.toast.undo')}
+              </button>
+            )}
+            {toast.action && (
+              <button
+                type="button"
+                data-testid="toast-action"
+                onClick={() => { toast.action?.onClick(); dismiss(toast.id); }}
+                className="shrink-0 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+              >
+                {toast.action.label}
               </button>
             )}
             <button

@@ -66,7 +66,8 @@ const INTERNAL_DETAIL_PATTERNS: RegExp[] = [
   /column\s+"[^"]+"\s+(?:of relation\b|does not exist|cannot be null|is of type)/i,
   /(?:violates|on table|constraint)\s+"[^"]+"\s*$/i,
   /duplicate key value violates/i,
-  /violates (?:foreign key|not-null|check|unique) constraint/i,
+  // Postgres 18 words a RESTRICT refusal "violates RESTRICT setting of foreign key constraint" (#11624).
+  /violates (?:RESTRICT setting of )?(?:foreign key|not-null|check|unique) constraint/i,
   /violates row-level security policy/i,
   /syntax error at or near/i,
   /operator does not exist/i,
@@ -251,6 +252,13 @@ export function sanitizeThrownToolError(
   err: unknown,
   context?: Record<string, unknown>,
 ): string {
+  const tenantInactive = tenantInactiveRefusalMessage(err);
+  if (tenantInactive) {
+    // An expected refusal, not a fault: the plain sentence for the model, no
+    // error log. Retrying does not help until the tenant is active again.
+    console.debug(`[aiTools] ${toolName}: command refused, organization or partner not active`);
+    return tenantInactive;
+  }
   const raw = messageOf(err);
   console.error(
     `[aiTools] ${toolName} threw: ${raw || 'unknown error'}`,
@@ -281,5 +289,28 @@ export function toolErrorResult(
   err: unknown,
   context?: Record<string, unknown>,
 ): string {
-  return JSON.stringify({ error: sanitizeThrownToolError(toolName, err, context) });
+  const error = sanitizeThrownToolError(toolName, err, context);
+  return JSON.stringify(tenantInactiveRefusalMessage(err) ? { error, code: TENANT_INACTIVE_TOOL_ERROR_CODE } : { error });
+}
+
+/** The code a tool result carries when a command was refused because the tenant is not active. */
+export const TENANT_INACTIVE_TOOL_ERROR_CODE = 'TENANT_INACTIVE';
+
+/**
+ * The plain message of the refusal the command queue throws when a device's
+ * organization or partner is not active (`TenantInactiveCommandRefusedError`
+ * in `tenantWorkEligibility.ts`), or null for any other error. Matched by the
+ * error's name and code, not its text; not imported, so this module stays a
+ * leaf with no database dependency.
+ */
+export function tenantInactiveRefusalMessage(err: unknown): string | null {
+  if (
+    err instanceof Error
+    && err.name === 'TenantInactiveCommandRefusedError'
+    && (err as { code?: unknown }).code === TENANT_INACTIVE_TOOL_ERROR_CODE
+    && err.message
+  ) {
+    return err.message;
+  }
+  return null;
 }

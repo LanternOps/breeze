@@ -11,6 +11,8 @@ import {
 import { queueCommand } from '../services/commandQueue';
 import { normalizeCisSchedule } from '../services/cisHardening';
 import { seedDefaultCisCheckCatalog } from '../services/cisCatalog';
+import { deferUntilDatabaseWritable } from '../db/deferUntilWritable';
+import { isReadOnlySqlError } from '../db/readOnlyDatabase';
 import { publishEvent } from '../services/eventBus';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
@@ -20,6 +22,7 @@ import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { resolveCisScheduleDispatch } from '../services/cisBaselineScheduleAuthority';
 import { resolveLegacyPrincipalExecuteAuthorityInCurrentSystemContext } from '../services/sensitiveDataPolicyAuthority';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 
 const { db } = dbModule;
 
@@ -367,6 +370,11 @@ async function processRunBaselineScan(data: RunBaselineScanJobData): Promise<{
       );
       commandsQueued++;
     } catch (error) {
+      // A device of a tenant that is not active is skipped, not an error.
+      if (error instanceof TenantInactiveCommandRefusedError) {
+        console.debug(`[CisJobs] processRunBaselineScan: skipped device ${row.id}: organization or partner not active`);
+        continue;
+      }
       console.error(`[CisJobs] processRunBaselineScan: failed to queue command for device ${row.id}:`, error);
       captureException(error);
     }
@@ -601,8 +609,12 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
       { submittedOrgId: action.orgId },
     );
   } catch (error) {
-    console.error(`[CisJobs] processRemediationAction: failed to queue command for action ${action.id}:`, error);
-    captureException(error);
+    // A device of a tenant that is not active: the action fails with the
+    // refusal recorded below; it is not an error to report.
+    if (!(error instanceof TenantInactiveCommandRefusedError)) {
+      console.error(`[CisJobs] processRemediationAction: failed to queue command for action ${action.id}:`, error);
+      captureException(error);
+    }
     await db
       .update(cisRemediationActions)
       .set({
@@ -708,10 +720,23 @@ async function scheduleRecurringCisJobs(): Promise<void> {
   );
 }
 
-export async function initializeCisJobs(): Promise<void> {
+async function seedCisCatalog(): Promise<void> {
   const seeded = await seedDefaultCisCheckCatalog();
   if (seeded > 0) {
     console.log(`[CisJobs] Seeded ${seeded} CIS check catalog entries`);
+  }
+}
+
+export async function initializeCisJobs(): Promise<void> {
+  try {
+    await seedCisCatalog();
+  } catch (error) {
+    // #11741: the seed is an INSERT on every boot. On a read-only database
+    // the catalog the last writable boot seeded is still there; seed again
+    // once writes are accepted instead of failing the consumer for the life
+    // of the process.
+    if (!isReadOnlySqlError(error)) throw error;
+    deferUntilDatabaseWritable('CisJobs catalog seed', seedCisCatalog);
   }
 
   cisWorker = createCisWorker();

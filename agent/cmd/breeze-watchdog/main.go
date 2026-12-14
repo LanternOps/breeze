@@ -15,6 +15,8 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/authstate"
 	"github.com/breeze-rmm/agent/internal/config"
+	"github.com/breeze-rmm/agent/internal/ech"
+	"github.com/breeze-rmm/agent/internal/flashguard"
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -95,6 +97,10 @@ func noteFailoverHeartbeatFailure(fc *watchdog.FailoverClient, journal *watchdog
 		journal.Log(watchdog.LevelWarn, "failover.config_reload_failed", map[string]any{"error": err.Error()})
 		return lastDiskURL
 	}
+	// A successful mid-window re-read also refreshes the ECH switches, the
+	// same as the window-start reload (#8869); a failed one keeps the boot
+	// values applied by bootWatchdogConfig.
+	ech.Configure(reloaded.ECH, reloaded.ECHServerEnabled)
 	current := fc.BaseURL()
 	if next := decideWatchdogServerURL(current, lastDiskURL, reloaded, consecutiveFailures); next != current {
 		journal.Log(watchdog.LevelInfo, "failover.server_url_switch", map[string]any{"to": next})
@@ -374,6 +380,65 @@ func reportExecutableTrustWarning(err error) {
 	slog.Warn(msg, "error", err.Error())
 }
 
+// bootWatchdogConfig loads the boot config (see loadWatchdogConfig) and
+// applies its ECH switches to the process-wide dialer at once. ech.Shared()
+// reads no config and starts with both switches on, so without this a
+// failover window whose config re-read fails would dial ECH although the
+// operator set `ech: false` (or the server kill switch is off).
+func bootWatchdogConfig(stop <-chan struct{}) (*config.Config, error) {
+	cfg, err := loadWatchdogConfig(stop)
+	if err == nil && cfg != nil {
+		ech.Configure(cfg.ECH, cfg.ECHServerEnabled)
+	}
+	return cfg, err
+}
+
+// failoverReloadConfigFn re-reads the on-disk config at a failover-window
+// start. A seam for tests.
+var failoverReloadConfigFn = func() (*config.Config, error) { return config.Load("") }
+
+// resolveFailoverBaseURL re-reads the on-disk config at a failover-window
+// start and returns the server URL the failover client should use: the
+// reloaded server_url, or cfg's when the reload fails or names none. A
+// successful reload also refreshes the ECH switches; a failed one is
+// journaled and leaves them as they were.
+func resolveFailoverBaseURL(cfg *config.Config, journal *watchdog.Journal) string {
+	baseURL, _ := resolveFailoverTarget(cfg, nil, journal)
+	return baseURL
+}
+
+// resolveFailoverTarget is resolveFailoverBaseURL that also follows an
+// identity change on disk: when agent.yaml names another agent id than the
+// one this process holds (a reinstall reattach, #8318, swapped the install
+// to an existing device; or a re-enrollment), the on-disk agent id and
+// watchdog token are adopted together — a failover beat under the old agent
+// id would only be refused, with either token. tokens nil: URL only. Called
+// from the main loop only (cfg is not shared with other goroutines).
+func resolveFailoverTarget(cfg *config.Config, tokens *tokenHolder, journal *watchdog.Journal) (baseURL string, identityChanged bool) {
+	baseURL = cfg.ServerURL
+	reloaded, err := failoverReloadConfigFn()
+	if err != nil {
+		journal.Log(watchdog.LevelWarn, "failover.config_reload_failed", map[string]any{"error": err.Error()})
+		return baseURL, false
+	}
+	// ech.Shared() reads no config; every process configures it.
+	ech.Configure(reloaded.ECH, reloaded.ECHServerEnabled)
+	if reloaded.ServerURL != "" {
+		baseURL = reloaded.ServerURL
+	}
+	if tokens != nil && reloaded.AgentID != "" && reloaded.AgentID != cfg.AgentID && reloaded.WatchdogAuthToken != "" {
+		journal.Log(watchdog.LevelInfo, "failover.identity_reloaded", map[string]any{
+			"from_agent_id": cfg.AgentID,
+			"to_agent_id":   reloaded.AgentID,
+		})
+		cfg.AgentID = reloaded.AgentID
+		cfg.DeviceID = reloaded.DeviceID
+		tokens.Replace(reloaded.WatchdogAuthToken)
+		identityChanged = true
+	}
+	return baseURL, identityChanged
+}
+
 func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	if err := verifyOwnExecutableTrustedIfPrivileged(); err != nil {
 		reportExecutableTrustWarning(err)
@@ -383,7 +448,7 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	}
 	maybeMigrateLegacyInstall()
 
-	cfg, err := loadWatchdogConfig(stopCh)
+	cfg, err := bootWatchdogConfig(stopCh)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to load config: %v\n", err)
 		os.Exit(1)
@@ -502,20 +567,21 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	}
 	cfg.AuthToken = "" // Watchdog must not use the normal agent credential.
 
-	// Try initial IPC connection.
+	// Try initial IPC connection. On failure the service manager, not the
+	// (possibly previous-boot) PID in agent.state, decides whether the agent
+	// is there; see bootCheck (#12291). While it holds, every cached-PID
+	// "agent is gone" verdict is suppressed (process ticker, noteAgentUnhealthy).
+	var boot *bootCheck
 	if err := ipcClient.Connect(); err != nil {
 		journal.Log(watchdog.LevelWarn, "ipc.connect_failed", map[string]any{
 			"error": err.Error(),
 		})
-		// Check if agent process exists.
-		if pid > 0 && processChecker.IsAlive(pid) {
+		boot = newBootCheck(time.Now(),
+			bootCheckDeadline(cfg.Watchdog.RestartVerificationTimeout, wdCfg.IPCProbeInterval),
+			watchdog.QueryAgentService, processChecker)
+		if !boot.evaluate(time.Now(), pid, healthChecker.AgentAlive(agentState), wd, journal) && pid > 0 {
 			// Agent is running but IPC failed — will retry on tick.
 			fmt.Printf("Agent process %d found but IPC connection failed, will retry\n", pid)
-		} else {
-			wd.HandleEvent(watchdog.EventAgentNotFound)
-			journal.Log(watchdog.LevelWarn, "agent.not_found", map[string]any{
-				"pid": pid,
-			})
 		}
 	} else {
 		wd.HandleEvent(watchdog.EventIPCConnected)
@@ -566,6 +632,13 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	// authRejectedJournaled rate-limits check.heartbeat_stale_auth_rejected
 	// to one entry per locked-out episode.
 	var authRejectedJournaled bool
+	// serverUnavailableJournaled does the same for
+	// check.heartbeat_stale_server_unavailable (#8934): one entry per
+	// overload episode, not one per heartbeat tick.
+	var serverUnavailableJournaled bool
+	// controlPlaneBlockedJournaled does the same for
+	// check.heartbeat_stale_control_plane_blocked (#8868).
+	var controlPlaneBlockedJournaled bool
 
 	// --- STANDBY policy (#5252) ---------------------------------------
 	// Details of the shutdown the agent last announced. Only meaningful
@@ -679,6 +752,12 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 	// it was going away — so the standby policy decides what happens rather
 	// than the raw transition table restarting an agent mid-shutdown.
 	noteAgentUnhealthy := func() {
+		// While the boot check owns the decision (holding on the service
+		// manager, or confirming a first not-found), a verdict built on
+		// agent.state must not start recovery around it (#12291).
+		if boot.deferUnhealthy(time.Now(), wd, journal) {
+			return
+		}
 		if wd.State() == watchdog.StateStandby {
 			applyStandby()
 			return
@@ -714,7 +793,10 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 				slog.Warn("state.read_failed", "path", statePath, "error", err.Error())
 			}
 
-			if pid > 0 {
+			// Boot check first, on this tick's fresh state-file PID: while
+			// it owns the decision the cached-PID check below is skipped.
+			bootOwnsTick := boot.evaluate(time.Now(), pid, healthChecker.AgentAlive(agentState), wd, journal)
+			if pid > 0 && !bootOwnsTick {
 				result := healthChecker.CheckProcess(pid)
 				if result == watchdog.CheckProcessGone {
 					journal.Log(watchdog.LevelWarn, "check.process_gone", map[string]any{"pid": pid})
@@ -803,9 +885,38 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 						"auth_rejected_at": healthChecker.LastKnownAuthRejected(agentState).Format(time.RFC3339),
 					})
 				}
+			case watchdog.StaleServerUnavailable:
+				// #8934: running, and the server is answering its
+				// heartbeats with 429/502/503/504. A restart cannot add
+				// server capacity and would add a reconnect to the
+				// overload. Journal on entry only.
+				if !serverUnavailableJournaled {
+					serverUnavailableJournaled = true
+					journal.Log(watchdog.LevelWarn, "check.heartbeat_stale_server_unavailable", map[string]any{
+						"server_unavailable_at": healthChecker.LastKnownServerUnavailable(agentState).Format(time.RFC3339),
+						"last_heartbeat":        healthChecker.LastKnownHeartbeat(agentState).Format(time.RFC3339),
+					})
+				}
+			case watchdog.StaleControlPlaneBlocked:
+				// #8868: running, and a network filter is blocking its
+				// control plane. A restart cannot lift the filter.
+				// Journal on entry only.
+				if !controlPlaneBlockedJournaled {
+					controlPlaneBlockedJournaled = true
+					journal.Log(watchdog.LevelWarn, "check.heartbeat_stale_control_plane_blocked", map[string]any{
+						"control_plane_blocked_at": healthChecker.LastKnownControlPlaneBlocked(agentState).Format(time.RFC3339),
+						"last_heartbeat":           healthChecker.LastKnownHeartbeat(agentState).Format(time.RFC3339),
+					})
+				}
 			}
 			if decision != watchdog.StaleAuthRejected {
 				authRejectedJournaled = false
+			}
+			if decision != watchdog.StaleServerUnavailable {
+				serverUnavailableJournaled = false
+			}
+			if decision != watchdog.StaleControlPlaneBlocked {
+				controlPlaneBlockedJournaled = false
 			}
 
 		case env := <-ipcMessages:
@@ -854,13 +965,15 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 						"path": statePath, "error": err.Error(),
 					})
 				}
-				// Success = heartbeat (or, #2796, an auth-rejected marker)
-				// advanced past (startedAt + grace).
+				// Success = heartbeat (or, #2796, an auth-rejected marker,
+				// or, #8934, a server-overload marker) advanced past
+				// (startedAt + grace).
 				verifyDeadline := pendingVerify.startedAt.Add(cfg.Watchdog.RestartVerificationGrace)
-				if ok, viaAuth := recoveryVerified(agentState, healthChecker, verifyDeadline); ok {
+				if ok, via := recoveryVerified(agentState, healthChecker, verifyDeadline); ok {
 					fields := map[string]any{
 						"elapsed_ms":    elapsed.Milliseconds(),
-						"auth_rejected": viaAuth,
+						"auth_rejected": via == verifiedViaAuthRejected,
+						"verified_via":  via,
 					}
 					if agentState != nil {
 						fields["last_heartbeat"] = agentState.LastHeartbeat.Format(time.RFC3339)
@@ -961,8 +1074,10 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 			// them. MONITORING will not restart it (StaleAuthRejected).
 			if ipcClient.IsConnected() && healthChecker.AgentAlive(agentState) {
 				journal.Log(watchdog.LevelInfo, "failover.agent_healthy_recovered", map[string]any{
-					"last_heartbeat": healthChecker.LastKnownHeartbeat(agentState).Format(time.RFC3339),
-					"auth_rejected":  healthChecker.AgentAuthRejectedAlive(agentState),
+					"last_heartbeat":        healthChecker.LastKnownHeartbeat(agentState).Format(time.RFC3339),
+					"auth_rejected":         healthChecker.AgentAuthRejectedAlive(agentState),
+					"server_unavailable":    healthChecker.AgentServerUnavailableAlive(agentState),
+					"control_plane_blocked": healthChecker.AgentControlPlaneBlockedAlive(agentState),
 				})
 				// recovery.Reset() happens in the MONITORING block on the
 				// next tick — no need to duplicate it here.
@@ -976,11 +1091,10 @@ func runWatchdog(stopCh <-chan struct{}, powerCh <-chan powerNotice) {
 				// client built from the stale startup URL would keep working
 				// against the rolled-back control plane if that URL answers —
 				// the failure-only reload path below would then never run.
-				failoverBaseURL := cfg.ServerURL
-				if reloaded, rerr := config.Load(""); rerr == nil && reloaded.ServerURL != "" {
-					failoverBaseURL = reloaded.ServerURL
-				} else if rerr != nil {
-					journal.Log(watchdog.LevelWarn, "failover.config_reload_failed", map[string]any{"error": rerr.Error()})
+				failoverBaseURL, identityChanged := resolveFailoverTarget(cfg, tokenStore, journal)
+				if identityChanged {
+					// A new identity is not refused yet: no inherited backoff.
+					failoverAuthMon.Reset()
 				}
 				failoverClient = watchdog.NewFailoverClient(
 					failoverBaseURL, cfg.AgentID, tokenStore.Reveal(), nil,
@@ -1090,6 +1204,12 @@ func handleIPCMessage(env *ipc.Envelope, wd *watchdog.Watchdog, journal *watchdo
 		if sync.AuthRejectedAt != "" {
 			syncFields["authRejectedAt"] = sync.AuthRejectedAt
 		}
+		if sync.ServerUnavailableAt != "" {
+			syncFields["serverUnavailableAt"] = sync.ServerUnavailableAt
+		}
+		if sync.ControlPlaneBlockedAt != "" {
+			syncFields["controlPlaneBlockedAt"] = sync.ControlPlaneBlockedAt
+		}
 		journal.Log(watchdog.LevelInfo, "agent.state_sync", syncFields)
 		// #2796: an agent whose credentials the server rejects never sends a
 		// heartbeat-bearing sync, so without this it reads as wedged and gets
@@ -1108,9 +1228,39 @@ func handleIPCMessage(env *ipc.Envelope, wd *watchdog.Watchdog, journal *watchdo
 				})
 			}
 		}
+		// #8934: same shape for an agent whose heartbeats an overloaded
+		// server is answering with 429/502/503/504.
+		if health != nil && sync.ServerUnavailableAt != "" {
+			if at, perr := time.Parse(time.RFC3339, sync.ServerUnavailableAt); perr == nil {
+				health.NoteServerUnavailable(at)
+				if sync.LastHeartbeat == "" {
+					health.NoteStateSync(time.Time{}, sync.ActiveBackupRuns)
+				}
+			} else {
+				journal.Log(watchdog.LevelWarn, "ipc.bad_state_sync_server_unavailable", map[string]any{
+					"value": sync.ServerUnavailableAt, "error": perr.Error(),
+				})
+			}
+		}
+		// #8868: same shape for an agent whose control plane a network
+		// filter is blocking.
+		if health != nil && sync.ControlPlaneBlockedAt != "" {
+			if at, perr := time.Parse(time.RFC3339, sync.ControlPlaneBlockedAt); perr == nil {
+				health.NoteControlPlaneBlocked(at)
+				if sync.LastHeartbeat == "" {
+					health.NoteStateSync(time.Time{}, sync.ActiveBackupRuns)
+				}
+			} else {
+				journal.Log(watchdog.LevelWarn, "ipc.bad_state_sync_control_plane_blocked", map[string]any{
+					"value": sync.ControlPlaneBlockedAt, "error": perr.Error(),
+				})
+			}
+		}
 		// Feed the staleness check AND the D3 in-flight-backup IPC veto: the
-		// agent sends a state_sync only after a successful server heartbeat,
-		// so this is authoritative liveness evidence even when agent.state on
+		// agent sends a heartbeat-bearing state_sync only after a successful
+		// server heartbeat (the auth-rejected and server-unavailable syncs
+		// above leave LastHeartbeat empty), so this is authoritative liveness
+		// evidence even when agent.state on
 		// disk is unwritable (AV/EDR sharing violations). Without the
 		// heartbeat half, the file alone drove restart decisions and a
 		// blocked writer read as a dead agent (#2763). Without the backup-run
@@ -1175,19 +1325,34 @@ func applyFailoverTokenUpdate(fc *watchdog.FailoverClient, mon *authstate.Monito
 	}
 }
 
+// Evidence a restart verification succeeded on (recoveryVerified).
+const (
+	verifiedViaHeartbeat           = "heartbeat"
+	verifiedViaAuthRejected        = "auth_rejected"
+	verifiedViaServerUnavailable   = "server_unavailable"
+	verifiedViaControlPlaneBlocked = "control_plane_blocked"
+)
+
 // recoveryVerified reports whether a restart dispatched before verifyDeadline
 // has produced a running agent: its heartbeat advanced past the deadline, or
-// (#2796) it wrote an auth-rejected marker past the deadline — the new process
-// is up and running its heartbeat loop, and the server is refusing its
-// credentials, which no further restart can change. viaAuth reports which.
-func recoveryVerified(s *state.AgentState, health *watchdog.HealthChecker, verifyDeadline time.Time) (ok, viaAuth bool) {
+// it wrote an auth-rejected (#2796) or server-overload (#8934) marker past the
+// deadline — the new process is up and running its heartbeat loop, and the
+// server is refusing its credentials or shedding its load, which no further
+// restart can change. via names the evidence ("" when not verified).
+func recoveryVerified(s *state.AgentState, health *watchdog.HealthChecker, verifyDeadline time.Time) (ok bool, via string) {
 	if s != nil && s.LastHeartbeat.After(verifyDeadline) {
-		return true, false
+		return true, verifiedViaHeartbeat
 	}
 	if health != nil && health.LastKnownAuthRejected(s).After(verifyDeadline) {
-		return true, true
+		return true, verifiedViaAuthRejected
 	}
-	return false, false
+	if health != nil && health.LastKnownServerUnavailable(s).After(verifyDeadline) {
+		return true, verifiedViaServerUnavailable
+	}
+	if health != nil && health.LastKnownControlPlaneBlocked(s).After(verifyDeadline) {
+		return true, verifiedViaControlPlaneBlocked
+	}
+	return false, ""
 }
 
 // handleFailoverPoll sends a heartbeat and polls for commands during failover.
@@ -1320,28 +1485,66 @@ func processHeartbeatResponse(
 		return nil
 	}
 	if resp.UpgradeTo != "" {
-		journal.Log(watchdog.LevelInfo, "failover.upgrade_agent", map[string]any{
-			"version": resp.UpgradeTo,
+		runHeartbeatUpgrade(&heartbeatUpgradeBackoff, journal, "agent", resp.UpgradeTo, func() error {
+			return doUpdateAgent(resp.UpgradeTo, serverURL, tokens, journal)
 		})
-		if err := doUpdateAgent(resp.UpgradeTo, serverURL, tokens, journal); err != nil {
-			journal.Log(watchdog.LevelError, "failover.upgrade_agent_failed", map[string]any{
-				"version": resp.UpgradeTo,
-				"error":   err.Error(),
-			})
-		}
 	}
 	if resp.WatchdogUpgradeTo != "" {
-		journal.Log(watchdog.LevelInfo, "failover.upgrade_watchdog", map[string]any{
-			"version": resp.WatchdogUpgradeTo,
+		runHeartbeatUpgrade(&heartbeatUpgradeBackoff, journal, "watchdog", resp.WatchdogUpgradeTo, func() error {
+			return doUpdateWatchdog(resp.WatchdogUpgradeTo, serverURL, tokens, journal)
 		})
-		if err := doUpdateWatchdog(resp.WatchdogUpgradeTo, serverURL, tokens, journal); err != nil {
-			journal.Log(watchdog.LevelError, "failover.upgrade_watchdog_failed", map[string]any{
-				"version": resp.WatchdogUpgradeTo,
-				"error":   err.Error(),
-			})
-		}
 	}
 	return resp.Commands
+}
+
+// heartbeatUpgradeBackoff holds the per-target backoff for heartbeat-directed
+// upgrades in this watchdog process (#7516). In memory only: a watchdog
+// restart retries every target at once.
+var heartbeatUpgradeBackoff updater.TargetBackoff
+
+// runHeartbeatUpgrade applies a heartbeat-directed upgrade of component to
+// version unless that target is inside its backoff window. The server re-sends
+// the same directive on every failover poll (30 s by default). A failure that
+// cannot succeed on retry (checksum or manifest) therefore starts an
+// exponential per-target backoff instead of a re-download on every poll. A new
+// target version is attempted immediately. Skipped polls are not journaled:
+// the failure that started the backoff already was, with its retry time.
+// heldUpgradeJournaled records, per component, the target whose firmware hold
+// has already been journaled.
+var heldUpgradeJournaled sync.Map
+
+func runHeartbeatUpgrade(b *updater.TargetBackoff, journal *watchdog.Journal, component, version string, update func() error) {
+	if _, active := b.Remaining(component, version); active {
+		return
+	}
+	journal.Log(watchdog.LevelInfo, "failover.upgrade_"+component, map[string]any{
+		"version": version,
+	})
+	err := update()
+	if err == nil {
+		b.Clear(component)
+		return
+	}
+	if errors.Is(err, flashguard.ErrFlashInProgress) {
+		// Not a failure, and not backed off: the next heartbeat offers it again.
+		// Journaled once per target rather than on every poll of a long flash.
+		key := component + "@" + version
+		if prev, loaded := heldUpgradeJournaled.Swap(component, key); !loaded || prev != key {
+			journal.Log(watchdog.LevelInfo, "failover.upgrade_"+component+"_held", map[string]any{"version": version})
+		}
+		return
+	}
+	heldUpgradeJournaled.Delete(component)
+	fields := map[string]any{
+		"version": version,
+		"error":   err.Error(),
+	}
+	if updater.IsDeterministicArtifactFailure(err) {
+		n, delay := b.NoteFailure(component, version)
+		fields["consecutive_failures"] = n
+		fields["retry_after"] = delay.String()
+	}
+	journal.Log(watchdog.LevelError, "failover.upgrade_"+component+"_failed", fields)
 }
 
 // failoverUpdateErrMsg renders an update_agent / update_watchdog failure for the
@@ -1517,6 +1720,16 @@ func updateTrustConfig(journal *watchdog.Journal, component string) (*config.Con
 // downloads follow that promotion instead of pinning the dead primary captured
 // in cfg at startup (#2478).
 func doUpdateAgent(targetVersion string, serverURL func() string, tokens *tokenHolder, journal *watchdog.Journal) error {
+	// This replaces and restarts the agent, so it must not run during a firmware
+	// update. Held through the update and for a while after it, so a section
+	// cannot open while the agent restart is still under way. A watchdog
+	// self-update needs no admission: it does not touch the agent.
+	done, err := flashguard.Default().AdmitPowerAction("watchdog_update_agent")
+	if err != nil {
+		return err
+	}
+	handedOff := false
+	defer func() { flashguard.ReleaseAfterHandoff(done, handedOff) }()
 	tok := tokens.Get()
 	if tok == nil {
 		return fmt.Errorf("no auth token available")
@@ -1552,6 +1765,7 @@ func doUpdateAgent(targetVersion string, serverURL func() string, tokens *tokenH
 		// return value without redacting there too.
 		return err
 	}
+	handedOff = true
 	journal.Log(watchdog.LevelInfo, "update.agent_success", map[string]any{
 		"version": targetVersion,
 	})

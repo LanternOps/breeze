@@ -21,8 +21,11 @@ import { fetchWithAuth, resolveApiOrigin } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { runAction, handleActionError } from "../../lib/runAction";
+import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 
 type Integration = {
   id: string;
@@ -226,6 +229,8 @@ export default function HuntressIntegration() {
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   const [syncState, setSyncState] = useState<SyncState>({ status: "idle" });
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [mappingSaving, setMappingSaving] = useState<Record<string, boolean>>(
     {},
   );
@@ -485,6 +490,37 @@ export default function HuntressIntegration() {
     }
   };
 
+  const handleDisconnect = async () => {
+    if (!isPartnerAdmin) return;
+    setDisconnecting(true);
+    try {
+      await runAction({
+        request: () =>
+          fetchWithAuth("/huntress/integration", { method: "DELETE" }),
+        errorFallback: t("huntressIntegration.failedToDisconnect"),
+        successMessage: t("huntressIntegration.integrationDisconnected"),
+      });
+      setDisconnectOpen(false);
+      setName("");
+      setApiKey("");
+      setApiSecret("");
+      setAccountId("");
+      setAccountKey("");
+      setWebhookSecret("");
+      setGeneratedSecretNotice(false);
+      setSaveState({ status: "idle" });
+      setSyncState({ status: "idle" });
+      await load();
+    } catch (err) {
+      setDisconnectOpen(false);
+      handleActionError(err, t("huntressIntegration.failedToDisconnect"));
+      // A 404 means it was already disconnected elsewhere: show the real state.
+      void load();
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
   const handleSync = async () => {
     if (!isPartnerAdmin) return;
     // updatedAt is bumped by every status write, so "row changed since we started"
@@ -660,24 +696,16 @@ export default function HuntressIntegration() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Shield className="h-5 w-5" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-semibold">
-            {t("huntressIntegration.huntressIntegration")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              "huntressIntegration.connectOnePartnerLevelHuntressAccountAndMap",
-            )}
-          </p>
-        </div>
-      </div>
+      <IntegrationPanelHeader
+        icon={<Shield className="h-4 w-4" />}
+        title={t("huntressIntegration.huntressIntegration")}
+        description={t(
+          "huntressIntegration.connectOnePartnerLevelHuntressAccountAndMap",
+        )}
+      />
 
       {loadError && (
-        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {loadError}
         </div>
       )}
@@ -888,6 +916,17 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.syncNow")}
               </button>
             )}
+            {integration && (
+              <button
+                type="button"
+                onClick={() => setDisconnectOpen(true)}
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10"
+                data-testid="huntress-disconnect"
+              >
+                <Unplug className="h-4 w-4" />
+                {t("huntressIntegration.disconnect")}
+              </button>
+            )}
             {saveState.message && (
               <span
                 className={`text-sm ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
@@ -965,24 +1004,24 @@ export default function HuntressIntegration() {
 
           <div className="mt-4 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">
-              {t("huntressIntegration.signingSchemeToConfigureOnHuntress")}
+              {t("huntressIntegration.webhookVerificationHeading")}
             </p>
             <ul className="mt-1 list-disc space-y-1 pl-4">
               <li>
-                {t("huntressIntegration.header")}
-                <code className="font-mono">x-huntress-signature</code>:{" "}
-                <code className="font-mono">
-                  sha256=HMAC-SHA256(&#123;timestamp&#125;.&#123;rawBody&#125;,
-                  secret)
-                </code>
+                <Trans
+                  i18nKey="huntressIntegration.webhookVerificationSecret"
+                  t={t}
+                  components={{ code: <code className="font-mono" /> }}
+                />
               </li>
               <li>
-                {t("huntressIntegration.header")}
-                <code className="font-mono">x-huntress-timestamp</code>
-                {t(
-                  "huntressIntegration.unixSecondsSignedAlongsideTheBodyRequestsOlder",
-                )}
+                <Trans
+                  i18nKey="huntressIntegration.webhookVerificationHeaders"
+                  t={t}
+                  components={{ code: <code className="font-mono" /> }}
+                />
               </li>
+              <li>{t("huntressIntegration.webhookVerificationSendTest")}</li>
               <li>
                 {t("common:labels.optional")}
                 <code className="font-mono">x-huntress-account-id</code> /{" "}
@@ -1338,6 +1377,18 @@ export default function HuntressIntegration() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={disconnectOpen}
+        onClose={() => setDisconnectOpen(false)}
+        onConfirm={() => void handleDisconnect()}
+        title={t("huntressIntegration.disconnectTitle")}
+        message={t("huntressIntegration.disconnectMessage")}
+        confirmLabel={t("huntressIntegration.disconnectConfirm")}
+        variant="destructive"
+        isLoading={disconnecting}
+        confirmTestId="huntress-disconnect-confirm"
+      />
     </div>
   );
 }

@@ -124,17 +124,63 @@ describe('RemoteToolsPage tab hash persistence (#4512)', () => {
   });
 
   it('falls back to the Processes tab when the hash names a windows-only tab on a non-Windows device (regression: hash bypasses OS gating)', async () => {
-    window.location.hash = '#services';
+    window.location.hash = '#registry';
 
     render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
 
-    // 'services' is windows-only and this device is linux, so the page must
+    // 'registry' is windows-only and this device is linux, so the page must
     // not get stuck on a tab whose button/content never render.
     await waitFor(() => {
       expect(window.location.hash).toBe('#processes');
     });
     const processesButton = await screen.findByRole('button', { name: 'Processes' });
     expect(processesButton.className).toMatch(/border-primary/);
+  });
+
+  it.each(['linux', 'macos', 'darwin'] as const)('offers the Services tab and loads the list on %s devices', async (os) => {
+    window.location.hash = '#services';
+
+    // 'darwin' is a real prop value the page normalizes to macOS.
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs={os} />);
+
+    const servicesButton = await screen.findByRole('button', { name: 'Services' });
+    expect(servicesButton.className).toMatch(/border-primary/);
+    expect(window.location.hash).toBe('#services');
+    expect(await screen.findByRole('heading', { name: 'Services' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).startsWith('/system-tools/devices/device-1/services')),
+      ).toBe(true);
+    });
+    expect(screen.queryByRole('button', { name: 'Registry' })).not.toBeInTheDocument();
+  });
+
+  it('lets a disabled-at-boot Linux service be started', async () => {
+    window.location.hash = '#services';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/system-tools/devices/device-1/services')
+        ? makeResponse({ data: [{ name: 'svc', displayName: 'svc', status: 'stopped', startType: 'disabled' }] }, true)
+        : makeResponse(),
+    );
+
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
+
+    expect(await screen.findByTitle('Start Service')).toBeEnabled();
+  });
+
+  it('does not offer Start for a masked Linux unit (#13357)', async () => {
+    window.location.hash = '#services';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/system-tools/devices/device-1/services')
+        ? makeResponse({ data: [{ name: 'svc', displayName: 'svc', status: 'stopped', startType: 'masked' }] }, true)
+        : makeResponse(),
+    );
+
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
+
+    const blocked = await screen.findAllByTitle('Masked units cannot be started. Unmask the unit on the device first.');
+    expect(blocked).toHaveLength(2);
+    blocked.forEach((button) => expect(button).toBeDisabled());
   });
 });
 
@@ -388,7 +434,7 @@ describe('RemoteToolsPage Services tab surfaces failed commands (#5088)', () => 
 
 // Sweep 2026-09-08 (row 11, Group 1): fetchServices caught the fetch error
 // into console.error and never told ServicesManager, so an offline device's
-// 503 read as "0 of 0 services / No Services Available" — the exact #4935
+// 503 read as "0 of 0 services / No services available" — the exact #4935
 // symptom, just on a different tab. ServicesManager now takes a `loadError`
 // prop, mirroring ProcessManager.
 describe('RemoteToolsPage Services tab surfaces an unavailable device (sweep 2026-09-08 row 11)', () => {
@@ -409,14 +455,14 @@ describe('RemoteToolsPage Services tab surfaces an unavailable device (sweep 202
     );
   };
 
-  it('renders the offline reason instead of "No Services Available" when the API answers 503', async () => {
+  it('renders the offline reason instead of "No services available" when the API answers 503', async () => {
     window.location.hash = '#services';
     mockServiceListResponse(makeStatusResponse(OFFLINE_BODY, false, 503));
 
     renderPage();
 
     expect(await screen.findByText('The device is offline.')).toBeInTheDocument();
-    expect(screen.queryByText('No Services Available')).not.toBeInTheDocument();
+    expect(screen.queryByText('No services available')).not.toBeInTheDocument();
   });
 
   it('offers a retry that re-requests the service list', async () => {
@@ -437,13 +483,13 @@ describe('RemoteToolsPage Services tab surfaces an unavailable device (sweep 202
     });
   });
 
-  it('keeps the "No Services Available" empty state for a genuine 200 with zero rows', async () => {
+  it('keeps the "No services available" empty state for a genuine 200 with zero rows', async () => {
     window.location.hash = '#services';
     mockServiceListResponse(makeStatusResponse({ data: [] }, true, 200));
 
     renderPage();
 
-    expect(await screen.findByText('No Services Available')).toBeInTheDocument();
+    expect(await screen.findByText('No services available')).toBeInTheDocument();
     expect(screen.queryByText('The device is offline.')).not.toBeInTheDocument();
   });
 });
@@ -564,7 +610,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     renderPage();
     await screen.findByText('Nightly Backup');
 
-    await userEvent.click(screen.getByTitle('Run Now'));
+    await userEvent.click(screen.getByTitle('Run now'));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(

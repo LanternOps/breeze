@@ -30,7 +30,7 @@ vi.mock('./aiTools', () => ({
       query_devices: 1,
       query_change_log: 1,
       // file_operations base tier 1; guardrails escalate read/write/delete/mkdir/rename to
-      // Tier 3 (SR5-01) and downgrade list to Tier 2 (recon only)
+      // Tier 3 (privileged-read rule) and downgrade list to Tier 2 (recon only)
       file_operations: 1,
       // Mirror the real registry entries (aiToolsScripts.ts registerTool
       // tier: 1); their list actions resolve to Tier 2 via TIER2_ACTIONS.
@@ -47,7 +47,7 @@ vi.mock('./aiTools', () => ({
       manage_alerts: 1,
       // Billing/ticketing write tools
       manage_invoices: 2,
-      manage_catalog: 2,
+      manage_billing_catalog: 2,
       manage_contracts: 2,
       manage_quotes: 2,
       // P2-5 (#4192): mirrors the real registry entry
@@ -73,6 +73,10 @@ vi.mock('./rate-limit', () => ({
   rateLimiter: vi.fn(),
 }));
 
+vi.mock('./apiKeyAuthorization', () => ({
+  readApiKeyCreatorActiveMember: vi.fn(),
+}));
+
 vi.mock('./redis', () => ({
   getRedis: vi.fn(),
 }));
@@ -81,6 +85,7 @@ import {
   checkGuardrails,
   checkAgentGuardrails,
   checkToolPermission,
+  checkToolPermissionForResolvedUser,
   checkPermissionRequirement,
   checkPermissionRequirements,
   requiredPermissionsForTool,
@@ -89,6 +94,7 @@ import {
   TIER3_ACTIONS,
 } from './aiGuardrails';
 import { getUserPermissions, hasPermission } from './permissions';
+import { readApiKeyCreatorActiveMember } from './apiKeyAuthorization';
 
 describe('manage_monitors — retired mutations', () => {
   it.each(['create', 'update', 'delete'])('%s returns its refusal without approval', (action) => {
@@ -115,6 +121,24 @@ describe('manage_monitors — retired mutations', () => {
       { resource: 'devices', action: 'read' },
     ]);
     expect(await checkToolPermission('manage_monitors', { action }, auth)).toBeNull();
+  });
+});
+
+// Flows completion W01b (#12435, Decision P20): draft_flow's REST twins
+// (POST /flows, PUT /flows/:id) inherit flows.ts's router-level
+// automations:read, so the tool requires read as well as write.
+describe('draft_flow permissions', () => {
+  it('draft_flow requires automations read and write', () => {
+    const required = requiredPermissionsForTool('draft_flow', { document: {} }) ?? [];
+    expect(required).toEqual(expect.arrayContaining([
+      { resource: 'automations', action: 'write' },
+      { resource: 'automations', action: 'read' },
+    ]));
+    expect(required).toHaveLength(2);
+  });
+
+  it('validate_flow requires automations read only', () => {
+    expect(requiredPermissionsForTool('validate_flow', { document: {} })).toEqual([{ resource: 'automations', action: 'read' }]);
   });
 });
 
@@ -176,8 +200,6 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       ['manage_patches', 'decline'],
       ['manage_patches', 'defer'],
       ['manage_patches', 'bulk_approve'],
-      ['manage_groups', 'add_devices'],
-      ['manage_groups', 'remove_devices'],
       ['manage_automations', 'enable'],
       ['manage_automations', 'disable'],
       ['generate_report', 'create'],
@@ -188,6 +210,7 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       ['manage_tickets', 'log_time_entry'],
       ['manage_tickets', 'start_timer'],
       ['manage_tickets', 'stop_timer'],
+      ['manage_tickets', 'update_time_entry'],
       ['file_operations', 'list'],
     ];
 
@@ -265,6 +288,10 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       ['manage_groups', 'create'],
       ['manage_groups', 'update'],
       ['manage_groups', 'delete'],
+      // #10149 (QW9): membership writes feed agent run scope and group-targeted
+      // policies, and schedule peripheral reconciliation — supervised.
+      ['manage_groups', 'add_devices'],
+      ['manage_groups', 'remove_devices'],
       ['manage_automations', 'run'],
       // W01-D3 (#6755): handler-disabled today, escalated so re-enabling the
       // handler cannot silently reopen an unallowlisted agent write.
@@ -317,7 +344,7 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       'start_service',
       'stop_service',
       'restart_service',
-      // file_read is a read but stays Tier 3 deliberately (SR5-01: arbitrary
+      // file_read is a read but stays Tier 3 deliberately (privileged-read rule: arbitrary
       // file contents off a root/LocalSystem agent are exfiltratable).
       'file_read',
       // list_services and event_logs_query are reads but stay Tier 3: both
@@ -725,6 +752,76 @@ describe('checkPermissionRequirement — extracted core reused by checkToolPermi
   });
 });
 
+describe('a service key acts on permission-gated tools only while its recorded owner is an active member', () => {
+  const serviceKeyAuth = () => ({
+    principal: { kind: 'api_key', apiKeyId: 'key-1', servicePrincipalId: 'sp-1' },
+    user: { id: 'owner-1' },
+    token: {},
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+  }) as any;
+  const humanKeyAuth = () => ({
+    principal: { kind: 'api_key', apiKeyId: 'key-2' },
+    user: { id: 'creator-1' },
+    token: {},
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+  }) as any;
+
+  beforeEach(() => {
+    vi.mocked(getUserPermissions).mockReset().mockResolvedValue({ roleId: 'operator' } as any);
+    vi.mocked(hasPermission).mockReset().mockReturnValue(true);
+    vi.mocked(readApiKeyCreatorActiveMember).mockReset();
+  });
+
+  it('refuses a tool when the owner is not an active member, and says an administrator adopts the key', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockResolvedValue(false);
+
+    const denial = await checkToolPermission('query_devices', {}, serviceKeyAuth());
+
+    expect(denial).toMatch(/no longer an active member/);
+    expect(denial).toMatch(/administrator.*adopt/i);
+    expect(readApiKeyCreatorActiveMember).toHaveBeenCalledWith({ createdBy: 'owner-1', orgId: 'org-1' });
+    expect(getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it('refuses through the shared requirement check too (resources, tenant and flow tools)', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockResolvedValue(false);
+
+    const denial = await checkPermissionRequirements(serviceKeyAuth(), [{ resource: 'devices', action: 'read' }]);
+
+    expect(denial).toMatch(/no longer an active member/);
+    expect(getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it('checks the role as before when the owner is an active member', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockResolvedValue(true);
+
+    expect(await checkToolPermission('query_devices', {}, serviceKeyAuth())).toBeNull();
+    expect(getUserPermissions).toHaveBeenCalledWith('owner-1', { partnerId: 'partner-1', orgId: 'org-1' });
+
+    vi.mocked(hasPermission).mockReturnValue(false);
+    expect(await checkToolPermission('query_devices', {}, serviceKeyAuth())).toBe('Insufficient permissions: requires devices.read');
+  });
+
+  it('propagates a failed owner read, so the caller fails closed', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockRejectedValue(new Error('db down'));
+
+    await expect(checkToolPermission('query_devices', {}, serviceKeyAuth())).rejects.toThrow('db down');
+    expect(getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for a call with no permission requirement', async () => {
+    expect(await checkPermissionRequirements(serviceKeyAuth(), [])).toBeNull();
+    expect(readApiKeyCreatorActiveMember).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for a human key: its creator is checked when it authenticates', async () => {
+    expect(await checkToolPermission('query_devices', {}, humanKeyAuth())).toBeNull();
+    expect(readApiKeyCreatorActiveMember).not.toHaveBeenCalled();
+  });
+});
+
 describe('checkToolPermission — reliability and posture read tools', () => {
   const auth = {
     user: { id: 'user-1' },
@@ -858,8 +955,8 @@ describe('checkGuardrails — manage_tickets tier escalation', () => {
     }
   });
 
-  it('log_time_entry/start_timer/stop_timer resolve to Tier 2 (auto-execute + audit)', () => {
-    for (const action of ['log_time_entry', 'start_timer', 'stop_timer']) {
+  it('log_time_entry/start_timer/stop_timer/update_time_entry resolve to Tier 2 (auto-execute + audit)', () => {
+    for (const action of ['log_time_entry', 'start_timer', 'stop_timer', 'update_time_entry']) {
       const result = checkGuardrails('manage_tickets', { action });
       expect(result.tier).toBe(2);
       expect(result.allowed).toBe(true);
@@ -877,6 +974,15 @@ describe('checkGuardrails — manage_tickets tier escalation', () => {
     const result = checkGuardrails('manage_tickets', { action: 'move_org' });
     expect(result.tier).toBe(3);
     expect(result.requiresApproval).toBe(true);
+  });
+
+  it('merge_preview is Tier 1 (read) and merge is Tier 3 with approval (#8972)', () => {
+    const preview = checkGuardrails('manage_tickets', { action: 'merge_preview' });
+    expect(preview.tier).toBe(1);
+    expect(preview.requiresApproval).toBe(false);
+    const merge = checkGuardrails('manage_tickets', { action: 'merge' });
+    expect(merge.tier).toBe(3);
+    expect(merge.requiresApproval).toBe(true);
   });
 
   // P2-4 (#4191): new ticket-triage actions, same family as update_fields.
@@ -919,7 +1025,7 @@ describe('buildApprovalDescription — manage_tickets copy (P2-4, #4191)', () =>
       ticketId: TICKET_ID,
       content: 'the secret triage note body',
     });
-    expect(result.description).toBe(`Post private AI triage note on ticket #${TICKET_ID.slice(0, 8)}...`);
+    expect(result.description).toBe(`Post internal note on ticket #${TICKET_ID.slice(0, 8)}...`);
     expect(result.description).not.toContain('secret triage note body');
   });
 
@@ -948,7 +1054,7 @@ describe('buildApprovalDescription — manage_tickets copy (P2-4, #4191)', () =>
 
   it('other manage_tickets actions keep the pre-existing generic description shape (no regression)', () => {
     const result = checkGuardrails('manage_tickets', { action: 'assign', ticketId: TICKET_ID });
-    expect(result.description).toBe('manage_tickets: assign');
+    expect(result.description).toBe('Manage tickets: assign');
   });
 });
 
@@ -1000,7 +1106,7 @@ describe('buildApprovalDescription — manage_ai_agents copy (P2-5, #4192)', () 
 
   it('other manage_ai_agents actions keep the generic description shape (no regression)', () => {
     const result = checkGuardrails('manage_ai_agents', { action: 'rotate_something' });
-    expect(result.description).toBe('manage_ai_agents: rotate_something');
+    expect(result.description).toBe('Manage ai agents: rotate something');
   });
 });
 
@@ -1120,6 +1226,123 @@ describe('checkGuardrails — billing and proposal action tier escalation', () =
     expect(result.tier).toBe(2);
     expect(result.allowed).toBe(true);
     expect(result.requiresApproval).toBe(false);
+  });
+});
+
+describe('manage_software_catalog — version writes that change what runs need devices:execute', () => {
+  // POST/PATCH /software/catalog/:id/versions ask for devices:execute when the body changes the installer, and
+  // promote always does. The tool asks on the same condition, in the resolver approver eligibility reads.
+  const DEVICES_WRITE = { resource: 'devices', action: 'write' };
+  const DEVICES_EXECUTE = { resource: 'devices', action: 'execute' };
+
+  it.each([
+    ['add_version', { downloadUrl: 'https://downloads.example.test/a.exe' }],
+    ['add_version', { silentInstallArgs: '/S' }],
+    ['add_version', { checksum: 'a'.repeat(64) }],
+    ['update_version', { downloadUrl: 'https://downloads.example.test/b.exe' }],
+    ['update_version', { silentUninstallArgs: '/x' }],
+  ])('%s with %o requires devices:execute', (action, fields) => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action, catalogId: 'c', versionId: 'v', ...fields }))
+      .toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+  });
+
+  it('promote_version requires devices:execute', () => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action: 'promote_version', catalogId: 'c', versionId: 'v' }))
+      .toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+  });
+
+  it('add_version with no installer field still requires devices:execute: every new version becomes latest', () => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action: 'add_version', catalogId: 'c', version: '2.0' }))
+      .toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+  });
+
+  it('a metadata-only version edit keeps devices:write alone', () => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action: 'update_version', catalogId: 'c', versionId: 'v', releaseNotes: 'n' }))
+      .toEqual([DEVICES_WRITE]);
+  });
+});
+
+describe('manage_software_catalog — install-method writes need devices:execute', () => {
+  // POST/PATCH/DELETE /software/catalog/:id/install-methods require devices:execute: the auto-install resolver takes
+  // an enabled install method before the latest version, so each write changes what armed auto-install runs.
+  const DEVICES_WRITE = { resource: 'devices', action: 'write' };
+  const DEVICES_EXECUTE = { resource: 'devices', action: 'execute' };
+  const perms = (actions: string[]) => ({
+    permissions: actions.map((action) => ({ resource: 'devices', action })),
+    partnerId: null, orgId: 'org-1', roleId: 'r', scope: 'organization',
+  }) as any;
+
+  beforeEach(() => {
+    vi.mocked(hasPermission).mockImplementation((p: any, resource: string, action: string) =>
+      p.permissions.some((g: any) => g.resource === resource && g.action === action));
+  });
+
+  it.each([
+    ['add_install_method', { platform: 'windows', kind: 'winget', packageId: 'Vendor.App' }],
+    ['update_install_method', { methodId: 'm', enabled: false }],
+    ['update_install_method', { methodId: 'm', packageId: 'Other.App' }],
+    ['delete_install_method', { methodId: 'm' }],
+  ])('%s with %o requires devices:execute', (action, fields) => {
+    const input = { action, catalogId: 'c', ...fields };
+    expect(requiredPermissionsForTool('manage_software_catalog', input)).toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+    expect(checkToolPermissionForResolvedUser('manage_software_catalog', input, perms(['read', 'write'])))
+      .toBe('Insufficient permissions: requires devices.execute');
+    expect(checkToolPermissionForResolvedUser('manage_software_catalog', input, perms(['read', 'write', 'execute'])))
+      .toBeNull();
+  });
+
+  it('reading a package with its install methods keeps devices:read alone', () => {
+    expect(checkToolPermissionForResolvedUser('manage_software_catalog', { action: 'get', catalogId: 'c' }, perms(['read'])))
+      .toBeNull();
+  });
+});
+
+describe('manage_billing_settings:update_org — changing the billing contact needs billing:manage', () => {
+  // PATCH /orgs/:orgId/billing-settings adds billing:manage when the body carries a contact field. The tool must ask
+  // for the same grant on the same condition, in the resolver that approver eligibility and release re-checks read.
+  const orgId = '00000000-0000-4000-8000-000000000001';
+  const INVOICES_WRITE = { resource: 'invoices', action: 'write' };
+  const BILLING_MANAGE = { resource: 'billing', action: 'manage' };
+
+  it.each([
+    [{ billingContactEmail: 'ap@customer.example' }],
+    [{ billingContactEmail: null }],
+    [{ billingContactName: 'Accounts Payable' }],
+    [{ billingContactName: null }],
+    [{ taxExempt: true, billingContactEmail: 'ap@customer.example' }],
+  ])('requires billing:manage when orgPatch carries a contact field (%o)', (orgPatch) => {
+    expect(requiredPermissionsForTool('manage_billing_settings', { action: 'update_org', orgId, orgPatch }))
+      .toEqual([INVOICES_WRITE, BILLING_MANAGE]);
+  });
+
+  it('keeps invoices:write alone for a patch without contact fields', () => {
+    expect(requiredPermissionsForTool('manage_billing_settings', {
+      action: 'update_org', orgId, orgPatch: { taxExempt: true, invoiceTermsDays: 30, billingAddressLine1: '1 High St' },
+    })).toEqual([INVOICES_WRITE]);
+  });
+
+  it('does not add billing:manage to the other actions', () => {
+    expect(requiredPermissionsForTool('manage_billing_settings', {
+      action: 'update_partner', partnerPatch: { billingContactEmail: 'ap@customer.example' },
+    })).toEqual([INVOICES_WRITE]);
+  });
+
+  it('denies an invoices:write-only caller a contact change and admits a non-contact change', async () => {
+    const auth = {
+      user: { id: 'user-1' },
+      token: { roleId: 'partner-billing', scope: 'partner' },
+      partnerId: 'partner-1',
+      orgId: null,
+    } as any;
+    vi.mocked(getUserPermissions).mockResolvedValue({ roleId: 'partner-billing' } as any);
+    vi.mocked(hasPermission).mockImplementation((_perms, resource, action) => resource === 'invoices' && action === 'write');
+
+    expect(await checkToolPermission('manage_billing_settings', {
+      action: 'update_org', orgId, orgPatch: { billingContactEmail: 'someone-else@example.test' },
+    }, auth)).toContain('requires billing.manage');
+    expect(await checkToolPermission('manage_billing_settings', {
+      action: 'update_org', orgId, orgPatch: { taxId: 'TAX-1' },
+    }, auth)).toBeNull();
   });
 });
 
@@ -1250,13 +1473,13 @@ describe('checkToolPermission — action-multiplexed tools require action arg', 
   });
 });
 
-// ─── SR5-01: filesystem read/write are privileged (execute + Tier 3) ────
+// ─── Privileged-read rule: filesystem read/write are privileged (execute + Tier 3) ────
 
-// SR5-01 (agent runs as root / LocalSystem) plus this branch's partial
+// The privileged-read rule (agent runs as root / LocalSystem) plus this branch's partial
 // relaxation, asserted once: `list` is recon-only and was deliberately
 // downgraded to Tier 2, everything that touches file CONTENT — `read`
 // included — stays Tier 3.
-describe('file_operations tier boundary (SR5-01 + partial relaxation)', () => {
+describe('file_operations tier boundary (privileged-read rule + partial relaxation)', () => {
   it('list is Tier 2 (auto-execute + audit) — recon only, deliberate downgrade', () => {
     const result = checkGuardrails('file_operations', { action: 'list', deviceId: 'd1', path: '/tmp' });
     expect(result.tier).toBe(2);
@@ -1275,7 +1498,7 @@ describe('file_operations tier boundary (SR5-01 + partial relaxation)', () => {
   );
 });
 
-describe('checkToolPermission — file_operations requires devices.execute (SR5-01)', () => {
+describe('checkToolPermission — file_operations requires devices.execute (privileged-read rule)', () => {
   const auth = {
     user: { id: 'user-1' },
     token: { roleId: 'viewer', scope: 'organization' },

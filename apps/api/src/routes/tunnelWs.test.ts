@@ -88,6 +88,11 @@ vi.mock('../db', () => ({
                 ? plainSelectOverride()
               : table === 'organizationUsers'
                 ? [{ roleId: 'role-1', siteIds: null }]
+              // #9600: the live-authority grant read walks the member role's
+              // lineage (services/roleInheritance). role-1 has no parent, so
+              // its grants are its own rolePermissions rows below.
+              : table === 'roles'
+                ? [{ id: 'role-1', name: 'Technician', scope: 'organization', partnerId: null, orgId: 'org-1', isSystem: false, parentRoleId: null }]
               : table === 'organizations'
                 ? [{ id: 'org-1', partnerId: 'partner-1', status: 'active', deletedAt: null }]
               : table === 'partners'
@@ -100,8 +105,8 @@ vi.mock('../db', () => ({
           where: vi.fn(() => (
             table === 'rolePermissions'
               ? Promise.resolve([
-                  { resource: 'remote', action: 'access' },
-                  { resource: 'devices', action: 'execute' },
+                  { roleId: 'role-1', resource: 'remote', action: 'access' },
+                  { roleId: 'role-1', resource: 'devices', action: 'execute' },
                 ])
               : {
                   limit: vi.fn(async () => {
@@ -133,6 +138,7 @@ vi.mock('../db/schema', () => ({
   partnerUsers: 'partnerUsers',
   rolePermissions: 'rolePermissions',
   permissions: 'permissions',
+  roles: 'roles',
   organizations: 'organizations',
   partners: 'partners',
 }));
@@ -148,6 +154,10 @@ vi.mock('./agentWs', () => ({
 
 vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
+}));
+
+vi.mock('../services/agentCommandRelay', () => ({
+  dispatchCommandToAgent: vi.fn(async () => ({ status: 'sent', via: 'local' })),
 }));
 
 vi.mock('../services/remoteAccessPolicy', () => ({
@@ -188,8 +198,10 @@ vi.mock('../services/rate-limit', () => ({
   })),
 }));
 
+import { db } from '../db';
 import { sendCommandToAgent } from './agentWs';
 import { isAgentConnected } from './agentWs';
+import { dispatchCommandToAgent } from '../services/agentCommandRelay';
 import { rateLimiter } from '../services/rate-limit';
 import { getRedis } from '../services/redis';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
@@ -204,7 +216,16 @@ import {
   registerTunnelOwnership,
   revalidateTunnelSession,
   validateTunnelTextRelayFrame,
+  isTunnelOwnedByAgent,
 } from './tunnelWs';
+import {
+  MAX_EARLY_FRAME_BYTES_PER_TUNNEL,
+  TUNNEL_ATTACH_DEADLINE_MS,
+  TUNNEL_EARLY_DATA_LIMIT_REASON,
+  __resetTunnelRelayStateForTest,
+  getTunnelRelayStats,
+  sweepTunnelRelayState,
+} from './tunnelRelayState';
 
 const liveConn = { userId: 'user-1', deviceId: 'dev-1', tunnelType: 'vnc' as const };
 
@@ -366,7 +387,7 @@ describe('exact tunnel relay ownership', () => {
   it('does not flush an early agent frame after the forwarding deadline has expired', async () => {
     vi.useFakeTimers();
     const earlyFrame = new Uint8Array([1, 2, 3]);
-    registerTunnelOwnership('tunnel-1', 'agent-1');
+    registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
     handleTunnelDataFromAgent('tunnel-1', earlyFrame);
     const handlers = await captureTunnelHandlers(testSharedLeases(0));
     const ws = makeFakeWs();
@@ -375,6 +396,89 @@ describe('exact tunnel relay ownership', () => {
 
     expect(ws.send).not.toHaveBeenCalledWith(earlyFrame);
     await handlers.onClose({}, ws as never);
+  });
+
+  it('flushes early frames on attach, keeps an attached tunnel past the attach deadline, and releases it on browser close', async () => {
+    __resetTunnelRelayStateForTest();
+    const earlyFrame = new Uint8Array([9, 8, 7]);
+    registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
+    handleTunnelDataFromAgent('tunnel-1', earlyFrame);
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(3);
+    let plainSelectCount = 0;
+    setPlainSelectOverride(async () => {
+      plainSelectCount += 1;
+      if (plainSelectCount === 1) return [{ id: 'user-1', status: 'active' }];
+      return [{ id: 'tunnel-1', status: 'connecting' }];
+    });
+    const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+    const ws = makeFakeWs();
+
+    await handlers.onOpen({}, ws as never);
+
+    expect(ws.send).toHaveBeenCalledWith(earlyFrame);
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'connected', tunnelId: 'tunnel-1' }));
+    expect(getTunnelRelayStats('dev-1')).toEqual({ tunnels: 1, bufferedBytes: 0, deviceBufferedBytes: 0 });
+
+    vi.mocked(sendCommandToAgent).mockClear();
+    await sweepTunnelRelayState(Date.now() + TUNNEL_ATTACH_DEADLINE_MS + 1);
+    expect(isTunnelOwnedByAgent('tunnel-1', 'agent-1')).toBe(true);
+    expect(sendCommandToAgent).not.toHaveBeenCalled();
+
+    await handlers.onClose({}, ws as never);
+    expect(getTunnelRelayStats('dev-1').tunnels).toBe(0);
+  });
+
+  it('a browser that attached before the agent reported the tunnel open is not ended at the attach deadline', async () => {
+    __resetTunnelRelayStateForTest();
+    let plainSelectCount = 0;
+    setPlainSelectOverride(async () => {
+      plainSelectCount += 1;
+      if (plainSelectCount === 1) return [{ id: 'user-1', status: 'active' }];
+      return [{ id: 'tunnel-1', status: 'connecting' }];
+    });
+    const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+    const ws = makeFakeWs();
+    await handlers.onOpen({}, ws as never);
+
+    registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
+    vi.mocked(db.update).mockClear();
+    await sweepTunnelRelayState(Date.now() + TUNNEL_ATTACH_DEADLINE_MS + 1);
+
+    expect(getTunnelRelayStats('dev-1').tunnels).toBe(1);
+    expect(db.update).not.toHaveBeenCalled();
+    expect(dispatchCommandToAgent).not.toHaveBeenCalled();
+
+    await handlers.onClose({}, ws as never);
+    expect(getTunnelRelayStats('dev-1').tunnels).toBe(0);
+  });
+
+  it('closes a browser that attaches to a tunnel whose early frames passed a limit, instead of relaying a stream with a gap', async () => {
+    __resetTunnelRelayStateForTest();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // The sweep's end of the tunnel is still in flight when the browser attaches.
+    vi.mocked(db.update).mockImplementationOnce((() => ({
+      set: () => ({ where: () => ({ returning: () => new Promise(() => undefined) }) }),
+    })) as never);
+    registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
+    handleTunnelDataFromAgent('tunnel-1', new Uint8Array(100));
+    handleTunnelDataFromAgent('tunnel-1', new Uint8Array(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+    let plainSelectCount = 0;
+    setPlainSelectOverride(async () => {
+      plainSelectCount += 1;
+      if (plainSelectCount === 1) return [{ id: 'user-1', status: 'active' }];
+      return [{ id: 'tunnel-1', status: 'connecting' }];
+    });
+    const handlers = await captureTunnelHandlers(testSharedLeases(Number.MAX_SAFE_INTEGER));
+    const ws = makeFakeWs();
+
+    await handlers.onOpen({}, ws as never);
+
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'error', message: TUNNEL_EARLY_DATA_LIMIT_REASON }));
+    expect(ws.send).not.toHaveBeenCalledWith(JSON.stringify({ type: 'connected', tunnelId: 'tunnel-1' }));
+    expect(ws.send).not.toHaveBeenCalledWith(expect.any(Uint8Array));
+    expect(ws.close).toHaveBeenCalledWith(4005, expect.any(String));
+    expect(getTunnelRelayStats('dev-1').tunnels).toBe(0);
+    warn.mockRestore();
   });
 
   it('rejects a VNC relay at connect time on a device that requires consent', async () => {

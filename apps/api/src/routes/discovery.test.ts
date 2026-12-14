@@ -11,6 +11,19 @@ import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { networkTopology, topologyLayout, discoveredAssets, sites } from '../db/schema';
 import { moveDiscoveredAssetsToSite } from '../services/discoveredAssetSiteMove';
 import { withHostTimeZone } from '../testUtils/hostTimeZone';
+import {
+  findLinkPlacementConflict,
+  PlacementConcurrentUpdateError,
+  PlacementLinkConflictError,
+  reconcilePlacementOnLinkOrThrow,
+} from '../services/assetPlacement';
+import { lockSitesForNetworkGate } from '../services/learnedNetworks/siteLock';
+import { lockProfileForSave } from '../services/learnedNetworks/profileSaveLock';
+import {
+  applySnmpGrantRulesOnSave,
+  assertProfileNetworkAssignable,
+  ProfileNetworkNotAssignableError,
+} from '../services/learnedNetworks/snmpGrants';
 
 // W01 (spec §4.4): the route now derives `reachability` through the batched
 // loader. The derivation is pinned by services/assetReachability.test.ts; this
@@ -31,6 +44,23 @@ vi.mock('../services/discoveredAssetSiteMove', () => ({
   DiscoveredAssetSiteMoveError: class DiscoveredAssetSiteMoveError extends Error {
     constructor(public code: string, message: string) { super(message); }
   },
+}));
+
+// Learned networks W03b: the lock order and the grant rules are proven on real Postgres
+// (discoverySnmpGrants.integration.test.ts). Here the site lock and the grant writers resolve, the pure
+// predicates and the error class stay real, and lockProfileForSave returns the row the handler's unlocked
+// profile read just returned (the last `limit()` a describe's limitSelect resolved), unless a test overrides it.
+const profileSaveRig = vi.hoisted(() => ({ lastLimitRows: [] as unknown[] }));
+vi.mock('../services/learnedNetworks/siteLock', () => ({
+  lockSitesForNetworkGate: vi.fn(async () => {}),
+}));
+vi.mock('../services/learnedNetworks/snmpGrants', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/learnedNetworks/snmpGrants')>(),
+  applySnmpGrantRulesOnSave: vi.fn(async () => {}),
+  assertProfileNetworkAssignable: vi.fn(async () => {}),
+}));
+vi.mock('../services/learnedNetworks/profileSaveLock', () => ({
+  lockProfileForSave: vi.fn(async () => profileSaveRig.lastLimitRows[0] ?? null),
 }));
 
 // The service's authorization, real transaction/replay and cross-site node
@@ -56,6 +86,17 @@ vi.mock('../services/redis', () => ({
 vi.mock('../jobs/discoveryWorker', () => ({
   enqueueDiscoveryScanAfterCommit: vi.fn(),
   getDiscoveryQueue: vi.fn(() => null),
+}));
+
+// Placement reconciliation on link is covered by services/assetPlacement.test.ts;
+// here it is a no-op so the link route's own contract stays under test.
+vi.mock('../services/assetPlacement', () => ({
+  findLinkPlacementConflict: vi.fn(async () => null),
+  reconcilePlacementOnLinkOrThrow: vi.fn(async () => 'noop'),
+  PlacementLinkConflictError: class PlacementLinkConflictError extends Error {
+    constructor(public conflict: unknown = null) { super('placement_link_conflict'); }
+  },
+  PlacementConcurrentUpdateError: class PlacementConcurrentUpdateError extends Error {},
 }));
 
 vi.mock('../services/discoveryJobCreation', () => ({
@@ -105,6 +146,9 @@ vi.mock('../db', () => ({
       where: vi.fn(() => Promise.resolve())
     })),
     transaction: vi.fn(async (fn: any) => fn({
+      // The link write runs inside the savepoint transaction; route its UPDATE
+      // through the same db.update mock the pre-savepoint tests configure.
+      update: (...args: any[]) => (db as any).update(...args),
       select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })) })),
       delete: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })),
       insert: vi.fn(() => ({
@@ -224,6 +268,14 @@ vi.mock('../middleware/auth', () => ({
   requireMfa: vi.fn(() => async (_c: any, next: any) => next())
 }));
 
+/** A `limit()` that records what it resolved, for the lockProfileForSave rig above. */
+function recordingLimit(rows: unknown[]) {
+  return vi.fn(async () => {
+    profileSaveRig.lastLimitRows = rows;
+    return rows;
+  });
+}
+
 function collectSqlLeafStrings(node: unknown, seen = new Set<unknown>(), acc: string[] = []): string[] {
   if (typeof node === 'string') {
     acc.push(node);
@@ -248,8 +300,43 @@ describe('discovery routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     reachabilityByAsset.clear();
+    profileSaveRig.lastLimitRows = [];
     app = new Hono();
     app.route('/discovery', discoveryRoutes);
+  });
+
+  describe('joined profile and bridge details stay within the record site', () => {
+    it.each([
+      ['/discovery/jobs', 200, 'discoveryJobs'],
+      ['/discovery/assets', 200, 'discoveredAssets'],
+      ['/discovery/assets/00000000-0000-4000-8000-000000000001', 404, 'discoveredAssets'],
+    ])('joins the profile on the record org and site for %s', async (path, status, parent) => {
+      const joins: unknown[] = [];
+      const chain: any = {};
+      for (const method of ['from', 'where', 'orderBy', 'limit']) chain[method] = () => chain;
+      chain.leftJoin = (_table: unknown, condition: unknown) => { joins.push(condition); return chain; };
+      chain.then = (resolve: any, reject: any) => Promise.resolve([]).then(resolve, reject);
+      vi.mocked(db.select).mockReturnValueOnce(chain);
+      if (parent === 'discoveryJobs') vi.mocked(db.select).mockReturnValueOnce(chain);
+      const res = await app.request(path, { headers: { 'x-restrict-site': 'site-a' } });
+      expect(res.status).toBe(status);
+      const profileJoin = joins.find((condition) => collectSqlLeafStrings(condition).includes('discoveryProfiles.siteId'));
+      expect(profileJoin).toBeDefined();
+      expect(collectSqlLeafStrings(profileJoin)).toEqual(expect.arrayContaining([
+        'discoveryProfiles.orgId', `${parent}.orgId`, 'discoveryProfiles.siteId', `${parent}.siteId`,
+      ]));
+      if (parent === 'discoveryJobs') {
+        // The returned profile id comes from the joined row, so it is null when the join drops.
+        expect(vi.mocked(db.select).mock.calls[0]![0]).toMatchObject({ profileId: 'discoveryProfiles.id' });
+      }
+      if (path.includes('/assets/')) {
+        const bridgeJoin = joins.find((condition) => collectSqlLeafStrings(condition).includes('devices.agentId'));
+        expect(bridgeJoin).toBeDefined();
+        expect(collectSqlLeafStrings(bridgeJoin)).toEqual(expect.arrayContaining([
+          'devices.orgId', 'discoveredAssets.orgId', 'devices.siteId', 'discoveredAssets.siteId',
+        ]));
+      }
+    });
   });
 
   describe('GET /discovery/topology', () => {
@@ -658,6 +745,33 @@ describe('discovery routes', () => {
       });
     });
 
+    it('projects a normalized osFingerprint in the asset list response', async () => {
+      const now = new Date();
+      const mk = (id: string, osFingerprint: unknown) => ({
+        asset: {
+          id, orgId: '00000000-0000-0000-0000-000000000000', assetType: 'workstation',
+          approvalStatus: 'pending', isOnline: true, hostname: id, label: null,
+          ipAddress: '10.0.2.9', macAddress: null, manufacturer: null, model: null,
+          openPorts: [], snmpData: null, responseTimeMs: 2, linkedDeviceId: null,
+          osFingerprint, discoveryMethods: ['ping'], notes: null, tags: [],
+          firstSeenAt: now, lastSeenAt: now, createdAt: now, updatedAt: now,
+        },
+        snmpMonitoringEnabled: false, networkMonitoringEnabled: false,
+        linkedDeviceHostname: null, linkedDeviceDisplayName: null,
+        profileId: null, profileName: null, profileSubnets: null,
+      });
+      (db.select as any).mockReturnValueOnce({
+        from: () => ({ leftJoin: () => ({ leftJoin: () => ({ leftJoin: () => ({
+          where: () => ({ orderBy: () => Promise.resolve([mk('a-obj', { os: 'Windows 11' }), mk('a-null', null)]) }),
+        }) }) }) }),
+      });
+      const res = await app.request('/discovery/assets', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].osFingerprint).toBe('Windows 11');
+      expect(body.data[1].osFingerprint).toBeNull();
+    });
+
     // Regression guard: the list serializer must forward typeSource and
     // detectedAssetType so the frontend can show the override badge without
     // fetching individual asset detail pages.
@@ -943,6 +1057,27 @@ describe('discovery routes', () => {
       expect(body.data.siteTimezone).toBe('America/Chicago');
     });
 
+    it.each([
+      [{ os: 'Windows' }, 'Windows'],
+      ['Cisco IOS', 'Cisco IOS'],
+      [{ os: 42 }, null],
+      [null, null],
+      ['', null],
+      [{ os: '' }, null],
+    ])('returns osFingerprint %j as %j (#9645)', async (stored, expected) => {
+      const row = buildRow();
+      row.asset.osFingerprint = stored as any;
+      mockSingleAsset([row]);
+
+      const res = await app.request(`/discovery/assets/${ASSET_ID}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.osFingerprint).toBe(expected);
+    });
+
     it('returns a null site timezone when the asset has no site', async () => {
       const row = buildRow();
       row.asset.siteId = null as unknown as string;
@@ -1201,6 +1336,33 @@ describe('discovery routes', () => {
       const body = await res.json();
       expect(body.error).toContain('same site');
     });
+
+    it('rejects a requested agent that is a Quick Support session machine', async () => {
+      const profileId = '00000000-0000-0000-0000-000000000010';
+      const agentId = '00000000-0000-0000-0000-000000000012';
+      const orgId = '00000000-0000-0000-0000-000000000000';
+      const siteId = '00000000-0000-0000-0000-000000000001';
+      const row = (value: Record<string, unknown>) => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([value]) }),
+        }),
+      } as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(row({ id: profileId, orgId, siteId }))
+        .mockReturnValueOnce(row({
+          id: '00000000-0000-0000-0000-000000000011', orgId, siteId, agentId, status: 'online', isEphemeral: true,
+        }));
+
+      const res = await app.request('/discovery/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ profileId, agentId })
+      });
+
+      expect(res.status).toBe(404);
+      expect((await res.json()).error).toBe('Requested agent not found');
+      expect(enqueueDiscoveryScanAfterCommit).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /discovery/jobs/:id asset link safety', () => {
@@ -1299,6 +1461,19 @@ describe('discovery routes', () => {
   });
 
   describe('GET /discovery/profiles', () => {
+    // #9644: the last-run aggregate is a second, separately-qualified query
+    // (a correlated subquery inside the single-table profile select lost its
+    // table qualifiers and always evaluated to NULL).
+    const mockLastRuns = (rows: Array<{ profileId: string; lastRunAt: unknown }>) => {
+      (db.select as any).mockReturnValueOnce({
+        from: () => ({
+          where: () => ({
+            groupBy: () => Promise.resolve(rows),
+          }),
+        }),
+      });
+    };
+
     // Regression: the Changes tab differentiates "Alerting disabled" from "no
     // changes yet" using each profile's alertSettings, so the list response must
     // project alertSettings (#1729).
@@ -1327,7 +1502,6 @@ describe('discovery routes', () => {
           createdAt: now,
           updatedAt: now,
         },
-        lastRunAt: null,
       };
 
       (db.select as any).mockReturnValueOnce({
@@ -1337,6 +1511,7 @@ describe('discovery routes', () => {
           }),
         }),
       });
+      mockLastRuns([]);
 
       const res = await app.request('/discovery/profiles', {
         method: 'GET',
@@ -1371,7 +1546,6 @@ describe('discovery routes', () => {
               createdAt: now,
               updatedAt: now,
             },
-            lastRunAt: '2026-08-25 18:34:15.123',
           };
 
           (db.select as any).mockReturnValueOnce({
@@ -1381,6 +1555,7 @@ describe('discovery routes', () => {
               }),
             }),
           });
+          mockLastRuns([{ profileId: 'profile-003', lastRunAt: '2026-08-25 18:34:15.123' }]);
 
           const res = await app.request('/discovery/profiles', {
             method: 'GET',
@@ -1413,7 +1588,6 @@ describe('discovery routes', () => {
           createdAt: now,
           updatedAt: now,
         },
-        lastRunAt: null,
       };
 
       (db.select as any).mockReturnValueOnce({
@@ -1423,6 +1597,7 @@ describe('discovery routes', () => {
           }),
         }),
       });
+      mockLastRuns([]);
 
       const res = await app.request('/discovery/profiles', {
         method: 'GET',
@@ -1432,6 +1607,50 @@ describe('discovery routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data[0].alertSettings).toBeNull();
+    });
+
+    it('skips the last-run lookup when no profile is visible (#9644)', async () => {
+      (db.select as any).mockClear();
+      (db.select as any).mockReturnValueOnce({
+        from: () => ({ where: () => ({ orderBy: () => Promise.resolve([]) }) }),
+      });
+
+      const res = await app.request('/discovery/profiles', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns each profile\'s own newest completed-job time, null when none (#9644)', async () => {
+      const now = new Date();
+      const mk = (id: string) => ({
+        profile: {
+          id, orgId: '00000000-0000-0000-0000-000000000000',
+          siteId: '00000000-0000-0000-0000-000000000001',
+          name: id, description: null, enabled: true, subnets: ['10.0.2.0/24'],
+          methods: ['ping'], schedule: { type: 'manual' }, deepScan: false,
+          resolveHostnames: true, alertSettings: null, createdAt: now, updatedAt: now,
+        },
+      });
+      (db.select as any).mockReturnValueOnce({
+        from: () => ({ where: () => ({ orderBy: () => Promise.resolve([mk('profile-a'), mk('profile-b')]) }) }),
+      });
+      mockLastRuns([{ profileId: 'profile-a', lastRunAt: new Date('2026-10-01T12:00:00.000Z') }]);
+
+      const res = await app.request('/discovery/profiles', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.map((p: any) => [p.id, p.lastRunAt])).toEqual([
+        ['profile-a', '2026-10-01T12:00:00.000Z'],
+        ['profile-b', null],
+      ]);
     });
   });
 
@@ -1462,6 +1681,47 @@ describe('discovery routes', () => {
       expect(body.subnets).toEqual(['10.0.2.0/24']);
       expect(body.schedule.type).toBe('interval');
       expect(body.schedule.intervalMinutes).toBe(30);
+    });
+
+    it.each(['0.0.0.0/0', '10.0.0.0/15'])('rejects subnet %s that the agent would skip (> 65,536 hosts)', async (subnet) => {
+      const res = await app.request('/discovery/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          name: 'Too big',
+          siteId: '00000000-0000-0000-0000-000000000001',
+          subnets: ['192.168.1.0/24', subnet],
+          methods: ['ping'],
+          schedule: { type: 'interval', intervalMinutes: 30 },
+        })
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toContain('65,536');
+      expect(body.error).toContain(subnet);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('accepts a /16 (exactly 65,536 hosts) and an oversized subnet when deepScan is on', async () => {
+      for (const body of [
+        { subnets: ['10.1.0.0/16'] },
+        { subnets: ['10.0.0.0/8'], deepScan: true },
+      ]) {
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ id: '00000000-0000-0000-0000-000000000001' }]),
+            }),
+          }),
+        } as any);
+        const res = await app.request('/discovery/profiles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({ name: 'Big ok', siteId: '00000000-0000-0000-0000-000000000001', methods: ['ping'], schedule: { type: 'interval', intervalMinutes: 30 }, ...body })
+        });
+        expect(res.status).toBe(201);
+      }
     });
 
     it('encrypts and masks SNMP profile secrets', async () => {
@@ -1514,6 +1774,66 @@ describe('discovery routes', () => {
       const body = await res.json();
       expect(body.snmpCommunities).toEqual(['********']);
       expect(body.snmpCredentials.authPassphrase).toBe('********');
+    });
+
+    describe('alertSettings (#11901)', () => {
+      const createWith = async (extra: Record<string, unknown>) => {
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ id: '00000000-0000-0000-0000-000000000001' }]),
+            }),
+          }),
+        } as any);
+        const insertValues = vi.fn((v: any) => ({
+          returning: vi.fn(() => Promise.resolve([{
+            id: 'profile-001',
+            orgId: '00000000-0000-0000-0000-000000000000',
+            ...v,
+            createdAt: new Date('2026-05-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-05-01T00:00:00.000Z'),
+          }]))
+        }));
+        vi.mocked(db.insert).mockReturnValueOnce({ values: insertValues } as any);
+        const res = await app.request('/discovery/profiles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({
+            name: 'Alerts',
+            siteId: '00000000-0000-0000-0000-000000000001',
+            subnets: ['10.0.2.0/24'],
+            methods: ['ping'],
+            schedule: { type: 'interval', intervalMinutes: 30 },
+            ...extra
+          })
+        });
+        return { res, saved: (insertValues.mock.calls as any)[0]?.[0] };
+      };
+
+      it('stores alertSettings sent on create and returns them', async () => {
+        const alertSettings = {
+          enabled: true, alertOnNew: true, alertOnDisappeared: false, alertOnChanged: true, changeRetentionDays: 30
+        };
+        const { res, saved } = await createWith({ alertSettings });
+        expect(res.status).toBe(201);
+        expect(saved.alertSettings).toEqual(alertSettings);
+        expect((await res.json()).alertSettings).toEqual(alertSettings);
+      });
+
+      it('stores an explicitly disabled configuration as sent', async () => {
+        const alertSettings = {
+          enabled: false, alertOnNew: false, alertOnDisappeared: false, alertOnChanged: false, changeRetentionDays: 7
+        };
+        const { res, saved } = await createWith({ alertSettings });
+        expect(res.status).toBe(201);
+        expect(saved.alertSettings).toEqual(alertSettings);
+      });
+
+      it('stores null when alertSettings is omitted', async () => {
+        const { res, saved } = await createWith({});
+        expect(res.status).toBe(201);
+        expect(saved.alertSettings).toBeNull();
+      });
     });
 
     it('rejects a profile site that does not belong to the resolved organization', async () => {
@@ -1849,7 +2169,6 @@ describe('discovery routes', () => {
           createdAt: now,
           updatedAt: now,
         },
-        lastRunAt: null,
       });
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
@@ -1861,6 +2180,8 @@ describe('discovery routes', () => {
             ]),
           }),
         }),
+      } as any).mockReturnValueOnce({
+        from: () => ({ where: () => ({ groupBy: () => Promise.resolve([]) }) }),
       } as any);
 
       const res = await app.request('/discovery/profiles', {
@@ -2126,6 +2447,93 @@ describe('discovery routes', () => {
         expect(res.status).toBe(200);
         expect(capturedSetPayload).toMatchObject({
           autoLinkSuppressedAt: null
+        });
+      });
+
+      describe('placement authority on link (#8359)', () => {
+        const linkReq = () => app.request(`/discovery/assets/${ASSET_IN}/link`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({ deviceId: DEVICE_ID })
+        });
+        function arrangeLinkWrite() {
+          setSiteRestrictedAuth([SITE_IN]);
+          mockAssetThenDevice(
+            { id: ASSET_IN, orgId: ORG, siteId: SITE_IN },
+            { id: DEVICE_ID, orgId: ORG, siteId: SITE_IN }
+          );
+          vi.mocked(db.update).mockReturnValueOnce({
+            set: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                returning: vi.fn().mockResolvedValue([{ id: ASSET_IN, orgId: ORG, linkedDeviceId: DEVICE_ID }])
+              })
+            })
+          } as any);
+        }
+
+        it('409 PLACEMENT_CONFLICT from the pre-check, before any write', async () => {
+          setSiteRestrictedAuth([SITE_IN]);
+          mockAssetThenDevice(
+            { id: ASSET_IN, orgId: ORG, siteId: SITE_IN },
+            { id: DEVICE_ID, orgId: ORG, siteId: SITE_IN }
+          );
+          const conflict = { device: { room: 'A' }, discovered: { room: 'B' } };
+          vi.mocked(findLinkPlacementConflict).mockResolvedValueOnce(conflict as any);
+
+          const res = await linkReq();
+          expect(res.status).toBe(409);
+          expect(await res.json()).toMatchObject({ code: 'PLACEMENT_CONFLICT', conflict });
+          expect(db.transaction).not.toHaveBeenCalled();
+          expect(db.update).not.toHaveBeenCalled();
+          expect(writeRouteAudit).not.toHaveBeenCalled();
+        });
+
+        it('409 and no link audit when a conflict appears after the pre-check (rollback path)', async () => {
+          arrangeLinkWrite();
+          const conflict = { device: { room: 'A' }, discovered: { room: 'B' } };
+          vi.mocked(reconcilePlacementOnLinkOrThrow).mockRejectedValueOnce(new PlacementLinkConflictError(conflict as any));
+
+          const res = await linkReq();
+          expect(res.status).toBe(409);
+          expect(await res.json()).toMatchObject({ code: 'PLACEMENT_CONFLICT', conflict });
+          expect(writeRouteAudit).not.toHaveBeenCalled();
+        });
+
+        it('409 PLACEMENT_CONCURRENT_UPDATE (not 500) when a concurrent placement write wins the unique index', async () => {
+          arrangeLinkWrite();
+          vi.mocked(reconcilePlacementOnLinkOrThrow).mockRejectedValueOnce(new PlacementConcurrentUpdateError());
+
+          const res = await linkReq();
+          expect(res.status).toBe(409);
+          expect(await res.json()).toMatchObject({ code: 'PLACEMENT_CONCURRENT_UPDATE' });
+          expect(writeRouteAudit).not.toHaveBeenCalled();
+        });
+
+        it('unlink never reconciles or clones placement back onto the asset', async () => {
+          setSiteRestrictedAuth([SITE_IN]);
+          vi.mocked(db.select).mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{
+                  id: ASSET_IN, orgId: ORG, siteId: SITE_IN, linkedDeviceId: DEVICE_ID, linkSource: 'manual'
+                }]),
+              }),
+            }),
+          } as any);
+          vi.mocked(db.update).mockReturnValueOnce({
+            set: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                returning: vi.fn().mockResolvedValue([{ id: ASSET_IN, orgId: ORG, linkedDeviceId: null }])
+              })
+            })
+          } as any);
+
+          const res = await app.request(`/discovery/assets/${ASSET_IN}/link`, {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer token' }
+          });
+          expect(res.status).toBe(200);
+          expect(reconcilePlacementOnLinkOrThrow).not.toHaveBeenCalled();
         });
       });
 
@@ -2879,7 +3287,7 @@ describe('discovery routes', () => {
 
     const limitSelect = (rows: unknown[]) => ({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        where: vi.fn().mockReturnValue({ limit: recordingLimit(rows) }),
       }),
     } as any);
 
@@ -2909,6 +3317,19 @@ describe('discovery routes', () => {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
       body: JSON.stringify(body),
+    });
+
+    it('rejects widening subnets past the agent limit without DeepScan, but allows it with DeepScan on the profile', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(limitSelect([{ ...existingProfile, subnets: ['10.0.0.0/24'], deepScan: false }]));
+      const res = await patch({ subnets: ['10.0.0.0/8'] });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain('65,536');
+      expect(db.update).not.toHaveBeenCalled();
+
+      vi.mocked(db.select).mockReturnValueOnce(limitSelect([{ ...existingProfile, subnets: ['10.0.0.0/24'], deepScan: true }]));
+      mockProfileUpdate({ ...existingProfile, subnets: ['10.0.0.0/8'], deepScan: true });
+      const ok = await patch({ subnets: ['10.0.0.0/8'] });
+      expect(ok.status).toBe(200);
     });
 
     it('rejects a target site that belongs to another org without writing', async () => {
@@ -3075,7 +3496,7 @@ describe('discovery routes', () => {
 
     const limitSelect = (rows: unknown[]) => ({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        where: vi.fn().mockReturnValue({ limit: recordingLimit(rows) }),
       }),
     } as any);
 
@@ -3298,6 +3719,473 @@ describe('discovery routes', () => {
 
       expect(res.status).toBe(200);
       expect(setSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('pinned scan agent (#7969)', () => {
+    const ORG = '00000000-0000-0000-0000-000000000000';
+    const OTHER_ORG = '00000000-0000-0000-0000-0000000000ff';
+    const PROFILE_ID = '00000000-0000-0000-0000-000000000020';
+    const SITE = '00000000-0000-0000-0000-0000000000a1';
+    const SITE_TO = '00000000-0000-0000-0000-0000000000a2';
+    const DEVICE = '00000000-0000-0000-0000-0000000000d1';
+    const pinnable = { id: DEVICE, orgId: ORG, siteId: SITE, agentId: 'agent-1', isEphemeral: false };
+    const existingProfile = {
+      id: PROFILE_ID, orgId: ORG, siteId: SITE, subnets: ['10.0.0.0/24'], excludeIps: [],
+      snmpCommunities: [], snmpCredentials: null, deepScan: false, pinnedDeviceId: null,
+    };
+
+    const limitSelect = (rows: unknown[]) => ({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: recordingLimit(rows) }),
+      }),
+    } as any);
+
+    beforeEach(() => {
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.update).mockReset();
+      vi.mocked(db.insert).mockClear();
+    });
+
+    const post = (extra: Record<string, unknown>) => app.request('/discovery/profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({
+        name: 'Pinned', siteId: SITE, subnets: ['10.0.0.0/24'], methods: ['ping'],
+        schedule: { type: 'interval', intervalMinutes: 30 }, ...extra,
+      }),
+    });
+
+    const patch = (body: unknown) => app.request(`/discovery/profiles/${PROFILE_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+
+    function mockProfileUpdate(updatedRow: any) {
+      const setSpy = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([updatedRow]) }),
+      });
+      vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as any);
+      return setSpy;
+    }
+
+    it('creates a profile pinned to a device in its own org and site', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([{ id: SITE }]))
+        .mockReturnValueOnce(limitSelect([pinnable]));
+      const values = vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ id: PROFILE_ID, orgId: ORG, pinnedDeviceId: DEVICE }])) }));
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+      const res = await post({ pinnedDeviceId: DEVICE });
+
+      expect(res.status).toBe(201);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ pinnedDeviceId: DEVICE }));
+    });
+
+    it('cross-org forge: rejects pinning a device from another organization without writing', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([{ id: SITE }]))
+        .mockReturnValueOnce(limitSelect([{ ...pinnable, orgId: OTHER_ORG }]));
+
+      const res = await post({ pinnedDeviceId: DEVICE });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/organization/i);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a device that is not visible (RLS-hidden / unknown), in another site, ephemeral, or agentless', async () => {
+      for (const row of [null, { ...pinnable, siteId: SITE_TO }, { ...pinnable, isEphemeral: true }, { ...pinnable, agentId: null }]) {
+        vi.mocked(db.select)
+          .mockReturnValueOnce(limitSelect([{ id: SITE }]))
+          .mockReturnValueOnce(limitSelect(row ? [row] : []));
+        const res = await post({ pinnedDeviceId: DEVICE });
+        expect(res.status).toBe(400);
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a malformed pinnedDeviceId at the schema', async () => {
+      const res = await post({ pinnedDeviceId: 'agent-1' });
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('PATCH pins, and null clears the pin without a device lookup', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([existingProfile]))
+        .mockReturnValueOnce(limitSelect([pinnable]));
+      const pinSpy = mockProfileUpdate({ ...existingProfile, pinnedDeviceId: DEVICE });
+      const pinned = await patch({ pinnedDeviceId: DEVICE });
+      expect(pinned.status).toBe(200);
+      expect(pinSpy).toHaveBeenCalledWith(expect.objectContaining({ pinnedDeviceId: DEVICE }));
+
+      vi.mocked(db.select).mockReturnValueOnce(limitSelect([{ ...existingProfile, pinnedDeviceId: DEVICE }]));
+      const clearSpy = mockProfileUpdate({ ...existingProfile, pinnedDeviceId: null });
+      const cleared = await patch({ pinnedDeviceId: null });
+      expect(cleared.status).toBe(200);
+      expect(clearSpy).toHaveBeenCalledWith(expect.objectContaining({ pinnedDeviceId: null }));
+      expect(db.select).toHaveBeenCalledTimes(3);
+    });
+
+    it('PATCH cross-org forge: rejects pinning another org\'s device without writing', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([existingProfile]))
+        .mockReturnValueOnce(limitSelect([{ ...pinnable, orgId: OTHER_ORG }]));
+
+      const res = await patch({ pinnedDeviceId: DEVICE });
+
+      expect(res.status).toBe(400);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('PATCH site move re-validates a stored pin against the NEW site instead of carrying it silently', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([{ ...existingProfile, pinnedDeviceId: DEVICE }]))
+        .mockReturnValueOnce(limitSelect([{ id: SITE_TO }]))
+        .mockReturnValueOnce(limitSelect([pinnable]));
+
+      const res = await patch({ siteId: SITE_TO });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/site/i);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('PATCH: an unrelated edit that re-sends an unchanged (now stale) pin saves without re-validating it', async () => {
+      // The form always re-sends the current pin. A pin whose device has since
+      // moved site must not lock renames/schedule edits; the scan fails at run time.
+      vi.mocked(db.select).mockReturnValueOnce(limitSelect([{ ...existingProfile, pinnedDeviceId: DEVICE }]));
+      const setSpy = mockProfileUpdate({ ...existingProfile, name: 'Renamed', pinnedDeviceId: DEVICE });
+
+      const res = await patch({ name: 'Renamed', pinnedDeviceId: DEVICE });
+
+      expect(res.status).toBe(200);
+      expect(db.select).toHaveBeenCalledTimes(1); // no device lookup
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ name: 'Renamed' }));
+    });
+
+    it('PATCH site move carries a stored pin that is valid in the new site', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([{ ...existingProfile, pinnedDeviceId: DEVICE }]))
+        .mockReturnValueOnce(limitSelect([{ id: SITE_TO }]))
+        .mockReturnValueOnce(limitSelect([{ ...pinnable, siteId: SITE_TO }]));
+      mockProfileUpdate({ ...existingProfile, siteId: SITE_TO, pinnedDeviceId: DEVICE });
+
+      const res = await patch({ siteId: SITE_TO });
+
+      expect(res.status).toBe(200);
+      expect(db.select).toHaveBeenCalledTimes(3);
+    });
+
+    it('PATCH site move with pinnedDeviceId null clears the pin without a device lookup', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([{ ...existingProfile, pinnedDeviceId: DEVICE }]))
+        .mockReturnValueOnce(limitSelect([{ id: SITE_TO }]));
+      const setSpy = mockProfileUpdate({ ...existingProfile, siteId: SITE_TO, pinnedDeviceId: null });
+
+      const res = await patch({ siteId: SITE_TO, pinnedDeviceId: null });
+
+      expect(res.status).toBe(200);
+      expect(db.select).toHaveBeenCalledTimes(2);
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ siteId: SITE_TO, pinnedDeviceId: null }));
+    });
+
+    it('GET /profiles projects pinnedDeviceId (a dropped field would make the form save null and silently unpin)', async () => {
+      const now = new Date();
+      const base = {
+        orgId: ORG, siteId: SITE, name: 'p', description: null, enabled: true, subnets: [], methods: [],
+        schedule: null, deepScan: false, resolveHostnames: false, alertSettings: null, createdAt: now, updatedAt: now,
+      };
+      (db.select as any).mockReturnValueOnce({
+        from: () => ({ where: () => ({ orderBy: () => Promise.resolve([
+          { profile: { ...base, id: 'p-pinned', pinnedDeviceId: DEVICE } },
+          { profile: { ...base, id: 'p-auto', pinnedDeviceId: null } },
+        ]) }) }),
+      }).mockReturnValueOnce({
+        from: () => ({ where: () => ({ groupBy: () => Promise.resolve([]) }) }),
+      });
+
+      const res = await app.request('/discovery/profiles', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.map((p: any) => [p.id, p.pinnedDeviceId])).toEqual([['p-pinned', DEVICE], ['p-auto', null]]);
+    });
+
+    it('PATCH site move with an explicit pin in the new site validates the NEW pin against the new site', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(limitSelect([{ ...existingProfile, pinnedDeviceId: DEVICE }]))
+        .mockReturnValueOnce(limitSelect([{ id: SITE_TO }]))
+        .mockReturnValueOnce(limitSelect([{ ...pinnable, siteId: SITE_TO }]));
+      const setSpy = mockProfileUpdate({ ...existingProfile, siteId: SITE_TO, pinnedDeviceId: DEVICE });
+
+      const res = await patch({ siteId: SITE_TO, pinnedDeviceId: DEVICE });
+
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ siteId: SITE_TO, pinnedDeviceId: DEVICE }));
+    });
+  });
+
+  describe('W03b profile saves: lock order and SNMP grants', () => {
+    const ORG = '00000000-0000-0000-0000-000000000000';
+    const PROFILE_ID = '00000000-0000-0000-0000-000000000040';
+    const SITE = '00000000-0000-0000-0000-0000000000c1';
+    const SITE_B = '00000000-0000-0000-0000-0000000000c2';
+    const NETWORK_ID = '00000000-0000-0000-0000-0000000000f1';
+    const PROFILE = {
+      id: PROFILE_ID, orgId: ORG, siteId: SITE, subnets: ['192.168.1.0/24'], excludeIps: [],
+      snmpCommunities: [] as string[], snmpCredentials: null as unknown, deepScan: false, pinnedDeviceId: null,
+      networkId: null as string | null, snmpGrantMode: 'unrestricted' as const, name: 'p',
+    };
+    const VALID_CREATE = {
+      name: 'Grants', siteId: SITE, subnets: ['192.168.1.0/24'], methods: ['ping'], schedule: { type: 'manual' },
+    };
+
+    const limitSelect = (rows: unknown[]) => ({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: recordingLimit(rows) }),
+      }),
+    } as any);
+
+    beforeEach(() => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          scope: 'organization', orgId: ORG, partnerId: null,
+          canAccessOrg: (orgId: string) => orgId === ORG, accessibleOrgIds: null,
+        });
+        c.set('permissions', {});
+        return next();
+      });
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.update).mockReset();
+      vi.mocked(db.insert).mockClear();
+      vi.mocked(db.transaction).mockReset();
+    });
+
+    /** The handler's unlocked read, then (by default) the same row under the lock. */
+    function mockUnlocked(row: unknown) {
+      vi.mocked(db.select).mockReturnValueOnce(limitSelect([row]));
+    }
+    function mockLocked(row: unknown) {
+      vi.mocked(lockProfileForSave).mockResolvedValueOnce(row as any);
+    }
+    /** Every later select (target site, pin) answers with a row that exists. */
+    function mockTargetSite(siteId: string) {
+      vi.mocked(db.select).mockReturnValueOnce(limitSelect([{ id: siteId }]));
+    }
+    function mockProfileUpdate(updatedRow: unknown) {
+      const setSpy = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([updatedRow]) }),
+      });
+      vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as any);
+      return setSpy;
+    }
+
+    const patch = (body: unknown) => app.request(`/discovery/profiles/${PROFILE_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+    const post = (body: unknown) => app.request('/discovery/profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+
+    it('reads retained secrets from the locked row, not the unlocked read', async () => {
+      mockUnlocked({ ...PROFILE, snmpCommunities: [], snmpCredentials: null });
+      mockLocked({ ...PROFILE, snmpCommunities: ['enc:v1:mock-community'] });
+
+      const res = await patch({ siteId: SITE_B });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'Adding or changing subnets requires re-entering the SNMP credentials, or clearing them',
+      });
+      expect(db.update).not.toHaveBeenCalled();
+      expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+    });
+
+    it('merges a masked community against the locked row', async () => {
+      mockUnlocked({ ...PROFILE, snmpCommunities: ['enc:v1:unlocked'] });
+      mockLocked({ ...PROFILE, snmpCommunities: ['enc:v1:locked'] });
+      const setSpy = mockProfileUpdate({ ...PROFILE, snmpCommunities: ['enc:v1:locked'] });
+
+      const res = await patch({ snmpCommunities: ['********'] });
+
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ snmpCommunities: ['enc:v1:locked'] }));
+    });
+
+    it('locks both sites of a move before the profile row', async () => {
+      mockUnlocked(PROFILE);
+      mockTargetSite(SITE_B);
+      mockProfileUpdate({ ...PROFILE, siteId: SITE_B, snmpCommunities: ['enc:new'] });
+
+      const res = await patch({ siteId: SITE_B, snmpCommunities: ['public-b'] });
+
+      expect(res.status).toBe(200);
+      expect(lockProfileForSave).toHaveBeenCalledWith({ orgId: ORG, profileId: PROFILE_ID, siteIds: [SITE, SITE_B] });
+      expect(vi.mocked(lockProfileForSave).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(db.update).mock.invocationCallOrder[0]!);
+    });
+
+    it('locks only the current site when the save does not move the profile', async () => {
+      mockUnlocked(PROFILE);
+      mockProfileUpdate({ ...PROFILE, name: 'renamed' });
+
+      await patch({ name: 'renamed' });
+
+      expect(lockProfileForSave).toHaveBeenCalledWith({ orgId: ORG, profileId: PROFILE_ID, siteIds: [SITE] });
+    });
+
+    it('returns 404 when the profile is gone by the time it is locked', async () => {
+      mockUnlocked(PROFILE);
+      mockLocked(null);
+
+      const res = await patch({ name: 'renamed' });
+
+      expect(res.status).toBe(404);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 PROFILE_CHANGED when the locked row is on another site', async () => {
+      mockUnlocked(PROFILE);
+      mockLocked({ ...PROFILE, siteId: SITE_B });
+
+      const res = await patch({ name: 'renamed' });
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('PROFILE_CHANGED');
+      expect(db.update).not.toHaveBeenCalled();
+      expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+    });
+
+    it('maps a refused networkId to 400 NETWORK_NOT_ASSIGNABLE without writing', async () => {
+      mockUnlocked(PROFILE);
+      vi.mocked(assertProfileNetworkAssignable).mockRejectedValueOnce(new ProfileNetworkNotAssignableError('x'));
+
+      const res = await patch({ networkId: NETWORK_ID });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('NETWORK_NOT_ASSIGNABLE');
+      expect(db.update).not.toHaveBeenCalled();
+      expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+    });
+
+    it('rethrows any other error from the networkId check', async () => {
+      mockUnlocked(PROFILE);
+      vi.mocked(assertProfileNetworkAssignable).mockRejectedValueOnce(new Error('boom'));
+
+      const res = await patch({ networkId: NETWORK_ID });
+
+      expect(res.status).toBe(500);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('checks a stored networkId against the destination of a site move', async () => {
+      mockUnlocked(PROFILE);
+      mockLocked({ ...PROFILE, networkId: NETWORK_ID, snmpCommunities: [] });
+      mockTargetSite(SITE_B);
+      mockProfileUpdate({ ...PROFILE, siteId: SITE_B, networkId: NETWORK_ID });
+
+      await patch({ siteId: SITE_B });
+
+      expect(assertProfileNetworkAssignable).toHaveBeenCalledWith({ orgId: ORG, siteId: SITE_B, networkId: NETWORK_ID });
+    });
+
+    it('checks a stored networkId on a save that does not mention it, and writes networkId only when given', async () => {
+      mockUnlocked(PROFILE);
+      mockLocked({ ...PROFILE, networkId: NETWORK_ID });
+      const setSpy = mockProfileUpdate({ ...PROFILE, networkId: NETWORK_ID, name: 'renamed' });
+
+      await patch({ name: 'renamed' });
+
+      expect(assertProfileNetworkAssignable).toHaveBeenCalledWith({ orgId: ORG, siteId: SITE, networkId: NETWORK_ID });
+      expect(setSpy.mock.calls[0]![0]).not.toHaveProperty('networkId');
+
+      mockUnlocked(PROFILE);
+      const second = mockProfileUpdate({ ...PROFILE, networkId: null });
+      await patch({ networkId: null });
+      expect(second).toHaveBeenCalledWith(expect.objectContaining({ networkId: null }));
+    });
+
+    it('passes the save classification to applySnmpGrantRulesOnSave after the update', async () => {
+      mockUnlocked(PROFILE);
+      mockLocked({ ...PROFILE, snmpCommunities: ['enc:c1'], snmpCredentials: null });
+      mockProfileUpdate({ ...PROFILE, snmpCommunities: ['enc:new'], networkId: null });
+
+      const res = await patch({ snmpCommunities: ['public-b'] });
+
+      expect(res.status).toBe(200);
+      expect(applySnmpGrantRulesOnSave).toHaveBeenCalledWith(expect.objectContaining({
+        orgId: ORG, profileId: PROFILE_ID, siteId: SITE, networkId: null,
+        fullReentry: true, suppliedAnySecret: true, willHoldSecrets: true, actorUserId: 'user-123',
+      }));
+      expect(vi.mocked(db.update).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(applySnmpGrantRulesOnSave).mock.invocationCallOrder[0]!);
+      expect(vi.mocked(applySnmpGrantRulesOnSave).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(writeRouteAudit).mock.invocationCallOrder[0]!);
+    });
+
+    it('classifies a masked rotation as not a full re-entry', async () => {
+      mockUnlocked(PROFILE);
+      mockLocked({ ...PROFILE, snmpCommunities: ['enc:c1', 'enc:c2'] });
+      mockProfileUpdate({ ...PROFILE, snmpCommunities: ['enc:new', 'enc:c2'] });
+
+      await patch({ snmpCommunities: ['public-b', '********'] });
+
+      expect(applySnmpGrantRulesOnSave).toHaveBeenCalledWith(expect.objectContaining({
+        fullReentry: false, suppliedAnySecret: true, willHoldSecrets: true,
+      }));
+    });
+
+    it('does not apply grant rules when the update writes no row', async () => {
+      mockUnlocked(PROFILE);
+      mockProfileUpdate(undefined);
+
+      const res = await patch({ name: 'renamed' });
+
+      expect(res.status).toBe(500);
+      expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+    });
+
+    it('create takes the shared site lock and applies rule 1 for a create with secrets', async () => {
+      mockTargetSite(SITE);
+      const values = vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{
+        ...PROFILE, id: PROFILE_ID, snmpCommunities: ['enc:new'],
+      }])) }));
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+      const res = await post({ ...VALID_CREATE, snmpCommunities: ['public-a'] });
+
+      expect(res.status).toBe(201);
+      expect(lockSitesForNetworkGate).toHaveBeenCalledWith([SITE], 'shared');
+      expect(vi.mocked(lockSitesForNetworkGate).mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(db.insert).mock.invocationCallOrder[0]!);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ networkId: null }));
+      expect(applySnmpGrantRulesOnSave).toHaveBeenCalledWith(expect.objectContaining({
+        profileId: PROFILE_ID, siteId: SITE, networkId: null,
+        fullReentry: true, suppliedAnySecret: true, willHoldSecrets: true, actorUserId: 'user-123',
+      }));
+    });
+
+    it('create refuses a networkId not assigned to the site without inserting', async () => {
+      mockTargetSite(SITE);
+      vi.mocked(assertProfileNetworkAssignable).mockRejectedValueOnce(new ProfileNetworkNotAssignableError());
+
+      const res = await post({ ...VALID_CREATE, networkId: NETWORK_ID });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: "Choose a network that is assigned to this profile's site.", code: 'NETWORK_NOT_ASSIGNABLE',
+      });
+      expect(assertProfileNetworkAssignable).toHaveBeenCalledWith({ orgId: ORG, siteId: SITE, networkId: NETWORK_ID });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,6 +1,8 @@
 import type { Context, Next } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { portalUsers, organizations, partners } from '../db/schema';
 import { getRedis } from '../services/redis';
@@ -8,6 +10,7 @@ import { getOrgPolicy, isClientUserPermitted } from '../services/clientAiPolicy'
 import { getActiveOrgTenant } from '../services/tenantStatus';
 import {
   CLIENT_AI_REDIS_KEYS,
+  CLIENT_AI_SESSION_MAX_AGE_SECONDS,
   CLIENT_AI_SESSION_TTL_SECONDS,
   type ClientAiSessionPayload,
 } from '../routes/clientAi/schemas';
@@ -93,6 +96,17 @@ export async function clientAiAuthMiddleware(c: Context, next: Next) {
     return c.json({ error: 'Invalid or expired session' }, 401);
   }
 
+  // Absolute lifetime (W4, plan D9 / OD1): refused at CLIENT_AI_SESSION_MAX_AGE_SECONDS
+  // from the stored createdAt however active the session has been, so the
+  // add-in re-exchanges and an IdP disable takes effect. A missing or
+  // unparseable createdAt fails closed. Reads no portal policy (inv. 9).
+  const createdAtMs = typeof session.createdAt === 'string' ? Date.parse(session.createdAt) : Number.NaN;
+  if (!(Date.now() - createdAtMs < CLIENT_AI_SESSION_MAX_AGE_SECONDS * 1000)) {
+    await redis.del(CLIENT_AI_REDIS_KEYS.session(token));
+    await redis.srem(CLIENT_AI_REDIS_KEYS.userSessions(user.id), token);
+    return c.json({ error: 'Invalid or expired session' }, 401);
+  }
+
   if (user.status !== 'active') {
     return c.json({ error: 'Account is not active' }, 403);
   }
@@ -140,11 +154,16 @@ export async function clientAiAuthMiddleware(c: Context, next: Next) {
   // #3127 — the chat message-send route owns its DB context (it waits on a
   // blocked turn between two short ones; see selfManagedDbContextRoutes.ts), so
   // it must not inherit a request transaction held across that wait.
-  if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
-    return next();
-  }
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed route
+  // opens for itself (requestStatementBudget.ts).
+  return runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => {
+    if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
+      return next();
+    }
 
-  return withDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+    return withRequestDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+  });
 }
 
 /**

@@ -16,7 +16,7 @@
 //    server-side upstream via useAdvancedFilterIds. Status/OS/Role/Org/Site/
 //    Group are NO LONGER inline client state — they are group conditions/chips.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Search, Check, Plus, SlidersHorizontal } from "lucide-react";
+import { Search, Check, ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from "lucide-react";
 import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
 import { type NamedRef } from "./FilterValueEditor";
 import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
@@ -24,10 +24,15 @@ import { FilterAddDropdown } from "./FilterAddDropdown";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { QUICK_ADD_CHIPS } from "./QuickAddChips";
-import { SavedViewsMenu } from "./SavedViewsMenu";
+import { DeviceGroupMenu } from "./DeviceGroupMenu";
+import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
+import { groupReference, referencedGroupId } from "./deviceGroupMenuData";
+import { activeListStateNotSaved, notSavedLabel } from "./listStateNotSaved";
+import type { DeviceClassFilter } from "./deviceClassFilter";
 import type { ListFilters } from "./deviceListFilters";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { usePermissions } from "../../lib/permissions";
 
 type Org = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -51,10 +56,31 @@ export interface DeviceFilterToolbarProps {
   groups?: Group[];
   softwareOptions?: string[];
   onSoftwareSearch?: (q: string) => void;
-  // Opens the create-group flow (CreateGroupModal in DevicesPage); surfaced as a
-  // "+ New group…" shortcut in the Add-filter picker.
-  onCreateGroup?: () => void;
+  // The list's device class segment, for Save as group's "not saved" list.
+  deviceClass?: DeviceClassFilter;
+  // Field keys the Add filter picker leaves out (an org-pinned list: orgId).
+  hiddenFields?: readonly string[];
 }
+
+/**
+ * Whether a condition built for a field just added says anything yet: an
+ * empty text, an empty list or a software version without a name does not,
+ * and applying it would filter on nothing (#14049).
+ */
+export function conditionHasValue(cond: FilterCondition): boolean {
+  const { value } = cond;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === "object" && "name" in value) {
+    return typeof value.name === "string" && value.name.trim().length > 0;
+  }
+  return true;
+}
+
+type GroupDialogState = {
+  initialFilter: FilterConditionGroup | null;
+  notSaved: string[];
+};
 
 const EMPTY_GROUP: FilterConditionGroup = { operator: "AND", conditions: [] };
 
@@ -203,24 +229,48 @@ export function DeviceFilterToolbar({
   onListFiltersChange,
   orgs = [],
   sites = [],
-  groups = [],
+  groups: pageGroups = [],
   softwareOptions,
   onSoftwareSearch,
-  onCreateGroup,
+  deviceClass,
+  hiddenFields,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
+  // Save as group and New group (#13184 W3b): the shared group dialog, opened
+  // in place with the list's filter. Mounted only while open, so each opening
+  // starts from the list as it is then.
+  const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  const [groupsReloadKey, setGroupsReloadKey] = useState(0);
+  // A group created here is missing from the page's list until it reloads;
+  // the chips name it from here meanwhile (#13568).
+  const [createdGroups, setCreatedGroups] = useState<Array<{ id: string; name: string }>>([]);
+  const groups = [...pageGroups, ...createdGroups.filter((g) => !pageGroups.some((p) => p.id === g.id))];
+  // Creating a group needs devices.write, as the group routes check.
+  const canCreateGroup = usePermissions().can("devices", "write");
   // #6594 — this toolbar, not <FilterChipBar>, is the surface actually
   // mounted on /devices (it composes Chip/FilterSentenceBuilder/
   // FilterAddDropdown directly). The sync must run here for custom.<key>
   // fields to be selectable and chip labels to resolve on the real page.
   useSyncCustomFilterFields();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A field just added whose condition has no value yet: drawn with its
+  // editor open, applied when the editor closes with a value, dropped without.
+  const [draft, setDraft] = useState<FilterCondition | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   // Scroll-edge state for the chip row: with the scrollbar hidden, a right/left
   // gradient is the only cue that more chips exist off-screen. Recomputed on
   // scroll + resize.
   const chipsRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
+  // Scroll the strip by most of its visible width so the last partly-clipped
+  // chip lands fully in view; `updateEdges` runs on the resulting scroll event.
+  const scrollChips = useCallback((direction: -1 | 1) => {
+    const el = chipsRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * Math.max(80, el.clientWidth * 0.8), behavior: "smooth" });
+  }, []);
   const updateEdges = useCallback(() => {
     const el = chipsRef.current;
     if (!el) return;
@@ -328,8 +378,27 @@ export function DeviceFilterToolbar({
     onChange(null);
   };
 
+  // A list that shows a group by reference starts New group empty: its filter
+  // as a rule would be "in that group", a copy of the group that drifts from it.
+  // (Save as group is unavailable in that state.)
+  const openGroupDialog = () =>
+    setGroupDialog({
+      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null ? value : null,
+      notSaved: activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash })
+        .map((key) => notSavedLabel(t, key)),
+    });
+
+  // The list switches to the new group by reference, the same set every
+  // feature that targets the group sees.
+  const handleGroupSaved = (group: { id: string; name: string }) => {
+    setGroupDialog(null);
+    setCreatedGroups((prev) => [...prev, group]);
+    setGroupsReloadKey((key) => key + 1);
+    rawOnChange(groupReference(group.id));
+  };
+
   return (
-    <div data-testid="device-filter-toolbar" className="flex flex-col gap-2">
+    <div data-testid="device-filter-toolbar" className="flex min-w-0 flex-col gap-2">
       {/* Unified filter bar — one surface holding the live device search, the
           quick-preset chips, and the "+ Add filter" picker. The bar itself owns
           the border + focus ring; everything inside is borderless/chip-light so
@@ -349,6 +418,7 @@ export function DeviceFilterToolbar({
             aria-label={t("deviceFilterToolbar.searchDevices")}
             value={listFilters.search}
             onChange={(e) => patch({ search: e.target.value })}
+            data-testid="device-filter-search"
             className="w-full appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
           />
         </div>
@@ -388,17 +458,41 @@ export function DeviceFilterToolbar({
               );
             })}
           </div>
+          {/* Clipped edges get a fade AND an explicit scroll button: the fade
+              alone was the only cue that more chips existed (#9037). */}
           {edges.left && (
-            <div
-              className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-linear-to-r from-background to-transparent"
-              aria-hidden="true"
-            />
+            <>
+              <div
+                className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-linear-to-r from-background to-transparent"
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                data-testid="quick-chips-scroll-left"
+                aria-label={t("deviceFilterToolbar.scrollChipsLeft")}
+                onClick={() => scrollChips(-1)}
+                className="absolute left-0 flex h-6 w-6 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </>
           )}
           {edges.right && (
-            <div
-              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-linear-to-l from-background to-transparent"
-              aria-hidden="true"
-            />
+            <>
+              <div
+                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-background to-transparent"
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                data-testid="quick-chips-scroll-right"
+                aria-label={t("deviceFilterToolbar.scrollChipsRight")}
+                onClick={() => scrollChips(1)}
+                className="absolute right-0 flex h-6 w-6 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </>
           )}
         </div>
 
@@ -408,8 +502,13 @@ export function DeviceFilterToolbar({
         <div className="flex shrink-0 items-center gap-2">
           <FilterAddDropdown
             align="right"
-            onCreateGroup={onCreateGroup}
-            onSelect={(field) => addCondition(defaultConditionForField(field))}
+            onCreateGroup={canCreateGroup ? openGroupDialog : undefined}
+            hiddenFields={hiddenFields}
+            onSelect={(field) => {
+              const cond = defaultConditionForField(field);
+              if (conditionHasValue(cond)) addCondition(cond);
+              else setDraft(cond);
+            }}
             renderTrigger={({ open, toggle }) => (
               <button
                 type="button"
@@ -429,9 +528,18 @@ export function DeviceFilterToolbar({
             )}
           />
 
-          {/* Views — save/recall named filter templates (its own ghost menu so
-              recall stays separate from building chips). */}
-          <SavedViewsMenu value={value} onApply={onChange} />
+          {/* Groups — choose a device group (by reference), edit its rule, or
+              save the filter as a group (#13184 W3b). Its own ghost menu so
+              recall stays separate from building chips. */}
+          <DeviceGroupMenu
+            value={value}
+            // Raw, not `onChange`: the menu applies stored objects (a group
+            // reference, a group's rule, a saved filter) and the chip merge in
+            // `normalizeGroup` would change what a stored rule matches.
+            onApply={rawOnChange}
+            onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}
+            reloadKey={groupsReloadKey}
+          />
 
           {/* Advanced — de-emphasized ghost toggle; opens the boolean sentence
               builder for power users. */}
@@ -452,8 +560,8 @@ export function DeviceFilterToolbar({
         </div>
       </div>
 
-      {/* Active editable-chip row — only when the group has chips. */}
-      {hasChips && (
+      {/* Active editable-chip row — only when the group has chips or a field is being added. */}
+      {(hasChips || draft) && (
         <div
           data-testid="active-filter-chips"
           className="flex flex-wrap items-center gap-2"
@@ -471,6 +579,25 @@ export function DeviceFilterToolbar({
               onSoftwareSearch={onSoftwareSearch}
             />
           ))}
+          {draft && (
+            <Chip
+              key={`draft-${draft.field}`}
+              condition={draft}
+              defaultOpen
+              onChange={setDraft}
+              onRemove={() => setDraft(null)}
+              onClose={() => {
+                const pending = draftRef.current;
+                setDraft(null);
+                if (pending && conditionHasValue(pending)) addCondition(pending);
+              }}
+              orgs={orgs as NamedRef[]}
+              sites={sites as NamedRef[]}
+              groups={groups as NamedRef[]}
+              softwareOptions={softwareOptions}
+              onSoftwareSearch={onSoftwareSearch}
+            />
+          )}
           {hasAnyActive && (
             <button
               type="button"
@@ -511,6 +638,18 @@ export function DeviceFilterToolbar({
             onSoftwareSearch={onSoftwareSearch}
           />
         </div>
+      )}
+
+      {groupDialog && (
+        <DeviceGroupFormDialog
+          open
+          mode="create"
+          initialFilter={groupDialog.initialFilter}
+          notSaved={groupDialog.notSaved}
+          sites={sites}
+          onClose={() => setGroupDialog(null)}
+          onSaved={handleGroupSaved}
+        />
       )}
     </div>
   );

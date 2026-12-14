@@ -50,7 +50,7 @@ import { portalUsers } from '../../db/schema/portal';
 import { portalTicketOwnership } from '../../routes/portal/ticketOwnership';
 import { processInboundEmail } from '../../services/inboundEmail/inboundEmailService';
 import type { NormalizedInboundEmail } from '../../services/inboundEmail/types';
-import { createOrganization, createPartner, createSite } from './db-utils';
+import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 import { replayMigration } from './replayMigration';
 import { randomUUID } from 'node:crypto';
@@ -85,7 +85,7 @@ function buildEmail(overrides: Partial<NormalizedInboundEmail> & { to: string; f
     providerMessageId: `<msg-${uniqueSuffix()}@customer.test>`,
     subject: 'Hello support',
     text: 'I need help with my printer.',
-    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true },
+    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: overrides.from.split('@')[1]!.toLowerCase() },
     attachments: [],
     raw: {},
     ...overrides,
@@ -253,7 +253,7 @@ describe('inbound email -> contact requester (#3258 W03)', () => {
     // The invite route's outcome: a login bound to that contact.
     const [login] = await admin()
       .insert(portalUsers)
-      .values({ orgId: fx.orgId, email: from, name: 'Linked Customer', contactId: contact.id })
+      .values({ browserAccess: 'granted', orgId: fx.orgId, email: from, name: 'Linked Customer', contactId: contact.id })
       .returning({ id: portalUsers.id, contactId: portalUsers.contactId });
 
     // The real predicate, compiled by Postgres — not a shape assertion.
@@ -267,7 +267,7 @@ describe('inbound email -> contact requester (#3258 W03)', () => {
     // predicate must NOT degenerate into `requester_contact_id = NULL`.
     const [stranger] = await admin()
       .insert(portalUsers)
-      .values({ orgId: fx.orgId, email: `stranger-${uniqueSuffix()}@${fx.senderDomain}`, contactId: null })
+      .values({ browserAccess: 'granted', orgId: fx.orgId, email: `stranger-${uniqueSuffix()}@${fx.senderDomain}`, contactId: null })
       .returning({ id: portalUsers.id, contactId: portalUsers.contactId });
     const strangerVisible = await admin()
       .select({ id: tickets.id })
@@ -408,6 +408,79 @@ describe('device org-move detaches the requester (breeze_cascade_device_org_id)'
   });
 });
 
+// AI-run helpdesk loop W03 (#4176, W00 C5): how inbound email records the
+// requester. A contact is requester-trusted when staff, an import or the portal
+// created it, or staff confirmed it once (decided by Todd 2026-11-24 (b)).
+describe('inbound email -> requester verification (#4176 W03)', () => {
+  const verificationOf = async () =>
+    (await admin()
+      .select({ id: tickets.id, v: tickets.requesterVerification, createdAt: tickets.createdAt })
+      .from(tickets)
+      .where(eq(tickets.orgId, fx.orgId))
+      .orderBy(tickets.createdAt)) as Array<{ id: string; v: string | null }>;
+
+  it('a verified sender matching one staff-created contact files a matched_contact ticket', async () => {
+    const from = `known@${fx.senderDomain}`;
+    await admin().insert(contacts).values({ orgId: fx.orgId, email: from, name: 'Known', createdVia: 'staff' });
+    await ingest(from, { fromName: 'Known' });
+    expect((await verificationOf()).map((t) => t.v)).toEqual(['matched_contact']);
+  });
+
+  it('a first email from a new address files created_contact, and so does its next new ticket while the contact is unconfirmed', async () => {
+    const from = `newcomer@${fx.senderDomain}`;
+    await ingest(from, { fromName: 'Newcomer', subject: 'First' });
+    const [created] = await orgContacts();
+    const [row] = await admin().select({ createdVia: contacts.createdVia }).from(contacts).where(eq(contacts.id, created.id));
+    expect(row.createdVia).toBe('email');
+    await ingest(from, { fromName: 'Newcomer', subject: 'Second' });
+    expect((await verificationOf()).map((t) => t.v)).toEqual(['created_contact', 'created_contact']);
+  });
+
+  it('after a staff confirm, the same sender\'s next new ticket is matched_contact; the earlier ticket stays created_contact', async () => {
+    const from = `confirmable@${fx.senderDomain}`;
+    await ingest(from, { fromName: 'Confirmable', subject: 'Before' });
+    const [created] = await orgContacts();
+    const staff = (await createUser({ partnerId: fx.partnerId, email: `staff-${uniqueSuffix()}@example.com`, status: 'active' }))!;
+    const { confirmContactsAsRequester } = await import('../../services/contacts/requesterConfirm');
+    await withSystemDbAccessContext(async () => {
+      const { db } = await import('../../db');
+      const out = await confirmContactsAsRequester(db, { orgId: fx.orgId, contactIds: [created.id] }, { userId: staff.id });
+      expect(out.confirmed).toEqual([created.id]);
+    });
+    await ingest(from, { fromName: 'Confirmable', subject: 'After' });
+    expect((await verificationOf()).map((t) => t.v)).toEqual(['created_contact', 'matched_contact']);
+    // The suite's afterAll deletes the partner; drop the staff row first
+    // (contacts.requester_confirmed_by is ON DELETE SET NULL).
+    await admin().execute(sql`DELETE FROM users WHERE id = ${staff.id}`);
+  });
+
+  it('two contacts on one address (shared mailbox) file none', async () => {
+    const from = `shared@${fx.senderDomain}`;
+    await admin().insert(contacts).values([
+      { orgId: fx.orgId, email: from, name: 'One', createdVia: 'staff' },
+      { orgId: fx.orgId, email: from, name: 'Two', createdVia: 'staff' },
+    ]);
+    await ingest(from);
+    expect((await verificationOf()).map((t) => t.v)).toEqual(['none']);
+  });
+
+  it('an unverified sender is quarantined: no ticket at all', async () => {
+    const from = `forged@${fx.senderDomain}`;
+    await admin().insert(contacts).values({ orgId: fx.orgId, email: from, name: 'Forged', createdVia: 'staff' });
+    await ingest(from, { senderAuth: { spf: 'fail', dkim: 'fail', dmarc: 'fail', verified: false, authenticatedDomain: null } });
+    expect(await verificationOf()).toEqual([]);
+  });
+
+  it('an exchange-internal verdict files none even for an existing staff contact', async () => {
+    const from = `internal@${fx.senderDomain}`;
+    await admin().insert(contacts).values({ orgId: fx.orgId, email: from, name: 'Internal', createdVia: 'staff' });
+    await ingest(from, {
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'exchange-internal', authenticatedDomain: fx.senderDomain },
+    });
+    expect((await verificationOf()).map((t) => t.v)).toEqual(['none']);
+  });
+});
+
 describe('org merge KEEPS the requester link', () => {
   let priorDrain: string | undefined;
 
@@ -496,7 +569,7 @@ describe('2026-10-04-100000-ticket-requester-contact.sql', () => {
       .returning({ id: contacts.id });
     const [login] = await admin()
       .insert(portalUsers)
-      .values({ orgId: fx.orgId, email, name: 'Backfill Target', contactId: contact.id })
+      .values({ browserAccess: 'granted', orgId: fx.orgId, email, name: 'Backfill Target', contactId: contact.id })
       .returning({ id: portalUsers.id });
     // A pre-W03 ticket: a portal login, no contact link.
     const [legacy] = await admin()
@@ -547,7 +620,7 @@ describe('2026-10-04-100000-ticket-requester-contact.sql', () => {
     try {
       const [login] = await admin()
         .insert(portalUsers)
-        .values({ orgId: fx.orgId, email: `drift-${suffix}@example.test`, name: 'Drifted', contactId: foreignContact.id })
+        .values({ browserAccess: 'granted', orgId: fx.orgId, email: `drift-${suffix}@example.test`, name: 'Drifted', contactId: foreignContact.id })
         .returning({ id: portalUsers.id });
       const [ticket] = await admin()
         .insert(tickets)

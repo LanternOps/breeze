@@ -30,7 +30,12 @@ type consentAttempt struct {
 	// unknown (lowercase snake_case; reported to the API as consentDetail).
 	detail string
 	// helper is the helper session the prompt was sent to (nil when none).
+	// On the prompt path it is the renderer that drew the answered prompt.
 	helper *sessionbroker.Session
+	// renderer is what drew the prompt: assist or native ("" when nothing
+	// was sent). Logged with the gate's decision, and carried onto the
+	// verdict (consentVerdict.renderer).
+	renderer string
 }
 
 // consentVerdict is the gate's decision plus what the API records about it.
@@ -41,6 +46,12 @@ type consentVerdict struct {
 	occupancy string // only set when the prompt could not be shown
 	detail    string
 	helper    *sessionbroker.Session
+	// renderer is what drew the prompt (assist | native; "" when nothing
+	// was sent). It goes on the wire as consentRenderer only when
+	// rendererAccepted reports true at the moment the result is built
+	// (consentMarkerFields); nil means never.
+	renderer         string
+	rendererAccepted func() bool
 }
 
 // decideConsent encodes the decision matrix.

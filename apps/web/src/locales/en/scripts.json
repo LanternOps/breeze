@@ -3,7 +3,8 @@
     "errors": {
       "fetch": "Failed to fetch automation",
       "generic": "An error occurred",
-      "save": "Failed to save automation"
+      "save": "Failed to save automation",
+      "invalidTarget": "The device target is invalid: {{detail}}"
     },
     "loading": "Loading automation...",
     "breadcrumb": {
@@ -84,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Device Online",
       "deviceOffline": "Device Offline",
+      "deviceEnrolled": "Device enrolled",
       "alertTriggered": "Alert Triggered",
       "alertResolved": "Alert Resolved",
       "scriptCompleted": "Script Completed",
@@ -183,7 +185,7 @@
       "value": "Value",
       "selectScript": "Select a script...",
       "selectChannel": "Select a channel...",
-      "alertMessage": "Alert Message",
+      "alertMessage": "Alert message...",
       "selectSoftware": "Select software..."
     },
     "sections": {
@@ -210,7 +212,9 @@
     },
     "empty": {
       "noActions": "No actions defined. Click \"Add Action\" to create one."
-    }
+    },
+    "partnerTargetBlocked": "This partner-wide automation targets specific devices or an organization's device groups, which is not supported. Remove them, or change the target to All Devices, the partner's device groups or an Advanced Filter, before saving.",
+    "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving."
   },
   "automationList": {
     "elevated": "Elevated",
@@ -259,7 +263,8 @@
       "running": "Running",
       "success": "Success",
       "failed": "Failed",
-      "partial": "Partial"
+      "partial": "Partial",
+      "skipped": "Skipped"
     }
   },
   "automationRunHistory": {
@@ -287,7 +292,9 @@
       "empty": "No per-device results recorded for this run."
     },
     "errors": {
-      "cancelRun": "Failed to cancel the run."
+      "cancelRun": "Failed to cancel the run.",
+      "load": "Couldn't load run history.",
+      "forbidden": "You don't have permission to view run history."
     },
     "actions": {
       "hideLogs": "Hide Logs",
@@ -299,7 +306,8 @@
       "cancelRunSuccess_one": "Cancelled — {{count}} execution stopped.",
       "cancelRunSuccess_other": "Cancelled — {{count}} executions stopped.",
       "uncancellableActions_one": "{{count}} action could not be stopped and may still be running on its own.",
-      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own."
+      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own.",
+      "loadMore": "Load more"
     },
     "timestamps": {
       "started": "Started: {{date}}",
@@ -346,7 +354,18 @@
       "hide_other": "Hide command output ({{count}})",
       "label": "Command (action {{index}})",
       "truncated": "Output truncated — the full text is not kept in this view."
-    }
+    },
+    "skipReason": {
+      "no_target_devices": "No devices were targeted.",
+      "no_admitted_members": "The reviewed group has no admitted devices.",
+      "policy_inactive": "The configuration policy is not active.",
+      "all_devices_in_maintenance": "All target devices were in a maintenance window."
+    },
+    "notAdmitted_one": "{{count}} proposal not admitted",
+    "notAdmitted_other": "{{count}} proposals not admitted",
+    "summaryMore": "Runs shown: {{shown}}. Older runs are available.",
+    "loading": "Loading…",
+    "noMatch": "No loaded runs have this status."
   },
   "automationsPage": {
     "fallback": {
@@ -381,297 +400,11 @@
       "event-rules": "Alert workflows"
     }
   },
-  "complianceDashboard": {
-    "relativeTime": {
-      "justNow": "Just now",
-      "minutesAgo": "{{count}}m ago",
-      "hoursAgo": "{{count}}h ago",
-      "daysAgo": "{{count}}d ago"
-    },
-    "noData": "No data",
-    "status": {
-      "compliant": "Compliant",
-      "nonCompliant": "Non-Compliant",
-      "unknown": "Unknown"
-    },
-    "trend": {
-      "notEnoughData": "Not enough data for trend",
-      "noChange": "No change",
-      "vsLastPeriod": "vs last period"
-    },
-    "overview": {
-      "overall": "Overall Compliance",
-      "deviceRatio": "{{compliant}} of {{total}} devices",
-      "passingAllPolicies": "devices passing all policies",
-      "withViolations": "devices with violations",
-      "pendingEvaluation": "devices pending evaluation"
-    },
-    "sections": {
-      "byStatus": "Compliance by Status",
-      "trend": "Compliance Trend",
-      "policyBreakdown": "Policy Breakdown",
-      "nonCompliantDevices": "Non-Compliant Devices"
-    },
-    "legend": {
-      "compliant": "Compliant ({{count}})",
-      "nonCompliant": "Non-Compliant ({{count}})",
-      "unknown": "Unknown ({{count}})"
-    },
-    "empty": {
-      "noPolicies": "No policies configured",
-      "allCompliant": "All devices are compliant!",
-      "noMatchingDevices": "No matching devices found."
-    },
-    "policyComplianceRatio": "{{compliant}} / {{total}} compliant",
-    "searchDevices": "Search devices...",
-    "violationCount": "{{count}} violation",
-    "moreViolations": "+{{count}} more violations",
-    "lastChecked": "Last checked: {{date}}",
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
-    }
-  },
-  "compliancePage": {
-    "errors": {
-      "fetch": "Failed to fetch compliance data",
-      "generic": "An error occurred"
-    },
-    "loading": "Loading compliance data...",
-    "backToPolicies": "Back to Policies",
-    "policyTitle": "Compliance: {{policy}}",
-    "policyFallback": "Policy",
-    "title": "Compliance Dashboard",
-    "description": {
-      "policy": "View compliance status for this policy.",
-      "overview": "Overview of policy compliance across all devices."
-    }
-  },
-  "policiesPage": {
-    "errors": {
-      "fetch": "Failed to fetch policies",
-      "generic": "An error occurred",
-      "enable": "Failed to enable policy",
-      "disable": "Failed to disable policy",
-      "delete": "Failed to delete policy"
-    },
-    "loading": "Loading policies...",
-    "title": "Policies",
-    "description": "Define and enforce compliance policies across your devices.",
-    "actions": {
-      "complianceDashboard": "Compliance Dashboard",
-      "new": "New Policy",
-      "deleting": "Deleting..."
-    },
-    "stats": {
-      "activePolicies": "Active Policies",
-      "overallCompliance": "Overall Compliance",
-      "devicesMonitored": "Devices Monitored"
-    },
-    "deleteDialog": {
-      "title": "Delete Policy",
-      "confirmPrefix": "Are you sure you want to delete",
-      "confirmSuffix": "This action cannot be undone."
-    }
-  },
-  "policyEditPage": {
-    "errors": {
-      "fetch": "Failed to fetch policy",
-      "generic": "An error occurred",
-      "save": "Failed to save policy"
-    },
-    "loading": "Loading policy...",
-    "breadcrumb": {
-      "policies": "Policies",
-      "new": "New Policy",
-      "edit": "Edit Policy"
-    },
-    "title": {
-      "create": "Create Policy",
-      "edit": "Edit Policy"
-    },
-    "description": {
-      "create": "Define compliance rules and enforcement behavior.",
-      "edit": "Modify the policy configuration."
-    },
-    "actions": {
-      "create": "Create Policy",
-      "saveChanges": "Save Changes",
-      "backToPolicies": "Back to Policies"
-    }
-  },
-  "policyForm": {
-    "validation": {
-      "softwareNameRequired": "Software name is required",
-      "versionRequired": "Version is required for exact/minimum/maximum operators",
-      "diskSpacePositive": "Minimum free space must be greater than 0",
-      "registryPathRequired": "Registry path is required",
-      "registryValueRequired": "Registry value name is required",
-      "configPathRequired": "Config file path is required",
-      "configKeyRequired": "Config key is required",
-      "nameRequired": "Policy name is required",
-      "ruleRequired": "At least one rule is required",
-      "minimumInterval": "Minimum interval is 5 minutes",
-      "maximumInterval": "Maximum interval is 24 hours"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Monitor",
-        "description": "Track compliance status without taking action. Ideal for initial policy rollout."
-      },
-      "warn": {
-        "label": "Warn",
-        "description": "Generate alerts when violations are detected. Notifies admins but does not auto-remediate."
-      },
-      "enforce": {
-        "label": "Enforce",
-        "description": "Automatically run remediation scripts when violations are detected. Use with caution."
-      }
-    },
-    "ruleTypes": {
-      "requiredSoftware": "Required Software",
-      "prohibitedSoftware": "Prohibited Software",
-      "minimumDiskSpace": "Minimum Disk Space",
-      "osVersion": "OS Version Requirement",
-      "registryCheck": "Registry Check (Windows)",
-      "configFileCheck": "Config File Check"
-    },
-    "targetTypes": {
-      "allDevices": "All Devices",
-      "specificSites": "Specific Sites",
-      "specificGroups": "Specific Groups",
-      "specificTags": "Specific Tags"
-    },
-    "versionOperators": {
-      "any": "Any version",
-      "exact": "Exact version",
-      "minimum": "Minimum version",
-      "maximum": "Maximum version"
-    },
-    "osTypes": {
-      "any": "Any OS",
-      "windows": "Windows",
-      "macos": "macOS",
-      "linux": "Linux"
-    },
-    "actions": {
-      "savePolicy": "Save policy",
-      "addRule": "Add Rule",
-      "removeRule": "Remove Rule"
-    },
-    "fields": {
-      "name": "Policy name",
-      "ruleType": "Rule type",
-      "targetType": "Target Type",
-      "softwareName": "Software Name",
-      "versionCheck": "Version Check",
-      "version": "Version",
-      "minimumFreeSpace": "Minimum Free Space (GB)",
-      "diskPath": "Disk/Path (optional)",
-      "operatingSystem": "Operating System",
-      "minimumVersion": "Minimum Version",
-      "registryPath": "Registry Path",
-      "valueName": "Value Name",
-      "expectedValue": "Expected Value",
-      "configFilePath": "Config File Path",
-      "configKey": "Config Key",
-      "remediationScript": "Remediation Script",
-      "evaluateEvery": "Evaluate Every"
-    },
-    "placeholders": {
-      "name": "Security baseline policy",
-      "description": "Describe what this policy enforces...",
-      "softwareNameRequired": "e.g., Google Chrome",
-      "version": "Version",
-      "softwareNameProhibited": "e.g., BitTorrent",
-      "diskPath": "C: or /home",
-      "minimumVersion": "e.g., 10.0 or 22.04",
-      "registryPath": "HKLM\\SOFTWARE\\Policies\\...",
-      "remediationScript": "Select a remediation script..."
-    },
-    "sections": {
-      "targetDevices": "Target Devices",
-      "targetDevicesDescription": "Select which devices this policy applies to",
-      "rules": "Policy Rules",
-      "rulesDescription": "Define what this policy checks",
-      "enforcement": "Enforcement Level",
-      "enforcementDescription": "Choose how violations should be handled",
-      "checkInterval": "Check Interval"
-    },
-    "selectTargets": "Select {{target}}",
-    "targetLabels": {
-      "sites": "Sites",
-      "groups": "Groups",
-      "tags": "Tags",
-      "sitesLower": "sites",
-      "groupsLower": "groups",
-      "tagsLower": "tags"
-    },
-    "empty": {
-      "noTargets": "No {{target}} available.",
-      "noRules": "No rules defined. Click \"Add Rule\" to create one."
-    },
-    "hints": {
-      "prohibitedSoftware": "Violation if this software is found installed",
-      "checkInterval": "How often devices should be checked for compliance"
-    },
-    "remediation": {
-      "title": "Automatic Remediation",
-      "description": "When enforcement is enabled, a remediation script will run automatically on non-compliant devices."
-    }
-  },
-  "policyList": {
-    "relativeTime": {
-      "justNow": "Just now",
-      "minutesAgo": "{{count}}m ago",
-      "hoursAgo": "{{count}}h ago",
-      "daysAgo": "{{count}}d ago"
-    },
-    "notAvailable": "N/A",
-    "title": "Policies",
-    "summary": "{{shown}} of {{total}} policies",
-    "searchPlaceholder": "Search policies...",
-    "filters": {
-      "allEnforcement": "All Enforcement",
-      "allStatus": "All Status",
-      "enforcementLabel": "Enforcement",
-      "statusLabel": "Status"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Monitor"
-      },
-      "warn": {
-        "label": "Warn"
-      },
-      "enforce": {
-        "label": "Enforce"
-      }
-    },
-    "headers": {
-      "enforcement": "Enforcement",
-      "compliance": "Compliance",
-      "lastEvaluated": "Last Evaluated"
-    },
-    "empty": "No policies found. Try adjusting your search or filters.",
-    "partnerWideTitle": "Partner-wide policy — evaluates devices in every organization",
-    "allOrgs": "Partner-wide",
-    "ruleCount": "{{count}} rule",
-    "moreTargets": " +{{count}} more",
-    "actions": {
-      "viewDetails": "View details",
-      "viewCompliance": "View compliance"
-    },
-    "never": "Never",
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
-    }
-  },
   "executionDetails": {
     "output": {
       "emptyMarker": "(empty)",
       "noOutput": "No output",
+      "purged": "Output removed after the retention window ({{date}})",
       "title": "Output",
       "stdout": "Standard Output (stdout)",
       "stderr": "Standard Error (stderr)"
@@ -712,12 +445,16 @@
       "timeout": "Script execution timed out",
       "pending": "Script is waiting to be executed",
       "queued": "Script is queued for delivery to the device",
+      "queuedAwaitingPickup": "No active agent session has picked this up yet. The script is delivered when the device's agent next checks in.",
+      "deviceOffline": "The device is offline. The script is delivered when it reconnects.",
       "cancelling": "Stop requested — waiting for the device to confirm.",
-      "cancelled": "Script was stopped on the device"
+      "cancelled": "Script was stopped on the device",
+      "cancelledBeforeDelivery": "Cancelled before it reached the device — nothing ran"
     },
     "fields": {
       "startedAt": "Started At",
       "duration": "Duration",
+      "durationNotRun": "Did not run",
       "exitCode": "Exit Code",
       "completedAt": "Completed At",
       "runAs": "Run context"
@@ -730,6 +467,7 @@
       "timeout": "Timeout",
       "queued": "Queued",
       "queuedOffline": "Queued — device offline",
+      "queuedAwaitingPickup": "Queued — waiting for the device to pick it up",
       "cancelling": "Stopping…",
       "cancelled": "Cancelled",
       "completedCancelTooLate": "Completed — your stop request arrived too late",
@@ -761,6 +499,7 @@
       "timeout": "Timeout",
       "queued": "Queued",
       "queuedOffline": "Queued — device offline",
+      "queuedAwaitingPickup": "Queued — awaiting pickup",
       "cancelling": "Stopping…",
       "cancelled": "Cancelled",
       "completedCancelTooLate": "Completed — your stop request arrived too late",
@@ -795,7 +534,7 @@
   "scriptAiInput": {
     "placeholder": {
       "ready": "Describe the script you need...",
-      "opening": "Opening AI assistant..."
+      "opening": "Opening Breeze AI..."
     },
     "actions": {
       "stopGenerating": "Stop generating",
@@ -811,15 +550,17 @@
     "approval": {
       "title": "Approval Required",
       "approve": "Approve",
-      "reject": "Reject"
+      "reject": "Deny",
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
+      "openInApprovals": "Open in Approvals"
     },
     "empty": {
-      "title": "Script AI Assistant",
-      "description": "Describe what you need and I'll write the script for you."
+      "title": "Breeze AI",
+      "description": "Ask Breeze AI to write or review this script."
     }
   },
   "scriptAiPanel": {
-    "title": "AI Script Assistant",
+    "title": "Breeze AI",
     "actions": {
       "redoTitle": "Re-apply AI change",
       "redo": "Redo",
@@ -961,11 +702,34 @@
       "allAdmitted": "All selected devices were admitted and queued.",
       "partiallyAdmitted": "Some devices were admitted and queued. Review the remaining targets.",
       "rejected": "No devices were admitted. Review the reasons below.",
-      "queued": "Queued"
+      "queued": "Queued",
+      "reasons": {
+        "not_found_or_inaccessible": "Device not found or not accessible",
+        "site_access_denied": "You don't have access to this device's site",
+        "script_org_mismatch": "This script belongs to a different organization than the device",
+        "os_incompatible": "Script is not compatible with this device's operating system",
+        "device_decommissioned": "Device has been decommissioned",
+        "maintenance_suppressed": "Skipped: device is in a maintenance window",
+        "secret_delivery_unavailable": "Secret delivery is not configured on this server (no active secret-encryption key); script not executed",
+        "secrets_unsupported_run_as": "This script uses secret variables, which require system-context execution; it is configured to run as a user and was not executed",
+        "secret_gate_unavailable": "The server could not verify this device's secret-delivery capability, and this script uses secret variables; script not executed",
+        "agent_upgrade_required": "Agent upgrade required: this script uses secret variables and the device agent does not support secure secret delivery; script not executed",
+        "agent_upgrade_required_recorded": "Agent upgrade required: this script uses secret variables and the device agent does not support secure secret delivery; script not executed",
+        "unresolved_variables": "This script references variables that are not defined for this device; script not executed",
+        "unresolved_parameters": "This script has parameters that could not be filled in; script not executed",
+        "unknown": "The server refused to run this script on this device",
+        "device_offline": "Device is offline; script not queued",
+        "device_pending_assignment": "Device is waiting to be assigned to an organization; script not queued",
+        "maintenance_check_failed": "The server could not check this device's maintenance windows; script not queued",
+        "insert_failed": "The server could not record this script run; script not queued",
+        "delivery_cancelled_recorded": "The device is no longer eligible to receive this script; run cancelled",
+        "requester_no_authority": "Your account has no partner or organization membership that lets it run scripts on this device"
+      }
     },
     "confirm": {
       "title": "Confirm Execution",
-      "description": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued and begin executing immediately."
+      "description": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
+      "descriptionOffline": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online."
     },
     "selectedCount": "{{count}} device(s) selected",
     "executeBlocked": "Execute is unavailable: a selected device cannot run this script here (it may belong to a different organization than the one shown, or no longer be accessible).",
@@ -979,6 +743,45 @@
       "windows": "Windows",
       "macos": "macOS",
       "linux": "Linux"
+    },
+    "targetMode": {
+      "label": "Run on",
+      "devices": "Devices",
+      "groups": "Device groups"
+    },
+    "groups": {
+      "title": "Select device groups",
+      "searchPlaceholder": "Search groups",
+      "selectedCount": "{{count}} group(s) selected",
+      "dynamic": "Dynamic",
+      "deviceCount": "{{count}} device(s)",
+      "loading": "Loading device groups...",
+      "loadFailed": "Could not load device groups.",
+      "retry": "Retry",
+      "empty": "No device groups found.",
+      "tooManyGroups": "A run can target at most {{max}} groups.",
+      "countingMembers": "Counting members...",
+      "countFailed": "Could not count the members of the selected groups. The server checks the limit when you run.",
+      "summaryUnique": "{{count}} unique device(s) in the selected groups",
+      "summaryCompatible": "{{count}} can run this script (matching operating system)",
+      "summaryOffline": "{{count}} of those are offline and run when the device is online",
+      "membershipNote": "Dynamic group membership is as of the last evaluation and is read again when the run starts.",
+      "overCap": "These groups contain {{count}} unique devices, above the limit of {{max}} per run. Deselect a group or split the run.",
+      "submitting": "Submitting to {{count}} group(s)...",
+      "warningsTitle": "Notes from the server",
+      "confirmDescription": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
+      "confirmDescriptionOffline": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online.",
+      "confirmMembers": "{{count}} unique device(s) are in these groups right now; membership is read again when you confirm.",
+      "confirmMembersUnknown": "The number of devices is not known yet; membership is read when you confirm.",
+      "errors": {
+        "selectGroup": "Please select at least one device group",
+        "tooManyTargets": "These groups resolve to {{count}} devices, above the limit of {{max}} per run. Deselect a group or split the run.",
+        "perGroup": "Devices per group: {{groups}}.",
+        "groupNotFound": "{{count}} selected group(s) no longer exist or are not accessible. Reload the list and try again.",
+        "noTargets": "The selected groups contain no devices this run can target; nothing was run.",
+        "partnerGroupNeedsAllOrgs": "Running a script on a partner-wide device group requires access to all of the partner's organizations.",
+        "partnerGroupNotForThisRun": "Partner-wide device groups cannot be used for this run."
+      }
     }
   },
   "secretParameters": {
@@ -1077,8 +880,8 @@
       "exitCodeSeverity": "Exit Code Severity"
     },
     "ai": {
-      "toggleTitle": "Toggle AI Script Assistant (⌘⇧I)",
-      "button": "AI Assistant"
+      "toggleTitle": "Toggle Breeze AI (⌘⇧I)",
+      "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "No parameters yet. Parameters let users supply values at runtime — reference them in your script as",
@@ -1163,6 +966,7 @@
       "notSecret": "\"{{key}}\" is not a secret. Choose a secret variable, or switch the source to \"From a variable\".",
       "notSecretRow": "Not a secret — use \"From a variable\"",
       "secretHint": "Delivered only as the environment variable {{env}} — never written into the script. Requires system-context execution and an agent that supports secure secret delivery.",
+      "secretRequiredHelp": "Unchecked: when this secret is not defined for the device's organization, the script still runs and {{env}} is not set. A secret that exists but cannot be read still fails the run.",
       "hint": "Resolved for every target device when the script runs — nobody is asked for it."
     },
     "securityReview": {
@@ -1493,6 +1297,22 @@
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",
-    "riskCritical": "Critical"
+    "riskCritical": "Critical",
+    "reviewInApprovals": "Review in Approvals",
+    "status": {
+      "proposed": "Awaiting review",
+      "scan_rejected": "Rejected by the security scan",
+      "review_failed": "AI review failed",
+      "reviewed": "Reviewed",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "changes_requested": "Changes requested",
+      "expired": "Expired",
+      "superseded": "Superseded",
+      "executed": "Executed",
+      "verified": "Verified",
+      "verification_failed": "Verification failed",
+      "promoted": "Saved to library"
+    }
   }
 }

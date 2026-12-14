@@ -8,6 +8,13 @@ import { isHosted } from '../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { createTicket, type TicketActor } from './ticketService';
 import { isPgUniqueViolation } from '../utils/pgErrors';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
+import {
+  buildCustomerDomainViews,
+  customerDomainRowColumns,
+  type CustomerDomainRow,
+  type CustomerDomainView,
+} from './portalDomainVerification';
 import { readOrgStampingDefaults, OrgCurrencyServiceError, type DbExecutor as OrgLockExecutor } from './orgCurrencyCore';
 
 /**
@@ -37,7 +44,7 @@ import type {
   CreateCustomerEmailDomainInput, UpdateCustomerEmailDomainInput
 } from '@breeze/shared';
 import type { TicketSlaPriority } from './ticketSla';
-import { readTicketingInboundSettings } from '@breeze/shared';
+import { readAiReplyDisclosureSettings, readTicketingInboundSettings } from '@breeze/shared';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -287,6 +294,8 @@ export type TicketConfigServiceErrorCode =
   | 'ORG_NOT_FOUND'
   | 'DOMAIN_ALREADY_MAPPED'
   | 'DOMAIN_MAPPING_NOT_FOUND'
+  // A customer domain may not belong to an org Breeze manages.
+  | 'ORG_PROTECTED'
   // Wave-6 release gate (W6-G4-1): a default hourly rate that cannot be expressed
   // in the org currency it is stamped under (¥100.50). Refused, never rounded.
   | 'RATE_NOT_REPRESENTABLE';
@@ -443,7 +452,12 @@ export async function getTicketConfig(partnerId: string) {
     isHosted: isHosted(),
   };
 
-  return { statuses, priorities, inbound };
+  // W07 (#4176): the partner's AI reply disclosure wording for the
+  // AiReplyDisclosureCard. `null` = the default wording. The revision is
+  // server-owned and not exposed.
+  const aiReplies = { line: readAiReplyDisclosureSettings(settings).line };
+
+  return { statuses, priorities, inbound, aiReplies };
 }
 
 export async function createTicketStatus(partnerId: string, input: CreateTicketStatusInput) {
@@ -687,10 +701,25 @@ const REVIEW_STATUSES = ['quarantined', 'failed'] as const;
  * Extract a display name from a raw From header (`"Jane Doe" <jane@x.com>`
  * → `Jane Doe`). Replicates the Mailgun provider's `extractName` so a converted
  * ticket carries the submitter's name. Returns '' for a bare address.
+ *
+ * Gives the result of `/^\s*"?([^"<]+?)"?\s*</` (captured name, trimmed) in
+ * one pass, in linear time. The name runs from after the optional opening quote
+ * to the first `"` or `<`, and must be followed by `<`, or by `"`, optional
+ * whitespace and `<`.
  */
-function extractFromName(fromHeader: string): string {
-  const m = fromHeader.match(/^\s*"?([^"<]+?)"?\s*</);
-  return m ? (m[1] ?? '').trim() : '';
+export function extractFromName(fromHeader: string): string {
+  const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
+  let start = 0;
+  while (isSpace(fromHeader[start])) start += 1;
+  if (fromHeader[start] === '"') start += 1;
+  let end = start;
+  while (end < fromHeader.length && fromHeader[end] !== '"' && fromHeader[end] !== '<') end += 1;
+  let close = end;
+  if (fromHeader[close] === '"') {
+    close += 1;
+    while (isSpace(fromHeader[close])) close += 1;
+  }
+  return end > start && fromHeader[close] === '<' ? fromHeader.slice(start, end).trim() : '';
 }
 
 export interface EmailInboundQueueRow {
@@ -914,21 +943,45 @@ export async function dismissEmailInbound(partnerId: string, id: string): Promis
 // the composite FK (org_id, partner_id) -> organizations(id, partner_id).
 // ---------------------------------------------------------------------------
 
-export async function listCustomerEmailDomains(partnerId: string) {
-  return db
-    .select({
-      id: customerEmailDomains.id,
-      domain: customerEmailDomains.domain,
-      orgId: customerEmailDomains.orgId,
-      orgName: organizations.name,
-      autoCreateContact: customerEmailDomains.autoCreateContact,
-      isActive: customerEmailDomains.isActive,
-      createdAt: customerEmailDomains.createdAt,
-    })
+/**
+ * Partner-wide list (joined org name), or one org's rows with `opts.orgId`.
+ * Rows are the explicit `CustomerDomainView` projection: the verification
+ * token and evidence never leave the service.
+ */
+export async function listCustomerEmailDomains(
+  partnerId: string,
+  opts: { orgId?: string } = {},
+): Promise<Array<CustomerDomainView & { orgName: string | null }>> {
+  const where = opts.orgId
+    ? and(eq(customerEmailDomains.partnerId, partnerId), eq(customerEmailDomains.orgId, opts.orgId))
+    : eq(customerEmailDomains.partnerId, partnerId);
+  const rows = await db
+    .select({ ...customerDomainRowColumns(), orgName: organizations.name })
     .from(customerEmailDomains)
     .leftJoin(organizations, eq(customerEmailDomains.orgId, organizations.id))
-    .where(eq(customerEmailDomains.partnerId, partnerId))
+    .where(where)
     .orderBy(asc(customerEmailDomains.domain));
+  const views = await buildCustomerDomainViews(rows as unknown as CustomerDomainRow[]);
+  const orgNames = new Map(rows.map((r) => [r.id, r.orgName ?? null]));
+  return views.map((v) => ({ ...v, orgName: orgNames.get(v.id) ?? null }));
+}
+
+/**
+ * A customer email domain's org: one of the partner's orgs (400 otherwise),
+ * and not one Breeze manages (409 ORG_PROTECTED). A verified domain routes
+ * self-registration, access requests and inbound mail to its org, so a
+ * Breeze-managed org (the holding org, the partner's Quick Support org) never
+ * gets one.
+ */
+async function assertCustomerDomainOrg(partnerId: string, orgId: string): Promise<void> {
+  const [org] = await db
+    .select({ id: organizations.id, type: organizations.type })
+    .from(organizations)
+    .where(and(eq(organizations.id, orgId), eq(organizations.partnerId, partnerId)))
+    .limit(1);
+  if (!org) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
+  const refusal = managedOrgRefusalForType(org.type);
+  if (refusal) throw new TicketConfigServiceError(refusal.error, 409, refusal.code);
 }
 
 export async function createCustomerEmailDomain(
@@ -936,13 +989,9 @@ export async function createCustomerEmailDomain(
   input: CreateCustomerEmailDomainInput,
   actor: { userId: string },
 ) {
-  // Security boundary: the mapped org MUST belong to the caller's partner.
-  const [orgOk] = await db
-    .select({ id: organizations.id })
-    .from(organizations)
-    .where(and(eq(organizations.id, input.orgId), eq(organizations.partnerId, partnerId)))
-    .limit(1);
-  if (!orgOk) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
+  // Security boundary: the mapped org MUST belong to the caller's partner,
+  // and may not be one Breeze manages.
+  await assertCustomerDomainOrg(partnerId, input.orgId);
 
   // ON CONFLICT DO NOTHING instead of catch-and-map: see createCatalogItem in
   // catalogService.ts — postgres.js re-throws a raised unique violation at
@@ -960,12 +1009,13 @@ export async function createCustomerEmailDomain(
       createdBy: actor.userId,
     })
     .onConflictDoNothing()
-    .returning();
+    .returning(customerDomainRowColumns());
   const row = rows[0];
   if (!row) {
     throw new TicketConfigServiceError('That domain is already mapped', 409, 'DOMAIN_ALREADY_MAPPED');
   }
-  return row;
+  const [view] = await buildCustomerDomainViews([row as CustomerDomainRow]);
+  return view!;
 }
 
 export async function updateCustomerEmailDomain(
@@ -974,22 +1024,23 @@ export async function updateCustomerEmailDomain(
   input: UpdateCustomerEmailDomainInput,
 ) {
   // Re-assert org ownership if the mapping is being re-pointed at another org.
-  if (input.orgId) {
-    const [orgOk] = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(and(eq(organizations.id, input.orgId), eq(organizations.partnerId, partnerId)))
-      .limit(1);
-    if (!orgOk) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
-  }
+  if (input.orgId) await assertCustomerDomainOrg(partnerId, input.orgId);
 
   const [updated] = await db
     .update(customerEmailDomains)
-    .set({ ...input, updatedAt: new Date() })
+    // Explicit picks: verification columns are written only by the verification
+    // service, never through a CRUD body (plan inv. 2).
+    .set({
+      ...(input.orgId !== undefined ? { orgId: input.orgId } : {}),
+      ...(input.autoCreateContact !== undefined ? { autoCreateContact: input.autoCreateContact } : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      updatedAt: new Date(),
+    })
     .where(and(eq(customerEmailDomains.id, id), eq(customerEmailDomains.partnerId, partnerId)))
-    .returning();
+    .returning(customerDomainRowColumns());
   if (!updated) throw new TicketConfigServiceError('Domain mapping not found', 404, 'DOMAIN_MAPPING_NOT_FOUND');
-  return updated;
+  const [view] = await buildCustomerDomainViews([updated as CustomerDomainRow]);
+  return view!;
 }
 
 export async function deleteCustomerEmailDomain(partnerId: string, id: string) {

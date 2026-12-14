@@ -14,8 +14,9 @@ export const automationOnFailureEnum = pgEnum('automation_on_failure', ['stop', 
 // report phantom drift. A run reaches `cancelled` the moment a stop is
 // REQUESTED (that write is the dispatch fence); its children keep closing
 // honestly underneath and `completed_at` is stamped only once they are all
-// terminal.
-export const automationRunStatusEnum = pgEnum('automation_run_status', ['running', 'completed', 'failed', 'partial', 'cancelled']);
+// terminal. `skipped` (#9900 A1a) is appended last for the same reason: a
+// slot that deliberately did not run, with its reason in `skip_reason`.
+export const automationRunStatusEnum = pgEnum('automation_run_status', ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped']);
 export const automationResourceKindEnum = pgEnum('automation_resource_kind', ['script', 'software_catalog', 'notification_channel']);
 export const automationResourceBindingStateEnum = pgEnum('automation_resource_binding_state', ['active', 'quarantined']);
 // Per-device outcome within a single automation run (#2023). `pending` = row
@@ -73,6 +74,12 @@ export const automations = pgTable('automations', {
   retiredAt: timestamp('retired_at', { withTimezone: true }),
   retiredReason: text('retired_reason'),
   convertedToMonitorId: uuid('converted_to_monitor_id'),
+  /**
+   * Tool Catalog W06 (#5221): the flow a switched conversion handed this Job to.
+   * Set only with retired_reason = 'converted_to_flow' (automations_converted_flow_chk);
+   * FK → flows ON DELETE SET NULL in SQL (no .references(): keeps schema imports acyclic).
+   */
+  convertedToFlowId: uuid('converted_to_flow_id'),
   name: varchar('name', { length: 255 }).notNull(),
   description: text('description'),
   enabled: boolean('enabled').notNull().default(true),
@@ -88,6 +95,9 @@ export const automations = pgTable('automations', {
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
   partnerIdIdx: index('automations_partner_id_idx').on(table.partnerId),
+  convertedToFlowIdx: index('automations_converted_to_flow_idx')
+    .on(table.convertedToFlowId)
+    .where(sql`${table.convertedToFlowId} IS NOT NULL`),
 }));
 
 // Durable ownership snapshot for every resource referenced by a standalone
@@ -150,6 +160,20 @@ export const automationRuns = pgTable('automation_runs', {
   completedAt: timestamp('completed_at'),
   logs: jsonb('logs').default([]),
   /**
+   * #9900 A1a — why a `skipped` run did not run (an AUTOMATION_RUN_SKIP_REASONS
+   * value from @breeze/shared). NULL on every other status.
+   */
+  skipReason: varchar('skip_reason', { length: 64 }),
+  /** Targeted devices left out because they were not admitted to a reviewed group; NULL where not counted. */
+  devicesNotAdmitted: integer('devices_not_admitted'),
+  /**
+   * The stable key of the configuration-policy automation item this run
+   * belongs to (`config_policy_automations.item_key`). NULL on standalone runs
+   * and on runs recorded before the key existed; `configItemName` keeps the
+   * item's name at run time.
+   */
+  configItemKey: uuid('config_item_key'),
+  /**
    * #3189 — the trigger occurrence this run was minted for (`schedule:<slot>`,
    * `event:<eventId>`, or `<configPolicyAutomationId>:schedule:<slot>`). A
    * replayed trigger job conflicts on the partial unique indexes below and
@@ -157,6 +181,37 @@ export const automationRuns = pgTable('automation_runs', {
    * runs, which are never deduplicated this way.
    */
   occurrenceKey: varchar('occurrence_key', { length: 255 }),
+  /**
+   * The devices this run was created for. The executor dispatches to this
+   * list, never to the device list carried by the queue job. NULL on rows
+   * created before the column existed (bounded by the configured targets).
+   */
+  targetDeviceIds: uuid('target_device_ids').array(),
+  /**
+   * Parallel to `targetDeviceIds`: the install incarnation each target had
+   * when the run was created. The executor refuses a device whose current
+   * incarnation differs. NULL (or a NULL element) where none was recorded.
+   */
+  targetDeviceIncarnations: integer('target_device_incarnations').array(),
+  /**
+   * What an event-triggered run was bound to (alert id, event id, severity,
+   * rule id), written by the trigger path that created the run. The executor
+   * reads it from here, never from the queue job. NULL for runs without a
+   * triggering event and rows created before the column existed.
+   */
+  triggerContext: jsonb('trigger_context').$type<{
+    alertId: string | null;
+    eventId: string | null;
+    severity: 'critical' | 'high' | 'medium' | 'low' | 'info' | null;
+    ruleId: string | null;
+  }>(),
+  /**
+   * The queue job that holds the execute claim on a configuration-policy run,
+   * and when it first claimed it. Set together by the execute stage's single
+   * claim UPDATE; NULL until claimed and on standalone runs.
+   */
+  executionClaimedBy: text('execution_claimed_by'),
+  executionClaimedAt: timestamp('execution_claimed_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   automationOccurrenceUnique: uniqueIndex('automation_runs_automation_occurrence_uq')
@@ -165,6 +220,24 @@ export const automationRuns = pgTable('automation_runs', {
   configPolicyOccurrenceUnique: uniqueIndex('automation_runs_config_policy_occurrence_uq')
     .on(table.configPolicyId, table.occurrenceKey)
     .where(sql`${table.automationId} IS NULL AND ${table.occurrenceKey} IS NOT NULL`),
+  // #4342 W5 retention: terminal-run age scan (jobs/historyRetention/runHistory.ts).
+  // Rebuilt CONCURRENTLY under this name with `skipped` (2027-02-17-100150,
+  // #9900 A1a); its predicate is the retention job's status list verbatim.
+  terminalCompletedIdx: index('automation_runs_terminal_completed_at_idx')
+    .on(table.completedAt)
+    .where(sql`${table.status} IN ('completed', 'failed', 'partial', 'cancelled', 'skipped')`),
+  // #13827: the configuration-policy run list (newest first, keyset on
+  // (started_at, id)) per automation item and per policy (2027-02-17-100150).
+  configItemKeyStartedIdx: index('automation_runs_config_item_key_started_idx')
+    .on(table.configItemKey, table.startedAt.desc(), table.id.desc())
+    .where(sql`${table.configItemKey} IS NOT NULL`),
+  configPolicyStartedIdx: index('automation_runs_config_policy_started_idx')
+    .on(table.configPolicyId, table.startedAt.desc(), table.id.desc())
+    .where(sql`${table.automationId} IS NULL`),
+  executionClaimCheck: check(
+    'automation_runs_execution_claim_chk',
+    sql`(${table.executionClaimedBy} IS NULL) = (${table.executionClaimedAt} IS NULL)`,
+  ),
 }));
 
 // Per-device execution result for a single automation run (#2023). A child of
@@ -231,6 +304,9 @@ export const automationActionResults = pgTable('automation_action_results', {
   output: text('output'),
   error: text('error'),
   completedAt: timestamp('completed_at', { withTimezone: true }),
+  /** #7188 — set by CAS when an attempt claims this failed action's
+   * on-failure notification; a replay sends only while it is NULL. */
+  failureNotifiedAt: timestamp('failure_notified_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [

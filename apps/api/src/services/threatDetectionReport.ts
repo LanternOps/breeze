@@ -38,30 +38,43 @@
  * `excludedOpen` in the tenant export policy for exactly this reason. Section 3
  * shows Huntress's normalized `recommendation` text instead.
  */
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, min } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, min, ne, or } from 'drizzle-orm';
+import { managedDeviceConditions } from './managedDeviceScope';
 import { db } from '../db';
 import {
   devices,
+  edrDetections,
+  edrEndpoints,
   huntressAgents,
   huntressIncidents,
   huntressIntegrations,
   organizations,
+  s1Agents,
 } from '../db/schema';
 import { threatDetectionConfigSchema } from './reportConfigSchemas';
 import type {
   ThreatCoverage,
+  ThreatDetectionAgentSource,
   ThreatDetectionSummary,
   ThreatIncidentRow,
   ThreatSourceStatus,
 } from '@breeze/shared';
-import { countBy, coverageGapLine, resolutionStats } from '@breeze/shared';
+import {
+  countBy,
+  coverageGapLine,
+  EDR_OPEN_DETECTION_STATUSES,
+  resolutionStats,
+} from '@breeze/shared';
 import { HUNTRESS_OFFLINE_STATUSES, HUNTRESS_RESOLVED_STATUSES } from './huntressConstants';
+import { edrReportEvidenceAllowed } from './portal/edrVisibility';
 import {
   assertReportExecutionPreflight,
   type EvidenceRunContext,
   type ReportResult,
 } from './reportGenerationService';
 import type { OrgReportGenerationAuthority } from './siteScope';
+import { resolveAdHocEvidenceWindow } from './reportDateRange';
+import { activeAgentIntegrationIdsForOrg, agentOfActiveIntegration } from './securityIntegrationDisconnect';
 
 /** A sync older than this makes the source `stale`: the artifact still prints
  *  what it holds, but says plainly that anything after the last sync is not in
@@ -106,8 +119,9 @@ function startOfDay(isoDate: string): Date {
  * The window to report on. `EvidenceRunContext` wins whenever it is present —
  * the occurrence's period is the contract, and deriving one from `now()` would
  * make a re-run of a late occurrence quietly report a different month. An
- * ad-hoc staff run falls back to the config's date range, and failing that to
- * the trailing 30 days, and says which in `coverage`.
+ * ad-hoc staff run falls back to the config's explicit date range, then to its
+ * rolling preset (#9562), and failing both to the trailing 30 days, and says
+ * which in `coverage`.
  */
 function resolveWindow(
   evidence: EvidenceRunContext | undefined,
@@ -122,17 +136,11 @@ function resolveWindow(
       periodEnd: evidence.periodEnd,
     };
   }
-  const range = (rawConfig?.dateRange ?? {}) as { start?: string; end?: string };
-  const end = range.end ? endOfDay(range.end) : new Date(generatedAt);
-  const start = range.start
-    ? startOfDay(range.start)
-    : new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
-  return {
-    start,
-    end,
-    periodStart: start.toISOString().slice(0, 10),
-    periodEnd: end.toISOString().slice(0, 10),
-  };
+  // #9562: a rolling preset (last_7/30/90_days, what every template saves)
+  // sets the trailing length; only a config with neither bounds nor a preset
+  // gets the 30-day default. Shared with vulnerability management so the two
+  // print the same period (#12048).
+  return resolveAdHocEvidenceWindow(rawConfig?.dateRange, generatedAt);
 }
 
 /**
@@ -174,6 +182,179 @@ function emptySummary(
     dataGaps: note ? [note] : [],
   } satisfies ThreatDetectionSummary;
 }
+
+type EdrCoverage = {
+  edrEndpoints: number;
+  edrDetections: { open: number; bySeverity: Record<string, number> };
+};
+
+/**
+ * EDR provider framework (#8164) coverage, from the ORG-axis `edr_endpoints` /
+ * `edr_detections` only (the partner-axis connection tables are invisible to an
+ * org-scoped context and are never read). Returns `null` when the org has no
+ * EDR coverage, so the caller adds NOTHING to a no-EDR org's snapshot.
+ *
+ * Site scope is pushed into each query through its own LEFT JOIN on
+ * `devices` — an endpoint or detection with no linked device is unattributable
+ * and drops out under a site predicate, the same rule as Huntress rows.
+ * Detections are counted open-only and never include `detached_at` tombstones
+ * (a tenant remap detaches history rather than moving it across customers).
+ */
+async function loadEdrCoverage(orgId: string, filter: SiteFilter): Promise<EdrCoverage | null> {
+  const [endpointRow] = await db
+    .select({ total: count() })
+    .from(edrEndpoints)
+    .leftJoin(devices, eq(edrEndpoints.breezeDeviceId, devices.id))
+    .where(and(eq(edrEndpoints.orgId, orgId), ...sitePredicates(filter)));
+  const endpointTotal = Number(endpointRow?.total ?? 0);
+
+  const severityRows = (await db
+    .select({ severity: edrDetections.severity, total: count() })
+    .from(edrDetections)
+    .leftJoin(devices, eq(edrDetections.breezeDeviceId, devices.id))
+    .where(and(
+      eq(edrDetections.orgId, orgId),
+      isNull(edrDetections.detachedAt),
+      inArray(edrDetections.status, [...EDR_OPEN_DETECTION_STATUSES]),
+      ...sitePredicates(filter),
+    ))
+    .groupBy(edrDetections.severity)) as Array<{ severity: string | null; total: number | string }>;
+
+  const totals = new Map<string, number>();
+  for (const r of severityRows) {
+    const key = r.severity && r.severity.trim() !== '' ? r.severity : 'unknown';
+    totals.set(key, (totals.get(key) ?? 0) + Number(r.total ?? 0));
+  }
+  const open = [...totals.values()].reduce((a, b) => a + b, 0);
+  if (endpointTotal === 0 && open === 0) return null;
+
+  // countBy owns the severity ordering (critical before low, unknown last).
+  const bySeverity: Record<string, number> = {};
+  for (const bucket of Object.keys(countBy([...totals.keys()].map((severity) => ({ severity })), 'severity'))) {
+    bySeverity[bucket] = totals.get(bucket) as number;
+  }
+  return { edrEndpoints: endpointTotal, edrDetections: { open, bySeverity } };
+}
+
+/**
+ * Managed devices that carry a detection agent from a source OTHER than
+ * Huntress (#12046): a SentinelOne agent, or — when the run may use EDR
+ * evidence — an EDR-framework endpoint. "Carries an agent" is presence, not
+ * health, the same rule the Huntress agent count follows (an offline agent is
+ * still an installed one).
+ *
+ * Each query joins `devices` and pushes the managed-fleet conditions and its
+ * OWN site predicates, like every other branch here. An s1 row the console no
+ * longer returns has its `device_id` nulled by the sync, so the INNER JOIN
+ * drops it. An s1 row of a disconnected integration is not an agent the
+ * device carries today (#12726).
+ */
+async function otherDetectionAgentDeviceIds(
+  orgId: string,
+  filter: SiteFilter,
+  includeEdr: boolean,
+): Promise<{ sentinelone: string[]; edr: string[] }> {
+  const ids = (rows: Array<{ deviceId: string | null }>) =>
+    rows.map((r) => r.deviceId).filter((id): id is string => typeof id === 'string');
+  const activeS1 = (await activeAgentIntegrationIdsForOrg(orgId, ['sentinelone'])).sentinelone;
+  const s1Rows = await db
+    .select({ deviceId: s1Agents.deviceId })
+    .from(s1Agents)
+    .innerJoin(devices, eq(s1Agents.deviceId, devices.id))
+    .where(and(
+      eq(s1Agents.orgId, orgId),
+      agentOfActiveIntegration(s1Agents.integrationId, activeS1),
+      ...managedDeviceConditions(orgId),
+      ...sitePredicates(filter),
+    ));
+  const edrRows = includeEdr
+    ? await db
+      .select({ deviceId: edrEndpoints.breezeDeviceId })
+      .from(edrEndpoints)
+      .innerJoin(devices, eq(edrEndpoints.breezeDeviceId, devices.id))
+      .where(and(eq(edrEndpoints.orgId, orgId), ...managedDeviceConditions(orgId), ...sitePredicates(filter)))
+    : [];
+  return { sentinelone: ids(s1Rows), edr: ids(edrRows) };
+}
+
+type DevicePair = {
+  devicesWithDetectionAgent: number;
+  devicesWithoutDetectionAgent: number;
+  detectionAgentSources: ThreatDetectionAgentSource[];
+};
+
+/**
+ * The reconciled device pair (#12046): with + without = managed. A device
+ * with agents from several products counts once, and an agent on a device
+ * outside `managedIds` counts in neither tile. `detectionAgentSources` lists
+ * Huntress whenever it was measured (even when it matched nothing), and the
+ * other products only when they matched a managed device.
+ */
+function devicePair(
+  managedIds: Set<string>,
+  bySource: Partial<Record<ThreatDetectionAgentSource, Iterable<string>>>,
+  huntressMeasured: boolean,
+): DevicePair {
+  const covered = new Set<string>();
+  const sources: ThreatDetectionAgentSource[] = huntressMeasured ? ['huntress'] : [];
+  for (const source of ['huntress', 'sentinelone', 'edr'] as const) {
+    let matched = false;
+    for (const id of bySource[source] ?? []) {
+      if (!managedIds.has(id)) continue;
+      covered.add(id);
+      matched = true;
+    }
+    if (matched && !sources.includes(source)) sources.push(source);
+  }
+  return {
+    devicesWithDetectionAgent: covered.size,
+    devicesWithoutDetectionAgent: managedIds.size - covered.size,
+    detectionAgentSources: sources,
+  };
+}
+
+/**
+ * The device pair on a data-gap path (Huntress not connected, or never
+ * synced), from SentinelOne and EDR only. Null when neither matched a managed
+ * device: with nothing measured, "no detection agent" cannot be claimed for
+ * any device, so the tiles stay N/A and the snapshot gains no keys.
+ */
+async function gapPathDevicePair(
+  orgId: string,
+  filter: SiteFilter,
+  includeEdr: boolean,
+  deviceRows: Array<{ id: string }>,
+): Promise<DevicePair | null> {
+  const managedIds = new Set(deviceRows.map((d) => d.id));
+  const pair = devicePair(managedIds, await otherDetectionAgentDeviceIds(orgId, filter, includeEdr), false);
+  return pair.detectionAgentSources.length > 0 ? pair : null;
+}
+
+/** Folds a gap-path device pair into a summary; a no-op when there is none. */
+function withDevicePair<T extends ThreatDetectionSummary>(summary: T, pair: DevicePair | null): T {
+  if (!pair) return summary;
+  return { ...summary, agentCoverage: { ...summary.agentCoverage!, ...pair } };
+}
+
+/** Folds EDR coverage into a summary; a no-op (same object) when there is none. */
+function withEdr<T extends ThreatDetectionSummary>(summary: T, edr: EdrCoverage | null): T {
+  if (!edr) return summary;
+  return {
+    ...summary,
+    agentCoverage: { ...summary.agentCoverage!, edrEndpoints: edr.edrEndpoints },
+    edrDetections: edr.edrDetections,
+  };
+}
+
+/**
+ * An incident keeps the device id it was reported against. The device is
+ * joined only while it is still in the incident's organization: after a move
+ * the stored id would otherwise pick up another organization's device.
+ */
+const incidentDeviceJoin = and(
+  eq(huntressIncidents.deviceId, devices.id),
+  eq(devices.orgId, huntressIncidents.orgId),
+)!;
 
 type WindowIncident = {
   id: string;
@@ -257,6 +438,9 @@ export async function generateThreatDetectionReport(
     configSites: cfg.sites,
     authoritySites: restrictedScope ? restrictedScope.siteIds : null,
   };
+  // A portal (customer self-service) run honours the strict portal EDR flag.
+  const includeEdr = await edrReportEvidenceAllowed(orgId, authority);
+  const edrCoverageFor = () => (includeEdr ? loadEdrCoverage(orgId, filter) : Promise.resolve(null));
 
   const [orgRow] = await db
     .select({ id: organizations.id, name: organizations.name, partnerId: organizations.partnerId })
@@ -283,7 +467,7 @@ export async function generateThreatDetectionReport(
   // every path, including the data-gap paths below — a report that returns
   // early without ever binding the reader's scope has not been proven to honour
   // it (reportGenerationService.test.ts pins this for every report type).
-  const deviceConditions = [eq(devices.orgId, orgId), ...sitePredicates(filter)];
+  const deviceConditions = [...managedDeviceConditions(orgId), ...sitePredicates(filter)];
   const deviceRows = await db
     .select({ id: devices.id })
     .from(devices)
@@ -329,28 +513,37 @@ export async function generateThreatDetectionReport(
         return { ...gap, coverage: { ...gap.coverage, note }, dataGaps: [note] };
       })()
       : gap;
+    // An org with EDR coverage but no Huntress is NOT a data gap: its EDR
+    // fields are real. Huntress-derived values above stay unmeasured (null).
+    const edr = orgMissing ? null : await edrCoverageFor();
+    // #12046 follow-up: nor is its device coverage — SentinelOne or EDR agents
+    // on managed devices fill the device pair, labelled with its sources.
+    const pair = orgMissing ? null : await gapPathDevicePair(orgId, filter, includeEdr, deviceRows);
     return {
       rows: [],
       rowCount: 0,
       generatedAt,
-      summary: summary as unknown as Record<string, unknown>,
+      summary: withDevicePair(withEdr(summary, edr), pair) as unknown as Record<string, unknown>,
     };
   }
 
   const lastSyncAt = isoOrNull(integration.lastSyncAt);
   if (!lastSyncAt) {
+    const neverSynced = emptySummary(orgId, orgName, generatedAt, {
+      ...baseCoverage,
+      sourceStatus: 'never_synced',
+      lastSyncAt: null,
+      lastSyncStatus: integration.lastSyncStatus ?? null,
+      unattributableExcluded: 0,
+      withheld: 0,
+    }, deviceRows.length);
+    const edr = await edrCoverageFor();
+    const pair = await gapPathDevicePair(orgId, filter, includeEdr, deviceRows);
     return {
       rows: [],
       rowCount: 0,
       generatedAt,
-      summary: emptySummary(orgId, orgName, generatedAt, {
-        ...baseCoverage,
-        sourceStatus: 'never_synced',
-        lastSyncAt: null,
-        lastSyncStatus: integration.lastSyncStatus ?? null,
-        unattributableExcluded: 0,
-        withheld: 0,
-      }, deviceRows.length) as unknown as Record<string, unknown>,
+      summary: withDevicePair(withEdr(neverSynced, edr), pair) as unknown as Record<string, unknown>,
     };
   }
 
@@ -361,7 +554,12 @@ export async function generateThreatDetectionReport(
   // Its OWN site predicates, joined through devices. A Huntress agent with no
   // matched Breeze device cannot be site-scoped, so under a restricted
   // authority it is not counted — the same unattributable rule as incidents.
-  const agentConditions = [eq(huntressAgents.orgId, orgId)];
+  // Huntress: only the connected integration's agents (#12726). Rows left by
+  // an older, disconnected integration are not current coverage.
+  const agentConditions = [eq(huntressAgents.orgId, orgId), eq(huntressAgents.integrationId, integration.id)];
+  // A retired (decommissioned) Breeze device is not part of the managed fleet;
+  // an agent with no matched Breeze device stays countable (unattributable).
+  agentConditions.push(or(isNull(devices.id), ne(devices.status, 'decommissioned'))!);
   const agentSitePredicates = sitePredicates(filter);
   if (agentSitePredicates.length > 0) agentConditions.push(...agentSitePredicates);
   const agentRows = await db
@@ -405,7 +603,7 @@ export async function generateThreatDetectionReport(
       resolvedAt: huntressIncidents.resolvedAt,
     })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...windowConditions))) as WindowIncident[];
 
   // Every row that survived the query above is attributable by construction:
@@ -418,8 +616,9 @@ export async function generateThreatDetectionReport(
   // `windowRows`: the rows it is meant to count were removed by the database
   // before any of this ran, so filtering the result set would report 0 forever
   // and the disclosure sentence would never print — the silent drop this field
-  // exists to prevent. Count them with their own query that does not join
-  // devices at all.
+  // exists to prevent. Count them with their own query, which carries no site
+  // predicate: an incident with no device, or whose device has since left this
+  // organization, is counted here.
   //
   // It applies whenever site predicates are in play, not only under a
   // restricted authority: an unrestricted run that narrowed by `cfg.sites`
@@ -431,11 +630,13 @@ export async function generateThreatDetectionReport(
     const [unattributableRow] = await db
       .select({ total: count() })
       .from(huntressIncidents)
+      .leftJoin(devices, incidentDeviceJoin)
       .where(and(
         eq(huntressIncidents.orgId, orgId),
         gte(huntressIncidents.reportedAt, window.start),
         lte(huntressIncidents.reportedAt, window.end),
-        isNull(huntressIncidents.deviceId),
+        // No device, or a device that has since left this organization.
+        isNull(devices.id),
       ));
     unattributableExcluded = Number(unattributableRow?.total ?? 0);
   }
@@ -456,7 +657,7 @@ export async function generateThreatDetectionReport(
   const detailRows = (await db
     .select({
       id: huntressIncidents.id,
-      deviceId: huntressIncidents.deviceId,
+      deviceId: devices.id,
       hostname: devices.hostname,
       severity: huntressIncidents.severity,
       category: huntressIncidents.category,
@@ -468,7 +669,7 @@ export async function generateThreatDetectionReport(
       recommendation: huntressIncidents.recommendation,
     })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...detailConditions))
     .orderBy(desc(huntressIncidents.reportedAt))
     .limit(cfg.topIncidents)) as DetailIncident[];
@@ -496,7 +697,7 @@ export async function generateThreatDetectionReport(
     const carried = (await db
       .select({
         id: huntressIncidents.id,
-        deviceId: huntressIncidents.deviceId,
+        deviceId: devices.id,
         hostname: devices.hostname,
         severity: huntressIncidents.severity,
         category: huntressIncidents.category,
@@ -507,7 +708,7 @@ export async function generateThreatDetectionReport(
         recommendation: huntressIncidents.recommendation,
       })
       .from(huntressIncidents)
-      .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+      .leftJoin(devices, incidentDeviceJoin)
       .where(and(...carriedConditions))
       .orderBy(desc(huntressIncidents.reportedAt))
       .limit(cfg.topIncidents)) as DetailIncident[];
@@ -522,7 +723,7 @@ export async function generateThreatDetectionReport(
   const [earliestRow] = await db
     .select({ earliest: min(huntressIncidents.reportedAt) })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...earliestConditions));
 
   // `MIN(reported_at)` is the earliest thing we HOLD — but an org with no
@@ -551,12 +752,34 @@ export async function generateThreatDetectionReport(
   };
   coverage.note = coverageGapLine(coverage);
 
-  const summary: ThreatDetectionSummary = {
+  // After every Huntress query, so the Huntress query order is untouched.
+  // Section 8's SentinelOne and EDR device queries follow it.
+  const edr = await edrCoverageFor();
+
+  // --- 8. Device coverage across every integrated source (#12046) -------------
+  // The tiles must add up: "with an agent" + "without" = managed devices. So
+  // both are counted in DEVICES (a device with two agents counts once), from
+  // any source, and the Huntress agents matched to no managed device — which
+  // used to inflate the first tile — are counted separately and disclosed.
+  // On the data-gap paths Huntress is unmeasured, so the pair there comes
+  // from SentinelOne and EDR alone, and only when they matched a device
+  // (`gapPathDevicePair`); `detectionAgentSources` records which.
+  const managedIds = new Set(deviceRows.map((d) => d.id));
+  const fullAgentCoverage = {
+    ...agentCoverage,
+    ...devicePair(managedIds, {
+      huntress: agentDeviceIds,
+      ...await otherDetectionAgentDeviceIds(orgId, filter, includeEdr),
+    }, true),
+    unmatchedAgents: agentRows.filter((a) => !a.deviceId || !managedIds.has(a.deviceId)).length,
+  };
+
+  const summary: ThreatDetectionSummary = withEdr({
     orgId,
     orgName,
     generatedAt,
     coverage,
-    agentCoverage,
+    agentCoverage: fullAgentCoverage,
     incidents: {
       opened: attributable.length,
       resolved: resolvedCount,
@@ -568,7 +791,7 @@ export async function generateThreatDetectionReport(
     },
     rows: [...visibleRows, ...carriedInRows],
     dataGaps: coverage.note ? [coverage.note] : [],
-  } satisfies ThreatDetectionSummary;
+  } satisfies ThreatDetectionSummary, edr);
 
   return {
     rows: visibleRows as unknown as Record<string, unknown>[],

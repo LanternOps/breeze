@@ -13,7 +13,10 @@
  *    config turns them off;
  *  - the split into "computers" (workstations / servers / unknown-role agent
  *    devices) and "other equipment we manage" (print / network / IoT gear),
- *    which gets no replacement timeline.
+ *    which gets no replacement timeline;
+ *  - the Storage section: the drive forecasts the nightly job stored
+ *    (`hardwareLifecycleStorage.ts`), on the same org and site scope, virtual
+ *    machines included.
  *
  * "No purchase date" is a genuine null: such a device is `unknown`, never
  * "new" — the never-scanned ≠ verified-clean discipline.
@@ -38,6 +41,7 @@ import type {
 import {
   ageYears,
   buildHardwareLifecycleRecommendations,
+  buildStorageSection,
   classifyOsSupport,
   cleanUserName,
   classifyReplacement,
@@ -56,7 +60,9 @@ import {
 } from './reportGenerationService';
 import type { OrgReportExecutionAuthority } from './siteScope';
 
-import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { managedDeviceConditions } from './managedDeviceScope';
+import { loadStoredVolumeForecasts } from './hardwareLifecycleStorage';
+
 /** Roles that are computers with a replacement timeline. `unknown` is the
  *  enrollment default — an agent device with an OS is a computer until a
  *  technician says otherwise. */
@@ -151,14 +157,17 @@ export async function generateHardwareLifecycleReport(
   authority: OrgReportExecutionAuthority,
 ): Promise<ReportResult> {
   const cfg = hardwareLifecycleConfigSchema.parse(rawConfig ?? {});
-  const generatedAt = new Date().toISOString();
-  const today = todayIso();
+  // One clock read: the run's day is its generatedAt's UTC day, the day every
+  // relative label in the PDF and the preview counts from.
+  const now = new Date();
+  const generatedAt = now.toISOString();
+  const today = todayIso(now);
 
   assertReportExecutionPreflight(orgId, cfg, authority, 'hardware_lifecycle');
 
   const restrictedScope = authority.scope.kind === 'restricted' ? authority.scope : null;
   if (restrictedScope && restrictedScope.siteIds.length === 0) {
-    return { rows: [], rowCount: 0, generatedAt, summary: emptySummary(orgId, generatedAt, cfg.replaceAgeYears, cfg.serverReplaceAgeYears) };
+    return { rows: [], rowCount: 0, generatedAt, summary: emptySummary(orgId, generatedAt, today, cfg.replaceAgeYears, cfg.serverReplaceAgeYears) };
   }
 
   const [orgRow] = await db
@@ -169,8 +178,7 @@ export async function generateHardwareLifecycleReport(
 
   // --- agent devices ---------------------------------------------------------
   const deviceConditions = [
-    eq(devices.orgId, orgId),
-    eq(devices.isEphemeral, false), notParkedDeviceCondition(),
+    ...managedDeviceConditions(orgId),
     eq(devices.isVirtual, false),
     isNull(devices.decommissionedAt),
   ];
@@ -284,6 +292,18 @@ export async function generateHardwareLifecycleReport(
     ? other.map(toOtherRow).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
     : [];
 
+  // --- storage (disk space over time, #13090) ----------------------------------
+  // The forecasts the nightly job stored, under the same org and site scope as
+  // the devices above. Virtual machines are in (owner decision, 2026-12-04).
+  const storage = buildStorageSection(
+    await loadStoredVolumeForecasts({
+      orgId,
+      configSiteIds: cfg.sites,
+      restrictedSiteIds: restrictedScope ? restrictedScope.siteIds : null,
+    }),
+    today,
+  );
+
   const summary = {
     org: { id: orgRow?.id ?? orgId, name: orgRow?.name ?? '' },
     generatedAt,
@@ -298,12 +318,19 @@ export async function generateHardwareLifecycleReport(
     rows,
     other: otherRows,
     recommendations: buildHardwareLifecycleRecommendations(rows, today),
+    storage,
   } satisfies HardwareLifecycleSummary;
 
   return { rows, rowCount: rows.length, generatedAt, summary };
 }
 
-function emptySummary(orgId: string, generatedAt: string, replaceAgeYears: number, serverReplaceAgeYears: number): HardwareLifecycleSummary {
+function emptySummary(
+  orgId: string,
+  generatedAt: string,
+  today: string,
+  replaceAgeYears: number,
+  serverReplaceAgeYears: number,
+): HardwareLifecycleSummary {
   return {
     org: { id: orgId, name: '' },
     generatedAt,
@@ -314,5 +341,8 @@ function emptySummary(orgId: string, generatedAt: string, replaceAgeYears: numbe
     rows: [],
     other: [],
     recommendations: buildHardwareLifecycleRecommendations([]),
+    // A reader with no sites sees no drives: the section states that nothing
+    // is available, it does not claim nothing will fill.
+    storage: buildStorageSection([], today),
   };
 }

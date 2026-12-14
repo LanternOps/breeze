@@ -3,6 +3,13 @@ import '../../lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
+// This suite drives webhook writes, so the caller can read webhooks and manage
+// them (organizations:write). Read-only behaviour is covered in
+// WebhooksPage.permissions.test.tsx.
+const GRANTED = vi.hoisted(() => new Set(['webhooks:read', 'organizations:write']));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => GRANTED.has(`${r}:${a}`) }),
+}));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
@@ -28,7 +35,7 @@ function webhook(overrides: Record<string, unknown> = {}) {
     orgId: 'org-1',
     name: 'Alert relay',
     url: 'https://hooks.example.com/alerts',
-    events: ['alert.created'],
+    events: ['alert.triggered'],
     headers: [{ key: 'Authorization', value: redacted }],
     status: 'active',
     hasSecret: true,

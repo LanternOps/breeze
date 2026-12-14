@@ -39,6 +39,7 @@
  * context, with and without `currentPartnerId`).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DevicePolicySet } from '../../services/devicePolicySet';
 
 // ---------------------------------------------------------------------------
 // Hoisted mocks
@@ -113,6 +114,28 @@ vi.mock('../../db', () => ({
   db: dbMock,
 }));
 
+// The stored/admitted group reads and the execution judgement are the shared
+// services' own (integration-covered).
+// Here the group read still consumes the queued membership result in its old
+// position and every group row is kept, so these tests keep pinning closest-wins
+// ranking, caching and fallbacks.
+vi.mock('../../services/executionGatedAssignments', async () => {
+  const actual = await vi.importActual<typeof import('../../services/devicePolicySet')>('../../services/devicePolicySet');
+  return {
+    candidateGroupIdsForDevice: vi.fn(async (_id: string, passed?: { groupIds: string[]; admittedGroupIds?: string[] }) => {
+      if (passed) return [...passed.groupIds, ...(passed.admittedGroupIds ?? [])];
+      return (await (dbMock.select() as any).from({}).where({}) as Array<{ groupId: string }>).map((r) => r.groupId);
+    }),
+    keepExecutionGroupAssignments: vi.fn(async (_id: string, rows: unknown[]) => [...rows]),
+    executionCandidatesWithLink: vi.fn(async (set: never, featureType: never, rule: never) => actual.candidatesWithLink(set, featureType, rule)),
+    withAdmittedGroups: vi.fn((set: unknown) => set),
+  };
+});
+vi.mock('../../services/executionGroupMembers', () => ({
+  storedGroupIdsForDevice: vi.fn(async () =>
+    (await (dbMock.select() as any).from({}).where({}) as Array<{ groupId: string }>).map((r) => r.groupId)),
+}));
+
 // `withPartnerWideVisibility` is deliberately ABSENT from this factory (#4673
 // W03 deleted it). Re-importing it in helpers.ts fails loudly here rather than
 // silently reintroducing the nested system context.
@@ -148,6 +171,7 @@ vi.mock('../../db/schema', () => ({
     minimumLevel: 'cpels.minimumLevel',
     collectionIntervalMinutes: 'cpels.collectionIntervalMinutes',
     rateLimitPerHour: 'cpels.rateLimitPerHour',
+    applicationProviders: 'cpels.applicationProviders',
   },
   configPolicyMonitoringSettings: {
     id: 'cpms.id',
@@ -213,7 +237,13 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => {
     buildRoleOsFilterConditions: vi.fn(() => []),
   };
 });
-vi.mock('../../services/onedriveGraph', () => ({ resolveUserGroupMembershipCached: vi.fn() }));
+vi.mock('../../services/onedriveGraph', () => ({
+  resolveUserGroupMembershipCached: vi.fn(),
+  peekUserGroupMembershipCached: vi.fn(() => null),
+}));
+const loadConnectionMock = vi.hoisted(() => vi.fn(async () => null as unknown));
+// Fully mocked (no importOriginal): the real module pulls in secretCrypto / c2cM365.
+vi.mock('../../services/m365DirectGraph', () => ({ loadLegacyDirectConnection: loadConnectionMock }));
 vi.mock('../../services/filesystemAnalysis', () => ({
   getFilesystemScanState: vi.fn(),
   mergeFilesystemAnalysisPayload: vi.fn(),
@@ -238,7 +268,11 @@ import {
   buildPamConfigUpdate,
   buildHelperConfigUpdate,
   buildOnedriveHelperConfigUpdate,
+  finishOnedriveHelperConfig,
+  loadOnedriveHelperConfigPlan,
+  type OnedriveConfigPlan,
 } from './helpers';
+import { peekUserGroupMembershipCached, resolveUserGroupMembershipCached } from '../../services/onedriveGraph';
 import { ORG_SCOPED_ONLY_FEATURE_TYPES } from '@breeze/shared';
 
 const DEVICE_ID = '00000000-0000-4000-8000-000000000001';
@@ -404,6 +438,54 @@ describe('partner-owned policies actually reach the agent payload', () => {
 
     expect(settings.collection_interval_minutes).toBe(5);
     expect(settings.max_events_per_cycle).toBe(10);
+  });
+
+  it('event_log: sends only the winning policy providers, never their union', async () => {
+    dbMock._resetQueue([deviceRow, orgWithPartner, [], [
+      { ...eventLogPolicyRow('partner'), applicationProviders: ['Partner Provider'] },
+      { ...eventLogPolicyRow('organization'), applicationProviders: ['Dell UPS Local Node Manager'] },
+    ]]);
+    expect((await buildEventLogConfigUpdate(DEVICE_ID)).application_providers).toEqual(['Dell UPS Local Node Manager']);
+  });
+
+  it('event_log: the preloaded policy-set path also sends only the winner list', async () => {
+    const policySet: DevicePolicySet = {
+      deviceId: DEVICE_ID,
+      hierarchy: {
+        deviceId: DEVICE_ID, orgId: ORG_ID, siteId: SITE_ID, deviceRole: 'workstation', osType: 'windows',
+        org: { partnerId: PARTNER_ID, type: 'customer' }, site: null, groupIds: [],
+      },
+      candidates: (['partner', 'organization'] as const).map((level) => ({
+        assignmentId: level, level, targetId: level === 'partner' ? PARTNER_ID : ORG_ID,
+        priority: 1, roleFilter: null, osFilter: null, assignmentCreatedAt: new Date(0),
+        policyId: level, policyName: level,
+        policyOrgId: level === 'partner' ? null : ORG_ID,
+        policyPartnerId: level === 'partner' ? PARTNER_ID : null,
+        parentPolicyId: null,
+        links: { event_log: {
+          id: level, featureType: 'event_log', featurePolicyId: null, inlineSettings: null,
+          eventLog: {
+            ...eventLogPolicyRow(level), id: level, minimumLevel: 'warning',
+            applicationProviders: [level === 'partner' ? 'Partner Provider' : 'MSSQL$SQLEXPRESS'],
+          },
+          hardwareMonitoring: null, patch: null, timeSync: null, onedrive: null,
+        } },
+      })),
+    };
+    expect((await buildEventLogConfigUpdate(DEVICE_ID, { policySet })).application_providers).toEqual(['MSSQL$SQLEXPRESS']);
+    expect(dbMock.select).not.toHaveBeenCalled();
+  });
+
+  it('event_log: sends an empty provider list when no policy applies', async () => {
+    dbMock._resetQueue([deviceRow, orgWithPartner, [], []]);
+    expect((await buildEventLogConfigUpdate(DEVICE_ID)).application_providers).toEqual([]);
+  });
+
+  it('event_log: sends an empty list for cached settings from the previous release', async () => {
+    getRedisImpl.mockReturnValue(redisMock);
+    redisMock.get.mockResolvedValueOnce(JSON.stringify({ orgId: ORG_ID, settings: eventLogPolicyRow('partner') }));
+    expect((await buildEventLogConfigUpdate(DEVICE_ID, { orgId: ORG_ID })).application_providers).toEqual([]);
+    expect(dbMock.select).not.toHaveBeenCalled();
   });
 
   it('event_log: an assignment with a non-matching osFilter loses to a matching one', async () => {
@@ -581,14 +663,86 @@ describe('monitoring: a matched policy with zero enabled watches (#2949)', () =>
       [],
     ]);
 
-    const result = await buildMonitoringConfigUpdate(DEVICE_ID);
+    const result = await buildMonitoringConfigUpdate(DEVICE_ID, { orgId: ORG_ID });
 
     expect(result?.watches).toEqual([]);
     expect(redisMock.set).toHaveBeenCalledWith(
-      `monitoring:settings:device:${DEVICE_ID}`,
-      JSON.stringify({ check_interval_seconds: 90, watches: [] }),
+      `monitoring:settings:v2:device:${DEVICE_ID}`,
+      JSON.stringify({ orgId: ORG_ID, settings: { check_interval_seconds: 90, watches: [] } }),
       'EX',
       120,
     );
+  });
+});
+
+describe('OneDrive: DB phase captures, Graph phase never reads the DB (#8142)', () => {
+  const graphLib = {
+    id: 'lib-row-1', settingsId: 'set-1', orgId: ORG_ID, libraryId: 'lib-1', displayName: 'Docs', siteUrl: null,
+    siteId: null, webId: null, listId: null, targetingMode: 'graph_group', groupId: 'G-1', groupName: null,
+    hiveScope: 'hkcu', sortOrder: 0, enabled: true,
+  };
+  const base = {
+    silentAccountConfig: true, filesOnDemand: true, kfmSilentOptIn: false, kfmFolders: [],
+    kfmBlockOptOut: false, tenantAssociationId: null, restartOnChange: false,
+  };
+  const connection = { orgId: ORG_ID, clientId: 'c-1' };
+
+  beforeEach(() => {
+    vi.mocked(resolveUserGroupMembershipCached).mockReset();
+    vi.mocked(peekUserGroupMembershipCached).mockReset().mockReturnValue(null);
+    loadConnectionMock.mockReset().mockResolvedValue(null);
+  });
+
+  it('DB phase: captures hits, and loads the connection only because one UPN missed', async () => {
+    dbMock._resetQueue([
+      deviceRow, orgWithPartner, [],
+      [{ level: 'organization', assignmentPriority: 1, settingsId: 'set-1', ...base }],
+      [graphLib],
+      [{ signedInUpns: ['a@contoso.com', 'b@contoso.com'] }],
+    ]);
+    const hit = { kind: 'ok' as const, data: { groupIds: ['g-1'] } };
+    vi.mocked(peekUserGroupMembershipCached).mockImplementation((_org, upn) => (upn === 'a@contoso.com' ? hit : null));
+    loadConnectionMock.mockResolvedValueOnce(connection);
+
+    const plan = await loadOnedriveHelperConfigPlan(DEVICE_ID);
+
+    expect(plan?.upnLookups).toEqual([{ upn: 'a@contoso.com', cached: hit }, { upn: 'b@contoso.com', cached: null }]);
+    expect(plan?.connection).toEqual(connection);
+    expect(loadConnectionMock).toHaveBeenCalledWith(ORG_ID);
+    expect(resolveUserGroupMembershipCached).not.toHaveBeenCalled();
+  });
+
+  it('DB phase: every UPN a hit -> no connection read', async () => {
+    dbMock._resetQueue([
+      deviceRow, orgWithPartner, [],
+      [{ level: 'organization', assignmentPriority: 1, settingsId: 'set-1', ...base }],
+      [graphLib],
+      [{ signedInUpns: ['a@contoso.com'] }],
+    ]);
+    vi.mocked(peekUserGroupMembershipCached).mockReturnValue({ kind: 'ok', data: { groupIds: ['g-1'] } });
+    const plan = await loadOnedriveHelperConfigPlan(DEVICE_ID);
+    expect(plan?.connection).toBeNull();
+    expect(loadConnectionMock).not.toHaveBeenCalled();
+  });
+
+  it('Graph phase: a captured hit is used even if the cache has since expired; a miss uses the preloaded connection; zero DB', async () => {
+    const plan: OnedriveConfigPlan = {
+      deviceId: DEVICE_ID, orgId: ORG_ID, base, libs: [graphLib as never],
+      upnLookups: [
+        { upn: 'a@contoso.com', cached: { kind: 'ok', data: { groupIds: ['g-1'] } } },
+        { upn: 'b@contoso.com', cached: null },
+      ],
+      connection: connection as never,
+    };
+    vi.mocked(resolveUserGroupMembershipCached).mockResolvedValueOnce({ kind: 'ok', data: { groupIds: ['{G-1}'] } });
+    dbMock.select.mockClear();
+
+    const out = await finishOnedriveHelperConfig(plan);
+
+    expect(out.libraries[0]!.allowedUpns).toEqual(['a@contoso.com', 'b@contoso.com']);
+    expect(resolveUserGroupMembershipCached).toHaveBeenCalledTimes(1);
+    expect(resolveUserGroupMembershipCached).toHaveBeenCalledWith(ORG_ID, 'b@contoso.com', { connection });
+    expect(dbMock.select).not.toHaveBeenCalled();
+    expect(loadConnectionMock).not.toHaveBeenCalled();
   });
 });

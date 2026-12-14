@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { gzipSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 const AGENT_ID = 'agent-001';
 const DEVICE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -10,12 +12,24 @@ const ORG_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 // Mocks
 // ---------------------------------------------------------------------------
 
+// Depth of the (mocked) savepoint the route is currently inside, so tests can
+// assert that each insert ran inside `withDbTransaction`.
+const savepointDepth = vi.hoisted(() => ({ value: 0 }));
+
 vi.mock('../../db', () => ({
   db: {
     select: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
   },
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => {
+    savepointDepth.value += 1;
+    try {
+      return await fn();
+    } finally {
+      savepointDepth.value -= 1;
+    }
+  }),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -62,11 +76,12 @@ vi.mock('../../services/ingestQuota', () => ({
 const recordAgentIngestSubmission = vi.hoisted(() => vi.fn());
 vi.mock('../metrics', () => ({ recordAgentIngestSubmission }));
 
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { checkAndConsumeIngestQuota } from '../../services/ingestQuota';
 import { logsRoutes } from './logs';
+import { redactAgentLogFields } from '../../services/logRedaction';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -157,10 +172,22 @@ function makeLogEntry(overrides: Partial<Record<string, unknown>> = {}) {
 
 describe('agent logs routes', () => {
   let app: Hono;
+  // The credential agentAuthMiddleware authenticated (routes/agents/index.ts).
+  let credentialRole: 'agent' | 'watchdog';
 
   beforeEach(() => {
     vi.clearAllMocks();
+    credentialRole = 'agent';
     app = new Hono();
+    app.use('/agents/*', async (c, next) => {
+      c.set('agent', {
+        deviceId: DEVICE_ID,
+        agentId: AGENT_ID,
+        orgId: ORG_ID,
+        role: credentialRole,
+      } as never);
+      await next();
+    });
     app.route('/agents', logsRoutes);
     // Default: the #7067 last_log_at update succeeds silently. Tests that
     // care about its call shape override this directly.
@@ -512,6 +539,160 @@ describe('agent logs routes', () => {
     });
   });
 
+  // Postgres rejects U+0000 in text (22021) and jsonb (22P05). A Windows
+  // agent's `time sync cycle failed` warn carried UTF-16 command output with
+  // embedded NULs, and that one row made the whole batch insert fail.
+  describe('NUL characters (22P05)', () => {
+    it('strips U+0000 from message, component, agentVersion and nested fields (values and keys) before insert', async () => {
+      mockDeviceLookup(true);
+      const values = mockInsertSuccess();
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logs: [
+            makeLogEntry({
+              level: 'warn',
+              component: 'time\u0000sync',
+              message: 'time sync cycle failed: S\u0000e\u0000r\u0000',
+              agentVersion: '1.2\u0000.3',
+              fields: {
+                error: 'exit status 0xffff0000: S\u0000e\u0000r\u0000v\u0000i\u0000c\u0000e\u0000',
+                'bad\u0000Key': 'v',
+                nested: {
+                  list: ['a\u0000b', { 'k\u0000ey': 'x\u0000y' }],
+                  count: 3,
+                },
+              },
+            }),
+          ],
+        }),
+      });
+
+      expect(res.status).toBe(201);
+      const row = values.mock.calls[0]![0][0];
+      expect(row.message).toBe('time sync cycle failed: Ser');
+      expect(row.component).toBe('timesync');
+      expect(row.agentVersion).toBe('1.2.3');
+      expect(row.fields).toEqual({
+        error: 'exit status 0xffff0000: Service',
+        badKey: 'v',
+        nested: { list: ['ab', { key: 'xy' }], count: 3 },
+      });
+      expect(JSON.stringify(row)).not.toContain('\\u0000');
+    });
+
+    it('still redacts a secret that a NUL was splitting', async () => {
+      mockDeviceLookup(true);
+      const values = mockInsertSuccess();
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logs: [makeLogEntry({ message: 'pass\u0000word=hunter2' })],
+        }),
+      });
+
+      expect(res.status).toBe(201);
+      expect(values.mock.calls[0]![0][0].message).toBe('password=[REDACTED]');
+    });
+  });
+
+  describe('insert isolation', () => {
+    function pgDataException(code = '22P05') {
+      // Drizzle wraps the driver error; the SQLSTATE lives on `.cause`.
+      return Object.assign(new Error('Failed query: insert into "agent_logs"'), {
+        cause: Object.assign(new Error('unsupported Unicode escape sequence'), { code }),
+      });
+    }
+
+    it('runs every chunk insert inside its own savepoint', async () => {
+      mockDeviceLookup(true);
+      const depths: number[] = [];
+      const values = vi.fn(async () => { depths.push(savepointDepth.value); });
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
+
+      const logs = Array.from({ length: 150 }, () => makeLogEntry());
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs }),
+      });
+
+      expect(res.status).toBe(201);
+      expect(values).toHaveBeenCalledTimes(2);
+      expect(depths).toEqual([1, 1]);
+      expect(withDbTransaction).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the other rows when one row raises a data exception', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockDeviceLookup(true);
+      const values = vi.fn(async (batch: Array<{ message: string }>) => {
+        if (batch.some((row) => row.message === 'bad')) throw pgDataException();
+      });
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          logs: [
+            makeLogEntry({ message: 'one' }),
+            makeLogEntry({ message: 'bad' }),
+            makeLogEntry({ message: 'three' }),
+          ],
+        }),
+      });
+
+      expect(res.status).toBe(207);
+      expect(await res.json()).toEqual({ received: 2, total: 3, partial: true });
+      // One chunk attempt, then one attempt per row.
+      expect(values).toHaveBeenCalledTimes(4);
+      const inserted = values.mock.calls.slice(1).map((call) => call[0]);
+      expect(inserted).toEqual([
+        [expect.objectContaining({ message: 'one' })],
+        [expect.objectContaining({ message: 'bad' })],
+        [expect.objectContaining({ message: 'three' })],
+      ]);
+      expect(recordAgentIngestSubmission).toHaveBeenCalledWith('logs', 'partial');
+      consoleError.mockRestore();
+    });
+
+    it('does not retry row-by-row on an error that is not a data exception', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockDeviceLookup(true);
+      const values = mockInsertFailure();
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs: [makeLogEntry(), makeLogEntry(), makeLogEntry()] }),
+      });
+
+      expect(res.status).toBe(500);
+      expect(values).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+  });
+
+  it('refuses the watchdog credential before reading the body or the device', async () => {
+    credentialRole = 'watchdog';
+    const values = mockInsertSuccess();
+
+    const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ logs: [makeLogEntry()] }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(values).not.toHaveBeenCalled();
+  });
+
   describe('daily ingest budget', () => {
     it('drops the batch with 429 once the per-device quota is exceeded', async () => {
       mockDeviceLookup(true);
@@ -531,6 +712,42 @@ describe('agent logs routes', () => {
       expect(res.status).toBe(429);
       expect(await res.json()).toEqual(expect.objectContaining({ received: 0, dropped: 1 }));
       expect(values).not.toHaveBeenCalled();
+    });
+
+    it('a device past its own budget charges nothing to the org budget', async () => {
+      mockDeviceLookup(true);
+      const values = mockInsertSuccess();
+      vi.mocked(checkAndConsumeIngestQuota).mockResolvedValueOnce({
+        allowed: false,
+        rowsUsed: 2_000_100,
+        bytesUsed: 1000,
+      });
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs: [makeLogEntry()] }),
+      });
+
+      expect(res.status).toBe(429);
+      expect(values).not.toHaveBeenCalled();
+      const scopes = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => p.scope);
+      expect(scopes).toEqual(['device']);
+    });
+
+    it('a device within its own budget is charged to the org budget as well', async () => {
+      mockDeviceLookup(true);
+      mockInsertSuccess();
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs: [makeLogEntry()] }),
+      });
+
+      expect(res.status).toBe(201);
+      const calls = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => [p.scope, p.id]);
+      expect(calls).toEqual([['device', DEVICE_ID], ['org', ORG_ID]]);
     });
 
     it('drops the batch with 429 once the per-org quota is exceeded', async () => {
@@ -694,6 +911,67 @@ describe('agent logs routes', () => {
         expect.anything(),
         expect.objectContaining({ route: 'agents.logs.lastLogAtUpdate', deviceId: DEVICE_ID }),
       );
+    });
+  });
+
+  describe('HP warranty observe records (#5511 observe-first §2)', () => {
+    // The agent's goldens; the Go test encodes the same files.
+    const WIRE_DIR = path.resolve(__dirname, '../../../../../agent/internal/hpwarrantyobserve/testdata/wire');
+    const golden = (name: string) => JSON.parse(readFileSync(path.join(WIRE_DIR, name), 'utf8'));
+
+    async function ingest(entry: Record<string, unknown>) {
+      mockDeviceLookup(true);
+      const values = mockInsertSuccess();
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs: [makeLogEntry(entry)] }),
+      });
+      expect(res.status).toBe(201);
+      return values.mock.calls[0]![0][0];
+    }
+
+    it.each(['consumer_absent.json', 'business_present.json'])(
+      'stores %s through redaction with every key and value intact',
+      async (name) => {
+        const observation = golden(name);
+        const row = await ingest({
+          component: 'hp_warranty_observe',
+          message: 'vendor_observation',
+          fields: { component: 'hp_warranty_observe', observation },
+        });
+        // Versions like v9.30.37.0 and the dates survive the IPv4/IPv6 value passes.
+        expect(row.fields).toEqual({ component: 'hp_warranty_observe', observation });
+        // Control: without the v prefix the redactor does take a four-part version.
+        expect(redactAgentLogFields({ version: '9.30.37.0' })).not.toEqual({ version: '9.30.37.0' });
+      },
+    );
+
+    it('keeps only a rejection marker for a record that carries a filtered value', async () => {
+      const observation = golden('business_present.json');
+      observation.hpWarranty.rows[0].SerialNumber = '5CD1234XYZ';
+      const row = await ingest({
+        component: 'hp_warranty_observe',
+        message: 'vendor_observation',
+        fields: { component: 'hp_warranty_observe', observation },
+      });
+      expect(row.fields).toEqual({ component: 'hp_warranty_observe', observationRejected: 'contract' });
+      expect(JSON.stringify(row)).not.toContain('5CD1234XYZ');
+    });
+
+    it('drops any other key an observe record carries', async () => {
+      const observation = golden('consumer_absent.json');
+      const row = await ingest({
+        component: 'hp_warranty_observe',
+        message: 'vendor_observation',
+        fields: { component: 'hp_warranty_observe', observation, hostname: 'DESK-01' },
+      });
+      expect(row.fields).not.toHaveProperty('hostname');
+    });
+
+    it('leaves records from other components alone', async () => {
+      const row = await ingest({ component: 'heartbeat', fields: { sequence: 7, observation: { any: 'thing' } } });
+      expect(row.fields).toEqual({ sequence: 7, observation: { any: 'thing' } });
     });
   });
 });

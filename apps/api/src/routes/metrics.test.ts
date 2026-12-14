@@ -18,6 +18,10 @@ import { Hono } from 'hono';
 
 const selectMock = vi.hoisted(() => vi.fn());
 
+// Auth context the mocked authMiddleware installs. `null` keeps the default
+// system-scope caller; a test may swap in a partner caller (#9648).
+const authState = vi.hoisted(() => ({ auth: null as Record<string, unknown> | null }));
+
 // Site scope carried by `c.get('permissions')`. `undefined` is unrestricted,
 // `[]` is restricted-to-no-sites; the two must never be conflated.
 const permissionState = vi.hoisted(() => ({
@@ -39,6 +43,7 @@ vi.mock('drizzle-orm', async (importOriginal) => {
     }),
     eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
     gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
+    lt: (column: unknown, value: unknown) => ({ op: 'lt', column, value }),
     inArray: (column: unknown, values: unknown) => ({ op: 'inArray', column, values }),
   };
 });
@@ -75,7 +80,7 @@ vi.mock('../middleware/auth', () => ({
     if (!c.req.header('Authorization')) {
       return c.json({ error: 'Missing authorization header' }, 401);
     }
-    c.set('auth', {
+    c.set('auth', authState.auth ?? {
       user: { id: 'user-123', email: 'test@example.com' },
       scope: 'system',
       orgId: 'org-123'
@@ -90,7 +95,7 @@ vi.mock('../middleware/auth', () => ({
 
 import { authMiddleware } from '../middleware/auth';
 import { runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { devices } from '../db/schema';
+import { devices, remoteSessions } from '../db/schema';
 // Real dialect + real `sql` (the drizzle-orm mock above spreads the original and
 // replaces only the condition builders), so a captured predicate can be compiled
 // to the exact text Postgres would receive.
@@ -101,6 +106,7 @@ import {
   metricsRoutes,
   recordAgentHeartbeat,
   recordAgentIngestSubmission,
+  recordEventLogNoiseDropped,
   recordBackupCommandTimeout,
   recordBackupDispatchFailure,
   recordBackupVerificationResult,
@@ -117,6 +123,7 @@ import {
 } from './metrics';
 import {
   recordAgentEnrollment,
+  recordAuthRateLimited,
   recordCommandDispatch,
   recordFailedLogin,
 } from '../services/anomalyMetrics';
@@ -126,6 +133,13 @@ import {
   recordS1ActionPollTransition,
   recordS1SyncRun,
 } from '../services/sentinelOne/metrics';
+
+import {
+  createPoolAdmission,
+  registerRequestPoolAdmission,
+  __resetRequestPoolAdmissionForTests,
+} from '../db/poolAdmission';
+import { __resetDeadlineExpiryTotalsForTests, withAcquireAndPrologueDeadline } from '../db/prologueDeadline';
 
 function mockRollupTrendRows(selectMock: ReturnType<typeof vi.fn>, rows: unknown[]) {
   selectMock.mockReturnValueOnce({
@@ -137,6 +151,23 @@ function mockRollupTrendRows(selectMock: ReturnType<typeof vi.fn>, rows: unknown
       }),
     }),
   });
+}
+
+function mockCapturingRollupTrendRows(selectMock: ReturnType<typeof vi.fn>, rows: unknown[]): any[] {
+  const captured: any[] = [];
+  selectMock.mockReturnValueOnce({
+    from: () => ({
+      where: (condition: any) => {
+        captured.push(condition);
+        return {
+          groupBy: () => ({
+            orderBy: () => Promise.resolve(rows),
+          }),
+        };
+      },
+    }),
+  });
+  return captured;
 }
 
 function mockRawTrendRows(selectMock: ReturnType<typeof vi.fn>, rows: unknown[]) {
@@ -328,6 +359,7 @@ describe('metrics routes', () => {
       }),
     });
     permissionState.permissions = undefined;
+    authState.auth = null;
     process.env.NODE_ENV = 'test';
     process.env.METRICS_SCRAPE_TOKEN = 'test-scrape-token';
     delete process.env.METRICS_INCLUDE_ORG_ID;
@@ -560,6 +592,75 @@ describe('metrics routes', () => {
     });
   });
 
+  describe('db pool admission gauges (#8143)', () => {
+    afterEach(() => {
+      __resetRequestPoolAdmissionForTests();
+      __resetDeadlineExpiryTotalsForTests();
+    });
+
+    async function scrape(): Promise<string> {
+      const res = await app.request('/metrics', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      return res.text();
+    }
+
+    it('publishes -1 for the pool-size series when this process has no request pool', async () => {
+      const body = await scrape();
+      for (const name of [
+        'breeze_db_pool_admission_permits',
+        'breeze_db_pool_admission_in_use',
+        'breeze_db_pool_admission_waiting',
+        'breeze_db_pool_admission_abandoned',
+        'breeze_db_pool_admission_effective_permits',
+      ]) {
+        expect(getMetricLine(body, name)).toBe(`${name} -1`);
+      }
+      expect(getMetricLine(body, 'breeze_db_prologue_deadline_expiries_total', { timer: 'late' }))
+        .toBe('breeze_db_prologue_deadline_expiries_total{timer="late"} 0');
+    });
+
+    it('tracks permits in use, abandoned permits and the effective pool on scrape', async () => {
+      const gate = createPoolAdmission({ permits: 4 });
+      registerRequestPoolAdmission(gate);
+      const held = await gate.acquire('metrics-test');
+      const abandoned = await gate.acquire('metrics-test');
+      abandoned.abandon(new Error('prologue expired'));
+
+      const during = await scrape();
+      expect(getMetricLine(during, 'breeze_db_pool_admission_permits')).toBe('breeze_db_pool_admission_permits 4');
+      expect(getMetricLine(during, 'breeze_db_pool_admission_in_use')).toBe('breeze_db_pool_admission_in_use 2');
+      expect(getMetricLine(during, 'breeze_db_pool_admission_abandoned')).toBe('breeze_db_pool_admission_abandoned 1');
+      expect(getMetricLine(during, 'breeze_db_pool_admission_effective_permits'))
+        .toBe('breeze_db_pool_admission_effective_permits 3');
+
+      abandoned.release('connection-closed');
+      held.release('resolved');
+      const after = await scrape();
+      expect(getMetricLine(after, 'breeze_db_pool_admission_in_use')).toBe('breeze_db_pool_admission_in_use 0');
+      expect(getMetricLine(after, 'breeze_db_pool_admission_effective_permits'))
+        .toBe('breeze_db_pool_admission_effective_permits 4');
+      expect(getMetricLine(after, 'breeze_db_pool_admission_abandoned_returned_total', { how: 'connection-closed' }))
+        .toBe('breeze_db_pool_admission_abandoned_returned_total{how="connection-closed"} 1');
+    });
+
+    it('counts acquire timeouts by timer lateness', async () => {
+      vi.useFakeTimers();
+      try {
+        const expired = withAcquireAndPrologueDeadline('metrics-test', () => new Promise<never>(() => {}), {
+          acquireTimeoutMs: 1_000,
+          timeoutMs: 15_000,
+        }).catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(1_000);
+        await expired;
+      } finally {
+        vi.useRealTimers();
+      }
+      const body = await scrape();
+      expect(getMetricLine(body, 'breeze_db_pool_acquire_timeouts_total', { timer: 'on-time' }))
+        .toBe('breeze_db_pool_acquire_timeouts_total{timer="on-time"} 1');
+    });
+  });
+
   it('registers the action-intents counter on the live registry', async () => {
     const res = await app.request('/metrics', {
       headers: { Authorization: 'Bearer token' }
@@ -583,6 +684,8 @@ describe('metrics routes', () => {
     // once defined but never registered here — this guards that regression.
     expect(body).toContain('# HELP breeze_m365_customer_graph_read_events_total');
     expect(body).toContain('# HELP breeze_m365_customer_graph_actions_events_total');
+    // #9322: the consent failure-cause sibling counter is live too.
+    expect(body).toContain('# HELP breeze_m365_consent_verification_failure_causes_total');
   });
 
   it('requires auth for metrics endpoints', async () => {
@@ -629,6 +732,26 @@ describe('metrics routes', () => {
       { timestamp: '2026-06-18T00:00:00.000Z', cpu: 21, memory: 76 },
     ]);
     expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('normalises the raw fallback bucket to ISO UTC, matching the rollup path (#11284)', async () => {
+    const { db } = await import('../db');
+    const selectMock = vi.mocked(db.select);
+    mockRollupTrendRows(selectMock, []);
+    mockRawTrendRows(selectMock, [
+      { bucket: '2026-06-18 00:00:00', cpu: 21.2, memory: 75.8 },
+      { bucket: '2026-06-19 00:00:00+00', cpu: 30, memory: 40 },
+    ]);
+
+    const res = await app.request('/trends?range=7d', {
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([
+      { timestamp: '2026-06-18T00:00:00.000Z', cpu: 21, memory: 76 },
+      { timestamp: '2026-06-19T00:00:00.000Z', cpu: 30, memory: 40 },
+    ]);
   });
 
   it('requires scrape token for /scrape endpoint', async () => {
@@ -1316,6 +1439,26 @@ describe('metrics routes', () => {
     ).toBe('breeze_agent_ingest_submissions_total{kind="security_status",outcome="failed"} 1');
   });
 
+  // #11735 — Windows Security noise dropped at event-log ingest is counted by
+  // event id so the effect of the ingest filter stays observable.
+  it('renders event-log noise drops by Windows event id', async () => {
+    recordEventLogNoiseDropped(5038, 40);
+    recordEventLogNoiseDropped(5038, 2);
+    recordEventLogNoiseDropped(5157, 1);
+
+    const body = await (
+      await app.request('/metrics', { headers: { Authorization: 'Bearer token' } })
+    ).text();
+
+    expect(body).toContain('# HELP breeze_agent_eventlog_noise_dropped_total');
+    expect(
+      getMetricLine(body, 'breeze_agent_eventlog_noise_dropped_total', { event_id: '5038' })
+    ).toBe('breeze_agent_eventlog_noise_dropped_total{event_id="5038"} 42');
+    expect(
+      getMetricLine(body, 'breeze_agent_eventlog_noise_dropped_total', { event_id: '5157' })
+    ).toBe('breeze_agent_eventlog_noise_dropped_total{event_id="5157"} 1');
+  });
+
   it('keeps the agent-heartbeat counter usable after a metrics reset', async () => {
     resetMetricsForTesting();
     recordAgentHeartbeat('failed');
@@ -1446,6 +1589,31 @@ describe('metrics routes', () => {
     ).toBe(true);
   });
 
+  it('counts limited sign-up and verify-email requests apart from failed logins', async () => {
+    recordAuthRateLimited('signup');
+    recordAuthRateLimited('verify_email');
+    recordAuthRateLimited('verify_email');
+
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 1')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 2')).toBe(true);
+    expect(body).not.toMatch(/breeze_failed_logins_total\{[^}]*reason="rate_limited_(signup|verify_email)"/);
+  });
+
+  it('the limited-request counter starts at zero for each route', async () => {
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 0')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 0')).toBe(true);
+  });
+
   it('redacts the tenant label on anomaly counters in production', async () => {
     const prevNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
@@ -1552,6 +1720,41 @@ describe('metrics routes', () => {
       expect(selectMock).not.toHaveBeenCalled();
     });
 
+    it('counts sessions in the selected range, not a fixed 30 days (#9650)', async () => {
+      const captured = mockCurrentMetricsQueries(deviceRows, activeSessionRows, recentSessionRows);
+      const before = Date.now();
+
+      const res = await app.request('/?range=7d', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const gteCond = findCondition(captured[2], 'gte', remoteSessions.createdAt);
+      expect(gteCond).toBeDefined();
+      const since = (gteCond.value as Date).getTime();
+      const dayMs = 24 * 60 * 60 * 1000;
+      expect(before - since).toBeGreaterThanOrEqual(7 * dayMs - 1000);
+      expect(before - since).toBeLessThan(7 * dayMs + 60_000);
+    });
+
+    it('bounds sessions by a custom range and rejects an inverted one (#9650)', async () => {
+      const captured = mockCurrentMetricsQueries(deviceRows, activeSessionRows, recentSessionRows);
+
+      const res = await app.request('/?startDate=2026-01-01&endDate=2026-01-10', {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const gteCond = findCondition(captured[2], 'gte', remoteSessions.createdAt);
+      expect((gteCond.value as Date).toISOString()).toBe('2026-01-01T00:00:00.000Z');
+      // A date-only endDate is inclusive: the window runs to the next UTC day.
+      const ltCond = findCondition(captured[2], 'lt', remoteSessions.createdAt);
+      expect((ltCond.value as Date).toISOString()).toBe('2026-01-11T00:00:00.000Z');
+
+      const bad = await app.request('/?startDate=2026-01-10&endDate=2026-01-01', {
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(bad.status).toBe(400);
+    });
+
     it('leaves the unrestricted query chains unchanged', async () => {
       const captured = mockCurrentMetricsQueries(deviceRows, activeSessionRows, recentSessionRows);
 
@@ -1621,6 +1824,159 @@ describe('metrics routes', () => {
       ]);
     });
   });
+
+  // #9648: with a client selected, the page sends `?orgId=`; the KPI strip and
+  // Performance Trend must narrow to it, never widen past the token.
+  describe('selected org scope (#9648)', () => {
+    const ORG_A = '44444444-4444-4444-4444-444444444441';
+    const ORG_B = '44444444-4444-4444-4444-444444444442';
+    const ORG_FOREIGN = '44444444-4444-4444-4444-444444444449';
+
+    beforeEach(() => {
+      authState.auth = {
+        user: { id: 'user-123', email: 'test@example.com' },
+        scope: 'partner',
+        orgId: null,
+        partnerId: 'partner-1',
+        accessibleOrgIds: [ORG_A, ORG_B],
+        canAccessOrg: (orgId: string) => orgId === ORG_A || orgId === ORG_B,
+        orgCondition: (column: unknown) => ({ op: 'inArray', column, values: [ORG_A, ORG_B] }),
+      };
+    });
+
+    it('narrows every current-metric aggregate to the selected org', async () => {
+      const captured = mockCurrentMetricsQueries([], [], []);
+
+      const res = await app.request(`/?orgId=${ORG_A}`, { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect(captured).toHaveLength(3);
+      for (const condition of captured) {
+        expect(findCondition(condition, 'eq', devices.orgId)?.value).toBe(ORG_A);
+        // ANDed onto the token's reach, never substituted for it.
+        expect(findCondition(condition, 'inArray', devices.orgId)?.values).toEqual([ORG_A, ORG_B]);
+      }
+    });
+
+    it('narrows the raw device-metrics trend fallback to the selected org and window', async () => {
+      const { deviceMetrics } = await import('../db/schema');
+      mockCapturingRollupTrendRows(selectMock, []); // no rollups
+      const captured: any[] = [];
+      selectMock.mockReturnValueOnce({
+        from: () => ({
+          innerJoin: () => ({
+            where: (condition: any) => {
+              captured.push(condition);
+              return { groupBy: () => ({ orderBy: () => Promise.resolve([]) }) };
+            },
+          }),
+        }),
+      });
+
+      const res = await app.request(`/trends?startDate=2026-01-01&endDate=2026-01-31&orgId=${ORG_A}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(findCondition(captured[0], 'eq', devices.orgId)?.value).toBe(ORG_A);
+      expect(findCondition(captured[0], 'gte', deviceMetrics.timestamp)?.value).toEqual(
+        new Date('2026-01-01T00:00:00.000Z')
+      );
+      expect(findCondition(captured[0], 'lt', deviceMetrics.timestamp)?.value).toEqual(
+        new Date('2026-02-01T00:00:00.000Z')
+      );
+    });
+
+    it('narrows the rollup trend query to the selected org', async () => {
+      const { metricRollups } = await import('../db/schema');
+      const captured = mockCapturingRollupTrendRows(selectMock, [
+        { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'cpu_percent', value: 20 },
+      ]);
+
+      const res = await app.request(`/trends?range=7d&orgId=${ORG_A}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(findCondition(captured[0], 'eq', metricRollups.orgId)?.value).toBe(ORG_A);
+    });
+
+    it('keeps the whole accessible book when no org is selected', async () => {
+      const captured = mockCurrentMetricsQueries([], [], []);
+
+      const res = await app.request('/', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      for (const condition of captured) {
+        expect(findCondition(condition, 'eq', devices.orgId)).toBeUndefined();
+        expect(findCondition(condition, 'inArray', devices.orgId)?.values).toEqual([ORG_A, ORG_B]);
+      }
+    });
+
+    it.each([['/'], ['/trends?range=7d']])(
+      'denies an org outside the caller\'s reach on %s without querying',
+      async (path) => {
+        const sep = path.includes('?') ? '&' : '?';
+        const res = await app.request(`${path}${sep}orgId=${ORG_FOREIGN}`, {
+          headers: { Authorization: 'Bearer token' },
+        });
+
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: 'Access to this organization denied' });
+        expect(selectMock).not.toHaveBeenCalled();
+      }
+    );
+
+    it('denies an organization-scope caller naming a different org', async () => {
+      authState.auth = {
+        user: { id: 'user-123', email: 'test@example.com' },
+        scope: 'organization',
+        orgId: ORG_A,
+        accessibleOrgIds: [ORG_A],
+        canAccessOrg: (orgId: string) => orgId === ORG_A,
+        orgCondition: (column: unknown) => ({ op: 'eq', column, value: ORG_A }),
+      };
+
+      const res = await app.request(`/?orgId=${ORG_B}`, { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(403);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // #9649: "Custom range" sends startDate/endDate and no `range`.
+  describe('GET /trends custom range (#9649)', () => {
+    it('bounds the rollup query by startDate/endDate (end date inclusive)', async () => {
+      const { metricRollups } = await import('../db/schema');
+      const captured = mockCapturingRollupTrendRows(selectMock, [
+        { bucket: new Date('2026-01-10T00:00:00.000Z'), metricName: 'cpu_percent', value: 20 },
+      ]);
+
+      const res = await app.request('/trends?startDate=2026-01-01&endDate=2026-01-31', {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(findCondition(captured[0], 'gte', metricRollups.bucketStart)?.value).toEqual(
+        new Date('2026-01-01T00:00:00.000Z')
+      );
+      expect(findCondition(captured[0], 'lt', metricRollups.bucketStart)?.value).toEqual(
+        new Date('2026-02-01T00:00:00.000Z')
+      );
+    });
+
+    it.each([
+      ['an end before the start', 'startDate=2026-02-01&endDate=2026-01-01'],
+      ['only an end date', 'endDate=2026-01-31'],
+      ['an unparseable date', 'startDate=2026-13-45&endDate=2026-01-31'],
+      ['a span over a year', 'startDate=2024-01-01&endDate=2026-01-31'],
+    ])('rejects %s with 400 instead of silently using 30 days', async (_label, qs) => {
+      const res = await app.request(`/trends?${qs}`, { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(400);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('backup storage-session and helper-capability metrics', () => {
@@ -1642,6 +1998,8 @@ describe('backup storage-session and helper-capability metrics', () => {
       recordStorageSessionObjects,
       recordStorageSessionMint,
     } = await import('../services/backupMetrics');
+    recordStorageSessionCall('snapshot_write', 'head', 200);
+    recordStorageSessionObjects('snapshot_write', 'HEAD', 2);
     recordStorageSessionCall('snapshot_read', 'resolve', 200);
     recordStorageSessionCall('snapshot_read', 'renew', 410);
     recordStorageSessionObjects('snapshot_read', 'GET', 7);
@@ -1650,13 +2008,17 @@ describe('backup storage-session and helper-capability metrics', () => {
 
     const calls = await seriesOf('breeze_backup_storage_session_calls_total');
     expect(calls).toEqual(expect.arrayContaining([
+      { labels: { scope: 'snapshot_write', op: 'head', status: '200' }, value: 1 },
       { labels: { scope: 'snapshot_read', op: 'resolve', status: '200' }, value: 1 },
       { labels: { scope: 'snapshot_read', op: 'renew', status: '410' }, value: 1 },
     ]));
     for (const s of calls) expect(Object.keys(s.labels).sort()).toEqual(['op', 'scope', 'status']);
 
     const objects = await seriesOf('breeze_backup_storage_session_objects_total');
-    expect(objects).toEqual([{ labels: { scope: 'snapshot_read', method: 'GET' }, value: 7 }]);
+    expect(objects).toEqual([
+      { labels: { scope: 'snapshot_write', method: 'HEAD' }, value: 2 },
+      { labels: { scope: 'snapshot_read', method: 'GET' }, value: 7 },
+    ]);
 
     const mints = await seriesOf('breeze_backup_storage_session_mint_total');
     expect(mints).toEqual(expect.arrayContaining([
@@ -1692,6 +2054,45 @@ describe('backup storage-session and helper-capability metrics', () => {
       { labels: { outcome: 'mismatch' }, value: 1 },
     ]));
     for (const s of series) expect(Object.keys(s.labels)).toEqual(['outcome']);
+  });
+
+  it('counts snapshot file index events by event and outcome (#11026)', async () => {
+    const { recordSnapshotFileIndex } = await import('../services/backupMetrics');
+    recordSnapshotFileIndex('inline_dropped', 'dropped');
+    recordSnapshotFileIndex('hydration', 'complete');
+    recordSnapshotFileIndex('hydration', 'complete');
+    recordSnapshotFileIndex('hydration', 'manifest_missing');
+
+    const series = await seriesOf('breeze_backup_snapshot_file_index_total');
+    expect(series).toEqual(expect.arrayContaining([
+      { labels: { event: 'inline_dropped', outcome: 'dropped' }, value: 1 },
+      { labels: { event: 'hydration', outcome: 'complete' }, value: 2 },
+      { labels: { event: 'hydration', outcome: 'manifest_missing' }, value: 1 },
+    ]));
+    for (const s of series) expect(Object.keys(s.labels).sort()).toEqual(['event', 'outcome']);
+  });
+
+  it('counts snapshot index publishes by format and observes the delta ratio without ids (#12741)', async () => {
+    const { recordSnapshotFileIndex, recordSnapshotIndexDeltaRatio } = await import('../services/backupMetrics');
+    recordSnapshotFileIndex('publish', 'rows', 300);
+    recordSnapshotFileIndex('publish', 'delta', 7);
+    recordSnapshotFileIndex('publish', 'delta', 3);
+    recordSnapshotFileIndex('publish', 'checkpoint', 300);
+    recordSnapshotIndexDeltaRatio(0.01);
+    recordSnapshotIndexDeltaRatio(0.04);
+
+    const series = await seriesOf('breeze_backup_snapshot_file_index_total');
+    expect(series).toEqual(expect.arrayContaining([
+      { labels: { event: 'publish', outcome: 'rows' }, value: 300 },
+      { labels: { event: 'publish', outcome: 'delta' }, value: 10 },
+      { labels: { event: 'publish', outcome: 'checkpoint' }, value: 300 },
+    ]));
+
+    const ratio = await seriesOf('breeze_backup_snapshot_index_delta_ratio');
+    // The bucket bound is the only label: a ratio carries no org, device or snapshot.
+    for (const v of ratio) expect(Object.keys(v.labels).filter((k) => k !== 'le')).toEqual([]);
+    expect(ratio.find((v) => v.labels.le === 0.01)?.value).toBe(1);
+    expect(ratio.find((v) => v.labels.le === 0.05)?.value).toBe(2);
   });
 
   it('counts restore integrity expectations by command type, status and reason', async () => {

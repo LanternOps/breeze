@@ -148,6 +148,16 @@ import { invalidateAllUserSessions, rateLimiter, verifyPassword } from '../../se
 import { writeAuthAudit } from './helpers';
 import { getPasswordResetEligibility } from '../../services/passwordResetEligibility';
 import { enqueuePasswordResetRequest } from '../../services/authEmailQueue';
+import { sealServerSealedGrant } from '../../services/serverSealedGrant';
+import { hashPasswordResetToken, passwordResetGrantKey } from '../../services/passwordResetGrant';
+
+// A grant exactly as the API issues it for `token` (services/passwordResetGrant.ts).
+function sealedGrant(
+  claims: { userId: string; passwordResetEpoch: number; email: string },
+  token = 'reset-token',
+): string {
+  return sealServerSealedGrant('password-reset', passwordResetGrantKey(hashPasswordResetToken(token)), claims, { ttlSeconds: 3600 });
+}
 
 function selectChain(rows: unknown[]) {
   return {
@@ -380,7 +390,7 @@ describe('password reset eligibility (#719)', () => {
       // authEmailWorker.test.ts; here we build the FIRST (older, epoch-2)
       // envelope directly and prove the REDEMPTION side (unchanged, in-route)
       // fails closed once the live generation has moved past it.
-      const firstEnvelope = JSON.stringify({
+      const firstEnvelope = sealedGrant({
         userId: 'u-1',
         passwordResetEpoch: 2,
         email: 'user@example.test',
@@ -407,7 +417,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('(b) rejects redemption when the embedded email no longer matches the live email', async () => {
-      const envelope = JSON.stringify({ userId: 'u-1', passwordResetEpoch: 5, email: 'old@example.test' });
+      const envelope = sealedGrant({ userId: 'u-1', passwordResetEpoch: 5, email: 'old@example.test' });
       getdelMock.mockResolvedValue(envelope);
       // Generation matches, but the account's email changed since issuance.
       vi.mocked(db.select).mockReturnValue(
@@ -426,7 +436,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('(c) advances both epochs and revokes all refresh families in one transaction on a successful reset', async () => {
-      const envelope = JSON.stringify({ userId: 'u-1', passwordResetEpoch: 5, email: 'user@example.test' });
+      const envelope = sealedGrant({ userId: 'u-1', passwordResetEpoch: 5, email: 'user@example.test' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 5, email: 'user@example.test' }]) as any,
@@ -447,6 +457,10 @@ describe('password reset eligibility (#719)', () => {
       expect(res.status).toBe(200);
       // Main password write.
       expect(capturedUpdates.some((v) => 'passwordHash' in v)).toBe(true);
+      // A pending email-address change is cancelled in the same transaction;
+      // email_epoch is left alone so an unfinished signup link keeps working.
+      expect(capturedUpdates).toContainEqual(expect.objectContaining({ pendingEmail: null, pendingEmailRequestedAt: null }));
+      expect(capturedUpdates.some((v) => 'emailEpoch' in v)).toBe(false);
       // advanceUserEpochs({ auth: true, passwordReset: true, credential: true })
       // — all bumped in the SAME update. credential_epoch is what kills the
       // user's human API keys (#7489).
@@ -474,7 +488,7 @@ describe('password reset eligibility (#719)', () => {
 
   describe('POST /reset-password', () => {
     it('rejects a reset whose generation changes while the replacement password is being hashed', async () => {
-      const envelope = JSON.stringify({ userId: 'u-1', passwordResetEpoch: 5, email: 'user@example.test' });
+      const envelope = sealedGrant({ userId: 'u-1', passwordResetEpoch: 5, email: 'user@example.test' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 5, email: 'user@example.test' }]) as any,
@@ -492,7 +506,7 @@ describe('password reset eligibility (#719)', () => {
       });
 
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+      expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
       expect(invalidateAllUserSessions).not.toHaveBeenCalled();
       expect(runPostCommitCleanupMock).not.toHaveBeenCalled();
       expect(writeAuthAudit).not.toHaveBeenCalledWith(
@@ -502,7 +516,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('allows reset completion for users in pending partners (#719)', async () => {
-      const envelope = JSON.stringify({ userId: 'u-pending', passwordResetEpoch: 1, email: 'pending2@x.com' });
+      const envelope = sealedGrant({ userId: 'u-pending', passwordResetEpoch: 1, email: 'pending2@x.com' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'pending2@x.com' }]) as any,
@@ -543,7 +557,7 @@ describe('password reset eligibility (#719)', () => {
       // invalidateAllUserSessions() call ran contextless — RLS silently
       // matched 0 rows, leaving old sessions alive after a password reset.
       // This asserts the call now runs wrapped in withSystemDbAccessContext.
-      const envelope = JSON.stringify({ userId: 'u-1', passwordResetEpoch: 1, email: 'user@example.test' });
+      const envelope = sealedGrant({ userId: 'u-1', passwordResetEpoch: 1, email: 'user@example.test' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'user@example.test' }]) as any,
@@ -580,7 +594,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('terminates live remote-desktop/terminal/tunnel sessions for exactly the reset user, not any other account', async () => {
-      const envelope = JSON.stringify({ userId: 'u-1', passwordResetEpoch: 1, email: 'user@example.test' });
+      const envelope = sealedGrant({ userId: 'u-1', passwordResetEpoch: 1, email: 'user@example.test' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'user@example.test' }]) as any,
@@ -608,7 +622,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('surfaces a failed remote-session teardown in the audit details, without blocking the reset response (best-effort)', async () => {
-      const envelope = JSON.stringify({ userId: 'u-1', passwordResetEpoch: 1, email: 'user@example.test' });
+      const envelope = sealedGrant({ userId: 'u-1', passwordResetEpoch: 1, email: 'user@example.test' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'user@example.test' }]) as any,
@@ -642,7 +656,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('still returns success when runPostCommitCleanup reports a partial failure (best-effort)', async () => {
-      const envelope = JSON.stringify({ userId: 'u-pending', passwordResetEpoch: 1, email: 'pending4@x.com' });
+      const envelope = sealedGrant({ userId: 'u-pending', passwordResetEpoch: 1, email: 'pending4@x.com' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'pending4@x.com' }]) as any,
@@ -670,7 +684,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('does not run the password-write transaction when the reset is denied', async () => {
-      const envelope = JSON.stringify({ userId: 'u-suspended', passwordResetEpoch: 1, email: 'sus2@x.com' });
+      const envelope = sealedGrant({ userId: 'u-suspended', passwordResetEpoch: 1, email: 'sus2@x.com' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'sus2@x.com' }]) as any,
@@ -692,7 +706,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('refuses reset completion if partner became suspended after token issue', async () => {
-      const envelope = JSON.stringify({ userId: 'u-suspended', passwordResetEpoch: 1, email: 'sus@x.com' });
+      const envelope = sealedGrant({ userId: 'u-suspended', passwordResetEpoch: 1, email: 'sus@x.com' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'sus@x.com' }]) as any,
@@ -731,7 +745,7 @@ describe('password reset eligibility (#719)', () => {
     });
 
     it('returns 403 when org enforces SSO', async () => {
-      const envelope = JSON.stringify({ userId: 'u-sso', passwordResetEpoch: 1, email: 'sso@x.com' });
+      const envelope = sealedGrant({ userId: 'u-sso', passwordResetEpoch: 1, email: 'sso@x.com' });
       getdelMock.mockResolvedValue(envelope);
       vi.mocked(db.select).mockReturnValue(
         selectChain([{ passwordResetEpoch: 1, email: 'sso@x.com' }]) as any,
@@ -760,6 +774,55 @@ describe('password reset eligibility (#719)', () => {
       );
     });
 
+    it('refuses a stored grant the API did not seal, even when its epoch and email match the live row, and audits the refusal', async () => {
+      getdelMock.mockResolvedValue(JSON.stringify({ userId: 'u-1', passwordResetEpoch: 5, email: 'user@example.test' }));
+      vi.mocked(db.select).mockReturnValue(
+        selectChain([{ passwordResetEpoch: 5, email: 'user@example.test' }]) as any,
+      );
+      getEligibilityForUserMock.mockResolvedValue({ allowed: true, userId: 'u-1', email: 'user@example.test' });
+      stubTransaction();
+
+      const res = await postJson('/reset-password', {
+        token: 'reset-token',
+        password: 'new-strong-pw-1234',
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(getEligibilityForUserMock).not.toHaveBeenCalled();
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(writeAuthAudit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'user.password.reset', result: 'denied', reason: 'reset_grant_unverified' }),
+      );
+      // The unverified value names no account, so the audit row must not carry one.
+      const deniedCall = vi.mocked(writeAuthAudit).mock.calls.find(([, e]) => (e as any).reason === 'reset_grant_unverified');
+      expect((deniedCall?.[1] as any).userId).toBeUndefined();
+    });
+
+    it('refuses a grant the API sealed for a different token, moved under this token\'s key, and audits the refusal', async () => {
+      getdelMock.mockResolvedValue(sealedGrant({ userId: 'u-1', passwordResetEpoch: 5, email: 'user@example.test' }, 'someone-elses-token'));
+      vi.mocked(db.select).mockReturnValue(
+        selectChain([{ passwordResetEpoch: 5, email: 'user@example.test' }]) as any,
+      );
+      stubTransaction();
+
+      const res = await postJson('/reset-password', {
+        token: 'reset-token',
+        password: 'new-strong-pw-1234',
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
+      expect(getdelMock).toHaveBeenCalledWith(`reset:${hashPasswordResetToken('reset-token')}`);
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(writeAuthAudit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ result: 'denied', reason: 'reset_grant_unverified', details: { refusal: 'signature' } }),
+      );
+    });
+
     it('rejects an invalid/expired token before any eligibility check', async () => {
       getdelMock.mockResolvedValue(null);
 
@@ -769,6 +832,8 @@ describe('password reset eligibility (#719)', () => {
       });
 
       expect(res.status).toBe(400);
+      // Same body as a refused grant: the page keys its "request a new link" offer on the code.
+      expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
       expect(getEligibilityForUserMock).not.toHaveBeenCalled();
       expect(db.transaction).not.toHaveBeenCalled();
     });
@@ -813,6 +878,10 @@ describe('password reset eligibility (#719)', () => {
       const body = await res.json() as { success: boolean };
       expect(body.success).toBe(true);
       expect(capturedUpdates.some((v) => 'passwordHash' in v)).toBe(true);
+      // A pending email-address change is cancelled in the same transaction;
+      // email_epoch is left alone so an unfinished signup link keeps working.
+      expect(capturedUpdates).toContainEqual(expect.objectContaining({ pendingEmail: null, pendingEmailRequestedAt: null }));
+      expect(capturedUpdates.some((v) => 'emailEpoch' in v)).toBe(false);
       // advanceUserEpochs({ auth: true, passwordReset: true }): SR2-08 closes
       // the same sibling-reset-token window from the authenticated path too —
       // a password change must also supersede any outstanding reset token —

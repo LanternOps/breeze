@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
@@ -8,9 +8,9 @@ import { getBullMQConnection } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { computeAndPersistOrgSecurityPosture } from '../services/securityPosture';
 import { attachWorkerObservability } from './workerObservability';
-import { isReusableState } from '../services/bullmqUtils';
 import { jobSchedule } from './scheduleRegistry';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -34,13 +34,11 @@ function parsePositiveIntEnv(name: string, defaultValue: number): number {
 const SCORE_CHANGE_EVENT_LIMIT = parsePositiveIntEnv('SECURITY_SCORE_CHANGE_EVENT_LIMIT', 200);
 const SCORE_CHANGE_PUBLISH_CONCURRENCY = parsePositiveIntEnv('SECURITY_SCORE_CHANGE_PUBLISH_CONCURRENCY', 8);
 const SECURITY_POSTURE_WORKER_CONCURRENCY = parsePositiveIntEnv('SECURITY_POSTURE_WORKER_CONCURRENCY', 3);
-const SECURITY_POSTURE_ON_DEMAND_DEDUPE_WINDOW_MS = parsePositiveIntEnv(
-  'SECURITY_POSTURE_ON_DEMAND_DEDUPE_WINDOW_MS',
-  30 * 1000
-);
 
 type ScanOrgsJobData = {
   type: 'scan-orgs';
+  // Registration (boot) time, frozen across every repeat. Kept so jobs already
+  // in Redis keep their shape; never read it as the tick time (#10478).
   queuedAt: string;
 };
 
@@ -146,39 +144,48 @@ export function getSecurityPostureQueue(): Queue<SecurityPostureJobData> {
   return securityPostureQueue;
 }
 
-async function processScanOrgs(data: ScanOrgsJobData): Promise<{ queued: number }> {
+// Quick Support exclusion: ephemeral devices (`devices.is_ephemeral`) live in
+// the hidden per-partner 'quick_support' org and are a stranger's personal
+// machine borrowed for one ~20-minute session. That org stays inside
+// technicians' accessibleOrgIds for RLS reasons, so this fleet-wide sweep is
+// NOT filtered for us; excluding the devices also drops the hidden org out of
+// the fan-out entirely (it holds nothing but ephemeral devices). Only orgs
+// that are live under a live partner are scanned.
+export async function findSecurityPostureOrgRows(): Promise<Array<{ orgId: string }>> {
+  return db
+    .select({ orgId: devices.orgId })
+    .from(devices)
+    .where(and(
+      sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`,
+      orgIsLiveTenant(devices.orgId),
+    ))
+    .groupBy(devices.orgId);
+}
+
+async function processScanOrgs(now: Date): Promise<{ queued: number }> {
   // #1105 (BREEZE-K class): read the org list in its own short-lived context so
   // the fan-out enqueue below runs AFTER the transaction closes — addBulk is a
   // Redis round-trip that must not run while a pooled Postgres connection sits
   // idle-in-transaction. Mirrors metricAnomalies.ts; the worker handler
   // deliberately does not wrap this job type.
-  // Quick Support exclusion: ephemeral devices (`devices.is_ephemeral`) live in
-  // the hidden per-partner 'quick_support' org and are a stranger's personal
-  // machine borrowed for one ~20-minute session. That org stays inside
-  // technicians' accessibleOrgIds for RLS reasons, so this fleet-wide sweep is
-  // NOT filtered for us; excluding the devices also drops the hidden org out of
-  // the fan-out entirely (it holds nothing but ephemeral devices).
-  const orgRows = await runWithSystemDbAccess(async () =>
-    db
-      .select({ orgId: devices.orgId })
-      .from(devices)
-      .where(sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`)
-      .groupBy(devices.orgId)
-  );
+  const orgRows = await runWithSystemDbAccess(findSecurityPostureOrgRows);
 
   if (orgRows.length === 0) {
     return { queued: 0 };
   }
 
   const queue = getSecurityPostureQueue();
-  const slotKey = data.queuedAt.slice(0, 13);
+  const queuedAt = now.toISOString();
+  // One compute-org per org per UTC hour: the slot dedupes a double-fired tick
+  // within the hour but must advance hour to hour.
+  const slotKey = queuedAt.slice(0, 13);
   await queue.addBulk(
     orgRows.map((row) => ({
       name: 'compute-org',
       data: {
         type: 'compute-org' as const,
         orgId: row.orgId,
-        queuedAt: data.queuedAt
+        queuedAt
       },
       opts: {
         jobId: `security-posture-${row.orgId}-${slotKey}`,
@@ -196,7 +203,18 @@ async function processComputeOrg(data: ComputeOrgJobData): Promise<{
   devicesAudited: number;
   changedEventsPublished: number;
   changedEventsFailed: number;
+  skipped?: 'tenant_inactive';
 }> {
+  // The sweep queued this org while it was live; it may not be any more.
+  if (!(await isLiveTenantOrg(db, data.orgId))) {
+    return {
+      orgId: data.orgId,
+      devicesAudited: 0,
+      changedEventsPublished: 0,
+      changedEventsFailed: 0,
+      skipped: 'tenant_inactive',
+    };
+  }
   const result = await computeAndPersistOrgSecurityPosture(data.orgId);
   const published = await publishSecurityScoreChangedEvents(
     result.changedDevices,
@@ -218,7 +236,14 @@ export function createSecurityPostureWorker(): Worker<SecurityPostureJobData> {
       const data = job.data;
       if (data.type === 'scan-orgs') {
         // Manages its own context: DB read inside, enqueue outside (#1105).
-        return processScanOrgs(data);
+        // The wall clock, never `data.queuedAt`: a repeatable job reuses the
+        // data it was registered with, so `queuedAt` is boot time on every
+        // tick. Slotting compute-org job ids from it gave each org the same id
+        // every hour, and BullMQ silently drops an add whose id is still held
+        // by a retained completed job, so an org's hourly recompute was skipped
+        // until that job was evicted or the worker restarted (#10478; same
+        // pattern as #10031).
+        return processScanOrgs(new Date());
       }
       return runWithSystemDbAccess(async () => processComputeOrg(data));
     },
@@ -279,35 +304,4 @@ export async function shutdownSecurityPostureWorker(): Promise<void> {
     await securityPostureQueue.close();
     securityPostureQueue = null;
   }
-}
-
-export async function triggerSecurityPostureRecompute(orgId: string): Promise<string> {
-  const queue = getSecurityPostureQueue();
-  const slot = Math.floor(Date.now() / SECURITY_POSTURE_ON_DEMAND_DEDUPE_WINDOW_MS).toString(36);
-  const jobId = `security-posture-recompute:${orgId}:${slot}`;
-  const existing = await queue.getJob(jobId);
-  if (existing) {
-    const state = await existing.getState();
-    if (isReusableState(state)) {
-      return String(existing.id);
-    }
-    await existing.remove().catch((error) => {
-      console.error(`[SecurityPostureWorker] Failed to remove stale recompute job ${jobId}:`, error);
-    });
-  }
-
-  const job = await queue.add(
-    'compute-org',
-    {
-      type: 'compute-org',
-      orgId,
-      queuedAt: new Date().toISOString()
-    },
-    {
-      jobId,
-      removeOnComplete: true,
-      removeOnFail: { count: 100 }
-    }
-  );
-  return String(job.id);
 }

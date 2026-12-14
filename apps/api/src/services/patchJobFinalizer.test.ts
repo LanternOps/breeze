@@ -297,6 +297,26 @@ describe('finalizePatchJobDevice idempotency', () => {
     expectCounterDelta(jobCounterUpdate(), 'devicesPending', '- 1');
   });
 
+  // The completion check zeroes devices_pending when it times a job out. A
+  // result that lands after that still moves the device out of pending, and an
+  // unfloored decrement would take the counter below zero.
+  it('never takes devicesPending below zero for a result that lands after the timeout', async () => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => whereChain([]) as any)
+      .mockImplementationOnce(() => limitChain([]) as any);
+
+    await finalizePatchJobDevice({
+      patchJobId: JOB,
+      deviceId: DEVICE,
+      commandId: COMMAND,
+      terminal: successResult(),
+      completedAt: new Date('2026-10-14T00:00:00.000Z'),
+      source: { kind: 'synchronous', context: CONTEXT },
+    });
+
+    expect(sqlText(jobCounterUpdate()!.devicesPending)).toContain('GREATEST(patchJobs.devicesPending - 1, 0)');
+  });
+
   it('is a no-op the second time — every row is already terminal', async () => {
     vi.mocked(db.select).mockImplementationOnce(
       () =>
@@ -551,6 +571,7 @@ describe('finalizePatchJobDevice — the poll exhausted with no result', () => {
 
 describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () => {
   it('fires the failure alert once for a genuine install failure', async () => {
+    const errorMessage = 'winget install failed: ' + 'x'.repeat(200) + '\nInstaller technology differs.';
     vi.mocked(db.select)
       .mockImplementationOnce(() => whereChain([]) as any) // no existing rows — first write
       .mockImplementationOnce(() => limitChain([]) as any); // checkAndFinalizeJob
@@ -571,7 +592,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
             rebootRequired: false,
             results: [
               { id: 'patch-1', externalId: 'KB1', status: 'installed' },
-              { id: 'patch-2', externalId: 'KB2', status: 'failed', error: 'disk full' },
+              { id: 'patch-2', externalId: 'KB2', status: 'failed', error: errorMessage },
             ],
           }),
         },
@@ -588,7 +609,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
         patchJobId: JOB,
         deviceId: DEVICE,
         failedCount: 1,
-        errorExcerpt: 'disk full',
+        errorMessage,
       }),
     );
   });
@@ -613,7 +634,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
         orgId: CONTEXT.orgId,
         deviceId: DEVICE,
         patchJobId: JOB,
-        errorExcerpt: 'Command timed out',
+        errorMessage: 'Command timed out',
       }),
     );
   });
@@ -736,7 +757,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
 
     expect(emitPatchJobFailureAlert).toHaveBeenCalledTimes(1);
     expect(emitPatchJobFailureAlert).toHaveBeenCalledWith(
-      expect.objectContaining({ failedCount: 1, errorExcerpt: 'disk full' }),
+      expect.objectContaining({ failedCount: 1, errorMessage: 'disk full' }),
     );
     const rows = inserts.filter((i) => i.table === patchJobResults).map((i) => i.values);
     expect(rows.find((r) => r.patchId === 'patch-2')).toMatchObject({

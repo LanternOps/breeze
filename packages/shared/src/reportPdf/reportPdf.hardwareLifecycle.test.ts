@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildReportPdf } from './reportPdf';
-import type { HardwareLifecycleDeviceRow, HardwareLifecycleSummary } from '../types/hardwareLifecycleReport';
+import type {
+  HardwareLifecycleDeviceRow,
+  HardwareLifecycleStorageRow,
+  HardwareLifecycleStorageSection,
+  HardwareLifecycleSummary,
+} from '../types/hardwareLifecycleReport';
 
 const opts = { reportType: 'hardware_lifecycle', generatedAt: 'Jun 10, 2026', timezone: 'UTC' };
 
@@ -52,7 +57,7 @@ const summary: HardwareLifecycleSummary = {
 
 describe('hardware lifecycle PDF', () => {
   it('renders the cover, plan table, other equipment and recommendations (legacy snapshot: no serverReplaceAgeYears falls back to the server default, not replaceAgeYears)', () => {
-    const doc = buildReportPdf([], { ...opts, summary, branding: { name: 'OliveTech', logoDataUrl: null, logoAspect: null, contactEmail: 'pat@olive.example', contactName: 'Pat' } });
+    const doc = buildReportPdf([], { ...opts, summary, branding: { name: 'Fabrikam MSP', logoDataUrl: null, logoAspect: null, contactEmail: 'pat@fabrikam.example', contactName: 'Pat' } });
     const text = pdfText(doc);
     expect(text).toContain('Hardware Lifecycle Report');
     expect(text).toContain('Harlow & Pierce P.C.');
@@ -63,7 +68,7 @@ describe('hardware lifecycle PDF', () => {
     expect(text).toContain('2 other devices');
     // jsPDF escapes parentheses inside text operators.
     expect(text).not.toContain('not yet classified');
-    expect(text).toContain('To approve or discuss this plan, contact Pat \\(pat@olive.example\\).');
+    expect(text).toContain('To approve or discuss this plan, contact Pat \\(pat@fabrikam.example\\).');
     expect(text).toContain('Replace now');
     expect(text).toContain('Due soon');
     expect(text).toContain('Purchase date unknown');
@@ -165,5 +170,158 @@ describe('hardware lifecycle PDF', () => {
   it('falls back to the generic table when the snapshot has no rows array', () => {
     const doc = buildReportPdf([{ hostname: 'x' }], { ...opts, summary: { org: { name: 'Acme' } } as HardwareLifecycleSummary });
     expect(pdfText(doc)).not.toContain('Device replacement plan');
+  });
+});
+
+describe('hardware lifecycle PDF: Storage section', () => {
+  const GiB = 2 ** 30;
+  const storageRow = (over: Partial<HardwareLifecycleStorageRow> = {}): HardwareLifecycleStorageRow => ({
+    volumeId: 'v1', deviceId: 'd1', deviceName: 'SRV-FILE01', site: 'Main office', mountPoint: 'D:',
+    totalBytes: 512 * GiB, inUseBytes: 470 * GiB, paceBytesPerDay: GiB, projectedFullOn: '2027-01-14',
+    needBytes1y: 835 * GiB, needBytes3y: 1565 * GiB, estimated: false,
+    ...over,
+  });
+  const storage = (over: Partial<HardwareLifecycleStorageSection> = {}): HardwareLifecycleStorageSection => ({
+    forecastsComputedFor: '2026-12-03',
+    within90: [], within180: [], fastestGrowers: [],
+    totals: { within90: 0, within180: 0, fastestGrowers: 0 },
+    gatheringCount: 0,
+    ...over,
+  });
+  // The run's own day: every relative label counts from it, never the clock.
+  const decRun = { ...summary, generatedAt: '2026-12-03T12:00:00.000Z' };
+  const render = (s: HardwareLifecycleStorageSection) =>
+    pdfText(buildReportPdf([], { ...opts, summary: { ...decRun, storage: s } }));
+  // jsPDF escapes parentheses inside text operators.
+  const esc = (s: string) => s.replace(/[()]/g, (c) => `\\${c}`);
+
+  it('an old run with no storage key draws none of the section', () => {
+    const text = pdfText(buildReportPdf([], { ...opts, summary: decRun }));
+    expect(text).not.toContain('Projections as of');
+    expect(text).not.toContain('No drives are projected');
+    expect(text).not.toContain('Storage forecasts are not available');
+    expect(text).not.toContain('Storage');
+  });
+
+  it('nothing computed yet: says forecasts are not available, never that nothing will fill', () => {
+    const text = render(storage({ forecastsComputedFor: null }));
+    expect(text).toContain('Storage forecasts are not available yet');
+    expect(text).not.toContain('No drives are projected');
+    expect(text).not.toContain('Projections as of');
+  });
+
+  it('all lists empty: nothing projected, and how many drives are still gathering history', () => {
+    const text = render(storage({ gatheringCount: 3 }));
+    expect(text).toContain('Projections as of 3 Dec 2026.');
+    expect(text).toContain('No drives are projected to fill within 180 days.');
+    expect(text).toContain('3 drives are still gathering history.');
+    expect(render(storage({ gatheringCount: 1 }))).toContain('1 drive is still gathering history.');
+  });
+
+  it('lists a drive due within 90 days with its columns, the estimated mark and the footnote', () => {
+    const text = render(storage({
+      within90: [storageRow({ estimated: true })],
+      within180: [storageRow({ volumeId: 'v2', deviceName: 'PC-ACCT-02', site: null, mountPoint: 'C:', projectedFullOn: '2027-05-20' })],
+      totals: { within90: 1, within180: 1, fastestGrowers: 0 },
+    }));
+    expect(text).toContain('Projected to fill within 90 days');
+    expect(text).toContain('Projected to fill in 91 to 180 days');
+    expect(text).not.toContain('Fastest-growing drives');
+    expect(text).toContain('SRV-FILE01');
+    expect(text).toContain('Main office');
+    expect(text).toContain(esc('14 Jan 2027 (in 42 days) *'));
+    expect(text).toContain('May 2027');
+    expect(text).toContain('470 GB / 512 GB');
+    expect(text).toContain('+30.4 GB/month');
+    expect(text).toContain('835 GB');
+    expect(text).toContain('1.53 TB');
+    for (const h of ['Device', 'Drive', 'In use / size', 'Growth', 'Full', 'Needed in 1 year', 'Needed in 3 years']) {
+      expect(text).toContain(h);
+    }
+    expect(text).toContain('* Estimated: based partly on system-drive measurements from before daily disk history began.');
+    expect(text).not.toContain('No drives are projected');
+  });
+
+  it('terabyte sizes print with two decimals and each stays on one line in its column', () => {
+    const TiB = 2 ** 40;
+    const text = render(storage({
+      within90: [storageRow({
+        totalBytes: 1.819 * TiB, inUseBytes: 1.819 * TiB - GiB, paceBytesPerDay: (1.25 * TiB) / 30.4375,
+        needBytes1y: 14.71 * TiB, needBytes3y: 14.71 * TiB,
+      })],
+      totals: { within90: 1, within180: 0, fastestGrowers: 0 },
+    }));
+    // A wrapped cell would split these strings across draws.
+    expect(text).toContain('1.82 TB / 1.82 TB');
+    expect(text).toContain('+1.25 TB/month');
+    expect(text.match(/\(14\.71 TB\) Tj/g)?.length).toBe(2);
+  });
+
+  it('the longest size string below 1 TB stays on one line in its column', () => {
+    const text = render(storage({
+      within90: [storageRow({ totalBytes: 1024 * GiB - 1, inUseBytes: 1023.9 * GiB })],
+      totals: { within90: 1, within180: 0, fastestGrowers: 0 },
+    }));
+    expect(text).toContain('1,023.9 GB / 1,024 GB');
+  });
+
+  it('no estimated row, no footnote and no mark', () => {
+    const text = render(storage({ within90: [storageRow()], totals: { within90: 1, within180: 0, fastestGrowers: 0 } }));
+    expect(text).not.toContain('* Estimated');
+    expect(text).toContain(esc('14 Jan 2027 (in 42 days)'));
+    expect(text).not.toContain(esc('(in 42 days) *'));
+  });
+
+  it('a date on or before the run day reads "now", never a negative count', () => {
+    const text = render(storage({
+      forecastsComputedFor: '2026-11-25',
+      within90: [storageRow({ projectedFullOn: '2026-11-30' })],
+      totals: { within90: 1, within180: 0, fastestGrowers: 0 },
+    }));
+    expect(text).toContain('Projections as of 25 Nov 2026.');
+    // The Full cell is the word alone.
+    expect(text).toContain('(now) Tj');
+    expect(text).not.toMatch(/in -\d+ day/);
+  });
+
+  it('a 255-character mount point is cut to two lines with "...", not printed whole', () => {
+    const mount = `/srv/${'archive-volume-'.repeat(17)}`.slice(0, 255);
+    const text = render(storage({ within90: [storageRow({ mountPoint: mount })], totals: { within90: 1, within180: 0, fastestGrowers: 0 } }));
+    const driveCell = text.split('\n').filter((l) => l.includes('/srv/') || /archive-volume/.test(l));
+    expect(driveCell.length).toBe(2);
+    expect(driveCell[1]).toContain('...');
+    expect(text).not.toContain(mount.slice(-40));
+  });
+
+  it('a capped table says how many more', () => {
+    const rows = Array.from({ length: 25 }, (_, i) => storageRow({ volumeId: `v${i}`, deviceName: `PC-${i}` }));
+    const text = render(storage({ within90: rows, totals: { within90: 30, within180: 0, fastestGrowers: 0 } }));
+    expect(text).toContain('and 5 more.');
+  });
+
+  it('lists the fastest growers; a slow steady drive reads "beyond 3 years"', () => {
+    const text = render(storage({
+      fastestGrowers: [
+        storageRow({ volumeId: 'g1', projectedFullOn: '2028-03-01' }),
+        storageRow({ volumeId: 'g2', projectedFullOn: null, paceBytesPerDay: GiB / 100 }),
+      ],
+      totals: { within90: 0, within180: 0, fastestGrowers: 2 },
+    }));
+    expect(text).toContain('No drives are projected to fill within 180 days.');
+    expect(text).toContain('Fastest-growing drives');
+    expect(text).toContain('Mar 2028');
+    expect(text).toContain('beyond 3 years');
+  });
+
+  it('a table that runs onto a new page restates its heading', () => {
+    const rows = Array.from({ length: 25 }, (_, i) => storageRow({ volumeId: `v${i}`, deviceName: `PC-${i}` }));
+    const big = Array.from({ length: 60 }, (_, i) => row({ name: `PC-${i}`, purchaseDate: '2021-01-01', purchaseDateSource: 'manual', ageYears: 5.4, replaceBy: '2025-01-01', replacement: 'replace', lifeUsed: 1 }));
+    const doc = buildReportPdf([], {
+      ...opts,
+      summary: { ...decRun, rows: big, storage: storage({ within90: rows, within180: rows, totals: { within90: 25, within180: 25, fastestGrowers: 0 } }) },
+    });
+    const text = pdfText(doc);
+    expect(text).toMatch(/Projected to fill (within 90 days|in 91 to 180 days) \\\(continued\\\)/);
+    expect(text.match(/HARDWARE LIFECYCLE/g)?.length).toBe(doc.getNumberOfPages());
   });
 });

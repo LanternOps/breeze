@@ -1,15 +1,21 @@
 import { Hono, type Context } from 'hono';
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, desc, inArray, isNull, lt, or } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, tunnelAllowlists, devices, users, remoteSessions, sites, auditLogs, discoveredAssets } from '../db/schema';
 import { captureException } from '../services/sentry';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
-import { checkRemoteAccess } from '../services/remoteAccessPolicy';
+import { releaseTunnelRelayState } from './tunnelRelayState';
+import {
+  checkRemoteAccess,
+  resolveDesktopSessionPolicy,
+  type DesktopSessionPolicy,
+} from '../services/remoteAccessPolicy';
 import { checkVncConsentGate } from './remote/vncConsentGate';
 import {
   CONSENT_REQUIRED_TRANSPORT_UNAVAILABLE_CODE,
@@ -17,7 +23,7 @@ import {
   REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE,
   REMOTE_PROMPT_POLICY_UNAVAILABLE_MESSAGE,
 } from './remote/consentGate';
-import { HTTP_TUNNEL_MAX_SESSION_HOURS } from './tunnelHttp';
+import { HTTP_TUNNEL_MAX_SESSION_HOURS, markTunnelViewerPresent } from './tunnelHttp';
 import { createWsTicket, createVncConnectCode, consumeVncConnectCode, getViewerAccessTokenExpirySeconds, HTTP_TICKET_TTL_MS } from '../services/remoteSessionAuth';
 import {
   createViewerAccessToken,
@@ -27,6 +33,12 @@ import {
 } from '../services/jwt';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { getActiveAllowlistPatterns, tunnelAllowlistRuleAppliesToSite } from '../services/tunnelAllowlist';
+import {
+  tunnelDestinationMatches,
+  tunnelNetworkContains,
+  tunnelTargetBlockReason,
+  validTunnelPattern,
+} from '../services/tunnelPattern';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { isViewerJtiRevoked, isViewerSessionRevoked, revokeViewerSession } from '../services/viewerTokenRevocation';
@@ -34,10 +46,15 @@ import type { AuthContext } from '../middleware/auth';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { createRemoteSession, RemoteSessionDeniedError } from '../services/remoteSessionCreate';
 import { evaluateCapability, partnerIdForDevice, trustDenyBody, unresolvedPartnerDecision } from '../services/partnerTrust';
+import { cancelPendingAgentCommandsByPrefix } from '../services/agentCommandAwait';
+import { TUNNEL_CLOSED_ERROR, tunnelHttpCommandPrefix } from './tunnelHttpCore';
 import { partnerTrustMode } from '../config/partnerTrustMode';
+import { buildPathModeTicketUrl, buildTunnelEnterUrl, getTunnelOriginConfig } from '../config/tunnelOrigin';
+import { isTunnelOriginEnabledForOrg } from '../services/tunnelOriginOptIn';
 import { authorizeRemoteSessionContinuation } from '../services/remoteWsAuthorization';
 import { teardownDisconnectedSessions } from '../services/remoteSessionTeardown';
 import {
+  runTerminalWrite,
   terminalIntentSet,
   terminalSessionReturning,
   toTerminalSessionRow,
@@ -139,6 +156,9 @@ const allowlistRuleSchema = z.object({
   siteId: z.string().guid().optional(),
   source: z.enum(['manual', 'discovery', 'policy']).optional(),
   discoveredAssetId: z.string().guid().optional(),
+}).refine((rule) => validTunnelPattern(rule.direction, rule.pattern), {
+  path: ['pattern'],
+  message: 'Invalid address or port range',
 });
 
 const updateAllowlistSchema = z.object({
@@ -187,49 +207,10 @@ function resolveOrgId(
   return { error: 'orgId is required', status: 400 } as const;
 }
 
-// Hardcoded blocked CIDRs (mirrors agent-side allowlist.go)
-const BLOCKED_CIDRS = [
-  { cidr: '127.0.0.0/8', reason: 'localhost' },
-  { cidr: '169.254.0.0/16', reason: 'link-local / cloud metadata (SSRF prevention)' },
-];
-
-function ipInCidr(ip: string, cidr: string): boolean {
-  const [network, bits] = cidr.split('/');
-  const mask = ~(0xFFFFFFFF >>> parseInt(bits!, 10));
-  const ipNum = ipToInt(ip);
-  const netNum = ipToInt(network!);
-  if (ipNum === null || netNum === null) return false;
-  return (ipNum & mask) === (netNum & mask);
-}
-
-function ipToInt(ip: string): number | null {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return null;
-  let result = 0;
-  for (const part of parts) {
-    const n = parseInt(part, 10);
-    if (isNaN(n) || n < 0 || n > 255) return null;
-    result = (result << 8) | n;
-  }
-  return result >>> 0; // unsigned
-}
-
+// Hardcoded deny list (shared with the agent's; see services/tunnelPattern.ts).
 function isTargetBlocked(host: string, port: number, isVNC: boolean): { blocked: boolean; reason?: string } {
-  if (host === '0.0.0.0' || host === '::') {
-    return { blocked: true, reason: 'Wildcard bind address' };
-  }
-
-  for (const { cidr, reason } of BLOCKED_CIDRS) {
-    if (ipInCidr(host, cidr)) {
-      // VNC exception: allow 127.0.0.1:5900 only
-      if (isVNC && cidr === '127.0.0.0/8' && host === '127.0.0.1' && port === 5900) {
-        continue;
-      }
-      return { blocked: true, reason };
-    }
-  }
-
-  return { blocked: false };
+  const reason = tunnelTargetBlockReason(host, port, isVNC);
+  return reason === null ? { blocked: false } : { blocked: true, reason };
 }
 
 async function isTargetAllowed(host: string, port: number, orgId: string, bridgeSiteId: string | null): Promise<boolean> {
@@ -246,19 +227,7 @@ async function isTargetAllowed(host: string, port: number, orgId: string, bridge
 
   for (const rule of rules) {
     if (!tunnelAllowlistRuleAppliesToSite(rule.siteId ?? null, bridgeSiteId)) continue;
-    const parts = rule.pattern.split(':');
-    if (parts.length !== 2) continue;
-    const [cidr, portRange] = parts;
-
-    if (!ipInCidr(host, cidr!)) continue;
-
-    if (portRange === '*') return true;
-    if (portRange!.includes('-')) {
-      const [min, max] = portRange!.split('-').map(Number);
-      if (port >= min! && port <= max!) return true;
-    } else {
-      if (port === parseInt(portRange!, 10)) return true;
-    }
+    if (tunnelDestinationMatches(rule.pattern, host, port)) return true;
   }
 
   return false;
@@ -282,7 +251,7 @@ async function isSourceIpAllowed(sourceIp: string, orgId: string, bridgeSiteId: 
   if (effectiveRules.length === 0) return true;
 
   for (const rule of effectiveRules) {
-    if (ipInCidr(sourceIp, rule.pattern)) return true;
+    if (tunnelNetworkContains(rule.pattern, sourceIp)) return true;
   }
 
   return false;
@@ -470,9 +439,15 @@ tunnelRoutes.post(
 
     const isVNC = body.type === 'vnc';
     // VNC has no end-user consent prompt: refuse it on a consent-mode device.
+    // The agent cannot filter the raw RFB stream, so the viewer gates VNC
+    // clipboard on this policy (#8269). Same resolver the WebRTC offer ships to
+    // the agent, never taken from the request. Resolved before any side effect
+    // so a failure leaves no tunnel behind.
+    let vncClipboard: DesktopSessionPolicy['clipboard'] | undefined;
     if (isVNC) {
       const consentGate = await checkVncConsentGate(device.id);
       if (!consentGate.ok) return c.json(consentGate.body, consentGate.status);
+      ({ clipboard: vncClipboard } = await resolveDesktopSessionPolicy(device.id));
     }
     const targetHost = isVNC ? '127.0.0.1' : body.targetHost;
     const targetPort = isVNC ? 5900 : body.targetPort;
@@ -561,7 +536,7 @@ tunnelRoutes.post(
       sourceIp,
     );
 
-    return c.json(session, 201);
+    return c.json(vncClipboard ? { ...session, clipboard: vncClipboard } : session, 201);
   }
 );
 
@@ -659,7 +634,7 @@ tunnelRoutes.post(
     // re-select the winner's row by the same key (index: org_id, direction,
     // pattern, COALESCE(site_id, nil) — exactly one match). Sidesteps fighting
     // Drizzle's .onConflict API against an expression index.
-    const pattern = `${ip}/32:${body.port}`;
+    const pattern = `${ip}/${isIP(ip) === 6 ? 128 : 32}:${body.port}`;
     const ruleKey = and(
       eq(tunnelAllowlists.orgId, device.orgId),
       eq(tunnelAllowlists.direction, 'destination'),
@@ -984,6 +959,14 @@ tunnelRoutes.put(
       return c.json({ error: 'Access to this site denied' }, 403);
     }
 
+    // A rule that does not parse permits nothing; refuse to store one or to
+    // enable one saved before patterns were validated. Disabling it or editing
+    // its description stays possible.
+    const nextPattern = body.pattern ?? existing.pattern;
+    if ((body.pattern !== undefined || body.enabled === true) && !validTunnelPattern(existing.direction, nextPattern)) {
+      return c.json({ error: 'Invalid address or port range' }, 400);
+    }
+
     const updates: Record<string, any> = { updatedAt: new Date() };
     if (body.pattern !== undefined) updates.pattern = body.pattern;
     if (body.description !== undefined) updates.description = body.description;
@@ -1126,6 +1109,18 @@ tunnelRoutes.get(
       return c.json({ error: 'Access to this site denied' }, 403);
     }
 
+    // ProxyTunnelPage polls this every 5s while the proxied page is open; the
+    // owner's poll is the only thing that keeps cookie-less path-token auth
+    // alive in tunnelHttp.ts (subresources from the sandboxed iframe often
+    // arrive without the tunnel cookie).
+    if (
+      session.type === 'proxy' &&
+      session.userId === auth.user.id &&
+      ['pending', 'connecting', 'active'].includes(session.status)
+    ) {
+      await markTunnelViewerPresent(session.id);
+    }
+
     // Server-computed idle time, never raw timestamps (same rule as GET
     // /tunnels — the client must not diff a server timestamp against its own
     // clock).
@@ -1195,6 +1190,13 @@ tunnelRoutes.delete(
       .update(tunnelSessions)
       .set({ status: 'disconnected', endedAt: new Date() })
       .where(eq(tunnelSessions.id, id));
+    // Only once the row is ended for good: a rolled-back close keeps the
+    // tunnel open, and its relay state with it.
+    runAfterDbContextCommit('tunnels.close.releaseRelayState', () => releaseTunnelRelayState(id));
+
+    // Spec §4: Close cancels this tunnel's in-flight proxied requests so no
+    // device response lands after the user saw "disconnected".
+    cancelPendingAgentCommandsByPrefix(tunnelHttpCommandPrefix(id), TUNNEL_CLOSED_ERROR);
 
     // Revoke any viewer JWTs minted for this tunnel. The service logs if Redis
     // is unavailable; the check path (requireViewerToken) fails closed.
@@ -1283,14 +1285,18 @@ tunnelRoutes.post(
 );
 
 // POST /tunnels/:id/http-ticket — Issue a one-time HTTP proxy ticket (5-min TTL for proxy page load)
+const httpTicketQuerySchema = z.object({ mode: z.enum(['frame', 'tab']).optional() });
+
 tunnelRoutes.post(
   '/:id/http-ticket',
   requireScope('organization', 'partner', 'system'),
   requireMfa(),
   zValidator('param', idParamSchema),
+  zValidator('query', httpTicketQuerySchema),
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const { id } = c.req.valid('param');
+    const context = c.req.valid('query').mode ?? 'frame';
 
     const conditions = [eq(tunnelSessions.id, id)];
     if (auth.orgId) {
@@ -1342,17 +1348,26 @@ tunnelRoutes.post(
       ttlMs: HTTP_TICKET_TTL_MS,
     });
 
+    // Host mode needs the regional tunnel origin AND the owning partner's opt-in.
+    // orgId comes from the verified session row, never from client input.
+    const tunnelOrigin = getTunnelOriginConfig();
+    const hostMode = tunnelOrigin !== null && await isTunnelOriginEnabledForOrg(session.orgId);
+    const mode = hostMode ? 'host' : 'path';
+    const url = tunnelOrigin && hostMode
+      ? buildTunnelEnterUrl(tunnelOrigin, id, ticket.ticket, context)
+      : buildPathModeTicketUrl(id, ticket.ticket);
+
     await logTunnelAudit(
       'tunnel.http_ticket.mint',
       'tunnel_session',
       id,
       auth.user.id,
       session.orgId,
-      { deviceId: session.deviceId, type: session.type },
+      { deviceId: session.deviceId, type: session.type, mode, context },
       getClientIp(c),
     );
 
-    return c.json({ ticket });
+    return c.json({ ticket, url, mode });
   }
 );
 
@@ -1430,6 +1445,21 @@ tunnelRoutes.post(
   }
 );
 
+/**
+ * The session's remote_access clipboard policy for a VNC tunnel handed out by a
+ * route with no request DB context (code redemption, viewer-token downgrade).
+ * The viewer gates VNC clipboard on it because the agent cannot filter the raw
+ * RFB stream (#8269). Resolved in system scope: without a DB context the policy
+ * read sees no rows under deny-default RLS and would report the baseline
+ * instead of the device's policy.
+ */
+async function resolveVncClipboardPolicyContextless(
+  deviceId: string,
+): Promise<DesktopSessionPolicy['clipboard']> {
+  const { clipboard } = await withSystemDbAccessContext(() => resolveDesktopSessionPolicy(deviceId));
+  return clipboard;
+}
+
 // --- VNC exchange route (no auth — the code IS the auth) ---
 
 export const vncExchangeRoutes = new Hono();
@@ -1496,6 +1526,9 @@ vncExchangeRoutes.post(
     const liveAuthority = await authorizeTunnelContinuation(record.tunnelId, record.userId);
     if (!liveAuthority.ok) return liveAuthorizationResponse(c, liveAuthority);
 
+    // Before minting the ws-ticket and viewer token, so a failure hands out no credentials.
+    const clipboard = await resolveVncClipboardPolicyContextless(result.deviceId);
+
     // Build the WebSocket URL from the canonical external base URL. Using
     // c.req.url would yield an internal http://api:3001 in Caddy-fronted
     // deployments; honoring X-Forwarded-Proto doesn't help when Caddy itself
@@ -1543,6 +1576,7 @@ vncExchangeRoutes.post(
       tunnelId: record.tunnelId,
       wsUrl,
       deviceId: record.deviceId,
+      clipboard,
     });
   }
 );
@@ -1700,9 +1734,9 @@ vncViewerRoutes.post('/upgrade-to-webrtc', async (c) => {
       // so each straggler's stop can name its terminal generation. The stop
       // itself is dispatched AFTER this context commits — the relay's ack wait
       // must not pin this connection idle-in-transaction.
-      const swept = (await db
+      const swept = (await runTerminalWrite(() => db
         .update(remoteSessions)
-        .set(terminalIntentSet({ status: 'disconnected', endedAt: new Date() }, 'pending'))
+        .set(terminalIntentSet({ status: 'disconnected', endedAt: new Date(), endReason: 'superseded' }, 'pending'))
         .where(
           and(
             eq(remoteSessions.deviceId, bound.deviceId),
@@ -1710,7 +1744,7 @@ vncViewerRoutes.post('/upgrade-to-webrtc', async (c) => {
             inArray(remoteSessions.status, ['pending', 'connecting', 'active'])
           )
         )
-        .returning(terminalSessionReturning())).map(toTerminalSessionRow);
+        .returning(terminalSessionReturning()))).map(toTerminalSessionRow);
       const created = await createRemoteSession('remote', {
         id: transitionSessionId,
         deviceId: bound.deviceId,
@@ -1825,6 +1859,9 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
   const consentGate = await checkVncConsentGate(bound.deviceId);
   if (!consentGate.ok) return c.json(consentGate.body, consentGate.status);
 
+  // Before the tunnel exists, so a failure leaves nothing to clean up.
+  const clipboard = await resolveVncClipboardPolicyContextless(bound.deviceId);
+
   // Insert the tunnel session row, then kick the agent off.
   const tunnel = await withSystemDbAccessContext(() => createRemoteSession('tunnel', {
     id: transitionTunnelId,
@@ -1903,5 +1940,6 @@ vncViewerRoutes.post('/downgrade-to-vnc', async (c) => {
     wsUrl,
     accessToken,
     expiresInSeconds: getViewerAccessTokenExpirySeconds(),
+    clipboard,
   });
 });

@@ -5,6 +5,10 @@ description: Roll out scripts, patches, and configuration updates to your fleet 
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
+<Aside type="caution" title="Rollout controls are API-only">
+  There is no screen for the generic deployment workflow described on this page (staggered batches, failure thresholds, retry settings and the lifecycle states). It is available through the `/deployments` API. The screens that do create deployments are the software deployment wizard (**Fleet Management → Software**, then **Deploy** or **Bulk Deploy**) and the Software **Deployments** tab, which lists and tracks them. Those screens use the separate `/software/deployments` API and do not offer a rollout mode, batch settings, failure thresholds or retry settings. See [Creating a Deployment](#creating-a-deployment).
+</Aside>
+
 Deployments are the mechanism for rolling out a change — a script execution, patch installation, or configuration update — to a large set of devices in a controlled, auditable way. Rather than dispatching commands ad-hoc to individual devices, a deployment tracks every target device through its full lifecycle, captures per-device results, and surfaces aggregate progress in real time.
 
 Deployments solve the coordination problem that arises when you need to push a change to hundreds or thousands of endpoints simultaneously. Ad-hoc command dispatch gives you no rollback point, no visibility into partial failures, and no way to slow down a rollout that is going wrong. A deployment is stateful — it can be paused, resumed, and inspected at any point — which means you retain control throughout the entire operation.
@@ -69,16 +73,19 @@ When a deployment auto-pauses, it enters a `paused` sub-state between batches. A
 
 ### Post-Install Detection (Software Deployments)
 
-For **Software** deployments, Breeze can verify what's actually installed on the device instead of just trusting the installer's exit code. Detection rules are authored **per software version**, in the Deployment Wizard, when you add or edit a version in the Software catalog — not per deployment.
+For **Software** deployments, Breeze can verify what's actually installed on the device instead of just trusting the installer's exit code. Detection rules are authored **per software version**, in the **Detection Rules** section of the version form, when you add a package or open a version's manager from the Software catalog — not per deployment.
 
 | Clause Type | UI Label | Checks |
 |-------------|----------|--------|
 | `registry` | **Registry key/value** | A registry key exists, optionally with a specific value name and/or expected value data. Windows only. |
 | `file_exists` | **File or folder exists** | A file or folder is present at an absolute path. Cross-platform. |
 | `msi_product_code` | **MSI product code** | The given MSI product code GUID is registered as installed. Windows only. |
+| `file_version` | **File version (Windows)** | The file's version resource compares against a target version with a comparison operator. Windows only. |
+| `service_running` | **Service running** | The named Windows service, macOS launchd label or Linux systemd unit is running (`{ type: 'service_running', serviceName }`). Cross-platform. |
 
 - A software version can have up to **20 detection clauses**.
 - When a version has more than one clause, **all clauses must pass (AND)** for the software to count as "detected" — there's no OR/any-match option.
+- A **Service running** clause is evaluated in the pre-install check and again after the install, polling for up to 60 seconds for the service to come up.
 - **Registry key/value** and **MSI product code** clauses only work on Windows. If a clause type can't be evaluated on a device's platform (or no detection rules are configured at all), Breeze falls back to the installer's **exit code** to determine success — it never guesses at pass/fail for a clause type it can't check.
 
 With detection rules configured, two things change about how a Software deployment behaves:
@@ -91,6 +98,22 @@ To reinstall regardless of what's already on the device, enable **Reinstall even
 <Aside type="tip">
   **Reboot-pending exit codes are now handled correctly.** Some installers exit with `3010` (`ERROR_SUCCESS_REBOOT_REQUIRED`) or `1641` (`ERROR_SUCCESS_REBOOT_INITIATED`) to report a successful install that needs a reboot to finish. Breeze now treats both codes as **success** for both `.exe` and `.msi` installers. Previously, an `.exe` installer returning `3010`, or an `.msi` installer returning `1641`, was incorrectly reported as a failed deployment.
 </Aside>
+
+### Zip packages and install scripts
+
+Software versions can use the **zip** package type and can carry **pre-install** and **post-install** scripts.
+
+- **Zip is extract-only.** The agent downloads the archive and extracts it to a staging folder; it does not run anything by itself. A **post-install script is required** for a zip version, and a zip version without one is rejected.
+- **Scripts run as SYSTEM** (Windows) or **root** (macOS and Linux) through the agent's script executor, with a **10-minute timeout** for each script. The server-side software install timeout is 75 minutes.
+- **Tokens.** Script text can use `{{org.*}}`, `{{site.*}}`, `{{device.hostname}}`, `{{device.customField.<key>}}` and `{{var.<key>}}` tokens, plus two filled in by the agent: `{{install.dir}}` (the extraction or staging folder) and `{{install.file}}` (the downloaded file). Values are delivered to the script as parameters and are never spliced into the script text. A secret tenant variable referenced by a script fails the device with the existing secret-variable message, because secrets are not supported in install scripts.
+- **One operating system per version.** A version with scripts must target exactly one operating system. Scripts run as PowerShell on Windows and bash on macOS and Linux.
+- **Permissions.** Creating a version with a script requires the `devices.execute` permission, on top of `devices.write` and MFA.
+- **Silent install arguments** are not supported for `pkg`, `dmg`, `deb` and `zip` versions and are rejected.
+- **Agent version.** Devices whose agent is older than **0.125.0** fail with `agent_update_required`, and nothing is dispatched to them.
+- **Existing versions.** Scripts stored on versions created before this release stay inactive until the version is re-created. The version manager shows a notice on those versions.
+- **Changing scripts.** A version's scripts cannot be edited after it is created; editing the version shows them read-only and keeps its target OS fixed. To change them, use **Add version** on the package: the new version starts with the latest version's active scripts, and the form accepts zip and checks the rules above before saving.
+
+Breeze also ships a small set of vendor-pinned packages built on this mechanism; see [Deploying DNS filtering clients](/features/dns-security/#deploying-dns-filtering-clients-control-d-nextdns).
 
 ### Additional success exit codes
 
@@ -107,33 +130,29 @@ Deployments pin the version's install settings when they are created. After you 
 
 ## Creating a Deployment
 
-### UI Walkthrough
+### Software deployment wizard (UI)
 
-The deployment UI in Breeze currently covers **software** rollouts only. Script, patch, and configuration-policy deployments use the same underlying deployment engine and rollout controls described below, but today they're created through the API — there's no generic "New Deployment" screen with a Script/Patch/Software/Policy type picker.
+The only screen that creates deployments is the software deployment wizard. It creates a software install through `POST /software/deployments`, which is a different endpoint from `/deployments`. The wizard has no **Rollout Mode**, **Target Type**, batch, failure-threshold, **Respect Maintenance Windows** or **Retry Settings** fields; those exist only in the `/deployments` API below. Script, patch and configuration-policy rollouts have no screen.
 
 <Steps>
 
-1. Navigate to **Fleet Management → Software** in the sidebar.
+1. Open **Fleet Management → Software** in the sidebar.
 
-2. Click **Deploy** on a specific software item (to deploy one package), or **Bulk Deploy** to start with a device selection and choose the package afterward.
+2. Click **Deploy** on a software package to deploy it, or **Bulk Deploy** to start from a device selection and pick the package afterward.
 
-3. Choose the **Software** package and version. If the selected version has [detection rules](#post-install-detection-software-deployments) configured, devices where the software is already present are skipped automatically — check **Reinstall even if already present** to override this and force the installer to run anyway. The agent downloads the installer from a presigned S3 URL, verifies the SHA-256 checksum, and runs it silently (MSI/EXE on Windows, DEB on Linux, PKG/DMG on macOS). MSI packages default to `/qn /norestart` silent install arguments.
+3. **Select Software.** Pick the package and its version. The latest version is pre-selected, and you can choose an older one. If the version has [detection rules](#post-install-detection-software-deployments), devices where the software is already present are skipped.
 
-4. Select the **Target Type** and specify target devices, groups, or a filter expression.
+4. **Select Targets.** Choose **Target by: Hierarchy** to pick groups or devices from the organization tree, or **Advanced** for explicit devices, groups, a dynamic filter, or all devices.
 
-5. Choose a **Rollout Mode**: Immediate or Staggered.
+5. **Configure.** Choose **Deploy immediately**, **Schedule for later** (with a date and time), or **Next maintenance window**. Select **Reinstall even if already present** to bypass the skip-if-present check for packages that have detection rules.
 
-6. If Staggered, configure batch size, batch delay, and optional failure thresholds.
-
-7. Enable **Respect Maintenance Windows** if devices should only receive the install during their configured maintenance window.
-
-8. Configure **Retry Settings** if automatic retries are desired.
-
-9. Review and confirm to create and start the deployment.
+6. **Review** the deployment and click **Create Deployment**. **View deployment** opens its progress.
 
 </Steps>
 
-To deploy a script, a set of patches, or a configuration-policy update as a tracked, staggered rollout, use the API — the request body and rollout mechanics are identical to a software deployment, only the `type` and `payload` fields differ.
+Deployments created this way appear on the **Deployments** tab of the same page.
+
+To deploy a script, a set of patches, or a configuration-policy update as a tracked, staggered rollout, use the `/deployments` API.
 
 ### API — Create Deployment
 
@@ -262,6 +281,14 @@ Use per-device retry when:
 
 ---
 
+## Site-Restricted Users
+
+A deployment has no site of its own. Its target is resolved against the whole organization when it is initialized, so creating, editing, deleting, initializing, starting, pausing, resuming, or cancelling a deployment is an organization-wide change. These actions require a user with no site restriction, in addition to the usual device permission and MFA. The same rule applies when the change is requested through Breeze AI (`manage_deployments`).
+
+Users restricted to specific sites can still list and view deployments whose devices are all within their sites, view the per-device records for their sites, and retry a failed device in one of their sites. A request for a change returns `403` with a message to ask an unrestricted administrator.
+
+---
+
 ## API Reference
 
 | Method | Path | Description |
@@ -294,6 +321,9 @@ Two common causes: (1) the device was offline at the time its batch was dispatch
 
 **A device keeps failing even after retries.**
 Check device connectivity and agent status before assuming a software problem. If `retryConfig.maxRetries` has been exhausted, no further automatic retries will occur. Use the per-device retry endpoint to force one more attempt after verifying the device is healthy, but note that the retry count still applies.
+
+**A site-restricted user cannot create or start a deployment.**
+This is expected. Deployment changes affect the whole organization, so they need a user without a site restriction. See [Site-Restricted Users](#site-restricted-users).
 
 **Cannot edit or delete a deployment.**
 Only deployments in `draft` status can be modified or deleted. Once a deployment has been initialized (status `pending` or later), its configuration is locked. To start over, cancel the existing deployment and create a new one with the corrected configuration.

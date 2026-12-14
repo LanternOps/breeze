@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   RefreshCw,
   Loader2,
@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Gauge,
   AlertTriangle,
+  Search,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import AccessDenied from "../shared/AccessDenied";
@@ -20,6 +21,8 @@ import { RateLimitStatus } from "./RateLimitStatus";
 import { RejectionDenialLog } from "./RejectionDenialLog";
 import { ScriptProposalsPanel } from "./ScriptProposalsPanel";
 import type { ScriptProposalsMetrics } from "./ScriptProposalsPanel";
+import { ToolDiscoveryPanel } from "./ToolDiscoveryPanel";
+import { useHashTab } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
@@ -37,6 +40,8 @@ interface TimeSeriesPoint {
   completed: number;
   failed: number;
   rejected: number;
+  /** Platform refusals (#10411); absent from an API that predates it. */
+  refused?: number;
 }
 export interface ToolExecution {
   id: string;
@@ -70,7 +75,7 @@ export interface ToolExecData {
   timeSeries: TimeSeriesPoint[];
   executions: ToolExecution[];
 }
-type Tab = "guardrails" | "analytics" | "approvals" | "rate-limits" | "denials" | "proposals";
+type Tab = "guardrails" | "analytics" | "approvals" | "rate-limits" | "denials" | "proposals" | "discovery";
 const TABS: Array<{
   id: Tab;
   labelKey: string;
@@ -106,7 +111,13 @@ const TABS: Array<{
     labelKey: "aiRiskAiRiskDashboard.proposals",
     icon: BrainCircuit,
   },
+  {
+    id: "discovery",
+    labelKey: "aiRiskAiRiskDashboard.discovery",
+    icon: Search,
+  },
 ];
+const TAB_IDS: readonly Tab[] = TABS.map((tab) => tab.id);
 const TIME_RANGES: {
   labelKey: string;
   value: TimeRange;
@@ -121,7 +132,13 @@ function getSinceDate(range: TimeRange): string {
 }
 export default function AiRiskDashboard() {
   const { t } = useTranslation("security");
-  const [activeTab, setActiveTab] = useState<Tab>("guardrails");
+  // The selected tab lives in the URL hash (`#discovery`, ...); an empty or
+  // unknown hash keeps the guardrails default.
+  const [activeTab, setActiveTab] = useHashTab<Tab>(TAB_IDS, "guardrails");
+  const selectTab = (tab: Tab) => {
+    window.location.hash = tab;
+    setActiveTab(tab);
+  };
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +151,22 @@ export default function AiRiskDashboard() {
   // instead of empty tables plus a "data may be incomplete" retry banner.
   const [accessDenied, setAccessDenied] = useState(false);
   const needsData = activeTab !== "guardrails" && activeTab !== "rate-limits";
+  // The discovery tab loads its own report (ToolDiscoveryPanel) and shows its
+  // own loading, error and access states. The dashboard-wide reads below still
+  // run on mount (they preload the other tabs), but their results, errors,
+  // spinner and "Updated" time are not shown on it, and its Refresh reloads
+  // only the panel.
+  const usesDashboardReads = needsData && activeTab !== "discovery";
+  // Bumped by Refresh so the discovery panel reloads with a fresh window.
+  const [refreshCount, setRefreshCount] = useState(0);
+  const discoverySince = useMemo(() => getSinceDate(timeRange), [timeRange, refreshCount]);
+  const refresh = () => {
+    if (!usesDashboardReads) {
+      setRefreshCount((n) => n + 1);
+      return;
+    }
+    void fetchData();
+  };
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
@@ -244,11 +277,11 @@ export default function AiRiskDashboard() {
 
           {needsData && (
             <button
-              onClick={fetchData}
-              disabled={loading}
+              onClick={refresh}
+              disabled={usesDashboardReads && loading}
               className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
             >
-              {loading ? (
+              {usesDashboardReads && loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="h-4 w-4" />
@@ -257,7 +290,7 @@ export default function AiRiskDashboard() {
             </button>
           )}
 
-          {needsData && lastUpdated && (
+          {usesDashboardReads && lastUpdated && (
             <span className="text-xs text-muted-foreground">
               {t("aiRiskAiRiskDashboard.updated", {
                 time: formatTime(lastUpdated),
@@ -279,7 +312,7 @@ export default function AiRiskDashboard() {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => selectTab(tab.id)}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                   isActive
                     ? "border-primary text-primary"
@@ -295,7 +328,7 @@ export default function AiRiskDashboard() {
       </div>
 
       {/* Error state */}
-      {error && needsData && !accessDenied && (
+      {error && usesDashboardReads && !accessDenied && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700">
           {error}
         </div>
@@ -308,7 +341,7 @@ export default function AiRiskDashboard() {
 
       {activeTab === "rate-limits" && <RateLimitStatus />}
 
-      {needsData && accessDenied && (
+      {usesDashboardReads && accessDenied && (
         <AccessDenied testId="ai-risk-access-denied" />
       )}
 
@@ -336,6 +369,8 @@ export default function AiRiskDashboard() {
           {activeTab === "proposals" && <ScriptProposalsPanel data={scriptMetrics} loading={loading} />}
         </>
       )}
+
+      {activeTab === "discovery" && <ToolDiscoveryPanel since={discoverySince} />}
     </div>
   );
 }

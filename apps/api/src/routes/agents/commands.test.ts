@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // #3409 PR4a: sealing a secret envelope requires v3 (AAD-bound) encryption,
@@ -63,6 +63,7 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: (...args: unknown[]) =>
     withSystemDbAccessContextMock(...(args as [any])),
   withDbTransaction: (...args: unknown[]) => withDbTransactionMock(...(args as [any])),
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
 }));
 
 const writeAuditEventMock = vi.fn();
@@ -176,12 +177,39 @@ vi.mock('../../services/commandResultHandlers', () => ({
     pam_apply_v2: (...args: unknown[]) => pamRegistryHandlerMock(...(args as [])),
     pam_cleanup_v2: (...args: unknown[]) => pamRegistryHandlerMock(...(args as [])),
     cis_benchmark: (...args: unknown[]) => cisRegistryHandlerMock(...(args as [])),
+    caller_verify: (...args: unknown[]) => callerRegistryHandlerMock(...(args as [])),
   },
+}));
+
+// #6354 W02: the late-rejection branch imports the caller leaf module directly.
+const { callerReceiptMock, callerLateDecisionMock, callerRegistryHandlerMock } = vi.hoisted(() => ({
+  callerReceiptMock: vi.fn(),
+  callerLateDecisionMock: vi.fn(),
+  callerRegistryHandlerMock: vi.fn(),
+}));
+vi.mock('../../services/callerVerification/workstationResult', () => ({
+  isCallerNotMe: (stdout: string | undefined, result: unknown) => {
+    try {
+      const value = stdout !== undefined ? JSON.parse(stdout) : result;
+      return (value as { choice?: string } | null)?.choice === 'not_me';
+    } catch { return false; }
+  },
+  persistCallerNotMeReceipt: (...args: unknown[]) => callerReceiptMock(...args),
+  handleCallerVerifyResult: (...args: unknown[]) => callerLateDecisionMock(...args),
 }));
 
 vi.mock('../../services/pamReconciliationRateLimit', () => ({
   consumePamReconciliationRateLimit: (...args: unknown[]) =>
     consumePamReconciliationRateLimitMock(...(args as [])),
+}));
+
+// #4757 W06: mocked at the module boundary (covered directly in
+// services/restorePointIngest.test.ts). Never called without a restorePoint.
+const { ingestRestorePointOutcomeMock } = vi.hoisted(() => ({
+  ingestRestorePointOutcomeMock: vi.fn(),
+}));
+vi.mock('../../services/restorePointIngest', () => ({
+  ingestRestorePointOutcome: ingestRestorePointOutcomeMock,
 }));
 
 vi.mock('../../services/sentry', () => ({
@@ -193,11 +221,14 @@ vi.mock('../../services/sentry', () => ({
 }));
 
 import { captureMessage } from '../../services/sentry';
+import { captureException } from '../../services/sentry';
+import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
 import { handleCisCommandResult } from './helpers';
 import { commandsRoutes } from './commands';
 import { and, eq } from 'drizzle-orm';
 import { deploymentResults } from '../../db/schema';
 import { encryptSensitivePayloadFields } from '../../services/sensitiveCommandPayload';
+import { MAX_AGENT_COMMAND_ID_LENGTH } from './schemas';
 
 describe('agent commands routes', () => {
   let app: Hono;
@@ -215,6 +246,7 @@ describe('agent commands routes', () => {
     app = new Hono();
     app.use('*', async (c, next) => {
       c.set('agent', {
+        installIncarnation: 1,
         deviceId: 'device-1',
         agentId: 'agent-1',
         orgId: 'org-1',
@@ -334,6 +366,64 @@ describe('agent commands routes', () => {
     });
   });
 
+  describe('post-apply audit policy collection', () => {
+    const types = CommandTypes as Record<string, string>;
+    beforeEach(() => {
+      types.APPLY_AUDIT_POLICY_BASELINE = 'apply_audit_policy_baseline';
+      types.COLLECT_AUDIT_POLICY = 'collect_audit_policy';
+      updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+    });
+    afterEach(() => {
+      delete types.APPLY_AUDIT_POLICY_BASELINE;
+      delete types.COLLECT_AUDIT_POLICY;
+    });
+
+    async function postApplyResult() {
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'apply_audit_policy_baseline', status: 'sent', payload: {} },
+      ]));
+      return app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{}' }),
+      });
+    }
+
+    it('logs at debug only, with no error and no exception capture, when the device\'s organization or partner is not active', async () => {
+      vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
+        error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+        refusal: 'tenant_inactive',
+      });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+
+      const res = await postApplyResult();
+      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
+      const debugCalls = debugSpy.mock.calls.map((call) => String(call[0]));
+      errorSpy.mockRestore();
+      debugSpy.mockRestore();
+
+      expect(res.status).toBe(200);
+      expect(queueCommandForExecution).toHaveBeenCalledWith('device-1', 'collect_audit_policy', {}, { preferHeartbeat: false });
+      expect(debugCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
+      expect(errorCalls.filter((m) => m.includes('post-apply audit policy collection'))).toEqual([]);
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('any other enqueue failure is still logged as an error and captured', async () => {
+      vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'Failed to create command' });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const res = await postApplyResult();
+      const errorCalls = errorSpy.mock.calls.map((call) => String(call[0]));
+      errorSpy.mockRestore();
+
+      expect(res.status).toBe(200);
+      expect(errorCalls.some((m) => m.includes('post-apply audit policy collection'))).toBe(true);
+      expect(captureException).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it.each(['backup_restore', 'bmr_recover'] as const)(
     'reconciles %s results through the HTTP result path',
     async (commandType) => {
@@ -385,6 +475,71 @@ describe('agent commands routes', () => {
   // #3097 — a script result submitted over HTTP used to reach no per-type
   // handler at all, so script_executions kept whatever status the reaper had
   // written while the real output sat in device_commands.result.
+  describe('caller_verify (#6354 W02)', () => {
+    const post = (body: Record<string, unknown>) => app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commandId, ...body }),
+    });
+
+    it('dispatches a first result to the shared caller handler', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type: 'caller_verify', status: 'sent', payload: {} }]));
+      updateMock.mockReturnValueOnce(chainMock([{ id: commandId }]));
+      callerRegistryHandlerMock.mockResolvedValue(undefined);
+      const stdout = JSON.stringify({ delivered: true, choice: '42', principal: { uid: 501, username: 'alex' } });
+      const res = await post({ status: 'completed', stdout });
+      expect(res.status).toBe(200);
+      expect(callerRegistryHandlerMock).toHaveBeenCalledWith(expect.objectContaining({ commandId, resolvedDeviceId: 'device-1', stdout }));
+      expect(callerReceiptMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['completed', 'failed', 'cancelled'])('honours a late rejection after the command was %s', async (status) => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type: 'caller_verify', targetRole: 'agent', status, result: { status }, payload: {} }]));
+      callerReceiptMock.mockResolvedValue(true);
+      callerLateDecisionMock.mockResolvedValue(undefined);
+      const res = await post({ status: 'completed', result: { delivered: true, choice: 'not_me' } });
+      expect(res.status).toBe(200);
+      expect(callerReceiptMock).toHaveBeenCalledWith(expect.objectContaining({ commandId, deviceId: 'device-1' }));
+      expect(callerLateDecisionMock).toHaveBeenCalledWith(expect.objectContaining({ commandId, resolvedDeviceId: 'device-1' }));
+      expect(callerRegistryHandlerMock).not.toHaveBeenCalled();
+    });
+
+    it('ignores a late number on a terminal command', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type: 'caller_verify', status: 'completed', result: { status: 'completed' }, payload: {} }]));
+      const res = await post({ status: 'completed', stdout: JSON.stringify({ delivered: true, choice: '42', principal: { uid: 1, username: 'a' } }) });
+      expect(res.status).toBe(200);
+      expect(callerReceiptMock).not.toHaveBeenCalled();
+      expect(callerLateDecisionMock).not.toHaveBeenCalled();
+    });
+
+    it('returns 500 (so the agent retries) when the late decision fails', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type: 'caller_verify', status: 'completed', result: { status: 'completed' }, payload: {} }]));
+      callerReceiptMock.mockResolvedValue(true);
+      callerLateDecisionMock.mockRejectedValue(new Error('db down'));
+      const res = await post({ status: 'completed', result: { delivered: true, choice: 'not_me' } });
+      expect(res.status).toBe(500);
+    });
+
+    it('rejects a foreign command before recording a receipt', async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      const res = await post({ status: 'completed', result: { delivered: true, choice: 'not_me' } });
+      expect(res.status).toBe(404);
+      expect(callerReceiptMock).not.toHaveBeenCalled();
+      expect(callerLateDecisionMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('refuses a result whose path command id is over the agent command-id limit', async () => {
+    const longId = 'c'.repeat(MAX_AGENT_COMMAND_ID_LENGTH + 1);
+    const res = await app.request(`/agents/${agentId}/commands/${longId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'completed', exitCode: 0 }),
+    });
+    expect(res.status).toBe(400);
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
   it('dispatches a script result to the shared handler over the HTTP path', async () => {
     const command = {
       id: commandId,
@@ -835,6 +990,36 @@ describe('agent commands routes', () => {
     expect(vi.mocked(handleCisCommandResult)).toHaveBeenCalledTimes(1);
   });
 
+  // #8928 — pam_request_notify has no result handler on purpose: nothing on
+  // the server follows its result. Acceptance is by row status, so the
+  // generic terminal write stores it and no registry handler runs.
+  it('accepts and stores a pam_request_notify result with no per-type handler', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: commandId,
+      deviceId: 'device-1',
+      type: 'pam_request_notify',
+      status: 'sent',
+      targetRole: 'agent',
+      payload: { requestId: '33333333-3333-4333-8333-333333333333', outcome: 'expired' },
+    }]));
+    updateMock.mockReturnValueOnce(chainMock([{ id: commandId }]));
+
+    const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commandId, status: 'completed', stdout: '' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(updateMock).toHaveBeenCalled();
+    for (const handler of [
+      fileDeleteRegistryHandlerMock, systemCleanupRegistryHandlerMock, scriptRegistryHandlerMock,
+      peripheralV2RegistryHandlerMock, pamRegistryHandlerMock, cisRegistryHandlerMock, callerRegistryHandlerMock,
+    ]) {
+      expect(handler).not.toHaveBeenCalled();
+    }
+  });
+
   it('claims commands for the authenticated credential role only', async () => {
     claimPendingCommandsForDeviceMock.mockResolvedValueOnce([
       {
@@ -849,7 +1034,7 @@ describe('agent commands routes', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith('device-1', 10, 'agent', undefined);
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined);
     await expect(res.json()).resolves.toEqual({
       commands: [
         {
@@ -868,6 +1053,7 @@ describe('agent commands routes', () => {
     const drainApp = new Hono();
     drainApp.use('*', async (c, next) => {
       c.set('agent', {
+        installIncarnation: 1,
         deviceId: 'device-1',
         agentId: 'agent-1',
         orgId: 'org-1',
@@ -888,7 +1074,7 @@ describe('agent commands routes', () => {
 
     expect(res.status).toBe(200);
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      'device-1',
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 },
       10,
       'agent',
       ['self_uninstall']
@@ -989,6 +1175,33 @@ describe('agent commands routes', () => {
     expect(serialized).not.toContain('END PRIVATE KEY');
     expect(serialized).not.toContain('MIIEvQ');
     expect(serialized).not.toContain('BODYb64lineTwo');
+  });
+
+  it('persists the agent errorCode on the REST leg so the classifier can use it (#4026)', async () => {
+    selectMock.mockReturnValueOnce(
+      chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'file_read', status: 'sent', targetRole: 'agent' },
+      ])
+    );
+    const updateChain = chainMock([{ id: 'cmd-1' }]);
+    updateMock.mockReturnValueOnce(updateChain);
+
+    const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        commandId,
+        status: 'failed',
+        exitCode: 1,
+        error: 'no such item at /nope',
+        errorCode: 'path_not_found',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const stored = updateChain.set.mock.calls[0][0];
+    expect(stored.result.errorCode).toBe('path_not_found');
+    expect(stored.result.error).toBe('no such item at /nope');
   });
 
   // #3409 PR4a — REST twin of the WS exact-value redaction test. The
@@ -1339,6 +1552,37 @@ describe('agent commands routes', () => {
     expect(JSON.stringify(handlerArg)).not.toContain('BEGIN PRIVATE KEY');
   });
 
+  // #11813: a verification the agent failed without starting it carries why
+  // in errorCode; the verification row persists it as its reasonCode.
+  it('hands a failed verification result its errorCode', async () => {
+    const { processBackupVerificationResult } = await import('../backup/verificationService');
+    selectMock.mockReturnValueOnce(
+      chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'backup_verify', status: 'sent', targetRole: 'agent' },
+      ])
+    );
+    updateMock.mockReturnValueOnce(chainMock([{ id: 'cmd-1' }]));
+
+    const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        commandId,
+        status: 'failed',
+        exitCode: 1,
+        error: 'verification was not started',
+        errorCode: 'verification_queue_expired',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(processBackupVerificationResult).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(processBackupVerificationResult).mock.calls[0]![1]).toMatchObject({
+      status: 'failed',
+      errorCode: 'verification_queue_expired',
+    });
+  });
+
   // BREEZE-X: the REST twin of the WS terminal compare-and-set used to return
   // {success:true} on 0 rows with no signal at all, so a cross-transport race
   // could not be confirmed from the WS side alone. It now reports with its own
@@ -1405,6 +1649,110 @@ describe('agent commands routes', () => {
       expect(selectMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  // #4757 W06 — restore-point outcome ingest on the REST transport.
+  describe('#4757: restore-point outcome ingest after the REST terminal CAS', () => {
+    const REQUEST_ID = '3f1d1a0e-0000-4000-8000-000000000001';
+    const outcome = {
+      status: 'created', requestId: REQUEST_ID, sequenceNumber: '42',
+      attemptedAt: '2026-09-02T18:03:11Z', durationMs: 1234,
+    };
+
+    // vi.clearAllMocks keeps queued *Once values; earlier tests in this file
+    // leave some unconsumed, so start these from empty queues.
+    beforeEach(() => {
+      selectMock.mockReset();
+      updateMock.mockReset();
+      ingestRestorePointOutcomeMock.mockReset();
+    });
+
+    function queueCommand(casRows: unknown[]) {
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'install_patches', status: 'sent', targetRole: 'agent' },
+      ]));
+      // 0-row branch only: the prior-status diagnostic re-read (queued only
+      // when it will be consumed, so nothing leaks into the next test).
+      if (casRows.length === 0) selectMock.mockReturnValueOnce(chainMock([]));
+      const updateChain = chainMock(casRows);
+      updateMock.mockReturnValueOnce(updateChain);
+      return updateChain;
+    }
+
+    function postResult(extra: Record<string, unknown>) {
+      return app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: 'ok', ...extra }),
+      });
+    }
+
+    it('terminalises after the CAS wins, outside the result savepoint, and stores the outcome', async () => {
+      let ingestInsideSavepoint: boolean | undefined;
+      ingestRestorePointOutcomeMock.mockImplementationOnce(async () => {
+        ingestInsideSavepoint = insideResultSavepoint;
+        return { outcome: 'terminalised' };
+      });
+      const updateChain = queueCommand([{ id: commandId }]);
+
+      const res = await postResult({ restorePoint: outcome });
+
+      expect(res.status).toBe(200);
+      expect(ingestRestorePointOutcomeMock).toHaveBeenCalledTimes(1);
+      expect(ingestRestorePointOutcomeMock).toHaveBeenCalledWith(outcome, {
+        orgId: 'org-1', deviceId: 'device-1', deviceCommandId: commandId,
+      });
+      expect(ingestInsideSavepoint).toBe(false);
+      expect(updateChain.set.mock.calls[0][0].result.restorePoint).toEqual(outcome);
+    });
+
+    it('terminalises for a FAILED command result too (the command went terminal)', async () => {
+      ingestRestorePointOutcomeMock.mockResolvedValueOnce({ outcome: 'terminalised' });
+      const updateChain = queueCommand([{ id: commandId }]);
+      const res = await postResult({ status: 'failed', exitCode: 1, restorePoint: { ...outcome, status: 'failed' } });
+      expect(res.status).toBe(200);
+      expect(updateChain.set.mock.calls[0][0].status).toBe('failed');
+      expect(ingestRestorePointOutcomeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does NOT terminalise when the CAS lost', async () => {
+      queueCommand([]);
+      const res = await postResult({ restorePoint: outcome });
+      expect(res.status).toBe(200);
+      expect(ingestRestorePointOutcomeMock).not.toHaveBeenCalled();
+    });
+
+    it('never calls ingest and stores no restorePoint key when the agent sent none', async () => {
+      const updateChain = queueCommand([{ id: commandId }]);
+      const res = await postResult({});
+      expect(res.status).toBe(200);
+      expect(ingestRestorePointOutcomeMock).not.toHaveBeenCalled();
+      expect('restorePoint' in updateChain.set.mock.calls[0][0].result).toBe(false);
+    });
+
+    it('an unknown-status outcome is not a 400: the result is accepted and stored without it', async () => {
+      ingestRestorePointOutcomeMock.mockResolvedValueOnce({ outcome: 'invalid', reason: 'unknown_status' });
+      const updateChain = queueCommand([{ id: commandId }]);
+      const res = await postResult({ restorePoint: { ...outcome, status: 'probably_fine' } });
+      expect(res.status).toBe(200);
+      expect(updateChain.set.mock.calls[0][0].status).toBe('completed');
+      expect('restorePoint' in updateChain.set.mock.calls[0][0].result).toBe(false);
+    });
+
+    it('a ledger ingest failure does not fail the command result', async () => {
+      ingestRestorePointOutcomeMock.mockRejectedValueOnce(new Error('ledger down'));
+      queueCommand([{ id: commandId }]);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await postResult({ restorePoint: outcome });
+        expect(res.status).toBe(200);
+        await expect(res.json()).resolves.toEqual({ success: true });
+      } finally {
+        errorSpy.mockRestore();
+      }
+      // The CAS only -- the row is not parked as result_processing_failed.
+      expect(updateMock).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 // #3986 Layer 4 — the RESULT endpoint while the agent is on a narrowed drain
@@ -1437,6 +1785,7 @@ describe('POST /agents/:id/commands/:commandId/result — drain narrowing (#3986
     const app = new Hono();
     app.use('*', async (c, next) => {
       c.set('agent', {
+        installIncarnation: 1,
         deviceId: opts.deviceId ?? 'device-1',
         agentId: 'agent-1',
         orgId: 'org-1',
@@ -1486,6 +1835,25 @@ describe('POST /agents/:id/commands/:commandId/result — drain narrowing (#3986
     await expect(res.json()).resolves.toEqual({ error: 'drain_restricted' });
     // The real assertion: nothing was written to deployment_results.
     expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('answers a rowless (non-UUID) result from its id alone, without parsing the body (#11464)', async () => {
+    // Older agents POST every Network Proxy http_request result here; the
+    // route must not spend a JSON parse + schema validation on a no-op.
+    const proxyId = `http-req-${deploymentUuid}-${deviceUuid}`;
+    const notJson = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' };
+    const ok = await buildApp({ drain: 'none', deviceId: deviceUuid })
+      .request(`/agents/${agentId}/commands/${proxyId}/result`, notJson);
+    expect(ok.status).toBe(200);
+    await expect(ok.json()).resolves.toEqual({ success: true });
+    const drained = await buildApp({ drain: 'device', deviceId: deviceUuid })
+      .request(`/agents/${agentId}/commands/${proxyId}/result`, notJson);
+    expect(drained.status).toBe(403);
+    await expect(drained.json()).resolves.toEqual({ error: 'drain_restricted' });
+    // A persisted (UUID) command id still gets its body validated.
+    const persisted = await buildApp({ drain: 'none', deviceId: deviceUuid })
+      .request(`/agents/${agentId}/commands/${deploymentUuid}/result`, notJson);
+    expect(persisted.status).toBe(400);
   });
 
   it('ignores retired software-install command IDs when not draining', async () => {
@@ -1635,7 +2003,7 @@ describe('POST /agents/:id/commands/:commandId/result — drain narrowing (#3986
     });
 
     expect(res.status).toBe(200);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith('device-1', 10, 'agent', [
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', [
       'self_uninstall',
     ]);
   });

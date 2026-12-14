@@ -19,12 +19,12 @@ import { and, eq } from 'drizzle-orm';
 import {
   canonicalGrantKey,
   M365_PERMISSION_PROFILES,
-  type CanonicalAppRoleAssignment,
+  type M365ApplicationGrant,
   type RetestResult,
   type VerifyConsentIdentityResult,
 } from '@breeze/shared/m365';
 import { db, withSystemDbAccessContext } from '../../db';
-import { m365Connections, m365ConsentSessions } from '../../db/schema';
+import { m365Connections, m365ConsentSessions, users } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import {
   deriveGrantHealth,
@@ -52,6 +52,8 @@ vi.mock('../../services/m365ControlPlane/writeActionRuntimeConfig', async (impor
     ...actual,
     loadM365CustomerGraphActionsRuntimeConfig: () => FAKE_ACTIONS_CONFIG,
     isM365CustomerGraphActionsOnboardingEnabledForOrg: () => onboardingState.enabled,
+    m365CustomerGraphActionsOnboardingAvailability: () =>
+      (onboardingState.enabled ? 'enabled' : 'org_not_enabled') as 'enabled' | 'org_not_enabled',
   };
 });
 
@@ -70,6 +72,7 @@ vi.mock('../../services/m365ControlPlane/runtimeConfig', () => ({
     executorSigningKid: 'key-1',
     onboardingOrgIds: '*',
   }),
+  m365CustomerGraphReadOnboardingAvailability: () => 'enabled',
 }));
 
 const FAKE_ACTIONS_CONFIG = {
@@ -85,12 +88,18 @@ const FAKE_ACTIONS_CONFIG = {
 };
 
 const PROFILE_MANIFEST = M365_PERMISSION_PROFILES['customer-graph-actions'];
-const REQUIRED_GRANTS: CanonicalAppRoleAssignment[] = [...PROFILE_MANIFEST.applicationPermissionAssignments];
+const REQUIRED_GRANTS: M365ApplicationGrant[] = [...PROFILE_MANIFEST.applicationPermissionAssignments];
 const GRANT_USER_RW = REQUIRED_GRANTS[0]!;
 const GRANT_PASSWORD_RW = REQUIRED_GRANTS[1]!;
-const EXTRA_GRANT: CanonicalAppRoleAssignment = {
+// m365_connections.observed_grants must be stored in canonical order (sorted by
+// resourceApplicationId, appRoleId; breeze_m365_observed_grants_are_canonical),
+// and this fixture is appended after the two required grants. The GUID therefore
+// has to sort AFTER the highest required appRoleId ('cc117bb9-…'); '9999…' sorted
+// before it once the manifest moved to application role IDs (#8648), so the row
+// write was rejected and the callback landed on executor_unavailable.
+const EXTRA_GRANT: M365ApplicationGrant = {
   resourceApplicationId: '00000003-0000-0000-c000-000000000000',
-  appRoleId: '99999999-1111-4222-8333-444444444444',
+  appRoleId: 'dddddddd-1111-4222-8333-444444444444',
   value: 'Group.ReadWrite.All',
 };
 
@@ -162,9 +171,9 @@ function buildApp(tenantId: string, retest: () => Promise<RetestResult>) {
   return app;
 }
 
-function completeConsentResult(input: {
+function retestResultFor(input: {
   tenantId: string;
-  observedGrants: CanonicalAppRoleAssignment[];
+  observedGrants: M365ApplicationGrant[];
 }): RetestResult {
   const requiredKeys = new Set(REQUIRED_GRANTS.map(canonicalGrantKey));
   const observedKeys = new Set(input.observedGrants.map(canonicalGrantKey));
@@ -175,8 +184,10 @@ function completeConsentResult(input: {
     organizationDisplayName: 'Contoso Actions',
     manifestVersion: PROFILE_MANIFEST.version,
     verifiedAt: new Date().toISOString(),
-    grantReconciliation: 'complete',
-    observedGrants: input.observedGrants,
+    grantReconciliation: 'complete', grantReconciliationMode: 'exact',
+    // The executor reconcile returns grants in canonical order (the column
+    // CHECK breeze_m365_observed_grants_are_canonical requires it).
+    observedGrants: [...input.observedGrants].sort((a, b) => canonicalGrantKey(a).localeCompare(canonicalGrantKey(b))),
     missingGrants: REQUIRED_GRANTS.filter((grant) => !observedKeys.has(canonicalGrantKey(grant))),
     unexpectedGrants: input.observedGrants.filter((grant) => !requiredKeys.has(canonicalGrantKey(grant))),
     grantsVerifiedAt: new Date().toISOString(),
@@ -250,7 +261,7 @@ async function driveToConsentPhase(
   return { consentState, consentCookie };
 }
 
-async function completeConsentPhase(
+async function returnFromConsentPhase(
   app: Hono,
   consentState: string,
   consentCookie: string,
@@ -264,19 +275,19 @@ async function completeConsentPhase(
 // --- tests --------------------------------------------------------------
 
 describe('customer Graph-actions consent lifecycle integration', () => {
-  runDb('happy path: exact 2 grants observed → connection active, missing/unexpected empty', async () => {
+  runDb('happy path: every required grant observed → connection active, missing/unexpected empty', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const token = await mintMfaToken(env);
     const tenantId = randomUUID();
-    const app = buildApp(tenantId, async () => completeConsentResult({
+    const app = buildApp(tenantId, async () => retestResultFor({
       tenantId,
-      observedGrants: [GRANT_USER_RW, GRANT_PASSWORD_RW],
+      observedGrants: [...REQUIRED_GRANTS],
     }));
 
     const { consentState, consentCookie } = await driveToConsentPhase(
       app, token, env.organization.id, tenantId,
     );
-    const finalRes = await completeConsentPhase(app, consentState, consentCookie);
+    const finalRes = await returnFromConsentPhase(app, consentState, consentCookie);
     expect(finalRes.status).toBe(302);
     expect(redirectHash(finalRes.headers.get('location'))).toBe('#m365/customer-graph-actions/active');
 
@@ -294,19 +305,19 @@ describe('customer Graph-actions consent lifecycle integration', () => {
     expect(health.unexpectedGrants).toEqual([]);
   });
 
-  runDb('missing grant: only 1 of 2 observed → not active, missing = the other', async () => {
+  runDb('missing grant: one required grant absent → not active, missing = that grant', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const token = await mintMfaToken(env);
     const tenantId = randomUUID();
-    const app = buildApp(tenantId, async () => completeConsentResult({
+    const app = buildApp(tenantId, async () => retestResultFor({
       tenantId,
-      observedGrants: [GRANT_USER_RW],
+      observedGrants: REQUIRED_GRANTS.filter((grant) => grant !== GRANT_PASSWORD_RW),
     }));
 
     const { consentState, consentCookie } = await driveToConsentPhase(
       app, token, env.organization.id, tenantId,
     );
-    const finalRes = await completeConsentPhase(app, consentState, consentCookie);
+    const finalRes = await returnFromConsentPhase(app, consentState, consentCookie);
     expect(finalRes.status).toBe(302);
     // The callback route redirects on connection status (active/degraded),
     // not the finer-grained lastErrorCode — the drift detail is asserted via
@@ -330,15 +341,15 @@ describe('customer Graph-actions consent lifecycle integration', () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const token = await mintMfaToken(env);
     const tenantId = randomUUID();
-    const app = buildApp(tenantId, async () => completeConsentResult({
+    const app = buildApp(tenantId, async () => retestResultFor({
       tenantId,
-      observedGrants: [GRANT_USER_RW, GRANT_PASSWORD_RW, EXTRA_GRANT],
+      observedGrants: [...REQUIRED_GRANTS, EXTRA_GRANT],
     }));
 
     const { consentState, consentCookie } = await driveToConsentPhase(
       app, token, env.organization.id, tenantId,
     );
-    const finalRes = await completeConsentPhase(app, consentState, consentCookie);
+    const finalRes = await returnFromConsentPhase(app, consentState, consentCookie);
     expect(finalRes.status).toBe(302);
     expect(redirectHash(finalRes.headers.get('location'))).toBe('#m365/customer-graph-actions/degraded');
 
@@ -397,6 +408,10 @@ describe('customer Graph-actions consent lifecycle integration', () => {
     await withSystemDbAccessContext(() => db.update(m365Connections).set({
       status: 'verifying',
     }).where(eq(m365Connections.id, readInitiated.connection.id)));
+    // The binding re-checks the initiator's authority; this case is about the
+    // profile mismatch, so the initiator is one who always qualifies.
+    await withSystemDbAccessContext(() => db.update(users).set({ isPlatformAdmin: true })
+      .where(eq(users.id, owner.actorId)));
 
     const tenantId = randomUUID();
     await expect(actionsConnectionService.applyConsentFinalizationResult({
@@ -407,7 +422,8 @@ describe('customer Graph-actions consent lifecycle integration', () => {
       status: 'verifying',
     }, {
       verifiedTenantId: tenantId,
-      result: completeConsentResult({ tenantId, observedGrants: [GRANT_USER_RW, GRANT_PASSWORD_RW] }),
+      actorId: owner.actorId,
+      result: retestResultFor({ tenantId, observedGrants: [GRANT_USER_RW, GRANT_PASSWORD_RW] }),
     })).rejects.toMatchObject({ code: 'stale_attempt' });
 
     const readRow = await withSystemDbAccessContext(() => db.select().from(m365Connections)

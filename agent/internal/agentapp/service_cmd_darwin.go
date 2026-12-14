@@ -5,16 +5,14 @@ package agentapp
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/launchdplist"
 	"github.com/breeze-rmm/agent/internal/macosuninstall"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 	"github.com/breeze-rmm/agent/internal/securefs"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 	"github.com/spf13/cobra"
@@ -98,7 +96,9 @@ func init() {
 	serviceCmd.AddCommand(serviceStopCmd)
 	serviceCmd.AddCommand(serviceStatusCmd)
 	serviceInstallCmd.Flags().BoolVar(&withUserHelper, "with-user-helper", false, "Also install the per-user desktop helper LaunchAgent")
-	serviceInstallCmd.Flags().BoolVar(&noWatchdog, "no-watchdog", false, "Skip automatic watchdog installation")
+	serviceInstallCmd.Flags().BoolVar(&noWatchdog, "no-watchdog", false, "Skip automatic watchdog installation and remember the choice (the running agent will not install it either)")
+	serviceInstallCmd.Flags().BoolVar(&watchdogOptIn, "watchdog", false, watchdogOptInUsage)
+	serviceInstallCmd.Flags().BoolVar(&strictWatchdog, "strict-watchdog", false, strictWatchdogUsage)
 	// A failed start returns an error from RunE; usage text would bury it.
 	serviceInstallCmd.SilenceUsage = true
 }
@@ -122,6 +122,13 @@ var serviceInstallCmd = &cobra.Command{
 		if err := os.Chmod(darwinConfigDir, 0700); err != nil {
 			return fmt.Errorf("failed to set permissions on %s: %w", darwinConfigDir, err)
 		}
+
+		// Persist --no-watchdog / --watchdog (or honour a standing opt-out)
+		// before any install side effect: a failed marker write aborts here.
+		skipWatchdog, err := applyWatchdogFlags(defaultWatchdogFlagDeps(nil), noWatchdog, watchdogOptIn)
+		if err != nil {
+			return err
+		}
 		// The binary directory must be root-owned and not group/other
 		// writable — this is exactly what verifyOwnExecutableTrustedIfPrivileged
 		// checks at every privileged startup. EnsureTrustedDirChain walks
@@ -143,7 +150,7 @@ var serviceInstallCmd = &cobra.Command{
 		wasRunning := false
 		if _, err := os.Stat(darwinPlistDst); err == nil {
 			wasRunning = isSystemServiceRunning()
-			if stopErr := exec.Command("launchctl", "unload", darwinPlistDst).Run(); stopErr != nil {
+			if stopErr := procspawn.Command("launchctl", "unload", darwinPlistDst).Run(); stopErr != nil {
 				fmt.Fprintf(os.Stderr, "Warning: failed to stop existing service: %v\n", stopErr)
 			} else {
 				fmt.Println("Stopped existing Breeze Agent service.")
@@ -281,7 +288,8 @@ var serviceInstallCmd = &cobra.Command{
 			fmt.Printf("  3. Status:  sudo breeze-agent service status\n")
 			fmt.Printf("  4. Logs:    tail -f %s/agent.log\n", darwinLogDir)
 		}
-		if !noWatchdog {
+		var watchdogExit error
+		if !skipWatchdog {
 			// Describe the service state we actually left behind. This line
 			// used to assert "installed and running" unconditionally, which
 			// before #5252 was never true on this platform and is still not
@@ -306,15 +314,18 @@ var serviceInstallCmd = &cobra.Command{
 						"  1. Re-run `sudo breeze-agent service install` (will retry the download).\n"+
 						"  2. Download %s manually, place it next to breeze-agent,\n"+
 						"     then run `sudo breeze-watchdog service install`.\n"+
-						"  3. To skip the watchdog entirely, use `--no-watchdog`.\n",
+						"  3. To skip the watchdog entirely, use `--no-watchdog`.\n"+
+						watchdogSelfHealHint,
 					err, agentStateLine, watchdogManualDownloadURL(version, runtime.GOOS, runtime.GOARCH, serverURL))
 			}
+			watchdogExit = reportWatchdogBootstrap(err, strictWatchdog, os.Stdout)
 		}
 
 		// Reported last so the watchdog still gets bootstrapped, but reported:
 		// a silent exit 0 on a host whose agent is down is exactly how #5252
-		// went unnoticed until the device showed Offline.
-		return startErr
+		// went unnoticed until the device showed Offline. The agent's start
+		// failure wins over the watchdog outcome (--strict-watchdog → 78).
+		return installExitError(startErr, watchdogExit)
 	},
 }
 
@@ -326,7 +337,7 @@ var serviceUninstallCmd = &cobra.Command{
 			return fmt.Errorf("must run as root (sudo breeze-agent service uninstall)")
 		}
 		if err := uninstallDarwinService(func(name string, args ...string) ([]byte, error) {
-			return exec.Command(name, args...).CombinedOutput()
+			return procspawn.Command(name, args...).CombinedOutput()
 		}); err != nil {
 			return err
 		}
@@ -360,15 +371,15 @@ var serviceStartCmd = &cobra.Command{
 		// Use bootstrap (modern) with fallback to load (legacy)
 		if isLaunchdLoaded(darwinLabel) {
 			// Already loaded, just kick it
-			out, err := exec.Command("launchctl", "kickstart", "system/"+darwinLabel).CombinedOutput()
+			out, err := procspawn.Command("launchctl", "kickstart", "system/"+darwinLabel).CombinedOutput()
 			if err != nil {
 				return fmt.Errorf("failed to start service: %s", strings.TrimSpace(string(out)))
 			}
 		} else {
-			out, err := exec.Command("launchctl", "bootstrap", "system", darwinPlistDst).CombinedOutput()
+			out, err := procspawn.Command("launchctl", "bootstrap", "system", darwinPlistDst).CombinedOutput()
 			if err != nil {
 				// Fallback to legacy load
-				out2, err2 := exec.Command("launchctl", "load", darwinPlistDst).CombinedOutput()
+				out2, err2 := procspawn.Command("launchctl", "load", darwinPlistDst).CombinedOutput()
 				if err2 != nil {
 					return fmt.Errorf("failed to load service: %s / %s",
 						strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
@@ -400,10 +411,10 @@ var serviceStopCmd = &cobra.Command{
 			return nil
 		}
 
-		out, err := exec.Command("launchctl", "bootout", "system/"+darwinLabel).CombinedOutput()
+		out, err := procspawn.Command("launchctl", "bootout", "system/"+darwinLabel).CombinedOutput()
 		if err != nil {
 			// Fallback to legacy unload
-			out2, err2 := exec.Command("launchctl", "unload", darwinPlistDst).CombinedOutput()
+			out2, err2 := procspawn.Command("launchctl", "unload", darwinPlistDst).CombinedOutput()
 			if err2 != nil {
 				return fmt.Errorf("failed to stop service: %s / %s",
 					strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
@@ -430,7 +441,7 @@ var serviceStatusCmd = &cobra.Command{
 		}
 
 		// Get detailed info from launchctl print
-		out, err := exec.Command("launchctl", "print", "system/"+darwinLabel).CombinedOutput()
+		out, err := procspawn.Command("launchctl", "print", "system/"+darwinLabel).CombinedOutput()
 		if err != nil {
 			// Fallback: can't get details but the job is loaded
 			fmt.Println("Service: loaded (unable to retrieve details)")
@@ -492,7 +503,7 @@ func healLaunchdPlists() {
 
 // isLaunchdLoaded checks if the given label is loaded in launchd.
 func isLaunchdLoaded(label string) bool {
-	err := exec.Command("launchctl", "print", "system/"+label).Run()
+	err := procspawn.Command("launchctl", "print", "system/"+label).Run()
 	return err == nil
 }
 
@@ -509,8 +520,8 @@ func ensureDesktopHelpersLoaded() {
 		if uid := consoleUserUID(); uid != "" {
 			domain := "gui/" + uid
 			label := domain + "/com.breeze.desktop-helper-user"
-			if exec.Command("launchctl", "print", label).Run() != nil {
-				out, err := exec.Command("launchctl", "bootstrap", domain, darwinDesktopUserPlistDst).CombinedOutput()
+			if procspawn.Command("launchctl", "print", label).Run() != nil {
+				out, err := procspawn.Command("launchctl", "bootstrap", domain, darwinDesktopUserPlistDst).CombinedOutput()
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "Note: could not bootstrap desktop helper for console user %s: %s\n",
 						uid, strings.TrimSpace(string(out)))
@@ -523,8 +534,8 @@ func ensureDesktopHelpersLoaded() {
 
 	if fileExists(darwinDesktopLoginWindowPlistDst) {
 		lwLabel := "loginwindow/com.breeze.desktop-helper-loginwindow"
-		if exec.Command("launchctl", "print", lwLabel).Run() != nil {
-			out, err := exec.Command("launchctl", "bootstrap", "loginwindow", darwinDesktopLoginWindowPlistDst).CombinedOutput()
+		if procspawn.Command("launchctl", "print", lwLabel).Run() != nil {
+			out, err := procspawn.Command("launchctl", "bootstrap", "loginwindow", darwinDesktopLoginWindowPlistDst).CombinedOutput()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Note: could not bootstrap login-window desktop helper: %s\n",
 					strings.TrimSpace(string(out)))
@@ -539,7 +550,7 @@ func ensureDesktopHelpersLoaded() {
 // or empty string if no one is logged in (e.g., the login window is showing,
 // where /dev/console is owned by root).
 func consoleUserUID() string {
-	out, err := exec.Command("stat", "-f", "%u", "/dev/console").Output()
+	out, err := procspawn.Command("stat", "-f", "%u", "/dev/console").Output()
 	if err != nil {
 		return ""
 	}
@@ -564,7 +575,7 @@ func bootstrapDesktopHelperPlists() {
 	// into that user's GUI session so it can access the display immediately.
 	if uid := os.Getenv("SUDO_UID"); uid != "" {
 		domain := "gui/" + uid
-		out, err := exec.Command("launchctl", "bootstrap", domain, darwinDesktopUserPlistDst).CombinedOutput()
+		out, err := procspawn.Command("launchctl", "bootstrap", domain, darwinDesktopUserPlistDst).CombinedOutput()
 		if err != nil {
 			// Not fatal — kickstart will retry on next heartbeat.
 			fmt.Fprintf(os.Stderr, "Note: could not bootstrap desktop helper for user %s (will retry on heartbeat): %s\n",
@@ -579,10 +590,10 @@ func bootstrapDesktopHelperPlists() {
 	// Bootstrap the login-window helper (covers login screen remote access).
 	// Use kickstart first (stable interface), fall back to bootstrap.
 	const loginWindowLabel = "loginwindow/com.breeze.desktop-helper-loginwindow"
-	if err := exec.Command("launchctl", "kickstart", "-k", loginWindowLabel).Run(); err == nil {
+	if err := procspawn.Command("launchctl", "kickstart", "-k", loginWindowLabel).Run(); err == nil {
 		fmt.Println("Login-window desktop helper kickstarted.")
 	} else {
-		out, err2 := exec.Command("launchctl", "bootstrap", "loginwindow", darwinDesktopLoginWindowPlistDst).CombinedOutput()
+		out, err2 := procspawn.Command("launchctl", "bootstrap", "loginwindow", darwinDesktopLoginWindowPlistDst).CombinedOutput()
 		if err2 != nil {
 			fmt.Fprintf(os.Stderr, "Note: could not start login-window desktop helper: %s\n",
 				strings.TrimSpace(string(out)))
@@ -602,57 +613,38 @@ func ensureDarwinBreezeGroup() error {
 	return nil
 }
 
-// ensureDarwinBreezeGroupConsoleMembers adds every logged-in GUI user to the
-// breeze group so their desktop helper can dial the 0660 root:breeze IPC socket.
+// ensureDarwinBreezeGroupConsoleMembers puts every account with a graphical
+// login session in the breeze group so its desktop helper can dial the 0660
+// root:breeze IPC socket. The rule is sessionbroker.ReconcileIPCGroupMembers,
+// shared with the daemon and (in shell) the installers. This one-shot command
+// does not remove anyone: a removal needs two complete answers some minutes
+// apart in one process, which only the daemon sees.
 //
-// Non-fatal by design: failing the whole install because one console user could
-// not be resolved would be worse than an install that works for everyone else,
-// and the daemon retries this on every helper (re)start anyway.
+// Non-fatal by design: failing the whole install because one account could not
+// be resolved would be worse than an install that works for everyone else, and
+// the daemon re-applies this on every helper (re)start anyway.
 func ensureDarwinBreezeGroupConsoleMembers() {
-	for _, username := range darwinConsoleUsernames() {
-		added, err := sessionbroker.EnsureIPCGroupMember(username)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not add %s to the %s group (%v); that user's desktop helper will be denied the agent socket\n",
-				username, sessionbroker.IPCGroupName, err)
-			continue
-		}
-		if added {
-			fmt.Printf("Added %s to the %s group for desktop-helper socket access\n", username, sessionbroker.IPCGroupName)
-		}
-	}
-}
-
-// darwinConsoleUsernames lists the usernames with a GUI (loginwindow) session,
-// excluding root and system/service accounts.
-func darwinConsoleUsernames() []string {
-	out, err := exec.Command("ps", "-axo", "uid=,comm=").Output()
+	res, err := sessionbroker.ReconcileIPCGroupMembersOnHost()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not enumerate GUI sessions for %s group membership: %v\n",
+		fmt.Fprintf(os.Stderr, "Warning: could not read the graphical login sessions for %s group membership: %v\n",
 			sessionbroker.IPCGroupName, err)
-		return nil
+		return
 	}
-	var names []string
-	seen := map[string]bool{}
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) < 2 {
-			continue
-		}
-		if !strings.Contains(strings.ToLower(fields[len(fields)-1]), "loginwindow") {
-			continue
-		}
-		uid, err := strconv.Atoi(fields[0])
-		// macOS assigns human accounts UIDs from 500 up; below that are system
-		// and service accounts, which never run a Breeze desktop helper.
-		if err != nil || uid < 500 {
-			continue
-		}
-		u, err := user.LookupId(fields[0])
-		if err != nil || seen[u.Username] {
-			continue
-		}
-		seen[u.Username] = true
-		names = append(names, u.Username)
+	for _, name := range res.Added {
+		fmt.Printf("Added %s to the %s group for desktop-helper socket access\n", name, sessionbroker.IPCGroupName)
 	}
-	return names
+	for _, name := range res.Removed {
+		fmt.Printf("Removed %s from the %s group: no graphical login session\n", name, sessionbroker.IPCGroupName)
+	}
+	for _, o := range res.Refused {
+		fmt.Fprintf(os.Stderr, "Warning: uid %d has a graphical login session but cannot join the %s group (%s); its desktop helper will be refused the agent socket\n",
+			o.UID, sessionbroker.IPCGroupName, o.Reason)
+	}
+	for _, uid := range res.Unconfirmed {
+		fmt.Fprintf(os.Stderr, "Warning: the session list names uid %d, for whom launchd holds no graphical session; not adding it to the %s group\n",
+			uid, sessionbroker.IPCGroupName)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintf(os.Stderr, "Warning: %v\n", w)
+	}
 }

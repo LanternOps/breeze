@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource } from './schemas';
+import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource } from './schemas';
+import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 
 // SR2-09: mfaVerifySchema must accept a 6-digit TOTP/SMS code OR the
 // `XXXX-XXXX` recovery-code form, and the `method` enum must include
@@ -104,9 +105,54 @@ describe('mfaStepUpSchema operation field', () => {
     })).toThrow();
   });
 
+  // #12956 W02 (R9): acknowledging Wisp failures needs a proven second factor
+  // bound to the exact attempts shown, so it is client-requestable with a
+  // resource binding (the strict schema is tested in mfaStepUpGrant.test.ts).
+  it('accepts wisp_acknowledge_failures with its attempts resource', () => {
+    const resource = {
+      orgId: '00000000-0000-4000-8000-000000000041',
+      opKey: 'manage_services:restart',
+      attempts: [{ intentId: '00000000-0000-4000-8000-000000000042', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+      reason: 'Restarted it by hand',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures', resource });
+    expect(parsed.operation).toBe('wisp_acknowledge_failures');
+    expect(parsed.resource).toEqual(resource);
+    const operation: StepUpOperation = 'wisp_acknowledge_failures';
+    expect(operation).toBe('wisp_acknowledge_failures');
+  });
+
+  // #12956 W03b (B22): a policy-authorised attempt that could not be
+  // confirmed is acknowledged through the same step-up with kind `unconfirmed`.
+  it('accepts an unconfirmed attempt in the wisp_acknowledge_failures resource, and no other kind', () => {
+    const resource = {
+      orgId: '00000000-0000-4000-8000-000000000041',
+      opKey: 'manage_services:restart',
+      attempts: [{ intentId: '00000000-0000-4000-8000-000000000043', kind: 'unconfirmed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+      reason: 'Checked the device by hand',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures', resource });
+    expect(parsed.resource).toEqual(resource);
+    expect(() => mfaStepUpSchema.parse({
+      method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures',
+      resource: { ...resource, attempts: [{ ...resource.attempts[0], kind: 'withdrawn' }] },
+    })).toThrow();
+  });
+
   it('rejects unknown operations', () => {
     expect(() =>
       mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'admin_takeover' })
+    ).toThrow();
+  });
+
+  // #10650: removing the authenticator app is provable by a passkey or the
+  // authenticator itself. A recovery code can only ever mint delete_passkey;
+  // SMS is refused by the /mfa/step-up handler (it is a valid schema shape).
+  it('accepts remove_totp for totp and passkey, never for a recovery code', () => {
+    expect(mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'remove_totp' }).operation).toBe('remove_totp');
+    expect(mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'remove_totp' }).operation).toBe('remove_totp');
+    expect(() =>
+      mfaStepUpSchema.parse({ method: 'recovery', code: 'ABCD-1234', operation: 'remove_totp', passkeyId: '10000000-0000-4000-8000-000000000009' })
     ).toThrow();
   });
 
@@ -133,12 +179,15 @@ describe('mfaStepUpSchema operation field', () => {
     ).toThrow();
   });
 
-  // The typed restore confirmation is minted only by POST
-  // /backup/restore-confirmations after the device name was typed.
-  it('rejects backup_unattested_restore_typed — restore-confirmation mint only, never client-requestable', () => {
+  // An unattested restore is confirmed only with a proven second factor
+  // (operation backup_unattested_restore); there is no other grant for it.
+  it('rejects backup_unattested_restore_typed — not a step-up operation', () => {
     expect(() =>
       mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'backup_unattested_restore_typed' })
     ).toThrow();
+    // @ts-expect-error -- not a grant operation, so no grant for it can be minted or consumed
+    const removed: StepUpOperation = 'backup_unattested_restore_typed';
+    expect(removed).toBe('backup_unattested_restore_typed');
   });
 
   // RMM-QA-176 D11 (T12): entering/extending device maintenance mode is a
@@ -192,6 +241,72 @@ describe('mfaStepUpSchema operation field', () => {
     }).success).toBe(false);
   });
 
+  it.each([
+    ['autopay_charge_now', { invoiceId: '00000000-0000-4000-8000-000000000010' }],
+    ['partner_payment_settings_update', { partnerId: '00000000-0000-4000-8000-000000000020',
+      settings: { remindersEnabled: true, feeAttestation: { acquirerAndNetworksNotified30DaysAgo: true, doesNotExceedAcceptanceCost: true } } }],
+    ['autopay_request_recipient', { orgIds: ['00000000-0000-4000-8000-000000000030'], recipientOverride: 'accounts@example.test', mode: 'reauthorize' }],
+    ['org_payment_settings_update', { orgId: '00000000-0000-4000-8000-000000000040',
+      settings: { autopayCapEnabled: true, autopayCapAmount: '500.00', autopayCapCurrency: 'USD', reminderRepeatDays: null } }],
+    ['device_force_reboot', { deviceId: '00000000-0000-4000-8000-000000000050' }],
+  ] as const)('accepts %s with its resource binding, unchanged', (operation, resource) => {
+    const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation, resource });
+    expect(parsed.operation).toBe(operation);
+    expect(parsed.resource).toEqual(resource);
+  });
+
+  // #8318 §8: the reattach binding parses whole through the coarse union (it
+  // is first and strict, so no other member swallows or trims it).
+  const reattachResource = {
+    sourceDeviceId: '00000000-0000-4000-8000-000000000060',
+    targetDeviceId: '00000000-0000-4000-8000-000000000061',
+    targetVersion: 'a'.repeat(43),
+    evidenceLevel: 'hint',
+    restoreDecommissioned: true,
+  } as const;
+
+  it('accepts device_reattach with its resource binding, unchanged', () => {
+    const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'device_reattach', resource: reattachResource });
+    expect(parsed.operation).toBe('device_reattach');
+    expect(parsed.resource).toEqual(reattachResource);
+  });
+
+  it.each([
+    ['an extra key', { ...reattachResource, targetOrgId: '00000000-0000-4000-8000-000000000062' }],
+    ['a non-uuid source', { ...reattachResource, sourceDeviceId: 'nope' }],
+    ['a raw agent id instead of the opaque version', { ...reattachResource, targetVersion: undefined, targetAgentId: 'a'.repeat(64) }],
+    ['a version that is not a MAC', { ...reattachResource, targetVersion: 'short' }],
+    ['an unknown evidence level', { ...reattachResource, evidenceLevel: 'tpm' }],
+    ['no restore choice', { ...reattachResource, restoreDecommissioned: undefined }],
+  ])('rejects a device_reattach binding with %s', (_label, resource) => {
+    expect(deviceReattachStepUpResource.safeParse(resource).success).toBe(false);
+  });
+
+  // #9380 review: pin `.strict()` on the force-reboot binding directly. The
+  // union-order test below cannot do it: that one passes if EITHER the member
+  // order or the strictness protects the richer bindings, so it stays green
+  // when only `.strict()` is removed. Both tests are load-bearing — this one
+  // for strictness, the one below for position — so neither is redundant.
+  it('rejects a force-reboot binding that carries any key besides deviceId', () => {
+    expect(forceRebootStepUpResource.safeParse({ deviceId: '00000000-0000-4000-8000-000000000010' }).success).toBe(true);
+    expect(forceRebootStepUpResource.safeParse({
+      deviceId: '00000000-0000-4000-8000-000000000010',
+      targetOrgId: '00000000-0000-4000-8000-000000000020',
+    }).success).toBe(false);
+  });
+
+  // #8729: the force-reboot binding is a bare { deviceId }. It is strict and
+  // last in the union, so a richer device binding never collapses onto it.
+  it('keeps a move-org resource whole now that a { deviceId }-only binding exists', () => {
+    const resource = {
+      deviceId: '00000000-0000-4000-8000-000000000010',
+      targetOrgId: '00000000-0000-4000-8000-000000000020',
+      targetSiteId: '00000000-0000-4000-8000-000000000030',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'device_move_org', resource });
+    expect(parsed.resource).toEqual(resource);
+  });
+
   it('accepts device_move_org with a move-org resource binding', () => {
     const parsed = mfaStepUpSchema.parse({
       method: 'totp',
@@ -235,5 +350,58 @@ describe('mfaStepUpSchema operation field', () => {
         },
       })
     ).toThrow();
+  });
+});
+
+describe('caller verification administrative step-up', () => {
+  const resource = {
+    orgId: '11111111-1111-4111-8111-111111111111',
+    entraTenantId: 'tenant',
+    entraOid: 'oid',
+    reason: 'Confirmed offboarding request',
+  };
+  it('accepts the operation and rejects a short, long or extra-field resource', () => {
+    const body = { method: 'totp', code: '123456', operation: 'caller_verification_administrative_disable', resource };
+    expect(mfaStepUpSchema.safeParse(body).success).toBe(true);
+    expect(callerVerificationAdministrativeStepUpResource.safeParse(resource).success).toBe(true);
+    expect(callerVerificationAdministrativeStepUpResource.safeParse({ ...resource, reason: 'short' }).success).toBe(false);
+    expect(callerVerificationAdministrativeStepUpResource.safeParse({ ...resource, reason: 'x'.repeat(2001) }).success).toBe(false);
+    expect(callerVerificationAdministrativeStepUpResource.safeParse({ ...resource, extra: 1 }).success).toBe(false);
+  });
+  it('trims the reason before measuring it', () => {
+    expect(callerVerificationAdministrativeStepUpResource.safeParse({ ...resource, reason: `   ${'a'.repeat(10)}   ` }).success).toBe(false);
+  });
+});
+
+describe('recovery secret step-ups', () => {
+  const reveal = { deviceId: '00000000-0000-4000-8000-000000000070', keyId: '00000000-0000-4000-8000-000000000071' };
+  const mints = [
+    { kind: 'bmr_token', snapshotId: '00000000-0000-4000-8000-000000000072' },
+    { kind: 'bmr_recovery', snapshotId: '00000000-0000-4000-8000-000000000072' },
+    { kind: 'bmr_recovery_code', recoveryId: '00000000-0000-4000-8000-000000000073' },
+  ] as const;
+
+  it('accepts recovery_key_reveal with its { deviceId, keyId } binding, unchanged', () => {
+    const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'recovery_key_reveal', resource: reveal });
+    expect(parsed.operation).toBe('recovery_key_reveal');
+    expect(parsed.resource).toEqual(reveal);
+  });
+
+  it.each(mints)('accepts recovery_credential_mint with a %o binding, unchanged', (resource) => {
+    const parsed = mfaStepUpSchema.parse({ method: 'sms', code: '123456', operation: 'recovery_credential_mint', resource });
+    expect(parsed.operation).toBe('recovery_credential_mint');
+    expect(parsed.resource).toEqual(resource);
+  });
+
+  it('rejects a reveal binding with an extra key or a non-uuid id', () => {
+    expect(recoveryKeyRevealStepUpResource.safeParse(reveal).success).toBe(true);
+    expect(recoveryKeyRevealStepUpResource.safeParse({ ...reveal, extra: 1 }).success).toBe(false);
+    expect(recoveryKeyRevealStepUpResource.safeParse({ ...reveal, keyId: 'nope' }).success).toBe(false);
+  });
+
+  it('rejects a mint binding with an unknown kind, a mismatched target or an extra key', () => {
+    expect(recoveryCredentialMintStepUpResource.safeParse({ kind: 'bmr_media', snapshotId: mints[0].snapshotId }).success).toBe(false);
+    expect(recoveryCredentialMintStepUpResource.safeParse({ kind: 'bmr_token', recoveryId: mints[2].recoveryId }).success).toBe(false);
+    expect(recoveryCredentialMintStepUpResource.safeParse({ ...mints[0], extra: 1 }).success).toBe(false);
   });
 });

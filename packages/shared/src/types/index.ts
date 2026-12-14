@@ -4,6 +4,7 @@
 
 import type { EmailTemplateId } from '../utils/emailTemplates';
 import type { AiApprovalSettings } from '../validators/aiApprovalSettings';
+import type { FlowLimitsSettings } from '../validators/flowBudgets';
 
 export * from './auth';
 export * from './deviceOptions';
@@ -12,16 +13,20 @@ export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
 export * from './scriptProposals';
 export * from './backupHealth';
+export * from './backupActiveJob';
 export * from './edr';
 export * from './aiModelRegistry';
 export * from './aiModelQuality';
+export * from './hourBlock';
+export * from './remoteSessionEndReason';
+export * from './deviceGroupExecution';
 
 // ============================================
 // Multi-Tenancy Types
 // ============================================
 
 export type PartnerType = 'msp' | 'enterprise' | 'internal';
-export type PlanType = 'free' | 'pro' | 'enterprise' | 'unlimited';
+export type PlanType = (typeof PARTNER_PLANS)[number];
 export type OrgType = 'customer' | 'internal';
 // `offboarding` (#2774): terminal-intent drain state — users locked out, agents
 // kept authenticated (self_uninstall-only) until drained, then auto-`churned`.
@@ -221,6 +226,12 @@ export type VpnProvider =
   | 'zerotier'
   | 'openvpn'
   | 'cloudflare-warp'
+  // Enterprise VPN / SSE clients (#8763).
+  | 'zscaler'
+  | 'globalprotect'
+  | 'cisco-secure-client'
+  | 'forticlient'
+  | 'netskope'
   | 'generic';
 
 /** How the agent recognized the VPN — a raw signal, not a trust ranking. */
@@ -252,6 +263,16 @@ export interface VpnPresence {
   reportedAt: string;
 }
 
+/**
+ * Why a newly enrolled (source) device was flagged as a probable reinstall of
+ * an older record (`devices.possible_replacement_reason`, #8318 §7.3):
+ * `hostname` (the #2764 collision path or a partner-wide hostname match),
+ * `hardware` (SMBIOS system UUID or serial + manufacturer), `tpm` (reserved for
+ * TPM endorsement-key continuity, wave T2). Ranked tpm > hardware > hostname.
+ */
+export const POSSIBLE_REPLACEMENT_REASONS = ['hostname', 'hardware', 'tpm'] as const;
+export type PossibleReplacementReason = (typeof POSSIBLE_REPLACEMENT_REASONS)[number];
+
 export interface DeviceHardware {
   deviceId: string;
   cpuModel: string | null;
@@ -261,12 +282,16 @@ export interface DeviceHardware {
   diskTotalGb: number | null;
   gpuModel: string | null;
   serialNumber: string | null;
+  /** SMBIOS system SKU (the HP product number); null until reported. */
+  productSku: string | null;
   manufacturer: string | null;
   model: string | null;
   motherboardManufacturer: string | null;
   motherboardProduct: string | null;
   motherboardVersion: string | null;
   biosVersion: string | null;
+  /** SMBIOS system UUID, canonical lower-case form; a reinstall hint (#8318). */
+  systemUuid: string | null;
   /** Memory summary (#5351); all null until the agent reports slot inventory. */
   memorySlotsTotal: number | null;
   memoryMaxCapacityMb: number | null;
@@ -341,7 +366,8 @@ export interface DeviceMetrics {
 
 export interface DeviceGroup {
   id: string;
-  orgId: string;
+  orgId: string | null;
+  partnerId: string | null;
   siteId: string | null;
   name: string;
   type: DeviceGroupType;
@@ -436,6 +462,20 @@ export type ExecutionStatus = typeof EXECUTION_STATUSES[number];
 
 export const CANCEL_STATES = ['requested', 'confirmed', 'unconfirmed', 'failed'] as const;
 export type CancelState = typeof CANCEL_STATES[number];
+
+/**
+ * #13159 — a run that was cancelled while it was still `pending`/`queued`
+ * never reached the device: nothing started, nothing ran, so it has no
+ * duration and no exit data. `cancelPrevStatus` is the status the row held
+ * when the stop was requested (`script_executions.cancel_prev_status`); a run
+ * stopped while `running` keeps the "stopped on the device" wording.
+ */
+export function isCancelledBeforeDelivery(
+  status: ExecutionStatus | string | null | undefined,
+  cancelPrevStatus: ExecutionStatus | string | null | undefined,
+): boolean {
+  return status === 'cancelled' && (cancelPrevStatus === 'pending' || cancelPrevStatus === 'queued');
+}
 // 'automation' is read-only provenance: only the automation runtime mints it
 // (#3162), never an API caller — the execute-script request schema deliberately
 // still accepts only the first four.
@@ -477,6 +517,7 @@ export interface ScriptExecution {
   createdAt: Date;
   cancelRequestedAt?: string | null;
   cancelState?: CancelState | null;
+  cancelPrevStatus?: ExecutionStatus | null;
   cancelledBy?: string | null;
   cancelCommandId?: string | null;
 }
@@ -487,8 +528,10 @@ export interface ScriptExecution {
 
 export type AutomationTriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
 export type AutomationOnFailure = 'stop' | 'continue' | 'notify';
+// `skipped` (#9900 A1a): a slot that deliberately did not run; the reason is
+// an AUTOMATION_RUN_SKIP_REASONS value.
 export const AUTOMATION_RUN_STATUSES = [
-  'running', 'completed', 'failed', 'partial', 'cancelled',
+  'running', 'completed', 'failed', 'partial', 'cancelled', 'skipped',
 ] as const;
 export type AutomationRunStatus = typeof AUTOMATION_RUN_STATUSES[number];
 export type PolicyEnforcement = 'monitor' | 'warn' | 'enforce';
@@ -532,7 +575,7 @@ export interface Policy {
 // Alert Types
 // ============================================
 
-import { ACTOR_TYPES, AUDIT_RESULTS, NOTIFICATION_CHANNEL_TYPES } from '../constants';
+import { ACTOR_TYPES, AUDIT_RESULTS, NOTIFICATION_CHANNEL_TYPES, PARTNER_PLANS } from '../constants';
 
 export type AlertSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'suppressed' | 'dismissed';
@@ -556,10 +599,21 @@ export interface AlertRule {
   updatedAt: Date;
 }
 
-export interface Alert {
+export type AlertOwnerKind = 'device' | 'topology_site' | 'backup_workload';
+
+export interface AlertSubject {
+  ownerKind: AlertOwnerKind;
+  owner: { kind: AlertOwnerKind; ref: string | null } | null;
+  ownerLabel: string;
+  subjectName: string;
+}
+
+export interface Alert extends AlertSubject {
   id: string;
-  ruleId: string;
-  deviceId: string;
+  ruleId: string | null;
+  deviceId: string | null;
+  ownerRef: string | null;
+  topologySiteId?: string | null;
   orgId: string;
   status: AlertStatus;
   severity: AlertSeverity;
@@ -628,13 +682,6 @@ export interface AuditLog {
 
 export type DateFormat = 'MM/DD/YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD';
 export type TimeFormat = '12h' | '24h';
-export type BusinessHoursPreset = '24/7' | 'business' | 'extended' | 'custom';
-
-export interface DaySchedule {
-  start: string;
-  end: string;
-  closed?: boolean;
-}
 
 export interface InheritableSecuritySettings {
   minLength?: number;
@@ -696,12 +743,11 @@ export interface InheritableEventLogSettings {
 
 export interface InheritableDefaultSettings {
   policyDefaults?: Record<string, string>;
+  /** Org level only: a `device_groups.id` (static group) applied at enrollment (#9617). */
   deviceGroup?: string;
-  alertThreshold?: string;
   autoEnrollment?: {
     enabled: boolean;
     requireApproval: boolean;
-    sendWelcome: boolean;
   };
   agentUpdatePolicy?: string;
   maintenanceWindow?: string;
@@ -727,6 +773,8 @@ export interface InheritableDefaultSettings {
 
 export interface InheritableBrandingSettings {
   logoUrl?: string;
+  /** Partner-wide PNG data URL shown in the Assist tray. Send null to clear it. */
+  trayIconUrl?: string | null;
   primaryColor?: string;
   secondaryColor?: string;
   theme?: 'light' | 'dark' | 'system';
@@ -787,20 +835,25 @@ export interface EffectiveOrgSettings {
   locked: string[];
 }
 
+/** `partners.settings.networkProxy` (#8155). Partner-only: there is no org override. */
+export interface PartnerNetworkProxySettings {
+  dedicatedTunnelOrigin?: boolean;
+}
+
 export interface PartnerSettings {
   timezone?: string;
   dateFormat?: DateFormat;
   timeFormat?: TimeFormat;
   language?: SupportedLocale;
-  businessHours?: {
-    preset: BusinessHoursPreset;
-    custom?: Record<string, DaySchedule>;
-  };
   contact?: {
     name?: string;
     email?: string;
     phone?: string;
     website?: string;
+    /** Shown to a person on their device; blank uses `phone`. Max 50. */
+    supportPhone?: string;
+    /** Shown to a person on their device; blank uses `email`. Max 255. */
+    supportEmail?: string;
   };
   address?: {
     street1?: string;
@@ -821,11 +874,19 @@ export interface PartnerSettings {
   // override lives at the same key on organizations.settings; the org wins.
   // Resolved only by resolveAiApprovalTimeout (validators/aiApprovalSettings).
   aiApprovals?: AiApprovalSettings;
+  // Tool Catalog W05 (#5220) — partner DEFAULT flow caps. Org override lives
+  // at the same key on organizations.settings and may only LOWER these.
+  // Resolved only by resolveFlowLimits (apps/api services/flows/flowLimits.ts);
+  // written only by PUT /api/v1/flows/limits.
+  flows?: FlowLimitsSettings;
   // Partner-level preferred order of organization IDs. The org list endpoint
   // returns matching orgs in this order; orgs not present in the array
   // (newly created or stale entries) are appended in createdAt order.
   organizationOrder?: string[];
   remoteAccessProviders?: InheritableRemoteAccessSettings;
+  // Network Proxy transport (#8155). Partner-only; resolved by
+  // tunnelOriginOptInFromSettings (utils/networkProxyOptIn.ts).
+  networkProxy?: PartnerNetworkProxySettings;
   emailTemplates?: Partial<Record<EmailTemplateId, {
     subject?: string | null;
     heading?: string | null;
@@ -862,6 +923,7 @@ export * from './snmp';
 // ============================================
 
 export * from './discovery';
+export * from './discoveryNetworkGate';
 
 // ============================================
 // Filter System Types
@@ -880,6 +942,8 @@ export * from './aiAgentRuns';
 export * from './aiAgentSchedules';
 export * from './aiToolDomains';
 export * from './aiOperator';
+export * from './wispProvenance';
+export * from './aiOperatorRecipes';
 export * from './aiOrigin';
 export * from './orgNarrativeReport';
 export * from './fleetDesign';
@@ -890,8 +954,13 @@ export * from './devicePatchApproval';
 export * from './deviceFunction';
 export * from './sendingDomains';
 export * from './ticketTriage';
+export * from './ticketWork';
+export * from './ticketReply';
+export * from './ticketLinkProvenance';
+export * from './contactOrigin';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
+export * from './aiAgentImpactHelpdesk';
 
 // ============================================
 // Billing Enum SSOT
@@ -938,6 +1007,7 @@ export * from './portalService';
 
 export * from './loginContext';
 export * from './ssoDiscovery';
+export * from './ssoPresets';
 export * from './publicQuote';
 
 // ============================================
@@ -981,6 +1051,7 @@ export * from './topologyDiagnostics';
 
 // Physical topology collection contracts (M2 #5998)
 export * from './topologyPhysical';
+export * from './topologyUnifiV2';
 
 // Interface measurement telemetry contracts (M3 #5999)
 export * from './topologyTelemetry';
@@ -991,12 +1062,15 @@ export * from './topologyInvestigation';
 export * from './topologyAi';
 
 export * from './securityScan';
+export * from './yara';
+export * from './securityScanSweep';
 
 // Metric anomaly episodes (spec 2026-09-21)
 export * from './metricAnomalyEpisodes';
 
 // Business reports (#3198 W02)
 export * from './businessReports';
+export * from './ticketSlaPerformance';
 
 // ============================================
 // Backup Status Report (Backup Provider Integration W05)
@@ -1005,3 +1079,26 @@ export * from './businessReports';
 export * from './backupStatusReport';
 export * from './aiModelChoices';
 export * from './autopay';
+
+// Windows System Restore checkpoint requests (#4609 W05)
+export * from './restorePoint';
+
+// Wisp memory blocks (#9906 W03)
+export * from './wispMemory';
+export * from './wispConcerns';
+export * from './wispAutonomy';
+export * from './wispTrust';
+export * from './wispActivity';
+export * from './wispTimeline';
+export * from './wispCheckIns';
+export * from './wisp';
+
+// Configuration policy applies-to summary (#12306 W01a)
+export * from './configPolicyAppliesTo';
+
+// Disk space over time: volume history and forecast (#13090 W09)
+export * from './volumeHistory';
+
+// Network printer fleet and usage responses (#13085 W02)
+export * from './networkPrinters';
+export * from './deviceList';

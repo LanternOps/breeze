@@ -11,9 +11,11 @@
  */
 
 import {
+  bucketForBackupRow,
   deriveBackupHealth,
   mapBackupJobStatus,
   worstBackupStatus,
+  BACKUP_STATUS_BUCKET_IDS,
   EXTERNAL_BACKUP_STATUSES,
   type BackupHealthRow,
   type BackupHealthSummary,
@@ -24,6 +26,7 @@ import { getBackupProvider } from './backupProviders/registry';
 import { compareRowKeys } from './backupHealthCursor';
 
 export type BackupJobStatus =
+  | 'checkpointed'
   | 'pending'
   | 'running'
   | 'completed'
@@ -56,6 +59,7 @@ export interface BreezeLegRow {
   deviceRole: string | null;
   deviceStatus: string;
   /** Status of the device's newest RUN (latestBackupRunOrderBy), null when it has none. */
+  seed?: BackupHealthRow['seed'];
   jobStatus: BackupJobStatus | null;
   lastSessionAt: Date | string | null;
   /** coalesce(completed_at, started_at) of the newest RESTORABLE run (D-06). */
@@ -65,6 +69,10 @@ export interface BreezeLegRow {
   totalSize: number | string | null;
   errorsCount: number | null;
   hasJobs: boolean;
+  /** Newest non-simulated test_restore verification (coalesce(completed_at,
+   *  started_at)) and its status; null when the device was never test-restored. */
+  lastTestRestoreAt: Date | string | null;
+  lastTestRestoreStatus: string | null;
 }
 
 export interface ProviderLegRow {
@@ -77,7 +85,7 @@ export interface ProviderLegRow {
   name: string;
   computerName: string | null;
   osType: 'workstation' | 'server' | 'unknown';
-  accountType: 'backup_manager' | 'm365' | 'unknown';
+  accountType: 'backup_manager' | 'm365' | 'gws' | 'unknown';
   dataSources: string[];
   status: ExternalBackupStatus;
   lastSessionAt: Date | string | null;
@@ -95,6 +103,9 @@ export interface ProviderLegRow {
   connectionIsActive: boolean | null;
   connectionLastSyncAt: Date | string | null;
   connectionSyncIntervalMinutes: number | null;
+  verifiedBootableAt: Date | string | null;
+  verifiedBootable: boolean | null;
+  verifiedBootableFailedChecks: string[] | null;
 }
 
 export interface ConnectionFreshness {
@@ -151,7 +162,7 @@ export function invertBackupJobStatus(
     case 'failed':
       return { jobStatuses: ['failed'], matchNoJobs: false };
     case 'in_progress':
-      return { jobStatuses: ['running', 'pending'], matchNoJobs: false };
+      return { jobStatuses: ['running', 'pending', 'checkpointed'], matchNoJobs: false };
     case 'interrupted':
       return { jobStatuses: ['cancelled'], matchNoJobs: false };
     case 'no_backups':
@@ -224,10 +235,17 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     status,
     lastSuccessAt,
     errorsCount,
+    seed: row.seed,
+    // #13546: only a STARTED job is supervised. The stale reaper fails a
+    // running job that goes quiet or stops transferring; a `pending` one
+    // (also mapped to in_progress) may be a catch-up waiting on an offline
+    // device, so it keeps the recency verdict.
+    runIsSupervised: row.jobStatus === 'running',
     now: opts.now,
   });
   return {
     key: row.key,
+    seed: row.seed ? { ...row.seed, lastCheckpointAt: toIso(row.seed.lastCheckpointAt) } : null,
     source: 'breeze',
     providerKey: null,
     providerLabel: null,
@@ -255,6 +273,11 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     dataSources: [],
     history28d: [],
     agentOnline: row.deviceStatus === 'online',
+    verifiedBootableAt: null,
+    verifiedBootable: null,
+    verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: toIso(row.lastTestRestoreAt),
+    lastTestRestoreStatus: row.lastTestRestoreStatus,
   };
 }
 
@@ -279,6 +302,7 @@ export function toProviderHealthRow(
   );
   return {
     key: row.key,
+    seed: null,
     source: 'provider',
     providerKey: row.provider,
     providerLabel: providerLabelFor(row.provider, {
@@ -293,7 +317,7 @@ export function toProviderHealthRow(
     name: row.name,
     computerName: row.computerName,
     osType: row.osType,
-    accountType: row.accountType === 'm365' ? 'm365' : 'endpoint',
+    accountType: row.accountType === 'm365' || row.accountType === 'gws' ? row.accountType : 'endpoint',
     status: row.status,
     // Stale evidence is not a verdict. The status and timestamps stay as last
     // observed so the UI can still say WHAT it last saw and WHEN, but the
@@ -310,6 +334,12 @@ export function toProviderHealthRow(
     dataSources: row.dataSources ?? [],
     history28d: [],
     agentOnline: row.breezeDeviceId ? row.deviceStatus === 'online' : null,
+    verifiedBootableAt: toIso(row.verifiedBootableAt),
+    verifiedBootable: row.verifiedBootable,
+    verifiedBootableFailedChecks: row.verifiedBootableFailedChecks,
+    // A vendor row has no Breeze test restore.
+    lastTestRestoreAt: null,
+    lastTestRestoreStatus: null,
   };
 }
 
@@ -356,6 +386,53 @@ export function foldJobsIntoDays(
   return days;
 }
 
+/**
+ * Turn the provider ledger into per-day cells (#12025).
+ *
+ * A ledger row is an OBSERVATION: "a poll on this day saw the device's
+ * last-session status as X" (schema `backupProviderDeviceHistory`). The status
+ * belongs to the last session, whenever that ran. A device whose last session
+ * completed on Mar 23 gets a `completed` row for every day it is polled after
+ * that. Reading those rows as sessions painted a months-stale device green
+ * every day.
+ *
+ * A `completed` observation counts as a green day only when a success
+ * timestamp falls on that UTC day. The evidence is the `lastSuccessAt` of every
+ * ledger row, plus the device's current one. Taking it from every row, not just
+ * the day's own, credits a late-night session first seen by the next morning's
+ * poll to the day it ran. A `completed` day without that evidence is a missed
+ * day, `no_backups`, the status that already means "no backup here" in the bar.
+ *
+ * Today is left unobserved rather than missed, because the day's run may still
+ * be ahead. The first-party leg also shows today grey until a job lands.
+ *
+ * Other statuses are kept as observed. They do not claim a fresh success, so
+ * they cannot paint a day green. Because this works on the rows already
+ * stored, ledger rows written before this fix are read correctly too, with no
+ * backfill.
+ */
+export function foldProviderLedgerIntoDays(
+  ledger: ReadonlyArray<{ day: string; status: ExternalBackupStatus; lastSuccessAt: Date | string | null }>,
+  current: { lastSuccessAt: Date | string | null; today: string },
+): Map<string, ExternalBackupStatus> {
+  const successDays = new Set<string>();
+  for (const at of [current.lastSuccessAt, ...ledger.map((row) => row.lastSuccessAt)]) {
+    if (at == null) continue;
+    const day = utcDay(at);
+    if (day) successDays.add(day);
+  }
+
+  const days = new Map<string, ExternalBackupStatus>();
+  for (const row of ledger) {
+    if (row.status !== 'completed' || successDays.has(row.day)) {
+      days.set(row.day, row.status);
+    } else if (row.day !== current.today) {
+      days.set(row.day, 'no_backups');
+    }
+  }
+  return days;
+}
+
 // ── Merge + summary ────────────────────────────────────────────────────────
 
 /** Merge two legs that are each already ordered by `(lower(name), key)`.
@@ -384,11 +461,15 @@ export function emptyBackupHealthSummary(): BackupHealthSummary {
   const byStatus = Object.fromEntries(
     EXTERNAL_BACKUP_STATUSES.map((s) => [s, 0]),
   ) as BackupHealthSummary['byStatus'];
+  const byStatusBucket = Object.fromEntries(
+    BACKUP_STATUS_BUCKET_IDS.map((id) => [id, 0]),
+  ) as BackupHealthSummary['byStatusBucket'];
   return {
     endpoints: { total: 0, covered: 0, uncovered: 0 },
     providerOnly: 0,
     m365Accounts: 0,
     byStatus,
+    byStatusBucket,
     byHealth: { healthy: 0, warning: 0, critical: 0, unknown: 0 },
     byRecency: { under_24h: 0, under_48h: 0, over_48h: 0, never: 0 },
   };
@@ -409,10 +490,11 @@ export function foldBackupHealthSummary(rows: readonly BackupHealthRow[]): Backu
 
   for (const row of rows) {
     summary.byStatus[row.status] += 1;
+    summary.byStatusBucket[bucketForBackupRow(row)] += 1;
     summary.byHealth[row.health] += 1;
     summary.byRecency[row.recency] += 1;
 
-    if (row.accountType === 'm365') {
+    if (row.accountType === 'm365' || row.accountType === 'gws') {
       summary.m365Accounts += 1;
       continue;
     }

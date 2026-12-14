@@ -24,6 +24,20 @@ vi.mock('../services/api', () => ({ registerPushToken: vi.fn() }));
 import { resolvePushRoute, shouldHandleTap, shouldReplayResponse } from './pushRouting';
 
 describe('resolvePushRoute (#4336)', () => {
+  it('requester_reply routes with commentId and reply mode', () => {
+    const data = {
+      type: 'ticket', ticketId: 't1', reason: 'requester_reply',
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    const route = { kind: 'ticket', ticketId: 't1', composeMode: 'reply' };
+    expect(resolvePushRoute({ ...data, commentId: 'c1' })).toStrictEqual({ ...route, commentId: 'c1' });
+    expect(resolvePushRoute(data)).toStrictEqual(route);
+    expect(resolvePushRoute({ ...data, reason: 'assigned', commentId: 'c1' })).toStrictEqual({
+      kind: 'ticket', ticketId: 't1',
+    });
+    expect(resolvePushRoute({ type: 'ticket', ticketId: 't1' })).toBeNull();
+  });
+
   it('routes ticket data to TicketDetail', () => {
     expect(resolvePushRoute({ type: 'ticket', ticketId: 't-1', reason: 'assigned' })).toEqual({
       kind: 'ticket',
@@ -43,6 +57,28 @@ describe('resolvePushRoute (#4336)', () => {
     expect(resolvePushRoute({ type: 'ticket', ticketId: '', reason: 'assigned' })).toBeNull();
     expect(resolvePushRoute(null)).toBeNull();
     expect(resolvePushRoute(undefined)).toBeNull();
+  });
+});
+
+describe('resolvePushRoute wisp_nudge (Wisp W06)', () => {
+  it('routes wisp_nudge data to the thread', () => {
+    expect(resolvePushRoute({ type: 'wisp_nudge', threadId: 't1', grantId: 'g1', concernId: 'c1' })).toEqual({
+      kind: 'wisp_thread',
+      threadId: 't1',
+      grantId: 'g1',
+      concernId: 'c1',
+      approvalIntentId: null,
+    });
+  });
+
+  it('carries the approval intent through', () => {
+    expect(
+      resolvePushRoute({ type: 'wisp_nudge', threadId: 't1', grantId: 'g1', concernId: null, approvalIntentId: 'i1' })
+    ).toEqual({ kind: 'wisp_thread', threadId: 't1', grantId: 'g1', concernId: null, approvalIntentId: 'i1' });
+  });
+
+  it('a wisp_nudge without a grant routes nowhere', () => {
+    expect(resolvePushRoute({ type: 'wisp_nudge', threadId: 't1' })).toBeNull();
   });
 });
 

@@ -1,3 +1,5 @@
+import { readPartnerTrayIcon } from '../services/trayIcon';
+import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
 import { deleteSiteTopologyAiSessions } from '../services/topology/siteTopologySessions';
 import { removeUnreferencedScreenshotFiles } from '../services/screenshotStorage';
 import { ensureDefaultProfile } from '../services/billingProfileService';
@@ -8,9 +10,11 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { Context, Next } from 'hono';
 import { zValidator } from '../lib/validation';
+import { refuseReservedBrandName } from '../lib/reservedBrandName';
 import { z } from 'zod';
 import { and, eq, ilike, inArray, isNull, ne, not, notInArray, or, sql } from 'drizzle-orm';
-import { db, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { scheduleServingRefreshForPartner } from '../services/trustPage/servingSet';
+import { db, runAfterDbContextExit, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { resolveAuditOrgIdForPartner } from '../services/auditOrgResolver';
 import { deleteSiteOwnedTopologyAlerts, lockSiteForDelete } from '../services/siteOwnedAlerts';
 import { partners, organizations, sites, devices, agentVersions, partnerUsers } from '../db/schema';
@@ -25,17 +29,25 @@ import { ORG_SLUG_UNIQUE_INDEX } from '../db/schema/orgs';
 // on the mock") before a single test runs.
 import { psaConnections } from '../db/schema/integrations';
 import { authMiddleware, requireMfa, requirePermission, requireScope, requirePartner, type AuthContext } from '../middleware/auth';
+import { isAutomationPrincipal } from '../middleware/principalKind';
 import { markPermissionGate } from '../middleware/permissionGate';
+import { isOwnOrgOnlyRead, requireOrgReadOrOwnOrgRead } from '../middleware/orgReadOrOwnOrgRead';
+import { wispEnabled } from '../config/env';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { getEffectiveOrgSettings, assertNotLocked } from '../services/effectiveSettings';
+import {
+  clampSessionTimeoutInSettings,
+  sessionTimeoutSettingsError,
+} from '../services/sessionTimeoutLimits';
 import { getAiApprovalTimeout } from '../services/aiApprovalTimeout';
 import { normalizeAlertThresholds } from '../services/aiBudgetAlerts';
 import { enqueueAiBudgetEvaluationForPartner } from '../jobs/aiBudgetAlertDelivery';
 import { clearPartnerScopePolicyCache } from '../oauth/partnerScopePolicy';
 import { invalidateAgentOrgSettingsCaches } from '../services/agentOrgSettingsCache';
-import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
+import { PERMISSIONS, canAccessSite, getUserPermissions, type UserPermissions } from '../services/permissions';
 import { defaultAssigneeSettingsError, isAssignableInboundDefaultUser, listAssignableInboundDefaultUsers } from '../services/inboundEmail/defaultAssigneeEligibility';
 import {
+  closeAgentConnectionsForInactivePartner,
   restoreOrganizationTenantAccess,
   restorePartnerTenantAccess,
   revokeOrganizationTenantAccess,
@@ -44,8 +56,10 @@ import {
 import {
   abortOrganizationOffboardingAroundStatusChange,
   abortPartnerOffboardingAroundStatusChange,
-  beginOrganizationOffboarding,
-  beginPartnerOffboarding,
+  queueOrganizationOffboardingDrain,
+  queuePartnerOffboardingDrain,
+  revokeOrganizationAccessForOffboarding,
+  revokePartnerAccessForOffboarding,
 } from '../services/tenantOffboarding';
 import { sanitizeOrganizationOrder } from '../services/orgOrdering';
 import { buildOrganizationListQuery } from './orgs.listQuery';
@@ -72,13 +86,22 @@ import {
 } from '../services/settingsSecretMasking';
 import { settingsSecretWouldFollowNewOrigin } from '../services/credentialOriginBinding';
 import { isMaskedIntegrationSecret } from '../services/notificationChannelSecrets';
-import { syncBillingContactRow, syncSiteContactRow } from '../services/contacts/compat';
+import {
+  lockOrganizationForProjection,
+  refuseBillingContactAddressChange,
+  refuseSiteContactAddressChange,
+  syncBillingContactRow,
+  syncSiteContactRow,
+} from '../services/contacts/compat';
+import { updateSiteInOrg } from '../services/siteRowUpdate';
 import { escapeLike } from '../utils/sql';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { isPgUniqueViolation } from '../utils/pgErrors';
-import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlValue, httpUrlField, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml } from '@breeze/shared';
+import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, aiReplyDisclosureSettingsSchema, readAiReplyDisclosureSettings, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import type { IpAllowlistStatus, ResolvedEnrollmentDefaults, SupportedLocale } from '@breeze/shared';
-import { ERROR_CODES } from '@breeze/shared';
+import { ERROR_CODES, siteLocationFieldsShape, siteLocationPairIsConsistent, SITE_LOCATION_PAIR_MESSAGE, DEFAULT_SIGNUP_INTENT } from '@breeze/shared';
+import { siteLocationRoutes } from './siteLocation';
+import { partnerSettingsInheritanceRoutes } from './partnerSettingsInheritance';
 import { getEnrollmentDefaultsForOrg } from '../services/enrollmentDefaults';
 import { isValidIpOrCidr } from '../services/ipMatch';
 import { applyNewPartnerDefaultSettings } from '../services/partnerDefaultSettings';
@@ -100,18 +123,27 @@ import { writeOrgImportAudits } from '../services/orgImport/audit';
 import { commitImportRowSchema, importRowSchema } from '../services/orgImport/schemas';
 import { resolveImportPartnerId } from './importScope';
 import { registerOrgContactsRoutes } from './orgContacts';
+import { registerOrgContactResponsibilitiesRoutes } from './orgContactResponsibilities';
 import { registerOrgPortalSettingsRoutes } from './orgPortalSettings';
+import { registerPortalAccessPolicyRoutes } from './orgPortalAccessPolicy';
+import { registerPortalEntraTenantRoutes } from './orgPortalEntraTenant';
+import { registerOrgPortalDirectoryRoutes } from './orgPortalDirectory';
+import { registerOrgPortalScimRoutes } from './orgPortalScim';
+import { registerOrgCustomerDomainRoutes } from './orgCustomerDomains';
+import { registerOrgPortalPreviewRoutes } from './orgPortalPreview';
 import { registerOrgPortalUsersRoutes } from './orgPortalUsers';
+import { registerOrgPortalAccessRequestRoutes } from './orgPortalAccessRequests';
 import { registerOrgTicketSettingsRoutes } from './orgTicketSettings';
 import { registerOrgBillingProfileRoutes } from './orgBillingProfile';
 import { registerOrgAuditRetentionSettingsRoutes } from './orgAuditRetentionSettings';
 import { TOPOLOGY_FLAG_KEYS } from '../services/topology/flags';
 import { toolRateLimitMultiplierSchema } from '../services/aiToolRateLimits';
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
+import { partnerVisibleOrgConditions } from '../services/partnerVisibleOrgs';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { partnerPageSizeWire } from '../services/documentThemes';
 /**
  * Fold the legacy `security.allowedMfaMethods` input alias into the canonical
  * `security.allowedMethods` and drop the alias key so it is never persisted.
@@ -202,6 +234,16 @@ const paginationSchema = z.object({
   limit: z.string().optional()
 });
 
+/** UUID enrollment defaults name groups; legacy sentinels remain valid. */
+async function partnerEnrollmentGroupIds(settings: unknown): Promise<string[]> {
+  if (!settings || typeof settings !== 'object') return [];
+  const defaults = (settings as Record<string, unknown>).defaults;
+  if (!defaults || typeof defaults !== 'object') return [];
+  const groupId = (defaults as Record<string, unknown>).deviceGroup;
+  if (typeof groupId !== 'string' || !z.string().guid().safeParse(groupId).success) return [];
+  return findPartnerOwnedGroupIds([groupId]);
+}
+
 /**
  * Save-time validation for agent/watchdog version pins on a `settings.defaults`
  * object (issue #2124). A pin of 'latest' / unset is always valid. A concrete
@@ -235,14 +277,27 @@ async function validateAgentVersionPins(defaults: unknown): Promise<string | nul
   return null;
 }
 
+function preparePartnerTrayIconForWrite(settings: unknown) {
+  const icon = readPartnerTrayIcon(settings);
+  if (icon && !icon.ok) {
+    return { error: 'Tray icon must be a square PNG from 64 to 1024 pixels per side and at most 64 KiB', code: icon.code };
+  }
+  if (icon === null) {
+    const branding = (settings as { branding?: Record<string, unknown> } | null)?.branding;
+    if (branding && typeof branding === 'object') delete branding.trayIconUrl;
+  }
+}
+
 const createPartnerSchema = z.object({
-  name: z.string().min(1),
+  name: refuseReservedBrandName(z.string().min(1)),
   slug: z.string().min(1).max(100),
   type: z.enum(['msp', 'enterprise', 'internal']).optional(),
   // plan and maxDevices are managed by the billing service (via direct DB writes).
   // They are intentionally excluded from the API schema to prevent self-service changes.
   maxOrganizations: z.number().int().nullable().optional(),
-  settings: z.any().optional(),
+  settings: z.any().optional().refine((settings) => sessionTimeoutSettingsError(settings) === null, {
+    message: 'security.sessionTimeout must be an integer between 1 and 720 minutes (12 hours)',
+  }),
   billingEmail: z.string().email().optional()
 });
 
@@ -265,10 +320,27 @@ const updatePartnerSchema = createPartnerSchema.partial().extend({
   // Operator-only per-partner AI for Office entitlement. Settable here (system
   // scope) but NOT on /partners/me (partner scope) — partners can't self-enable.
   aiForOfficeEnabled: z.boolean().optional(),
+  // Operator-only: remove the "Powered by Breeze" attribution from this partner's
+  // public trust pages. Settable here (system scope), NOT on /partners/me.
+  trustPageUnbranded: z.boolean().optional(),
   settings: z.any().optional().refine(settingsAllowlistEntriesValid, {
     message: 'Each IP allowlist entry must be a valid IP address or CIDR range',
+  }).refine((settings) => sessionTimeoutSettingsError(settings) === null, {
+    message: 'security.sessionTimeout must be an integer between 1 and 720 minutes (12 hours)',
   }),
 });
+
+/**
+ * A settings subtree with its own home (e.g. `flows`, written only by
+ * PUT /flows/limits): a wholesale settings write keeps the stored subtree and
+ * ignores an incoming one, so it can neither erase nor set it. Mutates `next`.
+ */
+function keepOwnedSettingsSubtree(next: Record<string, unknown>, currentSettings: unknown, key: string): void {
+  const stored = currentSettings && typeof currentSettings === 'object' && !Array.isArray(currentSettings)
+    ? (currentSettings as Record<string, unknown>)[key]
+    : undefined;
+  if (stored === undefined) delete next[key]; else next[key] = stored;
+}
 
 // PATCH /partners/:id writes the settings column wholesale. A write whose
 // settings (or security object) simply omits `ipAllowlist` must not silently
@@ -297,12 +369,14 @@ function preserveIpAllowlistOnOmit(
 
 export const createOrganizationSchema = z.object({
   partnerId: z.string().guid().optional(),
-  name: z.string().min(1),
+  name: refuseReservedBrandName(z.string().min(1)),
   slug: z.string().min(1).max(100),
   type: z.enum(['customer', 'internal']).optional(),
   status: z.enum(['active', 'suspended', 'trial', 'churned']).optional(),
   // maxDevices is managed by the billing service — excluded from API schema
-  settings: z.any().optional(),
+  settings: z.any().optional().refine((settings) => sessionTimeoutSettingsError(settings) === null, {
+    message: 'security.sessionTimeout must be an integer between 1 and 720 minutes (12 hours)',
+  }),
   contractStart: z.string().nullable().optional(),
   contractEnd: z.string().nullable().optional(),
   billingContact: z.any().optional()
@@ -385,7 +459,9 @@ const listSitesSchema = z.object({
   // Opt-in: resolve and attach the org's enrollment defaults (#2776). Costs an
   // extra org⋈partner settings read that runs in an escaped system context, so
   // it is OFF by default — see the call site for the pool-exhaustion reason.
-  includeEnrollmentDefaults: z.enum(['1', 'true']).optional()
+  includeEnrollmentDefaults: z.enum(['1', 'true']).optional(),
+  // Case-insensitive substring match on the site name (#12465).
+  search: z.string().max(100).optional()
 });
 
 // IANA timezone validation lives in @breeze/shared (`isValidIanaTimezone`) so
@@ -416,7 +492,17 @@ const createSiteSchema = siteBaseSchema.extend({
   timezone: z.string().refine(isValidIanaTimezone, 'Invalid IANA timezone').default('UTC')
 });
 
-const updateSiteSchema = siteBaseSchema.partial().omit({ orgId: true });
+// Location fields are PATCH-only: create never accepts them (zod strips them), so
+// POST /sites cannot write an unstamped pin. latitude/longitude are a pair.
+const updateSiteSchema = siteBaseSchema
+  .partial()
+  .omit({ orgId: true })
+  .extend(siteLocationFieldsShape)
+  .superRefine((v, ctx) => {
+    if (!siteLocationPairIsConsistent(v)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: SITE_LOCATION_PAIR_MESSAGE, path: ['latitude'] });
+    }
+  });
 
 function getPagination(query: { page?: string; limit?: string }) {
   const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
@@ -467,13 +553,31 @@ function resolveIncomingSettingsSecrets(
 
 orgRoutes.use('*', authMiddleware);
 
+// Mounted after authMiddleware so the pin route inherits authentication.
+orgRoutes.route('/', siteLocationRoutes);
+// Partner settings inheritance read model (#9170): after authMiddleware, before
+// /partners/:id. Its middleware is per endpoint, never a wildcard.
+orgRoutes.route('/', partnerSettingsInheritanceRoutes);
+
 // GET / - List organizations accessible to the current user
-orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrgRead, async (c) => {
+orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrgReadOrOwnOrgRead(), async (c) => {
   const auth = c.get('auth') as AuthContext;
 
   // The per-partner 'quick_support' org stays inside accessibleOrgIds so RLS
   // lets a tech reach their own support session — it must never be enumerated.
   const conditions = [isNull(organizations.deletedAt), notHiddenOrgType()];
+
+  // #13578 — an organization user admitted without organizations:read (the
+  // built-in org roles) gets its own org as a name-level row, the same
+  // projection GET /organizations gives it. Devices names orgs from this list.
+  if (isOwnOrgOnlyRead(c)) {
+    const data = await db
+      .select({ id: organizations.id, name: organizations.name, slug: organizations.slug, status: organizations.status })
+      .from(organizations)
+      .where(and(...conditions, eq(organizations.id, auth.orgId as string)))
+      .orderBy(organizations.name);
+    return c.json({ data });
+  }
 
   if (auth.scope === 'organization' && auth.orgId) {
     conditions.push(eq(organizations.id, auth.orgId));
@@ -514,6 +618,15 @@ orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrg
 // never dereferences `partners.*` at load time. Test files that
 // `vi.mock('../db/schema')` with a partial mock would otherwise fail to import
 // orgs.ts at all ("No 'partners' export is defined on the mock").
+// #12097: `documentPageSize` on the wire is the size the partner's documents
+// print on (its choice, else its region default) — never the raw nullable
+// column. `documentPageSizeChoice` carries the stored choice for the Billing →
+// Documents form. Every partner-row response goes through this beside
+// withMaskedSettings.
+function withPartnerPageSize<T extends { documentPageSize: string | null; billingAddressCountry: string | null; settings: unknown }>(row: T) {
+  return { ...row, ...partnerPageSizeWire(row) };
+}
+
 const partnerPublicColumns = () => ({
   id: partners.id,
   name: partners.name,
@@ -550,8 +663,17 @@ const partnerPublicColumns = () => ({
   defaultMarkupPercent: partners.defaultMarkupPercent,
   autoTaxHardware: partners.autoTaxHardware,
   invoiceDeviceAppendix: partners.invoiceDeviceAppendix,
+  invoiceLineGrouping: partners.invoiceLineGrouping,
+  invoiceLineShowDate: partners.invoiceLineShowDate,
+  invoiceLineShowNote: partners.invoiceLineShowNote,
+  invoiceLineShowWorkedTime: partners.invoiceLineShowWorkedTime,
   catalogAiStyle: partners.catalogAiStyle,
+  // #9075 W4a: Settings → Billing → Agreements reads these back.
+  agreementDefaultExpiryDays: partners.agreementDefaultExpiryDays,
+  agreementReminderIntervalDays: partners.agreementReminderIntervalDays,
+  agreementMaxReminders: partners.agreementMaxReminders,
   aiForOfficeEnabled: partners.aiForOfficeEnabled,
+  trustPageUnbranded: partners.trustPageUnbranded,
   serviceManagementMode: partners.serviceManagementMode,
   serviceManagementPsaConnectionId: partners.serviceManagementPsaConnectionId,
   createdAt: partners.createdAt,
@@ -577,7 +699,7 @@ orgRoutes.get('/partners', requireScope('system'), requireOrgRead, zValidator('q
     .orderBy(partners.createdAt, partners.id);
 
   return c.json({
-    data: data.map(withMaskedSettings),
+    data: data.map((row) => withMaskedSettings(withPartnerPageSize(row))),
     pagination: { page, limit, total: Number(count) }
   });
 });
@@ -601,9 +723,18 @@ orgRoutes.post('/partners', requireScope('system'), requireOrgWrite, requireMfa(
   if (createAssigneeError) {
     return c.json({ error: createAssigneeError, code: 'DEFAULT_ASSIGNEE_NOT_ASSIGNABLE' }, 400);
   }
+  const trayError = preparePartnerTrayIconForWrite(data.settings);
+  if (trayError) return c.json(trayError, 400);
+  const partnerGroupIds = await partnerEnrollmentGroupIds(data.settings);
+  if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
+
   const createSecrets = resolveIncomingSettingsSecrets(data.settings, undefined);
   if (!createSecrets.ok) {
     return c.json({ error: createSecrets.error }, 400);
+  }
+  // settings.flows is owned by PUT /flows/limits (W05 #5220): a create cannot seed it.
+  if (createSecrets.settings && typeof createSecrets.settings === 'object' && !Array.isArray(createSecrets.settings)) {
+    keepOwnedSettingsSubtree(createSecrets.settings as Record<string, unknown>, undefined, 'flows');
   }
 
   const clash = await db
@@ -626,6 +757,9 @@ orgRoutes.post('/partners', requireScope('system'), requireOrgWrite, requireMfa(
         slug: data.slug,
         type: data.type,
         maxOrganizations: data.maxOrganizations,
+        // This route bypasses createPartner. Persist the fresh-business offer
+        // here too; existing partners' absent intent remains a legacy commitment.
+        purchaseSelection: { ...DEFAULT_SIGNUP_INTENT },
         settings: encryptColumnValueForWrite('partners', 'settings', createSecrets.settings),
         billingEmail: data.billingEmail
       })
@@ -655,18 +789,12 @@ orgRoutes.post('/partners', requireScope('system'), requireOrgWrite, requireMfa(
     }
   });
 
-  return c.json(withMaskedSettings(partner), 201);
+  return c.json(withMaskedSettings(partner ? withPartnerPageSize(partner) : partner), 201);
 });
 
 // --- Partner Self-Service (partner-scoped users) ---
 // NOTE: all /partners/me handlers (GET, PATCH) must stay above /partners/:id in this file
 // so Hono's router matches the static segment "me" before the dynamic :id handler.
-
-const dayScheduleSchema = z.object({
-  start: z.string(),
-  end: z.string(),
-  closed: z.boolean().optional()
-});
 
 const supportedLocales = SUPPORTED_LOCALES;
 
@@ -697,19 +825,6 @@ const supportedLocales = SUPPORTED_LOCALES;
  * the web form and the billing-settings schema enforce the identical rule.
  */
 
-/**
- * The partner settings editor echoes a saved notification destination back as
- * the masked marker ("keep the stored value" — settingsSecretMasking.ts; a
- * list entry carries a key naming the stored entry, `********:<key>`), which
- * the URL validator would otherwise reject. Accept the marker alongside a
- * valid URL; a typed replacement is still validated.
- */
-const maskedSettingsSecretMarker = z.string().regex(/^\*+(?::[0-9a-f]+)?$/);
-
-function keptSecretOrHttpUrl(label: string) {
-  return z.union([maskedSettingsSecretMarker, httpUrlValue(label)]);
-}
-
 export const mlSettingsSchema = z.object({
   anomalies: z.object({
     enabled: z.boolean().optional(),
@@ -727,10 +842,10 @@ const partnerSettingsSchema = z.object({
   dateFormat: z.enum(['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD']).optional(),
   timeFormat: z.enum(['12h', '24h']).optional(),
   language: z.enum(supportedLocales).optional(),
-  businessHours: z.object({
-    preset: z.enum(['24/7', 'business', 'extended', 'custom']),
-    custom: z.record(z.string(), dayScheduleSchema).optional()
-  }).optional(),
+  // businessHours retired (#8973 W4, Gate B5): business hours are business
+  // calendars now (routes/businessCalendars.ts). Zod strips the key, so a stale
+  // client's value never reaches the shallow merge below and the stored blob
+  // (imported into a calendar by 2027-01-03-160000) is left untouched.
   contact: z.object({
     name: z.string().optional(),
     email: z.string().email().optional().or(z.literal('')),
@@ -739,6 +854,8 @@ const partnerSettingsSchema = z.object({
     // unvalidated scheme here is stored XSS against the partner's own
     // customers.
     website: httpUrlField('Website'),
+    supportPhone: z.string().max(50).optional(),
+    supportEmail: z.string().email().max(255).optional().or(z.literal('')),
   }).optional(),
   address: z.object({
     street1: z.string().max(255).optional(),
@@ -749,9 +866,14 @@ const partnerSettingsSchema = z.object({
     country: z.string().length(2).optional().or(z.literal('')),
   }).optional(),
   security: z.object({
-    minLength: z.number().int().min(6).max(128).optional(),
-    complexity: z.enum(['standard', 'strict', 'passphrase']).optional(),
-    expirationDays: z.number().int().min(0).optional(),
+    // The scalar limits below accept an explicit `null` meaning "clear back to
+    // the inherited default" (#8976). The handler deep-merges `security`, so an
+    // omitted key keeps the stored value; `null` is the only way to unset one.
+    // The numeric bounds live in @breeze/shared (securityLimits.ts) so the
+    // partner settings form validates against the same limits (#10081).
+    minLength: securityLimitSchemas.minLength.nullable().optional(),
+    complexity: z.enum(['standard', 'strict', 'passphrase']).nullable().optional(),
+    expirationDays: securityLimitSchemas.expirationDays.nullable().optional(),
     requireMfa: z.boolean().optional(),
     // #5306 — how long a user whose ROLE forces MFA (roles.force_mfa) may keep
     // working before enrolment is enforced. Optional on purpose: a PATCH that
@@ -771,8 +893,8 @@ const partnerSettingsSchema = z.object({
     // `allowedMethods` at write time (foldAllowedMfaMethodsAlias) and never
     // persisted as a second source of truth.
     allowedMfaMethods: z.object({ totp: z.boolean().optional(), sms: z.boolean().optional() }).optional(),
-    sessionTimeout: z.number().int().min(1).optional(),
-    maxSessions: z.number().int().min(1).optional(),
+    sessionTimeout: securityLimitSchemas.sessionTimeout.nullable().optional(),
+    maxSessions: securityLimitSchemas.maxSessions.nullable().optional(),
     ipAllowlist: z
       .array(z.string())
       .optional()
@@ -791,11 +913,15 @@ const partnerSettingsSchema = z.object({
     smtpEncryption: z.enum(['tls', 'ssl', 'none']).optional(),
     // Server dials this outbound; `file://`/internal targets are SSRF.
     // Stored sealed and returned masked; the marker keeps the stored value.
-    slackWebhookUrl: keptSecretOrHttpUrl('Slack webhook URL').optional(),
+    // keptSecretOrHttpUrlValue accepts that marker (`********`, or
+    // `********:<key>` for a list entry — settingsSecretMasking.ts) or a typed
+    // http(s) URL; a rejection carries the human message, never the marker
+    // regex (#8369).
+    slackWebhookUrl: keptSecretOrHttpUrlValue('Slack webhook URL').optional(),
     slackChannel: z.string().optional(),
     // Each saved entry comes back as a keyed marker; sending it keeps that
     // entry, leaving it out removes it, and a typed URL is added.
-    webhooks: z.array(keptSecretOrHttpUrl('Webhook URL')).optional(),
+    webhooks: z.array(keptSecretOrHttpUrlValue('Webhook URL')).optional(),
     preferences: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
     pushoverAppToken: z.string().max(30).optional(),
     pushoverDefaultUser: z.string().max(30).optional(),
@@ -814,12 +940,15 @@ const partnerSettingsSchema = z.object({
   }).optional(),
   defaults: z.object({
     policyDefaults: z.record(z.string(), z.string()).optional(),
+    // #9617: a real device_groups.id (org level only; a partner-level value
+    // cannot name a per-org group). Legacy display strings are accepted so old
+    // clients don't 400, but enrollment ignores anything that isn't a group id.
+    // `alertThreshold` and `autoEnrollment.sendWelcome` were removed (no
+    // consumer); z.object strips them from old clients' payloads rather than 400.
     deviceGroup: z.string().optional(),
-    alertThreshold: z.string().optional(),
     autoEnrollment: z.object({
       enabled: z.boolean(),
       requireApproval: z.boolean(),
-      sendWelcome: z.boolean(),
     }).optional(),
     agentUpdatePolicy: z.string().optional(),
     // Reject malformed windows on the partner (/partners/me) write path at save
@@ -845,11 +974,18 @@ const partnerSettingsSchema = z.object({
     ...enrollmentDefaultsSchema.shape,
   }).optional(),
   branding: z.object({
+    // #11823: shape only here; the colour/logo rules (shared portal validators) run in the
+    // PATCH handler against the STORED value, so a legacy value the form re-sends
+    // unchanged on an unrelated tab save is not rejected. See `invalidBrandingChanges`.
     logoUrl: z.string().max(400_000, 'Logo data exceeds maximum size (400 KB)').optional(),
-    primaryColor: z.string().optional(),
-    secondaryColor: z.string().optional(),
+    // readPartnerTrayIcon validates the field and supplies its wire error code.
+    trayIconUrl: z.unknown().optional(),
+    primaryColor: z.string().max(100).optional(),
+    secondaryColor: z.string().max(100).optional(),
     theme: z.enum(['light', 'dark', 'system']).optional(),
-    customCss: z.string().optional(),
+    // #9674: layered ahead of each child org's own CSS on the portal
+    // (routes/portal/portalCustomCss.ts), so it gets the org path's rules.
+    customCss: portalCustomCssSchema,
   }).optional(),
   aiBudgets: z.object({
     enabled: z.boolean().optional(),
@@ -953,6 +1089,10 @@ const partnerSettingsSchema = z.object({
     // Schema promoted to @breeze/shared (W02-API / M14) so the three read
     // sites validate against the same contract this write boundary enforces.
     inbound: ticketingInboundSettingsSchema.optional(),
+    // W07 (#4176): the partner's AI reply disclosure wording. The client sends
+    // only `line`; the handler below stores `{ line, revision }` and bumps
+    // `revision` whenever the line changes (it versions offered reply intents).
+    aiReplies: aiReplyDisclosureSettingsSchema.optional(),
   }).optional(),
   // #6475 — partner DEFAULT for the interactive AI approval timeout (5-60 min).
   // Replaced wholesale (one field); `{}` clears it back to the product default.
@@ -968,11 +1108,45 @@ const partnerSettingsSchema = z.object({
   // only the feature block it owns (`ml.anomalies`, `ml.remediation_suggestions`)
   // and must send that block COMPLETE.
   ml: mlSettingsSchema.optional(),
+  // Network Proxy transport (#8155). Partner-only: no org override, since
+  // it chooses how every session of this partner is served. Read by
+  // services/tunnelOriginOptIn.ts. Replaced wholesale (one field).
+  networkProxy: z.object({ dedicatedTunnelOrigin: z.boolean().optional() }).strict().optional(),
 });
+
+// Scalar security limits a partner can clear back to "inherit" by sending null.
+const PARTNER_SECURITY_CLEARABLE_KEYS = [
+  'minLength',
+  'complexity',
+  'expirationDays',
+  'sessionTimeout',
+  'maxSessions',
+] as const;
+
+// #11823: brand colour / logo rules, enforced only on a value that CHANGES. Existing stored
+// values (free-text colours, jpeg/webp or http logos from before validation) are never
+// rewritten and must not block an unrelated settings save that re-sends them.
+const BRANDING_FIELD_RULES = {
+  primaryColor: { ok: (v: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(v), message: 'Primary color must be a hex colour such as #2563eb' },
+  secondaryColor: { ok: (v: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(v), message: 'Secondary color must be a hex colour such as #0f766e' },
+  logoUrl: { ok: isPortalLogoUrl, message: 'Logo must be a PNG image of at most 400 KB, or an https URL' },
+} as const;
+
+function invalidBrandingChanges(incoming: unknown, stored: unknown) {
+  const next = (incoming ?? {}) as Record<string, unknown>;
+  const prev = (stored ?? {}) as Record<string, unknown>;
+  const issues: Array<{ path: string[]; message: string }> = [];
+  for (const [field, rule] of Object.entries(BRANDING_FIELD_RULES)) {
+    const value = next[field];
+    if (typeof value !== 'string' || value === '' || value === prev[field]) continue;
+    if (!rule.ok(value)) issues.push({ path: ['settings', 'branding', field], message: rule.message });
+  }
+  return issues;
+}
 
 const updatePartnerSettingsSchema = z.object({
   settings: partnerSettingsSchema.optional(),
-  name: z.string().min(1).optional(),
+  name: refuseReservedBrandName(z.string().min(1)).optional(),
   billingEmail: z.string().email().optional(),
   // Plain-text signature appended to outbound customer emails (quote sends).
   emailSignature: z.string().max(2000).nullable().optional(),
@@ -1008,7 +1182,14 @@ orgRoutes.get('/partners/me', requireScope('partner'), requirePartner, requireOr
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  return c.json(withMaskedSettings(partner));
+  // #6111 — a session timeout stored above the 720-minute ceiling reads back clamped.
+  // wispEnabled (Wisp W03): computed per request, not a column — the web nav gate
+  // for the Wisp memory page, sat beside the platform-granted aiForOfficeEnabled.
+  return c.json(withMaskedSettings({
+    ...withPartnerPageSize(partner),
+    settings: clampSessionTimeoutInSettings(partner.settings),
+    wispEnabled: wispEnabled(),
+  }));
 });
 
 // Candidates for the Inbound email card's default-assignee picker. Gated like
@@ -1070,6 +1251,11 @@ orgRoutes.patch(
   const auth = c.get('auth');
   const body = c.req.valid('json');
 
+  const trayError = preparePartnerTrayIconForWrite(body.settings);
+  if (trayError) return c.json(trayError, 400);
+  const partnerGroupIds = await partnerEnrollmentGroupIds(body.settings);
+  if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
+
   // Agent/watchdog version pins (issue #2124) — reject unknown versions at save
   // time so a partner-locked pin can't silently freeze every child org's fleet.
   // Mirrors the org PATCH path; the zod schema already checked the shape.
@@ -1094,6 +1280,10 @@ orgRoutes.patch(
 
   // Merge settings (top-level shallow merge, except `security` and `ticketing` below)
   const currentSettings = (current.settings as Record<string, unknown>) || {};
+  const brandingIssues = invalidBrandingChanges(body.settings?.branding, currentSettings.branding);
+  if (brandingIssues.length > 0) {
+    return c.json({ error: brandingIssues[0]!.message, details: brandingIssues }, 400);
+  }
   if (body.settings) {
     const resolvedSecrets = resolveIncomingSettingsSecrets(body.settings, currentSettings);
     if (!resolvedSecrets.ok) {
@@ -1105,6 +1295,18 @@ orgRoutes.patch(
     ? { ...currentSettings, ...body.settings }
     : { ...currentSettings };
 
+  // Older Company tabs replace contact without the support fields. Keep those
+  // two values on omission; a blank string explicitly restores the fallback.
+  if (body.settings?.contact && currentSettings.contact && typeof currentSettings.contact === 'object') {
+    const previous = currentSettings.contact as Record<string, unknown>;
+    const contact = body.settings.contact;
+    newSettings.contact = {
+      ...(typeof previous.supportPhone === 'string' ? { supportPhone: previous.supportPhone } : {}),
+      ...(typeof previous.supportEmail === 'string' ? { supportEmail: previous.supportEmail } : {}),
+      ...contact,
+    };
+  }
+
   // Deep-merge the `security` sub-object: it carries many sibling fields (MFA
   // policy, session limits, ipAllowlist, ...), so a wholesale replace would let
   // a PATCH that merely omits `ipAllowlist` silently delete an active allowlist
@@ -1112,10 +1314,16 @@ orgRoutes.patch(
   // explicit `ipAllowlist: []` still clears the list deliberately.
   if (body.settings?.security) {
     foldAllowedMfaMethodsAlias(body.settings); // canonicalize before deep-merge
-    newSettings.security = {
+    const mergedSecurity: Record<string, unknown> = {
       ...((currentSettings.security as Record<string, unknown> | undefined) ?? {}),
       ...body.settings.security,
     };
+    // An explicit null unsets the key (#8976) so it falls back to the inherited
+    // default instead of persisting a literal null that readers must special-case.
+    for (const key of PARTNER_SECURITY_CLEARABLE_KEYS) {
+      if (mergedSecurity[key] === null) delete mergedSecurity[key];
+    }
+    newSettings.security = mergedSecurity;
   }
 
   // Deep-merge the `ticketing` sub-object one level for the same reason: today it
@@ -1128,6 +1336,17 @@ orgRoutes.patch(
       ...((currentSettings.ticketing as Record<string, unknown> | undefined) ?? {}),
       ...body.settings.ticketing,
     };
+  }
+
+  // W07 (#4176): `ticketing.aiReplies` is stored as `{ line, revision }`. The
+  // revision is server-owned: it bumps whenever the stored line changes, so a
+  // reply offered under the old wording carries a version the release can no
+  // longer rebuild, and it holds instead of sending the old text.
+  if (body.settings?.ticketing?.aiReplies) {
+    const previous = readAiReplyDisclosureSettings(currentSettings);
+    const nextLine = body.settings.ticketing.aiReplies.line ?? null;
+    const revision = nextLine === previous.line ? previous.revision : previous.revision + 1;
+    (newSettings.ticketing as Record<string, unknown>).aiReplies = { line: nextLine, revision };
   }
 
   // Deep-merge `timeTracking` one level for the same reason (W06 #3900): the
@@ -1374,9 +1593,9 @@ orgRoutes.patch(
   });
 
   if (emailTemplateWarnings.length > 0) {
-    return c.json({ ...withMaskedSettings(partner), warnings: emailTemplateWarnings });
+    return c.json({ ...withMaskedSettings(withPartnerPageSize(partner)), warnings: emailTemplateWarnings });
   }
-  return c.json(withMaskedSettings(partner));
+  return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
 // --- Individual partner management (system-scoped) ---
@@ -1394,7 +1613,7 @@ orgRoutes.get('/partners/:id', requireScope('system'), requireOrgRead, async (c)
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  return c.json(withMaskedSettings(partner));
+  return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
 orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requireMfa(), zValidator('json', updatePartnerSchema), async (c) => {
@@ -1402,6 +1621,11 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
   const id = c.req.param('id')!;
 
   const data = c.req.valid('json');
+  const trayError = preparePartnerTrayIconForWrite(data.settings);
+  if (trayError) return c.json(trayError, 400);
+  const partnerGroupIds = await partnerEnrollmentGroupIds(data.settings);
+  if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
+
   const updates: Record<string, unknown> = { ...data, updatedAt: new Date() };
 
   if (Object.keys(data).length === 0) {
@@ -1457,6 +1681,8 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
         const next = updates.settings as Record<string, unknown>;
         const stored = (currentPartner.settings as Record<string, unknown> | null)?.ai;
         if (stored === undefined) delete next.ai; else next.ai = stored;
+        // settings.flows is owned by PUT /flows/limits (W05 #5220): same rule.
+        keepOwnedSettingsSubtree(next, currentPartner.settings, 'flows');
 
         // Same contract as PATCH /partners/me: a default inbound assignee
         // must be an assignable member of THIS partner.
@@ -1520,13 +1746,46 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
   const statusEndsPartnerDrain =
     'status' in data
     && (data.status === 'suspended' || data.status === 'churned' || data.status === 'active');
-  const partner = statusEndsPartnerDrain
-    ? (await abortPartnerOffboardingAroundStatusChange(id, runPartnerUpdate)).statusChange
-    : await runPartnerUpdate();
+  // A suspension or churn cuts the partner's credentials, and offboarding
+  // entry runs its drain revocation, only once the status write has matched
+  // the partner, inside that write's transaction (the org update route
+  // explains why): a cut that fails rolls the status back, and a write that
+  // misses cuts nothing. Offboarding stamps and queues the drain only after.
+  const statusRevokesPartnerAccess = 'status' in data
+    && (data.status === 'suspended' || data.status === 'churned');
+  let offboardingRevocation = null as Awaited<ReturnType<typeof revokePartnerAccessForOffboarding>> | null;
+  // A cut, a drain revocation or a reactivation's restore runs in a second
+  // transaction while this request holds the partner row it wrote. The slug
+  // is a key column of that row (a plain unique constraint), so a write that
+  // changes it takes the row FOR UPDATE, which blocks the KEY SHARE an org
+  // merge's event insert takes on its partner: a merge that already holds
+  // this partner's devices would wait on this request while the second
+  // transaction waits on the merge. The status is therefore written without
+  // the slug, and the slug in its own statement once that step is done.
+  const slugAfterStatus = 'status' in data
+    && (data.status === 'active' || data.status === 'offboarding' || statusRevokesPartnerAccess)
+    && data.slug !== undefined
+    ? data.slug
+    : undefined;
+  if (slugAfterStatus !== undefined) delete updates.slug;
+  const writeThenCut = async () => {
+    const row = await runPartnerUpdate();
+    if (row && statusRevokesPartnerAccess) await revokePartnerTenantAccess(id);
+    if (row && 'status' in data && data.status === 'offboarding') {
+      offboardingRevocation = await revokePartnerAccessForOffboarding(id);
+    }
+    return row;
+  };
+  let partner = statusEndsPartnerDrain
+    ? (await withDbTransaction(() => abortPartnerOffboardingAroundStatusChange(id, writeThenCut))).statusChange
+    : await withDbTransaction(writeThenCut);
 
   if (!partner) {
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
+
+  // Trust Center (Ruling 26): a slug/status change can publish or hide this partner's trust pages.
+  if (data.slug !== undefined || data.status !== undefined) scheduleServingRefreshForPartner(partner.id, 'partner.update');
 
   // Invalidate the OAuth scope-policy cache (settings may have changed).
   clearPartnerScopePolicyCache(partner.id);
@@ -1539,22 +1798,50 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
     invalidateAgentOrgSettingsCaches();
   }
   // Only the terminal-ish states sever the fleet. `pending` is reversible
-  // (signup/billing limbo) and is already blocked for agents by the live
-  // tenant cascade (getActivePartner is strict) — severing here would expire
-  // enrollment keys irreversibly on a transient state.
-  if ('status' in data && data.status === 'offboarding') {
+  // (signup/billing limbo): severing would expire enrollment keys
+  // irreversibly on a transient state, so it keeps every credential and only
+  // closes the open agent connections under the partner (the tenant gate
+  // refuses their reconnect until the partner is active again).
+  let slugFailure: 'conflict' | 'error' | null = null;
+  let drainSkipped = false;
+  if ('status' in data && data.status === 'pending') {
+    await closeAgentConnectionsForInactivePartner(partner.id);
+  } else if (offboardingRevocation) {
     // #2774 — terminal-intent drain across every org under the partner:
     // users out now, agents narrowed to self_uninstall delivery until the
-    // drain reaper severs and flips to churned.
-    await beginPartnerOffboarding(partner.id, auth.user?.id ?? null);
-  } else if ('status' in data && (data.status === 'suspended' || data.status === 'churned')) {
-    // In-flight drain uninstalls were cancelled with the status write above
-    // (#3996; no-op unless offboarding) — an uncollected self_uninstall must
-    // not survive into a later reactivation of a suspended partner.
-    await revokePartnerTenantAccess(partner.id);
+    // drain reaper severs and flips to churned. The queue step re-reads the
+    // partner under its row lock and does nothing if it is not offboarding.
+    drainSkipped = !(await queuePartnerOffboardingDrain(partner.id, auth.user?.id ?? null, offboardingRevocation));
   } else if ('status' in data && data.status === 'active') {
-    // Reactivation: restore agent tokens this partner's revoke suspended.
+    // Reactivation: restore agent tokens this partner's revoke suspended. A
+    // restore that fails answers 500 with the active status written and the
+    // agents still locked out; asking again re-runs the restore.
     await restorePartnerTenantAccess(partner.id);
+  }
+  if (slugAfterStatus !== undefined) {
+    // Only a slug claimed between the pre-check above and this statement
+    // refuses here (409); any other failure of it answers 500. Either way
+    // the status change and the step beside it are done, so the answer says
+    // so instead of rolling the request back.
+    try {
+      const renamed = await withDbTransaction(async () => {
+        const [row] = await db
+          .update(partners)
+          .set({ slug: slugAfterStatus, updatedAt: new Date() })
+          .where(and(eq(partners.id, partner!.id), isNull(partners.deletedAt)))
+          .returning(partnerPublicColumns());
+        return row;
+      });
+      if (renamed) partner = renamed;
+    } catch (error) {
+      if (isPgUniqueViolation(error, 'partners_slug_unique')) {
+        slugFailure = 'conflict';
+      } else {
+        console.error('[orgs] partner slug write after the status change failed:', error);
+        captureException(error, c);
+        slugFailure = 'error';
+      }
+    }
   }
 
   const auditOrgId = auth.orgId ?? await resolveAuditOrgIdForPartner(id);
@@ -1567,11 +1854,29 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
     resourceId: partner.id,
     resourceName: partner.name,
     details: {
-      changedFields: Object.keys(data)
+      changedFields: Object.keys(data).filter((field) => !(slugFailure && field === 'slug')),
+      ...(drainSkipped ? { offboardingDrainSkipped: true } : {})
     }
   });
 
-  return c.json(withMaskedSettings(partner));
+  if (slugFailure === 'conflict') {
+    return c.json({
+      error: 'That partner identifier is already in use; the other changes were applied',
+      code: ERROR_CODES.CONFLICT,
+    }, 409);
+  }
+  if (slugFailure === 'error') {
+    return c.json({
+      error: 'The partner identifier could not be saved; the other changes were applied',
+    }, 500);
+  }
+  if (drainSkipped) {
+    return c.json({
+      error: 'The partner changed status before its offboarding could start; nothing was queued',
+      code: ERROR_CODES.CONFLICT,
+    }, 409);
+  }
+  return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
 orgRoutes.delete('/partners/:id', requireScope('system'), requireOrgWrite, requireMfa(), async (c) => {
@@ -1581,7 +1886,10 @@ orgRoutes.delete('/partners/:id', requireScope('system'), requireOrgWrite, requi
   // Hard delete keeps the immediate-sever semantics; if a drain was in
   // progress, cancel its uninstalls so nothing lingers (no-op otherwise) —
   // locked and committed with the status write, never after it (#3996).
-  const { statusChange: partner } = await abortPartnerOffboardingAroundStatusChange(
+  // Credentials are cut once the delete has matched the partner, inside its
+  // transaction, so a cut that fails leaves the partner undeleted and a
+  // delete that misses cuts nothing (see the org update route).
+  const { statusChange: partner } = await withDbTransaction(() => abortPartnerOffboardingAroundStatusChange(
     id,
     async () => {
       const [row] = await db
@@ -1589,15 +1897,16 @@ orgRoutes.delete('/partners/:id', requireScope('system'), requireOrgWrite, requi
         .set({ status: 'churned', deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(partners.id, id), isNull(partners.deletedAt)))
         .returning();
+      if (row) await revokePartnerTenantAccess(id);
       return row;
     }
-  );
+  ));
 
   if (!partner) {
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  await revokePartnerTenantAccess(partner.id);
+  scheduleServingRefreshForPartner(partner.id, 'partner.delete');
 
   const auditOrgId = auth.orgId ?? await resolveAuditOrgIdForPartner(id);
   writeAuditEvent(c, {
@@ -1675,17 +1984,43 @@ async function resolveArchivedOrgScope(
   return null;
 }
 
+// Requests on GET /organizations that passed WITHOUT organizations:read and
+// must be served the name-level projection only (see the gate below).
+const nameLevelOrgListRequests = new WeakSet<Context>();
+
 // Org-scope callers may read their OWN org's name-level row without the
 // organizations:read permission (UI shell / tickets cold load, #1245 residual)
 // — every org user implicitly needs their org's name to render the app shell.
-// Partner/system scope still requires the permission: they list many orgs and
-// receive full rows. The handler's organization branch is hard-scoped to
-// auth.orgId and projects to safe fields only.
+// The handler's organization branch is hard-scoped to auth.orgId and projects
+// to safe fields only.
+//
+// Partner-scope callers get full rows only with organizations:read. Without it
+// (#9528: an org-restricted technician on a custom "Remote Control" role) they
+// still need the NAMES of the orgs they can already reach — the top-nav org
+// switcher and the /devices org filter are fed by this route — so they fall
+// back to the same name-level projection, limited to auth.accessibleOrgIds and
+// never including the archived block. organizations:read stays the permission
+// for managing orgs and for reading full org rows.
+//
+// The strict gate is PROBED (its `next` only records success) rather than
+// re-implemented, so whatever it grants keeps the full-row path and any
+// non-403 failure still propagates. Automation principals never get the
+// fallback: requirePermission denies them outright, and so does this gate.
+// System scope is unchanged — it is not tied to an accessible-org set.
 const requireOrgReadUnlessOwnOrg = async (c: Context, next: Next) => {
   const auth = c.get('auth') as AuthContext | undefined;
   if (!auth) throw new HTTPException(401, { message: 'Not authenticated' });
   if (auth.scope === 'organization') return next();
-  return requireOrgRead(c, next);
+  if (auth.scope !== 'partner' || isAutomationPrincipal(auth)) return requireOrgRead(c, next);
+
+  let granted = false;
+  try {
+    await requireOrgRead(c, async () => { granted = true; });
+  } catch (err) {
+    if (!(err instanceof HTTPException) || err.status !== 403) throw err;
+  }
+  if (!granted) nameLevelOrgListRequests.add(c);
+  return next();
 };
 
 orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'), requireOrgReadUnlessOwnOrg, zValidator('query', listOrganizationsSchema), async (c) => {
@@ -1735,7 +2070,10 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
   // they are read through the READ ONLY archived context and appended. A
   // partner-scope caller is hard-pinned to its own verified partner id; a
   // partner token with no partnerId gets nothing rather than every partner's.
-  const archivedScope = includeArchived === 'true'
+  // #9528 — a partner caller admitted without organizations:read (see
+  // requireOrgReadUnlessOwnOrg): name-level rows of its accessible orgs only.
+  const nameLevelOnly = nameLevelOrgListRequests.has(c);
+  const archivedScope = includeArchived === 'true' && !nameLevelOnly
     ? await resolveArchivedOrgScope(auth, queryPartnerId)
     : null;
 
@@ -1757,7 +2095,8 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
     // would select the whole table. Fail closed even in dead code.
     conditions = noLiveOrgs
       ? sql`false`
-      : and(inArray(organizations.id, orgIds), notQuickSupport, isNull(organizations.deletedAt), searchCondition);
+      // Shared with the partner settings inheritance counts (#9170).
+      : and(...partnerVisibleOrgConditions(orgIds), searchCondition);
   } else {
     // #4166 — system scope short-circuits every RLS predicate and this branch
     // carries NO status filter, so archive-lifecycle orgs already come back
@@ -1841,6 +2180,26 @@ orgRoutes.get('/organizations', requireScope('organization', 'partner', 'system'
   // `created_at, id` the tiebreaker, so LIMIT/OFFSET slices the intended
   // sequence. `buildOrganizationListQuery` owns that shape and is pinned on the
   // compiled SQL in `orgs.listQuery.test.ts`.
+  if (nameLevelOnly) {
+    // Same population, order and pagination as the full list — only the
+    // projection differs, and no device counts or archived block ride along.
+    const data = noLiveOrgs
+      ? []
+      : await buildOrganizationListQuery({
+          conditions,
+          limit,
+          offset,
+          preferredOrder,
+          columns: {
+            id: organizations.id,
+            name: organizations.name,
+            slug: organizations.slug,
+            status: organizations.status,
+          },
+        });
+    return c.json({ data, pagination: { page, limit, total: Number(count) } });
+  }
+
   const ordered = noLiveOrgs
     ? []
     : await buildOrganizationListQuery({ conditions, limit, offset, preferredOrder });
@@ -2017,9 +2376,16 @@ orgRoutes.post('/organizations', requireScope('partner', 'system'), requireOrgWr
   const data = c.req.valid('json');
   // M8: canonicalize the MFA allowed-methods alias on CREATE (see /partners).
   data.settings = foldAllowedMfaMethodsAlias(data.settings);
+  const partnerGroupIds = await partnerEnrollmentGroupIds(data.settings);
+  if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
+
   const createSecrets = resolveIncomingSettingsSecrets(data.settings, undefined);
   if (!createSecrets.ok) {
     return c.json({ error: createSecrets.error }, 400);
+  }
+  // settings.flows is owned by PUT /flows/limits (W05 #5220): a create cannot seed it.
+  if (createSecrets.settings && typeof createSecrets.settings === 'object' && !Array.isArray(createSecrets.settings)) {
+    keepOwnedSettingsSubtree(createSecrets.settings as Record<string, unknown>, undefined, 'flows');
   }
 
   let targetPartnerId: string | null = null;
@@ -2108,7 +2474,9 @@ orgRoutes.post('/organizations', requireScope('partner', 'system'), requireOrgWr
       // org's billing contact and re-projects the column from that contact,
       // and the response carries what was actually stored.
       if (created[0] && data.billingContact) {
-        created[0].billingContact = await syncBillingContactRow(db, created[0].id, data.billingContact, auth.user?.id ?? null);
+        created[0].billingContact = await syncBillingContactRow(
+          db, created[0].id, data.billingContact, 'staff', auth.user?.id ?? null, { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+        );
       }
       // Race-free quota enforcement, same trick `POST /partner-api/organizations`
       // uses: the insert's own AFTER trigger takes the partner discovery lock
@@ -2287,24 +2655,28 @@ orgRoutes.get('/organizations/:id', requireScope('partner', 'system'), requireOr
   // partner row, so `readWithPartnerAxisVisibility` would buy nothing here.
   // #6229 adds the partner's payment terms the same way, for the org's
   // payment-terms InheritedField (org `invoiceTermsDays` NULL = inherit this).
+  // #7510 adds the partner currency — NOT an inherited value (org
+  // `currency_code` is NOT NULL, stamped at creation); the org Billing tab
+  // names it only to say the partner default applies to new organizations.
   const [partnerRow] = await db
-    .select({ defaultTaxRate: partners.defaultTaxRate, invoiceTermsDays: partners.invoiceTermsDays })
+    .select({ defaultTaxRate: partners.defaultTaxRate, invoiceTermsDays: partners.invoiceTermsDays, currencyCode: partners.currencyCode })
     .from(partners)
     .where(eq(partners.id, organization.partnerId))
     .limit(1);
   const partnerDefaultTaxRate = partnerRow?.defaultTaxRate ?? null;
   const partnerDefaultInvoiceTermsDays = partnerRow?.invoiceTermsDays ?? null;
+  const partnerDefaultCurrencyCode = partnerRow?.currencyCode ?? null;
 
   if (isArchiveLifecycleRow(organization)) {
-    return c.json({ ...withMaskedSettings(organization), archived: true as const, partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays });
+    return c.json({ ...withMaskedSettings(organization), archived: true as const, partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays, partnerDefaultCurrencyCode });
   }
 
-  return c.json({ ...withMaskedSettings(organization), partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays });
+  return c.json({ ...withMaskedSettings(organization), partnerDefaultTaxRate, partnerDefaultInvoiceTermsDays, partnerDefaultCurrencyCode });
 });
 
 orgRoutes.get('/organizations/:id/effective-settings',
   requireScope('organization', 'partner', 'system'),
-  requireOrgRead,
+  requireOrgReadOrOwnOrgRead({ orgIdFrom: { param: 'id' } }),
   async (c) => {
     const auth = c.get('auth') as AuthContext;
     const id = c.req.param('id')!;
@@ -2317,6 +2689,15 @@ orgRoutes.get('/organizations/:id/effective-settings',
     }
 
     const result = await getEffectiveOrgSettings(id);
+    // #13578 — an organization user admitted without organizations:read gets
+    // only what the shell needs from its own org: the effective idle sign-out
+    // timeout it is already subject to. Not the rest of the security policy
+    // (IP allowlist), notifications, defaults, branding, AI budget, locks or
+    // the approval timeout, which stay behind organizations:read.
+    if (isOwnOrgOnlyRead(c)) {
+      const security = result.effective.security as Record<string, unknown> | undefined;
+      return c.json({ effective: { security: { sessionTimeout: security?.sessionTimeout } } });
+    }
     // #6475 — the interactive AI approval timeout is inherit-with-override
     // (org wins), so it is resolved by its own resolver rather than through
     // getEffectiveOrgSettings' partner-locks merge, and reported separately:
@@ -2472,6 +2853,17 @@ async function readOrgLifecycleStatus(orgId: string): Promise<string | null> {
 const requireOrgWriteOrPlatformAdmin = markPermissionGate(async (c: Context, next: Next) => {
   const auth = c.get('auth') as AuthContext | undefined;
   if (auth?.scope === 'system' && auth.user?.isPlatformAdmin === true) {
+    // requirePermission is skipped here, and with it the `permissions` it
+    // stores; checks further in (the billing contact's report-recipient rule)
+    // read them, so resolve them the way requirePermission does.
+    if (!c.get('permissions')) {
+      const userPerms = await getUserPermissions(auth.user.id, {
+        partnerId: auth.partnerId || undefined,
+        orgId: auth.orgId || undefined,
+        scope: auth.scope
+      });
+      if (userPerms) c.set('permissions', userPerms);
+    }
     return next();
   }
   return requireOrgWrite(c, next);
@@ -2481,6 +2873,9 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   const auth = c.get('auth') as AuthContext;
   const id = c.req.param('id')!;
   const data = c.req.valid('json');
+
+  const partnerGroupIds = await partnerEnrollmentGroupIds(data.settings);
+  if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
   // #2879 — suspended orgs are outside canAccessOrg/accessibleOrgIds, so a
   // partner-scope status-only lifecycle transition (suspended→offboarding /
@@ -2493,9 +2888,11 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     }
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(id)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(id);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   if (data.settings !== undefined) {
@@ -2569,6 +2966,12 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
       if (!parsed.success) {
         return c.json({ error: 'Invalid AI approval settings', details: parsed.error.issues }, 400);
       }
+    }
+
+    // #6111 — security.sessionTimeout ceiling (the org settings blob is z.any()).
+    const sessionTimeoutError = sessionTimeoutSettingsError(settingsObj);
+    if (sessionTimeoutError) {
+      return c.json({ error: sessionTimeoutError }, 400);
     }
 
     // Enforce partner locks on settings categories (after auth check).
@@ -2668,11 +3071,13 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     // later restore/unfence reactivates the tenant AS.
     // Encrypt secret-bearing fields (e.g. logForwarding.elasticsearchApiKey)
     // before writing organizations.settings. See encryptedColumnRegistry.
-    updates.settings = encryptColumnValueForWrite(
-      'organizations',
-      'settings',
-      stripOrgLifecycleInternalSettings(resolvedSecrets.settings)
-    );
+    const orgSettingsNext = stripOrgLifecycleInternalSettings(resolvedSecrets.settings);
+    // settings.flows is owned by PUT /flows/limits (W05 #5220; orgs:write is
+    // not automations:write): the wholesale write keeps the stored block.
+    if (orgSettingsNext && typeof orgSettingsNext === 'object' && !Array.isArray(orgSettingsNext)) {
+      keepOwnedSettingsSubtree(orgSettingsNext as Record<string, unknown>, currentOrg?.settings, 'flows');
+    }
+    updates.settings = encryptColumnValueForWrite('organizations', 'settings', orgSettingsNext);
   }
   // `billingContact` is deliberately NOT in this UPDATE. It is written by
   // syncBillingContactRow in runUpdate below, only after this guarded UPDATE
@@ -2711,6 +3116,20 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   const notLifecycleFrozen = data.status === undefined
     ? undefined
     : notInArray(organizations.status, [...LIFECYCLE_FROZEN_ORG_STATUS_VALUES]);
+  // The caller's tenant scope, carried in the UPDATE itself: the drain abort
+  // runs this UPDATE in a fresh system context when the org is outside the
+  // request's accessible set (inCallerOrSystemDbContext), outside the
+  // request's RLS context, so the WHERE must refuse an org the caller could
+  // not write under that context (0 rows, and writeThenCut cuts nothing).
+  // System scope needs none. The override branch pins its partner below.
+  const callerOrgScope = auth.scope === 'system'
+    ? undefined
+    : and(
+        auth.partnerId ? eq(organizations.partnerId, auth.partnerId) : sql`false`,
+        auth.accessibleOrgIds && auth.accessibleOrgIds.length > 0
+          ? inArray(organizations.id, auth.accessibleOrgIds)
+          : sql`false`
+      );
   const conditions = suspendedLifecycleOverride
     ? and(
         eq(organizations.id, id),
@@ -2718,7 +3137,7 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
         eq(organizations.status, 'suspended'),
         isNull(organizations.deletedAt)
       )
-    : and(eq(organizations.id, id), isNull(organizations.deletedAt), notLifecycleFrozen);
+    : and(eq(organizations.id, id), isNull(organizations.deletedAt), notLifecycleFrozen, callerOrgScope);
 
   const runUpdate = async () => {
     const rows = await db
@@ -2732,7 +3151,9 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     // breeze_has_org_access(org_id), so it could not see the row either.
     if (rows[0] && data.billingContact !== undefined) {
       // Answer with the re-projected column, not the pre-sync RETURNING row.
-      rows[0].billingContact = await syncBillingContactRow(db, rows[0].id, data.billingContact, auth.user?.id ?? null);
+      rows[0].billingContact = await syncBillingContactRow(
+        db, rows[0].id, data.billingContact, 'staff', auth.user?.id ?? null, { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+      );
     }
     return rows;
   };
@@ -2740,25 +3161,12 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   // See the create path: the slug pre-check above cannot close the race, so the
   // index's 23505 gets the same 409 treatment here too.
   //
-  // #3982 — one asymmetry with the create path, load-bearing for anyone editing
-  // below this line. The create path runs its insert in its OWN transaction
-  // (`runOutsideDbContext(() => withSystemDbAccessContext(...))`), so a 23505
-  // there poisons only that inner tx. The non-override branch here does NOT:
-  // `runUpdate()` executes on the request's ambient context, and
-  // `withDbAccessContext` is a real `baseDb.transaction(...)` — so the moment
-  // Postgres raises the 23505 the REQUEST's transaction is aborted, and every
-  // subsequent statement in it fails with 25P02 ("current transaction is
-  // aborted") regardless of what it does.
-  //
-  // That is benign today for exactly one reason: the catch below returns the
-  // 409 immediately and nothing after it touches the database on that path. It
-  // stops being benign the instant a DB write is added between here and the
-  // response — an audit row, a lifecycle event, a cache invalidation — because
-  // that write would fail with an unrelated-looking 25P02 rather than the 409.
-  // If a follow-up write ever has to happen here, move `runUpdate` into its own
-  // transaction (matching the create path) instead of adding statements after
-  // this catch. The suspendedLifecycleOverride branch is already immune: it
-  // opens a fresh system-scoped tx of its own.
+  // #3982 — like the create path, the write runs in a transaction of its own
+  // (a savepoint of the request transaction via `withDbTransaction`, or the
+  // override's fresh system transaction), with the catch below OUTSIDE it, so
+  // a 23505 rolls back only that transaction and the request transaction is
+  // not left aborted (25P02) for whatever runs after the 409. Keep any new
+  // write that belongs with this one inside `writeThenCut`, not after it.
   // #3996 — a status write that ENDS a drain must not become visible before
   // the drain's queued `self_uninstall` rows are locked and cancelled: the
   // instant the tenant stops reading as `offboarding`, every agent under it
@@ -2775,18 +3183,55 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   // The branch condition must stay in lockstep with the abort branches below:
   // every defined status other than `offboarding` ends a drain.
   const statusEndsDrain = data.status !== undefined && data.status !== 'offboarding';
+  // A billing contact blob that would move the address of a contact who
+  // receives a scheduled report is refused here, before this handler's first
+  // write, so a refusal does not leave the rest of the form saved.
+  // The org row is locked first: the preflight locks report rows, and a
+  // contact create locks the org before those same report rows, so taking the
+  // report rows first here would wait on each other in the opposite order.
+  // The override branch writes from its own system transaction, so the lock
+  // is not taken in the request transaction there (it would block that write).
+  if (data.billingContact !== undefined) {
+    if (!suspendedLifecycleOverride) await lockOrganizationForProjection(db, id);
+    await refuseBillingContactAddressChange(db, id, data.billingContact, { auth, permissions: c.get('permissions') as UserPermissions | undefined });
+  }
+  // A suspension or churn cuts the org's credentials, and offboarding entry
+  // runs its drain revocation, only once the status write (and the billing
+  // contact mirror with it) has matched the org, and inside the transaction
+  // of that write: the cut commits in its own retried transaction beside it,
+  // so a cut that fails rolls the status write back, and a status write that
+  // misses, loses the slug race or is refused by the mirror cuts nothing (a
+  // cut is one-way: API keys and OAuth grants are not restored). The org row
+  // is held FOR NO KEY UPDATE while the cut runs, as on reactivation's
+  // restore; no column this route writes is a key column.
+  const statusRevokesAccess = data.status !== undefined
+    && data.status !== 'offboarding' && data.status !== 'active' && data.status !== 'trial';
+  // The drain is stamped and queued below only once the status write matched
+  // a row: uninstalls queued on an org whose status write missed would be
+  // ordinary claimable commands.
+  let offboardingRevocation = null as Awaited<ReturnType<typeof revokeOrganizationAccessForOffboarding>> | null;
+  const writeThenCut = async () => {
+    const rows = await runUpdate();
+    if (rows[0] && statusRevokesAccess) await revokeOrganizationTenantAccess(id);
+    if (rows[0] && data.status === 'offboarding') {
+      offboardingRevocation = await revokeOrganizationAccessForOffboarding(id);
+    }
+    return rows;
+  };
   let organization: Awaited<ReturnType<typeof runUpdate>>[number] | undefined;
   try {
     if (statusEndsDrain) {
-      const composed = await abortOrganizationOffboardingAroundStatusChange(
+      // The abort reuses the request transaction when the org is visible to
+      // it; the savepoint makes a throw inside it roll the status write back.
+      const composed = await withDbTransaction(() => abortOrganizationOffboardingAroundStatusChange(
         id,
-        async () => (await runUpdate())[0]
-      );
+        async () => (await writeThenCut())[0]
+      ));
       organization = composed.statusChange;
     } else {
       [organization] = suspendedLifecycleOverride
-        ? await runOutsideDbContext(() => withSystemDbAccessContext(runUpdate))
-        : await runUpdate();
+        ? await runOutsideDbContext(() => withSystemDbAccessContext(writeThenCut))
+        : await withDbTransaction(writeThenCut);
     }
   } catch (error) {
     if (isPgUniqueViolation(error, ORG_SLUG_UNIQUE_INDEX)) {
@@ -2820,22 +3265,28 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
   // The org's agent update policy and topology flags are served to its agents
   // from a per-org heartbeat cache (#8053).
   invalidateAgentOrgSettingsCaches(organization.id);
+  // Trust Center (Ruling 26): a slug/status change can publish or hide this org's trust page.
+  if ((data.slug !== undefined || data.status !== undefined) && organization.partnerId) {
+    scheduleServingRefreshForPartner(organization.partnerId, 'organization.update');
+  }
 
-  if (data.status === 'offboarding') {
+  let drainSkipped = false;
+  if (offboardingRevocation) {
     // #2774 — terminal-intent drain: users/API keys/OAuth out now, agents kept
     // authenticated (narrowed to self_uninstall delivery) until the fleet
     // drains or the window closes; the offboarding drain reaper then severs
-    // and flips to churned with a never-drained report.
-    await beginOrganizationOffboarding(organization.id, auth.user?.id ?? null);
-  } else if (data.status !== undefined && data.status !== 'active' && data.status !== 'trial') {
-    // Leaving a drain for suspended/churned must not leave uncollected
-    // self_uninstalls behind: a later reactivation would deliver them to the
-    // reinstated fleet. The cancel already ran in the same transaction as the
-    // status UPDATE above (#3996) — no-op when the org wasn't offboarding.
-    await revokeOrganizationTenantAccess(organization.id);
+    // and flips to churned with a never-drained report. The queue step
+    // re-reads the org under its row lock and does nothing if it is not
+    // offboarding: on the suspended-org override the status write committed
+    // in its own transaction, so a reactivation can land in between.
+    drainSkipped = !(await queueOrganizationOffboardingDrain(organization.id, auth.user?.id ?? null, offboardingRevocation));
   } else if (data.status === 'active' || data.status === 'trial') {
     // Reactivation: the in-flight drain uninstalls were cancelled with the
     // status write (#3996); restore agent tokens this org's revoke suspended.
+    // The org row has no key column this route can change (its slug index is
+    // an expression index), so the status write never takes the row FOR
+    // UPDATE. A restore that fails answers 500 with the active status written
+    // and the agents still locked out; asking again re-runs the restore.
     await restoreOrganizationTenantAccess(organization.id);
   }
 
@@ -2849,10 +3300,17 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
       changedFields: Object.keys(data),
       // #2879 — flag transitions that used the suspended-org escape hatch so
       // forensic review of override usage is a single audit-log filter.
-      ...(suspendedLifecycleOverride ? { suspendedLifecycleOverride: true } : {})
+      ...(suspendedLifecycleOverride ? { suspendedLifecycleOverride: true } : {}),
+      ...(drainSkipped ? { offboardingDrainSkipped: true } : {})
     }
   });
 
+  if (drainSkipped) {
+    return c.json({
+      error: 'The organization changed status before its offboarding could start; nothing was queued',
+      code: ERROR_CODES.CONFLICT,
+    }, 409);
+  }
   return c.json(withMaskedSettings(organization));
 }] as const;
 
@@ -2861,8 +3319,22 @@ orgRoutes.put('/organizations/:id', ...updateOrgHandler);
 
 // Customer-portal settings (portal_branding) — see routes/orgPortalSettings.ts
 registerOrgPortalSettingsRoutes(orgRoutes);
+// Customer-portal sign-in & registration policy (portal_access_policies) — see routes/orgPortalAccessPolicy.ts
+registerPortalAccessPolicyRoutes(orgRoutes);
+// Customer-portal Entra tenant proof + proof-run links (client_ai_tenant_mappings) — see routes/orgPortalEntraTenant.ts
+registerPortalEntraTenantRoutes(orgRoutes);
+// Customer-portal directory deprovisioning: status, apply/dismiss held runs, restore/remove a disabled sign-in — see routes/orgPortalDirectory.ts
+registerOrgPortalDirectoryRoutes(orgRoutes);
+// Customer-portal Entra SCIM provisioning tokens (portal_scim_tokens) — see routes/orgPortalScim.ts
+registerOrgPortalScimRoutes(orgRoutes);
+// Customer sender domains + ownership verification (customer_email_domains) — see routes/orgCustomerDomains.ts
+registerOrgCustomerDomainRoutes(orgRoutes);
+// Staff read-only "Customer view" of the portal read models (#9350)
+registerOrgPortalPreviewRoutes(orgRoutes);
 // Customer-portal users (portal_users invite/manage) — see routes/orgPortalUsers.ts
 registerOrgPortalUsersRoutes(orgRoutes);
+// Customer-portal access-request queue (portal_access_requests) — see routes/orgPortalAccessRequests.ts
+registerOrgPortalAccessRequestRoutes(orgRoutes);
 // Org ticketing overrides (org_ticket_settings) — see routes/orgTicketSettings.ts
 registerOrgTicketSettingsRoutes(orgRoutes);
 registerOrgBillingProfileRoutes(orgRoutes);
@@ -2870,6 +3342,8 @@ registerOrgBillingProfileRoutes(orgRoutes);
 registerOrgAuditRetentionSettingsRoutes(orgRoutes);
 // First-class contacts (contacts + the dedicated importer) — see routes/orgContacts.ts
 registerOrgContactsRoutes(orgRoutes);
+// Read-only who-to-contact resolution (Site / Device) — see routes/orgContactResponsibilities.ts
+registerOrgContactResponsibilitiesRoutes(orgRoutes);
 
 orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requireOrgWrite, requireMfa(), async (c) => {
   const auth = c.get('auth') as AuthContext;
@@ -2879,9 +3353,11 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
     return c.json({ error: 'Organization not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(id)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(id);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const conditions = and(eq(organizations.id, id), isNull(organizations.deletedAt));
@@ -2890,7 +3366,10 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
   // progress, cancel its uninstalls so nothing lingers (no-op otherwise).
   // #3996 — `churned` is not a draining status either, so the cancel has to be
   // locked and committed with the status write, not after it.
-  const { statusChange: organization } = await abortOrganizationOffboardingAroundStatusChange(
+  // Credentials are cut once the delete has matched the org, inside its
+  // transaction, so a cut that fails leaves the org undeleted and a delete
+  // that misses cuts nothing (see the update route).
+  const { statusChange: organization } = await withDbTransaction(() => abortOrganizationOffboardingAroundStatusChange(
     id,
     async () => {
       const [row] = await db
@@ -2898,15 +3377,16 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
         .set({ status: 'churned', deletedAt: new Date(), updatedAt: new Date() })
         .where(conditions)
         .returning();
+      if (row) await revokeOrganizationTenantAccess(id);
       return row;
     }
-  );
+  ));
 
   if (!organization) {
     return c.json({ error: 'Organization not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  await revokeOrganizationTenantAccess(organization.id);
+  if (organization.partnerId) scheduleServingRefreshForPartner(organization.partnerId, 'organization.delete');
 
   writeRouteAudit(c, {
     orgId: organization.id,
@@ -2921,9 +3401,60 @@ orgRoutes.delete('/organizations/:id', requireScope('partner', 'system'), requir
 
 // --- Sites (organization-scoped) ---
 
-orgRoutes.get('/sites', requireScope('organization', 'partner', 'system'), requireSiteRead, zValidator('query', listSitesSchema), async (c) => {
+/**
+ * Per-site device counts for a set of sites, shared by the Sites list and
+ * `GET /sites/:id` so the number a tile/list shows and the number the site page
+ * shows cannot drift (#9791).
+ *
+ * `deviceCount` excludes ephemeral (Quick Support), parked and decommissioned
+ * rows, so it equals what the agent-class, site-filtered Devices list shows.
+ * `removedDeviceCount` (#7471) counts decommissioned rows, which keep their
+ * site FK and block site deletion.
+ *
+ * Takes no org: the list route spans orgs for a partner-wide read, and
+ * `devices` is org-scoped under RLS, so the grouped query stays
+ * tenant-isolated either way. An empty id list never issues `site_id IN ()`.
+ */
+async function getDeviceCountsBySite(siteIds: string[]): Promise<{
+  deviceCountBySite: Map<string, number>;
+  removedCountBySite: Map<string, number>;
+}> {
+  const deviceCountBySite = new Map<string, number>();
+  const removedCountBySite = new Map<string, number>();
+  if (siteIds.length === 0) return { deviceCountBySite, removedCountBySite };
+
+  const counts = await db
+    .select({ siteId: devices.siteId, count: sql<number>`count(*)` })
+    .from(devices)
+    // Removed (decommissioned) devices are excluded alongside the ephemeral
+    // Quick Support ones (#5315): the org record's Devices tab lists
+    // `GET /devices`, which drops decommissioned rows by default, so counting
+    // them here made the Sites table disagree with the tab beside it.
+    .where(and(
+      inArray(devices.siteId, siteIds),
+      eq(devices.isEphemeral, false), notParkedDeviceCondition(),
+      ne(devices.status, 'decommissioned'),
+    ))
+    .groupBy(devices.siteId);
+  for (const row of counts) {
+    deviceCountBySite.set(row.siteId, Number(row.count));
+  }
+  // The DELETE guard (409 SITE_HAS_DEVICES) counts decommissioned rows the same
+  // way. (The guard also counts ephemeral/parked rows that `deviceCount` hides.)
+  const removedCounts = await db
+    .select({ siteId: devices.siteId, count: sql<number>`count(*)` })
+    .from(devices)
+    .where(and(inArray(devices.siteId, siteIds), eq(devices.status, 'decommissioned')))
+    .groupBy(devices.siteId);
+  for (const row of removedCounts) {
+    removedCountBySite.set(row.siteId, Number(row.count));
+  }
+  return { deviceCountBySite, removedCountBySite };
+}
+
+orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requireSiteRead, zValidator('query', listSitesSchema), async (c) => {
   const auth = c.get('auth') as AuthContext;
-  const { orgId, organizationId, includeEnrollmentDefaults, ...pagination } = c.req.valid('query');
+  const { orgId, organizationId, includeEnrollmentDefaults, search, ...pagination } = c.req.valid('query');
 
   // Precedence: the explicit `organizationId` (the resource the page is
   // managing) MUST win over `orgId`. `orgId` may be an *ambient* value the web
@@ -2984,9 +3515,15 @@ orgRoutes.get('/sites', requireScope('organization', 'partner', 'system'), requi
   // deliberately: the builder form issues a second `db.select()` chain, which
   // the route tests' queue-based db mock would consume as if it were a real query.
   const notQuickSupportSite = notInHiddenOrgCondition(sites.orgId);
+  // Server-side name search (#12465): the applies-to target picker searches
+  // sites without paging the whole list client-side. LIKE metacharacters are
+  // escaped, as listConfigPolicies does.
+  const nameSearch = search
+    ? sql`${sites.name} ILIKE ${'%' + search.replace(/[%_\\]/g, '\\$&') + '%'}`
+    : undefined;
   const whereCondition = allowedSiteIds
-    ? and(baseCondition, notQuickSupportSite, inArray(sites.id, allowedSiteIds))
-    : and(baseCondition, notQuickSupportSite);
+    ? and(baseCondition, notQuickSupportSite, inArray(sites.id, allowedSiteIds), nameSearch)
+    : and(baseCondition, notQuickSupportSite, nameSearch);
 
   const countResult = await db
     .select({ count: sql<number>`count(*)` })
@@ -3009,37 +3546,23 @@ orgRoutes.get('/sites', requireScope('organization', 'partner', 'system'), requi
   // it with a single grouped query over the returned page's site ids —
   // `devices` is org-scoped under RLS so this stays tenant-isolated. Guard on a
   // non-empty page so an empty list never issues a `site_id IN ()` query.
-  const deviceCountBySite = new Map<string, number>();
-  const removedCountBySite = new Map<string, number>();
-  const siteIds = data.map((s) => s.id);
-  if (siteIds.length > 0) {
-    const counts = await db
-      .select({ siteId: devices.siteId, count: sql<number>`count(*)` })
-      .from(devices)
-      // Removed (decommissioned) devices are excluded alongside the ephemeral
-      // Quick Support ones (#5315): the org record's Devices tab lists
-      // `GET /devices`, which drops decommissioned rows by default, so counting
-      // them here made the Sites table disagree with the tab beside it.
-      .where(and(
-        inArray(devices.siteId, siteIds),
-        eq(devices.isEphemeral, false), notParkedDeviceCondition(),
-        ne(devices.status, 'decommissioned'),
-      ))
-      .groupBy(devices.siteId);
-    for (const row of counts) {
-      deviceCountBySite.set(row.siteId, Number(row.count));
-    }
-    // `removedDeviceCount` (#7471): decommissioned rows keep their site FK and
-    // block site deletion, so surface them next to the active count — the
-    // DELETE guard (409 SITE_HAS_DEVICES) counts decommissioned rows the same
-    // way. (The guard also counts ephemeral/parked rows that `deviceCount` hides.)
-    const removedCounts = await db
-      .select({ siteId: devices.siteId, count: sql<number>`count(*)` })
-      .from(devices)
-      .where(and(inArray(devices.siteId, siteIds), eq(devices.status, 'decommissioned')))
-      .groupBy(devices.siteId);
-    for (const row of removedCounts) {
-      removedCountBySite.set(row.siteId, Number(row.count));
+  const { deviceCountBySite, removedCountBySite } = await getDeviceCountsBySite(data.map((s) => s.id));
+
+  // A listing with no org filter spans orgs (the fleet-wide Sites page,
+  // #9794), so each row names its org for the Organization column. One
+  // request-context (RLS-scoped) lookup over the page's distinct org ids, never
+  // a query per row. An org-filtered listing skips it: the caller already
+  // knows the org, and this route is on the org-switch hot path.
+  let orgNameById: Map<string, string> | undefined;
+  if (!effectiveOrgId) {
+    orgNameById = new Map();
+    const pageOrgIds = [...new Set(data.map((s) => s.orgId).filter((id): id is string => Boolean(id)))];
+    if (pageOrgIds.length > 0) {
+      const orgRows = await db
+        .select({ id: organizations.id, name: organizations.name })
+        .from(organizations)
+        .where(inArray(organizations.id, pageOrgIds));
+      for (const row of orgRows) orgNameById.set(row.id, row.name);
     }
   }
 
@@ -3047,6 +3570,7 @@ orgRoutes.get('/sites', requireScope('organization', 'partner', 'system'), requi
     ...withMaskedSettings(site),
     deviceCount: deviceCountBySite.get(site.id) ?? 0,
     removedDeviceCount: removedCountBySite.get(site.id) ?? 0,
+    ...(orgNameById && { orgName: orgNameById.get(site.orgId) ?? null }),
   }));
 
   // Ride the org's resolved enrollment defaults along on this response (#2776).
@@ -3111,9 +3635,11 @@ orgRoutes.post('/sites', requireScope('organization', 'partner', 'system'), requ
     return c.json({ error: 'Access to this organization denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(data.orgId)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(data.orgId);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const createSecrets = resolveIncomingSettingsSecrets(data.settings, undefined);
@@ -3137,7 +3663,7 @@ orgRoutes.post('/sites', requireScope('organization', 'partner', 'system'), requ
   // `contacts`. Same request transaction, so the two representations commit
   // together or not at all.
   if (site && data.contact) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, auth.user?.id ?? null);
+    await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
   }
 
   writeRouteAudit(c, {
@@ -3155,6 +3681,15 @@ orgRoutes.get('/sites/:id', requireScope('organization', 'partner', 'system'), r
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)
@@ -3175,7 +3710,15 @@ orgRoutes.get('/sites/:id', requireScope('organization', 'partner', 'system'), r
     return c.json({ error: 'Access to this site denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  return c.json(withMaskedSettings(site));
+  // Same helper as the list route, so the site page's count and its
+  // "View all devices" link agree with the Sites list (#9791).
+  const { deviceCountBySite, removedCountBySite } = await getDeviceCountsBySite([site.id]);
+
+  return c.json({
+    ...withMaskedSettings(site),
+    deviceCount: deviceCountBySite.get(site.id) ?? 0,
+    removedDeviceCount: removedCountBySite.get(site.id) ?? 0,
+  });
 });
 
 orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'), requireSiteWrite, requireMfa(), zValidator('json', updateSiteSchema), async (c) => {
@@ -3183,6 +3726,15 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   const id = c.req.param('id')!;
   const data = c.req.valid('json');
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   if (Object.keys(data).length === 0) {
     return c.json({ error: 'No updates provided', code: ERROR_CODES.NO_UPDATES_PROVIDED }, 400);
   }
@@ -3202,9 +3754,11 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
     return c.json({ error: 'Access to this site denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(site.orgId)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(site.orgId);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const permissions = c.get('permissions') as UserPermissions | undefined;
@@ -3215,6 +3769,15 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   // Encrypt secret-bearing fields inside sites.settings before writing —
   // matches the registry walker so UI edits don't regress to plaintext.
   const writeData: Record<string, unknown> = { ...data, updatedAt: new Date() };
+  if (data.latitude !== undefined) {
+    // Coordinates changed through the generic edit path: stamp provenance as
+    // 'manual' (technician pins go through POST /sites/:id/location). Clearing
+    // the pair clears the provenance with it.
+    const pinned = data.latitude !== null;
+    writeData.locationSource = pinned ? 'manual' : null;
+    writeData.locationSetBy = pinned ? auth.user.id : null;
+    writeData.locationSetAt = pinned ? new Date() : null;
+  }
   if (writeData.settings !== undefined) {
     const resolvedSecrets = resolveIncomingSettingsSecrets(writeData.settings, site.settings);
     if (!resolvedSecrets.ok) {
@@ -3223,25 +3786,38 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
     writeData.settings = encryptColumnValueForWrite('sites', 'settings', resolvedSecrets.settings);
   }
 
-  const [updated] = await db
-    .update(sites)
-    .set(writeData)
-    .where(eq(sites.id, id))
-    .returning();
-
-  // A 0-row write here means the RLS UPDATE policy rejected it even though the
-  // prior SELECT + ensureOrgAccess passed (RLS/app mismatch or a race). Surface
-  // it instead of returning 200 + null, which reads to the client as a success.
-  if (!updated) {
-    return c.json({ error: 'Failed to update site' }, 500);
+  // A contact blob that would move the address of a contact who receives a
+  // scheduled report is refused before the site row is written, so a
+  // refusal does not leave the rest of the form (or the blob) saved.
+  if (data.contact !== undefined) {
+    await refuseSiteContactAddressChange(db, site.orgId, site.id, data.contact);
   }
 
-  // `contact` reaches the UPDATE above through the `{ ...data }` spread, with
-  // no literal `contact:` token at the write site — which is why this mirror
-  // has to be wired deliberately rather than found by grep. Runs only after
-  // the 0-row RLS check, so a rejected write never mirrors.
-  if (data.contact !== undefined) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, auth.user?.id ?? null);
+  // The site row and its contact mirror are one transaction: the mirror's
+  // locked guard can still refuse (a report recipient added on that contact
+  // since the check above), and its error then rolls the site row back with
+  // it instead of leaving the form and the legacy blob saved.
+  const updated = await withDbTransaction(async () => {
+    // Keyed by the site id AND the org access was checked for: a site that
+    // moved org after the read above (an org merge) is not written.
+    const [row] = await updateSiteInOrg(db, site.orgId, id, writeData).returning();
+
+    // `contact` reaches the UPDATE above through the `{ ...data }` spread, with
+    // no literal `contact:` token at the write site — which is why this mirror
+    // has to be wired deliberately rather than found by grep. Runs only after
+    // a matched write, so a rejected write never mirrors.
+    if (row && data.contact !== undefined) {
+      await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
+    }
+    return row;
+  });
+
+  // A 0-row write here means the RLS UPDATE policy rejected it even though the
+  // prior SELECT + ensureOrgAccess passed (RLS/app mismatch), or the site left
+  // that org in between. Surface it instead of returning 200 + null, which
+  // reads to the client as a success.
+  if (!updated) {
+    return c.json({ error: 'Failed to update site' }, 500);
   }
 
   writeRouteAudit(c, {
@@ -3260,6 +3836,15 @@ orgRoutes.delete('/sites/:id', requireScope('organization', 'partner', 'system')
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)
@@ -3275,9 +3860,11 @@ orgRoutes.delete('/sites/:id', requireScope('organization', 'partner', 'system')
     return c.json({ error: 'Access to this site denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
   }
 
-  // The unassigned-device holding org is managed by Breeze.
-  if (await isHoldingOrg(site.orgId)) {
-    return c.json(PROTECTED_ORG_ERROR, 409);
+  // The holding org and the partner's Quick Support org are managed by
+  // Breeze; the shared guard refuses both on every generic surface.
+  const managedRefusal = await managedOrgRefusal(site.orgId);
+  if (managedRefusal) {
+    return c.json(managedRefusal, 409);
   }
 
   const permissions = c.get('permissions') as UserPermissions | undefined;

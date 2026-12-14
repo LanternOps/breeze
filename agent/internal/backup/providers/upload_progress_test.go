@@ -110,7 +110,7 @@ func TestLocalProvider_UploadContextReportsUploadProgress(t *testing.T) {
 		t.Run(remote, func(t *testing.T) {
 			src, data := writeUploadSource(t, size)
 			base := t.TempDir()
-			provider := NewLocalProvider(base)
+			provider := privateTestLocalProvider(t, base)
 			rec := &progressRecorder{}
 			ctx := WithUploadProgress(context.Background(), rec.record)
 			if err := provider.UploadContext(ctx, src, remote); err != nil {
@@ -176,21 +176,6 @@ func TestS3Provider_UploadContextReportsUploadProgress(t *testing.T) {
 	defer mu.Unlock()
 	if !bytes.Equal(received, data) {
 		t.Fatalf("server received %d bytes, want the %d-byte source unchanged", len(received), size)
-	}
-}
-
-func TestAzureUploadFileOptions_ForwardsProgressOnlyWhenWatched(t *testing.T) {
-	if azureUploadFileOptions(context.Background()) != nil {
-		t.Fatal("without a callback the SDK default (nil options) must be kept")
-	}
-	rec := &progressRecorder{}
-	opts := azureUploadFileOptions(WithUploadProgress(context.Background(), rec.record))
-	if opts == nil || opts.Progress == nil {
-		t.Fatal("a watched upload must set the SDK Progress hook")
-	}
-	opts.Progress(4096)
-	if _, max := rec.snapshot(); max != 4096 {
-		t.Fatalf("Progress(4096) must reach the callback as offset 4096, got %d", max)
 	}
 }
 

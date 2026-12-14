@@ -1,12 +1,15 @@
 import '@/lib/i18n';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import DevicesPage from './DevicesPage';
+import { DEFAULT_VISIBLE_COLUMNS, writeColumnVisibility } from './columnVisibility';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
 
 // Feature flags are evaluated at module load, so expose a mutable holder we can
 // flip per-test. Default the network arm ON here since most #1322 cases below
@@ -50,7 +53,8 @@ vi.mock('../../hooks/useEventStream', () => ({
   useEventStream: () => ({ subscribe: vi.fn() }),
 }));
 
-vi.mock('../../services/deviceActions', () => ({
+vi.mock('../../services/deviceActions', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceActions')>(),
   sendDeviceCommand: vi.fn(),
   sendBulkCommand: vi.fn(),
   executeScript: vi.fn(),
@@ -59,10 +63,8 @@ vi.mock('../../services/deviceActions', () => ({
   bulkEnterMaintenanceMode: vi.fn(),
   decommissionDevice: vi.fn(),
   bulkDecommissionDevices: vi.fn(),
-  permanentDeleteDevice: vi.fn(),
   sendWakeCommand: vi.fn(),
-  sendBulkWakeCommand: vi.fn(),
-  summarizeBulkWakeFailures: vi.fn(() => ''),
+  requestBulkWakeCommand: vi.fn(),
   summarizeBulkCommandFailures: vi.fn(() => ''),
   watchWakeOutcome: vi.fn(),
   WakeCommandError: class WakeCommandError extends Error { code = 'x'; },
@@ -83,6 +85,12 @@ vi.mock('../../services/deviceActions', () => ({
 
 vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(),
+}));
+
+// #9036: "View all organizations" on an empty org switches scope through the
+// shared org-switch path.
+vi.mock('@/lib/orgSwitch', () => ({
+  applyOrgSwitch: vi.fn(async () => {}),
 }));
 
 vi.mock('../shared/Toast', () => ({
@@ -158,15 +166,16 @@ vi.mock('./ScriptPickerModal', () => ({
       </button>
     ) : null,
 }));
-// A spy, not a bare stub: the modal renders null either way, so the ONLY way a
-// test can observe whether runDeviceAction's `settings` branch ran is whether
-// this component was invoked at all (#4014).
-vi.mock('./DeviceSettingsModal', () => ({ default: vi.fn(() => null) }));
-vi.mock('./AddDeviceModal', () => ({ default: () => null }));
+vi.mock('./AddDeviceModal', () => ({
+  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
+}));
 vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
-vi.mock('./CreateGroupModal', () => ({ default: () => null }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
-vi.mock('./DeviceFilterToolbar', () => ({ DeviceFilterToolbar: () => null }));
+vi.mock('./DeviceFilterToolbar', () => ({
+  DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
+    <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
+  ),
+}));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
 
 // DeviceCard stub renders the hostname so the grid contents are assertable, and
@@ -204,9 +213,9 @@ vi.mock('./DeviceCard', () => ({
       />
       <button
         type="button"
-        aria-label="card settings"
-        data-testid={`card-settings-${device.id}`}
-        onClick={() => onAction?.('settings', device)}
+        aria-label="card edit details"
+        data-testid={`card-edit-details-${device.id}`}
+        onClick={() => onAction?.('edit-details', device)}
       />
     </div>
   ),
@@ -216,25 +225,38 @@ vi.mock('./DeviceCard', () => ({
 // action over the FULL device array it was given (mirroring the real
 // DeviceList, which hands the unfiltered selection to onBulkAction). Tests use
 // the per-action buttons to drive DevicesPage.handleBulkAction directly.
-type StubDevice = { id: string; deviceClass?: string; hostname?: string; displayName?: string; watchdogVersion?: string | null; status?: string; wanIp?: string | null; lanIp?: string | null; lastLogAt?: string | null; hardwareHealth?: string | null; hardwareHealthSummary?: Record<string, number> | null };
+type StubDevice = { disks?: unknown[]; id: string; deviceClass?: string; hostname?: string; displayName?: string; watchdogVersion?: string | null; status?: string; wanIp?: string | null; lanIp?: string | null; hardwareHealth?: string | null; hardwareHealthSummary?: Record<string, number> | null; reliabilityProvisional?: boolean };
 vi.mock('./DeviceList', () => ({
-  default: ({ devices, serverFilterIds, onBulkAction, onAction, onSelect, onShowDecommissioned, onHideDecommissioned, includeDecommissioned }: { devices: StubDevice[]; serverFilterIds?: Set<string> | null; onBulkAction?: (action: string, devices: StubDevice[]) => void; onAction?: (action: string, device: StubDevice) => void; onSelect?: (device: StubDevice) => void; onShowDecommissioned?: () => void; onHideDecommissioned?: () => void; includeDecommissioned?: boolean }) => (
+  default: ({ devices, serverFilterIds, onBulkAction, onAction, onSelect, onShowDecommissioned, onHideDecommissioned, includeDecommissioned, headerActions, onClearFilters, sortInHash, onWarrantyRequiredChange, onDiskUsageColumnVisibilityChange }: { onWarrantyRequiredChange?: (required: boolean) => void; onDiskUsageColumnVisibilityChange?: (visible: boolean) => void; devices: StubDevice[]; serverFilterIds?: Set<string> | null; onBulkAction?: (action: string, devices: StubDevice[]) => void; onAction?: (action: string, device: StubDevice) => void; onSelect?: (device: StubDevice) => void; onShowDecommissioned?: () => void; onHideDecommissioned?: () => void; includeDecommissioned?: boolean; headerActions?: React.ReactNode; onClearFilters?: () => void; sortInHash?: boolean }) => (
     <div
       data-testid="device-list"
       data-device-count={devices.length}
       data-include-decommissioned={includeDecommissioned ? 'true' : 'false'}
+      data-sort-in-hash={sortInHash ? 'true' : 'false'}
       data-can-hide-decommissioned={onHideDecommissioned ? 'true' : 'false'}
       data-filter-ids={serverFilterIds ? [...serverFilterIds].sort().join(',') : ''}
+      data-disks={JSON.stringify(devices.map(d => d.disks))}
       data-hostnames={devices.map(d => d.hostname ?? '').join(',')}
       data-display-names={devices.map(d => d.displayName ?? '').join(',')}
-      data-last-log-ats={devices.map(d => d.lastLogAt ?? '').join(',')}
       data-watchdog-versions={devices.map(d => d.watchdogVersion ?? '').join(',')}
       data-wan-ips={devices.map(d => d.wanIp ?? '').join(',')}
       data-lan-ips={devices.map(d => d.lanIp ?? '').join(',')}
       data-hardware-health={devices.map(d => d.hardwareHealth ?? '').join(',')}
+      data-reliability-provisional={devices.map(d => String(d.reliabilityProvisional)).join(',')}
       data-hardware-summary={JSON.stringify(devices.map(d => d.hardwareHealthSummary ?? null))}
     >
-      {['maintenance-on', 'maintenance-off', 'decommission', 'reboot', 'run-script', 'link-vm-host', 'wake', 'deploy-software', 'compare', 'restore', 'permanent-delete'].map(action => (
+      <button data-testid="stub-show-warranty" onClick={() => onWarrantyRequiredChange?.(true)}>Show warranty</button>
+      <button data-testid="stub-hide-warranty" onClick={() => onWarrantyRequiredChange?.(false)}>Hide warranty</button>
+      <button data-testid="stub-show-disk-usage" onClick={() => onDiskUsageColumnVisibilityChange?.(true)}>Show disk usage</button>
+      <button data-testid="stub-hide-disk-usage" onClick={() => onDiskUsageColumnVisibilityChange?.(false)}>Hide disk usage</button>
+      {/* #9035: the page hands its list/grid toggle to the table header strip. */}
+      <div data-testid="device-list-header-actions">{headerActions}</div>
+      {onClearFilters && (
+        <button type="button" data-testid="stub-clear-filters" onClick={() => onClearFilters()}>
+          clear filters
+        </button>
+      )}
+      {['maintenance-on', 'maintenance-off', 'decommission', 'reboot', 'run-script', 'link-vm-host', 'link-multiboot', 'wake', 'deploy-software', 'compare', 'restore', 'permanent-delete'].map(action => (
         <button
           key={action}
           type="button"
@@ -266,6 +288,9 @@ vi.mock('./DeviceList', () => ({
           not, so this stub proves handleDeviceAction's dispatch, never that the
           two are mutually exclusive on screen. That conditional belongs to
           DeviceList/DeviceCard's own suites. */}
+      {devices.map(d => (
+        <button key={`row-wake-${d.id}`} data-testid={`row-wake-${d.id}`} onClick={() => onAction?.('wake', d)} />
+      ))}
       {devices.map(d => (
         <button
           key={`row-reboot-${d.id}`}
@@ -344,8 +369,8 @@ function rawDevice(id: string, hostname: string) {
   };
 }
 
-function jsonResponse(payload: unknown) {
-  return { ok: true, json: async () => payload } as unknown as Response;
+function jsonResponse(payload: unknown, status = 200) {
+  return { ok: status < 400, status, json: async () => payload } as unknown as Response;
 }
 
 /** Device ids the page POSTed to the single-device restore route. */
@@ -389,6 +414,79 @@ beforeEach(() => {
   });
 });
 
+describe('DevicesPage — disk inventory', () => {
+  it('loads disks in the background when enabled and keeps enriched rows across column toggles', async () => {
+    const disks = [{ mountPoint: '/', totalGb: 200, usedGb: 50, freeGb: 150, usedPercent: 25 }];
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list');
+    expect(fetchAllDevices).toHaveBeenLastCalledWith(expect.objectContaining({ includeDisks: false }));
+    const before = vi.mocked(fetchAllDevices).mock.calls.length;
+    vi.mocked(fetchAllDevices).mockResolvedValueOnce({
+      data: [{ ...rawDevice(DEV_1, 'host-alpha'), disks }, rawDevice(DEV_2, 'host-beta')],
+      pagesWalked: 1,
+    });
+    fireEvent.click(screen.getByTestId('stub-show-disk-usage'));
+    await waitFor(() => {
+      expect(screen.getByTestId('device-list').getAttribute('data-disks')).toBe(JSON.stringify([disks, []]));
+    });
+    expect(screen.getByTestId('device-list')).toBe(list);
+    expect(fetchAllDevices).toHaveBeenLastCalledWith(expect.objectContaining({ includeDisks: true }));
+    fireEvent.click(screen.getByTestId('stub-hide-disk-usage'));
+    fireEvent.click(screen.getByTestId('stub-show-disk-usage'));
+    expect(fetchAllDevices).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('requests disks on the first walk when the column was remembered', async () => {
+    writeColumnVisibility([...DEFAULT_VISIBLE_COLUMNS, 'diskUsage']);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    expect(fetchAllDevices).toHaveBeenNthCalledWith(1, expect.objectContaining({ includeDisks: true }));
+  });
+});
+
+describe('DevicesPage — optional warranty loading', () => {
+  it('skips warranty by default, then reloads when the column is enabled', async () => {
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    expect(fetchAllDevices).toHaveBeenLastCalledWith(expect.objectContaining({ includeWarranty: false }));
+    fireEvent.click(screen.getByTestId('stub-show-warranty'));
+    await waitFor(() => expect(fetchAllDevices).toHaveBeenLastCalledWith(expect.objectContaining({ includeWarranty: true })));
+  });
+
+  it('reloads in the background and never over an off toggle (review of #9863)', async () => {
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    const before = vi.mocked(fetchAllDevices).mock.calls.length;
+    fireEvent.click(screen.getByTestId('stub-show-warranty'));
+    await waitFor(() => expect(vi.mocked(fetchAllDevices).mock.calls.length).toBe(before + 1));
+    // The list stays mounted: a foreground reload would unmount it (spinner) and drop selection/page state.
+    expect(screen.getByTestId('device-list')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('stub-hide-warranty'));
+    fireEvent.click(screen.getByTestId('stub-show-warranty'));
+    await new Promise(r => setTimeout(r, 50));
+    // Rows already carry warranty data; hiding and re-showing the column is not a reload.
+    expect(vi.mocked(fetchAllDevices).mock.calls.length).toBe(before + 1);
+  });
+
+  it('requests warranty on the first walk when the column was remembered', async () => {
+    writeColumnVisibility([...DEFAULT_VISIBLE_COLUMNS, 'warranty']);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    expect(fetchAllDevices).toHaveBeenNthCalledWith(1, expect.objectContaining({ includeWarranty: true }));
+  });
+});
+
+describe('DevicesPage — Save as group list state (#13184 W3b)', () => {
+  // New group and Save as group open the shared group dialog inside the
+  // toolbar; the page hands it the device class so the dialog can say the
+  // class is not saved with the group.
+  it('passes the list device class to the toolbar', async () => {
+    render(<DevicesPage />);
+
+    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute('data-device-class', 'all');
+  });
+});
+
 describe('DevicesPage — advanced filter applies to BOTH views', () => {
   it('passes displayName through to DeviceList without replacing hostname', async () => {
     vi.mocked(fetchAllDevices).mockResolvedValue({
@@ -402,16 +500,18 @@ describe('DevicesPage — advanced filter applies to BOTH views', () => {
     expect(list.getAttribute('data-display-names')).toContain('Reception Laptop');
   });
 
-  it('carries lastLogAt through the row transform so the Logs silent pill uses real log recency', async () => {
-    const lastLogAt = new Date(Date.now() - 60_000).toISOString();
+  it('maps reliabilityProvisional from the API row onto the Device (strict boolean)', async () => {
     vi.mocked(fetchAllDevices).mockResolvedValue({
-      data: [{ ...rawDevice(DEV_1, 'host-alpha'), lastLogAt }],
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), reliabilityProvisional: true },
+        { ...rawDevice(DEV_2, 'host-beta') },
+      ],
     } as never);
 
     render(<DevicesPage />);
 
     const list = await screen.findByTestId('device-list');
-    expect(list.getAttribute('data-last-log-ats')).toBe(lastLogAt);
+    expect(list.getAttribute('data-reliability-provisional')).toBe('true,false');
   });
 
   it('grid view renders only the devices matching the advanced filter (not the raw list)', async () => {
@@ -717,6 +817,39 @@ describe('DevicesPage — multi-select run script keeps its target devices', () 
     expect([...(deviceIds as string[])].sort()).toEqual([DEV_1, DEV_2, DEV_3].sort());
   });
 
+  // #11553: a single-device run toasted "Script Queued One" (a humanized key)
+  // and never said the device was offline. The offline variant must say the
+  // script runs on reconnect, with real copy and the script/host interpolated.
+  it.each([
+    ['queued_offline', /queued for .* — runs when the device reconnects/i],
+    ['queued_live', /queued for [^—]*$/i],
+  ])('single-device run with delivery %s toasts real copy', async (delivery, expected) => {
+    const { executeScript } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'queued',
+      targets: [{ requestedDeviceId: DEV_1, admission: 'admitted' as const, executionId: 'execution-1', delivery }],
+    } as never);
+
+    await renderAgentFleet();
+    fireEvent.click(await screen.findByLabelText('Grid view'));
+    fireEvent.click(await screen.findByTestId(`card-run-script-${DEV_1}`));
+    fireEvent.click(await screen.findByTestId('pick-script'));
+    const confirm = screen.queryByTestId('confirm-fleet-action');
+    if (confirm) fireEvent.click(confirm);
+
+    await waitFor(() => expect(vi.mocked(executeScript)).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      const successes = vi.mocked(showToast).mock.calls
+        .map(([toast]) => toast)
+        .filter((toast) => toast.type === 'success')
+        .map((toast) => toast.message ?? '');
+      expect(successes.some((m) => expected.test(m))).toBe(true);
+      expect(successes.some((m) => /Script Queued One/.test(m))).toBe(false);
+    });
+  });
+
   it('does not show a queued-success toast when a valid 201 rejects every target', async () => {
     const { executeScript } = await import('../../services/deviceActions');
     const { showToast } = await import('../shared/Toast');
@@ -739,6 +872,32 @@ describe('DevicesPage — multi-select run script keeps its target devices', () 
     const toastTypes = vi.mocked(showToast).mock.calls.map(([toast]) => toast.type);
     expect(toastTypes).toContain('error');
     expect(toastTypes).not.toContain('success');
+  });
+
+  // #12887 review: the partial-success toast was a hardcoded English string.
+  it('toasts the translated partial-admission copy when some targets are refused', async () => {
+    const { executeScript } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'queued',
+      targets: [
+        { requestedDeviceId: DEV_1, admission: 'admitted', executionId: 'execution-1' },
+        { requestedDeviceId: DEV_2, admission: 'admitted', executionId: 'execution-2' },
+        { requestedDeviceId: DEV_3, admission: 'denied', reasonCode: 'site_access_denied' },
+      ],
+    } as never);
+
+    await renderAgentFleet();
+    fireEvent.click(screen.getByTestId('bulk-run-script'));
+    fireEvent.click(await screen.findByTestId('pick-script'));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^2 of 3 devices queued; 1 not admitted \(.+\)\.$/) }),
+    ));
+    const warning = vi.mocked(showToast).mock.calls.find(([toast]) => toast.type === 'warning')![0];
+    expect(warning.message).not.toContain('site_access_denied');
   });
 });
 
@@ -1348,6 +1507,151 @@ describe('DevicesPage — vm_host bulk link chain (#2308)', () => {
   });
 });
 
+// -----------------------------------------------------------------------------
+// #13493: a selection holding devices of ONE existing link group plus unlinked
+// devices extends that group (PATCH addDeviceIds) instead of a create that the
+// API answers with 409 "already part of a link group".
+// -----------------------------------------------------------------------------
+describe('DevicesPage — add to an existing link group (#13493)', () => {
+  function linkPatchCalls() {
+    return vi.mocked(fetchWithAuth).mock.calls.filter(
+      ([url, init]) => String(url).startsWith('/devices/link-groups/') && init?.method === 'PATCH',
+    );
+  }
+
+  it('link-vm-host with an existing host + unlinked VMs PATCHes addDeviceIds and opens no host picker', async () => {
+    const { linkDevicesVmHost } = await import('../../services/deviceActions');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-vm', linkGroupRole: 'host' },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    const fetchCountBefore = vi.mocked(fetchAllDevices).mock.calls.length;
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    // Success refetches the fleet so the new guest nests under its host.
+    await waitFor(() => expect(vi.mocked(fetchAllDevices).mock.calls.length).toBeGreaterThan(fetchCountBefore));
+    const [url, init] = linkPatchCalls()[0]!;
+    expect(url).toBe('/devices/link-groups/g-vm');
+    expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_2, DEV_3] });
+    expect(linkDevicesVmHost).not.toHaveBeenCalled();
+    // The host is fixed by the group — no picker offering a contradicting choice.
+    expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-multiboot with an existing profile + an unlinked device PATCHes addDeviceIds', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    const [url, init] = linkPatchCalls()[0]!;
+    expect(url).toBe('/devices/link-groups/g-mb');
+    expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_3] });
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
+  });
+
+  it('link-multiboot on a fresh selection still creates the group', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    vi.mocked(linkDevicesMultiboot).mockResolvedValue({ id: 'g-new' } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => expect(linkDevicesMultiboot).toHaveBeenCalledWith([DEV_1, DEV_2, DEV_3]));
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('a selection spanning two groups errors by device NAME and sends nothing', async () => {
+    const { linkDevicesVmHost } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-1', linkGroupRole: 'host' },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-2', linkGroupRole: 'host' },
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/host-alpha.*host-beta/) }),
+      );
+    });
+    const message = vi.mocked(showToast).mock.calls.at(-1)![0].message;
+    expect(message).not.toContain(DEV_1);
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesVmHost).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-vm-host onto a multiboot group is refused with the multi-boot message, by name', async () => {
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/multi-boot profiles: host-alpha/) }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('link-multiboot over devices all in the group already says there is nothing to add', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_3, 'host-gamma'), linkGroupId: 'g-mb', linkGroupRole: null },
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringContaining('already in this link group') }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
+  });
+});
+
 // #2866: the bulk "Deploy software" action used to navigate to /software with
 // no state — the selection was lost and the wizard started empty. It must now
 // carry the selected device ids in the hash for SoftwareCatalog to consume.
@@ -1428,11 +1732,14 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     // 2; a prefix-only match would never notice.
     expect(
       screen.getByText(
-        /1 of 3 selected devices are removed and will be skipped.*Continue with the remaining 2 device\(s\)\?/i,
+        /1 of 3 selected devices are removed and will be skipped.*Continue with the remaining 2 devices\?/i,
       ),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('confirm-decommissioned-skip'));
+    // #9032: the skip dialog hands off to the verb/org confirm before anything is sent.
+    expect(vi.mocked(sendBulkCommand)).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
 
     await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
     const [deviceIds, action] = vi.mocked(sendBulkCommand).mock.calls[0];
@@ -1459,6 +1766,7 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     await renderMixedFleet([DEV_1, DEV_2]);
 
     fireEvent.click(screen.getByTestId('bulk-reboot'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command')); // #9032
 
     await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull();
@@ -1504,6 +1812,7 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     render(<DevicesPage />);
     await screen.findByTestId('device-list');
     fireEvent.click(screen.getByTestId('bulk-reboot'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command')); // #9032
 
     await waitFor(() => {
       const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
@@ -1528,10 +1837,110 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     render(<DevicesPage />);
     await screen.findByTestId('device-list');
     fireEvent.click(screen.getByTestId('bulk-reboot'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command')); // #9032
 
     await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
     const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
     expect(messages.some(m => /queued for offline devices/i.test(m))).toBe(false);
+  });
+
+  // #9032: every bulk agent command asks first, with the verb, the count split
+  // by online/queued, and the org(s) it will hit.
+  describe('bulk command confirm (#9032)', () => {
+    async function selectFleet() {
+      const { sendBulkCommand, requestBulkWakeCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+      vi.mocked(requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
+      vi.mocked(fetchAllDevices).mockResolvedValue({
+        data: [
+          rawDevice(DEV_1, 'host-alpha'),
+          { ...rawDevice(DEV_2, 'host-beta'), status: 'offline' },
+        ],
+      } as never);
+      await renderMixedFleet([DEV_1, DEV_2]);
+      return { sendBulkCommand, requestBulkWakeCommand };
+    }
+
+    it('reboot asks first, names verb + online/queued split, and sends nothing until confirmed', async () => {
+      const { sendBulkCommand } = await selectFleet();
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      const confirm = await screen.findByTestId('confirm-bulk-command');
+      expect(vi.mocked(sendBulkCommand)).not.toHaveBeenCalled();
+      const dialog = screen.getByRole('dialog');
+      expect(dialog.textContent).toMatch(/Reboot/);
+      expect(dialog.textContent).toMatch(/2 device/);
+      expect(dialog.textContent).toMatch(/1 online now/);
+      expect(dialog.textContent).toMatch(/1 queued for next check-in/);
+      fireEvent.click(confirm);
+      await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
+    });
+
+    it.each([
+      ['bulk-reboot', 'Reboot'],
+      ['bulk-wake', 'Wake'],
+      ['bulk-maintenance-off', 'End maintenance'],
+    ])('%s dialog names the verb and the org', async (testId, verb) => {
+      await selectFleet();
+      fireEvent.click(screen.getByTestId(testId));
+      await screen.findByTestId('confirm-bulk-command');
+      const text = screen.getByRole('dialog').textContent ?? '';
+      expect(text).toContain(verb);
+      expect(text).toMatch(/in Org One|in org-1|in the selected organization/);
+      if (testId !== 'bulk-reboot') expect(text).not.toMatch(/online now/);
+    });
+
+    it('lists every org when the selection spans organizations', async () => {
+      const { sendBulkCommand } = await import('../../services/deviceActions');
+      vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+      vi.mocked(fetchAllDevices).mockResolvedValue({
+        data: [
+          { ...rawDevice(DEV_1, 'host-alpha'), orgId: 'org-a' },
+          { ...rawDevice(DEV_2, 'host-beta'), orgId: 'org-b' },
+        ],
+      } as never);
+      await renderMixedFleet([DEV_1, DEV_2]);
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      await screen.findByTestId('confirm-bulk-command');
+      expect(screen.getByRole('dialog').textContent).toMatch(/across 2 organizations \(.*org-a.*org-b.*\)/);
+      expect(vi.mocked(sendBulkCommand)).not.toHaveBeenCalled();
+    });
+
+    it('every confirm-required action has a verb in the en locale', async () => {
+      const { CONFIRM_REQUIRED_BULK_COMMANDS } = await import('./bulkActionGating');
+      const en = (await import('../../locales/en/devices.json')).default as any;
+      for (const a of CONFIRM_REQUIRED_BULK_COMMANDS) {
+        const key = a === 'maintenance-off' ? 'maintenanceOff' : a;
+        expect(en.devicesPage.confirmBulkCommand.verbs[key], a).toBeTruthy();
+      }
+    });
+
+    it('cancel sends nothing', async () => {
+      const { sendBulkCommand } = await selectFleet();
+      fireEvent.click(screen.getByTestId('bulk-reboot'));
+      await screen.findByTestId('confirm-bulk-command');
+      fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+      await waitFor(() => expect(screen.queryByTestId('confirm-bulk-command')).toBeNull());
+      expect(vi.mocked(sendBulkCommand)).not.toHaveBeenCalled();
+    });
+
+    it('wake asks first', async () => {
+      const { requestBulkWakeCommand } = await selectFleet();
+      fireEvent.click(screen.getByTestId('bulk-wake'));
+      const confirm = await screen.findByTestId('confirm-bulk-command');
+      expect(vi.mocked(requestBulkWakeCommand)).not.toHaveBeenCalled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(vi.mocked(requestBulkWakeCommand)).toHaveBeenCalledTimes(1));
+    });
+
+    it('maintenance-off asks first', async () => {
+      const { exitMaintenanceMode } = await import('../../services/deviceActions');
+      await selectFleet();
+      fireEvent.click(screen.getByTestId('bulk-maintenance-off'));
+      const confirm = await screen.findByTestId('confirm-bulk-command');
+      expect(vi.mocked(exitMaintenanceMode)).not.toHaveBeenCalled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(vi.mocked(exitMaintenanceMode)).toHaveBeenCalled());
+    });
   });
 
   it('refuses outright when EVERY selected device is decommissioned', async () => {
@@ -1549,7 +1958,7 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
 
     await waitFor(() => {
       const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
-      expect(messages.some(m => /all 2 selected device\(s\) are already removed/i.test(m))).toBe(true);
+      expect(messages.some(m => /all 2 selected devices are already removed/i.test(m))).toBe(true);
     });
     expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull();
     expect(vi.mocked(sendBulkCommand)).not.toHaveBeenCalled();
@@ -1628,7 +2037,7 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
 
     await waitFor(() => {
       const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
-      expect(messages.some(m => /all 2 selected device\(s\) are already removed/i.test(m))).toBe(true);
+      expect(messages.some(m => /all 2 selected devices are already removed/i.test(m))).toBe(true);
     });
     expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull();
     expect(vi.mocked(bulkDecommissionDevices)).not.toHaveBeenCalled();
@@ -1660,6 +2069,9 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     await waitFor(() => {
       const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
       expect(messages.some(m => /1/.test(m) && /host-beta/.test(m))).toBe(true);
+      // #9037: plural key resolves with `count` (a stale `succeeded:` would
+      // leave "{{count}}" or the raw key in the toast).
+      expect(messages).toContain('1 device removed; 1 failed: host-beta');
     });
   });
 
@@ -1836,6 +2248,7 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
       await renderMixedFleet([DEV_1, DEV_2]);
 
       fireEvent.click(screen.getByTestId('bulk-reboot'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command')); // #9032
 
       // No confirm — nothing here is decommissioned, so nothing is being skipped.
       await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
@@ -1846,19 +2259,124 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     },
   );
 
-  it('leaves bulk Wake UNGATED — it exists precisely to reach devices that are not running', async () => {
-    const { sendBulkWakeCommand } = await import('../../services/deviceActions');
-    vi.mocked(sendBulkWakeCommand).mockResolvedValue({ sent: [], failed: [] } as never);
+  it('does not skip or gate bulk Wake on device status — it exists precisely to reach devices that are not running (confirm only, #9032)', async () => {
+    const { requestBulkWakeCommand } = await import('../../services/deviceActions');
+    vi.mocked(requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
 
     boundaryFleet();
     await renderMixedFleet();
     fireEvent.click(screen.getByTestId('bulk-wake'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command')); // #9032
 
-    await waitFor(() => expect(vi.mocked(sendBulkWakeCommand)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(vi.mocked(requestBulkWakeCommand)).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull();
-    expect([...(vi.mocked(sendBulkWakeCommand).mock.calls[0][0] as string[])].sort()).toEqual(
+    expect([...(vi.mocked(requestBulkWakeCommand).mock.calls[0][0] as string[])].sort()).toEqual(
       [DEV_1, DEV_2, DEV_3].sort(),
     );
+  });
+
+  // #10838 W02: bulk Wake sends only devices the server said may show Wake.
+  describe('bulk wake policy gating (#10838)', () => {
+    const hiddenWake = { show: false, mode: 'verified', state: 'not_configured', testWakeAllowed: false, flaggedTimeouts: false };
+    async function renderWithHiddenWake() {
+      const { requestBulkWakeCommand } = await import('../../services/deviceActions');
+      vi.mocked(requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [{ deviceId: DEV_1 }], failed: [] }));
+      vi.mocked(fetchAllDevices).mockResolvedValue({
+        data: [
+          { ...rawDevice(DEV_1, 'host-alpha'), status: 'offline' },
+          { ...rawDevice(DEV_2, 'host-beta'), status: 'offline', wakeAvailability: hiddenWake },
+          { ...rawDevice(DEV_3, 'host-gamma'), status: 'offline', wakeAvailability: hiddenWake },
+        ],
+      } as never);
+      await renderMixedFleet([DEV_1, DEV_2, DEV_3]);
+      return requestBulkWakeCommand;
+    }
+
+    it('sends only eligible ids and reports how many were skipped for policy', async () => {
+      const { showToast } = await import('../shared/Toast');
+      const requestBulkWakeCommand = await renderWithHiddenWake();
+      vi.mocked(showToast).mockClear();
+      fireEvent.click(screen.getByTestId('bulk-wake'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      await waitFor(() => expect(vi.mocked(requestBulkWakeCommand)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(requestBulkWakeCommand).mock.calls[0][0]).toEqual([DEV_1]);
+      await waitFor(() => {
+        const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
+        expect(messages.some(m => /2/.test(m) && /policy/i.test(m))).toBe(true);
+      });
+    });
+
+    it('sends nothing and says so when every selected device is blocked by policy', async () => {
+      const { showToast } = await import('../shared/Toast');
+      const { requestBulkWakeCommand } = await import('../../services/deviceActions');
+      vi.mocked(requestBulkWakeCommand).mockReset();
+      vi.mocked(fetchAllDevices).mockResolvedValue({
+        data: [
+          { ...rawDevice(DEV_1, 'host-alpha'), status: 'offline', wakeAvailability: hiddenWake },
+          { ...rawDevice(DEV_2, 'host-beta'), status: 'offline', wakeAvailability: hiddenWake },
+          { ...rawDevice(DEV_3, 'host-gamma'), status: 'offline', wakeAvailability: hiddenWake },
+        ],
+      } as never);
+      await renderMixedFleet([DEV_1, DEV_2, DEV_3]);
+      vi.mocked(showToast).mockClear();
+      fireEvent.click(screen.getByTestId('bulk-wake'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      await waitFor(() => {
+        const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
+        expect(messages.some(m => /3/.test(m) && /policy/i.test(m))).toBe(true);
+      });
+      expect(vi.mocked(requestBulkWakeCommand)).not.toHaveBeenCalled();
+    });
+
+    // A transient lookup failure is not a policy decision: count it apart so
+    // the operator is told to retry instead of that policy blocked the wake.
+    const lookupFailedWake = { show: false, mode: 'unknown', state: 'lookup_failed', testWakeAllowed: false, flaggedTimeouts: false };
+
+    it('reports lookup-failed devices separately from policy-hidden ones, as retryable', async () => {
+      const { showToast } = await import('../shared/Toast');
+      const { requestBulkWakeCommand } = await import('../../services/deviceActions');
+      vi.mocked(requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [{ deviceId: DEV_1 }], failed: [] }));
+      vi.mocked(fetchAllDevices).mockResolvedValue({
+        data: [
+          { ...rawDevice(DEV_1, 'host-alpha'), status: 'offline' },
+          { ...rawDevice(DEV_2, 'host-beta'), status: 'offline', wakeAvailability: hiddenWake },
+          { ...rawDevice(DEV_3, 'host-gamma'), status: 'offline', wakeAvailability: lookupFailedWake },
+        ],
+      } as never);
+      await renderMixedFleet([DEV_1, DEV_2, DEV_3]);
+      vi.mocked(showToast).mockClear();
+      fireEvent.click(screen.getByTestId('bulk-wake'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      await waitFor(() => expect(vi.mocked(requestBulkWakeCommand)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(requestBulkWakeCommand).mock.calls[0][0]).toEqual([DEV_1]);
+      await waitFor(() => {
+        const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
+        // 1 by policy, 1 could not be checked: never lumped into "2 by policy".
+        expect(messages.some(m => /1 skipped by Wake-on-LAN policy/.test(m) && /1 could not be checked/i.test(m))).toBe(true);
+      });
+    });
+
+    it('sends nothing and says to retry when every selected device failed its policy lookup', async () => {
+      const { showToast } = await import('../shared/Toast');
+      const { requestBulkWakeCommand } = await import('../../services/deviceActions');
+      vi.mocked(requestBulkWakeCommand).mockReset();
+      vi.mocked(fetchAllDevices).mockResolvedValue({
+        data: [
+          { ...rawDevice(DEV_1, 'host-alpha'), status: 'offline', wakeAvailability: lookupFailedWake },
+          { ...rawDevice(DEV_2, 'host-beta'), status: 'offline', wakeAvailability: lookupFailedWake },
+          { ...rawDevice(DEV_3, 'host-gamma'), status: 'offline', wakeAvailability: lookupFailedWake },
+        ],
+      } as never);
+      await renderMixedFleet([DEV_1, DEV_2, DEV_3]);
+      vi.mocked(showToast).mockClear();
+      fireEvent.click(screen.getByTestId('bulk-wake'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      await waitFor(() => {
+        const messages = vi.mocked(showToast).mock.calls.map(c => c[0].message ?? '');
+        expect(messages.some(m => /3 could not be checked/i.test(m) && /try again/i.test(m) && !/blocked by Wake-on-LAN policy/.test(m))).toBe(true);
+      });
+      expect(vi.mocked(requestBulkWakeCommand)).not.toHaveBeenCalled();
+    });
   });
 
   it('sends exactly one bulk command when the confirm button is double-clicked', async () => {
@@ -1868,7 +2386,8 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     boundaryFleet();
     await renderMixedFleet();
     fireEvent.click(screen.getByTestId('bulk-reboot'));
-    const confirm = await screen.findByTestId('confirm-decommissioned-skip');
+    fireEvent.click(await screen.findByTestId('confirm-decommissioned-skip'));
+    const confirm = await screen.findByTestId('confirm-bulk-command');
 
     // An impatient double-click on a bulk REBOOT must not reboot the fleet twice.
     //
@@ -1902,9 +2421,9 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
   // carrying detail === 2, because the platform click counter comes from the
   // time and distance between presses, never from the hit-test target.
   it('a double-click on confirm cannot fire an unrelated action underneath', async () => {
-    const { sendDeviceCommand, sendBulkWakeCommand } = await import('../../services/deviceActions');
+    const { sendDeviceCommand, requestBulkWakeCommand } = await import('../../services/deviceActions');
     vi.mocked(sendDeviceCommand).mockResolvedValue({ command: {} } as never);
-    vi.mocked(sendBulkWakeCommand).mockResolvedValue({ sent: [], failed: [] } as never);
+    vi.mocked(requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
     vi.mocked(fetchAllDevices).mockResolvedValue({
       data: [{ ...rawDevice(DEV_1, 'host-alpha'), status: 'online' }],
     } as never);
@@ -1926,7 +2445,7 @@ describe('DevicesPage — bulk agent commands gated on decommissioned only (#246
     fireEvent.mouseUp(wake, { detail: 2 });
     fireEvent.click(wake, { detail: 2 });
 
-    expect(vi.mocked(sendBulkWakeCommand)).not.toHaveBeenCalled();
+    expect(vi.mocked(requestBulkWakeCommand)).not.toHaveBeenCalled();
     expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(sendDeviceCommand)).toHaveBeenCalledWith(DEV_1, 'reboot');
   });
@@ -2105,7 +2624,7 @@ describe('DevicesPage — decommission from the row/grid kebab is confirm-gated 
 
 // #4014: the SINGLE-device funnel had no network guard. `handleBulkAction` has
 // dropped network rows since #1322, but `handleDeviceAction` — the shared entry
-// point behind the list kebab, the grid card and DeviceSettingsModal — took any
+// point behind the list kebab and the grid card — took any
 // device it was handed. The real DeviceCard (stubbed in this file) had no
 // deviceClass branch at all, so the grid kebab offered Terminal / Run Script /
 // Reboot / Settings / Remove for a network-discovered asset, whose id is
@@ -2213,22 +2732,27 @@ describe('DevicesPage — single-device actions refuse network rows (#4014)', ()
     expect(screen.queryByTestId('pick-script')).toBeNull();
   });
 
-  it('refuses settings — the device settings modal never opens on an asset id', async () => {
-    const settingsModal = await import('./DeviceSettingsModal');
-    const settingsSpy = vi.mocked(settingsModal.default);
-
+  it('refuses edit-details — never opens a device page for an asset id', async () => {
     render(<DevicesPage />);
     fireEvent.click(await screen.findByLabelText('Grid view'));
-    fireEvent.click(await screen.findByTestId(`card-settings-${NET_1}`));
+    fireEvent.click(await screen.findByTestId(`card-edit-details-${NET_1}`));
 
     await waitFor(async () => {
       expect(await toastMessages()).toContainEqual(
         expect.stringMatching(/applies to agent devices only/i)
       );
     });
-    // DeviceSettingsModal is only rendered once settingsDevice is set, which
-    // only runDeviceAction's `settings` branch does.
-    expect(settingsSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(navigateTo)).not.toHaveBeenCalledWith(expect.stringContaining('#details'));
+  });
+
+  it('edit-details opens the device on its Details tab, the one place its record is edited', async () => {
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [{ ...rawDevice(DEV_1, 'host-alpha'), status: 'online' }],
+    } as never);
+    render(<DevicesPage />);
+    fireEvent.click(await screen.findByLabelText('Grid view'));
+    fireEvent.click(await screen.findByTestId(`card-edit-details-${DEV_1}`));
+    await waitFor(() => expect(vi.mocked(navigateTo)).toHaveBeenCalledWith(`/devices/${DEV_1}#details`));
   });
 
   it('still runs the action for an agent row (the guard is not a blanket block)', async () => {
@@ -2325,6 +2849,9 @@ describe('DevicesPage — network filter + decommissioned gate compose (#1322 ×
     expect(screen.getByText(/1 of 3 selected devices are removed/i)).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('confirm-decommissioned-skip'));
+    // #9032: the skip dialog hands off to the verb/org confirm before anything is sent.
+    expect(vi.mocked(sendBulkCommand)).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
 
     await waitFor(() => expect(vi.mocked(sendBulkCommand)).toHaveBeenCalledTimes(1));
     const [deviceIds] = vi.mocked(sendBulkCommand).mock.calls[0];
@@ -2501,6 +3028,22 @@ describe('DevicesPage — compare bulk action navigates with selected ids', () =
 // warning to surface any more, and the toast is unconditionally the success
 // one. What is pinned here is that the branch really is gone — not that it
 // happens not to fire for the bodies the API sends today.
+// #11153: single permanent delete goes through runAction -> fetchWithAuth now.
+const deleteCalls = () =>
+  vi.mocked(fetchWithAuth).mock.calls.filter(
+    ([url, init]) => String(url).endsWith('/permanent') && (init as RequestInit | undefined)?.method === 'DELETE',
+  );
+function mockPermanentDelete(...responses: Response[]) {
+  const base = vi.mocked(fetchWithAuth).getMockImplementation();
+  const queue = [...responses];
+  vi.mocked(fetchWithAuth).mockImplementation(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith('/permanent') && init?.method === 'DELETE') {
+      return queue.shift() ?? jsonResponse({ success: true });
+    }
+    return base!(url, init);
+  });
+}
+
 describe('DevicesPage — permanent delete toasts success, with no warning branch (#2787, was #4368)', () => {
   beforeEach(() => {
     vi.mocked(fetchAllDevices).mockResolvedValue({
@@ -2531,9 +3074,8 @@ describe('DevicesPage — permanent delete toasts success, with no warning branc
   }
 
   it('shows a success toast for the plain { success: true } body the API now returns', async () => {
-    const { permanentDeleteDevice } = await import('../../services/deviceActions');
     const { showToast } = await import('../shared/Toast');
-    vi.mocked(permanentDeleteDevice).mockResolvedValue({ success: true });
+    mockPermanentDelete(jsonResponse({ success: true }));
 
     await runPermanentDelete();
 
@@ -2551,12 +3093,11 @@ describe('DevicesPage — permanent delete toasts success, with no warning branc
    * warning toast here and claim an uninstall attempt that no longer exists.
    */
   it('ignores a stray legacy `warning` field instead of resurrecting the old toast', async () => {
-    const { permanentDeleteDevice } = await import('../../services/deviceActions');
     const { showToast } = await import('../shared/Toast');
-    vi.mocked(permanentDeleteDevice).mockResolvedValue({
+    mockPermanentDelete(jsonResponse({
       success: true,
       warning: 'The agent could not be reached for remote uninstall.',
-    } as never);
+    }));
 
     await runPermanentDelete();
 
@@ -2717,7 +3258,7 @@ describe('DevicesPage — bulk restore and bulk permanent delete (#2787)', () =>
     expect(vi.mocked(bulkRestoreDevices).mock.calls[0]![0]).toEqual([DEV_1, DEV_2]);
     await waitFor(() =>
       expect(vi.mocked(showToast)).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: '2 device(s) restored' }),
+        expect.objectContaining({ type: 'success', message: '2 devices restored' }),
       ),
     );
   });
@@ -2760,7 +3301,7 @@ describe('DevicesPage — bulk restore and bulk permanent delete (#2787)', () =>
       expect(vi.mocked(showToast)).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'error',
-          message: '1 device(s) restored; 1 failed',
+          message: '1 device restored; 1 failed',
           detail: 'Device limit reached',
         }),
       ),
@@ -2780,7 +3321,7 @@ describe('DevicesPage — bulk restore and bulk permanent delete (#2787)', () =>
 
     await waitFor(() =>
       expect(vi.mocked(showToast)).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: '1 device(s) restored; 1 failed' }),
+        expect.objectContaining({ type: 'error', message: '1 device restored; 1 failed' }),
       ),
     );
   });
@@ -2837,13 +3378,107 @@ describe('DevicesPage — bulk restore and bulk permanent delete (#2787)', () =>
 
     await waitFor(() =>
       expect(vi.mocked(showToast)).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: '2 device(s) permanently deleted' }),
+        expect.objectContaining({ type: 'success', message: '2 devices permanently deleted' }),
       ),
     );
     // The purged rows must leave the list; without a refetch they linger and
     // the next action against them 404s.
     await waitFor(() =>
       expect(vi.mocked(fetchAllDevices).mock.calls.length).toBeGreaterThan(fetchesBefore),
+    );
+  });
+
+  async function runPurgeToCompletion(result: { purged: string[]; skipped: Array<{ deviceId: string; code: string }> }) {
+    const { startBulkPurge, fetchPurgeRun } = await import('../../services/deviceActions');
+    vi.mocked(startBulkPurge).mockResolvedValue({ jobId: 'job-1', accepted: 2, rejected: [] });
+    vi.mocked(fetchPurgeRun).mockResolvedValue({
+      state: 'completed',
+      progress: { done: 2, total: 2 },
+      result,
+      failedReason: null,
+    });
+    await renderWithRemovedFleet();
+    fireEvent.click(screen.getByTestId('bulk-permanent-delete'));
+    fireEvent.change(await screen.findByTestId('bulk-purge-count'), { target: { value: '2' } });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByTestId('confirm-bulk-purge'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('words a partial bulk purge without repeating "skipped" or nesting parentheses', async () => {
+    const { showToast } = await import('../shared/Toast');
+    await runPurgeToCompletion({
+      purged: [DEV_1],
+      skipped: [{ deviceId: DEV_2, code: 'UNINSTALL_NOT_CONFIRMED' }],
+    });
+    await waitFor(() =>
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith({
+        type: 'warning',
+        message:
+          '1 device permanently deleted; 1 skipped because its agent never confirmed the uninstall. Delete it on its own from the device page.',
+      }),
+    );
+  });
+
+  it('words a bulk purge that deleted nothing with the same reason text', async () => {
+    const { showToast } = await import('../shared/Toast');
+    await runPurgeToCompletion({
+      purged: [],
+      skipped: [
+        { deviceId: DEV_1, code: 'UNINSTALL_NOT_CONFIRMED' },
+        { deviceId: DEV_2, code: 'UNINSTALL_NOT_CONFIRMED' },
+      ],
+    });
+    await waitFor(() =>
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith({
+        type: 'warning',
+        message:
+          'No device was deleted. 2 skipped because their agents never confirmed the uninstall. Delete them one at a time from the device page.',
+      }),
+    );
+  });
+
+  it('names devices left out at start without claiming anything is already deleted', async () => {
+    const { startBulkPurge, fetchPurgeRun } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(startBulkPurge).mockResolvedValue({
+      jobId: 'job-3',
+      accepted: 1,
+      rejected: [
+        { deviceId: DEV_1, code: 'UNINSTALL_NOT_CONFIRMED' },
+        { deviceId: DEV_2, code: 'SOME_OTHER_CODE' },
+      ],
+    } as Awaited<ReturnType<typeof startBulkPurge>>);
+    vi.mocked(fetchPurgeRun).mockResolvedValue({
+      state: 'waiting',
+      progress: { done: 0, total: 1 },
+      result: null,
+      failedReason: null,
+    });
+
+    await renderWithRemovedFleet();
+    fireEvent.click(screen.getByTestId('bulk-permanent-delete'));
+    fireEvent.change(await screen.findByTestId('bulk-purge-count'), { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('confirm-bulk-purge'));
+
+    await waitFor(() =>
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith({
+        type: 'warning',
+        message:
+          '1 skipped because its agent never confirmed the uninstall. Delete it on its own from the device page. 1 skipped with reason SOME_OTHER_CODE.',
+      }),
+    );
+    expect(vi.mocked(showToast)).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('permanently deleted') }),
     );
   });
 
@@ -3055,7 +3690,6 @@ describe('DevicesPage — single permanent delete asks first (#5023)', () => {
   });
 
   it('opens a purge-framed confirm dialog instead of deleting immediately', async () => {
-    const { permanentDeleteDevice } = await import('../../services/deviceActions');
     const { showToast } = await import('../shared/Toast');
 
     render(<DevicesPage />);
@@ -3075,13 +3709,11 @@ describe('DevicesPage — single permanent delete asks first (#5023)', () => {
 
     // Nothing has been queued — not even the undo toast, which is the point:
     // the gate must precede the timer, not race it.
-    expect(vi.mocked(permanentDeleteDevice)).not.toHaveBeenCalled();
+    expect(deleteCalls()).toHaveLength(0);
     expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'undo')).toBe(false);
   });
 
   it('cancelling deletes nothing', async () => {
-    const { permanentDeleteDevice } = await import('../../services/deviceActions');
-
     render(<DevicesPage />);
     fireEvent.click(await screen.findByTestId(`row-permanent-delete-${DEV_1}`));
     await screen.findByTestId('confirm-device-action');
@@ -3089,12 +3721,11 @@ describe('DevicesPage — single permanent delete asks first (#5023)', () => {
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
 
     await waitFor(() => expect(screen.queryByTestId('confirm-device-action')).toBeNull());
-    expect(vi.mocked(permanentDeleteDevice)).not.toHaveBeenCalled();
+    expect(deleteCalls()).toHaveLength(0);
   });
 
   it('confirming still deletes, undo window and all', async () => {
-    const { permanentDeleteDevice } = await import('../../services/deviceActions');
-    vi.mocked(permanentDeleteDevice).mockResolvedValue({ success: true });
+    mockPermanentDelete(jsonResponse({ success: true }));
 
     render(<DevicesPage />);
     fireEvent.click(await screen.findByTestId(`row-permanent-delete-${DEV_1}`));
@@ -3105,7 +3736,7 @@ describe('DevicesPage — single permanent delete asks first (#5023)', () => {
       fireEvent.click(confirmBtn);
       // The confirm replaces the click as the trigger; the undo window it
       // starts is kept, so a mis-confirm is still recoverable for 5s.
-      expect(vi.mocked(permanentDeleteDevice)).not.toHaveBeenCalled();
+      expect(deleteCalls()).toHaveLength(0);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
@@ -3113,7 +3744,138 @@ describe('DevicesPage — single permanent delete asks first (#5023)', () => {
       vi.useRealTimers();
     }
 
-    expect(vi.mocked(permanentDeleteDevice)).toHaveBeenCalledWith(DEV_1);
+    expect(deleteCalls()).toHaveLength(1);
+    expect(String(deleteCalls()[0][0])).toBe(`/devices/${DEV_1}/permanent`);
+    // First request never forces (#11153): bodyless.
+    expect((deleteCalls()[0][1] as RequestInit).body).toBeUndefined();
+  });
+});
+
+// #11153: the API refuses a permanent delete whose agent never confirmed its
+// uninstall (409 UNINSTALL_NOT_CONFIRMED); the explicit dialog choice re-sends
+// with { force: true }.
+describe('DevicesPage — permanent delete of an unconfirmed uninstall (#11153)', () => {
+  beforeEach(() => {
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [{ ...rawDevice(DEV_1, 'host-alpha'), status: 'decommissioned' }],
+    } as never);
+  });
+
+  const notConfirmed = (uninstallState: string) =>
+    jsonResponse({ error: 'Agent uninstall was not confirmed', code: 'UNINSTALL_NOT_CONFIRMED', uninstallState }, 409);
+
+  async function confirmFirstDialog() {
+    render(<DevicesPage />);
+    fireEvent.click(await screen.findByTestId(`row-permanent-delete-${DEV_1}`));
+    const confirmBtn = await screen.findByTestId('confirm-device-action');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(confirmBtn);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('shows the force dialog with the state copy and no error toast, and does not force the first request', async () => {
+    const { showToast } = await import('../shared/Toast');
+    mockPermanentDelete(notConfirmed('expired'));
+
+    await confirmFirstDialog();
+
+    expect(await screen.findByTestId('permanent-delete-force-confirm')).toBeTruthy();
+    expect(screen.getByText('The agent did not confirm removal')).toBeTruthy();
+    expect(screen.getByText(/never came back to collect the uninstall/i)).toBeTruthy();
+    expect(screen.getByText(/installed and running/i)).toBeTruthy();
+    expect(deleteCalls()).toHaveLength(1);
+    expect((deleteCalls()[0][1] as RequestInit).body).toBeUndefined();
+    expect(vi.mocked(showToast).mock.calls.some(([t]) => t.type === 'error')).toBe(false);
+  });
+
+  it('Delete anyway re-sends the DELETE with { force: true } and toasts success', async () => {
+    const { showToast } = await import('../shared/Toast');
+    mockPermanentDelete(notConfirmed('failed'), jsonResponse({ success: true }));
+
+    await confirmFirstDialog();
+    expect(await screen.findByText(/reported a failure/i)).toBeTruthy();
+    fireEvent.click(await screen.findByTestId('permanent-delete-force-confirm'));
+
+    await waitFor(() => expect(deleteCalls()).toHaveLength(2));
+    expect((deleteCalls()[1][1] as RequestInit).body).toBe(JSON.stringify({ force: true }));
+    await waitFor(() =>
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', message: expect.stringContaining('host-alpha') }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByTestId('permanent-delete-force-confirm')).toBeNull());
+  });
+
+  it('cancelling the force dialog sends no second request', async () => {
+    mockPermanentDelete(notConfirmed('none'));
+
+    await confirmFirstDialog();
+    await screen.findByTestId('permanent-delete-force-confirm');
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+
+    await waitFor(() => expect(screen.queryByTestId('permanent-delete-force-confirm')).toBeNull());
+    expect(deleteCalls()).toHaveLength(1);
+  });
+
+  it('a different 409 still toasts an error and shows no force dialog', async () => {
+    const { showToast } = await import('../shared/Toast');
+    mockPermanentDelete(jsonResponse({ error: 'Uninstall still pending', code: 'UNINSTALL_PENDING' }, 409));
+
+    await confirmFirstDialog();
+
+    await waitFor(() =>
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringContaining('Uninstall still pending') }),
+      ),
+    );
+    expect(screen.queryByTestId('permanent-delete-force-confirm')).toBeNull();
+    expect(deleteCalls()).toHaveLength(1);
+  });
+
+  it('labels UNINSTALL_NOT_CONFIRMED skips in a completed bulk purge', async () => {
+    const { startBulkPurge, fetchPurgeRun } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    vi.mocked(startBulkPurge).mockResolvedValue({ jobId: 'job-9', accepted: 2, rejected: [] });
+    vi.mocked(fetchPurgeRun).mockResolvedValue({
+      state: 'completed',
+      progress: { done: 2, total: 2 },
+      result: { purged: [], skipped: [{ deviceId: DEV_1, code: 'UNINSTALL_NOT_CONFIRMED' }, { deviceId: DEV_2, code: 'UNINSTALL_NOT_CONFIRMED' }] },
+      failedReason: null,
+    });
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), status: 'decommissioned' },
+        { ...rawDevice(DEV_2, 'host-beta'), status: 'decommissioned' },
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list');
+    await waitFor(() => expect(list.getAttribute('data-device-count')).toBe('2'));
+    fireEvent.click(screen.getByTestId('bulk-permanent-delete'));
+    fireEvent.change(await screen.findByTestId('bulk-purge-count'), { target: { value: '2' } });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(screen.getByTestId('confirm-bulk-purge'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => {
+      const msgs = vi.mocked(showToast).mock.calls.map(c => String(c[0].message));
+      expect(msgs.some(m => /2/.test(m) && /never confirmed/i.test(m) && !m.includes('UNINSTALL_NOT_CONFIRMED'))).toBe(true);
+    });
   });
 });
 
@@ -3340,5 +4102,296 @@ describe('DevicesPage — stale fetch guard', () => {
     } finally {
       Object.assign(orgStoreState, saved);
     }
+  });
+});
+
+// #9035: ~490px of chrome before the first row. The scope folds into the
+// heading, the class segment only renders when it has something to say, and
+// the view toggle moves into the table header strip.
+describe('DevicesPage — page chrome (#9035)', () => {
+  const NET_9 = '99999999-9999-9999-9999-999999999999';
+  const savedOrgState = { ...orgStoreState };
+
+  afterEach(async () => {
+    Object.assign(orgStoreState, savedOrgState);
+    history.replaceState(null, '', '/');
+    // mockReturnValue persists across tests; hand later suites the harness default.
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(activeFilter);
+  });
+
+  async function renderAgentOnly() {
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list');
+    await waitFor(() => expect(list.getAttribute('data-device-count')).toBe('3'));
+    return list;
+  }
+
+  it('names the fleet scope inside the heading', async () => {
+    await renderAgentOnly();
+    const heading = screen.getByTestId('devices-heading');
+    expect(heading).toHaveTextContent('Devices & Assets');
+    expect(screen.getByTestId('devices-heading-scope')).toHaveTextContent('All organizations');
+    expect(heading).toContainElement(screen.getByTestId('devices-heading-scope'));
+  });
+
+  it('names the working org inside the heading', async () => {
+    orgStoreState.currentOrgId = 'org-1';
+    orgStoreState.allOrgs = false;
+    orgStoreState.organizations = [{ id: 'org-1', name: 'Acme Dental' }];
+    await renderAgentOnly();
+    expect(screen.getByTestId('devices-heading-scope')).toHaveTextContent('Acme Dental');
+  });
+
+  it('hides the class segment for an agent-only fleet even with the network arm on', async () => {
+    flagState.ENABLE_NETWORK_DEVICES_IN_LIST = true;
+    history.replaceState(null, '', '/devices');
+    await renderAgentOnly();
+    expect(screen.queryByTestId('device-class-segment')).toBeNull();
+  });
+
+  it('shows the class segment once a network device exists', async () => {
+    history.replaceState(null, '', '/devices');
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    vi.mocked(fetchAllNetworkDevices).mockResolvedValue({
+      data: [{ id: NET_9, deviceClass: 'network', assetType: 'printer', hostname: 'Lobby Printer', status: 'online', lastSeenAt: new Date().toISOString(), orgId: 'org-1', siteId: 'site-1' }],
+      total: 1,
+      pagesWalked: 1,
+    } as never);
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-class-segment')).toBeInTheDocument();
+  });
+
+  it('keeps the class segment when a deep link selects a non-agent class, so it can be undone', async () => {
+    history.replaceState(null, '', '/devices#deviceClass=network');
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    expect(await screen.findByTestId('device-class-segment')).toBeInTheDocument();
+  });
+
+  it('lets the list mirror its sort into the URL hash (#9037)', async () => {
+    const list = await renderAgentOnly();
+    expect(list.getAttribute('data-sort-in-hash')).toBe('true');
+  });
+
+  it('moves the list/grid toggle into the table header strip', async () => {
+    await renderAgentOnly();
+    const actions = screen.getByTestId('device-list-header-actions');
+    expect(actions).toContainElement(screen.getByLabelText('Grid view'));
+  });
+
+  it('gives grid view its own strip with the count and the toggle', async () => {
+    await renderAgentOnly();
+    fireEvent.click(screen.getByLabelText('Grid view'));
+    const strip = await screen.findByTestId('device-grid-header-strip');
+    expect(strip).toHaveTextContent('3 of 3 devices');
+    expect(strip).toContainElement(screen.getByLabelText('List view'));
+  });
+});
+
+// #9036: the empty state is chosen by cause, and an empty org renders no dead
+// controls (chip strip, class segment, count line, pager).
+describe('DevicesPage — empty states (#9036)', () => {
+  const savedOrgState = { ...orgStoreState };
+
+  afterEach(async () => {
+    Object.assign(orgStoreState, savedOrgState);
+    history.replaceState(null, '', '/');
+    // mockReturnValue persists across tests; hand later suites the harness default.
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(activeFilter);
+  });
+
+  async function renderEmpty() {
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    vi.mocked(fetchAllDevices).mockResolvedValue({ data: [] } as never);
+    render(<DevicesPage />);
+  }
+
+  function selectOrg(name: string) {
+    orgStoreState.currentOrgId = 'org-1';
+    orgStoreState.allOrgs = false;
+    orgStoreState.organizations = [{ id: 'org-1', name }];
+  }
+
+  it('(a) names the org, offers Install agent and View all organizations', async () => {
+    selectOrg('Acme Dental');
+    await renderEmpty();
+    const empty = await screen.findByTestId('devices-empty-org');
+    expect(empty).toHaveTextContent('No devices in Acme Dental yet');
+    expect(empty).not.toHaveTextContent('Your fleet is empty');
+    expect(screen.getByTestId('devices-empty-install-agent')).toBeInTheDocument();
+    expect(screen.getByTestId('devices-empty-view-all-orgs')).toBeInTheDocument();
+  });
+
+  it('(a) "View all organizations" switches to the fleet view', async () => {
+    selectOrg('Acme Dental');
+    await renderEmpty();
+    fireEvent.click(await screen.findByTestId('devices-empty-view-all-orgs'));
+    expect(applyOrgSwitch).toHaveBeenCalledWith(null, 'Showing all organizations');
+  });
+
+  it('(a) "Install agent" opens the install flow', async () => {
+    selectOrg('Acme Dental');
+    await renderEmpty();
+    expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
+    fireEvent.click(await screen.findByTestId('devices-empty-install-agent'));
+    expect(screen.getByTestId('add-device-modal-stub')).toBeInTheDocument();
+  });
+
+  it('(a) hides Install agent for a role that cannot mint enrollment keys', async () => {
+    permState.grants = new Set();
+    try {
+      selectOrg('Acme Dental');
+      await renderEmpty();
+      await screen.findByTestId('devices-empty-org');
+      expect(screen.queryByTestId('devices-empty-install-agent')).toBeNull();
+    } finally {
+      permState.grants = new Set(['organizations:write']);
+    }
+  });
+
+  it('(a) renders no chip strip, class segment, count line or pager', async () => {
+    selectOrg('Acme Dental');
+    history.replaceState(null, '', '/devices#deviceClass=network');
+    await renderEmpty();
+    await screen.findByTestId('devices-empty-org');
+    expect(screen.queryByTestId('device-filter-toolbar-stub')).toBeNull();
+    expect(screen.queryByTestId('device-class-segment')).toBeNull();
+    expect(screen.queryByTestId('device-list')).toBeNull();
+    expect(screen.queryByTestId('device-grid-header-strip')).toBeNull();
+  });
+
+  it('(b) keeps "Your fleet is empty" with the install guide in fleet view', async () => {
+    await renderEmpty();
+    const empty = await screen.findByTestId('devices-empty-fleet');
+    expect(empty).toHaveTextContent('Your fleet is empty');
+    expect(screen.queryByTestId('devices-empty-org')).toBeNull();
+    expect(screen.queryByTestId('device-filter-toolbar-stub')).toBeNull();
+  });
+
+  it('(c) offers no Clear filters when nothing clearable is active (review)', async () => {
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    expect(screen.queryByTestId('stub-clear-filters')).toBeNull();
+  });
+
+  it('(c) keeps the toolbar and hands the list a Clear filters action when filters match nothing', async () => {
+    // The harness filter (status=online) resolves to DEV_1 + DEV_3.
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(activeFilter);
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list');
+    expect(screen.getByTestId('device-filter-toolbar-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('devices-empty-org')).toBeNull();
+    await waitFor(() => expect(list.getAttribute('data-filter-ids')).not.toBe(''));
+    fireEvent.click(screen.getByTestId('stub-clear-filters'));
+    await waitFor(() => expect(screen.getByTestId('device-list').getAttribute('data-filter-ids')).toBe(''));
+  });
+});
+
+
+describe('DevicesPage wake refusals', () => {
+  beforeEach(async () => {
+    history.replaceState(null, '', '/devices');
+    const { decodeFilterFromHash } = await import('./filterUrl');
+    vi.mocked(decodeFilterFromHash).mockReturnValue(null);
+    const actual = await vi.importActual<typeof import('../../services/deviceActions')>('../../services/deviceActions');
+    const mocked = await import('../../services/deviceActions');
+    vi.mocked(mocked.requestBulkWakeCommand).mockImplementation(actual.requestBulkWakeCommand);
+  });
+  it('single wake on TARGET_ONLINE names the device and shows the server message', async () => {
+    const { showToast } = await import('../shared/Toast');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ code: 'TARGET_ONLINE', error: 'Target device is already online.' }, 412));
+    fireEvent.click(screen.getByTestId(`row-wake-${DEV_1}`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'host-alpha: Target device is already online.' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [412, { code: 'TARGET_ONLINE', error: 'Target device is already online.' }],
+    [200, { success: false, code: 'TARGET_ONLINE', error: 'Target device is already online.' }],
+  ])('bulk refusal at HTTP %s toasts once', async (status, body) => {
+    const { showToast } = await import('../shared/Toast');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse(body, status));
+    fireEvent.click(screen.getByTestId('bulk-wake'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Target device is already online.' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ succeeded: [{ deviceId: DEV_1 }], failed: [] }, 'success', 'Sent to 1, skipped 0'],
+    [{ succeeded: [], failed: [{ deviceId: DEV_1, code: 'TARGET_ONLINE' }] }, 'success', 'Sent to 0, skipped 1: 1 already online'],
+    [{ succeeded: [{ deviceId: DEV_1 }], failed: [{ deviceId: DEV_2, code: 'NO_RELAY' }] }, 'warning', 'Sent to 1, skipped 1: 1 with no online peer at their site'],
+    [{ succeeded: [], failed: [{ deviceId: DEV_1, code: 'NEW_CODE', message: 'Blocked by wake policy' }] }, 'error', 'Sent to 0, skipped 1: 1 Blocked by wake policy'],
+  ])('reports bulk outcomes without an extra toast', async (body, type, message) => {
+    const { showToast } = await import('../shared/Toast');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse(body));
+    fireEvent.click(screen.getByTestId('bulk-wake'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type, message }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('single wake success toasts and starts the outcome watcher', async () => {
+    const { showToast } = await import('../shared/Toast');
+    const { watchWakeOutcome } = await import('../../services/deviceActions');
+    vi.mocked(watchWakeOutcome).mockResolvedValue('aborted');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({
+      commandId: 'command-1', wakeAttemptId: 'attempt-1', type: 'wake_on_lan',
+      relay: { hostname: 'relay-example' }, broadcast: '192.0.2.255',
+    }, 202));
+    fireEvent.click(screen.getByTestId(`row-wake-${DEV_1}`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'success',
+      message: expect.stringMatching(/Wake-on-LAN sent to .* via relay-example \(192\.0\.2\.255\)/),
+    }));
+    expect(watchWakeOutcome).toHaveBeenCalledWith(DEV_1, { signal: expect.any(AbortSignal) });
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the auth redirect without an error toast on a single wake 401', async () => {
+    const { showToast } = await import('../shared/Toast');
+    const { handleSessionExpired } = await import('../../stores/auth');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ error: 'Unauthorized' }, 401));
+    fireEvent.click(screen.getByTestId(`row-wake-${DEV_1}`));
+    await waitFor(() => expect(handleSessionExpired).toHaveBeenCalledTimes(1));
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('bulk wake reports "Sent to N, skipped M" with skips grouped by code', async () => {
+    const { showToast } = await import('../shared/Toast');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({
+      succeeded: [{ deviceId: DEV_1 }],
+      failed: [
+        { deviceId: DEV_2, code: 'TARGET_ONLINE', message: 'Already online' },
+        { deviceId: DEV_3, code: 'TARGET_ONLINE', message: 'Already online' },
+      ],
+    }));
+    fireEvent.click(screen.getByTestId('bulk-wake'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Sent to 1, skipped 2: 2 already online' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,9 +1,12 @@
 import { z } from 'zod';
-import { EXTERNAL_BACKUP_STATUSES, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean } from '@breeze/shared';
+import { hasSlaTarget, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
+import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
   backupRetentionUpdateSchema as sharedBackupRetentionUpdateSchema,
   backupScheduleSchema as sharedBackupScheduleSchema,
+  backupDestinationPrefixReasonMessage,
+  normalizeBackupDestinationPrefix,
 } from '@breeze/shared/validators';
 import { drRestoreConfigSchema } from '../../services/drBareMetalRebuildStep';
 // Pool-free leaf (imports only zod) — this module must stay pool-free at load.
@@ -11,6 +14,12 @@ import { hypervOptionsSchema, isAbsoluteRebuildPath } from '../../services/bareM
 import { BACKUP_HEALTH_MAX_LIMIT } from '../../services/backupHealthCursor';
 // Pool-free leaf (secretCrypto only).
 import { findCiphertextShapedValue } from '../../services/backupProviderConfigSealing';
+import {
+  isSupportedLocalStorePath,
+  localDestinationTargetError,
+  LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE,
+  SMB_VAULT_UNSUPPORTED_MESSAGE,
+} from '../../services/localStoreTargets';
 
 const queryBoolean = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -28,16 +37,48 @@ const queryBoolean = z.preprocess((value) => {
  * Backblaze B2 reject requests signed with a mismatched region, so a
  * blanket default is never safe. Returns the resolved region so callers
  * can persist it.
+ *
+ * Also validates and normalizes the destination key prefix
+ * (`normalizeBackupDestinationPrefix`, #7081). Callers persist the returned
+ * `prefix` (and drop the key when it is null) so a stored prefix is always in
+ * normalized form.
+ *
+ * On an update, pass the stored prefix as `storedPrefix`: a stored prefix the
+ * update leaves unchanged is not re-validated (`keepStoredPrefix: true`, the
+ * caller leaves it as is), so an edit to another field of a destination saved
+ * before validation existed is not refused. A new or changed prefix always
+ * is. Backups to a destination whose stored prefix is invalid are refused at
+ * mint (`invalid_destination_prefix`), never written to the bucket root.
  */
-export function validateS3Details(details: Record<string, unknown>): {
+export function validateS3Details(
+  details: Record<string, unknown>,
+  opts: { storedPrefix?: unknown } = {},
+): {
   error: string | null;
   region: string | null;
   endpoint: string | undefined;
+  prefix: string | null;
+  keepStoredPrefix?: true;
 } {
   const bucket = typeof details.bucket === 'string' ? details.bucket.trim() : '';
   if (!bucket) {
-    return { error: 'S3 bucket is required', region: null, endpoint: undefined };
+    return { error: 'S3 bucket is required', region: null, endpoint: undefined, prefix: null };
   }
+  const normalizedPrefix = normalizeBackupDestinationPrefix(details.prefix);
+  const keepStoredPrefix = !normalizedPrefix.ok
+    && 'storedPrefix' in opts
+    && opts.storedPrefix !== undefined
+    && details.prefix === opts.storedPrefix;
+  if (!normalizedPrefix.ok && !keepStoredPrefix) {
+    return {
+      error: `Invalid key prefix: ${backupDestinationPrefixReasonMessage(normalizedPrefix.reason)}`,
+      region: null,
+      endpoint: undefined,
+      prefix: null,
+    };
+  }
+  const prefix = normalizedPrefix.ok ? normalizedPrefix.prefix : null;
+  const keep = keepStoredPrefix ? { keepStoredPrefix: true as const } : {};
   const explicitRegion = typeof details.region === 'string' ? details.region.trim() : '';
   const endpoint = typeof details.endpoint === 'string' ? details.endpoint : undefined;
 
@@ -62,6 +103,8 @@ export function validateS3Details(details: Record<string, unknown>): {
         error: error instanceof Error ? error.message : 'S3 endpoint is not a valid URL',
         region: null,
         endpoint: undefined,
+        prefix,
+        ...keep,
       };
     }
   }
@@ -72,9 +115,11 @@ export function validateS3Details(details: Record<string, unknown>): {
       error: 'S3 region is required (set it explicitly or use an endpoint that includes it, e.g. s3.us-west-004.backblazeb2.com)',
       region: null,
       endpoint: normalizedEndpoint,
+      prefix,
+      ...keep,
     };
   }
-  return { error: null, region, endpoint: normalizedEndpoint };
+  return { error: null, region, endpoint: normalizedEndpoint, prefix, ...keep };
 }
 
 /**
@@ -125,6 +170,10 @@ export const configSchema = z.object({
     { message: DETAILS_IN_STORED_FORMAT_MESSAGE }
   ).optional()
 }).superRefine((data, ctx) => {
+  const targetError = localDestinationTargetError(data.provider, data.details);
+  if (targetError) {
+    ctx.addIssue({ code: 'custom', message: targetError, path: ['details', 'path'] });
+  }
   if (data.provider !== 's3') return;
   const { error } = validateS3Details(data.details ?? {});
   if (error) {
@@ -234,29 +283,28 @@ export const restoreIntegrityConfirmationFields = {
   confirmUnattestedRestore: z.boolean().optional(),
 };
 
-/**
- * POST /backup/restore-confirmations: the typed confirmation of one restore
- * (routes/backup/restoreConfirmations.ts). The resource fields mirror the
- * `stepUp.resource` a restore route answered with.
- */
-export const restoreTypedConfirmationSchema = z.object({
-  snapshotId: z.string().uuid(),
-  targetDeviceId: z.string().uuid(),
-  commandType: z.enum([
-    'backup_restore', 'mssql_restore', 'hyperv_restore', 'vm_restore_from_backup', 'vm_instant_boot',
-    'bmr_recover', 'bare_metal_rebuild',
-  ]),
-  confirmationText: z.string().min(1).max(255),
-});
-
 export const restoreSchema = z.object({
   ...restoreIntegrityConfirmationFields,
   snapshotId: z.string().min(1),
   deviceId: z.string().min(1).optional(),
-  targetPath: z.string().optional(),
-  selectedPaths: z.array(z.string()).optional(),
+  targetPath: z.string().max(RESTORE_TARGET_PATH_MAX_LENGTH).optional(),
+  /**
+   * #12638: the operator asked to write the files back over their originals.
+   * A target that is a volume root (`C:\`, `/`, a share root) needs it; see
+   * isVolumeRootRestoreTarget. The backup helper also refuses, without it,
+   * any target whose destinations would land on an original.
+   */
+  allowOverwriteOriginals: z.boolean().optional(),
+  selectedPaths: z.array(z.string().max(4096)).max(10_000).optional(),
   restoreType: z.enum(['full', 'selective']).default('full'),
 }).superRefine((value, ctx) => {
+  if (value.allowOverwriteOriginals && !value.targetPath?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'allowOverwriteOriginals needs a targetPath: a restore to the staging folder never overwrites anything',
+      path: ['allowOverwriteOriginals'],
+    });
+  }
   if (value.restoreType === 'selective' && (!value.selectedPaths || value.selectedPaths.length === 0)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -367,6 +415,27 @@ export const extendedPolicyUpdateSchema = policyUpdateSchema.extend({
 
 // ── BMR / Recovery Token schemas ────────────────────────────────────
 
+// The recovery helper reads `targetPaths` (top level, or under
+// `providerConfig`) as an object mapping an original path — a file, or a
+// folder covering everything below it — to its target on the recovery
+// machine. Older helpers silently ignored any other shape and restored in
+// place, so anything else is refused here (#12650). Absent or null = none.
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function targetPathsShapeIssue(value: unknown, where: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (!isPlainObject(value)) {
+    return `${where} must be an object mapping original paths to target paths, e.g. {"/home": "/restore/home"}`;
+  }
+  for (const [source, target] of Object.entries(value)) {
+    if (!source.trim() || typeof target !== 'string' || !target.trim()) {
+      return `${where} entry "${source}" must map a non-empty original path to a non-empty target path string`;
+    }
+  }
+  return null;
+}
+
 export const bmrCreateTokenSchema = z.object({
   ...restoreIntegrityConfirmationFields,
   snapshotId: z.string().guid(),
@@ -375,6 +444,17 @@ export const bmrCreateTokenSchema = z.object({
     .record(z.string(), z.any())
     .refine((val) => JSON.stringify(val).length <= 65536, {
       message: 'targetConfig too large (max 64KB)',
+    })
+    .superRefine((val, ctx) => {
+      const top = targetPathsShapeIssue(val.targetPaths, 'targetConfig.targetPaths');
+      if (top) ctx.addIssue({ code: 'custom', path: ['targetPaths'], message: top });
+      if (isPlainObject(val.providerConfig)) {
+        const nested = targetPathsShapeIssue(
+          val.providerConfig.targetPaths,
+          'targetConfig.providerConfig.targetPaths',
+        );
+        if (nested) ctx.addIssue({ code: 'custom', path: ['providerConfig', 'targetPaths'], message: nested });
+      }
     })
     .optional(),
   expiresInHours: z.number().int().min(1).max(168).default(24),
@@ -389,6 +469,9 @@ export const bmrAuthenticateSchema = z.object({
   token: z.string().min(1),
   capabilities: z.array(z.string().min(1).max(64)).max(16).optional(),
   integrityProtocolVersion: recoveryIntegrityProtocolVersion,
+  // #12566: the session renewal credential a previous successful sign-in
+  // with this token returned. Optional; it only selects the rate-limit bucket.
+  sessionRenewal: z.string().min(1).max(128).optional(),
 });
 
 export const bmrRecoveryDownloadSchema = z.object({
@@ -606,6 +689,10 @@ export const hypervBackupSchema = z.object({
   deviceId: z.string().guid(),
   vmName: z.string().min(1).max(256),
   consistencyType: z.enum(['application', 'crash']).default('application'),
+  // #13125 W07a: omitted = the device policy's method. An explicit
+  // `checkpoint` for an organization the rollout flag does not allow is
+  // refused (409 hyperv_checkpoint_disabled), never silently exported.
+  method: z.enum(HYPERV_BACKUP_METHODS).optional(),
 });
 
 export const hypervRestoreSchema = z.object({
@@ -640,6 +727,11 @@ export const slaConfigCreateSchema = z.object({
   targetGroups: z.array(z.string().guid()).optional(),
   alertOnBreach: z.boolean().optional(),
   isActive: z.boolean().optional(),
+}).refine((v) => hasSlaTarget(v.targetDevices, v.targetGroups), {
+  // An SLA that targets nothing measures nothing (#12335). There is no
+  // "all devices" scope: the worker only evaluates the listed devices/groups.
+  message: SLA_EMPTY_SCOPE_MESSAGE,
+  path: ['targetDevices'],
 });
 
 export const slaConfigUpdateSchema = z.object({
@@ -708,18 +800,27 @@ export const drExecutionsQuerySchema = z.object({
 
 // ── Local vault schemas ─────────────────────────────────────────────────────
 
+// SMB share vaults and vaults on a network share are not supported (see
+// services/localStoreTargets.ts); the vault service refuses them as well.
+const vaultTypeSchema = z.enum(['local', 'usb'], {
+  error: (issue) => (issue.input === 'smb' ? SMB_VAULT_UNSUPPORTED_MESSAGE : undefined),
+});
+
 export const vaultCreateSchema = z.object({
   deviceId: z.string().guid(),
   vaultPath: z.string().min(1).max(1024)
     .refine(val => !val.includes('..'), { message: 'Path traversal not allowed' })
-    .refine(val => !val.includes('\0'), { message: 'Null bytes not allowed in path' }),
-  vaultType: z.enum(['local', 'smb', 'usb']).default('local'),
+    .refine(val => !val.includes('\0'), { message: 'Null bytes not allowed in path' })
+    .refine(val => isSupportedLocalStorePath(val), { message: LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE }),
+  vaultType: vaultTypeSchema.default('local'),
   retentionCount: z.number().int().min(1).max(100).default(3),
 });
 
 export const vaultUpdateSchema = z.object({
-  vaultPath: z.string().min(1).max(1024).optional(),
-  vaultType: z.enum(['local', 'smb', 'usb']).optional(),
+  vaultPath: z.string().min(1).max(1024)
+    .refine(val => isSupportedLocalStorePath(val), { message: LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE })
+    .optional(),
+  vaultType: vaultTypeSchema.optional(),
   retentionCount: z.number().int().min(1).max(100).optional(),
   isActive: z.boolean().optional(),
 });

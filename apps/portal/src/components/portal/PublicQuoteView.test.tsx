@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { portalApi, type PublicQuoteDetail } from '@/lib/api';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('@/lib/replaceLocation', () => ({ replaceLocation: vi.fn() }));
 
 import { PublicQuoteView } from './PublicQuoteView';
+import { replaceLocation } from '@/lib/replaceLocation';
 
 afterEach(() => {
   cleanup();
@@ -81,26 +83,26 @@ describe('PublicQuoteView exact public quote contract', () => {
   it('renders seller, recurring totals, deposit, categories, dates, and terms', () => {
     render(<PublicQuoteView token="public-token" initial={DETAIL} />);
 
-    const document = screen.getByTestId('public-quote');
+    const document = screen.getByTestId('document-root');
     expect(document.textContent).toContain('Lantern IT');
     expect(document.textContent).toContain('sales@example.test');
     expect(document.textContent).toContain('Monthly recurring');
     expect(document.textContent).toContain('$75.00/mo');
     expect(document.textContent).toContain('Annual recurring');
     expect(document.textContent).toContain('$25.00/yr');
-    expect(screen.getByTestId('public-quote-deposit-due').textContent).toContain('$97.20');
-    expect(screen.getByTestId('public-quote-category-breakdown').textContent).toContain('hardware');
+    expect(screen.getByTestId('document-totals-hero').textContent).toContain('$97.20');
+    expect(document.textContent).toContain('Hardware');
     expect(document.textContent).toContain('Issued');
     expect(document.textContent).toContain('Valid until');
     expect(document.textContent).toContain('Net 30');
-    expect(screen.getByTestId('public-quote-terms-conditions').textContent)
+    expect(screen.getByTestId('document-agreement-terms').textContent)
       .toContain('Customer-facing terms and conditions.');
   });
 
   it('collapses Terms & Conditions by default and summarises sections + read time', () => {
     const withSections = { ...DETAIL, quote: { ...DETAIL.quote, termsAndConditions: '1. Payment\nNet 30.\n2. Term\nOne year.' } };
     render(<PublicQuoteView token="public-token" initial={withSections} />);
-    const el = screen.getByTestId('public-quote-terms-conditions') as HTMLDetailsElement;
+    const el = screen.getByTestId('document-agreement-terms') as HTMLDetailsElement;
     expect(el.tagName).toBe('DETAILS');
     expect(el.open).toBe(false);
     const summary = el.querySelector('summary')!.textContent;
@@ -111,13 +113,13 @@ describe('PublicQuoteView exact public quote contract', () => {
   it('opens the T&C when location.hash is #terms', async () => {
     window.location.hash = '#terms';
     render(<PublicQuoteView token="public-token" initial={DETAIL} />);
-    await waitFor(() => expect((screen.getByTestId('public-quote-terms-conditions') as HTMLDetailsElement).open).toBe(true));
+    await waitFor(() => expect((screen.getByTestId('document-agreement-terms') as HTMLDetailsElement).open).toBe(true));
     window.location.hash = '';
   });
 
   it('clicking the checkbox T&C link reopens a manually collapsed block', () => {
     render(<PublicQuoteView token="public-token" initial={DETAIL} />);
-    const el = screen.getByTestId('public-quote-terms-conditions') as HTMLDetailsElement;
+    const el = screen.getByTestId('document-agreement-terms') as HTMLDetailsElement;
     const link = screen.getByTestId('public-quote-agree').closest('label')!.querySelector('a')!;
     fireEvent.click(link);
     expect(el.open).toBe(true);
@@ -130,7 +132,7 @@ describe('PublicQuoteView exact public quote contract', () => {
 
   it('expands the T&C for print and restores after', () => {
     render(<PublicQuoteView token="public-token" initial={DETAIL} />);
-    const el = screen.getByTestId('public-quote-terms-conditions') as HTMLDetailsElement;
+    const el = screen.getByTestId('document-agreement-terms') as HTMLDetailsElement;
     fireEvent(window, new Event('beforeprint'));
     expect(el.open).toBe(true);
     fireEvent(window, new Event('afterprint'));
@@ -140,7 +142,7 @@ describe('PublicQuoteView exact public quote contract', () => {
   it('renders the sign panel after the totals and before the T&C', () => {
     render(<PublicQuoteView token="public-token" initial={DETAIL} />);
     const sign = screen.getByTestId('public-quote-agree');
-    const terms = screen.getByTestId('public-quote-terms-conditions');
+    const terms = screen.getByTestId('document-agreement-terms');
     expect(sign.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -162,12 +164,12 @@ describe('PublicQuoteView exact public quote contract', () => {
         initial={{ ...DETAIL, presentation: { theme: 'condensed', pageSize: 'letter' } }}
       />
     );
-    expect(screen.getByTestId('public-quote').getAttribute('data-doc-theme')).toBe('condensed');
+    expect(screen.getByTestId('document-root').getAttribute('data-doc-theme')).toBe('condensed');
   });
 
   it('defaults data-doc-theme to "classic" when the DTO omits presentation', () => {
     render(<PublicQuoteView token="public-token" initial={DETAIL} />);
-    expect(screen.getByTestId('public-quote').getAttribute('data-doc-theme')).toBe('classic');
+    expect(screen.getByTestId('document-root').getAttribute('data-doc-theme')).toBe('classic');
   });
 });
 
@@ -228,6 +230,73 @@ describe('PublicQuoteView accept validation', () => {
   });
 });
 
+// #8231 — Sign & pay: when the server says payment follows acceptance, the
+// button and copy say so (deposit-aware), and a successful accept goes straight
+// to the Stripe checkout it returns; otherwise the durable invoice page.
+describe('PublicQuoteView — Sign & pay (#8231)', () => {
+  beforeEach(() => vi.mocked(replaceLocation).mockClear());
+
+  const NO_DEPOSIT: PublicQuoteDetail = {
+    ...DETAIL,
+    quote: { ...DETAIL.quote, depositType: 'none', depositAmount: null, depositDueTotal: null },
+  };
+
+  const sign = () => {
+    fireEvent.change(screen.getByTestId('public-quote-signer'), { target: { value: 'Pat Prospect' } });
+    fireEvent.click(screen.getByTestId('public-quote-agree'));
+    fireEvent.click(screen.getByTestId('public-quote-accept'));
+  };
+
+  it('labels the button with the deposit when payment follows and a deposit is due', () => {
+    render(<PublicQuoteView token="public-token" initial={{ ...DETAIL, payOnAccept: true }} />);
+    expect(screen.getByTestId('public-quote-accept').textContent).toBe('Sign & pay deposit $97.20');
+    expect(screen.getByTestId('public-quote-sign').textContent).toContain('secure payment');
+  });
+
+  it('labels the button with the amount due on acceptance when there is no deposit', () => {
+    render(<PublicQuoteView token="public-token" initial={{ ...NO_DEPOSIT, payOnAccept: true }} />);
+    expect(screen.getByTestId('public-quote-accept').textContent).toBe('Sign & pay $324.00');
+  });
+
+  it('keeps "Accept & sign" when no online payment follows', () => {
+    render(<PublicQuoteView token="public-token" initial={{ ...DETAIL, payOnAccept: false }} />);
+    expect(screen.getByTestId('public-quote-accept').textContent).toBe('Accept & sign');
+    expect(screen.getByTestId('public-quote-sign').textContent).not.toContain('secure payment');
+  });
+
+  it('keeps "Accept & sign" when nothing is due on acceptance (recurring-only)', () => {
+    const recurringOnly: PublicQuoteDetail = {
+      ...NO_DEPOSIT,
+      quote: { ...NO_DEPOSIT.quote, oneTimeTotal: '0.00', dueOnAcceptanceTotal: '0.00' },
+      payOnAccept: true,
+    };
+    render(<PublicQuoteView token="public-token" initial={recurringOnly} />);
+    expect(screen.getByTestId('public-quote-accept').textContent).toBe('Accept & sign');
+  });
+
+  it('goes straight to the returned checkout after a successful accept', async () => {
+    vi.spyOn(portalApi, 'acceptPublicQuote').mockResolvedValue({ data: { data: {
+      status: 'converted', invoiceNumber: null, invoiceUrl: 'https://portal.test/invoice/tok',
+      checkoutUrl: 'https://checkout.stripe.com/c/pay/x',
+    } } });
+    render(<PublicQuoteView token="public-token" initial={{ ...DETAIL, payOnAccept: true }} />);
+    sign();
+    await waitFor(() => expect(replaceLocation).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/x'));
+    expect(replaceLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the durable invoice page when no checkout was minted', async () => {
+    vi.spyOn(portalApi, 'acceptPublicQuote').mockResolvedValue({ data: { data: {
+      status: 'converted', invoiceNumber: null, invoiceUrl: 'https://portal.test/invoice/tok', checkoutUrl: null,
+    } } });
+    render(<PublicQuoteView token="public-token" initial={{ ...DETAIL, payOnAccept: true }} />);
+    sign();
+    await waitFor(() => expect(replaceLocation).toHaveBeenCalledWith('https://portal.test/invoice/tok'));
+    // The button promised payment, so the fallback says payment didn't open.
+    expect(screen.getByTestId('public-quote-accepted').textContent).toContain("couldn't open payment");
+  });
+});
+
 describe('PublicQuoteView — cover page', () => {
   afterEach(cleanup);
   it('opens with the cover when the quote enables one: title, prepared for, prepared by, image', () => {
@@ -243,7 +312,7 @@ describe('PublicQuoteView — cover page', () => {
         }}
       />,
     );
-    const cover = screen.getByTestId('doc-cover');
+    const cover = screen.getByTestId('document-cover');
     expect(cover).toHaveTextContent('Office Network Refresh Proposal');
     expect(cover).toHaveTextContent('Prepared for');
     expect(cover).toHaveTextContent('Acme Co');
@@ -259,7 +328,7 @@ describe('PublicQuoteView — cover page', () => {
 
   it('renders no cover when the quote has none or it is switched off', () => {
     render(<PublicQuoteView token="public-token" initial={{ ...DETAIL, quote: { ...DETAIL.quote, coverPage: { enabled: false, title: 'x', coverImageId: null, preparedForName: null, showPreparedBy: true } } }} />);
-    expect(screen.queryByTestId('doc-cover')).toBeNull();
+    expect(screen.queryByTestId('document-cover')).toBeNull();
   });
 });
 
@@ -301,10 +370,10 @@ describe('PublicQuoteView — agreements come after the price (#7040)', () => {
   it('renders contract blocks after the totals and the sign panel, then the T&C', () => {
     render(<PublicQuoteView token="public-token" initial={WITH_AGREEMENTS} />);
     const [msa, nda] = screen.getAllByTestId('contract-block');
-    expect(follows(screen.getByTestId('public-quote-due-on-acceptance'), msa!)).toBe(true);
+    expect(follows(screen.getByTestId('document-totals-hero'), msa!)).toBe(true);
     expect(follows(screen.getByTestId('public-quote-agree'), msa!)).toBe(true);
     expect(follows(msa!, nda!)).toBe(true);
-    expect(follows(nda!, screen.getByTestId('public-quote-terms-conditions'))).toBe(true);
+    expect(follows(nda!, screen.getByTestId('document-agreement-terms'))).toBe(true);
   });
 
   it('collapses each agreement by default and summarises it', () => {
@@ -372,7 +441,7 @@ describe('PublicQuoteView — agreements come after the price (#7040)', () => {
     render(<PublicQuoteView token="public-token" initial={WITH_AGREEMENTS} />);
     const rows = [
       ...screen.getAllByTestId('contract-block'),
-      screen.getByTestId('public-quote-terms-conditions'),
+      screen.getByTestId('document-agreement-terms'),
     ] as HTMLDetailsElement[];
     window.dispatchEvent(new Event('beforeprint'));
     expect(rows.map((r) => r.open)).toEqual([true, true, true]);
@@ -382,7 +451,7 @@ describe('PublicQuoteView — agreements come after the price (#7040)', () => {
 
   it('keeps contract blocks out of the proposal body', () => {
     render(<PublicQuoteView token="public-token" initial={WITH_AGREEMENTS} />);
-    const agreements = screen.getByTestId('public-quote-agreements');
+    const agreements = screen.getByTestId('document-agreements');
     for (const row of screen.getAllByTestId('contract-block')) expect(agreements.contains(row)).toBe(true);
   });
 });

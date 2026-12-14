@@ -218,3 +218,55 @@ describe('get_script_execution', () => {
     expect(result.execution.deviceHostname).toBeNull();
   });
 });
+
+describe('get_script_execution reports output removed by retention (#4342 W2)', () => {
+  it('projects outputPurgedAt, so a scrubbed run never reads as "no output"', async () => {
+    mockExecutionRows([{ ...executionRow, stdout: '', stderr: '', outputPurgedAt: '2026-01-01T00:00:00.000Z' }]);
+    const result = JSON.parse(await getTool().handler({ executionId: EXECUTION_ID }, makeAuth()));
+    const projection = (db.select as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(projection.outputPurgedAt).toBe(scriptExecutions.outputPurgedAt);
+    expect(result.execution.outputPurgedAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+});
+
+// #13159 — a run stopped while still queued never reached the device. Its
+// startedAt→completedAt span is queue→cancel time, so the tool says so; a run
+// stopped mid-execution is reported as before (no note, no reachedDevice flag).
+describe('get_script_execution — cancelled runs (#13159)', () => {
+  it('flags a run cancelled while queued as never having reached the device', async () => {
+    mockExecutionRows([{
+      ...executionRow,
+      status: 'cancelled',
+      exitCode: null,
+      stdout: '',
+      cancelPrevStatus: 'queued',
+      startedAt: '2026-08-15T10:00:00Z',
+      completedAt: '2026-08-15T10:00:23Z',
+    }]);
+    const result = JSON.parse(await getTool().handler({ executionId: EXECUTION_ID }, makeAuth()));
+
+    expect(result.execution.status).toBe('cancelled');
+    expect(result.execution.reachedDevice).toBe(false);
+    expect(result.execution.note).toMatch(/never started/);
+    expect(result.execution.note).toMatch(/no duration or exit code/);
+    expect(result.execution).not.toHaveProperty('cancelPrevStatus');
+  });
+
+  it('does not claim "never reached the device" for a run stopped while running', async () => {
+    mockExecutionRows([{
+      ...executionRow,
+      status: 'cancelled',
+      exitCode: 137,
+      stdout: 'half done',
+      cancelPrevStatus: 'running',
+      startedAt: '2026-08-15T11:00:02Z',
+      completedAt: '2026-08-15T11:04:40Z',
+    }]);
+    const result = JSON.parse(await getTool().handler({ executionId: EXECUTION_ID }, makeAuth()));
+
+    expect(result.execution.status).toBe('cancelled');
+    expect(result.execution.exitCode).toBe(137);
+    expect(result.execution).not.toHaveProperty('reachedDevice');
+    expect(result.execution).not.toHaveProperty('note');
+  });
+});

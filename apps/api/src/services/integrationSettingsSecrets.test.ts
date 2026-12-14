@@ -7,6 +7,7 @@ import {
   integrationSettingsSecretAad,
   isSecretFieldName,
   maskIntegrationSettings,
+  maskedSecretDestinationChange,
   sealIntegrationSettings,
 } from './integrationSettingsSecrets';
 
@@ -348,5 +349,92 @@ describe('integration settings secret storage', () => {
         apiToken: INTEGRATION_MASKED_SECRET,
       });
     });
+  });
+});
+
+describe('a kept credential stays with its destination', () => {
+  const MUST_REENTER = /must be entered again/;
+  const stored = () => sealIntegrationSettings({
+    grafana: { enabled: true, url: 'https://grafana.example.test', apiKey: 'stored-key' },
+    psa: { baseUrl: 'https://psa.example.test', credentials: { username: 'svc', password: 'stored-password' } },
+    opsGenie: { apiKey: 'ops-key', team: 'platform' },
+    probe: { endpointUrl: 'https://probe.example.test/v1', token: 'probe-token' },
+  }, undefined, 'monitoring', 'org-a');
+
+  it.each([
+    ['a new origin', { url: 'https://other.example.test', apiKey: INTEGRATION_MASKED_SECRET }],
+    ['a new scheme', { url: 'http://grafana.example.test', apiKey: INTEGRATION_MASKED_SECRET }],
+    ['a new port', { url: 'https://grafana.example.test:8443', apiKey: INTEGRATION_MASKED_SECRET }],
+    ['a dropped url', { apiKey: INTEGRATION_MASKED_SECRET }],
+    ['an emptied url', { url: '', apiKey: INTEGRATION_MASKED_SECRET }],
+  ])('refuses a masked key saved with %s', (_label, grafana) => {
+    expect(() => sealIntegrationSettings({ ...maskIntegrationSettings(stored()), grafana }, stored(), 'monitoring', 'org-a'))
+      .toThrow(MUST_REENTER);
+  });
+
+  it('refuses a masked key when a url is added where none was stored', () => {
+    expect(() => sealIntegrationSettings(
+      { ...maskIntegrationSettings(stored()), opsGenie: { apiKey: INTEGRATION_MASKED_SECRET, team: 'platform', url: 'https://ops.example.test' } },
+      stored(), 'monitoring', 'org-a',
+    )).toThrow(MUST_REENTER);
+  });
+
+  it('refuses a masked key when endpointUrl or baseUrl changes origin, including a nested credential', () => {
+    expect(() => sealIntegrationSettings(
+      { ...maskIntegrationSettings(stored()), probe: { endpointUrl: 'https://elsewhere.example.test/v1', token: INTEGRATION_MASKED_SECRET } },
+      stored(), 'monitoring', 'org-a',
+    )).toThrow(MUST_REENTER);
+    expect(() => sealIntegrationSettings(
+      { ...maskIntegrationSettings(stored()), psa: { baseUrl: 'https://elsewhere.example.test', credentials: { username: 'svc', password: INTEGRATION_MASKED_SECRET } } },
+      stored(), 'monitoring', 'org-a',
+    )).toThrow(MUST_REENTER);
+  });
+
+  it('keeps the stored key when the url keeps its origin (path, case and default port may change)', () => {
+    const first = stored();
+    const next = sealIntegrationSettings({
+      ...maskIntegrationSettings(first),
+      grafana: { enabled: false, url: 'https://GRAFANA.example.test:443/sub/path', apiKey: INTEGRATION_MASKED_SECRET },
+      psa: { baseUrl: 'https://psa.example.test/api', credentials: { username: 'svc', password: INTEGRATION_MASKED_SECRET } },
+      opsGenie: { apiKey: INTEGRATION_MASKED_SECRET, team: 'ops' },
+      probe: { endpointUrl: 'https://probe.example.test/v2', token: INTEGRATION_MASKED_SECRET },
+    }, first, 'monitoring', 'org-a');
+    expect((next.grafana as Record<string, unknown>).apiKey).toBe((first.grafana as Record<string, unknown>).apiKey);
+    expect(((next.psa as Record<string, unknown>).credentials as Record<string, unknown>).password)
+      .toBe(((first.psa as Record<string, unknown>).credentials as Record<string, unknown>).password);
+    expect((next.opsGenie as Record<string, unknown>).apiKey).toBe((first.opsGenie as Record<string, unknown>).apiKey);
+    expect((next.probe as Record<string, unknown>).token).toBe((first.probe as Record<string, unknown>).token);
+  });
+
+  it('accepts a new url together with a freshly entered key', () => {
+    const next = sealIntegrationSettings(
+      { ...maskIntegrationSettings(stored()), grafana: { url: 'https://other.example.test', apiKey: 'fresh-key' } },
+      stored(), 'monitoring', 'org-a',
+    );
+    expect(decryptSecret((next.grafana as Record<string, unknown>).apiKey as string, {
+      aad: integrationSettingsSecretAad('monitoring', 'org-a', ['grafana', 'apiKey']),
+    })).toBe('fresh-key');
+  });
+
+  it('still accepts a masked webhook endpoint resave, and refuses a masked sibling when the endpoint url is replaced', () => {
+    const first = sealIntegrationSettings({
+      webhooks: { endpoints: [{ id: 'ep', url: 'https://hooks.example.test/a', signingSecret: 'sign' }] },
+    }, undefined, 'monitoring', 'org-a');
+    const resaved = sealIntegrationSettings({
+      webhooks: { endpoints: [{ id: 'ep', url: INTEGRATION_MASKED_SECRET, signingSecret: INTEGRATION_MASKED_SECRET }] },
+    }, first, 'monitoring', 'org-a');
+    expect(resaved).toEqual(first);
+    expect(() => sealIntegrationSettings({
+      webhooks: { endpoints: [{ id: 'ep', url: 'https://other.example.test/b', signingSecret: INTEGRATION_MASKED_SECRET }] },
+    }, first, 'monitoring', 'org-a')).toThrow(MUST_REENTER);
+  });
+
+  it('maskedSecretDestinationChange names the changed field, or null', () => {
+    expect(maskedSecretDestinationChange({ url: 'https://a.example.test/x' }, { url: 'https://a.example.test/y' })).toBeNull();
+    expect(maskedSecretDestinationChange({ team: 'x' }, { team: 'y' })).toBeNull();
+    expect(maskedSecretDestinationChange({ url: 'https://b.example.test' }, { url: 'https://a.example.test' })).toBe('url');
+    expect(maskedSecretDestinationChange({ endpointUrl: 'https://b.example.test' }, {})).toBe('endpointUrl');
+    expect(maskedSecretDestinationChange({}, { baseUrl: 'https://a.example.test' })).toBe('baseUrl');
+    expect(maskedSecretDestinationChange({ url: INTEGRATION_MASKED_SECRET }, { url: 'enc:v3:k:sealed' })).toBeNull();
   });
 });

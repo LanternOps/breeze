@@ -22,6 +22,8 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  // services/drPlanDefinition.ts lists dr_plan_groups columns at import time.
+  drPlanGroups: {},
   // services/patchSeverityOverlay.ts builds module-level SQL fragments from these at import time.
   patches: { severity: 'patches.severity', category: 'patches.category' },
   devicePatches: { reportedSeverity: 'device_patches.reported_severity', reportedCategory: 'device_patches.reported_category' },
@@ -49,11 +51,12 @@ vi.mock('./aiAgent', () => ({
 
 vi.mock('./aiCostTracker', () => ({
   checkAiRateLimit: vi.fn(),
-  checkBudget: vi.fn(),
+  checkBudgetDetailed: vi.fn(),
   getRemainingBudgetUsd: vi.fn(),
 }));
 
-vi.mock('./aiInputSanitizer', () => ({
+vi.mock('./aiInputSanitizer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./aiInputSanitizer')>()),
   sanitizeUserMessage: vi.fn(),
   sanitizePageContext: vi.fn(),
 }));
@@ -70,6 +73,16 @@ vi.mock('./aiSessionLiveAuthority', () => ({
     auth: session.auth,
     toolAuth: session.toolAuth ?? session.auth,
   })),
+}));
+
+// #9854: createSessionPreToolUse validates input against the full tool schema
+// before any approval. This suite's fixtures use placeholder ids/arguments the
+// real schemas reject, and it pins behaviour downstream of that check, so the
+// validator is stubbed to "valid". The check itself is pinned in
+// aiAgentSdk.test.ts ('#9854: input is validated before any approval').
+vi.mock('./aiToolSchemas', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./aiToolSchemas')>()),
+  validateToolInput: () => ({ success: true }),
 }));
 
 vi.mock('./auditEvents', () => ({
@@ -171,6 +184,8 @@ function makeActiveSession(overrides: Record<string, unknown> = {}) {
     eventBus: { publish: vi.fn() },
     abortController: new AbortController(),
     activePlanId: 'plan-1',
+    // The plan's approval request, approved at the plan's highest-risk step.
+    planApproval: { planId: 'plan-1', executionId: 'exec-plan-1', approvalRequestId: 'req-plan-1', riskTier: 'medium', approved: true },
     approvedPlanSteps: new Map(),
     currentPlanStepIndex: 0,
     toolUseIdQueue: ['tool-use-1'],
@@ -272,6 +287,39 @@ describe('createSessionPreToolUse — approved plan step argument matching', () 
       stepIndex: 0,
     }));
     expect(session.currentPlanStepIndex).toBe(1);
+  });
+
+  // Rule: a plan's approval is evaluated once, against its highest-risk step.
+  // A step riskier at run time than that takes its own approval.
+  it('takes its own approval when the step is riskier at run time than the plan was approved at', async () => {
+    const approvedArgs = { deviceId: 'd-1', command: 'whoami' };
+    const session = makeActiveSession({
+      planApproval: { planId: 'plan-1', executionId: 'exec-plan-1', approvalRequestId: 'req-plan-1', riskTier: 'low', approved: true },
+      approvedPlanSteps: new Map([[0, { toolName: 'execute_command', input: approvedArgs }]]),
+    });
+    const { values } = mockInsertReturning({ id: 'exec-1' });
+
+    // Args match exactly; the run-time tier (2, medium) is above the plan's (low).
+    const result = await createSessionPreToolUse(session)('execute_command', { ...approvedArgs });
+
+    expect(result).toMatchObject({ allowed: false });
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'execute_command', status: 'pending' }));
+    expect(waitForApproval).toHaveBeenCalled();
+    expect(session.currentPlanStepIndex).toBe(0);
+  });
+
+  it('takes its own approval when the session holds no approval for the active plan', async () => {
+    const approvedArgs = { deviceId: 'd-1', command: 'whoami' };
+    const session = makeActiveSession({
+      planApproval: null,
+      approvedPlanSteps: new Map([[0, { toolName: 'execute_command', input: approvedArgs }]]),
+    });
+    mockInsertReturning({ id: 'exec-1' });
+
+    const result = await createSessionPreToolUse(session)('execute_command', { ...approvedArgs });
+
+    expect(result).toMatchObject({ allowed: false });
+    expect(waitForApproval).toHaveBeenCalled();
   });
 
   // The one tier-3 case retained in this file: every OTHER deviation test

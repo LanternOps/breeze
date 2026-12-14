@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
+import { pdfWithExpandingStreams } from './__fixtures__/expandingPdf';
 import type { AuthContext } from '../middleware/auth';
 import { inArray, type SQL } from 'drizzle-orm';
 import { PgDialect, type AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -363,6 +364,29 @@ describe('createUploadedVersion', () => {
     expect(db.insert).not.toHaveBeenCalled();
   });
 
+  it('rejects a PDF whose compressed object streams inflate past the read limit with 400 FILE_TOO_LARGE', async () => {
+    const auth = makeAuth({ scope: 'organization', canAccessOrg: () => true });
+    queueResult([ORG_TEMPLATE]);
+    // 64 MB of object-stream data from a file of about 64 KB, well under the upload cap.
+    const pdf = pdfWithExpandingStreams([{ inflatesTo: 64 * 1024 * 1024 }]);
+    await expect(
+      svc.createUploadedVersion(auth, ORG_TEMPLATE.id, { data: pdf, mime: 'application/pdf' })
+    ).rejects.toMatchObject({ status: 400, code: 'FILE_TOO_LARGE' });
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('accepts a PDF that uses object streams', async () => {
+    const auth = makeAuth({ scope: 'organization', canAccessOrg: () => true });
+    queueResult([ORG_TEMPLATE]);
+    queueResult([{ maxVersion: null }]);
+    const doc = await PDFDocument.create();
+    doc.addPage([200, 200]);
+    const pdf = Buffer.from(await doc.save({ useObjectStreams: true }));
+    queueResult([{ id: 'v1', versionNumber: 1, sourceType: 'uploaded' }]);
+    const row = await svc.createUploadedVersion(auth, ORG_TEMPLATE.id, { data: pdf, mime: 'application/pdf' });
+    expect(row.versionNumber).toBe(1);
+  });
+
   it('rejects a corrupt PDF that passes the magic-byte gate but is not loadable with 400 INVALID_FILE', async () => {
     const auth = makeAuth({ scope: 'organization', canAccessOrg: () => true });
     queueResult([ORG_TEMPLATE]);
@@ -565,5 +589,58 @@ describe('contractTemplateService.getTemplateUsage', () => {
       const proj = c[0] as Record<string, unknown> | undefined;
       return !!proj && 'n' in proj;
     })).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// assertTemplateVersionUsable — extracted from quoteService.assertContractBlockValid (#8865 W1a)
+// ---------------------------------------------------------------------------
+
+describe('assertTemplateVersionUsable', () => {
+  const ref = { templateId: 't1', templateVersionId: 'v1' };
+  const target = { orgId: 'o1', partnerId: 'p1' };
+  it('rejects an unpublished version (422 VERSION_NOT_PUBLISHED)', async () => {
+    queueResult([{ templateId: 't1', status: 'draft' }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target))
+      .rejects.toMatchObject({ status: 422, code: 'VERSION_NOT_PUBLISHED' });
+  });
+  it('rejects a missing version', async () => {
+    queueResult([]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).rejects.toMatchObject({ status: 422, code: 'VERSION_NOT_PUBLISHED' });
+  });
+  it('rejects a version of a different template', async () => {
+    queueResult([{ templateId: 'OTHER', status: 'published' }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).rejects.toMatchObject({ code: 'VERSION_NOT_PUBLISHED' });
+  });
+  it('rejects an archived template (422 TEMPLATE_ARCHIVED)', async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([{ status: 'archived', orgId: null, partnerId: 'p1' }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).rejects.toMatchObject({ status: 422, code: 'TEMPLATE_ARCHIVED' });
+  });
+  it('rejects a missing template (422 TEMPLATE_ARCHIVED)', async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).rejects.toMatchObject({ code: 'TEMPLATE_ARCHIVED' });
+  });
+  it("rejects another partner's partner-wide template (422 TEMPLATE_NOT_VISIBLE)", async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([{ status: 'active', orgId: null, partnerId: 'p2' }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).rejects.toMatchObject({ status: 422, code: 'TEMPLATE_NOT_VISIBLE' });
+  });
+  it("rejects another org's org-owned template", async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([{ status: 'active', orgId: 'o2', partnerId: null }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).rejects.toMatchObject({ code: 'TEMPLATE_NOT_VISIBLE' });
+  });
+  it('accepts a published version of an active partner-wide template under the same partner', async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([{ status: 'active', orgId: null, partnerId: 'p1' }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).resolves.toBeUndefined();
+  });
+  it("accepts the target org's own org-owned template", async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([{ status: 'active', orgId: 'o1', partnerId: null }]);
+    await expect(svc.assertTemplateVersionUsable(ref, target)).resolves.toBeUndefined();
+  });
+  it('reads through the caller-supplied executor (tx) when one is passed', async () => {
+    queueResult([{ templateId: 't1', status: 'published' }]); queueResult([{ status: 'active', orgId: null, partnerId: 'p1' }]);
+    const realSelect = (db as unknown as { select: (...a: unknown[]) => unknown }).select;
+    const select = vi.fn((...args: unknown[]) => realSelect(...args));
+    await svc.assertTemplateVersionUsable(ref, target, { select } as never);
+    expect(select).toHaveBeenCalledTimes(2);
   });
 });

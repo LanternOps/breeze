@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { hasRefreshCookie, REFRESH_COOKIE_NAME, workerStoragePath } from './auth-state';
+import {
+  hasRefreshCookie,
+  persistStorageState,
+  REFRESH_COOKIE_NAME,
+  snapshotAfterMountRefresh,
+  trackRefreshes,
+  workerStoragePath,
+} from './auth-state';
 
 describe('workerStoragePath', () => {
   it('gives every parallel worker its own storageState file under .auth/', () => {
@@ -20,5 +29,214 @@ describe('hasRefreshCookie', () => {
     expect(hasRefreshCookie({ cookies: [{ name: 'other', value: 'x' }] })).toBe(false);
     expect(hasRefreshCookie({ cookies: [] })).toBe(false);
     expect(hasRefreshCookie({})).toBe(false);
+  });
+});
+
+describe('snapshotAfterMountRefresh (#9252)', () => {
+  type Handler = (arg: any) => void;
+  function fakePage() {
+    const handlers = new Map<string, Handler[]>();
+    return {
+      on(event: string, h: Handler) {
+        handlers.set(event, [...(handlers.get(event) ?? []), h]);
+      },
+      emit(event: string, arg: unknown) {
+        for (const h of handlers.get(event) ?? []) h(arg);
+      },
+      waitForTimeout: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    };
+  }
+  const refreshReq = () => ({
+    method: () => 'POST',
+    url: () => 'http://x.test/api/v1/auth/refresh',
+    failure: () => null,
+  });
+
+  it('waits for a refresh that has not started yet, and snapshots the rotated cookie', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    let jti = 'pre-rotation';
+    const ctx = { storageState: async () => ({ jti }) };
+    const req = refreshReq();
+    // The mount heartbeat starts late (after the old 2x150 ms idle polls would have passed).
+    setTimeout(() => page.emit('request', req), 60);
+    setTimeout(() => {
+      jti = 'post-rotation';
+      page.emit('requestfinished', req);
+    }, 100);
+    const snap = await snapshotAfterMountRefresh(ctx, page, tracker, { pollMs: 10, deadlineMs: 2000 });
+    expect(snap.jti).toBe('post-rotation');
+  });
+
+  it('re-snapshots when a refresh starts while storageState() runs', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    const first = refreshReq();
+    page.emit('request', first);
+    page.emit('requestfinished', first);
+    let calls = 0;
+    const ctx = {
+      storageState: async () => {
+        calls++;
+        if (calls === 1) {
+          const late = refreshReq();
+          page.emit('request', late);
+          setTimeout(() => page.emit('requestfinished', late), 30);
+        }
+        return { calls };
+      },
+    };
+    const snap = await snapshotAfterMountRefresh(ctx, page, tracker, { pollMs: 10, deadlineMs: 2000 });
+    expect(snap.calls).toBe(2);
+  });
+
+  it('fails with a clear message (no snapshot) when no refresh ever completes', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    const ctx = { storageState: vi.fn(async () => ({})) };
+    await expect(
+      snapshotAfterMountRefresh(ctx, page, tracker, { pollMs: 5, deadlineMs: 50 })
+    ).rejects.toThrow(/mount heartbeat never completed/);
+    expect(ctx.storageState).not.toHaveBeenCalled();
+  });
+
+  it('refuses to snapshot after a failed refresh', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    const req = refreshReq();
+    page.emit('request', req);
+    page.emit('response', { request: () => req, status: () => 401 });
+    page.emit('requestfinished', req);
+    await expect(
+      snapshotAfterMountRefresh({ storageState: async () => ({}) }, page, tracker, { pollMs: 5 })
+    ).rejects.toThrow(/HTTP 401/);
+  });
+
+  it('requestfailed clears in-flight and is reported as a failure', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    const req = { ...refreshReq(), failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
+    page.emit('request', req);
+    page.emit('requestfailed', req);
+    expect(tracker.inflight).toBe(0);
+    await expect(
+      snapshotAfterMountRefresh({ storageState: async () => ({}) }, page, tracker, { pollMs: 5 })
+    ).rejects.toThrow(/request failed: net::ERR_ABORTED/);
+  });
+
+  it('reports a refresh still in flight at the deadline without snapshotting', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    page.emit('request', refreshReq());
+    const ctx = { storageState: vi.fn(async () => ({})) };
+    await expect(
+      snapshotAfterMountRefresh(ctx, page, tracker, { pollMs: 5, deadlineMs: 50 })
+    ).rejects.toThrow(/1 still in flight/);
+    expect(ctx.storageState).not.toHaveBeenCalled();
+  });
+
+  it('re-snapshots when a refresh starts AND finishes inside storageState()', async () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    const first = refreshReq();
+    page.emit('request', first);
+    page.emit('requestfinished', first);
+    let calls = 0;
+    const ctx = {
+      storageState: async () => {
+        calls++;
+        if (calls === 1) {
+          const late = refreshReq();
+          page.emit('request', late);
+          page.emit('requestfinished', late);
+        }
+        return { calls };
+      },
+    };
+    const snap = await snapshotAfterMountRefresh(ctx, page, tracker, { pollMs: 5 });
+    expect(snap.calls).toBe(2);
+  });
+
+  it('ignores non-refresh requests', () => {
+    const page = fakePage();
+    const tracker = trackRefreshes(page);
+    const get = { method: () => 'GET', url: () => 'http://x.test/api/v1/auth/refresh', failure: () => null };
+    const login = { method: () => 'POST', url: () => 'http://x.test/api/v1/auth/login', failure: () => null };
+    page.emit('request', get);
+    page.emit('request', login);
+    page.emit('response', { request: () => login, status: () => 500 });
+    expect(tracker.starts).toBe(0);
+    expect(tracker.failures).toEqual([]);
+  });
+});
+
+describe('persistStorageState (#12618)', () => {
+  type Handler = (arg: any) => void;
+  const refreshReq = () => ({
+    method: () => 'POST',
+    url: () => 'http://x.test/api/v1/auth/refresh',
+    failure: () => null,
+  });
+  // A context whose page ended on a full load: its refresh is on the wire, the
+  // server has rotated, and the new cookie lands only when the response does.
+  function fakeContext() {
+    const handlers = new Map<string, Handler[]>();
+    const routes: Array<(route: { request(): unknown }) => void> = [];
+    let refresh = 'pre-rotation';
+    const ctx = {
+      on(event: string, h: Handler) {
+        handlers.set(event, [...(handlers.get(event) ?? []), h]);
+      },
+      emit(event: string, arg: unknown) {
+        for (const h of handlers.get(event) ?? []) h(arg);
+      },
+      route: vi.fn(async (_url: string, h: (route: { request(): unknown }) => void) => {
+        routes.push(h);
+      }),
+      storageState: async () => ({ cookies: [{ name: REFRESH_COOKIE_NAME, value: refresh }] }),
+      rotate() {
+        refresh = 'post-rotation';
+      },
+      issue(req: unknown) {
+        ctx.emit('request', req);
+        for (const h of routes) h({ request: () => req });
+      },
+    };
+    return ctx;
+  }
+  const statePath = () => path.join(mkdtempSync(path.join(tmpdir(), 'auth-state-')), 'worker-0.json');
+  const saved = (p: string) => JSON.parse(readFileSync(p, 'utf8')).cookies[0].value;
+
+  it('waits for a refresh in flight before saving, so the next test gets the rotated cookie', async () => {
+    const ctx = fakeContext();
+    const tracker = trackRefreshes(ctx);
+    const req = refreshReq();
+    ctx.emit('request', req);
+    setTimeout(() => {
+      ctx.rotate();
+      ctx.emit('requestfinished', req);
+    }, 50);
+    const p = statePath();
+    expect(await persistStorageState(ctx as never, p, tracker)).toBe(true);
+    expect(saved(p)).toBe('post-rotation');
+  });
+
+  it('holds a refresh that starts after teardown begins instead of waiting on it', async () => {
+    const ctx = fakeContext();
+    const tracker = trackRefreshes(ctx);
+    const p = statePath();
+    const saving = persistStorageState(ctx as never, p, tracker);
+    ctx.issue(refreshReq());
+    expect(await saving).toBe(true);
+    expect(ctx.route).toHaveBeenCalledWith('**/auth/refresh', expect.any(Function));
+    expect(saved(p)).toBe('pre-rotation');
+  });
+
+  it('does not save when a refresh is still in flight at the deadline', async () => {
+    const ctx = fakeContext();
+    const tracker = trackRefreshes(ctx);
+    ctx.emit('request', refreshReq());
+    const p = statePath();
+    expect(await persistStorageState(ctx as never, p, tracker, 50)).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { friendlyFetchError } from "../../lib/utils";
 import {
   fetchS1Threats,
   fetchHuntressIncidents,
+  fetchS1DeviceActive,
   isolateDevice,
   runS1ThreatAction,
   type S1Threat,
@@ -20,6 +21,15 @@ import {
 import { handleActionError } from "../../lib/runAction";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import DeviceEdrGenericSection from "./DeviceEdrGenericSection";
+import SecurityAgentCoverageStateBadge from "../security/SecurityAgentCoverageStateBadge";
+import SecurityAgentCoverageSetupLink from "../security/SecurityAgentCoverageSetupLink";
+import {
+  coverageReasonLabel,
+  fetchSecurityAgentCoverage,
+  vendorLabel,
+  type CoverageRow,
+} from "../../lib/securityAgentCoverage";
 
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
@@ -47,6 +57,8 @@ type Props = { deviceId: string; orgId: string; timezone?: string };
 
 export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
   const { t } = useTranslation("devices");
+  const { t: tSecurity } = useTranslation("security");
+  const [coverageRows, setCoverageRows] = useState<CoverageRow[]>([]);
   const [threats, setThreats] = useState<S1Threat[]>([]);
   const [incidents, setIncidents] = useState<HuntressIncident[]>([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +67,10 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
     null | "isolate" | "unisolate"
   >(null);
   const [isolating, setIsolating] = useState(false);
+  // The legacy isolate buttons call the SentinelOne routes: shown only for a
+  // device covered by an ACTIVE SentinelOne integration (#12789).
+  const [s1Active, setS1Active] = useState(false);
+  const [s1StatusUnknown, setS1StatusUnknown] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
   const [promotingId, setPromotingId] = useState<string | null>(null);
 
@@ -75,10 +91,37 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
     }
   }, [orgId, deviceId]);
 
+  // Read-only coverage: its own fetch so a failure never touches `error`.
+  const loadCoverage = useCallback(
+    async (isStale: () => boolean) => {
+      try {
+        const res = await fetchSecurityAgentCoverage({
+          orgId,
+          deviceId,
+          limit: 50,
+        });
+        if (isStale()) return;
+        setCoverageRows(res.data);
+      } catch (err) {
+        if (isStale()) return;
+        console.error("[DeviceEdrPanel] security agent coverage failed:", err);
+        setCoverageRows([]);
+      }
+    },
+    [orgId, deviceId],
+  );
+
   const doIsolate = async (isolate: boolean) => {
     setIsolating(true);
     try {
-      await isolateDevice(orgId, deviceId, isolate);
+      await isolateDevice(orgId, deviceId, isolate, {
+        success: isolate
+          ? t("deviceEdrPanel.isolationRequested")
+          : t("deviceEdrPanel.isolationRemovalRequested"),
+        error: isolate
+          ? t("deviceEdrPanel.failedToIsolateDevice")
+          : t("deviceEdrPanel.failedToRemoveIsolation"),
+      });
       await load();
     } catch (err) {
       handleActionError(
@@ -127,6 +170,36 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setS1Active(false);
+    setS1StatusUnknown(false);
+    fetchS1DeviceActive(orgId, deviceId)
+      .then((active) => {
+        if (!cancelled) setS1Active(active);
+      })
+      .catch((err) => {
+        // Fail closed: no SentinelOne buttons when we cannot tell, but say so.
+        if (!cancelled) {
+          setS1Active(false);
+          setS1StatusUnknown(true);
+        }
+        console.error("[DeviceEdrPanel] SentinelOne device status failed:", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, deviceId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCoverageRows([]);
+    void loadCoverage(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadCoverage]);
+
   return (
     <div
       className="rounded-lg border bg-card p-6 shadow-xs"
@@ -137,22 +210,34 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
         <h3 className="text-lg font-semibold">
           {t("deviceEdrPanel.endpointProtectionEdr")}
         </h3>
-        <button
-          type="button"
-          data-testid="edr-isolate-btn"
-          onClick={() => setConfirmAction("isolate")}
-          className="ml-auto inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-        >
-          {t("deviceEdrPanel.isolateDevice")}{" "}
-        </button>
-        <button
-          type="button"
-          data-testid="edr-unisolate-btn"
-          onClick={() => setConfirmAction("unisolate")}
-          className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-        >
-          {t("deviceEdrPanel.removeIsolation")}{" "}
-        </button>
+        {s1Active && (
+          <>
+            <button
+              type="button"
+              data-testid="edr-isolate-btn"
+              onClick={() => setConfirmAction("isolate")}
+              className="ml-auto inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            >
+              {t("deviceEdrPanel.isolateDevice")}{" "}
+            </button>
+            <button
+              type="button"
+              data-testid="edr-unisolate-btn"
+              onClick={() => setConfirmAction("unisolate")}
+              className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            >
+              {t("deviceEdrPanel.removeIsolation")}{" "}
+            </button>
+          </>
+        )}
+        {s1StatusUnknown && (
+          <span
+            className="ml-auto text-xs text-muted-foreground"
+            data-testid="edr-s1-status-unknown"
+          >
+            {t("deviceEdrPanel.s1StatusUnknown")}
+          </span>
+        )}
       </div>
 
       {error && (
@@ -330,7 +415,49 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
         </div>
       </div>
 
-      {confirmAction !== null && (
+      {coverageRows.length > 0 && (
+        <div className="mt-6" data-testid="device-security-agent-coverage">
+          <h4 className="mb-3 text-sm font-semibold">
+            {t("deviceEdrPanel.managedSecurityAgents")}
+          </h4>
+          <div className="space-y-2">
+            {coverageRows.map((row) => (
+              <div
+                key={row.id}
+                className="rounded-md border bg-background p-3"
+                data-testid="device-security-agent-coverage-row"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium">
+                    {vendorLabel(row.vendor)}
+                  </p>
+                  <SecurityAgentCoverageStateBadge state={row.state} />
+                  {row.reasonCode && (
+                    <span className="text-xs text-muted-foreground">
+                      {coverageReasonLabel(tSecurity, row.reasonCode, row.vendor)}
+                    </span>
+                  )}
+                  <SecurityAgentCoverageSetupLink row={row} />
+                </div>
+                {row.detail && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {row.detail}
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("deviceEdrPanel.since", {
+                    date: fmt(row.stateChangedAt, timezone),
+                  })}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <DeviceEdrGenericSection deviceId={deviceId} orgId={orgId} timezone={timezone} />
+
+      {confirmAction !== null && s1Active && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           role="dialog"

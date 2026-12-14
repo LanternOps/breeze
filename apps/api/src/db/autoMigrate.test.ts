@@ -15,7 +15,11 @@ const { postgresFactory, clientMock, callLog, lockState } = vi.hoisted(() => {
 
   const clientMock = Object.assign(
     vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      callLog.push(`${strings.join('?')} | values=${JSON.stringify(values)}`);
+      const text = strings.join('?');
+      callLog.push(`${text} | values=${JSON.stringify(values)}`);
+      // The bounded acquire (#4144) reads `locked` off the try result; an
+      // uncontended lock answers true on the first attempt.
+      if (text.includes('pg_try_advisory_lock(')) return [{ locked: true }];
       return [];
     }),
     {
@@ -64,6 +68,7 @@ import {
   CHECKSUM_RECONCILIATIONS,
   planMigrations,
   partitionLedgerRows,
+  classifyExtensionLedgerRows,
   autoMigrate,
   CORE_MIGRATION_LOCK_KEY,
 } from './autoMigrate';
@@ -557,7 +562,7 @@ describe('core migration advisory lock (#4086)', () => {
   });
 
   function acquireIndex(): number {
-    return callLog.findIndex((c) => c.includes('pg_advisory_lock(') && c.includes(CORE_MIGRATION_LOCK_KEY));
+    return callLog.findIndex((c) => c.includes('pg_try_advisory_lock(') && c.includes(CORE_MIGRATION_LOCK_KEY));
   }
   function releaseIndex(): number {
     return callLog.findIndex((c) => c.includes('pg_advisory_unlock(') && c.includes(CORE_MIGRATION_LOCK_KEY));
@@ -575,6 +580,12 @@ describe('core migration advisory lock (#4086)', () => {
     // after it except closing the connection.
     expect(releaseIndex()).toBe(callLog.length - 1);
     expect(clientMock.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('never issues the blocking pg_advisory_lock — a wedged holder must not stall boot forever (#4144)', async () => {
+    await autoMigrate();
+
+    expect(callLog.some((c) => /\bpg_advisory_lock\(/.test(c))).toBe(false);
   });
 
   it('still releases the lock (and closes the connection) when a migration step throws', async () => {
@@ -674,6 +685,16 @@ describe('migration filename conventions', () => {
     expect(hasNoTransactionDirective(readFileSync(path.join(dir, files[c]!), 'utf8'))).toBe(false);
   });
 
+  it('the migration that gives new partitions statement-context policies is transactional and follows the predicate migration', () => {
+    const dir = path.join(__dirname, '../../migrations');
+    const predicate = '2027-02-18-130000-org-access-statement-predicate.sql';
+    const canary = '2027-02-18-130100-policy-predicate-canary-functions.sql';
+    expect(hasNoTransactionDirective(readFileSync(path.join(dir, canary), 'utf8'))).toBe(false);
+    const sorted = readdirSync(dir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
+    expect(sorted.indexOf(canary)).toBeGreaterThan(sorted.indexOf(predicate));
+    expect(sorted.indexOf(predicate)).toBeGreaterThan(-1);
+  });
+
   it('#4547 W01: the block-hours migrations sort 100000 < 100100 < 100200 < 100300; the enum file is one statement; only the time_entries file is no-transaction and validates its constraints', () => {
     const dir = path.join(__dirname, '../../migrations');
     const names = [
@@ -708,6 +729,20 @@ describe('migration filename conventions', () => {
     expect(entries.slice(cic + 1).some((s) => /NOT i\.indisvalid/.test(s) && /RAISE EXCEPTION/.test(s))).toBe(true);
     // No file writes a row (no scope election needed).
     for (const n of names) expect(body(n)).not.toMatch(/^\s*(INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM)\b/im);
+  });
+
+  it('bounds the column lock wait and resets it before building the Assist reply nonce index', () => {
+    const filename = listMigrationFilenames().find((name) => name.endsWith('-ticket-comments-client-nonce.sql'));
+    expect(filename).toBeDefined();
+    const migration = readFileSync(path.join(__dirname, '../../migrations', filename!), 'utf8');
+    const statements = splitSqlStatements(migration);
+    expect(hasNoTransactionDirective(migration)).toBe(true);
+    expect(statements.slice(0, 4)).toEqual([
+      "SET lock_timeout = '5s'",
+      expect.stringMatching(/^ALTER TABLE public\.ticket_comments ADD COLUMN IF NOT EXISTS client_nonce uuid$/i),
+      'RESET lock_timeout',
+      expect.stringMatching(/^CREATE UNIQUE INDEX CONCURRENTLY/i),
+    ]);
   });
 
   it('adds no new migration to the closed 2026-08-06 reserved block', () => {
@@ -1425,6 +1460,47 @@ describe('extension-owned ledger rows', () => {
     expect(verify).toEqual(['0001-core.sql']);
     expect(skip).toEqual(['workspace/2026-07-10-a.sql', 'ghost/2026-01-01-x.sql']);
   });
+
+  // #10357: check-drift reported every `workspace/*` row as "belongs to an
+  // extension not present on disk" even with ee/workspace/migrations/ present,
+  // because it never looked for the file. Only a genuinely missing file is absent.
+  it('classifies extension ledger rows by whether the extension file exists on disk', () => {
+    const onDisk = new Set(['workspace/2026-07-10-a.sql']);
+    const seen: Array<[string, string]> = [];
+    const { present, absent } = classifyExtensionLedgerRows(
+      ['workspace/2026-07-10-a.sql', 'workspace/2026-07-11-removed.sql', 'ghost/2026-01-01-x.sql'],
+      (extension, filename) => {
+        seen.push([extension, filename]);
+        return onDisk.has(`${extension}/${filename}`);
+      },
+    );
+
+    expect(present).toEqual(['workspace/2026-07-10-a.sql']);
+    expect(absent).toEqual(['workspace/2026-07-11-removed.sql', 'ghost/2026-01-01-x.sql']);
+    expect(seen).toEqual([
+      ['workspace', '2026-07-10-a.sql'],
+      ['workspace', '2026-07-11-removed.sql'],
+      ['ghost', '2026-01-01-x.sql'],
+    ]);
+  });
+
+  it('treats a malformed or path-escaping extension ledger row as absent without probing disk', () => {
+    const probe = vi.fn(() => true);
+    const { present, absent } = classifyExtensionLedgerRows(
+      ['/2026-07-10-a.sql', 'workspace/', 'workspace/../../etc/passwd', 'a/b/c.sql', '0001-core.sql'],
+      probe,
+    );
+
+    expect(present).toEqual([]);
+    expect(absent).toEqual([
+      '/2026-07-10-a.sql',
+      'workspace/',
+      'workspace/../../etc/passwd',
+      'a/b/c.sql',
+      '0001-core.sql',
+    ]);
+    expect(probe).not.toHaveBeenCalled();
+  });
 });
 
 // #2787 wave 04 — the device_lifecycle retention feature needs a config-policy
@@ -1545,4 +1621,120 @@ describe('filesystem scan_path contraction (Disk Cleanup v2 W03)', () => {
 it('keeps the retirement migration scoped to legacy source columns', () => {
   const sql = readFileSync(new URL('../../migrations/2026-10-23-120000-legacy-source-retirement-columns.sql', import.meta.url), 'utf8');
   expect(sql).not.toMatch(/ALTER\s+TABLE\s+(?:public\.)?monitor_definitions\b/i);
+});
+
+describe('webhook payload version migration', () => {
+  it('preserves legacy versions before changing the new-webhook default, without row writes', () => {
+    const migration = readFileSync(new URL('../../migrations/2027-01-12-100000-webhook-payload-version.sql', import.meta.url), 'utf8');
+    expect(migration).toContain('ALTER TABLE public.webhooks ADD COLUMN IF NOT EXISTS payload_version smallint NOT NULL DEFAULT 1;');
+    expect(migration).toContain("conrelid = 'public.webhooks'::regclass");
+    expect(migration).toContain("conname = 'webhooks_payload_version_chk'");
+    expect(migration).toContain('CHECK (payload_version IN (1, 2))');
+    expect(migration.indexOf('DEFAULT 1')).toBeLessThan(migration.indexOf('SET DEFAULT 2'));
+    expect(migration).toContain('ALTER TABLE public.webhook_deliveries ADD COLUMN IF NOT EXISTS payload_version smallint NOT NULL DEFAULT 1;');
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS event_timestamp timestamptz NULL;');
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS replay_root_event_id varchar(100) NULL;');
+    const statements = migration.replace(/--[^\n]*/g, '');
+    expect(statements).not.toMatch(/\b(?:UPDATE|INSERT|DELETE|COMMIT)\b|BEGIN;/i);
+    expect(statements).toContain("conname = 'webhook_deliveries_payload_version_chk'");
+    expect(statements).toContain("conrelid = 'public.webhook_deliveries'::regclass");
+    expect(statements).toMatch(/ADD CONSTRAINT webhook_deliveries_payload_version_chk CHECK \(payload_version IN \(1, 2\)\) NOT VALID;/);
+    expect(statements).not.toMatch(/VALIDATE CONSTRAINT/i);
+  });
+  it('models defaults, the webhook check, and nullable persisted wire identity in Drizzle', async () => {
+    const { webhooks, webhookDeliveries } = await import('./schema/integrations');
+    expect(webhooks.payloadVersion.default).toBe(2);
+    expect(webhooks.payloadVersion.notNull).toBe(true);
+    expect(getTableConfig(webhooks).checks.map(check => check.name)).toContain('webhooks_payload_version_chk');
+    expect(webhookDeliveries.payloadVersion.default).toBe(1);
+    expect(getTableConfig(webhookDeliveries).checks.map(check => check.name)).toContain('webhook_deliveries_payload_version_chk');
+    expect(webhookDeliveries.eventTimestamp.notNull).toBe(false);
+    expect(webhookDeliveries.replayRootEventId.notNull).toBe(false);
+  });
+});
+
+describe('webhook scheduled delivery migrations', () => {
+  const enumName = '2027-01-12-300000-webhook-delivery-scheduled-enum.sql';
+  const indexName = '2027-01-12-300100-webhook-delivery-scheduled-indexes.sql';
+  const evidenceName = '2027-01-12-300200-webhook-delivery-failed-at-generation.sql';
+  it('adds terminal time and recorded generation without backfilling rows', () => {
+    const content = readFileSync(path.resolve(__dirname, '../../migrations', evidenceName), 'utf8');
+    expect(content.startsWith('-- @no-transaction\n')).toBe(true);
+    const statements = content.replace(/--[^\n]*/g, '');
+    expect(statements).toContain('ALTER TABLE public.webhook_deliveries ADD COLUMN IF NOT EXISTS failed_at timestamp NULL;');
+    expect(statements).toContain('ALTER TABLE public.webhook_deliveries ADD COLUMN IF NOT EXISTS webhook_generation integer NULL;');
+    expect(statements).toMatch(/CREATE INDEX CONCURRENTLY IF NOT EXISTS webhook_deliveries_failed_at_recent_idx\s+ON public.webhook_deliveries \(failed_at\)\s+WHERE status = 'failed';/);
+    expect(statements).toContain('DROP INDEX CONCURRENTLY IF EXISTS public.webhook_deliveries_failed_recent_idx;');
+    expect(statements).toContain("('public.webhook_deliveries'::regclass, 'webhook_deliveries_failed_at_recent_idx')");
+    expect(statements).toContain('WHERE NOT i.indisvalid');
+    expect(statements).toContain('RAISE EXCEPTION');
+    expect(statements).not.toMatch(/\b(?:UPDATE|INSERT|DELETE|COMMIT)\b|BEGIN;/i);
+    expect([evidenceName, indexName].sort((a, b) => a.localeCompare(b))).toEqual([indexName, evidenceName]);
+  });
+  it('models nullable terminal time and generation and the replacement index in Drizzle', async () => {
+    const { webhookDeliveries } = await import('./schema/integrations');
+    expect(webhookDeliveries.failedAt?.name).toBe('failed_at');
+    expect(webhookDeliveries.failedAt?.getSQLType()).toBe('timestamp');
+    expect(webhookDeliveries.failedAt?.notNull).toBe(false);
+    expect(webhookDeliveries.webhookGeneration?.name).toBe('webhook_generation');
+    expect(webhookDeliveries.webhookGeneration?.getSQLType()).toBe('integer');
+    expect(webhookDeliveries.webhookGeneration?.notNull).toBe(false);
+    const indexes = getTableConfig(webhookDeliveries).indexes.map(index => index.config.name);
+    expect(indexes).toContain('webhook_deliveries_failed_at_recent_idx');
+    expect(indexes).not.toContain('webhook_deliveries_failed_recent_idx');
+  });
+  it('adds the guarded enum value without using it in the same transaction', () => {
+    const content = readFileSync(path.resolve(__dirname, '../../migrations', enumName), 'utf8');
+    const statements = content.replace(/--[^\n]*/g, '');
+    expect(statements).toContain("IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'webhook_delivery_status') THEN");
+    expect(statements).toContain("ALTER TYPE webhook_delivery_status ADD VALUE IF NOT EXISTS 'scheduled';");
+    expect(statements.match(/'scheduled'/g)).toHaveLength(1);
+    expect(statements).not.toMatch(/CREATE INDEX|\b(?:UPDATE|INSERT|DELETE|COMMIT)\b|BEGIN;/i);
+  });
+  it('builds the partial due index concurrently and rejects an invalid build', () => {
+    const content = readFileSync(path.resolve(__dirname, '../../migrations', indexName), 'utf8');
+    expect(content.startsWith('-- @no-transaction\n')).toBe(true);
+    const statements = content.replace(/--[^\n]*/g, '');
+    expect(statements).toMatch(/CREATE INDEX CONCURRENTLY IF NOT EXISTS webhook_deliveries_scheduled_due_idx\s+ON public.webhook_deliveries \(next_retry_at\)\s+WHERE status = 'scheduled';/);
+    expect(statements).toContain('WHERE NOT i.indisvalid');
+    expect(statements).toContain('RAISE EXCEPTION');
+    expect(statements).not.toMatch(/\b(?:UPDATE|INSERT|DELETE|COMMIT)\b|BEGIN;/i);
+  });
+  it('orders the enum before the index and models scheduled in Drizzle', async () => {
+    expect([indexName, enumName].sort((a, b) => a.localeCompare(b))).toEqual([enumName, indexName]);
+    const { webhookDeliveryStatusEnum, webhookDeliveries } = await import('./schema/integrations');
+    expect(webhookDeliveryStatusEnum.enumValues).toEqual(['pending', 'delivered', 'failed', 'retrying', 'scheduled']);
+    expect(getTableConfig(webhookDeliveries).indexes.map(index => index.config.name)).toContain('webhook_deliveries_scheduled_due_idx');
+  });
+});
+
+describe('Assist attachment migration', () => {
+  const migration = readFileSync(path.resolve(__dirname, '../../migrations/2027-02-11-120100-ticket-attachments-assist-request.sql'), 'utf8');
+
+  it('checks, creates and validates the request FK by its Drizzle name', async () => {
+    const { ticketAttachments } = await import('./schema/ticketAttachments');
+    const fk = getTableConfig(ticketAttachments).foreignKeys.find(key => key.reference().columns.includes(ticketAttachments.assistRequestId));
+    const name = fk!.getName();
+    expect(migration).toContain(`conname = '${name}'`);
+    expect(migration).toContain(`ADD CONSTRAINT ${name}`);
+    expect(migration).toContain(`VALIDATE CONSTRAINT ${name}`);
+  });
+
+  it('rebuilds the pending index concurrently on replay and verifies the result', () => {
+    const drop = migration.indexOf('DROP INDEX CONCURRENTLY IF EXISTS public.ticket_attachments_pending_request_idx;');
+    const build = migration.indexOf('CREATE INDEX CONCURRENTLY IF NOT EXISTS ticket_attachments_pending_request_idx');
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(build).toBeGreaterThan(drop);
+    expect(migration.indexOf('AND indisvalid')).toBeGreaterThan(build);
+  });
+});
+
+describe('org-access statement-predicate migration', () => {
+  it('the org-access statement-predicate migration applies in one transaction', () => {
+    const content = readFileSync(
+      path.join(MIGRATIONS_DIR, '2027-02-18-130000-org-access-statement-predicate.sql'),
+      'utf8',
+    );
+    expect(hasNoTransactionDirective(content)).toBe(false);
+  });
 });

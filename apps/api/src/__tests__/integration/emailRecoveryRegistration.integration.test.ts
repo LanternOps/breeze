@@ -17,7 +17,7 @@
  *   docker run -d --name pr4-pg -e POSTGRES_USER=breeze -e POSTGRES_PASSWORD=breeze \
  *     -e POSTGRES_DB=breeze_test -p 5455:5432 \
  *     --tmpfs /var/lib/postgresql/data:rw,size=2g postgres:16-alpine
- *   docker run -d --name pr4-redis -p 6399:6379 redis:7-alpine
+ *   docker run -d --name pr4-redis -p 6399:6379 redis:8-alpine
  *   until docker exec pr4-pg pg_isready -U breeze >/dev/null 2>&1; do sleep 1; done
  *
  *   cd apps/api && \
@@ -48,23 +48,38 @@ import {
 } from '../../db/schema';
 import { consumeVerificationToken, generateVerificationToken } from '../../services/emailVerification';
 import { requestPendingEmailChange } from '../../services/pendingEmail';
+import { hashPassword } from '../../services/password';
 import { mintRefreshTokenFamily } from '../../services/refreshTokenFamily';
 import { createPendingRegistration } from '../../services/pendingRegistration';
-import { handleAuthEmailJob } from '../../jobs/authEmailWorker';
-import { recordAccountFailure } from '../../services/rate-limit';
+import { Worker, type Job } from 'bullmq';
+import { handleAuthEmailJob, processAuthEmailJob } from '../../jobs/authEmailWorker';
+import { AUTH_EMAIL_QUEUE, type AuthEmailJob } from '../../services/authEmailQueue';
+import { getBullMQConnection } from '../../services/redis';
+import { reserveAccountAttempt } from '../../services/rate-limit';
 import { bootstrapAuthBinding, createPartner, createUser } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
+import { openServerSealedGrant } from '../../services/serverSealedGrant';
 
 // Only the email BOUNDARY is stubbed (no SMTP in CI); DB + Redis are real. The
 // real module's other exports are preserved via importOriginal so nothing in
 // the wider route graph loses a named export.
+const mailBox = vi.hoisted(() => ({
+  verifications: [] as Array<{ to: string; verificationUrl: string }>,
+  failNextVerification: false,
+}));
 vi.mock('../../services/email', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/email')>();
   return {
     ...actual,
     getEmailService: () => ({
       sendPasswordReset: async () => {},
-      sendVerificationEmail: async () => {},
+      sendVerificationEmail: async (params: { to: string; verificationUrl: string }) => {
+        if (mailBox.failNextVerification) {
+          mailBox.failNextVerification = false;
+          throw new Error('mail transport unavailable');
+        }
+        mailBox.verifications.push({ to: params.to, verificationUrl: params.verificationUrl });
+      },
       sendSignupAttemptOnExistingAccount: async () => {},
       sendEmailChanged: async () => {},
       sendAccountLocked: async () => {},
@@ -410,13 +425,19 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
   const STEP1_UA = 'integration-signup/1.0';
   const CLICK_UA = 'mail-scanner/9.9 (link-prefetch)';
 
-  function park(companyName: string, email: string) {
+  // Step 2 confirms the password chosen at step 1, so the parked record holds
+  // a real hash of it and every click sends it.
+  const SIGNUP_PASSWORD = 'Sup3rSecure!Passw0rd';
+  let signupHash: Promise<string> | undefined;
+
+  async function park(companyName: string, email: string, signupIntent?: { intent: 'cloud' | 'wisp'; offer?: string }) {
+    signupHash ??= hashPassword(SIGNUP_PASSWORD);
     return createPendingRegistration({
+      ...(signupIntent ? { signupIntent } : {}),
       email,
       companyName,
       name: 'New Admin',
-      passwordHash:
-        '$argon2id$v=19$m=65536,t=3,p=4$dGVzdHNhbHR0ZXN0$Zm9vYmFyYmF6Zm9vYmFyYmF6Zm9vYmFyYmF6',
+      passwordHash: await signupHash,
       acceptTerms: true,
       termsVersion: 'v1',
       hostedExpectation: true,
@@ -439,7 +460,7 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
     return app.request('/auth/verify-email', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'user-agent': userAgent, cookie: binding.cookie },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, password: SIGNUP_PASSWORD }),
     });
   }
 
@@ -529,6 +550,22 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
     expect((row as { signup_user_agent: string }).signup_user_agent).not.toBe(CLICK_UA);
   });
 
+  it('step 2 stores the parked signup intent in partners.purchase_selection', async () => {
+    const marker = uniq();
+    const companyName = `IntentCo-${marker}`;
+    const email = `intent-${marker}@example.com`;
+
+    const { rawToken } = await park(companyName, email, { intent: 'wisp', offer: 'founding' });
+    const res = await verify(rawToken);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.verified).toBe(true);
+
+    const [row] = await getTestDb().select({ purchaseSelection: partners.purchaseSelection })
+      .from(partners).where(eq(partners.id, body.partner.id));
+    expect(row!.purchaseSelection).toEqual({ intent: 'wisp', offer: 'founding' });
+  });
+
   it('CONCURRENCY: two clicks on the same pending-registration token — exactly one partner is created', async () => {
     const marker = uniq();
     const companyName = `RaceRegCo-${marker}`;
@@ -559,16 +596,204 @@ describe('SR2-21 pending registration — real Postgres + real Redis', () => {
     // (a different partner + user holding the same address).
     const otherPartner = await createPartner({ name: `OtherCo-${marker}` });
     await createUser({ partnerId: otherPartner.id, email, withMembership: true });
+    const [before] = await getTestDb().select({
+      purchaseSelection: partners.purchaseSelection, plan: partners.plan, maxDevices: partners.maxDevices,
+    }).from(partners).where(eq(partners.id, otherPartner.id));
+    expect(before!.purchaseSelection).toBeNull();
 
     const res = await verify(rawToken);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ verified: false, status: 'sign_in' });
+    expect(await res.json()).toEqual({
+      verified: false,
+      status: 'sign_in',
+      signupIntent: { intent: 'cloud' },
+    });
 
     // No DUPLICATE tenant: the pending company was never created, and the address
     // still resolves to exactly the one pre-existing account.
     expect(await countPartnersByName(pendingCompany)).toBe(0);
     expect(await countUsersByEmail(email)).toBe(1);
+    const [after] = await getTestDb().select({
+      purchaseSelection: partners.purchaseSelection, plan: partners.plan, maxDevices: partners.maxDevices,
+    }).from(partners).where(eq(partners.id, otherPartner.id));
+    expect(after).toEqual(before);
   });
+});
+
+describe('sign-up link secrecy — real Redis and the real mail queue', () => {
+  const SIGNUP_PASSWORD = 'Sup3rSecure!Passw0rd';
+
+  /** Every readable copy of every value in Redis; sealed values are also decoded, with no key. */
+  async function everythingInRedis(): Promise<string> {
+    const redis = getTestRedis();
+    const out: string[] = [];
+    const decodeSealed = (v: string) => {
+      out.push(v);
+      if (v.startsWith('sg1.')) out.push(Buffer.from(v.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    };
+    for (const key of await redis.keys('*')) {
+      out.push(key);
+      const type = await redis.type(key);
+      if (type === 'string') decodeSealed((await redis.get(key)) ?? '');
+      else if (type === 'hash') Object.entries(await redis.hgetall(key)).forEach(([f, v]) => { out.push(f); decodeSealed(v); });
+      else if (type === 'list') (await redis.lrange(key, 0, -1)).forEach(decodeSealed);
+      else if (type === 'set') (await redis.smembers(key)).forEach(decodeSealed);
+      else if (type === 'zset') (await redis.zrange(key, 0, -1)).forEach(decodeSealed);
+      else if (type === 'stream') {
+        for (const [, fields] of await redis.xrange(key, '-', '+')) fields.forEach(decodeSealed);
+      }
+    }
+    return out.join('\n');
+  }
+
+  function tokenForms(rawToken: string): string[] {
+    const bytes = Buffer.from(rawToken, 'base64url');
+    return [rawToken, bytes.toString('hex'), bytes.toString('base64'), encodeURIComponent(rawToken)];
+  }
+
+  async function signUp(email: string, companyName: string) {
+    const res = await app.request('/auth/register-partner', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'integration-test/1.0' },
+      body: JSON.stringify({ companyName, email, password: SIGNUP_PASSWORD, name: 'New Admin', acceptTerms: true }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  /** Run the real worker until `count` attempts have finished (completed or failed). */
+  async function runWorker(count: number): Promise<void> {
+    let seen = 0;
+    let worker: Worker<AuthEmailJob> | undefined;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('auth-email worker did not finish in time')), 20_000);
+      const done = () => {
+        seen += 1;
+        if (seen >= count) {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      worker = new Worker<AuthEmailJob>(
+        AUTH_EMAIL_QUEUE,
+        async (job: Job<AuthEmailJob>, token?: string) => processAuthEmailJob(job, token),
+        { connection: getBullMQConnection(), concurrency: 1 },
+      );
+      worker.on('completed', done);
+      worker.on('failed', done);
+    });
+    await worker?.close();
+  }
+
+  beforeEach(() => {
+    mailBox.verifications.length = 0;
+    mailBox.failNextVerification = false;
+  });
+
+  it('the mailed link verifies, and no key, value, queued job or retained job in Redis carries its token', async () => {
+    const marker = uniq();
+    const email = `secret-${marker}@example.com`;
+    const companyName = `SecretCo-${marker}`;
+
+    // First attempt fails at the mail transport: the job keeps its failure
+    // record (reason and stack) in Redis, as a failed job is retained.
+    mailBox.failNextVerification = true;
+    await signUp(email, companyName);
+    await runWorker(1);
+    expect(mailBox.verifications).toHaveLength(0);
+
+    // The retry sends; the completed job is retained too.
+    await runWorker(1);
+    expect(mailBox.verifications).toHaveLength(1);
+    const { to, verificationUrl } = mailBox.verifications[0]!;
+    expect(to).toBe(email);
+    const rawToken = new URL(verificationUrl).searchParams.get('token')!;
+    expect(Buffer.from(rawToken, 'base64url').length).toBe(32);
+
+    const dump = await everythingInRedis();
+    // The scan reads the queue's job records: the failed attempt's reason is there.
+    expect(dump).toContain('mail transport unavailable');
+    expect(dump).toContain(createHash('sha256').update(rawToken).digest('hex'));
+    for (const form of tokenForms(rawToken)) {
+      expect(dump).not.toContain(form);
+    }
+
+    // The honest flow still works end to end.
+    const binding = await bootstrapAuthBinding();
+    const res = await app.request('/auth/verify-email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'integration-test/1.0', cookie: binding.cookie },
+      body: JSON.stringify({ token: rawToken, password: SIGNUP_PASSWORD }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).verified).toBe(true);
+  }, 60_000);
+
+  /** Plain, hex, base64 and base64url (at every byte alignment) forms of a value. */
+  function encodedForms(value: string): string[] {
+    const forms = [value, Buffer.from(value, 'utf8').toString('hex'), encodeURIComponent(value)];
+    for (const pad of ['', 'a', 'aa']) {
+      const bytes = Buffer.from(pad + value, 'utf8');
+      forms.push(bytes.toString('base64').slice(4, -4), bytes.toString('base64url').slice(4, -4));
+    }
+    return forms;
+  }
+
+  it('the stored sign-up holds no readable field, and the verified account carries the fields submitted', async () => {
+    const marker = uniq();
+    const email = `wholebody-${marker}@example.com`;
+    const companyName = `WholeBodyCo-${marker}`;
+
+    await signUp(email, companyName);
+    await runWorker(1);
+    expect(mailBox.verifications).toHaveLength(1);
+    const rawToken = new URL(mailBox.verifications[0]!.verificationUrl).searchParams.get('token')!;
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+    // The stored sign-up as a reader of the store sees it: the value, its seal
+    // decoded with no key, and the decoded parts of the ciphertext inside.
+    const storedValue = (await getTestRedis().get(`pending-reg:${tokenHash}`))!;
+    expect(storedValue.startsWith('sg1.')).toBe(true);
+    const decoded = Buffer.from(storedValue.split('.')[1]!, 'base64url').toString('utf8');
+    const ciphertextParts = [...decoded.matchAll(/enc:[A-Za-z0-9:._-]+/g)]
+      .flatMap((m) => m[0].split(/[:.]/))
+      .flatMap((part) => [Buffer.from(part, 'base64').toString('latin1'), Buffer.from(part, 'base64url').toString('utf8')]);
+    expect(ciphertextParts.length).toBeGreaterThan(0);
+    const storedRenderings = [storedValue, decoded, ...ciphertextParts].join('\n');
+    const dumpBeforeVerify = await everythingInRedis();
+
+    const binding = await bootstrapAuthBinding();
+    const res = await app.request('/auth/verify-email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'integration-test/1.0', cookie: binding.cookie },
+      body: JSON.stringify({ token: rawToken, password: SIGNUP_PASSWORD }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).verified).toBe(true);
+
+    // The account is created from the stored record, with the fields submitted.
+    const [account] = await getTestDb().execute(sql`
+      SELECT u.name AS "userName", u.password_hash AS "passwordHash", p.name AS "partnerName"
+      FROM users u JOIN partners p ON p.id = u.partner_id
+      WHERE u.email = ${email}
+    `) as unknown as Array<{ userName: string; passwordHash: string; partnerName: string }>;
+    expect(account).toBeDefined();
+    expect(account!.userName).toBe('New Admin');
+    expect(account!.partnerName).toBe(companyName);
+    expect(account!.passwordHash.startsWith('$argon2')).toBe(true);
+
+    // None of it was readable in the stored sign-up; the password hash and the
+    // token were readable nowhere in the store.
+    for (const value of [email, companyName, 'New Admin', 'integration-test/1.0', account!.passwordHash, rawToken]) {
+      for (const form of encodedForms(value)) {
+        expect(storedRenderings).not.toContain(form);
+      }
+    }
+    for (const value of [account!.passwordHash, rawToken]) {
+      for (const form of encodedForms(value)) {
+        expect(dumpBeforeVerify).not.toContain(form);
+      }
+    }
+  }, 60_000);
 });
 
 describe('SR2-22 forgot-password — real Postgres', () => {
@@ -601,8 +826,9 @@ describe('SR2-22 forgot-password — real Postgres', () => {
     expect(await resetEpoch(user.id)).toBe(epochBefore + 1);
     const keys = await getTestRedis().keys('reset:*');
     expect(keys).toHaveLength(1);
-    const envelope = JSON.parse((await getTestRedis().get(keys[0]!)) as string);
-    expect(envelope).toEqual({
+    const opened = openServerSealedGrant('password-reset', keys[0]!, (await getTestRedis().get(keys[0]!)) as string);
+    expect(opened.ok).toBe(true);
+    expect(opened.ok && opened.claims).toEqual({
       userId: user.id,
       passwordResetEpoch: epochBefore + 1,
       email,
@@ -655,8 +881,8 @@ describe('SR2-23 login lockout — real Postgres', () => {
     const redis = getTestRedis();
     let locked = false;
     for (let i = 0; i < 6 && !locked; i++) {
-      const r = await recordAccountFailure(redis, email);
-      locked = r.locked;
+      const r = await reserveAccountAttempt(redis, email);
+      locked = r.reachesLimit;
     }
     expect(locked).toBe(true);
 

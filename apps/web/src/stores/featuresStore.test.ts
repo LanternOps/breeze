@@ -5,7 +5,8 @@ vi.mock('./auth', () => ({
 }));
 
 import { fetchWithAuth } from './auth';
-import { useFeaturesStore } from './featuresStore';
+import { renderHook, waitFor } from '@testing-library/react';
+import { useAiAgentsPolicyDecideGate, useFeaturesStore } from './featuresStore';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -16,7 +17,7 @@ describe('featuresStore', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useFeaturesStore.setState({
-      features: { billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, toolSources: false, preAssignmentEnrollment: false },
+      features: { billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false },
       cfAccessLogin: { enabled: false },
       registration: { enabled: false },
       softwarePackages: { uploadsEnabled: true },
@@ -52,7 +53,7 @@ describe('featuresStore', () => {
       res({ features: { billing: true, support: true } })
     );
     await useFeaturesStore.getState().load();
-    expect(useFeaturesStore.getState().features).toEqual({ billing: true, support: true, aiOperatorTasks: false, aiAgentsSweepAct: false, toolSources: false, preAssignmentEnrollment: false });
+    expect(useFeaturesStore.getState().features).toEqual({ billing: true, support: true, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
     expect(useFeaturesStore.getState().loaded).toBe(true);
   });
 
@@ -72,7 +73,7 @@ describe('featuresStore', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchMock.mockRejectedValueOnce(new Error('network'));
     await useFeaturesStore.getState().load();
-    expect(useFeaturesStore.getState().features).toEqual({ billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, toolSources: false, preAssignmentEnrollment: false });
+    expect(useFeaturesStore.getState().features).toEqual({ billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
     expect(useFeaturesStore.getState().loaded).toBe(true);
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
@@ -82,7 +83,7 @@ describe('featuresStore', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchMock.mockResolvedValueOnce(res({}, false, 500));
     await useFeaturesStore.getState().load();
-    expect(useFeaturesStore.getState().features).toEqual({ billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, toolSources: false, preAssignmentEnrollment: false });
+    expect(useFeaturesStore.getState().features).toEqual({ billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
     expect(useFeaturesStore.getState().loaded).toBe(true);
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
@@ -104,16 +105,58 @@ describe('featuresStore', () => {
     expect(useFeaturesStore.getState().features.toolSources).toBe(true);
   });
 
+  it('reads features.flows from /config and defaults it closed', async () => {
+    fetchMock.mockResolvedValueOnce(res({ features: { flows: true } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().features.flows).toBe(true);
+  });
+
   it.each([true, false, undefined])('reads sweep act capability %s and defaults closed', async (enabled) => {
     fetchMock.mockResolvedValueOnce(res({ features: { aiAgentsSweepAct: enabled } }));
     await useFeaturesStore.getState().load();
     expect(useFeaturesStore.getState().features.aiAgentsSweepAct).toBe(enabled === true);
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+    ['true', false],
+  ])('reads policy-decide capability %s and defaults closed (#9939)', async (value, expected) => {
+    fetchMock.mockResolvedValueOnce(res({ features: { aiAgentsPolicyDecide: value } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().features.aiAgentsPolicyDecide).toBe(expected);
+  });
+
+  it('shares one /config request between concurrent loads (#9939)', async () => {
+    // Every gate hook on a page (the sidebar alone mounts four, the approvals
+    // inbox one more) calls load() from its own mount effect, all before the
+    // first response lands — each used to fire its own GET /config.
+    let resolveFetch: (value: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveFetch = resolve; }));
+    const loads = [useFeaturesStore.getState().load(), useFeaturesStore.getState().load(), useFeaturesStore.getState().load()];
+    resolveFetch(res({ features: { aiAgentsPolicyDecide: true } }));
+    await Promise.all(loads);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useFeaturesStore.getState().features.aiAgentsPolicyDecide).toBe(true);
+    expect(useFeaturesStore.getState().loaded).toBe(true);
+  });
+
+  it('useAiAgentsPolicyDecideGate loads /config once and reports the policy-decide flag (#9939)', async () => {
+    fetchMock.mockResolvedValueOnce(res({ features: { aiAgentsPolicyDecide: true, aiAgentsSweepAct: false } }));
+    const { result } = renderHook(() => useAiAgentsPolicyDecideGate());
+    expect(result.current).toEqual({ enabled: false, loaded: false });
+
+    await waitFor(() => expect(result.current).toEqual({ enabled: true, loaded: true }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/config', { method: 'GET' });
+  });
+
   it('coerces missing fields to false', async () => {
     fetchMock.mockResolvedValueOnce(res({}));
     await useFeaturesStore.getState().load();
-    expect(useFeaturesStore.getState().features).toEqual({ billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, toolSources: false, preAssignmentEnrollment: false });
+    expect(useFeaturesStore.getState().features).toEqual({ billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
   });
 });
 
@@ -128,5 +171,158 @@ describe('preAssignmentEnrollment', () => {
     fetchMock.mockResolvedValueOnce(res({ features: { preAssignmentEnrollment: 'yes' } }));
     await useFeaturesStore.getState().load();
     expect(useFeaturesStore.getState().features.preAssignmentEnrollment).toBe(false);
+  });
+});
+
+describe('sendingDomains (#9949)', () => {
+  it('reads the flag from /config and defaults closed', async () => {
+    useFeaturesStore.setState({ loaded: false });
+    fetchMock.mockResolvedValueOnce(res({ features: { sendingDomains: true } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().features.sendingDomains).toBe(true);
+
+    useFeaturesStore.setState({ loaded: false });
+    fetchMock.mockResolvedValueOnce(res({ features: { sendingDomains: 'yes' } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().features.sendingDomains).toBe(false);
+  });
+});
+
+describe('configOk (#9949)', () => {
+  it('is true only after /config answered', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    useFeaturesStore.setState({ loaded: false, configOk: false });
+    fetchMock.mockResolvedValueOnce(res({}, false, 502));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: false });
+
+    // A failed re-read after a good one must not keep the old configOk.
+    useFeaturesStore.setState({ loaded: false, configOk: true });
+    fetchMock.mockRejectedValueOnce(new Error('network'));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: false });
+
+    useFeaturesStore.setState({ loaded: false, configOk: false });
+    fetchMock.mockResolvedValueOnce(res({}));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: true });
+    errSpy.mockRestore();
+  });
+});
+
+describe('load() de-duplication (#9949)', () => {
+  it('concurrent callers share one /config request', async () => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: false });
+    let resolve!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { resolve = r; }));
+    const first = useFeaturesStore.getState().load();
+    const second = useFeaturesStore.getState().load();
+    resolve(res({ features: { sendingDomains: true } }));
+    await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useFeaturesStore.getState().features.sendingDomains).toBe(true);
+  });
+
+  it('a load after a settled one is reset fetches again', async () => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: false });
+    fetchMock.mockResolvedValueOnce(res({}));
+    await useFeaturesStore.getState().load();
+    useFeaturesStore.setState({ loaded: false });
+    fetchMock.mockResolvedValueOnce(res({}));
+    await useFeaturesStore.getState().load();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('featuresStore browserDesktop (#9557)', () => {
+  it('defaults browserDesktop to false and keeps it false when /config fails', async () => {
+    expect(useFeaturesStore.getState().features.browserDesktop).toBe(false);
+    useFeaturesStore.setState({ loaded: false, configOk: false });
+    fetchMock.mockResolvedValueOnce(res({}, false, 500));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().features.browserDesktop).toBe(false);
+    useFeaturesStore.setState({ loaded: false, configOk: false });
+    fetchMock.mockRejectedValueOnce(new Error('network down'));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().features.browserDesktop).toBe(false);
+  });
+
+  it('reads browserDesktop true from /config, and only for an exact boolean true', async () => {
+    for (const [payload, expected] of [[{ browserDesktop: true }, true], [{ browserDesktop: 'true' }, false], [{}, false]] as const) {
+      useFeaturesStore.setState({ loaded: false, configOk: false });
+      fetchMock.mockResolvedValueOnce(res({ features: payload }));
+      await useFeaturesStore.getState().load();
+      expect(useFeaturesStore.getState().features.browserDesktop).toBe(expected);
+    }
+  });
+});
+
+describe('featuresStore vendorUpdates (#11249)', () => {
+  it('is true only for an exact boolean true, and closed otherwise', async () => {
+    for (const [payload, expected] of [[{ vendorUpdates: true }, true], [{ vendorUpdates: 'true' }, false], [{}, false]] as const) {
+      useFeaturesStore.setState({ loaded: false, configOk: false });
+      fetchMock.mockResolvedValueOnce(res({ features: payload }));
+      await useFeaturesStore.getState().load();
+      expect(useFeaturesStore.getState().features.vendorUpdates).toBe(expected);
+    }
+  });
+});
+
+describe('featuresStore previewFeatures (feature maturity registry)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [] });
+  });
+
+  it('defaults to an empty list', () => {
+    expect(useFeaturesStore.getInitialState().previewFeatures).toEqual([]);
+  });
+
+  it('reads the hidden keys the server previews from /config', async () => {
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits', 'c2c_backup'] }));
+    await useFeaturesStore.getState().load();
+    // The effective list is in registry order; the server's own list keeps its order.
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(useFeaturesStore.getState().serverPreviewFeatures).toEqual(['asset_circuits', 'c2c_backup']);
+  });
+
+  it('drops unknown, beta and non-string entries', async () => {
+    fetchMock.mockResolvedValueOnce(
+      res({ previewFeatures: ['asset_circuits', 'dr_plans', 'not_a_key', 42, null, 'toString'] }),
+    );
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+  });
+
+  it('a non-array field leaves the list empty', async () => {
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: 'asset_circuits' }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+  });
+
+  it('an older payload without the field leaves the list empty', async () => {
+    fetchMock.mockResolvedValueOnce(res({ features: { flows: true } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().configOk).toBe(true);
+  });
+
+  it('a failed /config leaves the list empty and configOk false', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockRejectedValueOnce(new Error('network'));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().configOk).toBe(false);
+    errSpy.mockRestore();
+  });
+
+  it('a non-ok /config leaves the list empty', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits'] }, false, 503));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    errSpy.mockRestore();
   });
 });

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { randomBytes } from 'node:crypto';
 import { statSync, createReadStream } from 'node:fs';
@@ -24,9 +24,13 @@ import { rateLimiter } from '../services/rate-limit';
 import { getRedis } from '../services/redis';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import {
-  isSupportCodeMissBudgetExhausted,
-  recordSupportCodeMiss,
-} from '../services/supportCodeMissBudget';
+  nodeReadableStream,
+  publicDownloadResponse,
+  reservePublicDownloadSlot,
+  upstreamResponseDeadline,
+  type PublicDownloadSlot,
+} from '../services/publicDownloadResponses';
+import { reserveSupportCodeMissSlot } from '../services/supportCodeMissBudget';
 import { logSessionAudit } from './remote/helpers';
 import { evaluateCapability } from '../services/partnerTrust';
 import { partnerTrustMode } from '../config/partnerTrustMode';
@@ -173,10 +177,13 @@ supportPublicRoutes.get('/check/:code', async (c) => {
   // exactly as cheap to send).
   if (!code) return c.json({ valid: false }, 200, CHECK_CACHE_HEADERS);
 
-  // Sub-budget or backstop spent for this window => answer exactly as if per-IP
-  // limited. The causes are deliberately indistinguishable: telling a guesser
-  // which control they tripped tells them the control exists and its period.
-  if (await isSupportCodeMissBudgetExhausted(redis, ip)) {
+  // A miss slot is reserved before the lookup (so concurrent guesses cannot
+  // overshoot the budget) and given back on a hit. Sub-budget or backstop
+  // spent for this window => answer exactly as if per-IP limited. The causes
+  // are deliberately indistinguishable: telling a guesser which control they
+  // tripped tells them the control exists and its period.
+  const missSlot = await reserveSupportCodeMissSlot(redis, ip);
+  if (missSlot.refused) {
     return c.json({ error: 'rate limited' }, 429, CHECK_CACHE_HEADERS);
   }
 
@@ -200,9 +207,10 @@ supportPublicRoutes.get('/check/:code', async (c) => {
     .limit(1)) as CheckRow[];
 
   if (!row || row.status !== 'pending' || row.codeExpiresAt <= new Date()) {
-    await recordSupportCodeMiss(redis, ip);
+    missSlot.keepAsMiss();
     return c.json({ valid: false }, 200, CHECK_CACHE_HEADERS);
   }
+  await missSlot.release();
 
   // A partner with no usable display name gets no branding block at all rather
   // than an empty one — the landing page falls back to plain Breeze chrome.
@@ -308,17 +316,33 @@ function supportDownloadApiHost(): string | null {
  *
  * `source` rather than the URL is logged because the S3 caller passes a
  * presigned URL, whose query string is a live credential.
+ *
+ * `slot` is the download slot the caller reserved before calling; on a null
+ * return the caller still holds it (to fall back, or to release).
  */
-async function proxyBinary(url: string, filename: string, source: string): Promise<Response | null> {
+async function proxyBinary(
+  c: Context,
+  url: string,
+  filename: string,
+  source: string,
+  slot: PublicDownloadSlot | null,
+): Promise<Response | null> {
+  // Until the upstream answers, the slot is held for nothing: give up when
+  // the client leaves or the deadline passes.
+  const deadline = upstreamResponseDeadline(c);
   let upstream: Response;
   try {
-    upstream = await fetch(url);
+    upstream = await fetch(url, { signal: deadline.signal });
   } catch (err) {
     console.error(`[support-download] ${source} fetch failed:`, err);
     return null;
+  } finally {
+    deadline.done();
   }
   if (!upstream.ok || !upstream.body) {
     console.error(`[support-download] ${source} returned no body (status ${upstream.status})`);
+    // Nothing will read it: close the upstream connection now.
+    void upstream.body?.cancel().catch(() => undefined);
     return null;
   }
 
@@ -332,7 +356,11 @@ async function proxyBinary(url: string, filename: string, source: string): Promi
   const length = upstream.headers.get('content-length');
   if (length) headers['Content-Length'] = length;
 
-  return new Response(upstream.body, { status: 200, headers });
+  const body = upstream.body;
+  const response = publicDownloadResponse(c, () => body, { headers, slot });
+  // Nothing will read the upstream body on a HEAD or a refusal at the cap.
+  if (c.req.method === 'HEAD' || response.status !== 200) void body.cancel().catch(() => undefined);
+  return response;
 }
 
 /**
@@ -366,9 +394,11 @@ supportPublicRoutes.get('/download/:platform', async (c) => {
   const code = normalizeSupportCode(c.req.query('code') ?? '');
   if (!code) return c.json({ error: 'invalid or expired code' }, 404, DOWNLOAD_CACHE_HEADERS);
 
-  // Same two-tier guess budget as /check and /redeem, and the same
-  // indistinguishable 429 when either tier is spent.
-  if (await isSupportCodeMissBudgetExhausted(redis, ip)) {
+  // Same two-tier guess budget as /check and /redeem (slot reserved before the
+  // lookup, given back on a hit), and the same indistinguishable 429 when
+  // either tier is spent.
+  const missSlot = await reserveSupportCodeMissSlot(redis, ip);
+  if (missSlot.refused) {
     return c.json({ error: 'rate limited' }, 429, DOWNLOAD_CACHE_HEADERS);
   }
 
@@ -383,9 +413,10 @@ supportPublicRoutes.get('/download/:platform', async (c) => {
     .limit(1)) as Array<{ status: string; codeExpiresAt: Date; orgId: string }>;
 
   if (!row || row.status !== 'pending' || row.codeExpiresAt <= new Date()) {
-    await recordSupportCodeMiss(redis, ip);
+    missSlot.keepAsMiss();
     return c.json({ error: 'invalid or expired code' }, 404, DOWNLOAD_CACHE_HEADERS);
   }
+  await missSlot.release();
 
   if (!await anonymousInstallerDistributionAllowed(row.orgId, 'public-download')) {
     return c.json({ error: 'invalid or expired code' }, 404, DOWNLOAD_CACHE_HEADERS);
@@ -401,22 +432,54 @@ supportPublicRoutes.get('/download/:platform', async (c) => {
 
   const filename = `breeze-support-${code}-${apiHost}.exe`;
 
+  // Slot first: a request refused at the download cap opens no upstream
+  // fetch. Every path below either hands the slot to a download response or
+  // releases it. A HEAD takes one too: its Content-Length comes from the
+  // upstream response, so it opens the same upstream read a GET does
+  // (publicDownloadResponse gives the slot back once the headers are built).
+  const reserved = reservePublicDownloadSlot(c, { headTakesSlot: true });
+  if (reserved.busy) return reserved.busy;
+  const slot = reserved.slot;
+  const unavailable = () => {
+    slot?.release();
+    return c.json({ error: 'support client unavailable' }, 503);
+  };
+  try {
+    return await serveSupportClient(c, filename, slot, unavailable);
+  } catch (err) {
+    slot?.release();
+    throw err;
+  }
+});
+
+async function serveSupportClient(
+  c: Context,
+  filename: string,
+  slot: PublicDownloadSlot | null,
+  unavailable: () => Response,
+): Promise<Response> {
   if (getBinarySource() === 'github') {
-    const res = await proxyBinary(getGithubAgentUrl(SUPPORT_AGENT_OS, SUPPORT_AGENT_ARCH), filename, 'github');
-    return res ?? c.json({ error: 'support client unavailable' }, 503);
+    const res = await proxyBinary(c, getGithubAgentUrl(SUPPORT_AGENT_OS, SUPPORT_AGENT_ARCH), filename, 'github', slot);
+    return res ?? unavailable();
   }
 
   // Local mode: S3 is proxied rather than redirected, for the same
   // filename-preservation reason as the GitHub branch above.
   if (isS3Configured()) {
+    const deadline = upstreamResponseDeadline(c);
     try {
-      const url = await getPresignedUrl(binaryS3Key('agent', SUPPORT_AGENT_FILENAME));
-      const res = await proxyBinary(url, filename, 's3');
+      let url: string;
+      try {
+        url = await getPresignedUrl(binaryS3Key('agent', SUPPORT_AGENT_FILENAME), undefined, deadline.signal);
+      } finally {
+        deadline.done();
+      }
+      const res = await proxyBinary(c, url, filename, 's3', slot);
       if (res) return res;
     } catch (err) {
       if (!isS3NotFound(err)) {
         console.error(`[support-download] S3 presign failed for ${SUPPORT_AGENT_FILENAME}:`, err);
-        return c.json({ error: 'support client unavailable' }, 503);
+        return unavailable();
       }
       console.warn(`[support-download] S3 object missing for ${SUPPORT_AGENT_FILENAME}, falling back to disk`);
     }
@@ -428,42 +491,38 @@ supportPublicRoutes.get('/download/:platform', async (c) => {
   const filePath = join(binaryDir, SUPPORT_AGENT_FILENAME);
 
   let fileStat: ReturnType<typeof statSync>;
-  let stream: ReturnType<typeof createReadStream>;
   try {
     fileStat = statSync(filePath);
-    stream = createReadStream(filePath);
   } catch (err) {
     console.error(`[support-download] local binary unavailable at ${filePath}:`, err);
-    return c.json({ error: 'support client unavailable' }, 503);
+    return unavailable();
   }
 
-  const webStream = new ReadableStream({
-    start(controller) {
-      stream.on('data', (chunk: string | Buffer) => {
-        const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-        controller.enqueue(new Uint8Array(bytes));
-      });
-      stream.on('end', () => controller.close());
-      stream.on('error', (err) => {
+  // Back-pressured bridge, counted against the process-wide cap on public
+  // download responses in flight.
+  return publicDownloadResponse(
+    c,
+    () => {
+      const stream = createReadStream(filePath);
+      stream.once('error', (err) => {
+        // A client that hangs up cancels the body, which destroys the file
+        // stream with an AbortError: not a read fault.
+        if (err?.name === 'AbortError') return;
         console.error('[support-download] stream error:', err);
-        controller.error(err);
       });
+      return nodeReadableStream(stream);
     },
-    cancel() {
-      stream.destroy();
+    {
+      slot,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': String(fileStat.size),
+        'Cache-Control': 'no-store',
+      },
     },
-  });
-
-  return new Response(webStream, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'Content-Length': String(fileStat.size),
-      'Cache-Control': 'no-store',
-    },
-  });
-});
+  );
+}
 
 /**
  * Redeem a code for a single-use enrollment key.
@@ -487,7 +546,8 @@ supportPublicRoutes.post('/redeem', zValidator('json', redeemSupportSessionSchem
   // already-claimed codes — nothing here should confirm a code ever existed.
   if (!code) return c.json({ error: 'invalid or expired code' }, 404);
 
-  if (await isSupportCodeMissBudgetExhausted(redis, ip)) {
+  const missSlot = await reserveSupportCodeMissSlot(redis, ip);
+  if (missSlot.refused) {
     return c.json({ error: 'rate limited' }, 429);
   }
 
@@ -518,17 +578,23 @@ supportPublicRoutes.post('/redeem', zValidator('json', redeemSupportSessionSchem
     }
 
     // Atomic claim: the WHERE status='pending' guard is what makes a
-    // simultaneous second redemption lose rather than mint a second key.
+    // simultaneous second redemption lose rather than mint a second key. The
+    // code_hash guard makes a technician's "New code" that commits between
+    // the lookup above and this claim win: the old code then claims nothing
+    // (#11836). The sealed copy of the code is cleared in this same statement
+    // — once claimed, the code opens nothing and is never shown again.
     const [claimed] = await db
       .update(supportSessions)
       .set({
         status: 'claimed',
         claimedAt: now,
         claimedFromIp: ip === 'unknown' ? null : ip,
+        codeEncrypted: null,
       })
       .where(and(
         eq(supportSessions.id, row.id),
         eq(supportSessions.status, 'pending'),
+        eq(supportSessions.codeHash, row.codeHash),
       ))
       .returning();
     if (!claimed) return null;
@@ -564,10 +630,9 @@ supportPublicRoutes.post('/redeem', zValidator('json', redeemSupportSessionSchem
     };
   });
 
-  if (!result) {
-    if (lookupMissed) await recordSupportCodeMiss(redis, ip);
-    return c.json({ error: 'invalid or expired code' }, 404);
-  }
+  if (lookupMissed) missSlot.keepAsMiss();
+  else await missSlot.release();
+  if (!result) return c.json({ error: 'invalid or expired code' }, 404);
 
   // The audit row needs a user id, so it carries the session CREATOR's — the
   // real actor is an anonymous end user, which the details say explicitly.

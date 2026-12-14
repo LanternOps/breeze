@@ -31,6 +31,8 @@
     "confidenceValue": "{{confidence}} % confiance"
   },
   "alertDetailPage": {
+    "externalTickets": "Tickets externes",
+    "externalTicketsFailedToLoad": "Impossible de charger les tickets externes.",
     "loadingAlert": "Alerte chargement...",
     "backToAlerts": "Retour aux alertes",
     "goBack": "Retourne",
@@ -82,6 +84,21 @@
       "resolved": "Résolu",
       "suppressed": "Masqué",
       "dismissed": "Ignoré"
+    },
+    "createPsaTicket": "Créer un ticket PSA",
+    "psaTicketRequested": "Ticket PSA demandé",
+    "failedToCreatePsaTicket": "Impossible de demander le ticket PSA",
+    "lifecycleLine": {
+      "text": "{{rearm}} · temps de récupération {{minutes}} min ({{source}})",
+      "rearmNewEvidence": "Se réarme sur de nouvelles preuves",
+      "rearmAfterDelay": "Se réarme après {{minutes}} min",
+      "sources": {
+        "monitor": "ce moniteur",
+        "org": "valeur par défaut de l'organisation",
+        "partner": "valeur par défaut du partenaire",
+        "builtin": "valeur par défaut intégrée",
+        "legacy": "règle d'alerte"
+      }
     }
   },
   "alertDetails": {
@@ -112,6 +129,7 @@
     "close": "Fermer",
     "createALinkedTicketPreFilledFrom": "Créez un ticket lié pré-rempli à partir de cette alerte",
     "createTicket": "Créer un ticket",
+    "viewTicket": "Voir le ticket {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Mettez cette alerte en silence — arrête les notifications sans la résoudre",
     "suppress": "Masquer",
     "dismissPermanentlyHidesThisAlertForGood": "Ignorer définitivement — masque définitivement cette alerte (l’expiration de la garantie ne déclenchera pas de nouvelle alerte pour la même date de fin ; les autres conditions peuvent toujours ouvrir une nouvelle alerte si elles se reproduisent)",
@@ -124,7 +142,7 @@
     "unknownMetric": "Indicateur inconnu",
     "statusChange": "{{from}} → {{to}}",
     "resolveAlert": "Résoudre l’alerte",
-    "ticketCreationFailedRetry": "Échec de la réévaluation de la création de ticket",
+    "ticketCreationFailedRetry": "Impossible de créer le ticket. Réessayez",
     "ticketCreated": "Ticket {{ticket}} créé",
     "severity": {
       "critical": "Critique",
@@ -235,7 +253,7 @@
     "partnerWideTargetsEveryDeviceEachOrg": "(à l’échelle du partenaire — cible tous les appareils ; le routage par défaut des notifications de chaque organisation s’applique)",
     "thisOrganizationOnly": "Cette organisation uniquement",
     "failedToFetchAlertRule": "Impossible de charger la règle d’alerte",
-    "genericError": "Erreur générique",
+    "genericError": "Une erreur est survenue",
     "failedToSaveAlertRule": "Impossible d’enregistrer la règle d’alerte",
     "createAlertRule": "Règle de création d’alerte",
     "editAlertRule": "Modifier la règle d’alerte",
@@ -311,12 +329,12 @@
     "automaticallyResolveWhenConditionIsNoLonger": "Résoudre automatiquement lorsque la condition n’est plus remplie",
     "whenEnabledAlertsWillAutoResolveIf": "Une fois activées, les alertes se résolvent automatiquement si la métrique revient à la normale",
     "cancel": "Annuler",
-    "severityHelp": "Aide à la gravité",
+    "severityHelp": "Détermine le routage des notifications et la priorité dans le tableau de bord. Les alertes critiques préviennent immédiatement l'astreinte.",
     "selectTargetType": "Sélectionnez le type de cible",
     "noTargetsAvailable": "Aucune cible disponible",
-    "conditionsHelp": "Conditions : Aide",
-    "notificationChannelsHelp": "Aide aux canaux de notification",
-    "cooldownHelp": "Aide au temps de recharge",
+    "conditionsHelp": "Toutes les conditions doivent être remplies simultanément pour que l'alerte se déclenche. Ajoutez-en plusieurs pour créer des règles composées.",
+    "notificationChannelsHelp": "Où envoyer les alertes. Configurez les canaux dans Paramètres > Canaux de notification.",
+    "cooldownHelp": "Après s'être déclenchée, la règle attend ce délai avant de pouvoir se déclencher de nouveau pour le même appareil.",
     "saveRule": "Enregistrer la règle",
     "severityOption": {
       "critical": "Critique",
@@ -457,8 +475,6 @@
     "loadingAlerts": "Alertes de chargement...",
     "tryAgain": "Réessayer",
     "alerts": "Alertes",
-    "monitorAlertsAcrossYourDevicesRulesAre": "Surveillez les alertes sur tous vos appareils. Les règles sont gérées dans",
-    "configurationPolicies": "Politiques de configuration",
     "alert": "alerte",
     "dismissedAlertsAreHiddenForGoodWarranty": "Les alertes ignorées sont définitivement cachées. L’expiration de la garantie ne se réalerte pas pour la même date de fin ; D’autres alertes peuvent toujours être déclenchées à neuf si leur état réapparaît.",
     "cancel": "Annuler",
@@ -471,14 +487,15 @@
     "deviceStatusUnavailable": "Impossible de charger l'état de vos appareils. Actualisez pour réessayer.",
     "setUpAlertRules": "Mettez en place des règles d’alerte",
     "failedToFetchAlerts": "Impossible de récupérer les alertes",
-    "unknownDevice": "Dispositif inconnu",
-    "genericError": "Erreur générique",
+    "unknownDevice": "Inconnu",
+    "genericError": "Une erreur est survenue",
     "failedToAcknowledgeAlert": "Impossible de confirmer l’alerte",
     "alertAcknowledged": "Alerte confirmée",
     "failedToResolveAlert": "Impossible de résoudre l’alerte",
     "alertResolved": "Alerte résolue",
     "alertSuppressed": "« {{title}} » masquée",
     "failedToSuppressAlert": "Impossible de masquer l’alerte",
+    "failedToRestoreAlert": "Impossible de rétablir l’alerte. Elle est toujours mise en sourdine.",
     "failedBulkAction": "Impossible de {{action}} alertes",
     "skippedCount": "{{count}} sauté",
     "failedCount": "{{count}} échoué",
@@ -503,7 +520,8 @@
     },
     "bulkConfirmQuestion": "{{action}} {{count}} alerte ?",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerte ?",
-    "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?"
+    "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
+    "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>."
   },
   "alertsSummary": {
     "activeAlerts": "Alertes actives",
@@ -543,12 +561,17 @@
     "sections": {
       "channels": "Canaux",
       "routing": "Routage",
-      "escalation": "Politiques d'escalade"
+      "escalation": "Politiques d'escalade",
+      "inheritedChannels": "Partagés par votre partenaire"
     },
     "routing": {
       "everythingElse": "Tout le reste",
       "everythingElseHint": "Capte toute alerte qu'aucune ligne au-dessus ne couvre. Videz ses canaux pour « boîte de réception seulement ».",
       "inboxOnly": "Boîte de réception seulement",
+      "deletedChannel": "Canal supprimé",
+      "noLiveChannels": "Aucun canal existant",
+      "noChannels": "Aucun canal",
+      "noChannelsHint": "Ignorée : les alertes correspondantes passent à la règle suivante",
       "partnerRowHint": "Appartient à votre partenaire ; en lecture seule ici.",
       "customizeForOrg": "Personnaliser pour cette organisation",
       "matchAll": "Toutes les alertes",
@@ -650,6 +673,7 @@
       "info": "Information"
     },
     "status": {
+      "open": "Ouvert",
       "active": "Actif",
       "acknowledged": "Acquitté",
       "resolved": "Résolu",
@@ -815,6 +839,8 @@
       "userKeyTooLong": "La clé utilisateur doit faire 30 caractères ou moins",
       "tokenTooLong": "Le jeton doit faire 30 caractères ou moins",
       "deviceNameTooLong": "Le nom de l’appareil doit avoir 25 caractères ou moins",
+      "emailRequired": "Au moins un destinataire e-mail est requis",
+      "allEmailFormat": "Tous les destinataires e-mail doivent avoir une adresse valide (par exemple nom@example.com)",
       "phoneRequired": "Au moins un numéro de téléphone est requis",
       "phoneFormat": "Le numéro de téléphone doit être au format E.164 (par exemple +1234567890)",
       "allPhoneFormat": "Tous les numéros de téléphone SMS doivent utiliser le format E.164 (par exemple +1234567890)",
@@ -855,7 +881,7 @@
     "noRecipients": "Aucun récipiendaire",
     "emailNotification": "Notification par e-mail",
     "slackNotification": "Notification Slack",
-    "teamsNotification": "Notification Teams",
+    "teamsNotification": "Notification Microsoft Teams",
     "pagerDutyIntegration": "Intégration des tâches de pager",
     "customWebhook": "Webhook personnalisé",
     "pushoverKey": "Clé {{key}}...",
@@ -927,12 +953,17 @@
     "routingRuleDeleted": "Règle de routage supprimée",
     "failedToDeleteRoutingRule": "Impossible de supprimer la règle de routage",
     "failedToFetchNotificationChannels": "Impossible de récupérer les canaux de notification",
-    "genericError": "Erreur générique",
+    "genericError": "Une erreur est survenue",
     "ruleCount": "Nombre de règles",
     "createNotificationChannel": "Créer un canal de notification",
     "editNotificationChannel": "Modifier le canal de notification",
     "createChannel": "Créer un canal",
-    "deleteChannelConfirm": "Voulez-vous vraiment supprimer ce canal ?",
+    "deleteChannelConfirm": "Supprimer le canal « {{name}} » ? Les alertes acheminées uniquement vers ce canal ne seront plus livrées.",
+    "deleteEmptiesRoutingRules_one": "Laisse {{count}} règle de routage sans canal : {{names}}",
+    "deleteEmptiesRoutingRules_other": "Laisse {{count}} règles de routage sans canal : {{names}}",
+    "deleteReducesRoutingRules_one": "Également retiré de {{count}} règle de routage : {{names}}",
+    "deleteReducesRoutingRules_other": "Également retiré de {{count}} règles de routage : {{names}}",
+    "deleteRoutingImpactFailed": "Impossible de vérifier quelles règles de routage utilisent ce canal. Le supprimer peut laisser certaines règles sans canal.",
     "deleting": "Suppression",
     "editRoutingRule": "Modifier la règle de routage",
     "newRoutingRule": "Nouvelle règle de routage",
@@ -962,6 +993,19 @@
       "title": "Les nouveaux modèles d'alerte sont créés sous forme de moniteurs",
       "body": "Les modèles existants restent modifiables ici et seront convertis dans la prochaine version.",
       "link": "Ouvrir les moniteurs"
+    }
+  },
+  "subject": {
+    "label": "Sujet",
+    "backupWorkload": "Charge de sauvegarde",
+    "topologySite": "Site de topologie"
+  },
+  "alertResolution": {
+    "automatically": "Automatiquement",
+    "reason": {
+      "condition_cleared": "La condition est revenue à la normale.",
+      "source_retired": "Le moniteur ne s'applique plus à cet appareil.",
+      "expired": "L’alerte a expiré."
     }
   }
 }

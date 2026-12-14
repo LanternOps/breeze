@@ -1,18 +1,18 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { resolve as resolvePath } from 'node:path';
 import { pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createGuardedS3Client } from './guardedS3Client';
+import { openApiLocalBackupObject } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
-import { and, eq } from 'drizzle-orm';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
-import { backupSnapshotFiles, backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
+import { backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
-import { isSupportedKeyLayout } from './backupKeyLayout';
+import { resolveSnapshotPhysicalKey, snapshotKeyRootOf } from './backupKeyLayout';
+import { loadOriginKeyRoots } from './backupOriginKeyRoots';
 import { boundIndexCondition, indexMatchesAttestation } from './backupRestoreIntegrity';
+import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { classifyBackupObjectKey, hasMembershipCapability } from './backupObjectKey';
 import {
   asRecord,
@@ -27,6 +27,36 @@ type RecoveryDownloadRow = Pick<
   typeof recoveryTokens.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'snapshotId' | 'status' | 'authenticatedAt' | 'expiresAt' | 'negotiatedCapabilities'
 >;
+
+/**
+ * Whether `key` is an object of the snapshot's file index, for a recovery
+ * download (authorizeExternalReference). Membership is read in one statement
+ * with the index state it was approved on: entries of an index being rebuilt,
+ * or rebuilt from other bytes since the caller checked it, never count.
+ * Exported, unexecuted, so a test can EXPLAIN this exact statement
+ * (backupSnapshotIndexPlans.integration.test.ts).
+ */
+export function referenceMembershipQuery(
+  snapshotDbId: string,
+  key: string,
+  boundDigest: string | null,
+  executor: Pick<typeof db, 'select'> = db,
+) {
+  const entries = snapshotIndexEntries(snapshotDbId);
+  return executor
+    .select({ backupPath: entries.backupPath })
+    .from(entries)
+    .innerJoin(backupSnapshots, eq(backupSnapshots.id, entries.snapshotDbId))
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(and(
+      eq(entries.backupPath, key),
+      // A content-less row (directory or symlink entry, #11235) names no
+      // object: its empty backup_path is never a key.
+      ne(entries.backupPath, ''),
+      boundIndexCondition(boundDigest),
+    ))
+    .limit(1);
+}
 
 /**
  * W09 (#6464) Task 6 — the download-time half of the exact-membership
@@ -89,20 +119,8 @@ export async function authorizeExternalReference(
     return refuse('file index does not match the snapshot attestation');
   }
 
-  // Membership is read in one statement with the index state it was approved
-  // on: rows of an index being rebuilt, or rebuilt from other bytes since the
-  // check above, never count.
-  const [membership] = await dbHandle
-    .select({ id: backupSnapshotFiles.id })
-    .from(backupSnapshotFiles)
-    .innerJoin(backupSnapshots, eq(backupSnapshots.id, backupSnapshotFiles.snapshotDbId))
-    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
-    .where(and(
-      eq(backupSnapshotFiles.snapshotDbId, args.snapshotDbId),
-      eq(backupSnapshotFiles.backupPath, args.key),
-      boundIndexCondition(boundDigest),
-    ))
-    .limit(1);
+  await disableJitForIndexReads(dbHandle);
+  const [membership] = await referenceMembershipQuery(args.snapshotDbId, args.key, boundDigest, dbHandle);
   if (!membership) {
     return refuse('key is not a member of the snapshot file index');
   }
@@ -133,15 +151,6 @@ export async function authorizeExternalReference(
 
 function isDownloadEligibleStatus(status: string, authenticatedAt: Date | null): boolean {
   return status === 'authenticated' || (status === 'active' && authenticatedAt !== null);
-}
-
-function ensureContainedLocalPath(rootPath: string, relativePath: string): string {
-  const base = resolvePath(rootPath);
-  const resolved = resolvePath(base, relativePath);
-  if (resolved !== base && !resolved.startsWith(`${base}/`)) {
-    throw new Error('path traversal detected');
-  }
-  return resolved;
 }
 
 function buildS3Client(config: {
@@ -176,10 +185,11 @@ function buildS3Client(config: {
 /**
  * Presigned GET for ONE exact object key of an S3 backup destination, built
  * with the same tenant-configuration client as the recovery download path.
- * The key is used verbatim (the agent writes `snapshots/<id>/...` without any
- * configured prefix; see backupSnapshotStorage.ts). The caller is responsible
- * for authorizing the key and for bounding `expiresInSeconds` (clamped here to
- * 1..300).
+ * The key is used verbatim: it is the PHYSICAL key, which the caller composes
+ * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
+ * physicalKeyFor); this function never applies the destination's prefix. The
+ * caller is responsible for authorizing the key and for bounding
+ * `expiresInSeconds` (clamped here to 1..300).
  */
 export async function presignSnapshotObjectGet(args: {
   providerConfig: Record<string, unknown>;
@@ -205,42 +215,53 @@ export async function presignSnapshotObjectGet(args: {
   return (getSignedUrl as any)(client, new GetObjectCommand({ Bucket: bucket, Key: args.key }), { expiresIn });
 }
 
+/**
+ * A recorded `storagePrefix` is a snapshot's FULL root. Today's writers
+ * (Hyper-V/MSSQL helpers in agent/cmd/breeze-backup/exec_hyperv.go, reconcile
+ * adoption in backupSnapshotReconcile.ts) record the bare `snapshots/<id>`;
+ * older rows may carry a base in front of it (`<base>/snapshots/<id>`, or an
+ * `s3://<bucket>/` URI). The logical key already carries `snapshots/<id>/`, so
+ * only that `<base>` relocates it. A value whose last segments are not
+ * `snapshots/<id>` does not name this snapshot's root and leaves the key
+ * verbatim, the same way for a snapshot's own keys and for an external
+ * reference to it, so one object never resolves to two physical keys.
+ */
+function keyUnderRecordedRoot(normalizedRemotePath: string, storagePrefix: string | null, snapshotId: string | null): string {
+  if (!storagePrefix || !snapshotId) return normalizedRemotePath;
+  const marker = `snapshots/${snapshotId}`;
+  const normalizedStoragePrefix = storagePrefix.replace(/^s3:\/\/[^/]+\//, '').replace(/^\/+|\/+$/g, '');
+  if (normalizedStoragePrefix === marker) return normalizedRemotePath;
+  if (!normalizedStoragePrefix.endsWith(`/${marker}`)) return normalizedRemotePath;
+  const basePrefix = normalizedStoragePrefix.slice(0, -marker.length).replace(/\/+$/g, '');
+  return basePrefix ? `${basePrefix}/${normalizedRemotePath}` : normalizedRemotePath;
+}
+
 function deriveRemoteStorageKey(
   normalizedRemotePath: string,
   snapshotMetadata: Record<string, unknown>,
-  originStoragePrefixOverride?: string | null
+  origin?: { snapshotId: string; storagePrefix: string | null } | null
 ) {
   // W09 (#6464) Task 6: an external reference is served from the ORIGIN
   // snapshot's own verified storage prefix, never the token snapshot's —
   // origin.originStoragePrefix was captured and verified by
-  // hydrateSnapshotFileIndex (Task 4) at index-build time.
-  if (originStoragePrefixOverride) {
-    return `${originStoragePrefixOverride.replace(/^\/+|\/+$/g, '')}/${normalizedRemotePath}`;
+  // hydrateSnapshotFileIndex (Task 4) at index-build time. It is a verbatim
+  // copy of the origin's metadata.storagePrefix, so it is the origin's full
+  // root and is resolved against the origin's id (#8665: prepending it
+  // doubled the key to snapshots/<o>/snapshots/<o>/...).
+  if (origin?.storagePrefix) {
+    return keyUnderRecordedRoot(normalizedRemotePath, origin.storagePrefix, origin.snapshotId);
   }
-  const storagePrefix = getStringValue(snapshotMetadata, 'storagePrefix');
-  if (storagePrefix) {
-    const marker = snapshotMetadata.snapshotId && typeof snapshotMetadata.snapshotId === 'string'
-      ? `snapshots/${snapshotMetadata.snapshotId}`
-      : null;
-    if (marker) {
-      const normalizedStoragePrefix = storagePrefix.replace(/^s3:\/\/[^/]+\//, '').replace(/^\/+|\/+$/g, '');
-      const markerIndex = normalizedStoragePrefix.lastIndexOf(marker);
-      if (markerIndex >= 0) {
-        const basePrefix = normalizedStoragePrefix.slice(0, markerIndex).replace(/\/+$/g, '');
-        return basePrefix ? `${basePrefix}/${normalizedRemotePath}` : normalizedRemotePath;
-      }
-    }
-  }
-
   // #6398: the destination's configured `prefix` is deliberately NOT applied.
-  // The agent's storage providers never apply it — every snapshot object is
-  // written at `snapshots/<id>/...` verbatim — so presigning
-  // `<prefix>/snapshots/...` 404'd every token-mode recovery (bmr-recover,
-  // bare-metal / Restore-as-VM rebuild, DR) on a prefixed destination. GC
-  // (backupSnapshotStorage.ts backupSnapshotRootPrefix) already relies on the
-  // same fact. Only a per-snapshot recorded storagePrefix (above) relocates a
-  // snapshot's keys.
-  return normalizedRemotePath;
+  // This path serves legacy_flat snapshots only, whose objects are at
+  // `snapshots/<id>/...` whatever the destination's prefix is now; presigning
+  // `<prefix>/snapshots/...` for them once 404'd every token-mode recovery
+  // (bmr-recover, bare-metal / Restore-as-VM rebuild, DR). A snapshot written
+  // under a destination prefix records `prefixed_flat` and its keys are mapped
+  // through that recorded root instead (#7081; see the caller). Only a
+  // per-snapshot recorded storagePrefix that names the snapshot's root
+  // relocates a legacy snapshot's keys (keyUnderRecordedRoot).
+  const snapshotId = typeof snapshotMetadata.snapshotId === 'string' ? snapshotMetadata.snapshotId : null;
+  return keyUnderRecordedRoot(normalizedRemotePath, getStringValue(snapshotMetadata, 'storagePrefix'), snapshotId);
 }
 
 export async function getAuthenticatedRecoveryDownloadTarget(
@@ -271,7 +292,13 @@ export async function getAuthenticatedRecoveryDownloadTarget(
   }
 
   const [lineage] = await db
-    .select({ orgId: backupSnapshots.orgId, deviceId: backupSnapshots.deviceId, keyLayout: backupSnapshots.keyLayout })
+    .select({
+      orgId: backupSnapshots.orgId,
+      deviceId: backupSnapshots.deviceId,
+      coverageKind: backupSnapshots.coverageKind,
+      keyLayout: backupSnapshots.keyLayout,
+      keyPrefix: backupSnapshots.keyPrefix,
+    })
     .from(backupSnapshots)
     .where(and(
       eq(backupSnapshots.id, snapshotDbId),
@@ -281,9 +308,13 @@ export async function getAuthenticatedRecoveryDownloadTarget(
   if (!lineage || lineage.orgId !== tokenRow.orgId || lineage.deviceId !== tokenRow.deviceId) {
     return { unavailable: true, reason: 'Recovery snapshot lineage is unavailable.' } as const;
   }
-  // Object keys are derived from the snapshot's layout; one this server does
-  // not understand is refused rather than guessed.
-  if (!isSupportedKeyLayout(lineage.keyLayout)) {
+  if (lineage.coverageKind === 'seed_checkpoint') {
+    return { unavailable: true, reason: checkpointRestoreRefusal(lineage, 'full').code } as const;
+  }
+  // Object keys are derived from the snapshot's recorded key root (#7081);
+  // one this server does not understand is refused rather than guessed.
+  const keyRoot = snapshotKeyRootOf(lineage);
+  if (!keyRoot) {
     return { unavailable: true, reason: 'This backup was written in a storage format this server version cannot read.' } as const;
   }
 
@@ -324,7 +355,7 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     return { unavailable: true, reason: 'Requested path is outside the allowed snapshot scope.' } as const;
   }
 
-  let originStoragePrefix: string | null = null;
+  let origin: { snapshotId: string; storagePrefix: string | null } | null = null;
   if (scope.kind === 'external') {
     if (!hasMembershipCapability(tokenRow.negotiatedCapabilities)) {
       return {
@@ -347,7 +378,7 @@ export async function getAuthenticatedRecoveryDownloadTarget(
         reason: 'Requested path references an object this recovery is not authorized to read.',
       } as const;
     }
-    originStoragePrefix = authorization.originStoragePrefix;
+    origin = { snapshotId: scope.originSnapshotId, storagePrefix: authorization.originStoragePrefix };
   }
   const normalizedRemotePath = scope.key;
 
@@ -371,7 +402,41 @@ export async function getAuthenticatedRecoveryDownloadTarget(
       secretAccessKey: getStringValue(providerConfig, 'secretKey') || getStringValue(providerConfig, 'secretAccessKey') || undefined,
       sessionToken: getStringValue(providerConfig, 'sessionToken') ?? undefined,
     });
-    const key = deriveRemoteStorageKey(normalizedRemotePath, snapshotMetadata, originStoragePrefix);
+    let key: string | null;
+    if (keyRoot.layout === 'legacy_flat') {
+      // Snapshots written before key roots were recorded: the physical key
+      // comes from the recorded storagePrefix (own, or the origin's for an
+      // external reference, #8665).
+      key = deriveRemoteStorageKey(normalizedRemotePath, snapshotMetadata, origin);
+    } else {
+      // A recorded root is the only source of the physical key (I1):
+      // metadata.storagePrefix and origin_storage_prefix are never read. An
+      // external ref resolves through its origin's recorded root, which must
+      // be this snapshot's own (I4); anything else is refused.
+      const originRoots = scope.kind === 'external' && pinnedStorageIdentity !== null
+        ? await loadOriginKeyRoots({
+          orgId: tokenRow.orgId,
+          storageIdentity: pinnedStorageIdentity,
+          originSnapshotIds: [scope.originSnapshotId],
+        })
+        : new Map();
+      key = resolveSnapshotPhysicalKey({
+        ownRoot: keyRoot,
+        ownSnapshotId,
+        logicalKey: normalizedRemotePath,
+        originRoots,
+      });
+      if (key === null) {
+        console.warn(
+          `[getAuthenticatedRecoveryDownloadTarget] refused token ${tokenRow.id}: key outside the snapshot key root`,
+          { tokenId: tokenRow.id, snapshotDbId, key: normalizedRemotePath },
+        );
+        return {
+          unavailable: true,
+          reason: 'Requested path references an object this recovery is not authorized to read.',
+        } as const;
+      }
+    }
     const expiresInSeconds = Math.max(
       1,
       Math.min(300, Math.floor((downloadExpiry.getTime() - Date.now()) / 1000))
@@ -392,17 +457,19 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     };
   }
 
-  if (resolved.providerType === 'local') {
+  // Local destinations always record the legacy root (#7081 I7).
+  if (resolved.providerType === 'local' && keyRoot.layout === 'legacy_flat') {
     const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
     if (!rootPath) {
       return { unavailable: true, reason: 'Snapshot storage is misconfigured.' } as const;
     }
 
-    const filePath = ensureContainedLocalPath(
-      rootPath,
-      originStoragePrefix ? `${originStoragePrefix}/${normalizedRemotePath}` : normalizedRemotePath
+    // Opened once; the response streams from this handle.
+    const object = await openApiLocalBackupObject(
+      origin ? keyUnderRecordedRoot(normalizedRemotePath, origin.storagePrefix, origin.snapshotId) : normalizedRemotePath,
+      tokenRow.orgId,
+      resolved.config?.orgId === tokenRow.orgId ? resolved.localConfigId : undefined
     );
-    const fileInfo = await stat(filePath);
     const fileName = normalizedRemotePath.split('/').pop() || 'recovery-object';
     const contentType = normalizedRemotePath.endsWith('.json') ? 'application/json' : 'application/octet-stream';
 
@@ -420,12 +487,12 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     // streams instead (see the route handler in routes/backup/bmr.ts, which
     // only sets the header when contentLength is non-null).
     if (normalizedRemotePath.endsWith('.gz')) {
-      const rawStream = createReadStream(filePath);
+      const rawStream = object.handle.createReadStream({ autoClose: true });
       const gunzip = createGunzip();
       // `pipeline` (not a bare `.pipe()`) so a failure on EITHER side closes
       // the other: a corrupt/truncated gzip payload destroys `gunzip` but
       // `.pipe()` alone never destroys its *source* in response, which would
-      // otherwise leak the open file descriptor from `createReadStream`
+      // otherwise leak the open file descriptor behind the read stream
       // until GC finalization — the exact case the "corrupt gzip" test
       // below exercises. The callback below only needs to swallow the
       // already-consumer-visible error (surfaced via `gunzip`'s own 'error'
@@ -446,9 +513,9 @@ export async function getAuthenticatedRecoveryDownloadTarget(
       unavailable: false,
       type: 'stream' as const,
       fileName,
-      contentLength: fileInfo.size,
+      contentLength: object.size,
       contentType,
-      stream: createReadStream(filePath),
+      stream: object.handle.createReadStream({ autoClose: true }),
     };
   }
 

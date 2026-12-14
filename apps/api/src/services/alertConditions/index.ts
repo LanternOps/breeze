@@ -8,7 +8,7 @@
  * patch compliance, cert expiry, and compound AND/OR logic.
  */
 
-import { interpolateAlertTemplate } from '@breeze/shared';
+import { interpolateAlertTemplate, type EvidenceCursor } from '@breeze/shared';
 import { conditionRegistry } from './registry';
 import { getLatestMetric, normalizeMetricName, getOperatorDisplay } from './utils';
 
@@ -32,6 +32,8 @@ import { scriptMonitorHandler } from './handlers/scriptMonitor';
 import { networkCheckHandler } from './handlers/networkCheck';
 import { hardwareHealthHandler } from './handlers/hardwareHealth';
 import { timeSyncHandler } from './handlers/timeSync';
+import { containerImageCurrencyHandler } from './handlers/containerImageCurrency';
+import { diskRunwayHandler } from './handlers/diskRunway';
 
 conditionRegistry.register(thresholdHandler);
 conditionRegistry.register(offlineHandler);
@@ -52,6 +54,8 @@ conditionRegistry.register(scriptMonitorHandler);
 conditionRegistry.register(networkCheckHandler);
 conditionRegistry.register(hardwareHealthHandler);
 conditionRegistry.register(timeSyncHandler);
+conditionRegistry.register(containerImageCurrencyHandler);
+conditionRegistry.register(diskRunwayHandler);
 
 // Re-export types for backward compatibility
 export type {
@@ -60,6 +64,8 @@ export type {
   HardwareHealthCondition,
   HardwareHealthComponentFilter,
   TimeSyncCondition,
+  ContainerImageCurrencyCondition,
+  DiskRunwayCondition,
   ComparisonOperator,
   MetricName,
   ThresholdCondition,
@@ -82,7 +88,8 @@ export type {
   ConditionGroup,
   RootCondition,
   EvaluationResult,
-  ConditionResult
+  ConditionResult,
+  ConditionEvalContext
 } from './types';
 
 // Re-export utilities
@@ -97,7 +104,37 @@ import type {
   EvaluationResult,
   ThresholdCondition,
   SubjectEvidence,
+  ConditionTemplateValues,
 } from './types';
+
+export interface EvaluateOptions {
+  cursors?: Record<string, EvidenceCursor>;
+  side?: 'trigger' | 'resolve';
+  /** Applies to evidence leaves without a stored cursor. */
+  legacyIngestedBefore?: Date;
+}
+
+function normalizeConditions(conditions: unknown): RootCondition | undefined {
+  if (Array.isArray(conditions)) {
+    return { logic: 'and', conditions: conditions as AlertCondition[] };
+  }
+  return conditions && typeof conditions === 'object' ? conditions as RootCondition : undefined;
+}
+
+export function evidenceLeafPaths(conditions: unknown): string[] {
+  const root = normalizeConditions(conditions);
+  if (!root) return [];
+  const paths: string[] = [];
+  const visit = (condition: RootCondition, path: string): void => {
+    if (isConditionGroup(condition)) {
+      condition.conditions.forEach((child, i) => visit(child, path === 'root' ? String(i) : `${path}.${i}`));
+    } else if (conditionRegistry.get(condition.type)?.evidence === true) {
+      paths.push(path);
+    }
+  };
+  visit(root, 'root');
+  return paths;
+}
 
 function isConditionGroup(condition: RootCondition): condition is ConditionGroup {
   return 'logic' in condition && 'conditions' in condition;
@@ -115,9 +152,12 @@ type LeafActualValueCandidate = {
   /** The leaf condition's own `type`, e.g. 'threshold' | 'patch_compliance'. */
   type?: string;
   actualValue?: number;
+  passed?: boolean;
+  templateValues?: ConditionTemplateValues;
 };
 
 type EvaluationAccumulator = {
+  evidenceWatermarks: Record<string, EvidenceCursor>;
   met: string[];
   notMet: string[];
   /** Filled in by pickPrimaryActualValue() after the whole tree resolves. */
@@ -150,14 +190,37 @@ function pickPrimaryActualValue(candidates: LeafActualValueCandidate[]): number 
   return undefined;
 }
 
+/**
+ * The template values that fill the alert copy, merged across leaves: leaves
+ * that passed first, in tree order (the leaves the alert is about), then the
+ * rest. A leaf contributes whole or not at all: one whose keys overlap a leaf
+ * already taken is skipped, so two leaves of the same kind (two event_log
+ * leaves) never mix their {{count}} and {{message}}, while leaves of different
+ * kinds (software_presence beside event_log) each keep their own tokens.
+ */
+function pickLeafTemplateValues(candidates: LeafActualValueCandidate[]): ConditionTemplateValues | undefined {
+  const ordered = [...candidates.filter(c => c.passed), ...candidates.filter(c => !c.passed)];
+  let merged: ConditionTemplateValues | undefined;
+  for (const { templateValues } of ordered) {
+    if (!templateValues) continue;
+    if (merged && Object.keys(templateValues).some(key => key in merged!)) continue;
+    merged = { ...merged, ...templateValues };
+  }
+  return merged;
+}
+
 async function evaluateConditionRecursive(
   condition: RootCondition,
   deviceId: string,
-  results: EvaluationAccumulator
+  results: EvaluationAccumulator,
+  path: string,
+  opts?: EvaluateOptions
 ): Promise<boolean> {
   if (isConditionGroup(condition)) {
     const evaluations = await Promise.all(
-      condition.conditions.map(c => evaluateConditionRecursive(c, deviceId, results))
+      condition.conditions.map((c, i) => evaluateConditionRecursive(
+        c, deviceId, results, path === 'root' ? String(i) : `${path}.${i}`, opts
+      ))
     );
 
     if (condition.logic === 'and') {
@@ -172,11 +235,22 @@ async function evaluateConditionRecursive(
     const slot: LeafActualValueCandidate = { type: (condition as { type?: string }).type };
     results.leafActualValues.push(slot);
 
+    const ctx = opts ? {
+      evidenceAfter: opts.cursors?.[path],
+      side: opts.side,
+      legacyIngestedBefore: opts.cursors?.[path] ? undefined : opts.legacyIngestedBefore,
+    } : undefined;
+
     // Evaluate via registry
     const result = await conditionRegistry.evaluate(
       condition as { type: string },
-      deviceId
+      deviceId,
+      ctx
     );
+
+    if (result.evidenceWatermark) {
+      results.evidenceWatermarks[path] = result.evidenceWatermark;
+    }
 
     // W03 — carry per-subject evidence, but only a single leaf's is ever
     // surfaced on the root result (see evaluateConditions below).
@@ -200,6 +274,8 @@ async function evaluateConditionRecursive(
     if (typeof result.actualValue === 'number') {
       slot.actualValue = result.actualValue;
     }
+    slot.passed = result.passed;
+    slot.templateValues = result.templateValues;
 
     return result.passed;
   }
@@ -214,7 +290,8 @@ async function evaluateConditionRecursive(
  */
 export async function evaluateConditions(
   conditions: unknown,
-  deviceId: string
+  deviceId: string,
+  opts?: EvaluateOptions
 ): Promise<EvaluationResult> {
   const evaluatedAt = new Date().toISOString();
 
@@ -224,31 +301,25 @@ export async function evaluateConditions(
       conditionsMet: [],
       conditionsNotMet: ['No conditions defined'],
       dataState: 'unknown',
+      evidenceWatermarks: {},
       context: { deviceId, evaluatedAt }
     };
   }
 
-  let rootCondition: RootCondition;
-
-  if (Array.isArray(conditions)) {
-    rootCondition = {
-      logic: 'and',
-      conditions: conditions as AlertCondition[]
-    };
-  } else if (typeof conditions === 'object') {
-    rootCondition = conditions as RootCondition;
-  } else {
+  const rootCondition = normalizeConditions(conditions);
+  if (!rootCondition) {
     return {
       triggered: false,
       conditionsMet: [],
       conditionsNotMet: ['Invalid conditions format'],
       dataState: 'unknown',
+      evidenceWatermarks: {},
       context: { deviceId, evaluatedAt }
     };
   }
 
-  const results: EvaluationAccumulator = { met: [], notMet: [], leafActualValues: [] };
-  const triggered = await evaluateConditionRecursive(rootCondition, deviceId, results);
+  const results: EvaluationAccumulator = { met: [], notMet: [], leafActualValues: [], evidenceWatermarks: {} };
+  const triggered = await evaluateConditionRecursive(rootCondition, deviceId, results, 'root', opts);
   // Deterministic: chosen from leaf candidates recorded in tree order, never
   // from whichever sibling's Promise happened to settle first.
   results.primaryActualValue = pickPrimaryActualValue(results.leafActualValues);
@@ -256,7 +327,11 @@ export async function evaluateConditions(
   // Get latest metric for context
   const latestMetric = await getLatestMetric(deviceId);
 
-  const context: EvaluationResult['context'] = { deviceId, evaluatedAt };
+  const context: EvaluationResult['context'] = {
+    ...pickLeafTemplateValues(results.leafActualValues),
+    deviceId,
+    evaluatedAt,
+  };
 
   // Find the first condition carrying operator/value (threshold-shaped)
   // fields to include in context. `ThresholdCondition` is one such shape,
@@ -321,6 +396,7 @@ export async function evaluateConditions(
 
   return {
     triggered,
+    evidenceWatermarks: results.evidenceWatermarks,
     conditionsMet: results.met,
     conditionsNotMet: results.notMet,
     dataState: results.sawUnknown ? 'unknown' : 'ok',
@@ -334,23 +410,28 @@ export async function evaluateConditions(
  */
 export async function evaluateAutoResolveConditions(
   conditions: unknown,
-  deviceId: string
-): Promise<{ shouldResolve: boolean; reason: string }> {
+  deviceId: string,
+  opts?: EvaluateOptions
+): Promise<{ shouldResolve: boolean; reason: string; evidenceWatermarks: Record<string, EvidenceCursor>; dataState: 'ok' | 'unknown' }> {
   if (!conditions) {
-    return { shouldResolve: false, reason: 'No auto-resolve conditions defined' };
+    return { shouldResolve: false, reason: 'No auto-resolve conditions defined', evidenceWatermarks: {}, dataState: 'unknown' };
   }
 
-  const result = await evaluateConditions(conditions, deviceId);
+  const result = await evaluateConditions(conditions, deviceId, opts);
 
   if (result.triggered) {
     return {
       shouldResolve: true,
+      evidenceWatermarks: result.evidenceWatermarks,
+      dataState: result.dataState,
       reason: `Conditions cleared: ${result.conditionsMet.join(', ')}`
     };
   }
 
   return {
     shouldResolve: false,
+    evidenceWatermarks: result.evidenceWatermarks,
+    dataState: result.dataState,
     reason: `Conditions still active: ${result.conditionsNotMet.join(', ')}`
   };
 }
@@ -547,6 +628,25 @@ export function retiredConditionTypeError(conditions: unknown): string | null {
   }
 
   return null;
+}
+
+/**
+ * #10740 — script and backup-continuity templates use `{{description}}`;
+ * composite uses `{{conditionsMet}}`. Handlers return that text on
+ * `ConditionResult.description`, and `evaluateConditions` only collects it
+ * onto `conditionsMet` / `conditionsNotMet`. Copy it into the template
+ * context before interpolation. `description` is that met-handler text;
+ * `conditionsMet` is the same lines joined for the composite token. The
+ * stored alert still keeps the array — this object is for rendering only.
+ */
+export function withMetConditionDescriptions(
+  context: Record<string, unknown>,
+  conditionsMet: readonly string[],
+): Record<string, unknown> {
+  const lines = conditionsMet.map((line) => line.trim()).filter((line) => line !== '');
+  if (lines.length === 0) return context;
+  const text = lines.join(', ');
+  return { ...context, description: text, conditionsMet: text };
 }
 
 /**

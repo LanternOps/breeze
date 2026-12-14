@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -75,6 +76,71 @@ func TestWriteProviderSmallFilesBatchPutURLs(t *testing.T) {
 	t.Logf("%d small files: %d resolves", n, resolves)
 	if resolves > ceilDiv(n, 100)+2 {
 		t.Fatalf("%d resolves for %d files", resolves, n)
+	}
+}
+
+// Uploads made concurrently in planned order (the snapshot's upload pool,
+// #8381) still cost about one resolve per maxBatch files: a worker whose URL
+// is already being resolved by another worker's batch waits for that batch
+// instead of resolving an overlapping one of its own.
+func TestWriteProviderConcurrentSmallFilesShareBatches(t *testing.T) {
+	const n, workers = 2000, 8
+	b := newFakeWriteBackend(t)
+	p := newTestWriteProvider(t, b, Options{})
+	dir := t.TempDir()
+	plan := make([]providers.PlannedUpload, n)
+	for i := range plan {
+		local := filepath.Join(dir, fmt.Sprintf("f%05d", i))
+		if err := os.WriteFile(local, []byte{byte(i)}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		plan[i] = providers.PlannedUpload{LocalPath: local, Key: objKey(fmt.Sprintf("files/f%05d", i))}
+	}
+	p.PrepareUploads(plan)
+	next := make(chan providers.PlannedUpload)
+	go func() {
+		defer close(next)
+		for _, e := range plan {
+			next <- e
+		}
+	}()
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for e := range next {
+				if _, err := p.UploadWithDigest(context.Background(), e.LocalPath, e.Key); err != nil {
+					errs <- fmt.Errorf("upload %s: %w", e.Key, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	calls := b.callsFor("objects:resolve")
+	objects := 0
+	for _, c := range calls {
+		reqs, _ := c.body["requests"].([]any)
+		objects += len(reqs)
+	}
+	t.Logf("%d small files over %d workers: %d resolves, %d URLs resolved", n, workers, len(calls), objects)
+	// The session budget counts objects: each URL is resolved about once,
+	// not once per worker that missed the cache at a batch boundary (~4.4x
+	// without the shared pending set). The slack covers lookahead that
+	// re-resolves a URL a worker running a few files ahead already used.
+	if objects > n+n/4 {
+		t.Fatalf("%d URLs resolved for %d files", objects, n)
+	}
+	// Workers that race ahead of a boundary's batch resolve their own URL in
+	// a small call, so calls stay at a few per batch, never one per file.
+	if len(calls) > ceilDiv(n, 100)*workers {
+		t.Fatalf("%d resolves for %d files", len(calls), n)
 	}
 }
 
@@ -160,16 +226,20 @@ func TestWriteProviderRateLimitBacksOffExponentially(t *testing.T) {
 }
 
 func TestWriteProviderLongThrottleEndsTheSession(t *testing.T) {
-	noSleep(t)
+	// The budget is wall-clock time, so each backoff must move the clock.
+	clock := &fakeClock{now: time.Now()}
+	orig := retrySleep
+	retrySleep = func(ctx context.Context, d time.Duration) error { clock.Advance(d); return ctx.Err() }
+	t.Cleanup(func() { retrySleep = orig })
 	b := newFakeWriteBackend(t)
 	b.set(func(b *fakeWriteBackend) { b.controlHook = rateLimited(-1, "60") })
-	p := newTestWriteProvider(t, b, Options{})
+	p := newTestWriteProvider(t, b, Options{Now: clock.Now})
 	src := writeTempData(t, []byte("x"))
 	var err error
 	for i := 0; i < 10 && !errors.Is(err, ErrSessionUnavailable); i++ {
 		_, err = p.UploadWithDigest(context.Background(), src, objKey("files/a"))
 	}
-	if !errors.Is(err, ErrSessionUnavailable) {
+	if !errors.Is(err, ErrSessionUnavailable) || !strings.Contains(err.Error(), "kept rate limiting this session") {
 		t.Fatalf("a throttle that never ends did not end the session: %v", err)
 	}
 	before := len(b.callsFor("objects:resolve"))

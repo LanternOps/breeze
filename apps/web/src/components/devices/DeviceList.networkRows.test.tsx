@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import DeviceList, { type Device } from './DeviceList';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { DEFAULT_VISIBLE_COLUMNS, writeColumnVisibility } from './columnVisibility';
 
 // Fixes from the 2026-09-06 unified-list critique: sort keys must agree with
@@ -71,6 +72,9 @@ afterEach(() => {
 });
 
 const sortButton = (name: RegExp) => screen.getByRole('button', { name });
+
+// Compare is a hidden feature; the Compare case below covers it once previewed.
+useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['device_compare'] });
 
 describe('DeviceList — network rows sort as blanks (critique P1)', () => {
   it('OS sort puts network rows last in both directions instead of between macOS and Windows', () => {

@@ -1,20 +1,22 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
 import AutomationList, { type Automation } from './AutomationList';
-import AutomationRunHistory, {
-  type AutomationRun as RunHistoryRun,
-  type DeviceRunResult,
-  type DeviceCommandResult,
-  type DeviceScriptResult,
-} from './AutomationRunHistory';
+import AutomationRunHistory from './AutomationRunHistory';
+export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
-import { runAction, handleActionError } from '@/lib/runAction';
+import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { useHashTab } from '@/lib/useHashState';
-import type { TriggerFilter } from './AutomationList';
+import { useHashState, useHashTab } from '@/lib/useHashState';
+import type { MoveToFlowsColumn, TriggerFilter } from './AutomationList';
+import type { FlowConversionDto, FlowConversionState } from '@breeze/shared';
+import { useFlowsGate } from '../../stores/featuresStore';
+import { useOrgStore } from '../../stores/orgStore';
+import { ConversionPanel, parseConvertHash, CONVERT_HASH_PREFIX } from './conversion/ConversionPanel';
+import { JobsMigrationBanner } from './conversion/JobsMigrationBanner';
+import { conversionErrorMessage, listConversions } from './conversion/conversionApi';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -54,6 +56,18 @@ function asString(value: unknown): string | undefined {
 }
 
 type ScriptsT = TFunction<'scripts'>;
+
+const CONVERSION_STATES: readonly string[] = ['shadow', 'switched', 'reverted'];
+
+/** The additive `conversion` field on automation reads (#5221 Decision 9). */
+function toConversionSummary(raw: unknown): Automation['conversion'] {
+  if (!isPlainRecord(raw)) return null;
+  const id = asString(raw.id);
+  const flowId = asString(raw.flowId);
+  const state = asString(raw.state);
+  if (!id || !flowId || !state || !CONVERSION_STATES.includes(state)) return null;
+  return { id, flowId, state: state as FlowConversionState };
+}
 
 function toListAutomation(raw: unknown, t: ScriptsT): Automation {
   const item = isPlainRecord(raw) ? raw : {};
@@ -98,6 +112,7 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
       }))
       : [],
     enabled: Boolean(item.enabled),
+    conversion: toConversionSummary(item.conversion),
     lastRunAt: asString(item.lastRunAt),
     lastRunStatus: undefined,
     recentRuns: undefined,
@@ -106,139 +121,14 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
   };
 }
 
-function toRunHistoryRun(raw: unknown, automation: Automation): RunHistoryRun {
-  const run = isPlainRecord(raw) ? raw : {};
-
-  const status = asString(run.status) === 'completed'
-    ? 'success'
-    : ((asString(run.status) ?? 'running') as RunHistoryRun['status']);
-
-  const triggeredByRaw = asString(run.triggeredBy) ?? 'manual';
-  const triggeredBy = (triggeredByRaw.split(':')[0] ?? triggeredByRaw) as RunHistoryRun['triggeredBy'];
-
-  const logLines = Array.isArray(run.logs)
-    ? run.logs
-      .map((entry) => {
-        if (typeof entry === 'string') return entry;
-        if (isPlainRecord(entry)) {
-          const message = asString(entry.message);
-          if (!message) return null;
-          const level = asString(entry.level) ?? 'info';
-          return `[${level}] ${message}`;
-        }
-        return null;
-      })
-      .filter((value): value is string => Boolean(value))
-    : [];
-
-  return {
-    id: asString(run.id) ?? '',
-    automationId: automation.id,
-    automationName: automation.name,
-    triggeredBy,
-    startedAt: asString(run.startedAt) ?? new Date().toISOString(),
-    completedAt: asString(run.completedAt),
-    status,
-    devicesTotal: Number(run.devicesTargeted ?? 0),
-    devicesSuccess: Number(run.devicesSucceeded ?? 0),
-    devicesFailed: Number(run.devicesFailed ?? 0),
-    devicesSkipped: 0,
-    deviceResults: [],
-    logs: logLines
-  };
-}
-
-const RUN_HISTORY_POLL_MS = 4000;
-
-const DEVICE_RESULT_STATUSES = ['pending', 'running', 'success', 'failed', 'skipped'] as const;
-
-/** Parse the per-device script executions a run queued (#3162). */
-function toDeviceScriptResults(raw: unknown): DeviceScriptResult[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parsed = raw
-    .map((entry): DeviceScriptResult | null => {
-      if (!isPlainRecord(entry)) return null;
-      const executionId = asString(entry.executionId);
-      const scriptId = asString(entry.scriptId);
-      if (!executionId || !scriptId) return null;
-      return {
-        executionId,
-        scriptId,
-        scriptName: asString(entry.scriptName),
-        status: asString(entry.status) ?? 'pending',
-        exitCode: typeof entry.exitCode === 'number' ? entry.exitCode : undefined,
-        stdout: asString(entry.stdout),
-        stdoutTruncated: entry.stdoutTruncated === true,
-        stderr: asString(entry.stderr),
-        stderrTruncated: entry.stderrTruncated === true,
-        error: asString(entry.error),
-      };
-    })
-    .filter((entry): entry is DeviceScriptResult => entry !== null);
-  // Dropping every row silently would render identically to "this run queued no
-  // scripts", hiding a backend contract break (renamed field, null scriptId)
-  // behind an empty panel. Say so.
-  if (raw.length > 0 && parsed.length === 0) {
-    console.warn(
-      `[AutomationsPage] discarded all ${raw.length} script result(s) for a device — unexpected payload shape`,
-    );
-  }
-  return parsed.length > 0 ? parsed : undefined;
-}
-
-/** Parse the per-device execute_command results a run produced (#3188). */
-export function toDeviceCommandResults(raw: unknown): DeviceCommandResult[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parsed = raw
-    .map((entry): DeviceCommandResult | null => {
-      if (!isPlainRecord(entry)) return null;
-      if (typeof entry.actionIndex !== 'number') return null;
-      return {
-        actionIndex: entry.actionIndex,
-        status: asString(entry.status) ?? 'pending',
-        output: asString(entry.output),
-        outputTruncated: entry.outputTruncated === true,
-        error: asString(entry.error),
-        errorTruncated: entry.errorTruncated === true,
-        message: asString(entry.message),
-      };
-    })
-    .filter((entry): entry is DeviceCommandResult => entry !== null);
-  if (raw.length > 0 && parsed.length === 0) {
-    console.warn(
-      `[AutomationsPage] discarded all ${raw.length} command result(s) for a device — unexpected payload shape`,
-    );
-  }
-  return parsed.length > 0 ? parsed : undefined;
-}
-
-function toDeviceRunResult(raw: unknown): DeviceRunResult | null {
-  if (!isPlainRecord(raw)) return null;
-  const deviceId = asString(raw.deviceId);
-  if (!deviceId) return null;
-  const statusRaw = asString(raw.status) ?? 'pending';
-  const status = (DEVICE_RESULT_STATUSES as readonly string[]).includes(statusRaw)
-    ? (statusRaw as DeviceRunResult['status'])
-    : 'pending';
-  const duration = typeof raw.duration === 'number' ? raw.duration : undefined;
-  return {
-    deviceId,
-    deviceName: asString(raw.deviceName) ?? deviceId,
-    status,
-    startedAt: asString(raw.startedAt),
-    completedAt: asString(raw.completedAt),
-    duration,
-    output: asString(raw.output),
-    error: asString(raw.error),
-    scriptResults: toDeviceScriptResults(raw.scriptResults),
-    commandResults: toDeviceCommandResults(raw.commandResults),
-  };
-}
+/** The conversions list route caps `limit` at 100; 20 pages covers 2,000 live conversions per state. */
+const CONVERSION_PAGE_SIZE = 100;
+const CONVERSION_PAGES_MAX = 20;
 
 export default function AutomationsPage() {
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { permissions } = usePermissions();
+  const { permissions, can } = usePermissions();
   // #3262 — mirrors canManagePartnerWidePolicies(auth) server-side. UX only;
   // the cancel route re-checks this on every request.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
@@ -247,17 +137,32 @@ export default function AutomationsPage() {
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
-  const [runHistory, setRunHistory] = useState<RunHistoryRun[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [tab, setTab] = useHashTab<JobTab>(JOB_TABS, 'all');
   const switchTab = (next: JobTab) => {
     window.location.hash = next;
     setTab(next);
   };
+  // #5221 W06: "Move to Flows". The panel follows `#convert-<automationId>`.
+  const canWrite = can('automations', 'write');
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const { enabled: flowsOn } = useFlowsGate();
+  const [convertId, setConvertId] = useHashState<string | null>(null, parseConvertHash);
+  const [liveConversions, setLiveConversions] = useState<FlowConversionDto[]>([]);
+  const openConversion = (automation: Automation) => {
+    window.location.hash = `${CONVERT_HASH_PREFIX}${automation.id}`;
+    setConvertId(automation.id);
+  };
+  const closeConversion = () => {
+    window.location.hash = tab;
+    setConvertId(null);
+  };
 
-  const fetchAutomations = useCallback(async () => {
+  // `background` reloads (after a conversion) keep the page mounted: the
+  // full-page spinner would unmount the banner and the open panel's state.
+  const fetchAutomations = useCallback(async (background = false) => {
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/automations');
       if (!response.ok) {
@@ -281,35 +186,29 @@ export default function AutomationsPage() {
     }
   }, [stableT]);
 
-  const fetchRunHistory = useCallback(async (automation: Automation) => {
-    try {
-      const response = await fetchWithAuth(`/automations/${automation.id}/runs`);
-      if (response.ok) {
-        const data = await response.json();
-        const rows = data.data ?? data.runs ?? [];
-        setRunHistory(Array.isArray(rows) ? rows.map((row: unknown) => toRunHistoryRun(row, automation)) : []);
+  // Fidelity for the column: the live (shadow / switched) conversions. A 404
+  // means Flows are off here; the column is then not shown at all.
+  const conversionsSeq = useRef(0);
+  const fetchConversions = useCallback(async () => {
+    const mine = ++conversionsSeq.current;
+    const all = async (state: 'shadow' | 'switched') => {
+      const out: FlowConversionDto[] = [];
+      for (let page = 0; page < CONVERSION_PAGES_MAX; page += 1) {
+        const r = await listConversions({ state, limit: CONVERSION_PAGE_SIZE, offset: page * CONVERSION_PAGE_SIZE });
+        out.push(...r.conversions);
+        if (r.conversions.length < CONVERSION_PAGE_SIZE || out.length >= r.total) break;
       }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchRunDetail = useCallback(async (runId: string) => {
+      return out;
+    };
     try {
-      const response = await fetchWithAuth(`/automations/runs/${runId}`);
-      if (!response.ok) return null;
-      const data = await response.json();
-      const deviceResults = Array.isArray(data.deviceResults)
-        ? data.deviceResults
-          .map(toDeviceRunResult)
-          .filter((r: DeviceRunResult | null): r is DeviceRunResult => r !== null)
-        : [];
-      const logs = Array.isArray(data.logs)
-        ? data.logs.filter((l: unknown): l is string => typeof l === 'string')
-        : undefined;
-      return { deviceResults, logs };
-    } catch {
-      return null;
+      const [shadow, switched] = await Promise.all([all('shadow'), all('switched')]);
+      if (mine === conversionsSeq.current) setLiveConversions([...shadow, ...switched]);
+    } catch (err) {
+      // Keep the badges already shown: the column works without them and the
+      // panel loads its own preview. A 404 means Flows are off here.
+      if (!(err instanceof ActionError) || err.status !== 404) {
+        console.warn('[AutomationsPage] could not load conversions', err);
+      }
     }
   }, []);
 
@@ -317,18 +216,9 @@ export default function AutomationsPage() {
     fetchAutomations();
   }, [fetchAutomations]);
 
-  // Live progress: while the history modal is open and any run is still in
-  // progress, re-poll the run list so counts/statuses update (#2023). Stops
-  // automatically once no run is running (or the modal closes).
   useEffect(() => {
-    if (modalMode !== 'history' || !selectedAutomation) return;
-    const hasRunningRun = runHistory.some((run) => run.status === 'running');
-    if (!hasRunningRun) return;
-    const timer = setInterval(() => {
-      void fetchRunHistory(selectedAutomation);
-    }, RUN_HISTORY_POLL_MS);
-    return () => clearInterval(timer);
-  }, [modalMode, selectedAutomation, runHistory, fetchRunHistory]);
+    if (flowsOn) void fetchConversions();
+  }, [flowsOn, fetchConversions]);
 
   const handleEdit = (automation: Automation) => {
     void navigateTo(`/jobs/${automation.id}`);
@@ -352,6 +242,7 @@ export default function AutomationsPage() {
           }),
         errorFallback: t('automationsPage.errors.run'),
         onUnauthorized: handleSessionExpired,
+        friendly: conversionErrorMessage,
       });
       await fetchAutomations();
     } catch (err) {
@@ -372,6 +263,7 @@ export default function AutomationsPage() {
           }),
         errorFallback: fallback,
         onUnauthorized: handleSessionExpired,
+        friendly: conversionErrorMessage,
       });
       setAutomations(prev =>
         prev.map(a => (a.id === automation.id ? { ...a, enabled } : a))
@@ -381,16 +273,14 @@ export default function AutomationsPage() {
     }
   };
 
-  const handleViewHistory = async (automation: Automation) => {
+  const handleViewHistory = (automation: Automation) => {
     setSelectedAutomation(automation);
-    await fetchRunHistory(automation);
     setModalMode('history');
   };
 
   const handleCloseModal = () => {
     setModalMode('closed');
     setSelectedAutomation(null);
-    setRunHistory([]);
   };
 
   const handleConfirmDelete = async () => {
@@ -405,6 +295,7 @@ export default function AutomationsPage() {
           }),
         errorFallback: t('automationsPage.errors.delete'),
         onUnauthorized: handleSessionExpired,
+        friendly: conversionErrorMessage,
       });
       await fetchAutomations();
       handleCloseModal();
@@ -416,6 +307,16 @@ export default function AutomationsPage() {
       setSubmitting(false);
     }
   };
+
+  const moveToFlows: MoveToFlowsColumn | undefined = flowsOn
+    ? {
+        fidelityByAutomation: new Map(
+          liveConversions.map((c) => [c.automationId, { fidelity: c.fidelity, findings: c.findings }]),
+        ),
+        onOpen: openConversion,
+      }
+    : undefined;
+  const panelAutomation = flowsOn && convertId ? automations.find((a) => a.id === convertId) ?? null : null;
 
   if (loading) {
     return (
@@ -434,7 +335,7 @@ export default function AutomationsPage() {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchAutomations}
+          onClick={() => void fetchAutomations()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('common:actions.retry')}
@@ -450,14 +351,28 @@ export default function AutomationsPage() {
           <h1 className="text-xl font-semibold tracking-tight">{t('automationsPage.title')}</h1>
           <p className="text-muted-foreground">{t('automationsPage.description')}</p>
         </div>
+        {/* #12310: always the Job form. A flow can only be drafted in AI chat, so
+            sending "New job" to Flows left people with nowhere to create one. */}
         <a
           href="/jobs/new"
+          data-testid="automations-new"
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
         >
           <Plus className="h-4 w-4" />
           {t('automationsPage.actions.new')}
         </a>
       </div>
+
+      {flowsOn && (
+        <JobsMigrationBanner
+          canWrite={canWrite}
+          orgId={currentOrgId}
+          onConverted={() => {
+            void fetchAutomations(true);
+            void fetchConversions();
+          }}
+        />
+      )}
 
       {/* #7148: this row overflowed by 33px at 390px, clipping "Event rules"
           mid-word. It stayed a plain button row (not OverflowTabs) because an
@@ -497,7 +412,22 @@ export default function AutomationsPage() {
         onViewHistory={handleViewHistory}
         triggerFilter={triggerFilterForTab(tab)}
         onTriggerFilterChange={(value) => switchTab(FILTER_TO_TAB[value])}
+        moveToFlows={moveToFlows}
       />
+
+      {panelAutomation && (
+        <ConversionPanel
+          key={panelAutomation.id}
+          job={panelAutomation}
+          conversionId={panelAutomation.conversion?.id ?? null}
+          canWrite={canWrite}
+          onClose={closeConversion}
+          onChanged={() => {
+            void fetchAutomations(true);
+            void fetchConversions();
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {modalMode === 'delete' && selectedAutomation && (
@@ -533,14 +463,12 @@ export default function AutomationsPage() {
       {/* Run History Modal */}
       {modalMode === 'history' && selectedAutomation && (
         <AutomationRunHistory
-          runs={runHistory}
+          source={{ kind: 'automation', id: selectedAutomation.id }}
           isOpen={true}
           onClose={handleCloseModal}
           automationName={selectedAutomation.name}
-          onLoadRunDetail={fetchRunDetail}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
-          onRunCancelled={() => void fetchRunHistory(selectedAutomation)}
         />
       )}
     </div>

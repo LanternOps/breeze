@@ -14,6 +14,7 @@ import { Dialog } from '../../shared/Dialog';
 import { handleActionError, runAction } from '../../../lib/runAction';
 import { createQuoteOrder, updateQuoteOrderLine } from '../../../lib/api/quotes';
 import { formatDate, formatQuantity, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
+import { randomUuid } from '@/lib/randomUuid';
 
 /** A quote line the tech has selected to order, with the quantity that is not
  *  yet covered by an active (non-cancelled) allocation. */
@@ -95,7 +96,7 @@ export function QuoteOrderTrackingDialog({
   // The idempotency key for THIS attempt-session. Minted once at mount so a
   // double-submit (or a retry after a network blip) dedupes server-side into
   // one order instead of creating two.
-  const clientRequestId = useRef(crypto.randomUUID());
+  const clientRequestId = useRef(randomUuid());
 
   const parsedLines = useMemo(
     () => rows.map((r) => ({ quoteLineId: r.lineId, orderedQty: Number(qty[r.lineId]) })),

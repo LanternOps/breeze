@@ -1,0 +1,13 @@
+# Explicit additions to the generated unit-test list (W07c, #10751).
+# The shadow count detects file reads, globs, non-literal imports and
+# import.meta.url automatically. Tests in path-reader-map.txt already run
+# for their mapped paths. An explicit entry here takes precedence.
+# Keep this file for reviewed exceptions only, one test path per line.
+.github/scripts/pre-pr.test.mjs
+apps/api/src/services/aiToolsDocs.test.ts
+apps/api/src/services/patchSeverityOverlay.test.ts
+apps/web/src/lib/__tests__/maturityDocs.test.ts
+apps/web/src/lib/__tests__/no-fixed-inset-overlay.test.ts
+apps/web/src/lib/__tests__/no-handwritten-tablist.test.ts
+apps/web/src/lib/__tests__/no-locale-date-time.test.ts
+apps/web/src/lib/__tests__/no-window-confirm.test.ts

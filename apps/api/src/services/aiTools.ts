@@ -13,6 +13,7 @@ import { eq, and, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { dbAccessContextFromAuth } from '../middleware/auth';
 import { validateToolInput } from './aiToolSchemas';
+import { applyDevicePathPolicy } from './aiDevicePathPolicy';
 import { setToolPaginationHintResolver } from './aiToolOutput';
 import type { CaptureScope } from './artifacts/toolResultCapture';
 import { captureContextFrom, captureLargeToolResult } from './artifacts/toolResultCapture';
@@ -32,6 +33,26 @@ import {
 // the edge type-only means it is erased at build time and no import cycle can
 // form.
 import type { ToolExecutionContext } from './toolExecutionContext';
+import type { DeviceCommandReport } from './commandQueue';
+import { withDeviceCommandReports } from './deviceCommandReports';
+
+/**
+ * #12956 W02 (R2): how a tool handler tells the intent release worker what
+ * became of the device command it ran. Called synchronously by the handler,
+ * on every path, BEFORE it returns — so the worker holds the report before
+ * artifact capture, the 64 KiB truncation and the returned-error heuristic
+ * ever see the tool's string. Supplied only by the release worker, for a Wisp
+ * attempt (`ExecuteToolOptions.reportDeviceCommand`); absent everywhere else.
+ */
+export type ReportDeviceCommand = (report: DeviceCommandReport) => void;
+
+/**
+ * The third argument a CORE handler receives: the verified release material
+ * (`ToolExecutionContext`), plus the device-command report callback when the
+ * caller supplied one. Kept beside, not inside, `ToolExecutionContext`, which
+ * documents itself as verified-release material only.
+ */
+export type ToolHandlerContext = ToolExecutionContext & { reportDeviceCommand?: ReportDeviceCommand };
 
 // Pre-existing domain modules
 import { registerAgentLogTools } from './aiToolsAgentLogs';
@@ -56,11 +77,14 @@ import { registerDRTools } from './aiToolsDR';
 
 // New domain modules
 import { registerDeviceTools } from './aiToolsDevice';
+import { registerRestorePointTools } from './aiToolsRestorePoints';
 import { registerNetworkTools } from './aiToolsNetwork';
 import { registerTopologyTools } from './aiToolsTopology';
 import { registerSentinelOneTools } from './aiToolsSentinelOne';
 import { registerHuntressTools } from './aiToolsHuntress';
+import { registerEdrTools } from './aiToolsEdr';
 import { registerSecurityTools } from './aiToolsSecurity';
+import { registerIocHuntTools } from './aiToolsIocHunt';
 import { registerDnsTools } from './aiToolsDns';
 import { registerPeripheralTools } from './aiToolsPeripherals';
 import { registerBrowserTools } from './aiToolsBrowser';
@@ -86,8 +110,70 @@ import { registerAgentMgmtTools } from './aiToolsAgentMgmt';
 // AI-agent GOVERNANCE (P2-5, #4192) — distinct from aiToolsAgentMgmt above,
 // which manages the Go endpoint agent. See that module's header.
 import { registerAiAgentGovernanceTools } from './aiToolsAiAgentGovernance';
-import { registerUITools } from './aiToolsUI';
+import { registerAiOperatorTools } from './aiToolsAiOperator';
 import { registerTicketingTools } from './aiToolsTicketing';
+import { registerAlertCorrelationTools } from './aiToolsAlertCorrelations';
+import { registerAnomalyTools } from './aiToolsAnomalies';
+import { registerReliabilityTriageTools } from './aiToolsReliabilityTriage';
+import { registerTopologyGraphTools } from './aiToolsTopologyGraph';
+import { registerTopologyDiagnosticTools } from './aiToolsTopologyDiagnostics';
+import { registerTopologyManualTools } from './aiToolsTopologyManual';
+import { registerTopologyMonitoringTools } from './aiToolsTopologyMonitoring';
+import { registerTopologyTemplateTools } from './aiToolsTopologyTemplates';
+import { registerTopologyApplyTools } from './aiToolsTopologyApply';
+import { registerSnmpTemplateTools } from './aiToolsSnmpTemplates';
+import { registerSnmpMetricsTools } from './aiToolsSnmpMetrics';
+import { registerNetworkProbeTools } from './aiToolsNetworkProbe';
+import { registerKnownGuestTools } from './aiToolsKnownGuests';
+import { registerUnifiTools } from './aiToolsUnifi';
+import { registerAiActivityTools } from './aiToolsAiActivity';
+import { registerOperatorTaskReadTools } from './aiToolsOperatorTasksRead';
+import { registerFleetDesignReadTools } from './aiToolsFleetDesignsRead';
+import { registerSecurityComplianceTools } from './aiToolsSecurityCompliance';
+import { registerSecurityRecommendationTools } from './aiToolsSecurityRecommendations';
+import { registerAccessReviewTools } from './aiToolsAccessReviews';
+import { registerAuditBaselineTools } from './aiToolsAuditBaselines';
+import { registerSecurityPolicyTools } from './aiToolsSecurityPolicies';
+import { registerRecoveryKeyTools } from './aiToolsRecoveryKeys';
+import { registerPamRuleTools } from './aiToolsPamRules';
+import { registerSoftwareCatalogTools } from './aiToolsSoftwareCatalog';
+import { registerPackageSearchTools } from './aiToolsPackageSearch';
+import { registerSoftwareDeploymentTools } from './aiToolsSoftwareDeployments';
+import { registerDeviceSoftwareTools } from './aiToolsDeviceSoftware';
+import { registerSoftwareInventoryTools } from './aiToolsSoftwareInventory';
+import { registerFleetFindingTools } from './aiToolsFleetFindings';
+import { registerCustomFieldTools } from './aiToolsCustomFields';
+import { registerDeviceInventoryTools } from './aiToolsDeviceInventory';
+import { registerDeviceLinkTools } from './aiToolsDeviceLinks';
+import { registerManualAssetTools } from './aiToolsManualAssets';
+import { registerDeviceEventLogTools } from './aiToolsDeviceEventLog';
+import { registerTenantVariableTools } from './aiToolsTenantVariables';
+import { registerSupportSessionTools } from './aiToolsSupportSessions';
+import { registerPax8Tools } from './aiToolsPax8';
+import { registerPax8OrderTools } from './aiToolsPax8Orders';
+import { registerBackupVerificationTools } from './aiToolsBackupVerification';
+import { registerBackupRecoveryReadTools } from './aiToolsBackupRecoveryReads';
+import { registerC2CConfigTools } from './aiToolsC2CConfigs';
+import { registerOrgAdminReadTools } from './aiToolsOrgAdminReads';
+import { registerIdentityReadTools } from './aiToolsIdentityReads';
+import { registerOrgPortalSettingsTool } from './aiToolsOrgPortalSettings';
+import { registerReportRecipientsTool } from './aiToolsReportRecipients';
+import { registerAiAgentLaunchTools } from './aiToolsAiAgentLaunch';
+import { registerAiAgentScheduleTool } from './aiToolsAiAgentSchedules';
+import { registerFleetDesignTool } from './aiToolsFleetDesigns';
+import { registerBillingProfileTools } from './aiToolsBillingProfiles';
+import { registerBillingSettingsTools } from './aiToolsBillingSettings';
+import { registerContractTemplateTools } from './aiToolsContractTemplates';
+import { registerDeviceBillingTools } from './aiToolsDeviceBilling';
+import { registerAccountingSyncTools } from './aiToolsAccountingSync';
+import { registerTicketConfigTools } from './aiToolsTicketConfig';
+import { registerTicketChecklistTemplateTools } from './aiToolsTicketChecklistTemplates';
+import { registerTicketInboxTools } from './aiToolsTicketInbox';
+import { registerTicketAttachmentTools } from './aiToolsTicketAttachments';
+import { registerTicketFormTools } from './aiToolsTicketForms';
+import { registerTicketResponseTemplateTools } from './aiToolsTicketResponseTemplates';
+import { registerTimeSuggestionTools } from './aiToolsTimeSuggestions';
+import { registerMessagingTools } from './aiToolsMessaging';
 import { registerCatalogTools } from './aiToolsCatalog';
 import { registerBillingTools } from './aiToolsBilling';
 import { registerContractTools } from './aiToolsContracts';
@@ -98,6 +184,17 @@ import { registerPamTools } from './aiToolsPam';
 import { registerDiagnosticAccessTools } from './aiToolsDiagnosticAccess';
 import { registerExportTools } from './aiToolsExport';
 import { registerArtifactTools } from './aiToolsArtifacts';
+import { registerTrustPageTools } from './aiToolsTrustPage';
+import { registerPartnerSettingsInheritanceTools } from './aiToolsPartnerSettingsInheritance';
+import { registerFlowTools } from './aiToolsFlows';
+import { registerBusinessCalendarTools } from './aiToolsBusinessCalendars';
+import { registerTicketRoutingTools } from './aiToolsTicketRouting';
+import { registerWispMemoryTools } from './wisp/memoryTools';
+import { registerWispConcernTools } from './wisp/concernTools';
+import { registerWispLinkTools } from './wisp/linkTools';
+import { registerWispCheckInTools } from './wisp/checkInTools';
+import { registerWispTools } from './aiToolsWisp';
+import { registerTicketReplyTools } from './aiToolsTicketReply';
 // M365 helpdesk tools are session-aware (handler signature includes a sessionId)
 // so they are NOT registered in the `aiTools` execution registry — they run via
 // makeSessionAwareHandler in the SDK server. Their tiers still must be visible to
@@ -105,11 +202,16 @@ import { registerArtifactTools } from './aiToolsArtifacts';
 import { m365ToolSearchHints, m365ToolTiers, registerM365Tools } from './aiToolsM365';
 import { googleToolSearchHints, googleToolTiers } from './aiToolsGoogle';
 import { authorizeTopologyAiToolCall, isTopologyAiToolName, topologyAiAliasScope, type TopologyToolBinding } from './topology/aiToolGate';
+import { applyHelperDeviceScope } from './helperToolFilter';
+import { COMPACT_TOOL_DESCRIPTIONS } from './aiToolCompactDescriptions';
 // ============================================
 // Shared Types
 // ============================================
 
 export type AiToolTier = 1 | 2 | 3 | 4;
+
+/** What `AiTool.validateBeforeFiling` returns: the call may be filed, or the handler's own refusal. */
+export type PreFilingVerdict = { ok: true } | { ok: false; error: string };
 
 export interface AiTool {
   definition: Anthropic.Tool;
@@ -144,8 +246,24 @@ export interface AiTool {
   handler: (
     input: Record<string, unknown>,
     auth: AuthContext,
-    context?: ToolExecutionContext,
+    context?: ToolHandlerContext,
   ) => Promise<string>;
+  /**
+   * #11432: the refusal this tool's handler would return for `input` under
+   * `auth`, judged BEFORE an approval card or action intent is filed, so a
+   * person is never asked to approve a call that can only fail (an approved
+   * create that then ended "orgId is required"). The chat pre-tool gate
+   * (`createGatedSessionPreToolUse`, after RBAC and the rate limit) calls it
+   * under the auth the handler will run with: the session's tool auth, cut to
+   * the Wisp ceiling under a grant.
+   *
+   * Pure and synchronous: input and auth only, no I/O. Return `{ ok: true }`
+   * for anything it cannot judge from those alone (a row named by id, an input
+   * the schema refuses) and leave that to the handler. The handler keeps its
+   * own check as the backstop, so share one helper between them rather than
+   * restating the rule.
+   */
+  validateBeforeFiling?: (input: Record<string, unknown>, auth: AuthContext) => PreFilingVerdict;
   /**
    * Names of the tool's input properties that carry a device id (each a string
    * or string[]). When set, the central dispatch gates every supplied id
@@ -233,9 +351,12 @@ export async function verifyDeviceAccess(
   return { device };
 }
 
-/** Decision returned by {@link enforceDeviceArgs}: allow, or deny with a reason.
- *  The caller (`executeTool`) owns serialization to the wire format. */
-export type DeviceGateResult = { ok: true } | { ok: false; error: string };
+/** Decision returned by {@link enforceDeviceArgs}: allow (with the device rows
+ *  it verified, in `deviceArgs` order then array order), or deny with a reason. The caller
+ *  (`executeTool`) owns serialization to the wire format. */
+export type DeviceGateResult =
+  | { ok: true; devices: Array<typeof devices.$inferSelect> }
+  | { ok: false; error: string };
 
 /**
  * Central declarative device-access gate. For each input property a tool names
@@ -257,8 +378,9 @@ export async function enforceDeviceArgs(
   input: Record<string, unknown>,
   auth: AuthContext
 ): Promise<DeviceGateResult> {
-  if (!tool.deviceArgs || tool.deviceArgs.length === 0) return { ok: true };
+  if (!tool.deviceArgs || tool.deviceArgs.length === 0) return { ok: true, devices: [] };
   const denied: DeviceGateResult = { ok: false, error: 'Device not found or access denied' };
+  const verified: Array<typeof devices.$inferSelect> = [];
   for (const argName of tool.deviceArgs) {
     const raw = input[argName];
     if (raw == null) continue; // optional arg not supplied — nothing to gate
@@ -269,9 +391,10 @@ export async function enforceDeviceArgs(
       if (typeof id !== 'string' || id.length === 0) return denied;
       const access = await verifyDeviceAccess(id, auth);
       if ('error' in access) return { ok: false, error: access.error };
+      verified.push(access.device);
     }
   }
-  return { ok: true };
+  return { ok: true, devices: verified };
 }
 
 /**
@@ -304,8 +427,9 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 // file's header for why. Re-exported below for the many domain/consumer
 // modules that still import `aiTools/hasCoreAiToolName` from here.
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
-import { aiTools, hasCoreAiToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
+import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { isToolMaturityHidden, toolMaturityFeature } from './aiToolEnvGates';
 
 // Register all domain modules
 registerAgentLogTools(aiTools);
@@ -326,11 +450,14 @@ registerIntegrationTools(aiTools);
 registerMonitoringTools(aiTools);
 registerMonitorTools(aiTools);
 registerDeviceTools(aiTools);
+registerRestorePointTools(aiTools);
 registerNetworkTools(aiTools);
 registerTopologyTools(aiTools);
 registerSentinelOneTools(aiTools);
 registerHuntressTools(aiTools);
+registerEdrTools(aiTools);
 registerSecurityTools(aiTools);
+registerIocHuntTools(aiTools);
 registerDnsTools(aiTools);
 registerPeripheralTools(aiTools);
 registerBrowserTools(aiTools);
@@ -342,6 +469,87 @@ registerPlaybookTools(aiTools);
 registerAlertTools(aiTools);
 registerDeliveryTools(aiTools);
 registerTicketingTools(aiTools);
+// Full-control W06 (#6776): PSA configuration + ticket operations.
+registerTicketConfigTools(aiTools);
+registerTicketChecklistTemplateTools(aiTools);
+registerTicketInboxTools(aiTools);
+registerTicketAttachmentTools(aiTools);
+registerTicketFormTools(aiTools);
+registerTicketResponseTemplateTools(aiTools);
+registerTimeSuggestionTools(aiTools);
+// Full-control W07 (#6777): alert correlation + signal triage.
+registerAlertCorrelationTools(aiTools);
+registerAnomalyTools(aiTools);
+registerReliabilityTriageTools(aiTools);
+// Full-control W08 (#6778): network topology tools.
+registerTopologyGraphTools(aiTools);
+registerTopologyDiagnosticTools(aiTools);
+registerTopologyManualTools(aiTools);
+registerTopologyMonitoringTools(aiTools);
+registerTopologyTemplateTools(aiTools);
+registerTopologyApplyTools(aiTools);
+// Full-control W09 (#6779): SNMP templates + metrics, asset probe, known guests, UniFi.
+registerSnmpTemplateTools(aiTools);
+registerSnmpMetricsTools(aiTools);
+registerNetworkProbeTools(aiTools);
+registerKnownGuestTools(aiTools);
+registerUnifiTools(aiTools);
+// Full-control W10 (#6780): AI-agent read tools.
+registerAiActivityTools(aiTools);
+registerOperatorTaskReadTools(aiTools);
+registerFleetDesignReadTools(aiTools);
+// Full-control W11 (#6781): security policy tools.
+registerSecurityComplianceTools(aiTools);
+registerSecurityRecommendationTools(aiTools);
+registerAccessReviewTools(aiTools);
+registerAuditBaselineTools(aiTools);
+registerSecurityPolicyTools(aiTools);
+registerRecoveryKeyTools(aiTools);
+registerPamRuleTools(aiTools);
+// Full-control W12 (#6782): software, fleet-finding and custom-field tools.
+registerSoftwareCatalogTools(aiTools);
+registerPackageSearchTools(aiTools);
+registerSoftwareDeploymentTools(aiTools);
+registerDeviceSoftwareTools(aiTools);
+registerSoftwareInventoryTools(aiTools);
+registerFleetFindingTools(aiTools);
+registerCustomFieldTools(aiTools);
+// Full-control W13 (#6783, PR A): device inventory reads and per-device records.
+registerDeviceInventoryTools(aiTools);
+registerDeviceLinkTools(aiTools);
+registerManualAssetTools(aiTools);
+// Full-control W13 (#6783, PR B): live event-log browse, tenant variables, Quick Support sessions.
+registerDeviceEventLogTools(aiTools);
+registerTenantVariableTools(aiTools);
+registerSupportSessionTools(aiTools);
+// Full-control W14 (#6784, PR A): billing lifecycle — rate cards, billing settings, agreement templates, signed
+// agreements, device billing (the contract / invoice read selectors live in aiToolsContracts / aiToolsBilling).
+registerBillingProfileTools(aiTools);
+registerPax8Tools(aiTools);
+registerPax8OrderTools(aiTools);
+// Full-control W17 (#6788): backup verification, VSS, recovery reads and C2C configs.
+registerBackupVerificationTools(aiTools);
+registerBackupRecoveryReadTools(aiTools);
+registerC2CConfigTools(aiTools);
+// Full-control W18 PR A (#6789): org admin reads (summary, readiness, audit retention, portal users) and the
+// read-only identity directory (Breeze logins, roles). No identity write is a tool (W18-1).
+registerOrgAdminReadTools(aiTools);
+registerIdentityReadTools(aiTools);
+// Full-control W18 PR B (#6789): the two supervised org-admin writers (portal settings with a four-eyes sensitive
+// action, report recipients).
+registerOrgPortalSettingsTool(aiTools);
+registerReportRecipientsTool(aiTools);
+// Full-control W16 PR A (#6786): the two supervised launch tools (patch-plan run, service-recovery operator task).
+registerAiAgentLaunchTools(aiTools);
+// Full-control W16 PR B (#6786): the schedule and Fleet Design multiplexers, each with four-eyes actions.
+registerAiAgentScheduleTool(aiTools);
+registerFleetDesignTool(aiTools);
+registerBillingSettingsTools(aiTools);
+registerContractTemplateTools(aiTools);
+registerDeviceBillingTools(aiTools);
+// Full-control W14 PR B (#6784): QuickBooks / Xero sync (generate_invoice lives on manage_contracts).
+registerAccountingSyncTools(aiTools);
+registerMessagingTools(aiTools);
 registerCatalogTools(aiTools);
 registerBillingTools(aiTools);
 registerContractTools(aiTools);
@@ -361,7 +569,7 @@ registerDocsTools(aiTools);
 registerRemoteTools(aiTools);
 registerAgentMgmtTools(aiTools);
 registerAiAgentGovernanceTools(aiTools);
-registerUITools(aiTools);
+registerAiOperatorTools(aiTools);
 registerPamTools(aiTools);
 registerDiagnosticAccessTools(aiTools);
 registerVulnerabilityTools(aiTools);
@@ -370,6 +578,27 @@ registerWorkspaceTools(aiTools);
 registerM365Tools(aiTools);
 registerExportTools(aiTools);
 registerArtifactTools(aiTools);
+registerTrustPageTools(aiTools);
+// #9763: partner settings inheritance read (twin of the two inheritance routes).
+registerPartnerSettingsInheritanceTools(aiTools);
+// Tool Catalog W03 (#5218): flow authoring tools, behind FLOWS_ENABLED.
+registerFlowTools(aiTools);
+registerBusinessCalendarTools(aiTools);
+registerTicketRoutingTools(aiTools);
+// Wisp W03 memory tools: inert until W04/W05 attach auth.wispGrant.
+registerWispMemoryTools(aiTools);
+// Wisp W05a concern/watch tools: same posture — inert without auth.wispGrant.
+registerWispConcernTools(aiTools);
+// Wisp W08 thread links: same posture — inert without auth.wispGrant.
+registerWispLinkTools(aiTools);
+// Wisp check-in timers (#10991 W03): same posture — inert without auth.wispGrant.
+registerWispCheckInTools(aiTools);
+// Wisp W07 specialists: launch_specialist (inert without auth.wispGrant) and
+// the human-only approval carrier wisp_specialist_request.
+registerWispTools(aiTools);
+// AI-run helpdesk loop W06: the human-only reply approval carrier ticket_ai_reply
+// (inert release until W07).
+registerTicketReplyTools(aiTools);
 
 // A-W05 (D12): the compactor's truncation guidance follows the tool's real
 // paging shape. Covers extension-contributed tools too — they live in the
@@ -457,14 +686,30 @@ export function getToolTier(
 }
 
 /**
- * All CORE (non-extension) registered tool names — the same three sources
- * `getToolTier` reads: the headless `aiTools` execution registry plus the two
- * session-aware M365/Google tier maps (those tools dispatch outside `aiTools`
- * but still have a real tier). Extension tools are per-tenant/dynamic and
- * deliberately excluded — classification contracts like the tier-3
- * supervised/four_eyes split operate on the fixed core surface.
+ * All CORE (non-extension) registered tool names this deployment exposes — the
+ * same three sources `getToolTier` reads: the headless `aiTools` execution
+ * registry plus the two session-aware M365/Google tier maps (those tools
+ * dispatch outside `aiTools` but still have a real tier) — minus every tool a
+ * maturity-hidden, un-previewed feature owns (`isToolMaturityHidden`), so a
+ * caller-visible enumeration never reveals one (no existence oracle). Read at
+ * call time: do not cache the result across a BREEZE_PREVIEW_FEATURES change.
+ * Extension tools are per-tenant/dynamic and deliberately excluded.
+ *
+ * The default accessor. Registry-parity and classification contract tests,
+ * which must cover hidden tools too, use
+ * `getAllRegisteredToolNamesIncludingHidden`.
  */
 export function getAllRegisteredToolNames(): string[] {
+  return getAllRegisteredToolNamesIncludingHidden().filter((name) => !isToolMaturityHidden(name));
+}
+
+/**
+ * Every CORE registered tool name, INCLUDING maturity-hidden ones. Never feed
+ * this to a caller-visible surface: it is for registry-parity / classification
+ * contract tests and for internal lookups that apply `isToolMaturityHidden`
+ * themselves (pamRuleTierDrift's case-insensitive index).
+ */
+export function getAllRegisteredToolNamesIncludingHidden(): string[] {
   return [
     ...aiTools.keys(),
     ...Object.keys(m365ToolTiers),
@@ -491,11 +736,36 @@ export function getToolSearchHint(toolName: string): string | undefined {
     ?? googleToolSearchHints[toolName];
 }
 
+/** #11395: the curated compact description a constrained tool profile advertises, if the tool has one. */
+export function getToolCompactDescription(toolName: string): string | undefined {
+  return Object.hasOwn(COMPACT_TOOL_DESCRIPTIONS, toolName) ? COMPACT_TOOL_DESCRIPTIONS[toolName] : undefined;
+}
+
+const COMPACT_DESCRIPTION_MAX = 200;
+
+/**
+ * #11395: what a constrained profile advertises for a registry tool: its
+ * curated compact description, else `shortenToolDescription` of the full one
+ * (a `custom` pick has no curated entry).
+ */
+export function compactDescriptionFor(toolName: string, fullDescription: string): string {
+  return getToolCompactDescription(toolName) ?? shortenToolDescription(fullDescription);
+}
+
+/**
+ * #11395: a description that already fits in 200 chars is kept whole (so no
+ * approval or consent note is cut from it); a longer one becomes its first
+ * sentence, capped at 200. Used directly by servers whose tools are not the
+ * registry's (the script builder), which must never borrow a chat entry.
+ */
+export function shortenToolDescription(fullDescription: string): string {
+  if (fullDescription.length <= COMPACT_DESCRIPTION_MAX) return fullDescription;
+  const first = fullDescription.match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? fullDescription;
+  return first.length <= COMPACT_DESCRIPTION_MAX ? first : `${first.slice(0, COMPACT_DESCRIPTION_MAX - 1).trimEnd()}…`;
+}
+
 export function getToolAlwaysLoad(toolName: string): boolean {
-  // Approval-mode prompts instruct the model to call this chat-only tool by
-  // name, so it is never deferred behind tool search (A-W04).
-  if (toolName === 'propose_action_plan') return true;
-  return aiTools.get(toolName)?.alwaysLoad === true;
+  return isAlwaysLoadedToolName(toolName);
 }
 
 /**
@@ -503,7 +773,7 @@ export function getToolAlwaysLoad(toolName: string): boolean {
  * headless `executeTool` path — i.e. it only runs via the inline chat path's
  * makeSessionAwareHandler, which threads a live SSE session id to reach the
  * per-tenant M365/Google OAuth connection. Covers the M365 mutation helpdesk
- * tools (m365_disable_user, m365_reset_password) and ALL Google tools (there is
+ * tools (m365_disable_user, m365_reset_password and the M1 identity write tools) and ALL Google tools (there is
  * no registerGoogleTools into the core map). The durable release worker uses
  * this to fail such intents with `session_required` instead of `Unknown tool`.
  * Phase 2 (headless dispatch) would make these executable and flip this to false.
@@ -516,59 +786,9 @@ export function requiresLiveSession(
   return !executableHeadless && getToolTier(toolName, registry) !== undefined;
 }
 
-/**
- * Helper device-scoping (security finding A, Phase 0).
- * Maps each tool the Breeze Helper may run to the input field naming its
- * target device. A tool absent from this map is org-wide and is DENIED under
- * a Helper context. Every tool in helperToolFilter's whitelists must have an
- * entry here (pinned by helperToolFilter.test.ts); mutating tools (tier>=2)
- * are additionally PAM-governed at the preToolUse gate (Phase 1).
- */
-export const HELPER_TOOL_SCOPING: Record<string, 'deviceId' | 'deviceIds'> = {
-  // Read-only (Phase 0 `basic` set).
-  get_device_details: 'deviceId',
-  get_device_hardware_health: 'deviceId',
-  get_device_time_status: 'deviceId',
-  list_time_sync_issues: 'deviceId',
-  analyze_metrics: 'deviceId',
-  analyze_disk_usage: 'deviceId',
-  get_cis_device_report: 'deviceId',
-  get_security_posture: 'deviceId',
-  take_screenshot: 'deviceId',
-  analyze_screen: 'deviceId',
-  search_logs: 'deviceIds',
-  // Device-pinned safe actions (`standard`, Phase 1 governed).
-  get_active_users: 'deviceId',
-  get_user_experience_metrics: 'deviceId',
-  manage_alerts: 'deviceId',
-  manage_services: 'deviceId',
-  disk_cleanup: 'deviceId',
-  file_operations: 'deviceId',
-  // Device-pinned destructive tools (`extended`, Phase 1 governed).
-  computer_control: 'deviceId',
-  execute_command: 'deviceId',
-  security_scan: 'deviceId',
-  s1_isolate_device: 'deviceId',
-  network_discovery: 'deviceId',
-  apply_cis_remediation: 'deviceId',
-};
-
-/**
- * Force a Helper tool call onto the Helper's own device, or deny it.
- * Pure — the caller (executeTool) applies the result.
- */
-export function applyHelperDeviceScope(
-  toolName: string,
-  input: Record<string, unknown>,
-  helperDeviceId: string
-): { input: Record<string, unknown> } | { error: string } {
-  const field = HELPER_TOOL_SCOPING[toolName];
-  if (!field) {
-    return { error: `Tool '${toolName}' is not available in the Helper context` };
-  }
-  const value = field === 'deviceIds' ? [helperDeviceId] : helperDeviceId;
-  return { input: { ...input, [field]: value } };
-}
+// HELPER_TOOL_SCOPING + applyHelperDeviceScope live in helperToolFilter.ts
+// (#9854: the chat pre-tool-use gate needs them without loading this module).
+export { HELPER_TOOL_SCOPING, applyHelperDeviceScope } from './helperToolFilter';
 
 /**
  * Everything `executeTool` accepts beyond the three arguments every caller
@@ -612,6 +832,16 @@ export type ExecuteToolOptions = {
    * site; topology tools refuse when this is absent. Ignored by every other tool.
    */
   topologyBinding?: TopologyToolBinding;
+  /**
+   * #12956 W02 (R2): the intent release worker's device-command report
+   * callback, for a Wisp attempt. Handed to a CORE handler on its context
+   * (`ToolHandlerContext.reportDeviceCommand`). When this function returns a
+   * refusal BEFORE the handler runs (unknown helper scope, input validation,
+   * the device gate, the topology gate), it reports `refused_before_send`
+   * itself: the handler, the only thing that can send, never ran. Absent for
+   * every other caller, which then sees exactly today's behaviour.
+   */
+  reportDeviceCommand?: ReportDeviceCommand;
 };
 
 export async function executeTool(
@@ -625,6 +855,15 @@ export async function executeTool(
   const extensionTool = resolveExtensionTool(toolName, registry);
   const tool = coreTool ?? extensionTool;
   if (!tool) throw new Error(`Unknown tool: ${toolName}`);
+  // Feature maturity registry: a hidden, un-previewed feature's tool answers exactly like an
+  // unregistered one (no existence oracle), before the scope gate and the handler. Upstream
+  // surfaces (MCP tools/call, the chat template) drop the tool before any approval; an approval
+  // released after the feature became hidden is refused here.
+  // Logged server-side so a refusal after BREEZE_PREVIEW_FEATURES changes is not mistaken for a typo.
+  if (isToolMaturityHidden(toolName)) {
+    console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+    throw new Error(`Unknown tool: ${toolName}`);
+  }
 
   // Cross-replica ENABLED gate for extension-contributed tools, mirroring the
   // HTTP gateway's per-request check (enabledGate.ts). The registry's
@@ -647,10 +886,16 @@ export async function executeTool(
 
   // Helper device-scope gate (finding A): force the tool onto the Helper's own
   // device, or deny org-wide tools, before anything else runs.
+  // A refusal returned before the handler ran: nothing was sent.
+  const refusedBeforeHandler = (body: Record<string, unknown>): string => {
+    opts?.reportDeviceCommand?.({ provenance: 'refused_before_send', status: 'failed' });
+    return JSON.stringify(body);
+  };
+
   let effectiveInput = input;
   if (auth.helperDeviceId) {
     const scoped = applyHelperDeviceScope(toolName, input, auth.helperDeviceId);
-    if ('error' in scoped) return JSON.stringify({ error: scoped.error });
+    if ('error' in scoped) return refusedBeforeHandler({ error: scoped.error });
     effectiveInput = scoped.input;
   }
 
@@ -660,7 +905,7 @@ export async function executeTool(
     ? extensionTool.validateInput(effectiveInput)
     : validateToolInput(toolName, effectiveInput);
   if (!validation.success) {
-    return JSON.stringify({ error: validation.error });
+    return refusedBeforeHandler({ error: validation.error });
   }
 
   // A self-managed tool (#7128) may arrive with no DB context at all — the SDK
@@ -677,8 +922,26 @@ export async function executeTool(
   // Structural device-tenant gate: any id named in `tool.deviceArgs` is
   // org+site-checked before the handler runs, so a tool can't reach a device
   // outside the caller's scope even if its handler forgets to check.
-  const gate = await inDispatchContext(() => enforceDeviceArgs(tool, effectiveInput, auth));
-  if (!gate.ok) return JSON.stringify({ error: gate.error });
+  //
+  // Then the tenant AI data policy (spec 2026-10-15 §2): the device file read
+  // level, resolved from the DEVICE org(s) the gate just verified — never the
+  // session org — and refused closed when that org's partner cannot be
+  // established. Here, so it holds for every principal (chat, agent runs, MCP,
+  // helper, script builder, durable approval releases re-entering this
+  // function). Same dispatch context as the device gate. Cost: a context that
+  // cannot see its partner's ceiling row in place (an organization session,
+  // currentPartnerId null) reads it through the pinned system escape in
+  // readOwnPartnerAxisRows, a short second connection; only policy-relevant
+  // calls pay it.
+  const gate = await inDispatchContext(async () => {
+    const devices = await enforceDeviceArgs(tool, effectiveInput, auth);
+    if (!devices.ok) return devices;
+    return applyDevicePathPolicy(toolName, effectiveInput, devices.devices);
+  });
+  if (!gate.ok) {
+    const { ok: _ok, ...denial } = gate; // { error } or { error, condition, policy }
+    return refusedBeforeHandler(denial);
+  }
 
   // A-W05 (D13a/Q4): `read_artifact` must read with the SAME anchor capture
   // would write with — the exact org/run/session this call is attributed to,
@@ -691,8 +954,28 @@ export async function executeTool(
   // existing identity — `aiTools.executeToolGate.test.ts` asserts a
   // caller-supplied context is passed through with `toBe` (reference)
   // equality, and a context rebuilt for every call would break that.
-  const captureAnchor = toolName === 'read_artifact' ? captureContextFrom(auth, opts, toolName) : null;
+  //
+  // Wisp W04 (w00 A24): a chat session attached to a thread also reads that
+  // thread's attachments — the key is added ONLY when the capture scope
+  // carries one, so every other anchor keeps its exact shape.
+  //
+  // #11845: a Wisp chat session's grant pin rides on the `read_artifact`
+  // anchor only (never `run_flow`'s); the handler turns it into the
+  // analysis-output read scope against the live ceiling.
+  const writeAnchor = toolName === 'read_artifact' || toolName === 'run_flow' ? captureContextFrom(auth, opts, toolName) : null;
+  const wispThreadId = opts?.capture?.wispThreadId;
+  const wispGrant = toolName === 'read_artifact' ? opts?.capture?.wispGrant : undefined;
+  const captureAnchor = writeAnchor
+    ? { ...writeAnchor, ...(wispThreadId ? { wispThreadId } : {}), ...(wispGrant ? { wispGrant } : {}) }
+    : null;
   let handlerContext = captureAnchor ? { ...opts?.context, captureAnchor } : opts?.context;
+  // `run_flow` and `read_artifact` trust the anchor's session id, so a
+  // caller-supplied anchor is dropped when the server computed none (no chat
+  // session => both refuse).
+  if ((toolName === 'run_flow' || toolName === 'read_artifact') && !captureAnchor && handlerContext?.captureAnchor) {
+    const { captureAnchor: _dropped, ...rest } = handlerContext;
+    handlerContext = rest;
+  }
 
   // Topology M4-D1 (#6000): every topology tool runs only against the site a
   // server-owned context pins — the active topology session, or a one-site
@@ -702,17 +985,29 @@ export async function executeTool(
   // its reference identity.
   if (coreTool && isTopologyAiToolName(toolName)) {
     const gate = await authorizeTopologyAiToolCall(effectiveInput, auth, opts?.topologyBinding);
-    if (!gate.ok) return JSON.stringify({ error: gate.error, code: gate.code });
+    if (!gate.ok) return refusedBeforeHandler({ error: gate.error, code: gate.code });
     handlerContext = { ...handlerContext, topologyRequest: gate.ctx, topologyAliasScope: topologyAiAliasScope(gate.sessionId) };
   }
+
+  // #12956 W02: the release worker's report callback rides on the handler
+  // context only when supplied, so every other call keeps its context's
+  // reference identity (aiTools.executeToolGate.test.ts).
+  const coreHandlerContext: ToolHandlerContext | undefined = opts?.reportDeviceCommand
+    ? { ...handlerContext, reportDeviceCommand: opts.reportDeviceCommand }
+    : handlerContext;
 
   // Only CORE handlers receive the execution context. Extension handlers are
   // third-party code and are called with exactly two arguments — not merely
   // typed without a third one, since a handler written `(input, auth, ...rest)`
   // or reading `arguments` would otherwise capture pre-verified release
   // material the host never intended to hand out.
+  //
+  // #12956 W02: a core handler runs inside the release worker's device-command
+  // report scope, so every command it sends through the shared command path
+  // (`aiExecuteCommand`, `waitForCommandResult`) is reported without a call of
+  // its own (deviceCommandReports.ts). No callback → no scope.
   const rawResult = coreTool
-    ? await coreTool.handler(effectiveInput, auth, handlerContext)
+    ? await withDeviceCommandReports(opts?.reportDeviceCommand, () => coreTool.handler(effectiveInput, auth, coreHandlerContext))
     : await (tool as RegistryAiTool).handler(effectiveInput, auth);
 
   // Large-result capture (execution-plane spec §5.2). HERE, after the handler

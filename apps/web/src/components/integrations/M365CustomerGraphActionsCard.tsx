@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  Info,
   Loader2,
   PauseCircle,
   RefreshCw,
@@ -18,11 +19,13 @@ import { useOrgStore } from "../../stores/orgStore";
 import { getJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { handleActionError, runAction } from "../../lib/runAction";
-import { navigateTo } from "@/lib/navigation";
+import { showToast } from "../shared/Toast";
+import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import "@/lib/i18n";
 import { M365ConfirmTenantPanel, M365ConsentSteps } from "./M365ConfirmTenantPanel";
-import type { M365ConsentStepSummary } from "./m365ConsentSummary";
+import { parseOnboardingAvailability } from "./m365ConsentSummary";
+import type { M365ConsentStepSummary, M365OnboardingAvailability } from "./m365ConsentSummary";
 
 const STATUSES = [
   "pending-consent",
@@ -34,17 +37,20 @@ const STATUSES = [
 ] as const;
 type ConnectionStatus = (typeof STATUSES)[number];
 
-// Actions mirrors the read lifecycle-outcome enum minus the read-only
-// reconciliation special case: the read profile needs Application.Read.All to
-// reconcile tenant grants and can surface `grant_reconciliation_unavailable`;
-// the actions profile holds neither Application.Read.All nor any equivalent, so
-// that code never applies here (any unexpected code falls back to `unknown`).
+// Actions mirrors the read lifecycle-outcome enum. Grant reconciliation reads
+// the app's appRoleAssignments and the Microsoft Graph role list, which Graph
+// can gate on Application.Read.All; the actions manifest does not hold it (and
+// granting it by hand is itself unexpected drift). The executor falls back to
+// its token and the manifest's fixed role ids, but when those cannot verify the
+// grants a tenant reports `grant_reconciliation_unavailable` here too (#12085)
+// and it needs its own explanation rather than the generic `unknown` copy.
 const STABLE_ERROR_CODES = [
   "consent_expired",
   "consent_state_mismatch",
   "consent_cancelled",
   "conditional_access_blocked",
   "consent_provider_error",
+  "user_consent_blocked",
   "admin_role_required",
   "tenant_mismatch",
   "tenant_already_bound",
@@ -55,6 +61,7 @@ const STABLE_ERROR_CODES = [
   "grant_unexpected",
   "manifest_stale",
   "organization_probe_failed",
+  "grant_reconciliation_unavailable",
   "executor_unavailable",
 ] as const;
 type StableErrorCode = (typeof STABLE_ERROR_CODES)[number];
@@ -98,9 +105,23 @@ interface M365CustomerGraphActionsCardProps {
 
 type Grant = {
   resourceApplicationId: string;
-  appRoleId: string;
+  /**
+   * Null only for a Microsoft Graph role seen in the token's roles claim that
+   * the manifest does not name (graph_token_only drift, #12085); such a grant
+   * always carries its value.
+   */
+  appRoleId: string | null;
   value: string | null;
 };
+
+const GRANT_RECONCILIATION_MODES = ["exact", "graph_token_only"] as const;
+type GrantReconciliationMode = (typeof GRANT_RECONCILIATION_MODES)[number];
+const MICROSOFT_GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000";
+
+/** Stable identity for keys and de-duplication; a null-id grant keys by value. */
+function grantKey(grant: Grant): string {
+  return `${grant.resourceApplicationId}:${grant.appRoleId ?? `value:${grant.value ?? ""}`}`;
+}
 
 type Connection = {
   id: string;
@@ -115,6 +136,7 @@ type Connection = {
   missingGrants: Grant[];
   unexpectedGrants: Grant[];
   grantsVerifiedAt: string | null;
+  grantReconciliationMode: GrantReconciliationMode | null;
   lastVerifiedAt: string | null;
   lastErrorCode: string | null;
 };
@@ -129,11 +151,12 @@ type Envelope = {
     requiredGrants: Grant[];
   };
   onboardingEnabled: boolean;
+  onboardingAvailability: M365OnboardingAvailability;
   connection: Connection | null;
 };
 
 type LoadState = "unavailable" | "loading" | "ready" | "error";
-type ActionName = "consent" | "retest" | "disconnect";
+type ActionName = "consent" | "upgrade" | "retest" | "disconnect";
 type OrgGeneration = {
   orgId: string | null;
   generation: number;
@@ -160,11 +183,13 @@ function hasExactKeys(value: Record<string, unknown>, keys: string[]): boolean {
 
 function parseGrant(value: unknown): Grant | null {
   if (!isRecord(value) || !hasExactKeys(value, ["resourceApplicationId", "appRoleId", "value"])) return null;
+  const unresolvedGraphRole = value.appRoleId === null
+    && value.resourceApplicationId === MICROSOFT_GRAPH_APP_ID
+    && typeof value.value === "string";
   if (
     typeof value.resourceApplicationId !== "string"
     || !GUID.test(value.resourceApplicationId)
-    || typeof value.appRoleId !== "string"
-    || !GUID.test(value.appRoleId)
+    || (!unresolvedGraphRole && (typeof value.appRoleId !== "string" || !GUID.test(value.appRoleId)))
     || (value.value !== null && (
       typeof value.value !== "string"
       || value.value.length < 1
@@ -173,8 +198,8 @@ function parseGrant(value: unknown): Grant | null {
   ) return null;
   return {
     resourceApplicationId: value.resourceApplicationId,
-    appRoleId: value.appRoleId,
-    value: value.value,
+    appRoleId: value.appRoleId as string | null,
+    value: value.value as string | null,
   };
 }
 
@@ -183,14 +208,30 @@ function parseGrants(value: unknown): Grant[] | null {
   const grants = value.map(parseGrant);
   if (grants.some((grant) => grant === null)) return null;
   const parsed = grants as Grant[];
-  const unique = new Set(parsed.map((grant) => `${grant.resourceApplicationId}:${grant.appRoleId}`));
+  const unique = new Set(parsed.map(grantKey));
   return unique.size === parsed.length ? parsed : null;
 }
 
 const TRUSTED_PROFILE = M365_PERMISSION_PROFILES["customer-graph-actions"];
 
+// The two roles every connection held before the W05 write catalog (manifest
+// v2). A kept-stale row (manifest older than current) is still executing on
+// exactly these, so losing one of them is a revocation, not an expected gap.
+const PRE_W05_ROLE_VALUES = new Set(["User.ReadWrite.All", "User-PasswordProfile.ReadWrite.All"]);
+/** Role value -> i18n key suffix. Role values contain dots, which i18next
+ *  reads as key nesting, so they can never be used as keys directly. */
+const ROLE_PURPOSE_KEY: Record<string, string> = {
+  "User.ReadWrite.All": "userReadWrite",
+  "User-PasswordProfile.ReadWrite.All": "userPasswordProfile",
+  "User.RevokeSessions.All": "userRevokeSessions",
+  "GroupMember.ReadWrite.All": "groupMember",
+  "DeviceManagementManagedDevices.PrivilegedOperations.All": "intunePrivileged",
+  "MailboxSettings.ReadWrite": "mailboxSettings",
+  "Organization.Read.All": "organizationRead",
+};
+
 function grantTuple(grant: Grant): string {
-  return `${grant.resourceApplicationId.toLowerCase()}:${grant.appRoleId.toLowerCase()}:${grant.value}`;
+  return `${grant.resourceApplicationId.toLowerCase()}:${(grant.appRoleId ?? "").toLowerCase()}:${grant.value}`;
 }
 
 function matchesTrustedManifest(grants: Grant[]): boolean {
@@ -208,15 +249,29 @@ function parseTimestamp(value: unknown): string | null | undefined {
   return value;
 }
 
-function parseConnection(value: unknown): Connection | null | undefined {
-  if (value === null) return null;
+function parseReconciliationMode(value: unknown): GrantReconciliationMode | null | undefined {
+  // Absent (an API that predates #12085) reads as unknown → null.
+  if (value === undefined || value === null) return null;
+  return typeof value === "string" && (GRANT_RECONCILIATION_MODES as readonly string[]).includes(value)
+    ? value as GrantReconciliationMode
+    : undefined;
+}
+
+function parseConnection(raw: unknown): Connection | null | undefined {
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
+  // `grantReconciliationMode` is optional on the wire; every other key stays
+  // strictly required.
+  const { grantReconciliationMode: rawMode, ...value } = raw;
+  const grantReconciliationMode = parseReconciliationMode(rawMode);
+  if (grantReconciliationMode === undefined) return undefined;
   const keys = [
     "id", "tenantId", "clientId", "displayName", "status", "grantHealth",
     "manifestVersion", "currentManifestVersion",
     "observedGrants", "missingGrants", "unexpectedGrants", "grantsVerifiedAt",
     "lastVerifiedAt", "lastErrorCode",
   ];
-  if (!isRecord(value) || !hasExactKeys(value, keys)) return undefined;
+  if (!hasExactKeys(value, keys)) return undefined;
   const observedGrants = parseGrants(value.observedGrants);
   const missingGrants = parseGrants(value.missingGrants);
   const unexpectedGrants = parseGrants(value.unexpectedGrants);
@@ -251,13 +306,22 @@ function parseConnection(value: unknown): Connection | null | undefined {
     missingGrants,
     unexpectedGrants,
     grantsVerifiedAt,
+    grantReconciliationMode,
     lastVerifiedAt,
     lastErrorCode: value.lastErrorCode as string | null,
   };
 }
 
 function parseEnvelope(value: unknown): Envelope | null {
-  if (!isRecord(value) || !hasExactKeys(value, ["profile", "onboardingEnabled", "connection"])) return null;
+  if (!isRecord(value)) return null;
+  // `onboardingAvailability` is optional on the wire (an API that predates it
+  // omits it); every other key stays strictly required.
+  const { onboardingAvailability: rawAvailability, ...rest } = value;
+  if (!hasExactKeys(rest, ["profile", "onboardingEnabled", "connection"])) return null;
+  const onboardingAvailability = typeof value.onboardingEnabled === "boolean"
+    ? parseOnboardingAvailability(rawAvailability, value.onboardingEnabled)
+    : null;
+  if (onboardingAvailability === null) return null;
   if (!isRecord(value.profile) || !hasExactKeys(value.profile, ["id", "displayName", "manifestVersion", "requiredGrants"])) return null;
   const grants = parseGrants(value.profile.requiredGrants);
   const connection = parseConnection(value.connection);
@@ -277,6 +341,7 @@ function parseEnvelope(value: unknown): Envelope | null {
       requiredGrants: grants,
     },
     onboardingEnabled: value.onboardingEnabled,
+    onboardingAvailability,
     connection,
   };
 }
@@ -294,6 +359,33 @@ function parseConsentUrl(value: unknown): string {
 
 function isStableErrorCode(value: string | null): value is StableErrorCode {
   return value !== null && (STABLE_ERROR_CODES as readonly string[]).includes(value);
+}
+
+function isRetestable(status: ConnectionStatus): boolean {
+  return status === "active" || status === "degraded";
+}
+
+/**
+ * The `errors.*` key for a stored lifecycle code. "Retest" wording only makes
+ * sense where the Retest button is shown; a connection that cannot be retested
+ * has to be connected again instead.
+ */
+function errorCopyKey(code: string, retestable: boolean): string {
+  if (!isStableErrorCode(code)) return "unknown";
+  return code === "executor_unavailable" && !retestable ? "executor_unavailablePending" : code;
+}
+
+/**
+ * A retest passed only if the connection is active with nothing outstanding:
+ * an active row kept on an older manifest still records `manifest_stale`.
+ */
+function retestPassed(connection: Connection | null): boolean {
+  return connection?.status === "active" && connection.lastErrorCode === null;
+}
+
+/** The retest route answers `{ connection }`; anything else is not a verified result. */
+function parseRetestedConnection(value: unknown): Connection | null {
+  return isRecord(value) ? parseConnection(value.connection) ?? null : null;
 }
 
 function statusIcon(status: ConnectionStatus) {
@@ -317,7 +409,7 @@ function GrantList({ grants, testId }: { grants: Grant[]; testId?: string }) {
   return (
     <ul className="space-y-1.5 text-sm">
       {grants.map((grant) => (
-        <li key={`${grant.resourceApplicationId}:${grant.appRoleId}`} data-testid={testId} className="flex min-w-0 items-start gap-2">
+        <li key={grantKey(grant)} data-testid={testId} className="flex min-w-0 items-start gap-2">
           <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="break-words font-medium text-foreground">
             {grant.value ?? t("m365CustomerGraphActions.grants.unknownPermission", { appRoleId: grant.appRoleId })}
@@ -472,10 +564,42 @@ export default function M365CustomerGraphActionsCard({
           parseSuccess: parseConsentUrl,
           errorFallback: t("m365CustomerGraphActions.actions.consentFailed"),
         });
-        if (isCurrent(target)) navigateTo(url);
+        // Full-page hand-off to Microsoft. `navigateTo` is same-origin only and
+        // would rewrite this URL to "/" — the dashboard (#11572).
+        if (isCurrent(target)) navigateToMicrosoftLogin(url);
       } catch (error) {
         if (isCurrent(target)) {
           handleActionError(error, t("m365CustomerGraphActions.actions.consentFailed"));
+        }
+      }
+    });
+  }, [canWrite, data, isCurrent, orgId, perform, scope, scopedRequest, t]);
+
+  const startUpgradeConsent = useCallback(() => {
+    if (!orgId || !data?.connection || !canWrite || !data.onboardingEnabled) return;
+    const target = scope;
+    const connectionId = data.connection.id;
+    // Upgrade consent keeps the row active and executing on the grants it
+    // already holds; it does NOT use /connections/consent, which would move
+    // the row to pending-consent and stop writes until the admin returns.
+    void perform(target, "upgrade", async () => {
+      try {
+        const url = await runAction<string>({
+          request: () => scopedRequest(
+            target,
+            () => fetchWithAuth(
+              `/m365/customer-graph-actions/connections/${connectionId}/upgrade-consent?orgId=${target.orgId}`,
+              { method: "POST" },
+            ),
+            { adminConsentUrl: "https://login.microsoftonline.com/organizations/" },
+          ),
+          parseSuccess: parseConsentUrl,
+          errorFallback: t("m365CustomerGraphActions.v2.upgradeFailed"),
+        });
+        if (isCurrent(target)) navigateToMicrosoftLogin(url);
+      } catch (error) {
+        if (isCurrent(target)) {
+          handleActionError(error, t("m365CustomerGraphActions.v2.upgradeFailed"));
         }
       }
     });
@@ -492,17 +616,30 @@ export default function M365CustomerGraphActionsCard({
     const connectionId = data.connection.id;
     void perform(target, "retest", async () => {
       try {
-        await runAction({
+        const retested = await runAction<Connection | null>({
           request: () => scopedRequest(
             target,
             () => fetchWithAuth(`/m365/customer-graph-actions/connections/${connectionId}/retest?orgId=${target.orgId}`, { method: "POST" }),
             {},
           ),
           errorFallback: t("m365CustomerGraphActions.actions.retestFailed"),
-          successMessage: () => isCurrent(target)
+          parseSuccess: parseRetestedConnection,
+          successMessage: (result) => isCurrent(target) && retestPassed(result)
             ? t("m365CustomerGraphActions.actions.retestSucceeded")
             : "",
         });
+        // The request completing is not the connection passing (#12085): a
+        // retest that leaves it needing attention says so, with the stored reason.
+        if (isCurrent(target) && !retestPassed(retested)) {
+          const reason = retested?.lastErrorCode
+            ? t(/* i18n-dynamic */ `m365CustomerGraphActions.errors.${errorCopyKey(retested.lastErrorCode, isRetestable(retested.status))}`)
+            : undefined;
+          showToast({
+            type: "warning",
+            message: t("m365CustomerGraphActions.actions.retestNeedsAttention"),
+            ...(reason ? { detail: reason } : {}),
+          });
+        }
         if (isCurrent(target)) await load(target);
       } catch (error) {
         if (isCurrent(target)) {
@@ -549,6 +686,7 @@ export default function M365CustomerGraphActionsCard({
   const summary = useMemo<M365ConsentStepSummary>(() => ({
     loadState,
     onboardingEnabled: data?.onboardingEnabled ?? false,
+    onboardingAvailability: data?.onboardingAvailability ?? "instance_disabled",
     connection: connection
       ? {
           tenantId: connection.tenantId,
@@ -582,23 +720,48 @@ export default function M365CustomerGraphActionsCard({
     || consentTarget
     || t("m365CustomerGraphActions.preflight.defaultTarget");
 
-  const displayedMissingGrants = connection?.missingGrants ?? [];
+  const manifestStale = !!connection && (
+    connection.grantHealth === "manifest-stale"
+    || connection.manifestVersion < connection.currentManifestVersion
+  );
+  const newRoleGrants = useMemo(
+    () => (data?.profile.requiredGrants ?? []).filter((grant) => !PRE_W05_ROLE_VALUES.has(grant.value ?? "")),
+    [data],
+  );
+  // While the manifest is stale the API reports every new role as missing.
+  // That is expected (the upgrade notice explains it), so only roles the row
+  // already had can be a genuine missing-grant error.
+  const displayedMissingGrants = (connection?.missingGrants ?? []).filter(
+    (grant) => !manifestStale || PRE_W05_ROLE_VALUES.has(grant.value ?? ""),
+  );
+  // A kept-stale row has lastErrorCode "manifest_stale", which can hide a
+  // revoked pre-existing role. Read it off the observed grants instead.
+  const revokedGrantValues = connection && manifestStale && connection.grantsVerifiedAt
+    ? [...PRE_W05_ROLE_VALUES].filter((value) => !connection.observedGrants.some((grant) => grant.value === value))
+    : [];
   const displayedUnexpectedGrants = connection?.unexpectedGrants ?? [];
   const unexpectedAlert = t("m365CustomerGraphActions.grants.unexpectedAlert");
   const canRetestConnection = connection?.status === "active" || connection?.status === "degraded";
   const StatusIcon = connection ? statusIcon(connection.status) : Unplug;
+  // "Retest" wording only makes sense where the Retest button is shown; a
+  // connection still pending consent has to be connected again instead.
+  const errorKey = (code: string) => (code === "executor_unavailable" && connection && !canRetestConnection
+    ? "executor_unavailablePending"
+    : code);
   const errorCopy = useMemo(() => {
     if (!connection?.lastErrorCode) return null;
+    // The callback banner above already says this; don't repeat it.
+    if (callbackResult === connection.lastErrorCode) return null;
     return isStableErrorCode(connection.lastErrorCode)
-      ? t(/* i18n-dynamic */ `m365CustomerGraphActions.errors.${connection.lastErrorCode}`)
+      ? t(/* i18n-dynamic */ `m365CustomerGraphActions.errors.${errorKey(connection.lastErrorCode)}`)
       : t("m365CustomerGraphActions.errors.unknown");
-  }, [connection, t]);
+  }, [connection, callbackResult, canRetestConnection, t]);
   const callbackCopy = callbackResult === "active"
     ? t("m365CustomerGraphActions.callback.active")
     : callbackResult === "degraded"
       ? t("m365CustomerGraphActions.callback.degraded")
       : callbackResult && callbackResult !== "confirm-tenant"
-        ? t(/* i18n-dynamic */ `m365CustomerGraphActions.errors.${callbackResult}`)
+        ? t(/* i18n-dynamic */ `m365CustomerGraphActions.errors.${errorKey(callbackResult)}`)
         : null;
   const showConfirmTenant = callbackResult === "confirm-tenant" && !!orgId;
   const reloadAfterCancel = useCallback(() => { void load(scope); }, [load, scope]);
@@ -682,7 +845,9 @@ export default function M365CustomerGraphActionsCard({
 
       {instanceUnavailable && (
         <p id={instanceUnavailableId} className="mt-4 text-sm text-muted-foreground">
-          {t("m365CustomerGraphActions.notAvailableOnInstance")}
+          {data?.onboardingAvailability === "org_not_enabled"
+            ? t("m365CustomerGraphActions.notEnabledForOrg")
+            : t("m365CustomerGraphActions.notAvailableOnInstance")}
         </p>
       )}
 
@@ -706,6 +871,52 @@ export default function M365CustomerGraphActionsCard({
             <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">{errorCopy}</p>
           )}
 
+          {connection && manifestStale && (
+            <div
+              data-testid="m365-actions-upgrade-notice"
+              className="rounded-md border border-warning/40 bg-warning/10 p-4 text-sm text-foreground"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <div>
+                  <p className="font-semibold">{t("m365CustomerGraphActions.v2.title")}</p>
+                  <p className="mt-1">{t("m365CustomerGraphActions.v2.intro")}</p>
+                  <p className="mt-1">{t("m365CustomerGraphActions.v2.keepsWorking")}</p>
+                </div>
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {newRoleGrants.map((grant) => {
+                  const purposeKey = ROLE_PURPOSE_KEY[grant.value ?? ""] ?? "unknown";
+                  return (
+                    <li key={grantKey(grant)} data-testid="m365-actions-v2-purpose" className="flex items-start gap-2">
+                      <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                      {t(/* i18n-dynamic */ `m365CustomerGraphActions.v2.purpose.${purposeKey}`)}
+                    </li>
+                  );
+                })}
+              </ul>
+              <button
+                type="button"
+                onClick={startUpgradeConsent}
+                disabled={!canWrite || !data.onboardingEnabled || action !== null}
+                className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {action === "upgrade" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
+                {t("m365CustomerGraphActions.v2.upgradeAction")}
+              </button>
+            </div>
+          )}
+
+          {revokedGrantValues.length > 0 && (
+            <p
+              role="alert"
+              data-testid="m365-actions-revoked-grant"
+              className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              {t("m365CustomerGraphActions.v2.revokedGrant", { grants: revokedGrantValues.join(", ") })}
+            </p>
+          )}
+
           {connection && (
             <div className="border-t pt-5">
               <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -719,6 +930,15 @@ export default function M365CustomerGraphActionsCard({
                 <div><dt className="text-xs font-medium text-muted-foreground">{t("m365CustomerGraphActions.grants.grantsVerifiedAt")}</dt><dd className="mt-1 text-sm text-foreground">{connection.grantsVerifiedAt ? formatDateTime(connection.grantsVerifiedAt) : t("m365CustomerGraphActions.never")}</dd></div>
                 <div><dt className="text-xs font-medium text-muted-foreground">{t("m365CustomerGraphActions.lastVerifiedAt")}</dt><dd className="mt-1 text-sm text-foreground">{connection.lastVerifiedAt ? formatDateTime(connection.lastVerifiedAt) : t("m365CustomerGraphActions.never")}</dd></div>
               </dl>
+              {connection.grantReconciliationMode === "graph_token_only" && (
+                <p
+                  data-testid="m365-actions-graph-token-only"
+                  className="mt-4 flex items-start gap-2 text-sm text-muted-foreground"
+                >
+                  <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{t("m365CustomerGraphActions.grants.graphTokenOnly")}</span>
+                </p>
+              )}
             </div>
           )}
 
@@ -743,10 +963,12 @@ export default function M365CustomerGraphActionsCard({
 
           {connection && (displayedMissingGrants.length > 0 || displayedUnexpectedGrants.length > 0) && (
             <div className="grid gap-6 border-t pt-5 lg:grid-cols-2">
-              <div>
-                <h4 className="mb-3 text-sm font-semibold text-foreground">{t("m365CustomerGraphActions.grants.missing")}</h4>
-                <GrantList grants={displayedMissingGrants} />
-              </div>
+              {displayedMissingGrants.length > 0 && (
+                <div>
+                  <h4 className="mb-3 text-sm font-semibold text-foreground">{t("m365CustomerGraphActions.grants.missing")}</h4>
+                  <GrantList grants={displayedMissingGrants} />
+                </div>
+              )}
               {displayedUnexpectedGrants.length > 0 && (
                 <div role="alert" aria-label={unexpectedAlert} className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-destructive">
                   <div className="mb-3 flex items-center gap-2 font-semibold"><AlertTriangle aria-hidden="true" className="h-4 w-4" />{unexpectedAlert}</div>

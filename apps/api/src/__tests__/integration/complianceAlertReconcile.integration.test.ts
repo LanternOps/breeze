@@ -124,7 +124,9 @@ async function seedConfigPolicy(owner: Owner, items: RuleSet[], target: { level:
       .insert(configPolicyFeatureLinks)
       .values({ configPolicyId: policy!.id, featureType: 'compliance', inlineSettings: { items } })
       .returning();
-    await db.insert(configPolicyComplianceRules).values(items.map((item, i) => ({ featureLinkId: link!.id, ...item, sortOrder: i })));
+    if (items.length > 0) {
+      await db.insert(configPolicyComplianceRules).values(items.map((item, i) => ({ featureLinkId: link!.id, ...item, sortOrder: i })));
+    }
     const [assignment] = await db
       .insert(configPolicyAssignments)
       .values({ configPolicyId: policy!.id, level: target.level, targetId: target.targetId, priority: 0 })
@@ -253,6 +255,30 @@ describe('configuration-policy compliance alerts close when their rule stops app
     expect((await alertRow(alertB!.id)).status).toBe('active');
   });
 
+  runDb('a closer policy with an EMPTY compliance list takes precedence and closes the broader rule\'s alert (#12488)', async () => {
+    const partner = await createPartner();
+    const orgA = await createOrganization({ partnerId: partner.id });
+    const orgB = await createOrganization({ partnerId: partner.id });
+    const siteA = await createSite({ orgId: orgA!.id });
+    const siteB = await createSite({ orgId: orgB!.id });
+    const deviceA = await seedDevice(orgA!.id, siteA!.id);
+    const deviceB = await seedDevice(orgB!.id, siteB!.id);
+    await seedConfigPolicy({ orgId: null, partnerId: partner.id }, [rule()], { level: 'partner', targetId: partner.id });
+    await __processConfigPolicyComplianceScan();
+    const [alertA] = await openAlerts(deviceA.id);
+    const [alertB] = await openAlerts(deviceB.id);
+    expect(alertA).toBeDefined();
+    expect(alertB).toBeDefined();
+
+    // Org A's own policy carries the Compliance feature with no rules: "no
+    // compliance rules here". It is closer than the partner-level assignment.
+    const emptyPolicy = await seedConfigPolicy({ orgId: orgA!.id, partnerId: null }, [], { level: 'organization', targetId: orgA!.id });
+
+    expect((await reconcile({ partnerId: partner.id })).alertsResolved).toBe(1);
+    expectClosedBecause(await alertRow(alertA!.id), `configuration policy "${emptyPolicy.policyName}" now takes precedence for this device`);
+    expect((await alertRow(alertB!.id)).status).toBe('active');
+  });
+
   runDb('a scoped reconcile looks only at its scope; a policy scope resolves to the policy owner', async () => {
     const s = await seedFailingDevice();
     const otherOrg = await createOrganization({ partnerId: s.partnerId });
@@ -341,6 +367,27 @@ describe('automation-policy alerts close when the policy stops applying', () => 
 
     await reconcile({ orgId: s.orgId });
     expectClosedBecause(await alertRow(s.alertId), `this device is no longer targeted by automation policy "${s.policyName}"`);
+  });
+
+  runDb('a policy retargeted to a tag the device carries (#8857)', async () => {
+    // Tag-targeted policies are observe-only: they publish no policy.compliant,
+    // so nothing else would ever close the alert raised under the old target,
+    // and the device is still targeted, so the "no longer targeted" rule above
+    // does not fire either.
+    const s = await seedAutomationPolicyAlert();
+    await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ tags: ['finance'] }).where(eq(devices.id, s.device.id));
+      await db
+        .update(automationPolicies)
+        .set({ targets: { targetType: 'tags', targetIds: ['finance'] } })
+        .where(eq(automationPolicies.id, s.policyId));
+    });
+
+    expect((await reconcile({ orgId: s.orgId })).alertsResolved).toBe(1);
+    expectClosedBecause(
+      await alertRow(s.alertId),
+      `automation policy "${s.policyName}" targets tags, so its results raise no alerts`,
+    );
   });
 
   runDb('a policy that still targets the failing device stays open', async () => {

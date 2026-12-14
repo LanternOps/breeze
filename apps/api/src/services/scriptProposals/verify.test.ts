@@ -22,7 +22,21 @@ vi.mock('./regexMatchTimeout', async () => {
   return { testRegexWithTimeout };
 });
 
+import { validateRegexSafety } from '@breeze/shared/validators';
 import { evaluateVerificationClaim, onUnattendedVerificationOutcome, registerUnattendedVerificationOutcomeHandler } from './verify';
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+/**
+ * Spend this turn's pattern-check budget, as other work in the same turn of
+ * the event loop can, with distinct patterns that each need the full stop.
+ */
+function spendPatternCheckTurn(tag: string): void {
+  for (let i = 0; i < 100; i += 1) {
+    const verdict = validateRegexSafety(`(?<${tag}${i}>a|[a])+$`);
+    if (!verdict.ok && verdict.reason === 'pattern_check_budget_exceeded') return;
+  }
+  throw new Error('the pattern-check budget was never spent');
+}
 
 const device = { deviceId: 'd1', orgId: 'o1' };
 const ok = { status: 'completed', exitCode: 0, stdout: 'Spooler started', stderr: null };
@@ -90,6 +104,15 @@ describe('output_matches', () => {
     );
     expect(r.outcome).toBe('unknown');
   });
+
+  it('re-checks on a later turn when the claim is checked in a turn whose pattern-check budget is spent', async () => {
+    await nextTurn();
+    spendPatternCheckTurn('spent');
+    const pending = evaluateVerificationClaim({ kind: 'output_matches', regex: 'Spooler (started|running)' }, ok, device, 'u1');
+    const r = await pending;
+    expect(r.outcome).toBe('verified');
+    expect(r.evidence).toEqual({ matched: true });
+  }, 20_000);
 
   it('is unknown, not a crash or a false failure, when the match-time execution bound trips', async () => {
     // Exercises the genuine execution-time backstop (regexMatchTimeout.ts)

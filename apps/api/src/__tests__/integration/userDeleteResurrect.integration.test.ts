@@ -10,11 +10,12 @@
  *      where a "deleted" user could still authenticate — login.ts bounces on
  *      a null password_hash / non-active status, so a tombstone can't log in.
  *
- *   2. Deleting ONE membership of a multi-membership user does NOT neutralize
- *      them. This is the correctness proof for running the orphan check under
- *      SYSTEM scope: an org-B admin's RLS view hides the user's org-A
- *      membership, so a request-scoped check would falsely report them
- *      orphaned and wrongly disable a still-active user.
+ *   2. A user who holds a membership outside the caller's authority is never
+ *      removed, so never neutralized as a false orphan: a partner admin may
+ *      not remove partner staff who also belong to an organization (the
+ *      partner admin's request context, with no accessible orgs, would hide
+ *      that membership), and an org-B admin may not remove a user who still
+ *      belongs to org A. Both refusals change nothing.
  *
  *   3. Re-inviting the same email RESETS the tombstone to a clean invited
  *      state (status='invited', password_hash=NULL, new name) + a fresh
@@ -27,7 +28,7 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 
 type AuthCtx = {
-  scope: 'partner' | 'organization';
+  scope: 'partner' | 'organization' | 'system';
   partnerId: string | null;
   orgId: string | null;
   accessibleOrgIds: string[] | null;
@@ -161,10 +162,63 @@ describe('user delete → neutralize orphan (#1367)', () => {
     expect(link).toBeUndefined();
   });
 
-  it('does NOT neutralize a multi-org user when only one membership is removed', async () => {
-    // The correctness proof for the system-scoped orphan check: the deleting
-    // admin (org B) cannot see the user's org-A membership under RLS, but the
-    // user is still active there and must stay loginable.
+  it('refuses a partner admin removing staff who still belongs to org A, changing nothing', async () => {
+    // The partner admin's request context carries no accessible orgs, so RLS
+    // hides the user's org-A membership. A partner-scope caller is never
+    // compared against the account's organization role, so the account-wide
+    // removal is refused outright: the user keeps both memberships and stays
+    // loginable (never neutralized as a false orphan).
+    const partner = await createPartner();
+    const orgA = await createOrganization({ partnerId: partner.id });
+    const partnerRole = await createRole({ scope: 'partner', partnerId: partner.id });
+    const orgRole = await createRole({ scope: 'organization', orgId: orgA.id, partnerId: partner.id });
+    const caller = await createUser({
+      partnerId: partner.id,
+      email: `caller-p-${Date.now()}@example.com`,
+      status: 'active',
+    });
+    await assignUserToPartner(caller.id, partner.id, partnerRole.id, 'all');
+    const target = await createUser({
+      partnerId: partner.id,
+      orgId: orgA.id,
+      email: `multi-${Date.now()}@example.com`,
+      status: 'active',
+    });
+    await assignUserToOrganization(target.id, orgA.id, orgRole.id);
+    await assignUserToPartner(target.id, partner.id, partnerRole.id);
+
+    activeAuthContext = {
+      scope: 'partner',
+      partnerId: partner.id,
+      orgId: null,
+      accessibleOrgIds: [],
+      accessiblePartnerIds: [partner.id],
+      userId: caller.id,
+    };
+
+    const app = await buildApp();
+    const res = await app.request(`/users/${target.id}`, { method: 'DELETE' });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error?: string }).error).toContain('also a member of a customer organization');
+
+    const row = await readUser(target.id);
+    expect(row.status).toBe('active');
+    expect(row.passwordHash).not.toBeNull();
+
+    const remaining = await getTestDb()
+      .select({ orgId: organizationUsers.orgId })
+      .from(organizationUsers)
+      .where(eq(organizationUsers.userId, target.id));
+    expect(remaining.map((r) => r.orgId)).toEqual([orgA.id]);
+    const [partnerLink] = await getTestDb()
+      .select({ partnerId: partnerUsers.partnerId })
+      .from(partnerUsers)
+      .where(eq(partnerUsers.userId, target.id))
+      .limit(1);
+    expect(partnerLink).toEqual({ partnerId: partner.id });
+  });
+
+  it('refuses an org-B admin removing a user who still belongs to org A, changing nothing', async () => {
     const partner = await createPartner();
     const orgA = await createOrganization({ partnerId: partner.id });
     const orgB = await createOrganization({ partnerId: partner.id });
@@ -177,9 +231,6 @@ describe('user delete → neutralize orphan (#1367)', () => {
     });
     await assignUserToOrganization(target.id, orgA.id, role.id);
     await assignUserToOrganization(target.id, orgB.id, role.id);
-    // The org-B admin making the DELETE: the route resolves the caller's own
-    // permissions and site access to check they may manage the target, so it
-    // needs a real org-B member (org-wide, same role) rather than no caller.
     const caller = await createUser({
       partnerId: partner.id,
       orgId: orgB.id,
@@ -199,19 +250,14 @@ describe('user delete → neutralize orphan (#1367)', () => {
 
     const app = await buildApp();
     const res = await app.request(`/users/${target.id}`, { method: 'DELETE' });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
 
-    // Still active — org-A membership remains, so the row is NOT an orphan.
-    const row = await readUser(target.id);
-    expect(row.status).toBe('active');
-    expect(row.passwordHash).not.toBeNull();
-
-    // Only the org-B membership was removed; org-A survives.
+    expect((await readUser(target.id)).status).toBe('active');
     const remaining = await getTestDb()
       .select({ orgId: organizationUsers.orgId })
       .from(organizationUsers)
       .where(eq(organizationUsers.userId, target.id));
-    expect(remaining.map((r) => r.orgId)).toEqual([orgA.id]);
+    expect(remaining.map((r) => r.orgId).sort()).toEqual([orgA.id, orgB.id].sort());
   });
 });
 
@@ -275,6 +321,131 @@ describe('user re-invite → resurrect tombstone (#1367)', () => {
       .where(eq(partnerUsers.userId, target.id))
       .limit(1);
     expect(link).toBeDefined();
+  });
+
+  it('a re-invited removed account does not keep platform-admin or its verified address', async () => {
+    const partner = await createPartner();
+    const role = await createRole({ scope: 'partner', partnerId: partner.id });
+    const caller = await createUser({
+      partnerId: partner.id,
+      email: `caller-${Date.now()}@example.com`,
+      status: 'active',
+    });
+    await assignUserToPartner(caller.id, partner.id, role.id, 'all');
+    const email = `returning-${Date.now()}@example.com`;
+
+    // A removed account whose previous holder was a platform admin with a
+    // verified address.
+    const target = await createUser({ partnerId: partner.id, email, status: 'active' });
+    await withSystemDbAccessContext(async () =>
+      db
+        .update(users)
+        .set({
+          status: 'disabled',
+          disabledReason: 'removed',
+          passwordHash: null,
+          isPlatformAdmin: true,
+          emailVerifiedAt: new Date(),
+        })
+        .where(eq(users.id, target.id)),
+    );
+
+    activeAuthContext = {
+      scope: 'partner',
+      partnerId: partner.id,
+      orgId: null,
+      accessibleOrgIds: [],
+      accessiblePartnerIds: [partner.id],
+      userId: caller.id,
+    };
+
+    const app = await buildApp();
+    const res = await app.request('/users/invite', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, name: 'New Holder', roleId: role.id, orgAccess: 'none' }),
+    });
+    expect(res.status).toBe(201);
+
+    const row = await readUser(target.id);
+    expect(row.status).toBe('invited');
+    expect(row.isPlatformAdmin).toBe(false);
+    expect(row.emailVerifiedAt).toBeNull();
+  });
+});
+
+describe('user reactivation through PATCH /users/:id', () => {
+  async function seedFlaggedUser(opts: { removed: boolean }) {
+    const partner = await createPartner();
+    const email = `reactivated-${opts.removed ? 'removed' : 'disabled'}-${Date.now()}@example.com`;
+    const target = await createUser({ partnerId: partner.id, email, status: 'active' });
+    const verifiedAt = new Date();
+    await withSystemDbAccessContext(async () =>
+      db
+        .update(users)
+        .set(
+          opts.removed
+            ? { status: 'disabled', disabledReason: 'removed', passwordHash: null, isPlatformAdmin: true, emailVerifiedAt: verifiedAt }
+            : { status: 'disabled', disabledReason: null, isPlatformAdmin: true, emailVerifiedAt: verifiedAt },
+        )
+        .where(eq(users.id, target.id)),
+    );
+    activeAuthContext = {
+      scope: 'system',
+      partnerId: null,
+      orgId: null,
+      accessibleOrgIds: null,
+      accessiblePartnerIds: null,
+      userId: null,
+    };
+    return target;
+  }
+
+  async function reactivate(id: string) {
+    const app = await buildApp();
+    return app.request(`/users/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'active' }),
+    });
+  }
+
+  it('a reactivated removed account does not keep platform-admin or its verified address', async () => {
+    const target = await seedFlaggedUser({ removed: true });
+    const res = await reactivate(target.id);
+    expect(res.status).toBe(200);
+
+    const row = await readUser(target.id);
+    expect(row.status).toBe('active');
+    expect(row.isPlatformAdmin).toBe(false);
+    expect(row.emailVerifiedAt).toBeNull();
+  });
+
+  it('setting a removed account back to invited does not keep platform-admin or its verified address', async () => {
+    const target = await seedFlaggedUser({ removed: true });
+    const app = await buildApp();
+    const res = await app.request(`/users/${target.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'invited' }),
+    });
+    expect(res.status).toBe(200);
+
+    const row = await readUser(target.id);
+    expect(row.status).toBe('invited');
+    expect(row.isPlatformAdmin).toBe(false);
+    expect(row.emailVerifiedAt).toBeNull();
+  });
+
+  it('re-enabling a disabled account that still has its password keeps platform-admin and its verified address', async () => {
+    const target = await seedFlaggedUser({ removed: false });
+    const res = await reactivate(target.id);
+    expect(res.status).toBe(200);
+
+    const row = await readUser(target.id);
+    expect(row.status).toBe('active');
+    expect(row.isPlatformAdmin).toBe(true);
+    expect(row.emailVerifiedAt).not.toBeNull();
   });
 });
 

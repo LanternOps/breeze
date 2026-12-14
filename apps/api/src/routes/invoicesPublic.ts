@@ -5,29 +5,32 @@ import { getInvoiceAutopayOffer } from '../services/autopay/payAndSave';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
-import { and, eq, sql, isNull } from 'drizzle-orm';
-import { computeChargeNow, ERROR_CODES } from '@breeze/shared';
+import { eq, sql } from 'drizzle-orm';
+import { computeChargeNow, computeCheckoutCharge, ERROR_CODES } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { invoices, invoiceLines, invoiceStripePayments, tickets } from '../db/schema';
 import { partners } from '../db/schema/orgs';
 import { portalBranding } from '../db/schema/portal';
+import { resolveDocumentBrand } from '../services/partnerDocumentBrand';
 import { resolveInvoiceByLinkToken, getOrMintInvoiceLink, buildPublicInvoiceUrl } from '../services/invoiceLinkToken';
-import { toCustomerInvoiceHeader, toCustomerInvoiceLine, markViewed } from '../services/invoiceService';
-import { getInvoicePdf, renderInvoicePdf, invoiceLineTicketNumberSql, invoiceLineTicketSubjectSql, invoiceLineTicketCategorySql } from '../services/invoicePdf';
+import { markViewed } from '../services/invoiceService';
+import { assembleCustomerInvoiceDocument } from '../services/customerDocument';
+import { getInvoicePdf, renderInvoicePdf } from '../services/invoicePdf';
 import { createInvoicePayLink } from '../services/invoiceCheckout';
-import { isPartnerOnlinePaymentAvailable } from '../services/partnerStripe';
+import { publicInvoiceCheckoutUrls } from '../services/quoteAcceptCheckout';
+import { isPartnerOnlinePaymentAvailableOnCallerConnection } from '../services/partnerStripe';
 import { CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE } from '../services/stripeCheckoutErrors';
 import { HeldDbContextForStripeError, settleCheckoutSession } from '../services/stripeSettle';
 import { InvoiceServiceError } from '../services/invoiceTypes';
 import { safeContentDispositionFilename } from '../utils/httpHeaders';
 import { resolveInvoicePresentation } from '../services/invoicePresentation';
-import { portalBase } from '../services/portalUrl';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { resolveOrgLinkGate, PUBLIC_LINK_ORG_UNAVAILABLE } from '../services/publicLinkOrgGate';
 import { readInFlightCollection } from '../services/autopay/reservation';
 import { releaseInvoiceConfirmation } from '../services/autopay/confirmPayment';
 import { getCustomerInvoiceAutopay } from '../services/autopay/customerInvoiceStatus';
+import { checkoutReturnMayRevealLink, loadCheckoutReturn } from '../services/checkoutReturnExchange';
+import { checkoutReturnFromBoundBrowser, prepareCheckoutReturnBinding } from '../services/checkoutReturnBinding';
 
 /**
  * Unauthenticated, token-gated PUBLIC INVOICE surface — the customer's durable
@@ -51,10 +54,6 @@ const settleReturnSchema = z.object({ sessionId: z.string().trim().min(1).max(25
 
 /** Invoice statuses that may be paid online — mirrors the portal PAYABLE set. */
 const PAYABLE = new Set(['sent', 'partially_paid', 'overdue']);
-
-/** How long after settlement the return endpoint will still hand out the
- *  invoice's public URL (bounds the session-id → url exchange). */
-const SETTLE_RETURN_URL_WINDOW_MS = 60 * 60 * 1000;
 
 function applyPublicLinkHeaders(c: { header: (k: string, v: string) => void }): void {
   c.header('Cache-Control', 'no-store');
@@ -114,15 +113,17 @@ invoicesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) =
   if (await orgLinkGone(inv)) return c.json(PUBLIC_LINK_ORG_UNAVAILABLE, 410);
 
   const data = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-    const [partner] = await db.select({
-      name: partners.name, billingEmail: partners.billingEmail,
-      documentTheme: partners.documentTheme, documentPageSize: partners.documentPageSize,
-    }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
-    const [brand] = await db.select({ logoUrl: portalBranding.logoUrl, primaryColor: portalBranding.primaryColor })
-      .from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
-
     // Void: the calm no-amounts state — status + who to contact, nothing else.
+    // It never reaches the customer-document assembler (no lines, no amounts).
     if (inv.status === 'void') {
+      const [partner] = await db.select({
+        name: partners.name, billingEmail: partners.billingEmail,
+        documentTheme: partners.documentTheme, documentPageSize: partners.documentPageSize,
+        billingAddressCountry: partners.billingAddressCountry,
+        settings: partners.settings,
+      }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+      const [brand] = await db.select({ logoUrl: portalBranding.logoUrl, primaryColor: portalBranding.primaryColor })
+        .from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
       return {
         invoice: {
           id: inv.id, invoiceNumber: inv.invoiceNumber, status: inv.status,
@@ -133,26 +134,10 @@ invoicesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) =
       };
     }
 
-    const rows = await db.select({
-      ticketId: invoiceLines.ticketId,
-      ticketNumber: invoiceLineTicketNumberSql(inv.status),
-      ticketSubject: invoiceLineTicketSubjectSql(inv.status),
-      ticketCategory: invoiceLineTicketCategorySql(inv.status),
-      name: invoiceLines.name,
-      description: invoiceLines.description,
-      quantity: invoiceLines.quantity,
-      unitPrice: invoiceLines.unitPrice,
-      taxable: invoiceLines.taxable,
-      lineTotal: invoiceLines.lineTotal,
-      workedMinutes: invoiceLines.workedMinutes,
-    }).from(invoiceLines)
-      .leftJoin(tickets, and(
-        eq(invoiceLines.ticketId, tickets.id),
-        eq(tickets.orgId, inv.orgId),
-        isNull(tickets.deletedAt),
-      ))
-      .where(and(eq(invoiceLines.invoiceId, inv.id), eq(invoiceLines.customerVisible, true)))
-      .orderBy(invoiceLines.sortOrder);
+    // #9402: the one customer projection — customer-visible lines of THIS org's
+    // invoice, #8604 toggles from the frozen columns, branding, document locale.
+    // `resolve` already refused drafts, so 'public' never sees one.
+    const doc = await assembleCustomerInvoiceDocument(inv, 'public');
 
     // "Link fetched" stamp — an email scanner can trigger this, so it is a
     // signal, not proof of human viewing. Best-effort; never fails the render.
@@ -160,9 +145,14 @@ invoicesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) =
       console.error('[invoicesPublic] markViewed failed', { invoiceId: inv.id, err });
     }
 
-    const chargeNow = computeChargeNow({
-      depositDue: inv.depositDue, amountPaid: inv.amountPaid, balance: inv.balance,
-    });
+    // The Checkout rule the Pay button mints with (#3803 item 8), so the amount
+    // shown is the amount charged. A balance the currency cannot express gets no
+    // Pay CTA (the mint refuses it) and is displayed exactly, never rounded.
+    const depositInput = { depositDue: inv.depositDue, amountPaid: inv.amountPaid, balance: inv.balance };
+    const checkoutCharge = computeCheckoutCharge(depositInput, inv.currencyCode);
+    const chargeNow = checkoutCharge.kind === 'charge'
+      ? { amount: checkoutCharge.amount, isDeposit: checkoutCharge.isDeposit }
+      : computeChargeNow(depositInput);
     // #7824: advisory in-flight autopay state (the pay route's 409 is the gate).
     let collectionInProgress: { amount: string; actionRequired: boolean } | null = null;
     try {
@@ -184,18 +174,21 @@ invoicesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) =
       captureException(err, undefined, { autopay_phase: 'invoice_status' });
     }
     return {
-      invoice: { ...toCustomerInvoiceHeader(inv), paidAt: inv.paidAt },
+      invoice: { ...doc.invoice, paidAt: inv.paidAt },
       collectionInProgress,
       autopayStatus: customerAutopay.status,
       autopayEnrolled: customerAutopay.enrolled,
-      lines: rows.map(toCustomerInvoiceLine),
+      lines: doc.lines,
       chargeNow,
       // #7509: no Pay CTA unless the partner can actually take online payment.
-      payable: PAYABLE.has(inv.status) && Number(inv.balance) > 0
-        && await isPartnerOnlinePaymentAvailable(inv.partnerId),
+      // #9585: read on THIS handler's system-context connection — the default
+      // variant would open a second connection inside this open transaction.
+      payable: PAYABLE.has(inv.status) && checkoutCharge.kind === 'charge'
+        && await isPartnerOnlinePaymentAvailableOnCallerConnection(inv.partnerId),
       autopay: customerAutopay.enrolled || !autopayKnown ? null : await getInvoiceAutopayOffer(inv.orgId, inv.id),
       bankAutopay: autopayKnown ? await getBankAutopayOffer(inv.id,inv.orgId) : null,
-      branding: brandingBlock(inv, partner, brand),
+      branding: { ...doc.branding, partnerName: doc.branding.partnerName ?? 'Invoice' },
+      documentLocale: doc.documentLocale,
     };
   }));
   return c.json({ data });
@@ -203,14 +196,16 @@ invoicesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) =
 
 function brandingBlock(
   inv: { documentTheme: string | null; documentPageSize: string | null },
-  partner: { name: string; billingEmail: string | null; documentTheme: string | null; documentPageSize: string | null } | undefined,
+  partner: { name: string; billingEmail: string | null; documentTheme: string | null; documentPageSize: string | null; billingAddressCountry: string | null; settings: unknown } | undefined,
   brand: { logoUrl: string | null; primaryColor: string | null } | undefined,
 ) {
+  // #9676: org portal_branding wins; the partner's Branding settings fill the rest.
+  const docBrand = resolveDocumentBrand(brand, partner?.settings);
   return {
     partnerName: partner?.name ?? 'Invoice',
     contactEmail: partner?.billingEmail ?? null,
-    logoUrl: brand?.logoUrl ?? null,
-    primaryColor: brand?.primaryColor ?? null,
+    logoUrl: docBrand.logoUrl,
+    primaryColor: docBrand.primaryColor,
     // #6227: the invoice's issue-time snapshot (every non-draft invoice carries
     // one since 2026-10-29-100100), partner live values only as the fallback.
     ...resolveInvoicePresentation(inv, partner),
@@ -269,27 +264,52 @@ invoicesPublicRoutes.post('/:token/pay', zValidator('param', tokenParam), zValid
   if (await orgLinkGone(inv)) return c.json(PUBLIC_LINK_ORG_UNAVAILABLE, 410);
   if (await overPublicOpLimit('pay', inv.id, 10)) return c.json({ error: 'Too many requests', code: ERROR_CODES.RATE_LIMITED }, 429);
 
-  const returnBase = `${portalBase()}/invoice/return`;
   try {
     if('methodType' in body && body.methodType==='us_bank_account'){
       const result=body.phase==='setup'
         ? await startInvoiceBankSetup({invoiceId:inv.id,orgId:inv.orgId,terms:body,returnTo:'public',
-          ip:getTrustedClientIpOrUndefined(c)??null,userAgent:c.req.header('user-agent')??null})
+          ip:getTrustedClientIpOrUndefined(c)??null,userAgent:c.req.header('user-agent')??null,
+          linkResetBaseline:inv.publicLinkResetAt??null,linkTokenHashBaseline:inv.publicLinkTokenHash??null})
         : await collectAfterBankSetup({invoiceId:inv.id,orgId:inv.orgId,setupSessionId:body.setupSessionId!});
       if ('outcome' in result && result.outcome !== 'created') return c.json({error:'Payment has not started. Review the invoice payment status.',data:result,code:ERROR_CODES.CONFLICT},409);
       return c.json({data:result});
     }
+    // Only this browser's Checkout return is handed the invoice link. The
+    // cookie is sent only with an opened Checkout page: a refused Pay carries
+    // the same headers as an unknown link.
+    const returnBinding = prepareCheckoutReturnBinding(c);
     // The producer owns short committed contexts. Do not hide a caller's held
     // transaction with runOutsideDbContext: its Stripe guard must see it.
     const link = await createInvoicePayLink(inv.id, { userId: null, partnerId: null, accessibleOrgIds: [inv.orgId] }, {
-      successUrl: `${returnBase}?session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl: `${returnBase}?canceled=1&session_id={CHECKOUT_SESSION_ID}`,
-      idempotencySuffix: '_pub',
+      // Shared with the public quote accept's Sign & pay (#8231): one session
+      // family, so the two never mint competing sessions for the same charge.
+      ...publicInvoiceCheckoutUrls(),
       ...body, ip: getTrustedClientIpOrUndefined(c) ?? null, userAgent: c.req.header('user-agent') ?? null,
+    }, {
+      billingGate: false, linkResetBaseline: inv.publicLinkResetAt ?? null,
+      returnBindingHash: returnBinding.hash,
     });
+    returnBinding.setCookie();
     return c.json({ data: { url: link.url } });
   } catch (err) {
     if (err instanceof InvoiceServiceError) {
+      // The link was reset while this request ran: same answer as a dead link.
+      // The reason stays in the server log; the caller cannot tell it from an
+      // unknown or expired link.
+      if (err.code === 'INVOICE_LINK_RESET') {
+        console.warn('[invoicesPublic] pay refused: link reset during the request', { invoiceId: inv.id, code: err.code });
+        return c.json(invalidLink, 401);
+      }
+      // A reset that landed while Stripe opened the page ends that page and
+      // refuses it as "still being revoked". Answer the old link as a dead link
+      // too: it no longer opens the invoice, or it opens one reset since.
+      if (err.code === 'STRIPE_REVOCATION_PENDING') {
+        const now = await resolve(c.req.valid('param').token);
+        if (!now || (now.publicLinkResetAt?.getTime() ?? null) !== (inv.publicLinkResetAt?.getTime() ?? null)) {
+          console.warn('[invoicesPublic] pay refused: link reset during the request', { invoiceId: inv.id, code: err.code });
+          return c.json(invalidLink, 401);
+        }
+      }
       // Local compatibility translation until the shared autopay error mapper lands.
       if (('saveForAutopay' in body && body.saveForAutopay) && err.status === 404 && err.code === 'INVALID_STATE'
         && err.message === 'Automatic payments unavailable') {
@@ -336,8 +356,9 @@ invoicesPublicRoutes.post('/:token/autopay-confirmation', zValidator('param', to
 
 // POST /settle-return — verify-on-return WITHOUT the invoice token: the customer
 // lands on <portal>/invoice/return?session_id=cs_… after Checkout. The session
-// id (unguessable, ours, recent) is exchanged for settlement + the canonical
-// public URL so the browser can land back on the durable page. Idempotent.
+// id (unguessable, ours) is exchanged for settlement and, while the session is
+// fresh and unrevoked (checkoutReturnMayRevealLink), the canonical public URL
+// so the browser can land back on the durable page. Idempotent.
 invoicesPublicRoutes.post('/settle-return', zValidator('json', settleReturnSchema), async (c) => {
   applyPublicLinkHeaders(c);
   const { sessionId } = c.req.valid('json');
@@ -350,19 +371,9 @@ invoicesPublicRoutes.post('/settle-return', zValidator('json', settleReturnSchem
   // Phase 1 (short system context): authorize the session and gate the org.
   const pre = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     // The session must be one WE created — the mapping row is the authority.
-    const [mapping] = await db.select({
-      invoiceId: invoiceStripePayments.invoiceId,
-      status: invoiceStripePayments.status,
-      updatedAt: invoiceStripePayments.updatedAt,
-    }).from(invoiceStripePayments)
-      .where(and(
-        eq(invoiceStripePayments.stripeObjectId, sessionId),
-        eq(invoiceStripePayments.stripeObjectType, 'checkout_session'),
-      )).limit(1);
-    if (!mapping) return null;
-
-    const [inv] = await db.select().from(invoices).where(eq(invoices.id, mapping.invoiceId)).limit(1);
-    if (!inv) return null;
+    const found = await loadCheckoutReturn(sessionId);
+    if (!found) return null;
+    const { mapping, inv } = found;
 
     // Org-lifecycle gate, checked BEFORE settling: this handler has no token,
     // so the invoice row is the only thing that names the tenant. The gate
@@ -407,23 +418,33 @@ invoicesPublicRoutes.post('/settle-return', zValidator('json', settleReturnSchem
 
   // Phase 3 (short system context): the session-id → url exchange.
   //
-  // Bound it: a customer mid-flow (pending mapping), a settlement completed
-  // just now, or one recorded within the window may recover the page URL. A
-  // stale long-settled session may NOT — otherwise any old session id would
-  // remain a permanent url oracle.
-  const recent = mapping.status === 'pending'
-    || justSettled
-    || (mapping.updatedAt != null && Date.now() - mapping.updatedAt.getTime() <= SETTLE_RETURN_URL_WINDOW_MS);
+  // Bounded by checkoutReturnMayRevealLink: only a session that is still
+  // active, was opened recently, has not passed Stripe's expiry, and predates
+  // the invoice's latest link reset. Anything else gets settlement only, so a
+  // session id never becomes a lasting way to fetch the invoice's current link.
+  // The rule is re-checked right before the link is issued, under the invoice
+  // row lock: a reset or revocation can land while phase 2 waits on Stripe,
+  // and one racing the mint below must not hand back the link it issued.
+  //
+  // And only to the browser that pressed Pay: its return cookie must hash to
+  // the value stored with the session (checkoutReturnBinding). Another device,
+  // cleared cookies, or a session opened before browsers were bound gets
+  // settlement only. A reload in the same browser keeps working.
   let publicUrl: string | null = null;
-  if (recent) {
+  if (checkoutReturnFromBoundBrowser(c, mapping.checkoutReturnBindingHash) && checkoutReturnMayRevealLink(mapping, inv)) {
     try {
-      const link = await runOutsideDbContext(() => withSystemDbAccessContext(() => getOrMintInvoiceLink({
-        id: inv.id, dueDate: inv.dueDate,
-        publicLinkTokenHash: inv.publicLinkTokenHash,
-        publicLinkTokenCt: inv.publicLinkTokenCt,
-        publicLinkExpiresAt: inv.publicLinkExpiresAt,
-      })));
-      publicUrl = buildPublicInvoiceUrl(link.token);
+      publicUrl = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+        const fresh = await loadCheckoutReturn(sessionId, { lockInvoice: true });
+        if (!fresh || fresh.inv.id !== inv.id || fresh.mapping.checkoutReturnBindingHash !== mapping.checkoutReturnBindingHash
+          || !checkoutReturnMayRevealLink(fresh.mapping, fresh.inv)) return null;
+        const link = await getOrMintInvoiceLink({
+          id: fresh.inv.id, dueDate: fresh.inv.dueDate,
+          publicLinkTokenHash: fresh.inv.publicLinkTokenHash,
+          publicLinkTokenCt: fresh.inv.publicLinkTokenCt,
+          publicLinkExpiresAt: fresh.inv.publicLinkExpiresAt,
+        });
+        return buildPublicInvoiceUrl(link.token);
+      }));
     } catch (err) {
       console.error('[invoicesPublic] could not resolve public url on return', { invoiceId: inv.id, err });
     }

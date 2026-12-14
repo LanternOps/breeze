@@ -267,6 +267,61 @@ describe('assertQuoteSendGates requires an explicit action', () => {
 });
 
 /**
+ * Empty-quote gate (#9963): a quote with no customer-visible line items must
+ * never be sent — accepting it would convert to a $0 draft invoice. The gate
+ * lives in assertQuoteSendGates so /send, the scheduled-send fire path, the AI
+ * send tool and the on-behalf accept of a draft all refuse it, not only the UI.
+ */
+describe('assertQuoteSendGates empty-quote gate (#9963)', () => {
+  const draft = { id: 'q1', status: 'draft', depositType: 'none', depositPercent: null, taxRate: null, currencyCode: 'USD' } as never;
+  const visible = { quantity: '1', unitPrice: '100.00', taxable: true, customerVisible: true, recurrence: 'one_time', depositEligible: false };
+
+  it('refuses a send with no lines at all (422 QUOTE_EMPTY, actionable copy)', () => {
+    expect(() => assertQuoteSendGates(draft, [], [], [], 'send')).toThrow(
+      expect.objectContaining({ status: 422, code: 'QUOTE_EMPTY', message: 'Add at least one item before sending' }),
+    );
+  });
+
+  it('refuses when every line is internal-only (customerVisible false)', () => {
+    expect(() => assertQuoteSendGates(draft, [], [{ ...visible, customerVisible: false }] as never, [], 'send')).toThrow(
+      expect.objectContaining({ status: 422, code: 'QUOTE_EMPTY' }),
+    );
+  });
+
+  it('names the accept verb on the accept path', () => {
+    expect(() => assertQuoteSendGates(draft, [], [], [], 'accept')).toThrow(
+      expect.objectContaining({ status: 422, code: 'QUOTE_EMPTY', message: 'Add at least one item before accepting' }),
+    );
+  });
+
+  it('passes a quote with one customer-visible line', () => {
+    expect(() => assertQuoteSendGates(draft, [], [visible] as never, [], 'send')).not.toThrow();
+  });
+});
+
+describe('sendQuote empty-quote gate (#9963)', () => {
+  beforeEach(() => { results.length = 0; setCalls.length = 0; vi.clearAllMocks(); });
+
+  it('refuses to send a draft with no lines and claims nothing', async () => {
+    queueResult([{ id: 'q1' }]); // sendQuote: child row lock
+    queueResult([{
+      id: 'q1', orgId: 'org1', partnerId: 'p1', status: 'draft',
+      taxRate: null, depositType: 'none', depositPercent: null,
+    }]);
+    queueResult([]); // blocks
+    queueResult([]); // lines — none
+    queueResult([]); // no staged Pax8 order
+    queueResult([]); // no successor revision
+    queueResult([]); // getQuote: listQuoteOrders — order headers
+    queueResult([]); // getQuote: listQuoteOrders — order lines
+
+    await expect(sendQuote('q1', actor)).rejects.toMatchObject({ status: 422, code: 'QUOTE_EMPTY' });
+    // No draft→sent claim was written.
+    expect(setCalls.some((c) => c.status === 'sent')).toBe(false);
+  });
+});
+
+/**
  * Send-time deposit gate (Task 7): a deposit config can silently become
  * unsatisfiable while drafting (recomputeAndPersist stores NULL deposit_amount
  * in that case, per quoteService). sendQuote is the hard stop that keeps a
@@ -283,7 +338,9 @@ describe('sendQuote deposit validation', () => {
       taxRate: null, depositType: 'percent', depositPercent: '30.00',
     }]);
     queueResult([]); // blocks
-    queueResult([]); // lines — none at all, so dueOnAcceptanceTotal is $0
+    // One RECURRING visible line (the empty-quote gate, #9963, needs an item)
+    // and no one-time lines, so dueOnAcceptanceTotal is $0.
+    queueResult([{ line: { quantity: '1', unitPrice: '100.00', taxable: true, customerVisible: true, recurrence: 'monthly', depositEligible: false }, deviceGroup: null, site: null }]);
     queueResult([]); // no staged Pax8 order
     queueResult([]); // no successor revision
     queueResult([]); // getQuote: listQuoteOrders — order headers
@@ -674,7 +731,7 @@ describe('sendQuote email delivery status', () => {
     await (await sendQuote('q1', actor)).deliverEmail();
 
     // The From itself is now decided inside EmailService and pinned by
-    // email.golden.test.ts ('"Acme MSP via Breeze" <EMAIL_FROM address>' for
+    // email.golden.test.ts ('"Acme MSP" <EMAIL_FROM address>' for
     // quote.sent). What THIS site is responsible for is naming the purpose and
     // handing over the partner it already read.
     expect(sendEmailMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -694,10 +751,13 @@ describe('sendQuote email delivery status', () => {
     delete process.env.EMAIL_DOMAINS_PARTNER_ALLOWLIST;
     try {
       const envelope = sendEmailMock.mock.calls[0]![0] as {
-        purpose: 'quote.sent'; partnerId: string | null; partnerName?: string | null;
+        purpose: 'quote.sent'; trigger: 'internal' | 'external'; partnerId: string | null; partnerName?: string | null;
       };
+      // #12249: staff send it, so it spends the partner's own (internal) bucket.
+      expect(envelope.trigger).toBe('internal');
       const resolved = await resolveSender({
         purpose: envelope.purpose,
+        trigger: envelope.trigger,
         partnerId: envelope.partnerId,
         partnerName: envelope.partnerName,
         defaultFrom: 'Breeze <no-reply@test.example>',
@@ -1169,7 +1229,7 @@ describe('sendQuote presentation snapshot', () => {
 
 /**
  * #6232 — the send-time `terms` stamp must use the SAME three-level footer chain
- * (quote.terms → partners.invoiceFooter → portal_branding.footerText) as every
+ * (quote.terms → portal_branding.footerText → partners.invoiceFooter, #7510) as every
  * render path (resolveDocumentFooter). A two-level stamp left a sent quote with
  * no partner footer following later portal-footer edits instead of freezing.
  */
@@ -1228,8 +1288,14 @@ describe('sendQuote footer stamp (#6232)', () => {
     expect(claimSet().terms).toBe('Portal footer');
   });
 
-  it('prefers the partner footer over the portal-branding footer', async () => {
+  it('prefers the org (portal-branding) footer over the partner default (#7510)', async () => {
     queueSendPath(baseQuote, partner('Partner footer'), 'Portal footer');
+    await sendQuote('q1', actor);
+    expect(claimSet().terms).toBe('Portal footer');
+  });
+
+  it('freezes the partner footer when the org sets none', async () => {
+    queueSendPath(baseQuote, partner('Partner footer'), null);
     await sendQuote('q1', actor);
     expect(claimSet().terms).toBe('Partner footer');
   });
@@ -1257,7 +1323,7 @@ describe('sendQuote footer stamp (#6232)', () => {
   });
 
   it('renders the send-time emailed PDF with the frozen footer, not a two-level live chain', async () => {
-    queueSendPath(baseQuote, partner('Partner footer'), 'Portal footer');
+    queueSendPath(baseQuote, partner('Partner footer'), null);
     await (await sendQuote('q1', actor)).deliverEmail();
     expect(capturedPdfArgs).not.toBeNull();
     // renderQuotePdf(quote, blocks, lines, loadImage, branding, ...) — the
@@ -1424,11 +1490,15 @@ describe('sendQuote contract-variable gate', () => {
     billingAddressPostalCode: '89501', billingAddressCountry: 'US',
   };
 
+  // The empty-quote gate (#9963) runs before the contract-variable gate, so the
+  // variable-gate cases carry one customer-visible item.
+  const visibleLineRow = { line: { quantity: '1', unitPrice: '100.00', taxable: false, customerVisible: true, recurrence: 'one_time', depositEligible: false, lineTotal: '100.00' }, deviceGroup: null, site: null };
+
   it('blocks send with the unresolved (manual) variable name when a contract block variable is unfilled', async () => {
     queueResult([{ id: 'q1' }]);             // sendQuote: child row lock
     queueResult([baseQuote]);              // getQuote: quote
     queueResult([contractBlock({})]);       // getQuote: blocks — governing_state left blank
-    queueResult([]);                        // getQuote: lines
+    queueResult([visibleLineRow]);          // getQuote: lines — one item, so the empty-quote gate passes
     queueResult([]);                        // getQuote: no staged Pax8 order
     queueResult([]);                        // getQuote: no successor revision
     queueResult([]); // getQuote: listQuoteOrders — order headers
@@ -1450,7 +1520,7 @@ describe('sendQuote contract-variable gate', () => {
     queueResult([{ id: 'q1' }]); // sendQuote: child row lock
     queueResult([baseQuote]);
     queueResult([contractBlock({})]);
-    queueResult([]);
+    queueResult([visibleLineRow]);
     queueResult([]); // getQuote: no staged Pax8 order
     queueResult([]); // getQuote: no successor revision
     queueResult([]); // getQuote: listQuoteOrders — order headers

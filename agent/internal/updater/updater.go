@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -20,11 +19,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/agentfile"
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/hostpolicy"
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/netpolicy"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 	"github.com/breeze-rmm/agent/internal/secmem"
+	"github.com/breeze-rmm/agent/pkg/httpguard"
 )
 
 var log = logging.L("updater")
@@ -70,6 +72,13 @@ type Config struct {
 	// key set. Construction sites copy it from config.Config alongside
 	// PinnedManifestPubKeys.
 	RequireManifestSigningKeyID bool
+
+	// TempDir, when non-empty, is the directory downloaded artifacts are
+	// written to (os.CreateTemp's dir argument). Empty means the OS temp dir.
+	// The watchdog install reconcile points it at a private, root-owned
+	// per-attempt directory so the verified file it later executes is never
+	// in a world-writable location.
+	TempDir string
 }
 
 // Updater handles agent auto-updates
@@ -84,6 +93,8 @@ type Updater struct {
 	// handle. The failure mode is closed: client is nil whenever clientErr
 	// is set, and every download entry point checks clientErr first.
 	clientErr error
+	// signedPkgSize belongs to the per-install copy populated from a verified manifest.
+	signedPkgSize int64
 }
 
 // New creates a new Updater. The returned client enforces netpolicy on every
@@ -583,6 +594,12 @@ func (u *Updater) expectedReleaseAssetNames() map[string]struct{} {
 		return map[string]struct{}{
 			fmt.Sprintf("breeze-agent-%s-%s%s", runtime.GOOS, runtime.GOARCH, suffix): {},
 		}
+	case "isolation-recovery":
+		suffix := ""
+		if runtime.GOOS == "windows" {
+			suffix = ".exe"
+		}
+		return map[string]struct{}{fmt.Sprintf("breeze-isolation-recovery-%s-%s%s", runtime.GOOS, runtime.GOARCH, suffix): {}}
 	case "helper":
 		switch runtime.GOOS {
 		case "windows":
@@ -663,6 +680,14 @@ func pkgAssetName() string {
 // .pkg being added) — so the caller falls back to verified-binary replacement
 // rather than installing bytes never bound to the signed trust root.
 func pkgAssetChecksum(verifiedManifest []byte, version string) (string, error) {
+	return releaseAssetChecksum(verifiedManifest, version, pkgAssetName())
+}
+
+// releaseAssetChecksum returns the SHA-256 that an already-verified release
+// artifact manifest lists for asset name at release version. It fails closed
+// on a different release, a missing entry, a disallowed edition, or a
+// malformed checksum.
+func releaseAssetChecksum(verifiedManifest []byte, version, name string) (string, error) {
 	var manifest releaseArtifactManifest
 	if err := json.Unmarshal(verifiedManifest, &manifest); err != nil {
 		return "", fmt.Errorf("invalid release artifact manifest JSON: %w", err)
@@ -673,7 +698,6 @@ func pkgAssetChecksum(verifiedManifest []byte, version string) (string, error) {
 	if !releaseTagMatchesVersion(manifest.Release, version) {
 		return "", fmt.Errorf("release artifact manifest version mismatch: expected %s, got %s", version, manifest.Release)
 	}
-	name := pkgAssetName()
 	for i := range manifest.Assets {
 		if manifest.Assets[i].Name != name {
 			continue
@@ -836,31 +860,31 @@ func (u *Updater) requireSigningKeyID() bool {
 func (u *Updater) verifyManifestSignature(payload, signature []byte, signingKeyID string) error {
 	keyed, unkeyed, err := u.manifestTrustKeys()
 	if err != nil {
-		return err
+		return asTrustError(ErrManifestKey, err)
 	}
 
 	if id := strings.TrimSpace(signingKeyID); id != "" {
 		// Never echo an unvalidated ID: it is control-plane supplied and
 		// reaches log lines through the caller's error reporting.
 		if !config.ValidManifestKeyID(id) {
-			return fmt.Errorf("update manifest signing key id is malformed")
+			return trustErrorf(ErrManifestKey, "update manifest signing key id is malformed")
 		}
 		key, ok := keyed[id]
 		if !ok {
-			return fmt.Errorf("unknown update manifest signing key id %q", id)
+			return trustErrorf(ErrManifestKey, "unknown update manifest signing key id %q", id)
 		}
 		if !ed25519.Verify(key, payload, signature) {
-			return fmt.Errorf("update manifest signature verification failed for signing key id %q", id)
+			return trustErrorf(ErrManifestSignature, "update manifest signature verification failed for signing key id %q", id)
 		}
 		return nil
 	}
 
 	if u.requireSigningKeyID() {
-		return fmt.Errorf("manifest signing key ID required")
+		return trustErrorf(ErrManifestKey, "manifest signing key ID required")
 	}
 
 	if len(keyed) == 0 && len(unkeyed) == 0 {
-		return fmt.Errorf("no trusted update manifest public keys configured")
+		return trustErrorf(ErrManifestKey, "no trusted update manifest public keys configured")
 	}
 
 	for _, key := range keyed {
@@ -879,7 +903,7 @@ func (u *Updater) verifyManifestSignature(payload, signature []byte, signingKeyI
 			return nil
 		}
 	}
-	return fmt.Errorf("update manifest signature verification failed")
+	return ErrManifestSignature
 }
 
 func normalizePreflightErr(err error) error {
@@ -901,12 +925,47 @@ func normalizePreflightErr(err error) error {
 	return err
 }
 
+// UpdateMarkerName is the transient marker in config.ConfigDir() that the
+// updater writes, holding the target version, just before it hands off to a
+// restart. The next agent start consumes it (heartbeat/update_outcome.go).
+const UpdateMarkerName = ".update-restart"
+
+// UpdateHelperFailureLogPrefix names the Windows restart helper's failure log,
+// ${env:TEMP}\<prefix><stamp>.log (buildRestartScript). The heartbeat reads it
+// after a swap that did not take (#9751), so both sides use this constant.
+const UpdateHelperFailureLogPrefix = "breeze-update-failure-"
+
+// updateMarkerPath is the marker location; a test seam.
+var updateMarkerPath = func() string { return filepath.Join(config.ConfigDir(), UpdateMarkerName) }
+
 // writeUpdateMarker creates a transient file that tells the new process
-// to skip startup jitter and send an immediate heartbeat.
+// to skip startup jitter and send an immediate heartbeat, and lets it check
+// whether the update took effect (#9751).
 func writeUpdateMarker(version string) {
-	markerPath := filepath.Join(config.ConfigDir(), ".update-restart")
+	markerPath := updateMarkerPath()
 	if err := os.WriteFile(markerPath, []byte(version), 0600); err != nil {
-		log.Warn("failed to write update marker", "path", markerPath, "error", err.Error())
+		log.Warn("failed to write update marker; the next start cannot tell whether this update took effect",
+			"path", markerPath, "targetVersion", version, "error", err.Error())
+	}
+}
+
+// updateMarkerTxn removes the marker an update wrote when that update then
+// returns an error without handing off to a restart. A marker left behind would
+// make the next, unrelated start (crash, reboot) report this version as a swap
+// that did not take effect and latch it (#9751), and skip its startup jitter.
+type updateMarkerTxn struct{ written bool }
+
+func (m *updateMarkerTxn) write(version string) {
+	writeUpdateMarker(version)
+	m.written = true
+}
+
+// abandonOnError removes the marker when err is non-nil and this update wrote
+// one. A marker it did not write (another component's update) is left alone.
+func (m *updateMarkerTxn) abandonOnError(err error) {
+	if err != nil && m.written {
+		removeUpdateMarker()
+		m.written = false
 	}
 }
 
@@ -924,7 +983,7 @@ func writeUpdateMarker(version string) {
 // wrote. The cost is bounded to that restart losing its jitter skip; the
 // write-side of the same race predates this function.
 func removeUpdateMarker() {
-	markerPath := filepath.Join(config.ConfigDir(), ".update-restart")
+	markerPath := updateMarkerPath()
 	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
 		log.Warn("failed to remove update marker", "path", markerPath, "error", err.Error())
 	}
@@ -983,7 +1042,12 @@ func (u *Updater) UpdateToWithOptions(version string, opts UpdateOptions) error 
 // updateTo is the unexported implementation shared by UpdateTo and
 // UpdateToWithOptions. opts.UserHelper, when non-nil, is threaded through to
 // RestartWithHelper on Windows.
-func (u *Updater) updateTo(version string, opts UpdateOptions) error {
+func (u *Updater) updateTo(version string, opts UpdateOptions) (retErr error) {
+	var marker updateMarkerTxn
+	defer func() { marker.abandonOnError(retErr) }()
+	if err := checkIsolationCompanions(opts); err != nil {
+		return err
+	}
 	log.Info("starting update", "targetVersion", version)
 
 	// Pre-flight: verify we can write to the binary's directory.
@@ -1008,6 +1072,17 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) error {
 		return fmt.Errorf("checksum verification failed: %w", err)
 	}
 
+	if err := checkIsolationCompanions(opts); err != nil {
+		removeCleanup(tempPath)
+		return err
+	}
+
+	// Refuse legacy size-less artifacts if containment began during download.
+	if err := verifyIsolationSize(tempPath, manifest.Size); err != nil {
+		removeCleanup(tempPath)
+		return err
+	}
+
 	// 3. Backup current binary
 	if err := u.backupCurrentBinary(); err != nil {
 		removeCleanup(tempPath)
@@ -1018,7 +1093,11 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) error {
 	//    The script handles: stop service -> copy new binary -> start service.
 	//    The agent exits normally after spawning the script.
 	if runtime.GOOS == "windows" {
-		writeUpdateMarker(version)
+		if err := u.checkIsolationInstall(tempPath, &manifest, opts); err != nil {
+			removeCleanup(tempPath)
+			return err
+		}
+		marker.write(version)
 		// User-helper and backup swaps are wired in by the heartbeat-layer
 		// caller (heartbeat.doUpgrade), not here — the updater package is
 		// component-agnostic, and downloading a second component requires
@@ -1060,11 +1139,12 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) error {
 	//    root. (issue: macOS update RCE.)
 	if runtime.GOOS == "darwin" {
 		defer removeCleanup(tempPath)
-		writeUpdateMarker(version)
+		marker.write(version)
+		pkgUpdater := u.withVerifiedPkgSize(manifestPayload)
 		pkgChecksum, pkgErr := pkgAssetChecksum(manifestPayload, version)
 		if pkgErr != nil {
 			log.Warn("signed .pkg checksum unavailable, falling back to verified-binary replacement", "error", pkgErr.Error())
-		} else if installErr := u.installViaPkg(version, pkgChecksum); installErr != nil {
+		} else if installErr := pkgUpdater.installViaPkg(version, pkgChecksum); installErr != nil { //nolint:staticcheck // SA4023: unreachable on Windows, where installViaPkg is an always-error stub.
 			// installViaPkg downloads the signed .pkg (pkg_darwin.go), so this
 			// error chain can be a *url.Error carrying the presigned asset URL.
 			key, value := SafeDownloadErrorFields(installErr)
@@ -1087,6 +1167,9 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) error {
 	}
 
 	// 6. Non-macOS or pkg fallback: replace binary inline and restart
+	if err := u.checkIsolationInstall(tempPath, &manifest, opts); err != nil {
+		return err
+	}
 	if err := u.replaceBinary(tempPath); err != nil {
 		if isCodeSignatureErr(err) {
 			// The darwin branch above already wrote the update marker before
@@ -1123,7 +1206,7 @@ func (u *Updater) updateTo(version string, opts UpdateOptions) error {
 		}
 	}
 
-	writeUpdateMarker(version)
+	marker.write(version)
 	if err := Restart(); err != nil {
 		if rbErr := u.Rollback(); rbErr != nil {
 			log.Error("rollback also failed after restart error", "restartError", err, "rollbackError", rbErr)
@@ -1168,7 +1251,7 @@ func (u *Updater) parseDownloadInfo(resp *http.Response) (downloadInfo, error) {
 			return downloadInfo{}, fmt.Errorf("download info missing url or checksum")
 		}
 		if info.Manifest == "" || info.ManifestSignature == "" {
-			return downloadInfo{}, fmt.Errorf("download info missing signed release manifest")
+			return downloadInfo{}, trustErrorf(ErrManifestSignature, "download info missing signed release manifest")
 		}
 		return info, nil
 
@@ -1205,14 +1288,14 @@ func (u *Updater) parseDownloadInfo(resp *http.Response) (downloadInfo, error) {
 		}
 
 	default:
-		return downloadInfo{}, fmt.Errorf("download info request failed with status %d", resp.StatusCode)
+		return downloadInfo{}, httpStatusErrorf(resp.StatusCode, "download info request failed with status %d", resp.StatusCode)
 	}
 }
 
 func (u *Updater) verifyUpdateManifest(info downloadInfo, version string) (updateManifest, error) {
 	signature, err := base64.StdEncoding.DecodeString(info.ManifestSignature)
 	if err != nil || len(signature) != ed25519.SignatureSize {
-		return updateManifest{}, fmt.Errorf("invalid update manifest signature encoding")
+		return updateManifest{}, trustErrorf(ErrManifestSignature, "invalid update manifest signature encoding")
 	}
 
 	payload := []byte(info.Manifest)
@@ -1357,6 +1440,10 @@ func (u *Updater) DownloadBinary(version string) (string, error) {
 		removeCleanup(tempPath)
 		return "", fmt.Errorf("checksum verification failed: %w", err)
 	}
+	if err := verifyIsolationSize(tempPath, manifest.Size); err != nil {
+		removeCleanup(tempPath)
+		return "", err
+	}
 	return tempPath, nil
 }
 
@@ -1491,6 +1578,14 @@ func (u *Updater) downloadBinary(version string) (string, updateManifest, []byte
 
 	manifest, err := u.verifyUpdateManifest(info, version)
 	if err != nil {
+		// Every verifyUpdateManifest failure is a trust decision about this
+		// release (bad/absent signature, or signed content that does not
+		// describe the requested artifact). Key-set problems are already
+		// tagged ErrManifestKey; tag the rest so callers can classify them as
+		// permanent without matching text.
+		if !errors.Is(err, ErrManifestKey) {
+			err = asTrustError(ErrManifestSignature, err)
+		}
 		return "", updateManifest{}, nil, err
 	}
 	// info.Manifest is now signature-verified; capture it for the macOS .pkg
@@ -1499,10 +1594,10 @@ func (u *Updater) downloadBinary(version string) (string, updateManifest, []byte
 
 	// Step 2: Download the actual binary from the manifest URL. info.URL may
 	// be cross-origin from the configured control plane (a signed manifest
-	// legitimately points at a public CDN); downloadFromURL no longer
-	// enforces an origin match itself — destination safety (scheme, dial-time
-	// address, redirect chain, credential stripping) is u.client's job alone,
-	// via the netpolicy.Policy built in updaterPolicy.
+	// legitimately points at a public CDN); downloadFromURL sends the agent
+	// credential only to a control-plane origin, and the rest of destination
+	// safety (scheme, dial-time address, redirect chain, credential stripping)
+	// is u.client's job, via the netpolicy.Policy built in updaterPolicy.
 	tempPath, err := u.downloadFromURL(info.URL)
 	if err != nil {
 		return "", updateManifest{}, nil, err
@@ -1515,7 +1610,7 @@ func (u *Updater) downloadBinary(version string) (string, updateManifest, []byte
 		}
 		if stat.Size() != manifest.Size {
 			removeCleanup(tempPath)
-			return "", updateManifest{}, nil, fmt.Errorf("downloaded binary size mismatch: expected %d, got %d", manifest.Size, stat.Size())
+			return "", updateManifest{}, nil, trustErrorf(ErrChecksumMismatch, "downloaded binary size mismatch: expected %d, got %d", manifest.Size, stat.Size())
 		}
 	}
 
@@ -1537,40 +1632,57 @@ func (u *Updater) verifyChecksum(path, expectedChecksum string) error {
 
 	actualChecksum := hex.EncodeToString(hasher.Sum(nil))
 	if actualChecksum != expectedChecksum {
-		return fmt.Errorf("checksum mismatch: expected %s, got %s", expectedChecksum, actualChecksum)
+		return fmt.Errorf("%w: expected %s, got %s", ErrChecksumMismatch, expectedChecksum, actualChecksum)
 	}
 
 	return nil
 }
 
-// backupCurrentBinary creates a backup of the current binary
+// backupCurrentBinary creates a backup of the current binary. The copy is
+// written to a new file created exclusively under a random name beside the
+// backup (it never opens an existing name, so never a link), its mode is set
+// through that handle, and it is then renamed over the backup path; a rename
+// replaces whatever name is there, a link included, without following it.
 func (u *Updater) backupCurrentBinary() error {
-	// Remove old backup if exists
-	removeCleanup(u.config.BackupPath)
-
-	// Copy current binary to backup
 	src, err := os.Open(u.config.BinaryPath)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-
-	dst, err := os.Create(u.config.BackupPath)
+	info, err := src.Stat()
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
 
+	dst, err := os.CreateTemp(filepath.Dir(u.config.BackupPath), ".breeze-agent-backup-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := dst.Name()
+	ok := false
+	defer func() {
+		_ = dst.Close()
+		if !ok {
+			removeCleanup(tmp)
+		}
+	}()
 	if _, err := io.Copy(dst, src); err != nil {
 		return err
 	}
-
-	// Copy permissions
-	info, err := os.Stat(u.config.BinaryPath)
-	if err != nil {
+	if err := dst.Chmod(info.Mode()); err != nil {
 		return err
 	}
-	return os.Chmod(u.config.BackupPath, info.Mode())
+	if err := dst.Sync(); err != nil {
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, u.config.BackupPath); err != nil {
+		return err
+	}
+	ok = true
+	return nil
 }
 
 // verifyStagedBinarySignature checks that a binary staged for installation
@@ -1596,7 +1708,7 @@ func defaultStagedSignatureCheck(path string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
-	out, err := exec.Command("codesign", "--verify", "--verbose", path).CombinedOutput()
+	out, err := procspawn.Command("codesign", "--verify", "--verbose", path).CombinedOutput()
 	if err == nil {
 		return nil
 	}
@@ -1684,6 +1796,11 @@ func (u *Updater) replaceBinary(newPath string) error {
 // temp file. Used by dev_push when updating a non-agent binary (e.g. the
 // desktop helper) so the updater's automatic replace+restart flow is skipped.
 func (u *Updater) DownloadAndVerify(url, expectedChecksum string) (string, error) {
+	// Only a caller-supplied checksum, never a signed manifest (helper
+	// dev-pushes): containment refuses it, as it does UpdateFromURL.
+	if isolationActive() {
+		return "", ErrUpdateBlockedByIsolation
+	}
 	tempPath, err := u.downloadFromURL(url)
 	if err != nil {
 		return "", fmt.Errorf("failed to download binary: %w", err)
@@ -1707,6 +1824,10 @@ func (u *Updater) DownloadAndVerify(url, expectedChecksum string) (string, error
 // u.extras, which was a real footgun for any future dev-push surface that
 // shared an Updater instance with the heartbeat upgrade path.
 func (u *Updater) UpdateFromURL(rawURL, expectedChecksum string, opts UpdateOptions) error {
+	// This path has only a caller-supplied checksum, never a signed manifest.
+	if isolationActive() {
+		return ErrUpdateBlockedByIsolation
+	}
 	lease, ok := TryBeginProcessMutation("agent-dev-update")
 	if !ok {
 		return ErrProcessMutationInProgress
@@ -1745,6 +1866,11 @@ func (u *Updater) UpdateFromURL(rawURL, expectedChecksum string, opts UpdateOpti
 		return fmt.Errorf("checksum verification failed: %w", err)
 	}
 
+	if isolationActive() {
+		removeCleanup(tempPath)
+		return ErrUpdateBlockedByIsolation
+	}
+
 	// 3. Backup current binary
 	if err := u.backupCurrentBinary(); err != nil {
 		removeCleanup(tempPath)
@@ -1753,6 +1879,10 @@ func (u *Updater) UpdateFromURL(rawURL, expectedChecksum string, opts UpdateOpti
 
 	// 4. Windows: spawn helper script for binary swap
 	if runtime.GOOS == "windows" {
+		if err := u.checkIsolationInstall(tempPath, nil, opts); err != nil {
+			removeCleanup(tempPath)
+			return err
+		}
 		if err := RestartWithHelper(BinaryPair{Temp: tempPath, Target: u.config.BinaryPath}, opts.UserHelper, opts.Backup); err != nil {
 			removeCleanup(tempPath)
 			if rbErr := u.Rollback(); rbErr != nil {
@@ -1765,6 +1895,9 @@ func (u *Updater) UpdateFromURL(rawURL, expectedChecksum string, opts UpdateOpti
 
 	// 5. Non-Windows: replace binary inline and restart
 	defer removeCleanup(tempPath)
+	if err := u.checkIsolationInstall(tempPath, nil, opts); err != nil {
+		return err
+	}
 	if err := u.replaceBinary(tempPath); err != nil {
 		if isCodeSignatureErr(err) {
 			logCodeSignatureRejection("", err)
@@ -1791,15 +1924,25 @@ func (u *Updater) UpdateFromURL(rawURL, expectedChecksum string, opts UpdateOpti
 	return nil
 }
 
+// sendsCredentialTo reports whether rawURL has the origin (scheme, host and
+// port) of the configured primary or backup control plane. Only those
+// requests carry the agent credential.
+func (u *Updater) sendsCredentialTo(rawURL string) bool {
+	if httpguard.SameOrigin(rawURL, u.serverURL()) {
+		return true
+	}
+	return u.config != nil && httpguard.SameOrigin(rawURL, u.config.BackupServerURL)
+}
+
 // downloadFromURL downloads a binary directly from the given URL to a temp
 // file. rawURL may be cross-origin from the configured control plane — the
 // signed-manifest flow legitimately follows a control-plane URL to a public
-// CDN — so this method does NOT compare origins itself. All destination
-// safety (scheme, dial-time address, redirect chain, credential stripping on
-// origin change) is enforced by u.client, which netpolicy.NewClient built
-// from updaterPolicy(u.config); this is the single, dial-time-authoritative
-// check. A local host/scheme comparison here would be redundant at best and
-// a silent divergence risk at worst — removed, not duplicated (#SSRF-AGENT-001).
+// CDN, and a helper dev push supplies its own URL. The agent credential is
+// attached only when rawURL is a control-plane origin (sendsCredentialTo);
+// the download route does not require it. The rest of destination safety
+// (scheme, dial-time address, redirect chain, credential stripping on origin
+// change) is enforced by the netpolicy client. During containment,
+// artifactRequest additionally restricts every hop to control-plane hosts.
 func (u *Updater) downloadFromURL(rawURL string) (string, error) {
 	if err := u.checkClient(); err != nil {
 		return "", err
@@ -1812,19 +1955,23 @@ func (u *Updater) downloadFromURL(rawURL string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid download URL: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+u.config.AuthToken.Reveal())
+	if u.sendsCredentialTo(rawURL) {
+		req.Header.Set("Authorization", "Bearer "+u.config.AuthToken.Reveal())
+	}
 
-	resp, err := u.client.Do(req)
+	resp, err := u.artifactRequest(req)
 	if err != nil {
 		return "", fmt.Errorf("failed to download binary: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("binary download failed with status %d", resp.StatusCode)
+		return "", httpStatusErrorf(resp.StatusCode, "binary download failed with status %d", resp.StatusCode)
 	}
 
-	tempFile, err := os.CreateTemp("", "breeze-agent-dev-*")
+	// TempDir (when set) keeps the artifact inside a caller-owned private
+	// directory; "" is the OS temp dir, as before.
+	tempFile, err := os.CreateTemp(u.config.TempDir, "breeze-agent-dev-*")
 	if err != nil {
 		return "", err
 	}
@@ -1882,26 +2029,27 @@ func removeCleanup(path string) {
 	}
 }
 
-// Rollback restores the backup binary
+// Rollback restores the backup binary. The backup is restored only when it
+// is the agent's own regular file with one name (agentfile.Open: not a link,
+// owned by the account the agent runs as), and it is copied through the
+// handle that was checked.
 func (u *Updater) Rollback() error {
 	log.Info("rolling back to previous version")
 
-	if _, err := os.Stat(u.config.BackupPath); os.IsNotExist(err) {
+	src, _, err := agentfile.Open(u.config.BackupPath)
+	if os.IsNotExist(err) {
 		return fmt.Errorf("no backup found at %s", u.config.BackupPath)
 	}
+	if err != nil {
+		return fmt.Errorf("backup at %s not restored: %w", u.config.BackupPath, err)
+	}
+	defer func() { _ = src.Close() }()
 
 	// On Unix, unlink the current binary before writing the backup.
 	// Same reason as replaceBinary: avoid ETXTBSY on a running executable.
 	if runtime.GOOS != "windows" {
 		os.Remove(u.config.BinaryPath)
 	}
-
-	// Copy backup to current location
-	src, err := os.Open(u.config.BackupPath)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
 
 	dst, err := os.Create(u.config.BinaryPath)
 	if err != nil {

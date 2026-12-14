@@ -10,11 +10,13 @@ import {
   oauthClientBlocks,
   oauthClients,
   oauthGrants,
+  organizations,
   servicePrincipals,
   users,
 } from '../db/schema';
 import type { AuthContext, PrincipalKind } from '../middleware/auth';
 import { validateApiKeyScopeDelegation } from './apiKeyScopes';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 import { resolveEffectiveAgent } from './aiAgents/effectivePolicy';
 import { canAccessOrg, getUserPermissions, hasPermission, type UserPermissions } from './permissions';
 import {
@@ -95,6 +97,8 @@ export interface LiveApiKeyAuthorization {
   principalType: string;
   principalId: string | null;
   createdBy: string;
+  /** The type of the organization that owns the key. */
+  ownerOrgType: string | null;
 }
 
 export interface LiveServicePrincipalAuthorization {
@@ -156,6 +160,7 @@ export type RecoveryAuthorizationErrorCode =
   | 'principal_disabled'
   | 'principal_expired'
   | 'principal_tenant_mismatch'
+  | 'principal_org_managed'
   | 'delegation_scope_denied'
   | 'base_permission_denied'
   | 'system_reason_not_allowed'
@@ -386,6 +391,11 @@ async function rehydrateKnownSubject(
       if (key.expiresAt && key.expiresAt <= deps.now()) {
         throw new RecoveryAuthorizationDeniedError('principal_expired');
       }
+      // A key owned by an org Breeze manages (Quick Support, the holding org) is
+      // refused at request time (apiKeyAuth); queued work it started is too.
+      if (managedOrgRefusalForType(key.ownerOrgType)) {
+        throw new RecoveryAuthorizationDeniedError('principal_org_managed');
+      }
       requireDelegatedScope(key.scopes, intent);
 
       if (key.principalType === 'service') {
@@ -582,6 +592,9 @@ function stablePrincipalFor(auth: AuthContext): {
       return { kind: 'system', id: auth.principal.reason };
     case 'unknown':
       throw new RecoveryAuthorizationDeniedError('unknown_principal');
+    // Tool catalog W04 (#5219): no rehydration path exists for a flow run (the
+    // persisted vocabulary has no flow kind, and a run id is not an agent run).
+    case 'flow':
     case 'agent':
     case 'helper':
       throw new RecoveryAuthorizationDeniedError('principal_kind_not_supported');
@@ -740,7 +753,10 @@ export const defaultRecoveryAuthorizationSubjectDependencies: RecoveryAuthorizat
         principalType: apiKeys.principalType,
         principalId: apiKeys.principalId,
         createdBy: apiKeys.createdBy,
-      }).from(apiKeys).where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId))).limit(1);
+        ownerOrgType: organizations.type,
+      }).from(apiKeys)
+        .leftJoin(organizations, eq(organizations.id, apiKeys.orgId))
+        .where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId))).limit(1);
       return row ? { ...row, scopes: row.scopes ?? [] } : null;
     });
   },

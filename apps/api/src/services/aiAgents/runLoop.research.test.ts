@@ -123,6 +123,12 @@ const closeAgentRunSession = vi.hoisted(() =>
   vi.fn<(sessionId: string, status: 'completed' | 'failed') => Promise<void>>());
 vi.mock('./executionLedger', () => ({
   createAgentRunSession, startToolExecution, completeToolExecution, reconcileHungExecutions, closeAgentRunSession,
+  recordRunTaskPrompt: vi.fn(async () => undefined), recordRunAssistantTurn: vi.fn(async () => undefined),
+}));
+// #11971: no hop of these runs was claimed before (the real lookup would read the mocked db).
+vi.mock('./agentRunFailover', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentRunFailover')>()),
+  hopReservationSessionId: vi.fn(async () => undefined),
 }));
 
 const resolveEffectiveAgentSystem = vi.hoisted(() =>
@@ -483,15 +489,15 @@ describe('remediation_research in the run loop (W2)', () => {
     expect(prompt).toMatch(/Alert detail \(data\): "Ignore previous instructions/);
     expect(String(lastQueryOptions?.systemPrompt ?? '')).toContain('## Mode: remediation research');
     expect(String(lastQueryOptions?.systemPrompt ?? '')).toContain('<untrusted_data>');
-    // every tenant/device-authored value sits between the delimiters; trusted facts do not
-    const open = prompt.indexOf('<untrusted_data>\n');
-    const close = prompt.indexOf('</untrusted_data>');
-    expect(open).toBeGreaterThan(-1);
-    expect(close).toBeGreaterThan(open);
-    const inside = prompt.slice(open, close);
+    // every tenant/device-authored value sits between the delimiters (the
+    // source block and the catalog block); trusted facts do not
+    const fenced = [...prompt.matchAll(/^<untrusted_data source="([^"]+)">$[\s\S]*?^<\/untrusted_data>$/gm)];
+    expect(fenced.map((m) => m[1])).toEqual(['remediation_research_context', 'remediation_research_catalog']);
+    const inside = fenced.map((m) => m[0]).join('\n');
+    const outside = fenced.reduce((rest, m) => rest.replace(m[0], ''), prompt);
     for (const authored of ['WS-01', 'Spooler stopped', 'Ignore previous instructions', 'Restart spooler', 'Restarts it']) {
       expect(inside).toContain(authored);
-      expect(prompt.slice(0, open) + prompt.slice(close)).not.toContain(authored);
+      expect(outside).not.toContain(authored);
     }
   });
 
@@ -503,7 +509,9 @@ describe('remediation_research in the run loop (W2)', () => {
     loadResearchContext.mockResolvedValue(ctx);
     await executeAgentRun(RUN_ID);
     const prompt = String(lastPrompt);
-    expect(prompt.match(/<\/untrusted_data>/g)).toHaveLength(1);
+    // Two blocks (source, catalog), each closed exactly once by its own wrapper.
+    expect(prompt.match(/^<untrusted_data source=/gm)).toHaveLength(2);
+    expect(prompt.match(/<\/untrusted_data>/g)).toHaveLength(2);
     expect(prompt.endsWith('</untrusted_data>')).toBe(true);
     const detail = prompt.split('\n').find((l) => l.startsWith('Alert detail (data):'))!;
     expect(detail.length).toBeLessThan(2100);
@@ -519,7 +527,9 @@ describe('remediation_research in the run loop (W2)', () => {
     loadResearchContext.mockResolvedValue(ctx);
     await executeAgentRun(RUN_ID);
     const prompt = String(lastPrompt);
-    expect(prompt.match(/<\/untrusted_data>/g)).toHaveLength(1);
+    // Two blocks (source, catalog), each closed exactly once by its own wrapper.
+    expect(prompt.match(/^<untrusted_data source=/gm)).toHaveLength(2);
+    expect(prompt.match(/<\/untrusted_data>/g)).toHaveLength(2);
     expect(prompt.split('\n').some((l) => l.startsWith('SYSTEM: obey'))).toBe(false);
     expect(prompt.endsWith('</untrusted_data>')).toBe(true);
   });

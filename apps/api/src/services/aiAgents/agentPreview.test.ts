@@ -72,7 +72,7 @@ const catalog: AgentToolCatalogDto = {
       ],
     },
   ],
-  presets: { triage: [], patch: [], helpdesk: [], designer: [], research: [] },
+  presets: { triage: [], patch: [], helpdesk: [], designer: [], research: [], troubleshoot: [] },
   unreachableTools: [],
 };
 
@@ -325,6 +325,7 @@ describe('buildAgentPreview', () => {
       alertSeverities: input.triggers.alertSeverities,
       respectMaintenanceWindows: input.triggers.respectMaintenanceWindows,
       ticketAutonomousWrites: input.triggers.ticketAutonomousWrites,
+      ticketReplyMode: 'draft',
     });
     expect(preview.protectedResources).toEqual(input.protectedResources);
     expect(preview.limits).toEqual(input.limits);

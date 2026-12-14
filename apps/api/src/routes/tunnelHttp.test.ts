@@ -69,6 +69,7 @@ function defaultJoinRow(
 // last call (back-compat) and the full call list (for count/throttle tests).
 let capturedSessionUpdate: Record<string, unknown> | null = null;
 let capturedSessionUpdates: Record<string, unknown>[] = [];
+let activationRows: Array<{ id: string }> = [{ id: TUNNEL_ID }];
 
 vi.mock('../db', () => ({
   db: {
@@ -85,7 +86,11 @@ vi.mock('../db', () => ({
       set: vi.fn((values: Record<string, unknown>) => {
         capturedSessionUpdate = values;
         capturedSessionUpdates.push(values);
-        return { where: vi.fn(async () => {}) };
+        return {
+          where: vi.fn(() => Object.assign(Promise.resolve(undefined), {
+            returning: vi.fn(async () => activationRows),
+          })),
+        };
       }),
     })),
   },
@@ -93,7 +98,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
-  tunnelSessions: { id: 'tunnelSessions.id', deviceId: 'tunnelSessions.deviceId' },
+  tunnelSessions: { id: 'tunnelSessions.id', deviceId: 'tunnelSessions.deviceId', status: 'tunnelSessions.status' },
   devices: { id: 'devices.id' },
 }));
 
@@ -103,13 +108,22 @@ vi.mock('../services/remoteSessionAuth', () => ({
 }));
 
 const { isAgentConnectedMock } = vi.hoisted(() => ({ isAgentConnectedMock: vi.fn(() => true) }));
+const { agentSendMock } = vi.hoisted(() => ({ agentSendMock: vi.fn(() => true) }));
 vi.mock('./agentWs', () => ({
   isAgentConnected: isAgentConnectedMock,
+  sendCommandToAgent: agentSendMock,
 }));
 
 const { sendCommandMock } = vi.hoisted(() => ({ sendCommandMock: vi.fn() }));
-vi.mock('../services/agentCommandAwait', () => ({
+vi.mock('../services/agentCommandAwait', async (importActual) => ({
+  ...(await importActual<typeof import('../services/agentCommandAwait')>()),
   sendCommandToAgentAwaitResult: sendCommandMock,
+}));
+
+const { pathMetricMock, pathOversizeMetricMock } = vi.hoisted(() => ({ pathMetricMock: vi.fn(), pathOversizeMetricMock: vi.fn() }));
+vi.mock('../services/tunnelHttpMetrics', () => ({
+  recordTunnelHttpOutcome: pathMetricMock,
+  recordTunnelRewriteOversize: pathOversizeMetricMock,
 }));
 
 const { checkRemoteAccessMock } = vi.hoisted(() => ({
@@ -138,6 +152,13 @@ vi.mock('../services/clientIp', () => ({
 
 // getActiveAllowlistPatterns is replicated in-file in the route, which queries
 // the (mocked) db; it resolves to [] given the join-only db mock above.
+// Viewer presence (set by the owner's ProxyTunnelPage poll of GET /tunnels/:id)
+// gates cookie-less path-token auth. Present by default; tests flip it off.
+const { redisExistsMock } = vi.hoisted(() => ({ redisExistsMock: vi.fn(async () => 1) }));
+vi.mock('../services/redis', () => ({
+  getRedis: vi.fn(() => ({ exists: redisExistsMock })),
+}));
+
 vi.mock('../services/tunnelAllowlist', () => ({
   getActiveAllowlistPatterns: vi.fn(async () => ['192.168.1.0/24']),
 }));
@@ -179,6 +200,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   capturedSessionUpdate = null;
   capturedSessionUpdates = [];
+  activationRows = [{ id: TUNNEL_ID }];
   setJoinRow(defaultJoinRow());
   isAgentConnectedMock.mockReturnValue(true);
   checkRemoteAccessMock.mockResolvedValue({ allowed: true });
@@ -512,6 +534,158 @@ describe('tunnelHttp response rewriting', () => {
     expect(res.headers.get('location')).toBe(`${TOKEN_BASE}/login`);
   });
 
+  describe('a relative Location stays inside the proxy base', () => {
+    async function locationFor(loc: string): Promise<string> {
+      sendCommandMock.mockResolvedValueOnce(okAgentResult({ status: 302, headers: { location: [loc] }, bodyB64: '' }));
+      const app = makeApp();
+      const cookie = await mintCookie(app);
+      const res = await app.request(`${TOKEN_BASE}/cgi/a/page`, { headers: { cookie }, redirect: 'manual' });
+      expect(res.status).toBe(302);
+      return res.headers.get('location') ?? '';
+    }
+
+    // Where a browser on the app's origin goes when it follows the value.
+    const followed = (loc: string) => new URL(loc, 'https://app.example.test').pathname;
+
+    it.each([
+      '../../../../x',
+      '/../../../../x',
+      '../../../../../../api/v1/users',
+      '%2e%2e/%2e%2e/%2e%2e/%2e%2e/x',
+      '.%2E/.%2e/%2E./..%2f../x',
+      '..\\..\\..\\..\\x',
+    ])('keeps %s under the proxy base', async (loc) => {
+      expect(followed(await locationFor(loc)).startsWith(`${TOKEN_BASE}/`)).toBe(true);
+    });
+
+    it.each([
+      ['next.html', `${TOKEN_BASE}/next.html`],
+      ['/login?r=1#top', `${TOKEN_BASE}/login?r=1#top`],
+      ['?page=2', `${TOKEN_BASE}/?page=2`],
+      ['http://192.168.1.50/admin/', `${TOKEN_BASE}/admin/`],
+    ])('maps an ordinary redirect to %s into the proxy base', async (loc, expected) => {
+      expect(await locationFor(loc)).toBe(expected);
+    });
+
+    it('keeps a dot segment that stays inside the device site working', async () => {
+      expect(followed(await locationFor('cgi/../status.html'))).toBe(`${TOKEN_BASE}/status.html`);
+    });
+  });
+
+  describe('a device Location with any scheme stays inside the proxy base', () => {
+    // The URL the browser requested; it resolves the returned Location
+    // against this.
+    const REQUEST_URL = `http://localhost${TOKEN_BASE}/cgi/a/page`;
+
+    async function locationFor(loc: string): Promise<string | null> {
+      sendCommandMock.mockResolvedValueOnce(okAgentResult({ status: 302, headers: { location: [loc] }, bodyB64: '' }));
+      const app = makeApp();
+      const cookie = await mintCookie(app);
+      const res = await app.request(REQUEST_URL, { headers: { cookie }, redirect: 'manual' });
+      expect(res.status).toBe(302);
+      return res.headers.get('location');
+    }
+
+    // What a browser loads when it follows the returned header.
+    function resolved(header: string | null): URL {
+      if (header === null) throw new Error('no Location header');
+      return new URL(header, REQUEST_URL);
+    }
+
+    function expectInsideBase(header: string | null): void {
+      const u = resolved(header);
+      expect(u.origin).toBe(new URL(REQUEST_URL).origin);
+      expect(u.pathname.startsWith(`${TOKEN_BASE}/`), u.href).toBe(true);
+    }
+
+    const DEEP = '../'.repeat(6);
+
+    it.each([
+      // A scheme other than http or https, with a relative path after it.
+      `javascript:${DEEP}api/v1/users`,
+      `foo:${DEEP}x`,
+      'c:..\\..\\..\\..\\..\\x',
+      'x:%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/x',
+      'file:../../../../x',
+      'blob:../../../../x',
+      'data:../../../../x',
+      'ws://192.168.1.50/../../x',
+      'wss:../../../../x',
+      // Mixed-case schemes.
+      `JaVaScRiPt:${DEEP}api/v1/users`,
+      `FOO:${DEEP}x`,
+      `HTTP://other.example/${DEEP}x`,
+      `hTtPs:${DEEP}x`,
+      // A tab or line break in or after the scheme (a browser removes them).
+      `javascript:\t${DEEP}x`,
+      `java\tscript:${DEEP}x`,
+      `foo:\r\n${DEEP}x`,
+      `jav\nascript:${DEEP}x`,
+      `foo\r:${DEEP}x`,
+      // Leading spaces and control characters (a browser removes them).
+      `   javascript:${DEEP}x`,
+      `\u0000\u0001\u001f javascript:${DEEP}x`,
+      `\u0001foo:${DEEP}x`,
+      ` \t${DEEP}x`,
+      `\u0000/${DEEP}x`,
+      // Another host, written several ways.
+      '//other.example/x',
+      `//other.example/${DEEP}x`,
+      '/\\other.example/x',
+      '\\\\other.example\\x',
+      '\\/other.example/x',
+      'https://other.example/x?y=1#z',
+      'http://other.example:8080/x',
+      'http:../../../../x',
+      'https:../../../../x',
+      'http:\\\\other.example\\x',
+    ])('keeps %j under the proxy base', async (loc) => {
+      expectInsideBase(await locationFor(loc));
+    });
+
+    it.each([
+      ['a long climb', `${'../'.repeat(20000)}x`],
+      ['a long climb after a scheme', `javascript:${'../'.repeat(20000)}x`],
+      ['a long encoded climb after a scheme', `x:${'%2e%2e/'.repeat(5000)}x`],
+      ['a long path', `/${'a'.repeat(100000)}`],
+    ])('keeps %s under the proxy base', async (_label, loc) => {
+      expectInsideBase(await locationFor(loc));
+    });
+
+    it.each([
+      'javascript:alert(1)',
+      `javascript:${DEEP}api/v1/users`,
+      'foo:bar',
+      'data:text/html,<b>hi</b>',
+      'mailto:admin@device.example',
+      'about:blank',
+      'file:///etc/passwd',
+      'ws://192.168.1.50/live',
+      `JaVaScRiPt:${DEEP}x`,
+      `java\tscript:${DEEP}x`,
+      `\u0001foo:${DEEP}x`,
+    ])('sends %j, a scheme other than http or https, to the proxy base itself', async (loc) => {
+      expect(await locationFor(loc)).toBe(`${TOKEN_BASE}/`);
+    });
+
+    it.each([
+      ['../next.html', `${TOKEN_BASE}/next.html`],
+      ['/status/', `${TOKEN_BASE}/status/`],
+      ['http://192.168.1.50/admin/', `${TOKEN_BASE}/admin/`],
+      ['https://192.168.1.50/admin/?tab=2#net', `${TOKEN_BASE}/admin/?tab=2#net`],
+      ['?q=1', `${TOKEN_BASE}/?q=1`],
+      ['#top', `${TOKEN_BASE}/#top`],
+    ])('still maps the ordinary redirect %j into the proxy base', async (loc, expected) => {
+      const header = await locationFor(loc);
+      expect(header).toBe(expected);
+      expectInsideBase(header);
+    });
+
+    it('sends no Location for an empty device value', async () => {
+      expect(await locationFor('')).toBeNull();
+    });
+  });
+
   it('namespaces + path-scopes the device Set-Cookie so it round-trips without colliding with app cookies', async () => {
     sendCommandMock.mockResolvedValue(
       okAgentResult({
@@ -755,6 +929,70 @@ it.each(['unknown', 'unknown, gzip'])('passes %s encoding through byte-identical
   expect(res.headers.get('content-encoding')).toBe(encoding);
 });
 
+describe('tunnelHttp rewrite size bound', () => {
+  const page = '<html><head></head><body><img src="/logo.png"></body></html>';
+  const oversized = Buffer.from(page + ' '.repeat(70 * 1024));
+
+  beforeEach(() => {
+    vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', String(64 * 1024));
+    pathOversizeMetricMock.mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('passes an oversized HTML body through with its original bytes and encoding, and says why', async () => {
+    const compressed = gzipSync(oversized);
+    sendCommandMock.mockResolvedValue(okAgentResult({
+      headers: { 'content-type': ['text/html'], 'content-encoding': ['gzip'], 'x-breeze-tunnel-rewrite': ['device'] },
+      bodyB64: compressed.toString('base64'),
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(compressed);
+    expect(res.headers.get('content-encoding')).toBe('gzip');
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBe('skipped; reason=size');
+    expect(res.headers.get('content-security-policy')).toContain('sandbox');
+    expect(pathOversizeMetricMock).toHaveBeenCalledWith('path', 'passthrough');
+    expect(warn.mock.calls.some((args) => String(args[0]).includes('[tunnel-http] body not rewritten'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('refuses an oversized CSS body with 502 when configured to', async () => {
+    vi.stubEnv('TUNNEL_REWRITE_OVERSIZE', 'refuse');
+    sendCommandMock.mockResolvedValue(okAgentResult({
+      headers: { 'content-type': ['text/css'] },
+      bodyB64: Buffer.from('a{background:url(/x.png)}' + ' '.repeat(70 * 1024)).toString('base64'),
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/style.css`, { headers: { cookie } });
+    expect(res.status).toBe(502);
+    expect(await res.text()).toMatch(/too large for the network proxy to rewrite/);
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBe('refused; reason=size');
+    expect(pathOversizeMetricMock).toHaveBeenCalledWith('path', 'refuse');
+    expect(pathMetricMock).toHaveBeenCalledWith('path', 'dispatch_failed');
+    warn.mockRestore();
+  });
+
+  it('still rewrites a body under the bound and drops a device-sent status header', async () => {
+    sendCommandMock.mockResolvedValue(okAgentResult({
+      headers: { 'content-type': ['text/html'], 'x-breeze-tunnel-rewrite': ['device'] },
+      bodyB64: Buffer.from(page).toString('base64'),
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(await res.text()).toContain(`src="${TOKEN_BASE}/logo.png"`);
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBeNull();
+    expect(pathOversizeMetricMock).not.toHaveBeenCalled();
+  });
+});
+
 // -------------------------------------------------------------------------
 // Response size bound on decompression (compression-bomb guard).
 // -------------------------------------------------------------------------
@@ -911,5 +1149,676 @@ describe('tunnelHttp error responses carry protective headers', () => {
     expect(res.status).toBe(404);
     const csp = res.headers.get('content-security-policy') ?? '';
     expect(csp).toContain("frame-ancestors 'self'");
+  });
+});
+
+describe('tunnelHttp path-token auth (no cookie — opaque-origin subresources)', () => {
+  // Firefox does not attach the SameSite=None tunnel cookie to subresource
+  // requests issued from the sandboxed (opaque-origin) proxied document, so a
+  // device page's own CSS/JS arrives cookie-less. The per-(tunnel,user) path
+  // token alone must authenticate it, bounded by the same idle window the
+  // sliding cookie enforces.
+  const recent = () => new Date(Date.now() - 10_000);
+
+  it('serves a cookie-less request carrying the owner\'s path token on a recently active session', async () => {
+    setJoinRow(defaultJoinRow({ lastActivityAt: recent() }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/static/js/login.js`);
+    expect(res.status).toBe(200);
+    expect(sendCommandMock).toHaveBeenCalledTimes(1);
+    expect(sendCommandMock.mock.calls[0]![1].payload.path).toBe('/static/js/login.js');
+  });
+
+  it('falls back to startedAt when the session has no lastActivityAt yet', async () => {
+    setJoinRow(defaultJoinRow({ startedAt: recent(), lastActivityAt: null }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(200);
+  });
+
+  it('accepts a cookie-less Origin:null POST with the path token (sandboxed form submit)', async () => {
+    setJoinRow(defaultJoinRow({ lastActivityAt: recent() }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/login`, {
+      method: 'POST',
+      headers: { origin: 'null' },
+      body: 'x=1',
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('401s a cookie-less request once the session has been idle past the cookie TTL', async () => {
+    setJoinRow(defaultJoinRow({
+      startedAt: new Date(Date.now() - 3_600_000),
+      lastActivityAt: new Date(Date.now() - (HTTP_TUNNEL_COOKIE_TTL_SECONDS + 5) * 1000),
+    }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(401);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('401s a cookie-less request on a session that was never started', async () => {
+    setJoinRow(defaultJoinRow({ startedAt: null, lastActivityAt: null }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(401);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('401s a cookie-less request with a wrong path token', async () => {
+    setJoinRow(defaultJoinRow({ lastActivityAt: recent() }));
+    const app = makeApp();
+    const res = await app.request(`${BASE}/${'0'.repeat(32)}/`);
+    expect(res.status).toBe(401);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('401s a cookie-less request whose token belongs to a user who does not own the session', async () => {
+    setJoinRow(defaultJoinRow({ ownerId: 'someone-else', lastActivityAt: recent() }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(401);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('401s a cookie-less request on a terminal session', async () => {
+    setJoinRow(defaultJoinRow({ status: 'disconnected', lastActivityAt: recent() }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(401);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('401s a cookie-less request once the owner\'s proxy page is gone (no viewer presence), without a DB lookup', async () => {
+    // A leaked token must not outlive the owner's open Breeze page: presence
+    // is refreshed only by the owner's authenticated poll, never by proxied
+    // traffic, so an outsider polling with the token cannot keep it alive.
+    setJoinRow(defaultJoinRow({ lastActivityAt: recent() }));
+    redisExistsMock.mockResolvedValueOnce(0);
+    const { db } = await import('../db');
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(401);
+    expect(redisExistsMock).toHaveBeenCalledWith(`tunnel-http:viewer:${TUNNEL_ID}`);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('does not mint a tunnel cookie on a path-token-only response', async () => {
+    // Otherwise a leaked token converts into a cookie that outlives viewer presence.
+    setJoinRow(defaultJoinRow({ lastActivityAt: recent() }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(200);
+    expect(res.headers.getSetCookie().some((v) => v.startsWith(`bz_tunnel_${TUNNEL_ID}=`))).toBe(false);
+  });
+
+  it('still runs the live-authority gate on a path-token request', async () => {
+    setJoinRow(defaultJoinRow({ lastActivityAt: recent() }));
+    authorizeContinuationMock.mockResolvedValueOnce({ ok: false, status: 403, reason: 'permission_denied' });
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/`);
+    expect(res.status).toBe(403);
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('tunnelHttp Referrer-Policy (path token must not leak via Referer)', () => {
+  it('sets no-referrer on a proxied 200', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('overrides a device-supplied Referrer-Policy', async () => {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({
+      headers: { 'content-type': ['text/html'], 'referrer-policy': ['unsafe-url'] },
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('sets no-referrer on the ticket redirect and on error responses', async () => {
+    const app = makeApp();
+    consumeWsTicketMock.mockResolvedValueOnce({
+      ok: true, sessionId: TUNNEL_ID, sessionType: 'tunnel-http', userId: USER_ID, expiresAt: Date.now() + 60_000,
+    });
+    const redirect = await app.request(`${BASE}/?__bzt=goodticket`);
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get('referrer-policy')).toBe('no-referrer');
+    const denied = await app.request(`${BASE}/`);
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});
+
+describe('tunnelHttp sandboxed-origin CORS (Origin: null)', () => {
+  // Requests from the sandboxed document are cross-origin (opaque origin), so
+  // CORS-mode loads (`crossorigin` tags, fetch, XHR) need the response to
+  // admit Origin:null or the browser hides it from the page.
+  it('admits Origin:null on a proxied response, with credentials', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/api/status`, { headers: { cookie, origin: 'null' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('null');
+    expect(res.headers.get('access-control-allow-credentials')).toBe('true');
+    expect(res.headers.get('vary')?.toLowerCase()).toContain('origin');
+  });
+
+  it('does not emit CORS headers for a real foreign origin or a same-origin request', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    for (const headers of [{ cookie, origin: 'https://other-origin.example' }, { cookie }] as Record<string, string>[]) {
+      const res = await app.request(`${TOKEN_BASE}/`, { headers });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    }
+  });
+
+  it('drops a device-supplied CORS grant', async () => {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({
+      headers: { 'content-type': ['text/plain'], 'access-control-allow-origin': ['*'] },
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('answers a cookie-less Origin:null preflight locally (204) without contacting the agent', async () => {
+    setJoinRow(defaultJoinRow({ lastActivityAt: new Date() }));
+    const app = makeApp();
+    const res = await app.request(`${TOKEN_BASE}/api/sonicos/auth`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'null',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-requested-with',
+      },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe('null');
+    expect(res.headers.get('access-control-allow-credentials')).toBe('true');
+    expect(res.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(res.headers.get('access-control-allow-headers')).toBe('content-type,x-requested-with');
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a preflight without a valid path token', async () => {
+    setJoinRow(defaultJoinRow({ lastActivityAt: new Date() }));
+    const app = makeApp();
+    const res = await app.request(`${BASE}/${'0'.repeat(32)}/api`, {
+      method: 'OPTIONS',
+      headers: { origin: 'null', 'access-control-request-method': 'POST' },
+    });
+    expect(res.status).toBe(401);
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('tunnelHttp device cookies + caching under cookie partitioning', () => {
+  it('forces SameSite=None; Secure on device cookies so the sandbox can send them back', async () => {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({
+      headers: { 'content-type': ['text/plain'], 'set-cookie': ['sid=abc; Path=/; HttpOnly; SameSite=Strict'] },
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    const deviceCookie = res.headers.getSetCookie().find((v) => v.startsWith('bzdev_sid='))!;
+    expect(deviceCookie).toBeDefined();
+    expect(deviceCookie).toMatch(/;\s*SameSite=None/i);
+    expect(deviceCookie).not.toMatch(/SameSite=Strict/i);
+    expect(deviceCookie).toMatch(/;\s*Secure/i);
+    expect(deviceCookie).toMatch(/HttpOnly/i);
+  });
+
+  it('marks proxied responses private so no shared cache stores token-addressed content', async () => {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({
+      headers: { 'content-type': ['text/javascript'], 'cache-control': ['public, max-age=31536000, s-maxage=600'] },
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/app.js`, { headers: { cookie } });
+    const cc = res.headers.get('cache-control') ?? '';
+    expect(cc).toMatch(/\bprivate\b/);
+    expect(cc).toContain('max-age=31536000');
+    expect(cc).not.toMatch(/\bpublic\b|s-maxage/);
+  });
+
+  it('marks a response private when the device sent no cache-control', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.headers.get('cache-control')).toBe('private');
+  });
+});
+
+it('401s a cookie-less request for a non-UUID tunnel id without querying the session', async () => {
+  const { db } = await import('../db');
+  const app = makeApp();
+  const res = await app.request(`/api/v1/tunnel-http/not-a-uuid/${'a'.repeat(32)}/`);
+  expect(res.status).toBe(401);
+  expect(db.select).not.toHaveBeenCalled();
+});
+
+describe('ticket exchange vs Close (spec §4 revocation)', () => {
+  it('a Close landing between the gates and dispatch yields 502 "Tunnel closed" with no agent send', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    // Gates have passed by the time the allowlist lookup runs; a Close served
+    // by any replica lands there. The dispatch-time status re-read sees it.
+    vi.mocked(getActiveAllowlistPatterns).mockImplementationOnce(async () => {
+      setJoinRow(defaultJoinRow({ status: 'disconnected' }));
+      return ['192.168.1.0/24'];
+    });
+    sendCommandMock.mockClear();
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.status).toBe(502);
+    expect(await res.text()).toBe('Tunnel closed');
+    expect(sendCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('does not reopen a session that Close ended between the ownership read and activation', async () => {
+    activationRows = []; // the conditional UPDATE … WHERE status IN (connectable) matched nothing
+    consumeWsTicketMock.mockResolvedValueOnce({
+      ok: true, sessionId: TUNNEL_ID, sessionType: 'tunnel-http', userId: USER_ID, expiresAt: Date.now() + 60_000,
+    });
+    const res = await makeApp().request(`${BASE}/?__bzt=goodticket`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('refuses a still-valid ticket once the row is terminal', async () => {
+    setJoinRow(defaultJoinRow({ status: 'disconnected' }));
+    consumeWsTicketMock.mockResolvedValueOnce({
+      ok: true, sessionId: TUNNEL_ID, sessionType: 'tunnel-http', userId: USER_ID, expiresAt: Date.now() + 60_000,
+    });
+    const res = await makeApp().request(`${BASE}/?__bzt=goodticket`);
+    expect(res.status).toBe(404);
+    expect(capturedSessionUpdates).toEqual([]);
+  });
+
+  it('maps a Close-cancelled dispatch to 502 "Tunnel closed"', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'tunnel_closed' });
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    expect(res.status).toBe(502);
+    expect(await res.text()).toBe('Tunnel closed');
+  });
+});
+
+describe('path-mode outcome metrics (#8158)', () => {
+  it('counts auth failures, dispatch failures and successes under mode=path', async () => {
+    pathMetricMock.mockClear();
+    const app = makeApp();
+    expect((await app.request(`${BASE}/`)).status).toBe(401);
+    expect(pathMetricMock).toHaveBeenCalledWith('path', 'auth_failed');
+    const cookie = await mintCookie(app);
+    sendCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'boom' });
+    expect((await app.request(`${TOKEN_BASE}/`, { headers: { cookie } })).status).toBe(502);
+    expect(pathMetricMock).toHaveBeenCalledWith('path', 'dispatch_failed');
+    expect((await app.request(`${TOKEN_BASE}/`, { headers: { cookie } })).status).toBe(200);
+    expect(pathMetricMock).toHaveBeenCalledWith('path', 'proxied');
+    expect(pathMetricMock.mock.calls.every((call) => call[0] === 'path')).toBe(true);
+  });
+});
+
+describe('path-mode device cookies are always namespaced and scoped to the proxy base', () => {
+  const COOKIE_PATH = `${TOKEN_BASE}/`;
+
+  async function deviceSetCookies(setCookie: string[]): Promise<{ status: number; cookies: string[] }> {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({
+      headers: { 'content-type': ['text/plain'], 'set-cookie': setCookie },
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+    return {
+      status: res.status,
+      cookies: res.headers.getSetCookie().filter((v) => !v.startsWith('bz_tunnel_')),
+    };
+  }
+
+  function attributes(setCookie: string, name: string): string[] {
+    return setCookie
+      .split(';')
+      .slice(1)
+      .map((p) => p.trim())
+      .filter((p) => (p.split('=')[0] ?? '').trim().toLowerCase() === name);
+  }
+
+  it('drops a device cookie with an empty name', async () => {
+    const { status, cookies } = await deviceSetCookies([
+      '=breeze_csrf_token=x; Path=/',
+      'breeze_refresh_token; Path=/',
+      ' =x; Path=/',
+    ]);
+    expect(status).toBe(200);
+    expect(cookies).toEqual([]);
+  });
+
+  it('keeps exactly one Path, the proxy base, whatever the device sends', async () => {
+    const { cookies } = await deviceSetCookies([
+      'a=1; Path=/cgi; Path=/',
+      'b=2; Path =/; HttpOnly',
+      'c=3; HttpOnly; PATH=/api/v1/auth',
+    ]);
+    expect(cookies).toHaveLength(3);
+    for (const c of cookies) {
+      expect(attributes(c, 'path')).toEqual([`Path=${COOKIE_PATH}`]);
+    }
+  });
+
+  it('removes a Domain attribute in any case and spacing', async () => {
+    const { cookies } = await deviceSetCookies(['sid=abc; Domain=example.test; Path=/', 'x=1; DOMAIN = .example.test']);
+    expect(cookies).toHaveLength(2);
+    for (const c of cookies) expect(attributes(c, 'domain')).toEqual([]);
+  });
+
+  it('drops a cookie whose name or value holds a control character', async () => {
+    const { status, cookies } = await deviceSetCookies(['si\u0001d=abc; Path=/', 'sid=a\u0000bc', 'ok=1']);
+    expect(status).toBe(200);
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toMatch(/^bzdev_ok=1;/);
+  });
+
+  it('namespaces __Host- and __Secure- device cookies into valid path-scoped cookies', async () => {
+    const { cookies } = await deviceSetCookies(['__Host-sid=1; Path=/; Secure', '__Secure-pref=2; Domain=example.test; Secure']);
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toMatch(/^bzdev___Host-sid=1;/);
+    expect(cookies[1]).toMatch(/^bzdev___Secure-pref=2;/);
+    for (const c of cookies) {
+      expect(attributes(c, 'path')).toEqual([`Path=${COOKIE_PATH}`]);
+      expect(attributes(c, 'domain')).toEqual([]);
+      expect(attributes(c, 'secure')).toHaveLength(1);
+    }
+  });
+
+  it('round-trips an ordinary device session cookie: stored prefixed, sent back to the device under its own name', async () => {
+    const { cookies } = await deviceSetCookies(['SESSIONID=s3ss10n; Path=/; HttpOnly; Max-Age=600; SameSite=Lax']);
+    expect(cookies).toHaveLength(1);
+    const stored = cookies[0]!;
+    expect(stored).toMatch(/^bzdev_SESSIONID=s3ss10n;/);
+    expect(attributes(stored, 'path')).toEqual([`Path=${COOKIE_PATH}`]);
+    expect(attributes(stored, 'httponly')).toEqual(['HttpOnly']);
+    expect(attributes(stored, 'max-age')).toEqual(['Max-Age=600']);
+    expect(attributes(stored, 'samesite')).toEqual(['SameSite=None']);
+
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const pair = stored.split(';')[0]!;
+    const res = await app.request(`${TOKEN_BASE}/status`, { headers: { cookie: `${cookie}; ${pair}; breeze_refresh_token=app` } });
+    expect(res.status).toBe(200);
+    const [, command] = sendCommandMock.mock.calls.at(-1)!;
+    expect(command.payload.headers.cookie).toEqual(['SESSIONID=s3ss10n']);
+  });
+
+  it('round-trips a device cookie whose name already starts with the device prefix', async () => {
+    const { cookies } = await deviceSetCookies(['bzdev_sid=1; Path=/']);
+    expect(cookies).toHaveLength(1);
+    const stored = cookies[0]!;
+    expect(stored).toMatch(/^bzdev_bzdev_sid=1;/);
+    expect(attributes(stored, 'path')).toEqual([`Path=${COOKIE_PATH}`]);
+
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie: `${cookie}; ${stored.split(';')[0]!}` } });
+    expect(res.status).toBe(200);
+    const [, command] = sendCommandMock.mock.calls.at(-1)!;
+    expect(command.payload.headers.cookie).toEqual(['bzdev_sid=1']);
+  });
+
+  it('replaces a Path attribute that has no value with the proxy base', async () => {
+    const { cookies } = await deviceSetCookies(['a=1; Path', 'b=2; path ; HttpOnly']);
+    expect(cookies).toHaveLength(2);
+    for (const c of cookies) expect(attributes(c, 'path')).toEqual([`Path=${COOKIE_PATH}`]);
+    expect(attributes(cookies[1]!, 'httponly')).toEqual(['HttpOnly']);
+  });
+
+  it('forwards no nameless cookie to the device', async () => {
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    const res = await app.request(`${TOKEN_BASE}/`, { headers: { cookie: `${cookie}; bzdev_=x; bzdev_; bzdev_sid=1` } });
+    expect(res.status).toBe(200);
+    const [, command] = sendCommandMock.mock.calls.at(-1)!;
+    expect(command.payload.headers.cookie).toEqual(['sid=1']);
+  });
+});
+
+describe('path-mode device response headers that apply beyond one response', () => {
+  // Each of these, sent by a device page served under the app's origin, would
+  // apply to the whole origin or site (or replace a value the proxy owns).
+  const DEVICE_HEADERS: Record<string, string[]> = {
+    'clear-site-data': ['"cookies", "storage"'],
+    nel: ['{"report_to":"default","max_age":31536000,"include_subdomains":true}'],
+    'report-to': ['{"group":"default","max_age":31536000,"endpoints":[{"url":"https://collector.example.test/r"}]}'],
+    'reporting-endpoints': ['default="https://collector.example.test/r"'],
+    'alt-svc': ['h3=":443"; ma=86400'],
+    'strict-transport-security': ['max-age=0'],
+    'service-worker-allowed': ['/'],
+  };
+
+  async function proxiedWith(headers: Record<string, string[]>) {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({ headers: { 'content-type': ['text/plain'], ...headers } }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    return app.request(`${TOKEN_BASE}/`, { headers: { cookie } });
+  }
+
+  it.each(Object.keys(DEVICE_HEADERS))('does not pass a device %s header', async (name) => {
+    const res = await proxiedWith({ [name]: DEVICE_HEADERS[name]! });
+    expect(res.status).toBe(200);
+    expect(res.headers.get(name)).toBeNull();
+  });
+
+  it('drops them in any letter case', async () => {
+    const res = await proxiedWith({ 'Clear-Site-Data': ['"*"'], 'Strict-Transport-Security': ['max-age=0'], NEL: ['{}'] });
+    expect(res.headers.get('clear-site-data')).toBeNull();
+    expect(res.headers.get('strict-transport-security')).toBeNull();
+    expect(res.headers.get('nel')).toBeNull();
+  });
+
+  it('keeps its own Referrer-Policy and Cache-Control over the device values', async () => {
+    const res = await proxiedWith({ 'referrer-policy': ['unsafe-url'], 'cache-control': ['public, max-age=60'] });
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('cache-control')).toBe('private, max-age=60');
+  });
+
+  it('passes ordinary per-response device headers unchanged', async () => {
+    const res = await proxiedWith({
+      'content-disposition': ['attachment; filename="config.bin"'],
+      etag: ['"abc123"'],
+      'last-modified': ['Wed, 21 Oct 2037 07:28:00 GMT'],
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="config.bin"');
+    expect(res.headers.get('etag')).toBe('"abc123"');
+    expect(res.headers.get('last-modified')).toBe('Wed, 21 Oct 2037 07:28:00 GMT');
+  });
+});
+
+describe('path mode passes only the device response headers a browser uses for that one response', () => {
+  async function proxied(over: { status?: number; headers: Record<string, string[]>; body?: Buffer }, path = '/') {
+    sendCommandMock.mockResolvedValueOnce(okAgentResult({
+      status: over.status ?? 200,
+      headers: over.headers,
+      bodyB64: (over.body ?? Buffer.from('hello')).toString('base64'),
+    }));
+    const app = makeApp();
+    const cookie = await mintCookie(app);
+    return app.request(`${TOKEN_BASE}${path}`, { headers: { cookie }, redirect: 'manual' });
+  }
+
+  // Keyed by a browser to the origin or site the response came from (in path
+  // mode, the app's own origin), or not used by a browser on a device page.
+  const NOT_PASSED: Record<string, string> = {
+    'secure-session-registration': '(ES256);path="/reg";challenge="c"',
+    'set-login': 'logged-in',
+    'activate-storage-access': 'retry; allowed-origin="https://device.example.test"',
+    'accept-ch': 'Sec-CH-UA-Platform-Version, Sec-CH-UA-Model',
+    'critical-ch': 'Sec-CH-UA-Model',
+    'origin-agent-cluster': '?0',
+    'www-authenticate': 'Basic realm="Device admin"',
+    refresh: '0; url=/other',
+    link: '</style.css>; rel=preload; as=style',
+    'permissions-policy': 'camera=*',
+    'cross-origin-opener-policy': 'unsafe-none',
+    'timing-allow-origin': '*',
+    'attribution-reporting-register-source': '{}',
+    'shared-storage-write': 'set;key=a;value=b',
+    'observe-browsing-topics': '?1',
+    'speculation-rules': '"/rules.json"',
+    'x-device-model': 'LaserJet 400',
+    'x-unknown-header': 'value',
+  };
+
+  it.each(Object.keys(NOT_PASSED))('does not pass a device %s header', async (name) => {
+    const res = await proxied({ headers: { 'content-type': ['text/html'], [name]: [NOT_PASSED[name]!] } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get(name)).toBeNull();
+  });
+
+  it('does not pass a header it does not know, in any letter case', async () => {
+    const res = await proxied({ headers: { 'content-type': ['text/plain'], 'Set-Login': ['logged-in'], 'X-Anything': ['1'] } });
+    expect(res.headers.get('set-login')).toBeNull();
+    expect(res.headers.get('x-anything')).toBeNull();
+  });
+
+  it("passes the device's own X-Content-Type-Options and does not add one", async () => {
+    const withValue = await proxied({ headers: { 'content-type': ['text/plain'], 'X-Content-Type-Options': ['nosniff'] } });
+    expect(withValue.headers.get('x-content-type-options')).toBe('nosniff');
+    const without = await proxied({ headers: { 'content-type': ['text/javascript'] } });
+    expect(without.headers.get('x-content-type-options')).toBeNull();
+  });
+
+  it('serves a download with its type and Content-Disposition', async () => {
+    const file = Buffer.from([0x00, 0x01, 0xfe, 0xff]);
+    const res = await proxied({
+      headers: {
+        'content-type': ['application/octet-stream'],
+        'content-disposition': ['attachment; filename="backup.cfg"'],
+        'content-length': [String(file.length)],
+      },
+      body: file,
+    }, '/backup.cfg');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/octet-stream');
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="backup.cfg"');
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(file);
+  });
+
+  it('serves a cached asset with its validators and freshness headers', async () => {
+    const res = await proxied({
+      headers: {
+        'content-type': ['text/javascript'],
+        etag: ['"v42"'],
+        'last-modified': ['Wed, 21 Oct 2037 07:28:00 GMT'],
+        'cache-control': ['max-age=3600'],
+        expires: ['Thu, 22 Oct 2037 07:28:00 GMT'],
+        date: ['Wed, 21 Oct 2037 07:28:00 GMT'],
+        age: ['12'],
+        pragma: ['no-cache'],
+        vary: ['Accept-Encoding'],
+        'content-language': ['de'],
+      },
+    }, '/app.js');
+    expect(res.headers.get('etag')).toBe('"v42"');
+    expect(res.headers.get('last-modified')).toBe('Wed, 21 Oct 2037 07:28:00 GMT');
+    expect(res.headers.get('cache-control')).toBe('private, max-age=3600');
+    expect(res.headers.get('expires')).toBe('Thu, 22 Oct 2037 07:28:00 GMT');
+    expect(res.headers.get('date')).toBe('Wed, 21 Oct 2037 07:28:00 GMT');
+    expect(res.headers.get('age')).toBe('12');
+    expect(res.headers.get('pragma')).toBe('no-cache');
+    expect(res.headers.get('vary')).toBe('Accept-Encoding, Origin');
+    expect(res.headers.get('content-language')).toBe('de');
+  });
+
+  it('serves a media range response with Content-Range and Accept-Ranges', async () => {
+    const part = Buffer.from([1, 2, 3, 4]);
+    const res = await proxied({
+      status: 206,
+      headers: {
+        'content-type': ['video/mp4'],
+        'content-range': ['bytes 0-3/1000'],
+        'accept-ranges': ['bytes'],
+        'content-length': ['4'],
+      },
+      body: part,
+    }, '/clip.mp4');
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-range')).toBe('bytes 0-3/1000');
+    expect(res.headers.get('accept-ranges')).toBe('bytes');
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(part);
+  });
+
+  it('serves a compressed script byte for byte with its Content-Encoding', async () => {
+    const compressed = gzipSync(Buffer.from('console.log("device");'));
+    const res = await proxied({
+      headers: { 'content-type': ['application/javascript'], 'content-encoding': ['gzip'] },
+      body: compressed,
+    }, '/app.js');
+    expect(res.headers.get('content-encoding')).toBe('gzip');
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(compressed);
+  });
+
+  it('passes Retry-After with a busy response', async () => {
+    const res = await proxied({ status: 503, headers: { 'content-type': ['text/plain'], 'retry-after': ['120'] } });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('120');
+  });
+
+  describe('a device answer that carries no body', () => {
+    it('passes a 304 with its validators and an empty body', async () => {
+      const res = await proxied({
+        status: 304,
+        headers: {
+          etag: ['"v42"'],
+          'last-modified': ['Wed, 21 Oct 2037 07:28:00 GMT'],
+          'cache-control': ['max-age=3600'],
+          'content-encoding': ['gzip'],
+        },
+        body: Buffer.alloc(0),
+      }, '/app.js');
+      expect(res.status).toBe(304);
+      expect(res.headers.get('etag')).toBe('"v42"');
+      expect(res.headers.get('last-modified')).toBe('Wed, 21 Oct 2037 07:28:00 GMT');
+      expect(res.headers.get('cache-control')).toBe('private, max-age=3600');
+      expect(res.headers.get('content-encoding')).toBeNull();
+      expect(res.headers.get('content-security-policy')).toContain('sandbox');
+      expect((await res.arrayBuffer()).byteLength).toBe(0);
+    });
+
+    it.each([204, 205])('passes a %i with an empty body', async (status) => {
+      const res = await proxied({ status, headers: { 'content-type': ['text/html'] }, body: Buffer.alloc(0) }, '/apply');
+      expect(res.status).toBe(status);
+      expect(res.headers.get('content-security-policy')).toContain('sandbox');
+      expect((await res.arrayBuffer()).byteLength).toBe(0);
+    });
+
+    it.each([204, 205, 304])('passes a %i without the body bytes a device sent with it', async (status) => {
+      const res = await proxied({ status, headers: { 'content-type': ['text/html'] }, body: Buffer.from('<p>x</p>') });
+      expect(res.status).toBe(status);
+      expect((await res.arrayBuffer()).byteLength).toBe(0);
+    });
+  });
+
+  it('follows a login that sets a session cookie and redirects', async () => {
+    const res = await proxied({
+      status: 302,
+      headers: { location: ['/home'], 'set-cookie': ['SESSIONID=s1; Path=/; HttpOnly'], 'content-type': ['text/html'] },
+      body: Buffer.alloc(0),
+    }, '/login');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${TOKEN_BASE}/home`);
+    const deviceCookies = res.headers.getSetCookie().filter((v) => !v.startsWith('bz_tunnel_'));
+    expect(deviceCookies).toHaveLength(1);
+    expect(deviceCookies[0]).toMatch(/^bzdev_SESSIONID=s1; HttpOnly; Path=/);
   });
 });

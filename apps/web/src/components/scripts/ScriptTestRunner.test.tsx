@@ -799,7 +799,7 @@ describe('ScriptTestRunner post-run actions (#4885 / #4886)', () => {
  *
  * Before this the editor's Test Run posted `{deviceIds, parameters,
  * triggerType}` and inherited whatever the form's advanced-settings default
- * was, with nothing on screen naming it. During the OliveTech GCPW debugging
+ * was, with nothing on screen naming it. During the GCPW rollout debugging
  * (#4882) the same script ran alternately as SYSTEM and as the user with no
  * visible control over which, which is a large part of why the failures looked
  * random.
@@ -832,7 +832,7 @@ describe('ScriptTestRunner — run context (#4888)', () => {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/devices/') && url.endsWith('/sessions/live')) {
         return jsonResponse({ data: { sessions: [
-          { sessionId: 3, username: 'olive\\tech', state: 'active', sessionType: 'console', helperConnected: true, idleMinutes: 0 },
+          { sessionId: 3, username: 'fabrikam\\tech', state: 'active', sessionType: 'console', helperConnected: true, idleMinutes: 0 },
         ] } });
       }
       if (url.startsWith('/devices')) return jsonResponse({ data: [device] });
@@ -927,6 +927,34 @@ describe('ScriptTestRunner — run context (#4888)', () => {
 
     await waitFor(() => expect(postBodies()).toHaveLength(1));
     expect(postBodies()[0]).toMatchObject({ runAs: 'user', targetSessionId: 3 });
+  });
+
+  // #13072: the console at the Windows sign-in screen is listed for the desktop
+  // picker (no user, signInScreen:true); a user-context test run cannot target it.
+  it('does not offer the sign-in screen console as a session target', async () => {
+    mockRun(ON_DEMAND_DEVICE);
+    const routed = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/devices/') && url.endsWith('/sessions/live')) {
+        return jsonResponse({ data: { sessions: [
+          { sessionId: 1, username: '', state: 'connected', type: 'console', helperConnected: false, idleMinutes: null, signInScreen: true },
+          { sessionId: 3, username: 'fabrikam\\tech', state: 'active', type: 'rdp', helperConnected: true, idleMinutes: 0, signInScreen: false },
+        ] } });
+      }
+      return routed(url, init);
+    });
+    render(
+      <ScriptTestRunner
+        scriptId={SCRIPT_ID} osTypes={['windows']} isDirty={false}
+        onSaveChanges={async () => true} scriptRunAs="system"
+      />
+    );
+    await waitFor(() => expect(screen.getByText('test-box')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    fireEvent.change(screen.getByTestId('test-run-context'), { target: { value: 'user' } });
+    await waitFor(() => expect(screen.getByText(/fabrikam/)).toBeInTheDocument());
+    const values = Array.from((screen.getByTestId('test-run-session-target') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toEqual(['', '3']);
   });
 
   it('does not ask the device for its live sessions without devices:execute or remote:access', async () => {

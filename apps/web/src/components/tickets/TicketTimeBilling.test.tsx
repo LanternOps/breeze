@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 
 let canManageBilling = true;
@@ -9,7 +9,15 @@ vi.mock('../../lib/permissions', () => ({
 }));
 beforeEach(() => { canManageBilling = true; canWriteTime = true; });
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -151,6 +159,12 @@ describe('TicketTimeBilling', () => {
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/start', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ ticketId: 'tk-1' })
     })));
+  });
+
+  it('#8604: quick-add tells the tech the note prints on the invoice', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-quick-add-toggle'));
+    expect(screen.getByTestId('time-entry-note-invoice-cue')).toHaveTextContent(/on their invoice/i);
   });
 
   it('quick-add posts a manual entry with computed start/end', async () => {
@@ -706,5 +720,214 @@ describe('TicketTimeBilling — delete entry (#8133)', () => {
     } finally {
       window.removeEventListener(BILLING_CHANGED_EVENT, billing);
     }
+  });
+});
+
+// Customer work approval (#8196).
+describe('TicketTimeBilling customer approval', () => {
+  const held = { ...entries[0], id: 'held-1', billingStatus: 'awaiting_approval' };
+  const rows = (list: unknown[]) => fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/time-entries/start' && init?.method === 'POST') {
+      return { ok: false, status: 409, json: async () => ({ error: 'Approval required', code: 'APPROVAL_REQUIRED' }) } as Response;
+    }
+    if (url.startsWith('/tickets/tk-1/time-entries')) {
+      return { ok: true, status: 200, json: async () => ({ data: list, total: list.length }) } as Response;
+    }
+    return route(url);
+  });
+
+  it('marks a held entry with the awaiting-approval chip and offers Write off to billing managers', async () => {
+    rows([held, { ...entries[0], id: 'plain-1', billingStatus: 'not_billed' }]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByTestId('time-entry-awaiting-approval-held-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-entry-awaiting-approval-plain-1')).toBeNull();
+    expect(screen.getByTestId('time-entry-write-off-held-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('time-entry-write-off-plain-1')).toBeNull();
+  });
+
+  it('hides Write off without time_entries:manage_billing', async () => {
+    canManageBilling = false;
+    rows([held]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('time-entry-awaiting-approval-held-1');
+    expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
+  });
+
+  it('writes off after a confirm step and then refreshes', async () => {
+    rows([held]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('time-entry-write-off-held-1'));
+    expect(fetchWithAuth.mock.calls.some((c) => String(c[0]).endsWith('/write-off-held'))).toBe(false);
+    fireEvent.click(await screen.findByTestId('time-entry-write-off-confirm-held-1'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/held-1/write-off-held', expect.objectContaining({ method: 'POST' })));
+  });
+
+  // DECISION: the server demands manage_billing to start non-billable, so a tech
+  // without it is shown guidance only, never an escape button that would 403.
+  it('on APPROVAL_REQUIRED offers "Start as non-billable" to billing managers and retries with isBillable:false', async () => {
+    rows([]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-start-timer'));
+    const notice = await screen.findByTestId('ticket-billing-approval-required');
+    expect(notice.textContent).toMatch(/Approvals panel/);
+    fetchWithAuth.mockClear();
+    fireEvent.click(screen.getByTestId('ticket-billing-start-non-billable'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/time-entries/start', expect.anything()));
+    const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/time-entries/start')!;
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toMatchObject({ ticketId: 'tk-1', isBillable: false });
+  });
+
+  it('on APPROVAL_REQUIRED offers NO non-billable retry without time_entries:manage_billing', async () => {
+    canManageBilling = false;
+    rows([]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-start-timer'));
+    expect((await screen.findByTestId('ticket-billing-approval-required')).textContent).toMatch(/Approvals panel/);
+    expect(screen.queryByTestId('ticket-billing-start-non-billable')).toBeNull();
+  });
+
+});
+
+// #9561: the 2-decimal-hours labour rule is by design; the rail makes every
+// labour figure explainable — rounded hours × rate = amount per entry, and
+// the rule itself under the ticket's time amount.
+describe('labour rule visibility (#9561)', () => {
+  const rated = (over: Record<string, unknown>) => ({ ...entries[0], hourlyRate: '135.00', currencyCode: 'USD', ...over });
+  const withEntries = (rows: unknown[]) => fetchWithAuth.mockImplementation(async (url: string) => {
+    if (url.startsWith('/tickets/tk-1/time-entries')) return { ok: true, status: 200, json: async () => ({ data: rows, total: rows.length }) } as Response;
+    return route(url);
+  });
+
+  it('shows rounded hours × rate = amount for a rated billable entry (25 min at $135.00 → 0.42 h, $56.70)', async () => {
+    withEntries([rated({ id: 'e25', durationMinutes: 25 })]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-billing-entry-labor-e25')).textContent).toBe('0.42 h × $135.00 = $56.70');
+  });
+
+  it('prices the billed quantity (billable_minutes), not the worked duration', async () => {
+    withEntries([rated({ id: 'emin', durationMinutes: 5, billableMinutes: 15, hourlyRate: '100.00' })]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-billing-entry-labor-emin')).textContent).toBe('0.25 h × $100.00 = $25.00');
+  });
+
+  it('shows no breakdown for a non-billable, unrated or running entry', async () => {
+    withEntries([
+      rated({ id: 'nb', isBillable: false }),
+      rated({ id: 'nr', hourlyRate: null, currencyCode: null }),
+      rated({ id: 'run', endedAt: null, durationMinutes: null }),
+    ]);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-entries');
+    expect(screen.queryByTestId('ticket-billing-entry-labor-nb')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-entry-labor-nr')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-entry-labor-run')).toBeNull();
+  });
+
+  it('states the rule under the time amount when there is one, and not otherwise', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-billing-labor-rule')).textContent).toMatch(/rounded to hours \(2 decimals\) × its rate/);
+  });
+
+  it('omits the rule when the ticket has no time amount', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/billing-summary')) {
+        return { ok: true, status: 200, json: async () => ({ data: { ...summary, time: { ...summary.time, billableAmounts: [] } } }) } as Response;
+      }
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-amount');
+    expect(screen.queryByTestId('ticket-billing-labor-rule')).toBeNull();
+  });
+});
+
+// #10073: a merged tombstone answers every time write with 409 TICKET_MERGED,
+// so the rail keeps its totals and entries but offers no write that would fail.
+describe('read-only (merged tombstone)', () => {
+  it('keeps totals and entries visible but disables or hides every write', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/time-entries')) {
+        return { ok: true, status: 200, json: async () => ({ data: [
+          entries[0],
+          { ...entries[0], id: 'te-held', billingStatus: 'awaiting_approval' },
+        ], total: 2 }) } as Response;
+      }
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" readOnly />);
+    expect((await screen.findByTestId('ticket-billing-time-total')).textContent).toContain('1h 30m');
+    expect(await screen.findByTestId('ticket-billing-entries')).toHaveTextContent('diag');
+    expect(screen.getByTestId('ticket-billing-start-timer')).toBeDisabled();
+    expect(screen.getByTestId('ticket-billing-quick-add-toggle')).toBeDisabled();
+    expect(screen.getByTestId('timer-work-type')).toBeDisabled();
+    expect(screen.queryByTestId('ticket-billing-delete-te-1')).toBeNull();
+    expect(screen.queryByTestId('time-entry-write-off-te-held')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-billing-start-timer'));
+    fireEvent.click(screen.getByTestId('ticket-billing-quick-add-toggle'));
+    expect(screen.queryByTestId('ticket-billing-quick-add')).toBeNull();
+    expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('closes an open quick-add form when the ticket becomes read-only', async () => {
+    const { rerender } = render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-quick-add-toggle'));
+    expect(screen.getByTestId('ticket-billing-quick-add')).toBeInTheDocument();
+    rerender(<TicketTimeBilling ticketId="tk-1" readOnly />);
+    expect(screen.queryByTestId('ticket-billing-quick-add')).toBeNull();
+  });
+
+  it('drops an open delete confirm when the ticket becomes read-only', async () => {
+    const { rerender } = render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-delete-te-1'));
+    expect(await screen.findByTestId('ticket-billing-delete-confirm')).toBeInTheDocument();
+    rerender(<TicketTimeBilling ticketId="tk-1" readOnly />);
+    await waitFor(() => expect(screen.queryByTestId('ticket-billing-delete-confirm')).toBeNull());
+    expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
+  });
+});
+
+// A role that reads tickets but not time entries gets 403 from both time
+// routes: the panel says so instead of rendering an unexplained empty block.
+describe('caller without time-entry read', () => {
+  const forbidden = { ok: false, status: 403, json: async () => ({ error: 'Permission denied' }) } as Response;
+
+  it('shows a no-access note, no totals or entries, and no error toast', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/billing-summary') || url.startsWith('/tickets/tk-1/time-entries')) return forbidden;
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-billing-no-access')).textContent).toBe("You don't have permission to view time entries on this ticket.");
+    expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-entries')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('shows no note for a caller who can read time', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-time-total');
+    expect(screen.queryByTestId('ticket-billing-no-access')).toBeNull();
+  });
+});
+
+describe('TicketTimeBilling scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests nothing and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    const { container } = render(<TicketTimeBilling ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-time-billing"]')).toBeNull();
+  });
+
+  it('partner scope: still requests billing summary and time entries', async () => {
+    authToken.value = tokenFor('partner');
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await waitFor(() => {
+      const urls = fetchWithAuth.mock.calls.map((c) => String(c[0]));
+      expect(urls).toContain('/tickets/tk-1/billing-summary');
+      expect(urls.some((u) => u.startsWith('/tickets/tk-1/time-entries'))).toBe(true);
+    });
   });
 });

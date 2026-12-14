@@ -1,10 +1,7 @@
 import {
-  completeConsentResultSchema,
   retestResultSchema,
   verifyConsentIdentityResultSchema,
   writeActionResultSchema,
-  type CompleteConsentRequest,
-  type CompleteConsentResult,
   type ExecutorFailureCode,
   type IdentityFailureCode,
   type RetestRequest,
@@ -72,6 +69,46 @@ ExecutorFailureCode {
   return 'organization_probe_failed';
 }
 
+const GRANT_RECONCILIATION_LOG_MESSAGE = '[m365-graph-actions-executor] grant reconciliation unavailable';
+const GRAPH_TOKEN_FALLBACK_LOG_MESSAGE =
+  '[m365-graph-actions-executor] grant reconciliation used the Graph token roles claim';
+const MANIFEST_ROLE_IDS_LOG_MESSAGE =
+  '[m365-graph-actions-executor] grant reconciliation resolved Graph role ids from the manifest and the token roles claim';
+
+/**
+ * The retest result carries only `grant_reconciliation_unavailable`; this line
+ * names the Graph step and typed code behind it (#12085) so an operator can
+ * tell a denied grant read from a timeout or an oversized response. Never logs
+ * a token, provider body, or tenant identifier.
+ */
+function logGrantReconciliationSource(
+  observation: Awaited<ReturnType<MicrosoftGraphClient['probeTenant']>>,
+  correlationId: string,
+): void {
+  if (observation.observedGrants !== null) {
+    // Not a failure: the resource lookup was denied (no Application.Read.All)
+    // and the role names came from the manifest's fixed Graph role ids,
+    // matched exactly against the token (#12085).
+    if (observation.resourceRolesFromManifest) {
+      console.info(MANIFEST_ROLE_IDS_LOG_MESSAGE, { operation: 'retest', correlationId });
+    }
+    return;
+  }
+  if (observation.graphTokenRoles !== undefined) {
+    // Not a failure: the inventory read was denied (no Application.Read.All)
+    // and the token roles claim was used instead (#12085). Logged so an
+    // operator can see why the connection reports graph_token_only.
+    console.info(GRAPH_TOKEN_FALLBACK_LOG_MESSAGE, { operation: 'retest', correlationId });
+    return;
+  }
+  console.warn(GRANT_RECONCILIATION_LOG_MESSAGE, {
+    operation: 'retest',
+    correlationId,
+    stage: observation.grantReconciliationFailure?.stage ?? null,
+    code: observation.grantReconciliationFailure?.code ?? null,
+  });
+}
+
 function verifiedResult(observation: Awaited<ReturnType<MicrosoftGraphClient['probeTenant']>>) {
   const reconciled = reconcileCustomerGraphActions(observation);
   const common = {
@@ -96,6 +133,7 @@ function verifiedResult(observation: Awaited<ReturnType<MicrosoftGraphClient['pr
   return {
     ...common,
     grantReconciliation: 'complete' as const,
+    grantReconciliationMode: reconciled.grantReconciliationMode,
     observedGrants: reconciled.observedGrants,
     missingGrants: reconciled.missingGrants,
     unexpectedGrants: reconciled.unexpectedGrants,
@@ -168,10 +206,11 @@ async function proveAdministratorIdentity(
  */
 async function proveApplication<T>(
   tokenClient: MicrosoftTokenClient,
-  tenantId: string,
+  input: { tenantId: string; correlationId: string },
   dependencies: ExecutorOperationDependencies,
   finish: (verified: ReturnType<typeof verifiedResult>) => T,
 ): Promise<T | ReturnType<typeof failed>> {
+  const { tenantId } = input;
   try {
     const accessToken = await tokenClient.acquireGraphAppToken({ tenantId });
     const observation = await dependencies.graphClient.probeTenant({ tenantId, accessToken });
@@ -180,6 +219,7 @@ async function proveApplication<T>(
       applicationId: dependencies.clientId,
     });
     if (proofError) return failed(proofError);
+    logGrantReconciliationSource(observation, input.correlationId);
     return finish(verifiedResult(observation));
   } catch (error) {
     return failed(mappedFailure(error, error instanceof MicrosoftTokenClientError ? 'application' : 'probe'));
@@ -234,49 +274,6 @@ export async function verifyIdentityOperation(
   }
 }
 
-/**
- * Legacy single-call flow (tenant hint from /adminconsent): identity proof
- * pinned to the hint, then application proof, with one credential fetch and one
- * token client. Removed in W4 of #7910.
- */
-export async function completeConsentOperation(
-  request: CompleteConsentRequest,
-  dependencies: ExecutorOperationDependencies,
-): Promise<CompleteConsentResult> {
-  if (request.redirectUri !== dependencies.callbackUrl) return failed('identity_token_invalid');
-  const credential = await fetchCredential(dependencies);
-  if (typeof credential === 'string') return failed(credential);
-  let tokenClient: MicrosoftTokenClient | undefined;
-  try {
-    try {
-      tokenClient = dependencies.createTokenClient(credential);
-    } catch {
-      return failed('credential_unavailable');
-    }
-    let identity: VerifiedMicrosoftAdminIdentity;
-    try {
-      identity = await proveAdministratorIdentity(tokenClient, {
-        expectedTenantId: request.tenantHint,
-        code: request.authorizationCode,
-        codeVerifier: request.codeVerifier,
-        nonce: request.nonce,
-      }, dependencies);
-    } catch (error) {
-      return failed(mappedFailure(error, 'identity'));
-    }
-    return await proveApplication(tokenClient, identity.tenantId, dependencies, (verified) => (
-      completeConsentResultSchema.parse({
-        ...verified,
-        administratorObjectId: identity.administratorObjectId,
-      })
-    ));
-  } finally {
-    tokenClient = undefined;
-    credential.certificatePem = '';
-    credential.privateKeyPem = '';
-  }
-}
-
 export async function retestOperation(
   request: RetestRequest,
   dependencies: ExecutorOperationDependencies,
@@ -291,7 +288,10 @@ export async function retestOperation(
     } catch {
       return failed('credential_unavailable');
     }
-    return await proveApplication(tokenClient, request.tenantId, dependencies, (verified) => (
+    return await proveApplication(tokenClient, {
+      tenantId: request.tenantId,
+      correlationId: request.correlationId,
+    }, dependencies, (verified) => (
       retestResultSchema.parse(verified)
     ));
   } finally {
@@ -355,7 +355,6 @@ export function createExecutorOperations(config: {
     verifyIdentity: verifyMicrosoftAdminIdentity,
   };
   return {
-    completeConsent: (request: CompleteConsentRequest) => completeConsentOperation(request, dependencies),
     verifyIdentity: (request: VerifyConsentIdentityRequest) => verifyIdentityOperation(request, dependencies),
     retest: (request: RetestRequest) => retestOperation(request, dependencies),
     executeAction: (request: WriteActionRequest) => executeActionOperation(request, dependencies),

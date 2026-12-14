@@ -12,6 +12,7 @@ const {
   decryptMock,
   captureExceptionMock,
   inFlightMock,
+  dispatchMock,
 } = vi.hoisted(() => ({
   queueCommandMock: vi.fn(),
   claimMock: vi.fn(),
@@ -23,6 +24,7 @@ const {
   decryptMock: vi.fn(),
   captureExceptionMock: vi.fn(),
   inFlightMock: vi.fn(),
+  dispatchMock: vi.fn(),
 }));
 
 // Devices parked in a holding org, by id. The helper's query is proven against
@@ -39,9 +41,17 @@ vi.mock('../db', () => ({
   db: { select: (...a: unknown[]) => selectMock(...(a as [])) },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withSystemDbAccessContextIsolated: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   getCurrentDbAccessContext: vi.fn(),
 }));
 vi.mock('../db/schema', () => ({ devices: { id: 'devices.id' } }));
+// #13624 — the requester-authority rule itself is covered in
+// scriptRequesterAuthority.test.ts; here only the wiring is under test.
+const outsideAuthorityMock = vi.hoisted(() => vi.fn());
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: (...a: unknown[]) => outsideAuthorityMock(...a),
+}));
 vi.mock('./commandQueue', () => ({
   queueCommand: (...a: unknown[]) => queueCommandMock(...(a as [])),
 }));
@@ -57,7 +67,17 @@ vi.mock('./sensitiveCommandPayload', () => ({
   decryptCommandForDelivery: (...a: unknown[]) => decryptMock(...(a as [])),
   toAgentCommandFrame: (c: unknown) => c,
 }));
-vi.mock('../routes/agentWs', () => ({ sendCommandToAgent: (...a: unknown[]) => sendMock(...(a as [])) }));
+// #4142: the push goes through the relay facade. `dispatchMock` defaults (in
+// beforeEach) to a bridge over `sendMock`'s boolean, so the transport tests
+// below read as "the push succeeded / failed"; the outcome tests override it.
+// dispatchDisposition mirrors the real mapping (pinned in agentCommandRelay.test.ts);
+// importing the real module here would load the relay's whole dependency graph.
+vi.mock('./agentCommandRelay', () => ({
+  dispatchCommandToAgent: (...a: unknown[]) => dispatchMock(...(a as [])),
+  dispatchDisposition: (o: { status: string }) => (
+    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered'
+  ),
+}));
 vi.mock('./sentry', () => ({
   captureException: (...a: unknown[]) => captureExceptionMock(...(a as [])),
 }));
@@ -79,6 +99,7 @@ vi.mock('./partnerTrust.commands', () => ({
 
 import { dispatchDeviceCommand, dispatchDeviceCommandWithSystemPrecheck } from './dispatchDeviceCommand';
 import { getCurrentDbAccessContext, withSystemDbAccessContext } from '../db';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const DEVICE = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -95,11 +116,16 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     parkedDeviceIds.clear();
+    tenantStateByDevice.clear();
     vi.mocked(withSystemDbAccessContext).mockImplementation(async (fn) => fn());
     assertAllowedMock.mockResolvedValue(undefined);
     refreshMock.mockImplementation(async (_t: string, p: unknown) => p);
     inFlightMock.mockResolvedValue(0);
+    dispatchMock.mockImplementation(async (agentId: string, frame: unknown) => (
+      sendMock(agentId, frame) ? { status: 'sent', via: 'local' } : { status: 'offline' }
+    ));
     decryptMock.mockImplementation((c: unknown) => c);
+    outsideAuthorityMock.mockResolvedValue(new Set());
     queueCommandMock.mockImplementation(async (_d, type, _p, _u, opts) => ({
       id: 'cmd-1',
       type,
@@ -107,6 +133,54 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       deliverBy: opts?.deliverBy,
       submittedOrgId: opts?.submittedOrgId,
     }));
+  });
+
+  // #12321 — only the server's own restart rules may ask an agent to suspend
+  // BitLocker. Refused before the device read, for every type and value, so a
+  // client payload can never reach the table with the key.
+  it.each([
+    ['reboot', { suspendBitLocker: true }],
+    ['schedule_reboot', { delayMinutes: 15, suspendBitLocker: false }],
+    ['script', { suspendBitLocker: true }],
+  ])('#12321: refuses a %s payload carrying suspendBitLocker and writes no row', async (type, payload) => {
+    selectReturning(deviceRow('online'));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload });
+    expect(res).toMatchObject({ ok: false, code: 'bitlocker_suspend_not_allowed' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  // #13624 — a `script` command whose requester the delivery check would cancel
+  // for is refused here, before the row exists (fleet remediation script runs).
+  it('#13624: refuses a script command whose requester holds no authority over the device; writes no row', async () => {
+    selectReturning(deviceRow('online'));
+    outsideAuthorityMock.mockResolvedValueOnce(new Set([DEVICE]));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'script', payload: {}, userId: 'user-1' });
+    expect(res).toEqual({
+      ok: false,
+      code: 'requester_no_authority',
+      error: expect.stringMatching(/no partner or organization membership/),
+    });
+    expect(outsideAuthorityMock).toHaveBeenCalledWith('user-1', [expect.objectContaining({ id: DEVICE, orgId: ORG })]);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a script command with no requester', 'script', undefined],
+    ['a non-script command', 'reboot', 'user-1'],
+  ])('#13624: does not ask about %s', async (_label, type, userId) => {
+    selectReturning(deviceRow('online'));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload: {}, userId, deferDelivery: true });
+    expect(res).toMatchObject({ ok: true });
+    expect(outsideAuthorityMock).not.toHaveBeenCalled();
+  });
+
+  it('#12321: dispatches a restart without the key as before', async () => {
+    selectReturning(deviceRow('online'));
+    // deferDelivery: this case is about admission, not the push leg.
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { delay: 0 }, deferDelivery: true });
+    expect(res).toMatchObject({ ok: true });
+    expect(queueCommandMock).toHaveBeenCalledWith(DEVICE, 'reboot', { delay: 0 }, undefined, expect.anything());
   });
 
   it('system precheck commits the queued command before claiming or pushing', async () => {
@@ -205,6 +279,17 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(releaseMock).not.toHaveBeenCalled();
   });
 
+  it('pushes to the agent id read in the claim, not the device row read before it (#8318 §6.4)', async () => {
+    selectReturning(deviceRow('online', 'agent-1')); // read before the claim
+    // A reattach / re-enroll committed between that read and the claim.
+    claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-after-reattach' });
+    sendMock.mockReturnValue(true);
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+    expect(res.ok && res.delivery).toBe('delivered');
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendMock.mock.calls[0]![0]).toBe('agent-after-reattach');
+  });
+
   it('a push the claim cancels is reported as cancelled with its reason, not queued_live', async () => {
     selectReturning(deviceRow('online'));
     claimMock.mockResolvedValue({ status: 'cancelled', id: 'cmd-1', reason: 'device_moved_org' });
@@ -272,6 +357,18 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       expect(captureExceptionMock).toHaveBeenCalled();
     });
 
+    it('a deliver() whose relay is unconfirmed resolves indeterminate and keeps the claim (#4142)', async () => {
+      selectReturning(deviceRow('online'));
+      claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' });
+      dispatchMock.mockResolvedValue({ status: 'indeterminate' });
+
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory', deferDelivery: true });
+      const delivered = await (res.ok ? res.deliver! : async () => { throw new Error('no deliver'); })();
+
+      expect(delivered.ok && delivered.delivery).toBe('indeterminate');
+      expect(releaseMock).not.toHaveBeenCalled();
+    });
+
     it('without deferDelivery the immediate push is unchanged and carries no continuation', async () => {
       selectReturning(deviceRow('online'));
       claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() });
@@ -290,6 +387,54 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
     expect(res.ok && res.delivery).toBe('queued_live');
     expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+  });
+
+  describe('facade outcomes (#4142 W1.T2)', () => {
+    const executedAt = new Date('2026-11-08T12:00:00Z');
+    beforeEach(() => {
+      selectReturning(deviceRow('online'));
+      claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' });
+    });
+
+    it('sent → delivery delivered, claim kept', async () => {
+      dispatchMock.mockResolvedValue({ status: 'sent', via: 'relay' });
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+      expect(res.ok && res.delivery).toBe('delivered');
+      expect(releaseMock).not.toHaveBeenCalled();
+    });
+
+    it('indeterminate → delivery indeterminate, command.status sent, releaseClaimedCommandDelivery not called', async () => {
+      dispatchMock.mockResolvedValue({ status: 'indeterminate' });
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+      expect(res.ok && res.delivery).toBe('indeterminate');
+      expect(res.ok && res.command.status).toBe('sent');
+      expect(res.ok && res.command.executedAt).toBe(executedAt);
+      expect(releaseMock).not.toHaveBeenCalled();
+    });
+
+    it('offline → release called, delivery queued_live', async () => {
+      dispatchMock.mockResolvedValue({ status: 'offline' });
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+      expect(res.ok && res.delivery).toBe('queued_live');
+      expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+    });
+
+    it('infrastructure_error (e.g. relay refused inside a held DB context) → release called, delivery queued_live', async () => {
+      dispatchMock.mockResolvedValue({ status: 'infrastructure_error', message: 'relay refused inside a held DB context' });
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+      expect(res.ok && res.delivery).toBe('queued_live');
+      expect(releaseMock).toHaveBeenCalledWith('cmd-1', executedAt);
+    });
+
+    // A throw must never strand the claim AND must never release it: the frame
+    // may have reached the agent, so a release could deliver it twice.
+    it('a rejected dispatch → claim kept, no throw to the caller, delivery indeterminate', async () => {
+      dispatchMock.mockRejectedValue(new Error('facade contract violated'));
+      const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+      expect(res.ok && res.delivery).toBe('indeterminate');
+      expect(releaseMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('online device with no agent socket → queued_live, never pushed', async () => {
@@ -418,6 +563,54 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(res.ok ? '' : res.error).toMatch(/^Update the Breeze agent on this device, then try again\. Backups now require/);
     expect(queueCommandMock).not.toHaveBeenCalled();
     expect(claimMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+    selectReturning({ ...deviceRow('online'), backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1, backupIntegrityProtocolVersion: 2 });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_backup',
+      payload: { jobId: 'job-1', provider: 's3', providerConfigRef: { configId: 'c', orgId: ORG }, vmName: 'vm', stagingDir: 'D:\\S' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a checkpoint-method Hyper-V backup to a helper reporting capability 0, writing no row (#13125 W05a)', async () => {
+    selectReturning({
+      ...deviceRow('online'),
+      backupReadProtocolVersion: 1,
+      backupWriteProtocolVersion: 2,
+      backupIntegrityProtocolVersion: 2,
+      backupHypervCheckpointProtocolVersion: 0,
+    });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_backup',
+      payload: { jobId: 'job-1', provider: 's3', providerConfigRef: { configId: 'c', orgId: ORG }, vmName: 'vm', backupMethod: 'checkpoint' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a restore of a hyperv_checkpoint snapshot to a helper reporting capability 0 (#13125 W05a)', async () => {
+    selectReturning({
+      ...deviceRow('online'),
+      backupReadProtocolVersion: 1,
+      backupWriteProtocolVersion: 2,
+      backupIntegrityProtocolVersion: 2,
+      backupHypervCheckpointProtocolVersion: 0,
+    });
+    const res = await dispatchDeviceCommand({
+      deviceId: DEVICE,
+      type: 'hyperv_restore',
+      payload: { snapshotId: 'snap-1', backupKind: 'hyperv_checkpoint', vmName: 'vm' },
+    });
+    expect(res).toMatchObject({ ok: false, code: 'backup_helper_update_required' });
+    expect(res.ok ? '' : res.error).toMatch(/This Hyper-V backup uses the checkpoint method/);
+    expect(queueCommandMock).not.toHaveBeenCalled();
   });
 
   it('queues a backup to S3 storage for a device that has not reported its helper yet', async () => {
@@ -559,7 +752,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
   it('a power-state command IS pushed when nothing is in flight', async () => {
     // #5128 review round 2 (J): a blanket skip regressed the callers that have
     // always pushed a reboot immediately — maintenanceRebootWorker (Linux
-    // maintenance windows) and the fleet-findings dispatch map — delaying a
+    // maintenance windows, before #9181) and the fleet-findings dispatch map — delaying a
     // scheduled reboot by a whole heartbeat interval. The barrier's real
     // condition is "nothing else in flight", so apply that instead.
     for (const type of ['reboot', 'shutdown', 'reboot_safe_mode']) {
@@ -675,5 +868,38 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
 
     expect(result).toMatchObject({ ok: true });
     expect(queueCommandMock).toHaveBeenCalledWith(DEVICE, 'self_uninstall', expect.anything(), undefined, expect.anything());
+  });
+
+  it.each([null, 'draining'] as const)(
+    'refuses a device whose tenant state is %s with tenant_inactive, before trust or persistence',
+    async (state) => {
+      tenantStateByDevice.set(DEVICE, state);
+      selectReturning(deviceRow('online'));
+
+      const result = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+
+      expect(result).toMatchObject({ ok: false, code: 'tenant_inactive' });
+      expect(queueCommandMock).not.toHaveBeenCalled();
+      expect(assertAllowedMock).not.toHaveBeenCalled();
+      expect(sendMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('lets a failed tenant read reject, as a failed device or holding-org read does, before trust or persistence', async () => {
+    tenantReadErrorByDevice.set(DEVICE, new Error('status read failed'));
+    selectReturning(deviceRow('online'));
+
+    await expect(dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' })).rejects.toThrow('status read failed');
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(assertAllowedMock).not.toHaveBeenCalled();
+  });
+
+  it('still queues removal for a device whose tenant is not active', async () => {
+    tenantStateByDevice.set(DEVICE, null);
+    selectReturning(deviceRow('offline'));
+
+    const result = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'self_uninstall' });
+
+    expect(result).toMatchObject({ ok: true });
   });
 });

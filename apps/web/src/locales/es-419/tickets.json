@@ -1,4 +1,32 @@
 {
+  "ticketReply": {
+    "osAccount": "Cuenta del sistema operativo",
+    "closeLive": "¿Salir de la sesión en vivo y cerrar «Respuesta al ticket»?",
+    "live": "En vivo",
+    "notifyHolder": "Se le notificará.",
+    "stillLive": "Sigue en vivo en <ticket/>.",
+    "otherTicket": "otro ticket",
+    "leaveThere": "Salir de la sesión en vivo de ese ticket",
+    "newTicket": "el nuevo ticket",
+    "closed": "Este ticket está cerrado.",
+    "merged": "Este ticket se fusionó con otro.",
+    "continued": "La conversación continuó en otro ticket.",
+    "noPermission": "Ya no tiene acceso a este ticket.",
+    "putAway": "Ocultar",
+    "loadFailed": "No se pudo cargar este ticket.",
+    "viaAssist": "a través de Breeze Assist",
+    "open": "Abrir ticket",
+    "attachAgain": "Algunos archivos no terminaron de cargarse. Vuelva a adjuntarlos antes de enviar la respuesta."
+  },
+  "source": {
+    "portal": "Desde el portal",
+    "email": "Por correo electrónico",
+    "alert": "Desde una alerta",
+    "manual": "Creado manualmente",
+    "api": "A través de la API",
+    "ai": "Generado por IA",
+    "assist": "Desde Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Tipo de trabajo"
   },
@@ -20,6 +48,7 @@
     "state": {
       "met": "Cumplió",
       "notMet": "No cumplido",
+      "metLate": "Cumplido con retraso",
       "breached": "violado",
       "pausedLeft": "En pausa · quedan {{relative}}",
       "left": "Quedan {{relative}}"
@@ -34,6 +63,12 @@
     "button": "Respuesta enlatada"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats anteriores",
+      "empty": "No hay chats anteriores.",
+      "readOnly": "Los chats anteriores son de solo lectura. Usa «Iniciar chat» para comenzar una conversación.",
+      "ended": "Finalizado"
+    },
     "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "empty": "No hay entradas para este dispositivo.",
@@ -53,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} respuesta sin leer",
+    "unreadReplies_other": "{{count}} respuestas sin leer",
+    "emptyUnreadReplies": "Ningún ticket tiene respuestas sin leer.",
+    "clearUnreadReplies": "Mostrar todos los tickets",
     "empty": "No hay entradas coincidentes.",
     "clearFilters": "Limpiar filtros",
     "ariaLabel": "Cola de tickets",
@@ -81,7 +120,13 @@
       "high": "Alto",
       "normal": "Normal",
       "low": "Bajo"
-    }
+    },
+    "checklistProgress": "{{done}}/{{total}} pasos",
+    "checklistTitle": "Lista de verificación: {{done}} de {{total}} pasos completados",
+    "merged": "Fusionado",
+    "ageTitle": "Abierto {{created}} · Actualizado {{updated}}",
+    "imported": "Importado",
+    "wantsPerson": "Quiere hablar con una persona"
   },
   "ticketArchivedList": {
     "emptyTitle": "No hay tickets archivados.",
@@ -117,6 +162,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Responder a {{name}} · por Breeze Assist",
+      "email": "Responder a {{name}} · por correo electrónico"
+    },
+    "pendingSend": "Enviando…",
+    "failedSend": "No se envió: {{error}}",
+    "dismissSend": "Descartar",
     "reply": "Responder",
     "internalNote": "nota interna",
     "internalBanner": "Interno: no visible para el solicitante",
@@ -133,11 +185,37 @@
       "remove": "Quitar archivo",
       "tooMany": "Puedes adjuntar como máximo {{max}} archivos a un comentario.",
       "tooLarge": "{{name}} supera los 10 MB.",
-      "sentWithoutAttachment_one": "Nota publicada, pero no se pudo agregar el archivo adjunto. Reinténtalo o quítalo.",
-      "sentWithoutAttachment_other": "Nota publicada, pero no se pudieron agregar {{count}} archivos adjuntos. Reinténtalo o quítalos."
+      "rejectedType": "No se adjuntó {{name}}: solo se admiten imágenes JPEG, PNG y WebP, y archivos PDF.",
+      "rejectedEmpty": "No se adjuntó {{name}}: el archivo está vacío.",
+      "sentWithoutAttachmentReply_one": "Respuesta publicada, pero no se pudo agregar el archivo adjunto. Reinténtalo o quítalo.",
+      "sentWithoutAttachmentNote_one": "Nota publicada, pero no se pudo agregar el archivo adjunto. Reinténtalo o quítalo.",
+      "sentWithoutAttachmentReply_other": "Respuesta publicada, pero no se pudieron agregar {{count}} archivos adjuntos. Reinténtalo o quítalos.",
+      "sentWithoutAttachmentNote_other": "Nota publicada, pero no se pudieron agregar {{count}} archivos adjuntos. Reinténtalo o quítalos.",
+      "rejectedTicketDeleted": "{{name}} no se adjuntó: este ticket fue eliminado.",
+      "rejectedTicketMerged": "{{name}} no se adjuntó: este ticket se fusionó con otro ticket.",
+      "rejectedNotFound": "{{name}} no se adjuntó: no se encontró el ticket.",
+      "rejectedMalformed": "{{name}} no se adjuntó: la carga estaba mal formada. Intenta adjuntarlo de nuevo.",
+      "openMergedTicket": "Abrir el ticket fusionado",
+      "notKept_one": "1 adjunto no se conservó con este borrador ({{names}}). Adjúntalo de nuevo o descarta el aviso para enviar sin él.",
+      "notKept_other": "{{count}} adjuntos no se conservaron con este borrador ({{names}}). Adjúntalos de nuevo o descarta el aviso para enviar sin ellos.",
+      "notKeptDismiss": "Descartar"
+    },
+    "modeLabel": "Visibilidad del comentario",
+    "recipient": {
+      "none": "No hay correo del solicitante registrado. La respuesta se guarda en el ticket y no se envía ningún correo."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "Correo electrónico",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} inició esta solicitud",
+    "startedRequestUnnamed": "Un técnico inició esta solicitud",
+    "showEarlier": "Mostrar mensajes anteriores",
+    "aiReplyBadge": "Asistente de IA",
+    "aiReplyApprovedBy": "aprobado por {{name}}",
     "empty": "Aún no hay actividad.",
     "commentDeleted": "{{author}} — eliminado",
     "commentFallback": "un comentario",
@@ -173,7 +251,9 @@
       "broken": "No se pudo cargar {{name}}",
       "open": "Abrir adjunto",
       "remove": "Quitar adjunto"
-    }
+    },
+    "mergedFrom": "de {{number}}",
+    "mergedFromUnknown": "de un ticket fusionado"
   },
   "ticketPartsCard": {
     "title": "Partes",
@@ -233,6 +313,9 @@
     },
     "billedVsWorked": "{{worked}} h trabajadas · {{billed}} h facturadas",
     "includedMinutes": "{{hours}} h incluidas en el contrato",
+    "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
+    "laborRule": "Cada registro factura sus minutos redondeados a horas (2 decimales) × su tarifa.",
+    "noTimeAccess": "No tiene permiso para ver los registros de tiempo de este ticket.",
     "missingRateCount_one": "1 entrada no tiene tarifa por hora; no está incluida en el monto anterior",
     "missingRateCount_other": "{{count}} entradas no tienen tarifa por hora; no están incluidas en el monto anterior",
     "deleteEntry": "Eliminar la entrada de tiempo de {{duration}} de {{tech}}",
@@ -245,7 +328,8 @@
       "deleteLost": "La entrada cambió mientras se eliminaba. Recarga e inténtalo de nuevo.",
       "notFound": "Esta entrada ya no existe."
     },
-    "deleteEntryWithDescription": "Eliminar la entrada de tiempo de {{duration}} de {{tech}}: {{description}}"
+    "deleteEntryWithDescription": "Eliminar la entrada de tiempo de {{duration}} de {{tech}}: {{description}}",
+    "noteInvoiceCue": "Los clientes ven esta nota en su factura, a menos que tu configuración de facturación oculte las notas."
   },
   "inboundReviewQueue": {
     "title": "Cola de revisión",
@@ -303,12 +387,15 @@
       "normal": "Normal",
       "high": "Alto",
       "urgent": "Urgente"
-    }
+    },
+    "type": "Tipo"
   },
   "ticketFormFields": {
     "selectPlaceholder": "Seleccionar…"
   },
   "ticketsPage": {
+    "unreadReplies": "Respuestas sin leer",
+    "waitingForTechnician": "En espera de un técnico",
     "title": "Tickets",
     "createTicket": "Crear ticket",
     "reviewQueue": "Cola de revisión",
@@ -329,6 +416,11 @@
     "selectedCount_other": "{{count}} seleccionado",
     "clearSelection": "Limpiar",
     "noSelection": "Seleccione un ticket. Utilice j/k para moverse, Enter para expandir.",
+    "ticketNotInView": "El ticket {{number}} no está en esta vista.",
+    "movedToClosed": {
+      "message": "{{status}} — ahora en {{tab}}",
+      "view": "Ver en {{tab}}"
+    },
     "ticketingSettings": "Configuración de gestión de tickets",
     "assignFailed": "La asignación falló. Reintentar.",
     "assignedToYou": "Asignado a usted",
@@ -345,6 +437,7 @@
       "triage": "orden de triaje",
       "newest": "Lo nuevo primero",
       "oldest": "El más viejo primero",
+      "updated": "Actualizados recientemente",
       "due": "Fecha de vencimiento"
     },
     "priority": {
@@ -398,13 +491,30 @@
       "title_other": "¿Eliminar entradas {{count}}?",
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
       "confirm": "Eliminar entradas"
-    }
+    },
+    "filterByType": "Filtrar por tipo",
+    "allTypes": "Todos los tipos",
+    "showMerged": "Mostrar fusionados",
+    "shortcutsButton": "Atajos",
+    "announce": {
+      "ticket": "{{number}} {{subject}}, prioridad {{priority}}",
+      "ticketWithSla": "{{number}} {{subject}}, prioridad {{priority}}, {{sla}}",
+      "sla": {
+        "ok": "SLA: quedan {{relative}}",
+        "atRisk": "SLA en riesgo, quedan {{relative}}",
+        "paused": "SLA en pausa, quedan {{relative}}",
+        "breached": "SLA violado"
+      }
+    },
+    "importTickets": "Importar tickets",
+    "importedOnly": "Solo importados"
   },
   "ticketWorkbench": {
     "notFound": "No se encontró el ticket. Es posible que se haya eliminado o que usted no tenga acceso.",
     "loadFailed": "El ticket no se pudo cargar.",
     "backToQueue": "volver a la cola",
     "ticketSubject": "Asunto del ticket",
+    "subjectEditButton": "Editar asunto",
     "openFullPage": "Abrir página completa",
     "priorityLabel": "Prioridad",
     "categoryLabel": "Categoría",
@@ -451,7 +561,9 @@
       "allMissingRate": "No se pudo facturar nada: a todas las entradas de tiempo facturables de este ticket les falta la tarifa por hora.",
       "missingRateHeading": "Entradas de tiempo sin tarifa por hora (no facturadas; defina una tarifa y vuelva a crear la factura):",
       "missingRateEntry": "{{description}} — {{hours}} h",
-      "setRate": "Definir una tarifa en la hoja de horas"
+      "setRate": "Definir una tarifa en la hoja de horas",
+      "heldForHourBlock_one": "{{count}} registro de tiempo ({{hours}} horas) está retenido para la bolsa de horas de esta organización y se facturará cuando se cierre el período de la bolsa.",
+      "heldForHourBlock_other": "{{count}} registros de tiempo ({{hours}} horas) están retenidos para la bolsa de horas de esta organización y se facturarán cuando se cierre el período de la bolsa."
     },
     "move": {
       "open": "Mover a otra organización...",
@@ -462,6 +574,101 @@
       "blockedCurrency": "Este ticket tiene {{timeCount}} entradas de tiempo sin facturar y {{partCount}} partes sin facturar valoradas en {{sourceCurrency}}, pero {{targetOrg}} factura en {{targetCurrency}}. Factúralas primero o mueve de todos modos: los montos permanecen en {{sourceCurrency}} y solo pueden facturarse en un borrador en {{sourceCurrency}}.",
       "acceptCurrency": "Entiendo que estos montos permanecen en {{sourceCurrency}} y no se convierten.",
       "moveAnyway": "Mover de todos modos"
+    },
+    "merge": {
+      "open": "Fusionar con…",
+      "title": "Fusionar {{number}} con otro ticket",
+      "description": "Los comentarios, el tiempo, las piezas y los vínculos de {{number}} pasan al ticket que elija. Después, {{number}} se cierra y apunta a ese ticket.",
+      "pickerLabel": "Ticket de destino",
+      "searchPlaceholder": "Buscar por número o asunto",
+      "pickerHint": "Solo se muestran los tickets abiertos de esta organización, del más antiguo al más reciente.",
+      "pickerHintAll": "Se muestran los tickets abiertos, resueltos y cerrados de esta organización, los más antiguos primero.",
+      "includeClosed": "Incluir tickets resueltos y cerrados",
+      "reopenFirst": "{{number}} está cerrado. Reábralo antes de combinar en él, para que las respuestas sigan asociándose correctamente.",
+      "reopen": "Reabrir {{number}}",
+      "reopening": "Reabriendo…",
+      "reopened": "Se reabrió {{number}}.",
+      "reopenFailed": "No se pudo reabrir el ticket.",
+      "loading": "Cargando tickets…",
+      "candidatesFailed": "No se pudieron cargar los tickets. Cierre el cuadro de diálogo e inténtelo de nuevo.",
+      "noCandidates": "No hay otros tickets abiertos en esta organización.",
+      "noCandidatesAll": "No hay otros tickets en esta organización.",
+      "previewLoading": "Comprobando la fusión…",
+      "previewFailed": "No se pudo comprobar esta fusión. Vuelva a elegir el ticket para reintentar.",
+      "side": {
+        "source": "Este ticket",
+        "survivor": "El destino",
+        "both": "Ambos tickets"
+      },
+      "refusal": {
+        "MERGE_SAME_TICKET": "Un ticket no se puede fusionar consigo mismo.",
+        "MERGE_CROSS_ORG": "Ambos tickets deben pertenecer a la misma organización.",
+        "MERGE_SOURCE_INELIGIBLE": "Este ticket no se puede fusionar (está eliminado o ya fue fusionado).",
+        "MERGE_SURVIVOR_INELIGIBLE": "El destino no puede recibir una fusión (está cerrado, eliminado o ya fue fusionado).",
+        "MERGE_DELIVERABLE_PINNED": "Un ticket vinculado a un entregable de servicio no se puede fusionar.",
+        "MERGE_IMPORT_WINDOW": "Un ticket en una ventana de importación abierta no se puede fusionar.",
+        "MERGE_APPROVAL_STATE": "Los tickets con solicitudes de aprobación o un presupuesto no se pueden fusionar.",
+        "MERGE_WORK_KIND_MISMATCH": "El trabajo de soporte y el de proyecto no se pueden fusionar.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Una solicitud enviada desde Breeze Assist solo se puede fusionar con otra solicitud de la misma persona en la misma computadora.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Estas dos solicitudes no se pueden fusionar porque se envió la misma respuesta a ambas. Pida al solicitante que la envíe de nuevo o mantenga las solicitudes separadas.",
+        "MERGE_PENDING_INTENTS": "Este ticket tiene acciones de IA pendientes. Espere a que terminen o cancélelas.",
+        "ORG_MERGING": "Esta organización se está fusionando. Inténtelo más tarde.",
+        "MERGE_SCOPE_DENIED": "No tiene acceso a un dispositivo o sitio de uno de estos tickets."
+      },
+      "suggested": "{{number}} es más antiguo; por lo general es el que se conserva.",
+      "movesTo": "Pasa a {{number}}",
+      "nothingMoves": "No se mueve nada más.",
+      "counts": {
+        "ticket_comments": "Comentarios: {{count}}",
+        "time_entries": "Registros de tiempo: {{count}}",
+        "ticket_parts": "Piezas: {{count}}",
+        "ticket_alert_links": "Vínculos de alertas: {{count}}",
+        "ticket_attachments": "Adjuntos: {{count}}",
+        "ticket_email_links": "Vínculos de correo: {{count}}",
+        "ticket_checklist_items": "Elementos de la lista de verificación: {{count}}",
+        "ticket_external_refs": "Referencias externas: {{count}}",
+        "ticket_links": "Vínculos de tickets: {{count}}",
+        "device_vulnerabilities": "Vulnerabilidades: {{count}}",
+        "organization_key_dates": "Recordatorios de fechas clave: {{count}}",
+        "service_deliverable_occurrences": "Ocurrencias de entregables: {{count}}",
+        "ai_operator_task_targets": "Objetivos de la tarea de IA: {{count}}",
+        "ticket_drafts": "Borradores descartados: {{count}}"
+      },
+      "droppedHeading": "Vínculos que se descartan",
+      "dropped": {
+        "between_pair": "vínculo entre los dos tickets",
+        "pair_unique": "duplicado de un vínculo que el destino ya tiene",
+        "self": "apuntaría a sí mismo",
+        "canonical_duplicate": "duplicado tras reordenar",
+        "cycle": "crearía un ciclo",
+        "limit": "supera el límite de vínculos por ticket"
+      },
+      "retained": "Permanece en {{number}}: {{name}}",
+      "anIntegration": "una integración",
+      "device": {
+        "keeps": "El ticket fusionado conserva {{device}}.",
+        "takes": "El ticket fusionado toma {{device}}.",
+        "unknown": "otro dispositivo"
+      },
+      "requesterAccess": "El solicitante de {{source}} verá el hilo público de {{survivor}} en el portal y podrá responder allí.",
+      "notify": "Enviar un correo al solicitante de {{number}} para avisarle que su solicitud se fusionó",
+      "noRequester": "{{number}} no tiene un solicitante al que enviar correo.",
+      "warning": "Esta acción no se puede deshacer. {{source}} pasa a ser de solo lectura y apunta a {{survivor}}.",
+      "confirm": "Fusionar",
+      "merging": "Fusionando…",
+      "failed": "La fusión falló. Inténtelo de nuevo.",
+      "merged": "Fusionado con {{number}}",
+      "mfaRequired": "Para fusionar tickets se requiere autenticación multifactor. Vuelva a iniciar sesión con MFA y reintente.",
+      "alreadyMerged": "Uno de estos tickets ya fue fusionado. Elija otro destino.",
+      "retry": "Estos tickets cambiaron durante la fusión. Inténtelo de nuevo."
+    },
+    "mergedBanner": {
+      "mergedInto": "Este ticket se fusionó con {{number}} el {{date}}.",
+      "pending": "Este ticket se fusionó con otro ticket el {{date}}.",
+      "deleted": "Este ticket se fusionó el {{date}} con un ticket que se eliminó o que usted no puede ver.",
+      "open": "Abrir {{number}}",
+      "readOnly": "Los tickets fusionados son de solo lectura. Responda en el ticket con el que se fusionó.",
+      "railReadOnly": "El tiempo, la facturación y las partes son de solo lectura en un ticket fusionado. Registre el tiempo y las partes en el ticket con el que se fusionó."
     },
     "triage": {
       "title": "Triaje sugerido",
@@ -486,7 +693,39 @@
       "sendFailed": "No se pudo enviar el borrador de la IA.",
       "sent": "Borrador enviado",
       "discardFailed": "No se pudo descartar el borrador de la IA.",
-      "discarded": "Borrador descartado"
+      "discarded": "Borrador descartado",
+      "sendAsAi": "Enviar como asistente de IA",
+      "sendingAsAi": "Enviando…",
+      "reviewHint": "Se envía como el asistente de IA, aprobado por ti",
+      "recipient": "Para: {{recipient}}",
+      "notApprover": "No puedes aprobar esta respuesta. Usa Enviar como yo.",
+      "heldTitle": "No se envió como asistente de IA",
+      "stepUpHint": "Confirma en tu dispositivo aprobador para enviar.",
+      "stepUpNeedsDevice": "Configura un dispositivo aprobador para enviar como asistente de IA, o usa Enviar como yo.",
+      "pendingSent": "Aprobado. La respuesta aparecerá en un momento.",
+      "sentAsAi": "Enviada como el asistente de IA.",
+      "hold": {
+        "reply_requester_unverified": "La identidad del solicitante no está verificada, así que debe responder un técnico.",
+        "reply_sensitive_topic": "El ticket menciona un tema sensible, así que debe responder un técnico.",
+        "reply_class_not_allowed": "El asistente de IA no puede enviar este tipo de respuesta.",
+        "reply_recipient_mismatch": "La respuesta no iría al solicitante del ticket, así que no se envió.",
+        "reply_consecutive_limit": "El asistente de IA ya envió varias respuestas seguidas en este ticket.",
+        "reply_daily_cap": "Se alcanzó el límite de hoy de respuestas del asistente de IA.",
+        "reply_loop_suspected": "La conversación parece un bucle automático, así que debe responder un técnico.",
+        "reply_multi_requester_ticket": "Este ticket tiene más de un solicitante, así que debe responder un técnico.",
+        "reply_claim_unsupported": "El borrador afirma algo que el ticket no respalda.",
+        "reply_intent_invalid": "La aprobación ya no coincide con esta respuesta. Revísala e inténtalo de nuevo.",
+        "reply_mode_inactive": "Las respuestas del asistente de IA ya no están en modo de revisión para esta organización.",
+        "reply_channel_unpinned": "El canal de correo de este ticket no está configurado para respuestas del asistente de IA.",
+        "reply_content_disallowed": "La respuesta contiene un enlace o contenido que no está permitido."
+      },
+      "replyClass": {
+        "info_request": "Solicita información",
+        "status_update": "Actualización de estado",
+        "fix_confirmation": "Pregunta si la solución funcionó",
+        "resolution_summary": "Resumen de la resolución",
+        "other": "Otro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publicar como nota privada",
@@ -515,7 +754,11 @@
     },
     "device": {
       "none": "Sin dispositivo",
-      "unlink": "Desconectar"
+      "unlink": "Desconectar",
+      "link": "Vincular dispositivo",
+      "change": "Cambiar dispositivo",
+      "cancel": "Cancelar",
+      "assigneeWarning": "Al cambiar el dispositivo se vuelve a validar al responsable. Un técnico sin acceso al nuevo dispositivo quedará sin asignar."
     },
     "toast": {
       "statusUpdated": "Estado actualizado",
@@ -531,7 +774,8 @@
       "assigned": "Asignado",
       "unassigned": "No asignado",
       "assignFailed": "La asignación falló. Reintentar.",
-      "attachmentFailed": "No se pudo subir el adjunto."
+      "attachmentFailed": "No se pudo subir el adjunto.",
+      "typeUpdateFailed": "No se pudo actualizar el tipo de ticket."
     },
     "delete": {
       "failed": "Error al eliminar. Reintentar.",
@@ -541,6 +785,51 @@
       "title": "¿Eliminar este ticket?",
       "message": "Esto oculta el ticket de todas las colas. Un administrador puede restaurarlo desde la cola Archivado.",
       "confirm": "Eliminar ticket"
+    },
+    "typeLabel": "Tipo de ticket",
+    "continuedNotice": {
+      "text": "Esta conversación continúa en el ticket {{number}}.",
+      "open": "Abrir {{number}}"
+    },
+    "assistLive": {
+      "keepOpen": "Mantener abierta la respuesta",
+      "held": "{{name}} está en vivo",
+      "takeOver": "Tomar el control de la sesión en vivo",
+      "confirmTakeOver": "¿Tomar el control de la sesión en vivo de {{name}}?",
+      "elsewhere": "Está en vivo en {{number}}.",
+      "elsewhereLink": "Está en vivo en",
+      "elsewhereUnknown": "Está en vivo en otro ticket.",
+      "switchHere": "Salir de ese ticket y unirse aquí",
+      "continueHere": "Continuar en vivo aquí",
+      "join": "Unirse en vivo",
+      "joining": "Uniéndose…",
+      "leave": "Salir de la sesión en vivo",
+      "status": "Está en vivo con {{name}}. Sus respuestas públicas aparecen de inmediato en Assist.",
+      "statusUnnamed": "Está en vivo. Sus respuestas públicas aparecen de inmediato en Assist.",
+      "internalNote": "Las notas internas permanecen internas.",
+      "tookOver": "Tomó el relevo de {{name}}.",
+      "anotherTechnician": "Otro técnico",
+      "joinFailed": "No se pudo unir en vivo",
+      "leaveFailed": "Ha salido. Es posible que Assist lo muestre hasta un minuto más.",
+      "refused": {
+        "ticket_closed": "Este ticket está cerrado, por lo que no es posible unirse en vivo.",
+        "not_assist_ticket": "Este ticket no tiene una solicitud de Assist abierta a la que unirse.",
+        "presence_unavailable": "Unirse en vivo no está disponible en este momento. Inténtelo de nuevo en un momento."
+      },
+      "ended": {
+        "not_found": "Ya no está en vivo: este ticket ya no está disponible para usted.",
+        "forbidden": "Ya no está en vivo: ya no puede responder en este ticket.",
+        "not_assist_ticket": "Ya no está en vivo: este ticket ya no está vinculado a una solicitud de Assist.",
+        "ticket_closed": "Ya no está en vivo: el ticket está cerrado.",
+        "unavailable": "Ya no está en vivo: la presencia en vivo no está disponible en este momento. Vuelva a unirse en un momento.",
+        "connection": "Ya no está en vivo: se perdió la conexión con Breeze. Vuelva a unirse cuando se restablezca.",
+        "away": "Ya no está en vivo porque esta pestaña estuvo en segundo plano durante un rato.",
+        "presence_moved": "Continuó en vivo en otro dispositivo.",
+        "scope_changed": "Ya no está en vivo porque cambió de organización.",
+        "ticket_merged": "Ya no está en vivo porque este ticket se fusionó con otro.",
+        "ticket_continued": "Ya no está en vivo porque la conversación se trasladó a otro ticket.",
+        "presence_taken": "{{name}} se unió en vivo. Ya no está en vivo."
+      }
     }
   },
   "billingOutcome": {
@@ -551,5 +840,313 @@
     "missingRate": "Facturable · tarifa no configurada",
     "recalculated": "La facturación se recalcula para este tipo de trabajo al guardar.",
     "unavailable": "Resultado de facturación no disponible"
+  },
+  "ticketApproval": {
+    "errors": {
+      "requestNotPending": "Esta solicitud de aprobación ya no está pendiente.",
+      "requestChanged": "La solicitud cambió mientras la revisaba. Se recargó la versión más reciente; revísela e inténtelo de nuevo.",
+      "requestExpired": "Esta solicitud de aprobación venció. Vuelva a solicitarla para enviar una nueva.",
+      "requestAlreadyPending": "Ya hay una solicitud de aprobación pendiente en este ticket por el mismo motivo.",
+      "requestNotReaskable": "Solo se puede volver a solicitar una solicitud rechazada, vencida o cancelada que aún tenga tiempo retenido.",
+      "nothingHeld": "Este ticket no tiene tiempo retenido para el que solicitar aprobación.",
+      "approvalsDisabled": "La aprobación del cliente no está habilitada para este cliente.",
+      "entryNotResolvable": "Este tiempo solo se puede dar de baja cuando su solicitud de aprobación fue rechazada, venció o se canceló.",
+      "approvalRequestPending": "Este ticket tiene una solicitud de aprobación a la espera del cliente, por lo que no se puede mover. Cancele o resuelva primero la solicitud.",
+      "sourceAwaitingApproval": "Parte del tiempo de esta factura está esperando la aprobación del cliente. Consiga que se apruebe o dé de baja ese tiempo antes de emitirla.",
+      "approvalRequired": "Se necesita la aprobación del cliente antes de registrar tiempo facturable en este ticket. Solicite la aprobación desde el panel de aprobaciones del ticket."
+    },
+    "budget": {
+      "title": "Presupuesto y aprobación",
+      "hours": "Presupuesto (horas)",
+      "amount": "Monto del presupuesto",
+      "save": "Guardar presupuesto",
+      "saved": "Presupuesto guardado",
+      "saveFailed": "No se pudo guardar el presupuesto",
+      "invalidHours": "Ingrese horas mayores que 0 o déjelo en blanco para no tener límite.",
+      "invalidAmount": "Ingrese un monto mayor que 0 con un máximo de 2 decimales o déjelo en blanco.",
+      "ceiling": "Tope {{ceiling}}",
+      "ceilingWithExtensions": "Tope {{ceiling}} (presupuesto {{budget}} + {{extra}} aprobadas)",
+      "noBudget": "Sin presupuesto definido",
+      "usedLegend": "Usado {{value}}",
+      "heldLegend": "Esperando aprobación {{value}}",
+      "unpriced_one": "{{count}} entrada retenida aún no tiene precio.",
+      "unpriced_other": "{{count}} entradas retenidas aún no tienen precio.",
+      "barLabel": "Uso del presupuesto",
+      "requestApproval": "Solicitar aprobación"
+    },
+    "request": {
+      "trigger": "Motivo",
+      "triggerBudget": "Presupuesto excedido",
+      "triggerAfterHours": "Trabajo fuera de horario",
+      "extensionMinutes": "Minutos adicionales",
+      "extensionAmount": "Monto adicional",
+      "windowStart": "Cubre desde",
+      "windowEnd": "Cubre hasta",
+      "message": "Mensaje para el cliente (opcional)",
+      "submit": "Enviar solicitud",
+      "sent": "Solicitud de aprobación enviada",
+      "failed": "No se pudo enviar la solicitud de aprobación",
+      "invalidExtension": "Ingrese minutos adicionales o un monto adicional mayor que 0.",
+      "invalidWindow": "Elija un inicio y un fin, con el fin posterior al inicio y a no más de 14 días de distancia."
+    },
+    "panel": {
+      "title": "Aprobaciones del cliente",
+      "status": {
+        "pending": "Pendiente",
+        "approved": "Aprobada",
+        "denied": "Rechazada",
+        "expired": "Vencida",
+        "cancelled": "Cancelada"
+      },
+      "revision": "Revisión {{n}}",
+      "ask": "Solicita {{ask}}",
+      "window": "Cubre del {{from}} al {{to}}",
+      "expires": "Vence {{when}}",
+      "heldEntries_one": "{{count}} entrada retenida",
+      "heldEntries_other": "{{count}} entradas retenidas",
+      "approvers": "Aprobadores",
+      "notified": "Notificados",
+      "noneListed": "Ninguno",
+      "noApprover": "No hay aprobador registrado: agregue un contacto de facturación o registre la decisión en su nombre.",
+      "decidedByCustomer": "Decidido por {{who}}",
+      "customerFallback": "el cliente",
+      "decidedOnBehalf": "Registrado por {{user}} en nombre de {{signer}} · {{method}} · {{reference}}",
+      "method": {
+        "verbal": "De palabra",
+        "email": "Correo electrónico",
+        "signedDocument": "Documento firmado",
+        "other": "Otro"
+      },
+      "cancel": "Cancelar solicitud",
+      "cancelConfirmTitle": "¿Cancelar esta solicitud de aprobación?",
+      "cancelConfirmMessage": "El cliente ya no podrá responder. El tiempo ya retenido sigue retenido hasta que vuelva a solicitar o lo dé de baja.",
+      "cancelled": "Solicitud de aprobación cancelada",
+      "cancelFailed": "No se pudo cancelar la solicitud",
+      "reask": "Volver a solicitar",
+      "reaskSubmit": "Enviar de nuevo",
+      "reasked": "Solicitud de aprobación enviada de nuevo",
+      "reaskFailed": "No se pudo volver a solicitar",
+      "record": "Registrar decisión"
+    },
+    "record": {
+      "title": "Registrar la decisión del cliente",
+      "intro": "Úselo cuando el cliente le comunicó su decisión fuera de Breeze. Queda registrada a su nombre.",
+      "target": "Revisión {{revision}} · {{ask}}",
+      "decision": "Decisión",
+      "approve": "Aprobada",
+      "deny": "Rechazada",
+      "method": "¿Cómo se comunicó?",
+      "reference": "Referencia",
+      "referencePlaceholder": "p. ej., llamada del 12 de oct., asunto del correo, número de documento",
+      "signerName": "Nombre del cliente",
+      "signerEmail": "Correo del cliente (opcional)",
+      "note": "Nota (opcional)",
+      "submit": "Registrar decisión",
+      "recorded": "Decisión registrada",
+      "failed": "No se pudo registrar la decisión"
+    },
+    "held": {
+      "chip": "Esperando aprobación del cliente",
+      "writeOff": "Dar de baja",
+      "writeOffTitle": "¿Dar de baja el tiempo retenido?",
+      "writeOffMessage": "Este tiempo está retenido porque el cliente no lo aprobó. Al darlo de baja se marca sin cargo y no se facturará.",
+      "writtenOff": "Tiempo dado de baja",
+      "writeOffFailed": "No se pudo dar de baja el tiempo"
+    },
+    "timer": {
+      "startNonBillable": "Iniciar como no facturable"
+    },
+    "loadError": "No se pudieron cargar las aprobaciones del cliente",
+    "retry": "Reintentar"
+  },
+  "ticketType": {
+    "incident": "Incidente",
+    "service_request": "Solicitud de servicio",
+    "problem": "Problema",
+    "change": "Solicitud de cambio"
+  },
+  "ticketLinks": {
+    "title": "Tickets relacionados",
+    "loading": "Cargando tickets relacionados…",
+    "loadFailed": "No se pudieron cargar los tickets relacionados.",
+    "empty": "No hay tickets relacionados.",
+    "deleted": "Eliminado",
+    "add": "Vincular un ticket",
+    "addTitle": "Vincular un ticket",
+    "linkType": "Este ticket…",
+    "addType": {
+      "related": "está relacionado con",
+      "caused_by": "fue causado por",
+      "resolves": "resuelve",
+      "duplicate_of": "es un duplicado de"
+    },
+    "searchLabel": "Buscar un ticket en esta organización",
+    "searchPlaceholder": "Buscar por número o asunto",
+    "searching": "Buscando…",
+    "searchFailed": "La búsqueda falló. Inténtalo de nuevo.",
+    "noResults": "No hay tickets coincidentes.",
+    "changePick": "Elegir otro ticket",
+    "addSubmit": "Agregar vínculo",
+    "adding": "Agregando…",
+    "added": "Ticket vinculado.",
+    "addFailed": "No se pudo agregar el vínculo.",
+    "removed": "Vínculo eliminado.",
+    "removeFailed": "No se pudo eliminar el vínculo.",
+    "remove": "Eliminar el vínculo con {{ticket}}",
+    "removeTitle": "¿Eliminar el vínculo?",
+    "removeMessage": "¿Eliminar el vínculo con {{ticket}}? Los tickets en sí no se modifican.",
+    "removeConfirm": "Eliminar vínculo",
+    "linkedIncidents": "{{count}} incidentes vinculados",
+    "linkedIncidents_one": "{{count}} incidente vinculado",
+    "linkedIncidents_other": "{{count}} incidentes vinculados",
+    "group": {
+      "caused_by": "Causado por",
+      "causes": "Causa",
+      "resolves": "Resuelve",
+      "resolved_by": "Resuelto por",
+      "duplicate_of": "Duplicado de",
+      "duplicates": "Duplicados",
+      "related": "Relacionados"
+    },
+    "errors": {
+      "ALREADY_LINKED": "Estos tickets ya están vinculados.",
+      "LINK_CYCLE": "Ese vínculo crearía una cadena circular de causas.",
+      "LINK_LIMIT": "Un ticket puede tener como máximo 50 vínculos, incluidos los vínculos a tickets que no puedes ver. Elimina un vínculo antes de agregar otro.",
+      "SOURCE_ALREADY_DUPLICATE": "Este ticket ya está marcado como duplicado de otro ticket (que quizá no puedas ver).",
+      "SOURCE_HAS_DUPLICATES": "Otros tickets (posiblemente algunos que no puedes ver) están marcados como duplicados de este ticket, por lo que este no puede marcarse como duplicado.",
+      "DUPLICATE_TARGET_IS_DUPLICATE": "Ese ticket ya es un duplicado. Vincula el ticket original en su lugar.",
+      "CROSS_ORG": "Los tickets solo se pueden vincular dentro de la misma organización.",
+      "SELF_LINK": "Un ticket no se puede vincular consigo mismo.",
+      "NOT_FOUND": "No se encontró ese ticket o ya no está disponible.",
+      "LINK_GONE": "Ese vínculo ya fue eliminado."
+    }
+  },
+  "ticketFocus": {
+    "navLabel": "Navegación de tickets",
+    "backTo": "Volver a {{tab}}",
+    "position": "{{index}} de {{total}}",
+    "previous": "Ticket anterior",
+    "next": "Ticket siguiente",
+    "more": "Más acciones",
+    "sections": "Secciones del ticket",
+    "tabs": {
+      "conversation": "Conversación",
+      "details": "Detalles"
+    },
+    "descriptionAria": "Solicitud de {{author}}",
+    "invoiceDialogTitle": "Parte del trabajo no se facturó",
+    "nextOffer": {
+      "label": "Siguiente",
+      "open": "Abrir",
+      "openAria": "Abrir {{number}} {{subject}}",
+      "atRisk": "En riesgo · quedan {{relative}}",
+      "noSla": "Sin SLA"
+    },
+    "requester": {
+      "noEmail": "Sin correo registrado",
+      "contactConfirm": {
+        "badge": "Contacto sin confirmar",
+        "confirm": "Confirmar contacto",
+        "hint": "Se aplica a los tickets nuevos de este contacto.",
+        "confirmed": "Contacto confirmado",
+        "failed": "No se pudo confirmar el contacto."
+      },
+      "assist": {
+        "account": "Cuenta del sistema operativo {{name}} en {{host}}, confirmada por el agente de Breeze.",
+        "accountNoHost": "Cuenta del sistema operativo {{name}}, confirmada por el agente de Breeze.",
+        "accountNoName": "Una cuenta del sistema operativo en {{host}}, confirmada por el agente de Breeze.",
+        "accountUnknown": "Una cuenta del sistema operativo, confirmada por el agente de Breeze.",
+        "notLinked": "No está vinculada a un contacto.",
+        "contactHint": "Mejor forma de contactar a la persona: {{hint}}",
+        "blocking": "No puede trabajar",
+        "conversation": {
+          "open": "Ver la conversación con el asistente",
+          "title": "Conversación con el asistente",
+          "provenance": "Escrita por el usuario final y el asistente en el dispositivo.",
+          "scope": "Muestra la conversación hasta el momento en que se envió la solicitud.",
+          "loading": "Cargando la conversación…",
+          "empty": "Esta conversación no tiene mensajes.",
+          "truncated": "Se muestran los mensajes más recientes.",
+          "shortened": "Los mensajes largos se acortan.",
+          "notAvailable": "Esta conversación no está disponible.",
+          "failed": "No se pudo cargar la conversación.",
+          "roleUser": "Usuario final",
+          "roleAssistant": "Asistente",
+          "fromTicket": "Del ticket <link>{{number}}</link>",
+          "fromTicketUnknown": "De un ticket anterior",
+          "relatedHeading": "Otras conversaciones de esta solicitud",
+          "relatedTicket": "Ticket {{number}}",
+          "relatedTicketUnknown": "Un ticket anterior",
+          "back": "Volver a la conversación de este ticket",
+          "showingRelated": "Se muestra la conversación del ticket {{number}}.",
+          "showingRelatedUnknown": "Se muestra la conversación de un ticket anterior.",
+          "showingHome": "Se muestra la conversación de este ticket."
+        }
+      }
+    },
+    "endpoint": {
+      "noDevice": "Ningún equipo vinculado",
+      "lastSeen": "visto por última vez {{ago}}",
+      "loading": "Cargando el equipo",
+      "loadFailed": "No se pudo cargar el estado en vivo del equipo.",
+      "os": "Sistema operativo",
+      "signedIn": "Sesión de",
+      "nobodySignedIn": "Nadie con sesión iniciada",
+      "lastUser": "Último usuario {{user}}",
+      "activeAlerts": "Alertas activas",
+      "noAlerts": "Sin alertas activas",
+      "alertsFailed": "No se pudieron cargar las alertas.",
+      "untitledAlert": "Alerta sin título",
+      "userSignedIn": "{{user}} con sesión iniciada",
+      "alertCount": "{{count}} alertas",
+      "alertCount_one": "{{count}} alerta",
+      "alertCount_other": "{{count}} alertas",
+      "openDetails": "{{device}}: abrir los detalles del equipo",
+      "link": {
+        "confirmedBy": "Confirmado por {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmado {{ago}}",
+        "fromAlert": "Desde la alerta",
+        "fromAssist": "Breeze Assist creó el vínculo en esta computadora.",
+        "unconfirmedAi": "Elegido por la IA. Sin confirmar.",
+        "unconfirmedApi": "Definido por una integración. Sin confirmar.",
+        "unconfirmedOther": "Sin confirmar.",
+        "confirm": "Confirmar dispositivo",
+        "confirmedToast": "Dispositivo confirmado",
+        "confirmFailed": "No se pudo confirmar el dispositivo.",
+        "changed": "El dispositivo cambió. Revísalo de nuevo antes de confirmar."
+      }
+    },
+    "details": {
+      "properties": "Propiedades",
+      "logged": "{{time}} registrado",
+      "partCount": "{{count}} partes",
+      "partCount_one": "{{count}} parte",
+      "partCount_other": "{{count}} partes",
+      "pendingApprovals": "{{count}} pendientes",
+      "pendingApprovals_one": "{{count}} pendiente",
+      "pendingApprovals_other": "{{count}} pendientes",
+      "linkCount": "{{count}} vinculados",
+      "linkCount_one": "{{count}} vinculado",
+      "linkCount_other": "{{count}} vinculados",
+      "approvals": "Aprobaciones"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnóstico con IA",
+    "diagnose": "Diagnosticar",
+    "tryAgain": "Reintentar",
+    "limitReached": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+    "refused": {
+      "device_link_untrusted": "Primero confirma el dispositivo de este ticket.",
+      "no_device": "Primero vincula un dispositivo a este ticket.",
+      "stage_disabled": "El diagnóstico con IA no está activado para esta organización.",
+      "agent_off": "El agente de mesa de ayuda está desactivado para esta organización.",
+      "run_active": "Ya hay un diagnóstico en curso.",
+      "ticket_run_ceiling": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+      "ticket_closed": "Este ticket está resuelto o cerrado.",
+      "ticket_work_run_active": "Ya hay un diagnóstico en curso.",
+      "ticket_work_ceiling": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",
+      "other": "No se pudo iniciar el diagnóstico con IA."
+    }
   }
 }

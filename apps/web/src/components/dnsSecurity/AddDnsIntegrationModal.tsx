@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { Dialog } from '../shared/Dialog';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
@@ -25,10 +26,11 @@ type SupportedProvider =
 interface ProviderFieldSpec {
   labelKey: string;
   helpTextKey: string;
-  apiKey: { labelKey: string; placeholderKey: string };
+  // secret: true masks the field (bearer tokens, API keys); omit for identifiers.
+  apiKey: { labelKey: string; placeholderKey: string; secret?: boolean };
   apiSecret?: { labelKey: string; placeholderKey: string };
   configFields?: Array<{
-    key: 'organizationId' | 'accountId' | 'apiEndpoint';
+    key: 'organizationId' | 'accountId' | 'apiEndpoint' | 'policyId';
     labelKey: string;
     placeholderKey: string;
     type?: 'text' | 'url';
@@ -48,7 +50,7 @@ const PROVIDERS: Record<SupportedProvider, ProviderFieldSpec> = {
   cloudflare: {
     labelKey: 'providers.cloudflare.label',
     helpTextKey: 'providers.cloudflare.helpText',
-    apiKey: { labelKey: 'fields.apiToken', placeholderKey: 'providers.cloudflare.apiTokenPlaceholder' },
+    apiKey: { labelKey: 'fields.apiToken', placeholderKey: 'providers.cloudflare.apiTokenPlaceholder', secret: true },
     configFields: [
       { key: 'accountId', labelKey: 'fields.accountId', placeholderKey: 'providers.cloudflare.accountIdPlaceholder' },
     ],
@@ -56,15 +58,18 @@ const PROVIDERS: Record<SupportedProvider, ProviderFieldSpec> = {
   dnsfilter: {
     labelKey: 'providers.dnsfilter.label',
     helpTextKey: 'providers.dnsfilter.helpText',
-    apiKey: { labelKey: 'fields.apiKey', placeholderKey: 'providers.dnsfilter.apiKeyPlaceholder' },
+    apiKey: { labelKey: 'fields.apiKey', placeholderKey: 'providers.dnsfilter.apiKeyPlaceholder', secret: true },
     configFields: [
-      { key: 'accountId', labelKey: 'fields.accountIdOptional', placeholderKey: 'providers.dnsfilter.accountIdPlaceholder' },
+      // #12699 — DNSFilter's API takes an integer organization_id and keeps
+      // block/allow domains on a policy; it has no account ids.
+      { key: 'organizationId', labelKey: 'fields.organizationIdOptional', placeholderKey: 'providers.dnsfilter.organizationIdPlaceholder' },
+      { key: 'policyId', labelKey: 'fields.policyIdOptional', placeholderKey: 'providers.dnsfilter.policyIdPlaceholder' },
     ],
   },
   pihole: {
     labelKey: 'providers.pihole.label',
     helpTextKey: 'providers.pihole.helpText',
-    apiKey: { labelKey: 'fields.apiKey', placeholderKey: 'providers.pihole.apiKeyPlaceholder' },
+    apiKey: { labelKey: 'fields.apiKey', placeholderKey: 'providers.pihole.apiKeyPlaceholder', secret: true },
     configFields: [
       { key: 'apiEndpoint', labelKey: 'fields.apiEndpoint', placeholderKey: 'providers.pihole.apiEndpointPlaceholder', type: 'url' },
     ],
@@ -80,10 +85,14 @@ const PROVIDERS: Record<SupportedProvider, ProviderFieldSpec> = {
   },
 };
 
+type PiholeVersion = 'v5' | 'v6';
+
 type ConfigPayload = {
   organizationId?: string;
   accountId?: string;
   apiEndpoint?: string;
+  policyId?: string;
+  piholeVersion?: PiholeVersion;
 };
 
 interface AddDnsIntegrationModalProps {
@@ -107,7 +116,13 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
 
   const spec = PROVIDERS[provider];
 
-  const updateConfig = (key: keyof ConfigPayload, value: string) => {
+  // Pi-hole v6 authenticates with an app password; v5 with the API token.
+  const isPiholeV6 = provider === 'pihole' && config.piholeVersion === 'v6';
+  const apiKeySpec = isPiholeV6
+    ? { labelKey: 'fields.appPassword', placeholderKey: 'providers.pihole.appPasswordPlaceholder', secret: true }
+    : spec.apiKey;
+
+  const updateConfig = (key: Exclude<keyof ConfigPayload, 'piholeVersion'>, value: string) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -130,9 +145,11 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
     if (config.organizationId?.trim()) trimmedConfig.organizationId = config.organizationId.trim();
     if (config.accountId?.trim()) trimmedConfig.accountId = config.accountId.trim();
     if (config.apiEndpoint?.trim()) trimmedConfig.apiEndpoint = config.apiEndpoint.trim();
+    if (config.policyId?.trim()) trimmedConfig.policyId = config.policyId.trim();
+    if (provider === 'pihole') trimmedConfig.piholeVersion = config.piholeVersion ?? 'v5';
 
     try {
-      await runAction({
+      const result = await runAction({
         request: () => fetchWithAuth('/dns-security/integrations', {
           method: 'POST',
           body: JSON.stringify({
@@ -153,6 +170,7 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      surfaceSyncWarning(result);
       onCreated();
       onClose();
     } catch (err) {
@@ -260,16 +278,37 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
             )}
           </Field>
 
-          <Field label={t(/* i18n-dynamic */ `dnsSecurityAddDnsIntegrationModal.${spec.apiKey.labelKey}`)}>
+          {provider === 'pihole' && (
+            <Field label={t('dnsSecurityAddDnsIntegrationModal.fields.piholeVersion')}>
+              {(id) => (
+                <>
+                  <select
+                    id={id}
+                    value={config.piholeVersion ?? 'v5'}
+                    onChange={(e) => setConfig((prev) => ({ ...prev, piholeVersion: e.target.value as PiholeVersion }))}
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  >
+                    <option value="v5">{t('dnsSecurityAddDnsIntegrationModal.piholeVersions.v5')}</option>
+                    <option value="v6">{t('dnsSecurityAddDnsIntegrationModal.piholeVersions.v6')}</option>
+                  </select>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('dnsSecurityAddDnsIntegrationModal.providers.pihole.versionHelp')}
+                  </p>
+                </>
+              )}
+            </Field>
+          )}
+
+          <Field label={t(/* i18n-dynamic */ `dnsSecurityAddDnsIntegrationModal.${apiKeySpec.labelKey}`)}>
             {(id) => (
               <input
                 id={id}
-                type="text"
-                autoComplete="off"
+                type={apiKeySpec.secret ? 'password' : 'text'}
+                autoComplete={apiKeySpec.secret ? 'new-password' : 'off'}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 required
-                placeholder={t(/* i18n-dynamic */ `dnsSecurityAddDnsIntegrationModal.${spec.apiKey.placeholderKey}`)}
+                placeholder={t(/* i18n-dynamic */ `dnsSecurityAddDnsIntegrationModal.${apiKeySpec.placeholderKey}`)}
                 className="h-9 w-full rounded-md border bg-background px-2 text-sm font-mono"
               />
             )}

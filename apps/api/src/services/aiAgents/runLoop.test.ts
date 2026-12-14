@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
+import type { AiAgentRunStatus } from '@breeze/shared';
 import {
   AI_AGENT_LIMIT_DEFAULTS,
   type AiAgentLimits,
@@ -148,6 +149,25 @@ const transitionRunStatus = vi.hoisted(() =>
   ) => Promise<boolean>>());
 vi.mock('./runService', () => ({ transitionRunStatus }));
 
+// #12951 — the run's own status row is the stop signal. The loop reads it
+// through `readRunStatusForStop`; default `running` (no stop) keeps every
+// other test in this file unaffected. `createRunStopSignal` stays REAL, so the
+// stop tests below exercise the loop's actual wiring, not a stand-in.
+const readRunStatusForStop = vi.hoisted(() =>
+  vi.fn<(runId: string) => Promise<AiAgentRunStatus | null>>(async () => 'running'));
+const recordStoppedRunSpend = vi.hoisted(() =>
+  vi.fn<(runId: string, spend: Record<string, unknown>) => Promise<boolean>>(async () => true));
+vi.mock('./runStop', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./runStop')>();
+  return {
+    ...actual,
+    readRunStatusForStop,
+    recordStoppedRunSpend,
+    createRunStopSignal: (runId: string, onStop: () => void) =>
+      actual.createRunStopSignal(runId, onStop, readRunStatusForStop),
+  };
+});
+
 const createAgentRunSession = vi.hoisted(() =>
   vi.fn<(args: Record<string, unknown>) => Promise<string>>());
 const startToolExecution = vi.hoisted(() =>
@@ -158,12 +178,18 @@ const reconcileHungExecutions = vi.hoisted(() =>
   vi.fn<(sessionId: string) => Promise<number>>());
 const closeAgentRunSession = vi.hoisted(() =>
   vi.fn<(sessionId: string, status: 'completed' | 'failed') => Promise<void>>());
+const recordRunTaskPrompt = vi.hoisted(() =>
+  vi.fn<(sessionId: string, prompt: string) => Promise<void>>(async () => undefined));
+const recordRunAssistantTurn = vi.hoisted(() =>
+  vi.fn<(sessionId: string, message: unknown) => Promise<void>>(async () => undefined));
 vi.mock('./executionLedger', () => ({
   createAgentRunSession,
   startToolExecution,
   completeToolExecution,
   reconcileHungExecutions,
   closeAgentRunSession,
+  recordRunTaskPrompt,
+  recordRunAssistantTurn,
 }));
 
 const resolveEffectiveAgentSystem = vi.hoisted(() =>
@@ -267,11 +293,14 @@ const createBreezeMcpServer = vi.hoisted(() =>
 // #7427: the names the REAL SDK server declares. Default (set in the
 // top-level beforeEach) is the whole `aiTools` registry, i.e. "every exposure
 // name is declared"; a test narrows it to model the real
-// KNOWN_MISSING_TOOL_TIERS gap (registry tools with no `tool()` declaration).
+// gap of registry tools with no `tool()` declaration (historically #3300's
+// KNOWN_MISSING_TOOL_TIERS, emptied in full-control W04 #6758).
 const listChatSurfaceToolNames = vi.hoisted(() => vi.fn<() => string[]>());
 vi.mock('../aiAgentSdkTools', () => ({
   createBreezeMcpServer,
   listChatSurfaceToolNames,
+  // #11395: read only under a constrained tool profile (a `custom` allow-list's domains).
+  chatToolDomain: () => undefined,
   BREEZE_MCP_TOOL_NAMES: ['mcp__breeze__query_devices'],
   // Mirrors BREEZE_MCP_TOOL_NAMES above (one tool, bare name) — runLoop.ts's
   // full-profile exposure (WQ3, #6755) derives from Object.keys(TOOL_TIERS)
@@ -418,12 +447,15 @@ const nextAgentHop = vi.hoisted(() => vi.fn());
 const probeAgentHop = vi.hoisted(() => vi.fn());
 const recordServedHop = vi.hoisted(() => vi.fn(async () => undefined));
 const markStaleHopReservations = vi.hoisted(() => vi.fn(async () => 0));
+const hopReservationSessionId = vi.hoisted(() =>
+  vi.fn<(input: { orgId: string; idempotencyKey: string }) => Promise<string | null | undefined>>(async () => undefined));
 vi.mock('./agentRunFailover', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./agentRunFailover')>()),
   nextAgentHop,
   probeAgentHop,
   recordServedHop,
   markStaleHopReservations,
+  hopReservationSessionId,
 }));
 const noteProviderFailure = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../aiModels/offeringHealth', () => ({ noteProviderFailure }));
@@ -444,6 +476,8 @@ vi.mock('../aiBudgetReservations', () => ({
 import {
   computeRunVerdict, createAgentRunCallPairing, createAgentRunPostToolUse, createAgentRunPreToolUse, executeAgentRun,
   fullRunToolExposure, PROPOSAL_RECORDED_TEXT, __setResourceScopeRecheckClockForTests,
+  __setRunStopPollMsForTests,
+  __setStopDeferralBoundMsForTests,
 } from './runLoop';
 import type { AgentRunOutcome } from './runLoop';
 import { FIXTURE_STD_RATES, makeResolvedModel } from '../aiModels/__fixtures__/resolvedModel';
@@ -451,6 +485,7 @@ const realSettle = await vi.importActual<typeof import('../aiModels/settleInvoca
 import { VERIFY_READ_TIMEOUT_MS } from './actVerify';
 import { BREEZE_MCP_TOOL_NAMES, POST_TOOL_USE_TIMEOUT_MS } from '../aiAgentSdkTools';
 import { aiTools } from '../aiToolNames';
+import { SDK_PERMISSION_MODE } from '../llm/sdkChildEnvGuards';
 
 // ---------------------------------------------------------------------------
 // fixtures
@@ -527,6 +562,7 @@ function seedRows(options: {
   servedFundingSource?: 'platform' | 'partner_key' | null;
   servedFailoverHop?: number | null;
   servedFailoverCause?: string | null;
+  servedFailoverFromOfferingId?: string | null;
 } = {}) {
   const effective = options.effective ?? policy();
   const deviceId = options.deviceId === undefined ? DEVICE_ID : options.deviceId;
@@ -555,6 +591,7 @@ function seedRows(options: {
     servedFundingSource: options.servedFundingSource ?? null,
     servedFailoverHop: options.servedFailoverHop ?? null,
     servedFailoverCause: options.servedFailoverCause ?? null,
+    servedFailoverFromOfferingId: options.servedFailoverFromOfferingId ?? null,
   }]];
   dbMockState.rowQueues.ai_agents = [[{
     id: AGENT_ID,
@@ -599,7 +636,8 @@ function seedRows(options: {
 const hooks: Hooks = {};
 
 interface QueryScript {
-  toolCalls?: Array<{ tool: string; input: Record<string, unknown> }>;
+  /** `result`: what an ALLOWED call's tool returned (default `{"ok":true}`, not an error). */
+  toolCalls?: Array<{ tool: string; input: Record<string, unknown>; result?: { output: string; isError: boolean } }>;
   assistantText?: string;
   results?: Array<Record<string, unknown>>;
   hangUntilAbort?: boolean;
@@ -668,7 +706,7 @@ function scriptQuery(script: QueryScript) {
         const verdict = await hooks.pre!(call.tool, call.input);
         preVerdicts.push(verdict);
         if (verdict.allowed) {
-          await hooks.post!(call.tool, call.input, '{"ok":true}', false, 5);
+          await hooks.post!(call.tool, call.input, call.result?.output ?? '{"ok":true}', call.result?.isError ?? false, 5);
         } else {
           await hooks.post!(call.tool, call.input, JSON.stringify({ error: verdict.error }), true, 0);
         }
@@ -756,6 +794,9 @@ beforeEach(() => {
   completeToolExecution.mockResolvedValue(undefined);
   reconcileHungExecutions.mockResolvedValue(0);
   closeAgentRunSession.mockResolvedValue(undefined);
+  recordRunTaskPrompt.mockReset().mockResolvedValue(undefined);
+  recordRunAssistantTurn.mockReset().mockResolvedValue(undefined);
+  hopReservationSessionId.mockReset().mockResolvedValue(undefined);
   resolveModel.mockResolvedValue(makeResolvedModel('platform', { surface: 'ai_agents' }));
   prepareSdkChild.mockImplementation(async () => ({ env: { CI: 'true' }, revoke: vi.fn() }));
   // The billed number the real settlement returns: the registry price.
@@ -780,6 +821,8 @@ beforeEach(() => {
   verifyActExecution.mockReset().mockResolvedValue({ execution: 'succeeded', verification: 'passed' });
   recordActVerifyFailureAlert.mockReset().mockResolvedValue(undefined);
   executeBuiltInPlaybookForRun.mockReset();
+  readRunStatusForStop.mockReset().mockResolvedValue('running');
+  recordStoppedRunSpend.mockReset().mockResolvedValue(true);
   createBreezeMcpServer.mockImplementation((getAuth: () => unknown, pre: Hooks['pre'], post: Hooks['post']) => {
     hooks.getAuth = getAuth;
     hooks.pre = pre;
@@ -896,7 +939,7 @@ describe('executeAgentRun', () => {
 
     expect(lastQueryOptions?.maxBudgetUsd).toBe(0.05);
     expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({
-      orgId: ORG_ID, agentRunId: RUN_ID, userId: null, sessionId: null, sourceRef: null,
+      orgId: ORG_ID, agentRunId: RUN_ID, userId: null, sessionId: 'session-1', sourceRef: null,
       reservationId: '00000000-0000-4000-8000-0000000000e1',
     }));
   });
@@ -938,6 +981,34 @@ describe('executeAgentRun', () => {
     expect(lastQueryOptions!.env).toEqual({ HTTPS_PROXY: 'http://127.0.0.1:9999' });
     // The grant never outlives the run.
     expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('#11395: a gateway run under a constrained tool profile asks prepareSdkChild for compacted schemas', async () => {
+    seedRows();
+    const gateway = makeResolvedModel('openai_compatible', {
+      surface: 'ai_agents',
+      toolProfileFacts: { toolProfile: 'minimal', toolAllowlist: null, effectiveWindow: null, transport: 'gateway' },
+    });
+    resolveModel.mockResolvedValue(gateway);
+    await executeAgentRun(RUN_ID);
+    expect(prepareSdkChild).toHaveBeenCalledWith(gateway, {
+      key: `agent-run:${RUN_ID}`, orgId: ORG_ID, aiSessionId: 'session-1', compactSchemas: true,
+    });
+    // The server advertises under the same exposure (compact descriptions; no session to read it from).
+    expect(createBreezeMcpServer.mock.calls[0]?.[5]).toMatchObject({ toolExposure: { profile: 'minimal', promptMode: 'constrained' } });
+    // And the ledger records it.
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({
+      agentRunId: RUN_ID, toolExposure: { profile: 'minimal', fingerprint: expect.stringMatching(/^[0-9a-f]{16}$/) },
+    }));
+  });
+
+  it('#11395: the identity tool profile passes no toolExposure to the server (registration unchanged)', async () => {
+    seedRows();
+    await executeAgentRun(RUN_ID);
+    expect(createBreezeMcpServer.mock.calls[0]?.[5] ?? {}).not.toHaveProperty('toolExposure');
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({
+      agentRunId: RUN_ID, toolExposure: { profile: 'full', fingerprint: 'full' },
+    }));
   });
 
   it('a non-catalog run takes its child env from prepareSdkChild for the resolved connection', async () => {
@@ -1077,7 +1148,7 @@ describe('executeAgentRun', () => {
     expect((final.patch.outcome as AgentRunOutcome).budgetExceeded).toBeFalsy();
     // 1000 input + 100 output at the bound rate: 0.3 cents, never $500.
     expect(final.patch.costCents).toBe(Math.round(registryCents({ input: 1000, output: 100 })));
-    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ agentRunId: RUN_ID, userId: null, sessionId: null }));
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ agentRunId: RUN_ID, userId: null, sessionId: 'session-1' }));
     const settled = settleInvocation.mock.calls[0]![0] as { usage: Array<{ model: string; tokens: Record<string, number> }> };
     expect(settled.usage).toEqual([expect.objectContaining({
       model: 'claude-sonnet-5-5', tokens: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 },
@@ -2447,6 +2518,19 @@ describe('executeAgentRun', () => {
     expect(lastQueryOptions!.model).toBe('claude-sonnet-5-5');
     expect(lastQueryOptions!.persistSession).toBe(false);
     expect(lastQueryOptions!.settingSources).toEqual([]);
+    // #11817: an explicit mode, never the SDK's provider-dependent default.
+    expect(lastQueryOptions!.permissionMode).toBe(SDK_PERMISSION_MODE);
+  });
+
+  it("#11817: a gateway child's extra query options cannot override the permission mode", async () => {
+    seedRows();
+    prepareSdkChild.mockImplementation(async () => ({
+      env: { CI: 'true' }, queryOptions: { permissionMode: 'bypassPermissions' }, revoke: vi.fn(),
+    }));
+
+    await executeAgentRun(RUN_ID);
+
+    expect(lastQueryOptions!.permissionMode).toBe(SDK_PERMISSION_MODE);
   });
 
   it('recipients are notified once with dedupeKey agent-run:<id>', async () => {
@@ -2719,8 +2803,11 @@ describe('executeAgentRun', () => {
       // Role label, never the requester's own name (PII exclusion).
       expect(prompt).toContain('Requester');
       expect(prompt).toContain('Still broken after reboot.');
-      // The trust boundary held: no raw markup reached the model.
-      expect(prompt).not.toMatch(/<[a-z/][^>]*>/i);
+      // The trust boundary held: no raw markup reached the model. The only
+      // tags are the untrusted-data fence the ticket text sits in.
+      const fenceTags = /<\/?untrusted_data(?:\s[^>]*)?>/g;
+      expect(prompt).toMatch(fenceTags);
+      expect(prompt.replace(fenceTags, '')).not.toMatch(/<[a-z/][^>]*>/i);
 
       const systemPrompt = String(lastQueryOptions!.systemPrompt);
       expect(systemPrompt).toContain('NEVER posts a reply or note to the ticket automatically');
@@ -3008,6 +3095,38 @@ describe('executeAgentRun', () => {
     })]);
   });
 
+  it('#10413: bills every modelUsage key of the fresh hop query (the CLI background call included), confirmed', async () => {
+    seedRows();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const BG = 'claude-haiku-4-5-20251001';
+    const main = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 5_000 };
+    const base = resultMessage({ num_turns: 5, usage: main });
+    scriptQuery({
+      assistantText: 'done',
+      results: [{
+        ...base,
+        modelUsage: {
+          ...(base.modelUsage as Record<string, unknown>),
+          [BG]: { inputTokens: 900, outputTokens: 15, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0 },
+        },
+      }],
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(settleInvocation).toHaveBeenCalledTimes(1);
+    const input = settleInvocation.mock.calls[0]![0] as { usage: unknown; outcome: unknown };
+    expect(input.usage).toEqual([
+      expect.objectContaining({ model: AGENT_WIRE_MODEL, tokens: { input: 10, output: 20, cacheRead: 90_000, cacheWrite: 5_000 } }),
+      expect.objectContaining({ model: BG, tokens: { input: 900, output: 15, cacheRead: 0, cacheWrite: 0 } }),
+    ]);
+    expect(input.outcome).toMatchObject({ servedModel: AGENT_WIRE_MODEL, fallbackUsed: false });
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('ai_usage_unconfirmed'))).toBe(false);
+    // The premise of billing from zero: the hop query neither resumes nor persists a transcript.
+    expect(lastQueryOptions).toMatchObject({ persistSession: false });
+    expect(lastQueryOptions).not.toHaveProperty('resume');
+  });
+
   it('a run that ended with no result marks its reservation indeterminate instead of settling', async () => {
     seedRows();
     queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
@@ -3130,6 +3249,28 @@ describe('executeAgentRun', () => {
     const final = finalTransition()!;
     const outcome = final.patch.outcome as { executedActions: Array<{ executionId: string }> };
     expect(outcome.executedActions[0]!.executionId).toBe('exec-1');
+  });
+
+  // #10411: a failed run tool call kept only status 'failed' — the reason
+  // survived only in the model's prose.
+  it('a failed allowed tool call hands its result to the ledger row for the error text', async () => {
+    seedRows();
+    scriptQuery({
+      toolCalls: [{
+        tool: 'query_devices',
+        input: { status: 'online' },
+        result: { output: JSON.stringify({ error: 'Device is offline' }), isError: true },
+      }],
+      assistantText: 'done',
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(completeToolExecution).toHaveBeenCalledWith(expect.objectContaining({
+      executionId: 'exec-1',
+      isError: true,
+      output: JSON.stringify({ error: 'Device is offline' }),
+    }));
   });
 
   it('a ledger write failure never blocks the tool call — falls back to (inline)', async () => {
@@ -3588,8 +3729,8 @@ describe('verdict profile in the run loop (P2-1)', () => {
   });
 
   // #7427: `fullRunToolExposure` walks the `aiTools` registry, which carries
-  // tools the SDK server never declares (KNOWN_MISSING_TOOL_TIERS —
-  // manage_tags, manage_tickets, …). Passing one as `onlyTools` makes
+  // tools the SDK server may not declare (historically #3300's
+  // KNOWN_MISSING_TOOL_TIERS, emptied in W04 #6758). Passing one as `onlyTools` makes
   // `createBreezeMcpServer` throw outside production and log an error on
   // every full run in production. Exposure — `onlyTools` AND `allowedTools` —
   // must be the floor intersected with what the server actually declares.
@@ -3972,6 +4113,47 @@ describe('W09 run failover', () => {
     expect(finalTransition()!.to).toBe('completed');
   });
 
+  it('#11971: each hop reserves and settles on the run\'s session with that hop\'s own turns', async () => {
+    seedRows({ admittedOfferingId: 'p', fundingSource: 'platform' });
+    resolveModel.mockResolvedValueOnce(primary());
+    nextAgentHop.mockResolvedValueOnce({ ok: true, resolved: backup() });
+    scriptQueries([
+      [retry(1), retry(2)],     // hop 0: aborted before any result
+      [successResult()],        // hop 1 serves
+    ]);
+    await executeAgentRun(RUN_ID);
+
+    expect(reserveAiBudget.mock.calls.map((c) => (c[0] as { sessionId?: unknown }).sessionId)).toEqual(['session-1', 'session-1']);
+    const settled = settleInvocation.mock.calls.map((c) => c[0] as { sessionId: unknown; turnCount: unknown; reservationId: string });
+    expect(settled.map((s) => [s.reservationId, s.sessionId, s.turnCount])).toEqual([
+      ['res-0', 'session-1', 0],
+      ['res-1', 'session-1', (successResult() as { num_turns: number }).num_turns],
+    ]);
+  });
+
+  it('#11971: each hop looks up its OWN key\'s claim; the transcript records the prompt each hop was sent', async () => {
+    seedRows({ admittedOfferingId: 'p', fundingSource: 'platform' });
+    resolveModel.mockResolvedValueOnce(primary());
+    nextAgentHop.mockResolvedValueOnce({ ok: true, resolved: backup() });
+    // Hop 0 was claimed sessionless before #11971; hop 1 is a fresh claim.
+    hopReservationSessionId.mockImplementation(async ({ idempotencyKey }) =>
+      (idempotencyKey === `ai-agent-run:${RUN_ID}` ? null : undefined));
+    scriptQueries([
+      [retry(1), retry(2)],
+      [successResult()],
+    ]);
+    await executeAgentRun(RUN_ID);
+
+    expect(hopReservationSessionId.mock.calls.map((c) => c[0].idempotencyKey)).toEqual([
+      `ai-agent-run:${RUN_ID}`, `ai-agent-run:${RUN_ID}:hop:1`,
+    ]);
+    expect(reserveAiBudget.mock.calls.map((c) => (c[0] as { sessionId?: unknown }).sessionId)).toEqual([null, 'session-1']);
+    expect(settleInvocation.mock.calls.map((c) => (c[0] as { sessionId: unknown }).sessionId)).toEqual([null, 'session-1']);
+    // A fresh query per hop is sent the task prompt again, so the transcript holds it once per hop.
+    expect(recordRunTaskPrompt).toHaveBeenCalledTimes(2);
+    expect(finalTransition()!.to).toBe('completed');
+  });
+
   it('each hop prepares its OWN SDK child for its own model, and a hop\'s grants are revoked before the next hop\'s are opened', async () => {
     seedRows({ admittedOfferingId: 'p', fundingSource: 'platform' });
     const first = primary();
@@ -4075,6 +4257,85 @@ describe('W09 run failover', () => {
     expect(reserveKeys()).toEqual([[`ai-agent-run:${RUN_ID}:hop:1`, 'partner_key']]);
     expect(prepareSdkChild.mock.calls.map((c) => (c[1] as { key: string }).key)).toEqual([`agent-run:${RUN_ID}:1`]);
     expect(recordServedHop).not.toHaveBeenCalled();
+  });
+
+  it('#7787: a run admitted on the fallback (primary cooling) keeps hop 0\'s key and its ledger row carries the admission\'s failover provenance', async () => {
+    // Admission resolved the platform fallback 'h' because primary 'p' was cooling,
+    // and stamped that provenance on the run (served = admitted).
+    seedRows({
+      admittedOfferingId: 'h', fundingSource: 'platform',
+      servedOfferingId: 'h', servedFundingSource: 'platform', servedFailoverHop: 2, servedFailoverCause: 'cooldown',
+      servedFailoverFromOfferingId: 'p',
+    });
+    // The run loop re-resolves exactly the admitted offering: the resolver reports no failover of its own.
+    resolveModel.mockResolvedValueOnce(makeResolvedModel('platform', {
+      surface: 'ai_agents', role: 'analysis', offering: { id: 'h', displayName: 'H' }, failover: null, failoverRemaining: [],
+    }));
+    scriptQueries([[successResult()]]);
+    await executeAgentRun(RUN_ID);
+
+    expect(resolveModel).toHaveBeenCalledWith(expect.objectContaining({ requested: { offeringId: 'h', origin: 'policy' } }));
+    expect(resolveModel.mock.calls[0]![0]).not.toHaveProperty('failoverOrigin');
+    // Provenance only: the reservation stays on hop 0's key (amounts untouched), no stale-hop sweep, no new hop recorded.
+    expect(reserveKeys()).toEqual([[`ai-agent-run:${RUN_ID}`, 'platform']]);
+    expect(markStaleHopReservations).not.toHaveBeenCalled();
+    expect(recordServedHop).not.toHaveBeenCalled();
+    // The ledger row records what chat records for the same situation.
+    expect(settles().map((s) => s.binding.failover)).toEqual([{ fromOfferingId: 'p', hop: 2, cause: 'cooldown' }]);
+    expect(finalTransition()!.to).toBe('completed');
+  });
+
+  it('#7787: a run-start re-resolution that moves again records ITS provenance, not admission\'s', async () => {
+    seedRows({
+      admittedOfferingId: 'h', fundingSource: 'platform',
+      servedOfferingId: 'h', servedFundingSource: 'platform', servedFailoverHop: 2, servedFailoverCause: 'cooldown',
+      servedFailoverFromOfferingId: 'p',
+    });
+    // 'h' went ineligible while queued: the resolver walked to 'g' on the same funding.
+    resolveModel.mockResolvedValueOnce(makeResolvedModel('platform', {
+      surface: 'ai_agents', role: 'analysis', offering: { id: 'g', displayName: 'G' },
+      failover: { fromOfferingId: 'h', hop: 1, cause: 'ineligible' }, failoverRemaining: [],
+    }));
+    scriptQueries([[successResult()]]);
+    await executeAgentRun(RUN_ID);
+    expect(reserveKeys()).toEqual([[`ai-agent-run:${RUN_ID}`, 'platform']]);
+    expect(settles().map((s) => s.binding.failover)).toEqual([{ fromOfferingId: 'h', hop: 1, cause: 'ineligible' }]);
+  });
+
+  it('#7787: a run admitted on the fallback that then fails over opens hop 1 on its own key; hop 1 carries its own provenance', async () => {
+    seedRows({
+      admittedOfferingId: 'h', fundingSource: 'platform',
+      servedOfferingId: 'h', servedFundingSource: 'platform', servedFailoverHop: 2, servedFailoverCause: 'cooldown',
+      servedFailoverFromOfferingId: 'p',
+    });
+    resolveModel.mockResolvedValueOnce(makeResolvedModel('platform', {
+      surface: 'ai_agents', role: 'analysis', offering: { id: 'h', displayName: 'H' }, failover: null, failoverRemaining: ['k'],
+    }));
+    nextAgentHop.mockResolvedValueOnce({ ok: true, resolved: backup({ failover: { fromOfferingId: 'h', hop: 1, cause: 'overloaded' } }) });
+    scriptQueries([
+      [retry(1), retry(2)],     // hop 0 on 'h': aborted
+      [successResult()],        // hop 1 on 'k' serves
+    ]);
+    await executeAgentRun(RUN_ID);
+    expect(nextAgentHop).toHaveBeenCalledWith(expect.objectContaining({
+      tried: ['h'], hop: 1, origin: { offeringId: 'h', funding: 'platform', connectionId: null },
+    }));
+    expect(reserveKeys()).toEqual([
+      [`ai-agent-run:${RUN_ID}`, 'platform'],
+      [`ai-agent-run:${RUN_ID}:hop:1`, 'partner_key'],
+    ]);
+    expect(settles().map((s) => [s.binding.offeringId, s.binding.failover])).toEqual([
+      ['h', { fromOfferingId: 'p', hop: 2, cause: 'cooldown' }],
+      ['k', { fromOfferingId: 'h', hop: 1, cause: 'overloaded' }],
+    ]);
+  });
+
+  it('#7787: a run admitted on its primary records no failover on its ledger row', async () => {
+    seedRows({ admittedOfferingId: 'p', fundingSource: 'platform' });
+    resolveModel.mockResolvedValueOnce({ ...primary(), failoverRemaining: [] });
+    scriptQueries([[successResult()]]);
+    await executeAgentRun(RUN_ID);
+    expect(settles().map((s) => s.binding.failover ?? null)).toEqual([null]);
   });
 
   it('a queued run whose admitted offering went ineligible may cross funding only via a configured failover that is admitted', async () => {
@@ -4315,4 +4576,425 @@ describe('W09 run failover', () => {
     expect(markStaleHopReservations.mock.invocationCallOrder[0]!).toBeLessThan(reserveAiBudget.mock.invocationCallOrder[0]!);
     expect(settles()[0]!.binding.failover).toEqual({ fromOfferingId: 'p', hop: 1, cause: 'overloaded' });
   });
+});
+
+describe('#11971 the run\'s session carries its usage and transcript', () => {
+  it('reserves and settles on the run\'s session, with the run\'s turns', async () => {
+    seedRows();
+    scriptQuery({ assistantText: 'done', results: [resultMessage({ num_turns: 6 })] });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(finalTransition()!.to).toBe('completed');
+    expect(reserveAiBudget).toHaveBeenCalledWith(expect.objectContaining({
+      idempotencyKey: `ai-agent-run:${RUN_ID}`, sessionId: 'session-1',
+    }));
+    expect(settleInvocation).toHaveBeenCalledTimes(1);
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({
+      agentRunId: RUN_ID, sessionId: 'session-1', turnCount: 6,
+    }));
+  });
+
+  it('a run whose session could not be created stays sessionless end to end', async () => {
+    seedRows();
+    createAgentRunSession.mockRejectedValueOnce(new Error('db down'));
+
+    await executeAgentRun(RUN_ID);
+
+    expect(finalTransition()!.to).toBe('completed');
+    expect(reserveAiBudget).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+    expect(recordRunTaskPrompt).not.toHaveBeenCalled();
+    expect(recordRunAssistantTurn).not.toHaveBeenCalled();
+  });
+
+  it('a re-driven hop keeps the session binding its reservation was first claimed with', async () => {
+    seedRows();
+    // Claimed before #11971 shipped: sessionless. Re-reserving it on a session
+    // would be refused as a conflicting dispatch, and settling it on one too.
+    hopReservationSessionId.mockResolvedValueOnce(null);
+
+    await executeAgentRun(RUN_ID);
+
+    expect(hopReservationSessionId).toHaveBeenCalledWith({ orgId: ORG_ID, idempotencyKey: `ai-agent-run:${RUN_ID}` });
+    expect(finalTransition()!.to).toBe('completed');
+    expect(reserveAiBudget).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+  });
+
+  it('a re-driven hop claimed on another session settles on THAT session, not the run\'s current one', async () => {
+    seedRows();
+    hopReservationSessionId.mockResolvedValueOnce('session-claimed');
+
+    await executeAgentRun(RUN_ID);
+
+    expect(reserveAiBudget).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-claimed' }));
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-claimed' }));
+  });
+
+  it('a run stopped at a ceiling settles its last hop on the session its reservation was claimed with', async () => {
+    seedRows();
+    hopReservationSessionId.mockResolvedValueOnce(null);
+    scriptQuery({ results: [resultMessage({ subtype: 'error_max_budget_usd', is_error: true, num_turns: 4 })] });
+
+    await executeAgentRun(RUN_ID);
+
+    expect((finalTransition()!.patch.outcome as AgentRunOutcome).budgetExceeded).toBe(true);
+    expect(settleInvocation).toHaveBeenCalledTimes(1);
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null, turnCount: 4 }));
+  });
+
+  it('a failed claim lookup fails the hop before anything is reserved, rather than guessing a binding', async () => {
+    seedRows();
+    hopReservationSessionId.mockRejectedValueOnce(new Error('connection reset'));
+
+    await executeAgentRun(RUN_ID);
+
+    expect(reserveAiBudget).not.toHaveBeenCalled();
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(finalTransition()!.to).toBe('failed');
+  });
+
+  it('a transcript write failure is reported, not only logged', async () => {
+    seedRows();
+    recordRunAssistantTurn.mockRejectedValueOnce(new Error('value too long'));
+
+    await executeAgentRun(RUN_ID);
+
+    const report = captureException.mock.calls.find(([e]) => /transcript/.test(String((e as Error).message)));
+    expect(report).toBeDefined();
+    expect(report![2]).toMatchObject({ org_id: ORG_ID, ai_agent_run_id: RUN_ID });
+  });
+
+  it('records the task prompt the SDK was sent and every assistant message on the session', async () => {
+    seedRows();
+    scriptQuery({ assistantText: 'Looked at it; all good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(recordRunTaskPrompt).toHaveBeenCalledTimes(1);
+    const sentPrompt = (queryMock.mock.calls[0]![0] as { prompt: unknown }).prompt;
+    expect(recordRunTaskPrompt).toHaveBeenCalledWith('session-1', sentPrompt);
+    expect(recordRunAssistantTurn).toHaveBeenCalledTimes(1);
+    expect(recordRunAssistantTurn).toHaveBeenCalledWith('session-1', expect.objectContaining({
+      type: 'assistant', message: { content: [{ type: 'text', text: 'Looked at it; all good.' }] },
+    }));
+    expect(recordRunTaskPrompt.mock.invocationCallOrder[0]!).toBeLessThan(recordRunAssistantTurn.mock.invocationCallOrder[0]!);
+  });
+
+  it('a transcript write failure never changes the run\'s outcome', async () => {
+    seedRows();
+    recordRunTaskPrompt.mockRejectedValueOnce(new Error('insert failed'));
+    recordRunAssistantTurn.mockRejectedValueOnce(new Error('insert failed'));
+    scriptQuery({ assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(finalTransition()!.to).toBe('completed');
+    expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-1' }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12951 — a person stops a run. The REAL loop runs against a scripted SDK;
+// the stop is committed at a barrier inside the script (the run row's status
+// flips to `cancelled`, as `stopAgentRun`'s compare-and-set leaves it).
+// ---------------------------------------------------------------------------
+describe('executeAgentRun — stopped by a person (#12951)', () => {
+  afterEach(() => {
+    __setRunStopPollMsForTests(null);
+  });
+
+  function stopCommitted(): void {
+    readRunStatusForStop.mockResolvedValue('cancelled');
+  }
+
+  function terminalTransitionsWrittenByTheLoop(): string[] {
+    return transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running');
+  }
+
+  it('a stop committed while a tool runs: no further model request, no transition, the spend is recorded on the cancelled row', async () => {
+    seedRows();
+    let secondModelRequest = false;
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const generator = (async function* () {
+        yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__breeze__query_devices', input: {} }] } };
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        // Barrier: the person's stop commits while the tool is running.
+        stopCommitted();
+        await hooks.post!('query_devices', {}, '{"ok":true}', false, 5);
+        // The SDK hands the tool result back to the model.
+        yield { type: 'user', message: { content: [{ type: 'tool_result', content: '{"ok":true}' }] } };
+        // Anything past here is a NEW model request the stop must prevent.
+        secondModelRequest = true;
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        yield { type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } };
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    expect(secondModelRequest).toBe(false);
+    expect(preVerdicts).toHaveLength(1);
+    expect(startToolExecution).toHaveBeenCalledTimes(1);
+    expect((lastQueryOptions!.abortController as AbortController).signal.aborted).toBe(true);
+    // The loop never writes a terminal status over the stop.
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    expect(recordStoppedRunSpend.mock.calls[0]![0]).toBe(RUN_ID);
+    // No result arrived for the aborted turn: its reservation is held, never settled at $0.
+    expect(settleInvocation).not.toHaveBeenCalled();
+    expect(markAiBudgetReservationIndeterminate).toHaveBeenCalledTimes(1);
+    // A stop is not graduation evidence (nothing executed, nothing failed).
+    expect(insertOpEvidence).not.toHaveBeenCalled();
+    // Session closed; no finished notification, no completion event.
+    expect(closeAgentRunSession).toHaveBeenCalledWith('session-1', 'failed');
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.completed');
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.failed');
+  });
+
+  it('a stop committed between two tool calls of one turn refuses the second call in the pre-tool hook', async () => {
+    seedRows();
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const generator = (async function* () {
+        // Two parallel tool calls in one model turn: no message between them.
+        preVerdicts.push(await hooks.pre!('query_devices', { limit: 1 }));
+        stopCommitted();
+        preVerdicts.push(await hooks.pre!('query_devices', { limit: 2 }));
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: true });
+    expect(preVerdicts[1]).toMatchObject({ allowed: false });
+    expect(preVerdicts[1]!.error).toMatch(/stopped/i);
+    expect(startToolExecution).toHaveBeenCalledTimes(1);
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+  });
+
+  it('a stop while the model is still thinking is noticed by the poll and aborts the SDK', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(20);
+    scriptQuery({ hangUntilAbort: true, assistantText: 'never reached' });
+    const scripted = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation((params) => {
+      // The stop commits once the model request is in flight; no message ever arrives.
+      setTimeout(stopCommitted, 30);
+      return scripted(params);
+    });
+
+    const started = Date.now();
+    await executeAgentRun(RUN_ID);
+
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    const spend = recordStoppedRunSpend.mock.calls[0]![1] as { outcome: AgentRunOutcome };
+    // A stop is not the wall-clock ceiling.
+    expect(spend.outcome.wallClockExceeded).toBeUndefined();
+  }, 5_000);
+
+  it('a run stopped before its first model request reserves nothing and never calls the model', async () => {
+    seedRows();
+    // Committed after the loop took the run (queued → running) and before its first hop.
+    createAgentRunSession.mockImplementation(async () => { stopCommitted(); return 'session-1'; });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(reserveAiBudget).not.toHaveBeenCalled();
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledWith(RUN_ID, expect.objectContaining({ costCents: 0, turnCount: 0 }));
+  });
+
+  it('a natural completion that loses the race to a stop records its billed spend on the cancelled row, once', async () => {
+    seedRows();
+    let status: AiAgentRunStatus = 'running';
+    readRunStatusForStop.mockImplementation(async () => status);
+    transitionRunStatus.mockImplementation(async (_id, _from, to) => {
+      if (to === 'running') return true;
+      // The stop's compare-and-set committed first: the loop's own CAS loses.
+      status = 'cancelled';
+      return false;
+    });
+    scriptQuery({ assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(settleInvocation).toHaveBeenCalledTimes(1);
+    const billed = await settleInvocation.mock.results[0]!.value as { costCents: number };
+    expect(billed.costCents).toBeGreaterThan(0);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    expect(recordStoppedRunSpend.mock.calls[0]![1]).toMatchObject({ costCents: Math.round(billed.costCents), turnCount: 3 });
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.completed');
+  });
+
+  it('a natural completion that wins the race finishes normally and records nothing as stopped', async () => {
+    seedRows();
+    scriptQuery({ assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(finalTransition()!.to).toBe('completed');
+    expect(recordStoppedRunSpend).not.toHaveBeenCalled();
+  });
+
+  it('a status read that fails in the pre-tool hook refuses that one call (fail closed) without stopping the run', async () => {
+    seedRows();
+    readRunStatusForStop
+      .mockResolvedValueOnce('running') // the hop's own check
+      .mockRejectedValueOnce(new Error('connection reset')); // the pre-tool hook's check
+    scriptQuery({ toolCalls: [{ tool: 'query_devices', input: {} }], assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: false });
+    expect(startToolExecution).not.toHaveBeenCalled();
+    expect(finalTransition()!.to).toBe('completed');
+    expect(recordStoppedRunSpend).not.toHaveBeenCalled();
+  });
+});
+
+describe('executeAgentRun — stop review fixes (#12951)', () => {
+  afterEach(() => {
+    __setRunStopPollMsForTests(null);
+  });
+
+  function terminalTransitionsWrittenByTheLoop(): string[] {
+    return transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running');
+  }
+
+  it('a stop the poll sees while a tool runs lets that call finish and be recorded, then aborts before the model gets its result', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(10);
+    let abortedWhileToolRan: boolean | null = null;
+    let abortedAfterRecorded: boolean | null = null;
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const signal = (params.options.abortController as AbortController).signal;
+      const generator = (async function* () {
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        // The person stops the run while the tool is still running, and the poll reads it.
+        readRunStatusForStop.mockResolvedValue('cancelled');
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        abortedWhileToolRan = signal.aborted;
+        await hooks.post!('query_devices', {}, '{"ok":true}', false, 5);
+        abortedAfterRecorded = signal.aborted;
+        yield { type: 'user', message: { content: [{ type: 'tool_result', content: '{"ok":true}' }] } };
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: true });
+    expect(abortedWhileToolRan).toBe(false);
+    expect(abortedAfterRecorded).toBe(true);
+    // The call that really ran is recorded, not abandoned to the ledger reconcile.
+    expect(completeToolExecution).toHaveBeenCalledTimes(1);
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    const spend = recordStoppedRunSpend.mock.calls[0]![1] as { outcome: AgentRunOutcome };
+    expect(spend.outcome.toolExecutionCount).toBe(1);
+  }, 5_000);
+
+  it('a stop that commits while the final result is billed runs no finalizer and writes no terminal status', async () => {
+    seedRows();
+    scriptQuery({ assistantText: 'all done' });
+    // The stop lands after the loop's last message check, while its result is settled.
+    settleInvocation.mockImplementationOnce(async () => {
+      readRunStatusForStop.mockResolvedValue('cancelled');
+      return { costCents: 12, unrecorded: false } as never;
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    expect(recordStoppedRunSpend).toHaveBeenCalledWith(RUN_ID, expect.objectContaining({ costCents: 12 }));
+  });
+
+  it('the pre-tool hook reads the status itself instead of joining a poll read that began before the stop', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(5);
+    let status: 'running' | 'cancelled' = 'running';
+    let holdNextRead = false;
+    let releaseHeldRead!: () => void;
+    const heldRead = new Promise<void>((resolve) => { releaseHeldRead = resolve; });
+    readRunStatusForStop.mockImplementation(async () => {
+      if (holdNextRead) {
+        holdNextRead = false;
+        // A poll read that started before the stop committed and answers late.
+        await heldRead;
+        return 'running';
+      }
+      return status;
+    });
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const generator = (async function* () {
+        holdNextRead = true;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        status = 'cancelled';
+        setTimeout(releaseHeldRead, 100);
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: false });
+    expect(startToolExecution).not.toHaveBeenCalled();
+  }, 5_000);
+});
+
+describe('executeAgentRun — a stop never waits forever on an unrecorded call (#12951)', () => {
+  afterEach(() => {
+    __setRunStopPollMsForTests(null);
+    __setStopDeferralBoundMsForTests(null);
+  });
+
+  it('aborts the hop once the deferral bound passes when an allowed call is never recorded', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(10);
+    __setStopDeferralBoundMsForTests(80);
+    let abortedBeforeBound: boolean | null = null;
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const signal = (params.options.abortController as AbortController).signal;
+      const generator = (async function* () {
+        // Allowed, and its post-hook never runs (a handler path that skipped it).
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        readRunStatusForStop.mockResolvedValue('cancelled');
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        abortedBeforeBound = signal.aborted;
+        // The model keeps thinking and sends nothing until aborted.
+        await new Promise((_resolve, reject) => {
+          if (signal.aborted) { reject(new Error('AbortError')); return; }
+          signal.addEventListener('abort', () => reject(new Error('AbortError')));
+        });
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    const started = Date.now();
+    await executeAgentRun(RUN_ID);
+
+    expect(abortedBeforeBound).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect((lastQueryOptions!.abortController as AbortController).signal.aborted).toBe(true);
+    expect(transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running')).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+  }, 5_000);
 });

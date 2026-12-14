@@ -15,7 +15,7 @@ export interface ServiceInfo {
   name: string;
   displayName: string;
   status: 'running' | 'stopped' | 'paused' | 'starting' | 'stopping';
-  startType: 'auto' | 'manual' | 'disabled' | 'auto_delayed';
+  startType: 'auto' | 'manual' | 'disabled' | 'auto_delayed' | 'masked';
   account: string;
   description: string;
   path: string;
@@ -39,7 +39,8 @@ export interface RegistryValue {
 export interface EventLogInfo {
   name: string;
   displayName: string;
-  recordCount: number;
+  /** Absent when the agent did not report a count; 0 means an empty log. */
+  recordCount?: number;
   maxSize: number;
   retentionDays: number;
   lastWriteTime: string;

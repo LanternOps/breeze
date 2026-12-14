@@ -27,6 +27,9 @@ import (
 // on an ordinary enrolled Linux agent), so systemd escalated SIGTERM to SIGKILL
 // on routine stops and restarts (#3323). Deployed hosts pick this up on the
 // next agent start via reconcileServiceUnitIfNeeded.
+// The After= ordering on systemd-logind.service came without a bump: the
+// agent asks logind once more if it finds none at start, so deployed hosts
+// need not rewrite their unit for it; new installs and the next bump carry it.
 const currentUnitVersion = 5
 
 const unitVersionPrefix = "# breeze-unit-version:"
@@ -37,7 +40,7 @@ const unitVersionPrefix = "# breeze-unit-version:"
 const linuxUnit = `[Unit]
 Description=Breeze RMM Agent
 Documentation=https://github.com/breeze-rmm/breeze
-After=network-online.target
+After=network-online.target systemd-logind.service
 Wants=network-online.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
@@ -89,6 +92,15 @@ RestartSec=30
 # whole cgroup after TimeoutStopSec.
 TimeoutStopSec=30
 KillMode=mixed
+
+# Delegate=yes hands this unit's cgroup subtree to the agent. Network
+# isolation (#10088, OD14) splits it into ` + "`agent`" + ` (the agent process, which
+# alone gets the management-plane permit) and ` + "`children`" + ` (every terminal,
+# script and helper the agent spawns, placed there before exec). Like
+# RuntimeDirectory, Delegate is NOT a sandbox directive: it restricts nothing
+# in the children, so it does not violate the unsandboxed invariant below.
+# KillMode=mixed still reaches every process in the subtree on stop.
+Delegate=yes
 
 # INTENTIONALLY UNSANDBOXED. The remote terminal and remote script execution
 # features spawn child processes that must behave like a root SSH session:

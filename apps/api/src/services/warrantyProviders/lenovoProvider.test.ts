@@ -256,6 +256,8 @@ describe('lenovoProvider.lookup — official supportapi (LENOVO_API_KEY)', () =>
   });
 
   it('drops unparseable dates instead of passing them to Postgres, and parses non-ISO ones', async () => {
+    // East of UTC, a local midnight is the previous day in UTC (#12124).
+    vi.stubEnv('TZ', 'Asia/Bangkok');
     fetchMock().mockResolvedValue(
       jsonResponse({
         ...officialFound,

@@ -1,8 +1,10 @@
 import type { Context, Next } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { buildBearerChallenge } from '../services/mcpAuthChallenge';
 import * as Sentry from '@sentry/node';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyResult } from 'jose';
 import { and, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import type { McpToolListMode } from '@breeze/shared';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../services/unassignedPool/orgType';
 import {
   OAUTH_AUTH_EPOCH_ENFORCE_AFTER,
@@ -12,9 +14,11 @@ import {
 import {
   db,
   runOutsideDbContext,
-  withDbAccessContext,
+  withRequestDbAccessContext,
   withSystemDbAccessContext,
 } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { oauthClientBlocks, oauthGrants, organizations, partnerUsers, users } from '../db/schema';
 import { isGrantRevoked, isJtiRevoked } from '../oauth/revocationCache';
 import { activeGrantCondition } from '../oauth/grantStatus';
@@ -32,6 +36,15 @@ interface OAuthApiKeyContext {
   createdBy: string;
   oauthGrantId?: string;
   oauthClientId?: string;
+  // B-W02 (#6156): the Grant's mcp_domains, read in the live-user query.
+  // Only ever set for a live grant; `undefined` would fail closed.
+  mcpDomains: readonly string[] | null | undefined;
+  // #12429: the Grant's mcp_tool_list_mode, from the same live-user query.
+  mcpToolListMode: McpToolListMode | null | undefined;
+  // #9758: the user's live auth_epoch this request was admitted at (equal to
+  // the token's claim whenever it carries one). A Tier-3 intent filed by this
+  // request records it; release refuses once the live epoch has moved.
+  oauthAuthEpoch: number;
 }
 
 let cachedJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
@@ -49,6 +62,16 @@ export type LiveOAuthUserResult =
        * single system-context round-trip.
        */
       grantActive: boolean | null;
+      /**
+       * B-W02 (#6156): the live Grant's `mcp_domains`, from the SAME joined
+       * row. `null` = unrestricted. `undefined` when no grant was asked about
+       * or the Grant is not live — never `null`, so a caller that forgot to
+       * check `grantActive` gets core-only (parseStoredMcpDomains), not
+       * everything. The middleware 401s on a dead grant before using it.
+       */
+      grantMcpDomains: string[] | null | undefined;
+      /** #12429: the live Grant's `mcp_tool_list_mode`, same row and same rules. */
+      grantMcpToolListMode: McpToolListMode | null | undefined;
     }
   | {
       ok: false;
@@ -98,7 +121,14 @@ export async function assertLiveOAuthUser(
   // are in the same system context anyway. The LEFT JOIN keeps a missing or
   // revoked Grant as a row with a NULL join side rather than no row at all, so
   // "user gone" stays distinguishable from "grant dead".
-  let liveUser: { id: string; status: string; authEpoch: number; grantActive: boolean } | undefined;
+  let liveUser: {
+    id: string;
+    status: string;
+    authEpoch: number;
+    grantActive: boolean;
+    mcpDomains: string[] | null;
+    mcpToolListMode: McpToolListMode | null;
+  } | undefined;
   try {
     [liveUser] = await runOutsideDbContext(() =>
       withSystemDbAccessContext(() =>
@@ -108,6 +138,8 @@ export async function assertLiveOAuthUser(
             status: users.status,
             authEpoch: users.authEpoch,
             grantActive: sql<boolean>`${oauthGrants.id} IS NOT NULL`,
+            mcpDomains: oauthGrants.mcpDomains,
+            mcpToolListMode: oauthGrants.mcpToolListMode,
           })
           .from(users)
           .leftJoin(
@@ -143,6 +175,8 @@ export async function assertLiveOAuthUser(
       authEpoch: liveUser.authEpoch,
       legacyClaim: true,
       grantActive: grantId ? liveUser.grantActive : null,
+      grantMcpDomains: grantId && liveUser.grantActive ? liveUser.mcpDomains : undefined,
+      grantMcpToolListMode: grantId && liveUser.grantActive ? liveUser.mcpToolListMode : undefined,
     };
   }
 
@@ -160,6 +194,8 @@ export async function assertLiveOAuthUser(
     authEpoch: liveUser.authEpoch,
     legacyClaim: false,
     grantActive: grantId ? liveUser.grantActive : null,
+    grantMcpDomains: grantId && liveUser.grantActive ? liveUser.mcpDomains : undefined,
+    grantMcpToolListMode: grantId && liveUser.grantActive ? liveUser.mcpToolListMode : undefined,
   };
 }
 
@@ -198,10 +234,16 @@ export function _resetJwksCacheForTests() {
  * who's still on a pre-split token.
  */
 const LEGACY_MCP_WRITE_WARNED_CLIENT_IDS = new Set<string>();
+// Registered clients are unbounded in number, so the set is too: once it
+// holds this many ids it starts over, and a client may warn once more.
+const LEGACY_MCP_WRITE_WARNED_CLIENT_CAP = 1_000;
 
 function warnLegacyMcpWriteSeen(clientId: string | undefined): void {
   const key = clientId ?? '<no-client-id>';
   if (LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.has(key)) return;
+  if (LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.size >= LEGACY_MCP_WRITE_WARNED_CLIENT_CAP) {
+    LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.clear();
+  }
   LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.add(key);
   // eslint-disable-next-line no-console
   console.warn(
@@ -209,7 +251,7 @@ function warnLegacyMcpWriteSeen(clientId: string | undefined): void {
   );
 }
 
-function expandOAuthScopes(oauthScopes: string[], clientId?: string): string[] {
+export function expandOAuthScopes(oauthScopes: string[], clientId?: string): string[] {
   const out = new Set<string>(oauthScopes);
   let sawLegacyMcpWriteOnly = false;
   for (const s of oauthScopes) {
@@ -233,6 +275,10 @@ function expandOAuthScopes(oauthScopes: string[], clientId?: string): string[] {
 
 export function _resetLegacyMcpWriteWarningsForTests() {
   LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.clear();
+}
+
+export function _legacyMcpWriteWarnedClientCountForTests(): number {
+  return LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.size;
 }
 
 /**
@@ -346,7 +392,7 @@ export async function resolvePartnerAccess(
 // Exported for unit tests that exercise the partner-scope resolution path.
 export const _resolvePartnerAccessibleOrgIdsForTests = resolvePartnerAccessibleOrgIds;
 
-async function filterBlockedOAuthClientOrgIds(orgIds: string[], clientId: string | undefined): Promise<string[]> {
+export async function filterBlockedOAuthClientOrgIds(orgIds: string[], clientId: string | undefined): Promise<string[]> {
   if (!clientId || orgIds.length === 0) return orgIds;
 
   return withSystemDbAccessContext(async () => {
@@ -367,13 +413,34 @@ async function filterBlockedOAuthClientOrgIds(orgIds: string[], clientId: string
   });
 }
 
+/**
+ * B-W02 (#6156, D-B7): every bearer-path 401 carries the Bearer challenge so a
+ * client holding an expired or revoked token learns where to re-authorize.
+ * Set on the context BEFORE the throw: `app.onError` rebuilds the response
+ * with `c.json(...)` and ignores an HTTPException's own `res`/headers, but
+ * keeps headers already on the context.
+ */
+function unauthorized(c: Context, opts: { message: string }): HTTPException {
+  c.header('WWW-Authenticate', buildBearerChallenge({ error: 'invalid_token' }));
+  return new HTTPException(401, opts);
+}
+
+// Verified against jose 6.x: only the JWKS fetch/parse paths throw these; no token
+// content can trigger them. Re-check on a jose major bump. Deliberately excludes
+// ERR_JWKS_MULTIPLE_MATCHING_KEYS: a kid-less token can trigger it, so it stays 401.
+const JWKS_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
+  'ERR_JOSE_GENERIC',
+  'ERR_JWKS_TIMEOUT',
+  'ERR_JWKS_INVALID',
+]);
+
 export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
   if (!OAUTH_ISSUER || !OAUTH_RESOURCE_URL) {
     throw new HTTPException(500, { message: 'OAuth not configured: OAUTH_ISSUER and OAUTH_RESOURCE_URL must be set' });
   }
 
   const auth = c.req.header('Authorization') ?? '';
-  if (!auth.startsWith('Bearer ')) throw new HTTPException(401, { message: 'missing bearer token' });
+  if (!auth.startsWith('Bearer ')) throw unauthorized(c, { message: 'missing bearer token' });
 
   const token = auth.slice(7);
   let payload: JWTPayload & {
@@ -399,17 +466,21 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
     // jose throws errors with codes like ERR_JWS_*, ERR_JWT_*, ERR_JWKS_NO_MATCHING_KEY.
     // Anything else (no code, or non-jose code) is almost certainly a network/IO problem
     // talking to the JWKS endpoint - fail loud (503) rather than silently 401-ing every request.
+    // The exceptions: jose reports JWKS endpoint trouble (non-200 response,
+    // unparseable body -> ERR_JOSE_GENERIC; fetch timeout; malformed key set)
+    // with ERR_ codes too, but those mean the issuer is unavailable, not that
+    // the token is bad - 503 keeps clients from discarding valid tokens.
     const isJoseError = typeof code === 'string' && code.startsWith('ERR_');
-    if (!isJoseError) {
+    if (!isJoseError || JWKS_UNAVAILABLE_CODES.has(code)) {
       console.error('[oauth] jwt verification failed for non-token reason (jwks fetch?)', e);
       throw new HTTPException(503, { message: 'oauth verification temporarily unavailable' });
     }
-    throw new HTTPException(401, { message: `invalid token: ${code ?? (e as Error).message}` });
+    throw unauthorized(c, { message: `invalid token: ${code ?? (e as Error).message}` });
   }
 
   if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
     recordLiveOAuthAuthorization('user_missing', payload.auth_epoch === undefined);
-    throw new HTTPException(401, { message: 'token missing required claims' });
+    throw unauthorized(c, { message: 'token missing required claims' });
   }
 
   // Read the claim now (not to reject on it yet — rejection order below is
@@ -423,28 +494,28 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
     const message = liveUser.status === 503
       ? `oauth live authorization temporarily unavailable: ${liveUser.reason}`
       : `oauth live authorization denied: ${liveUser.reason}`;
-    throw new HTTPException(liveUser.status, { message });
+    throw liveUser.status === 401 ? unauthorized(c, { message }) : new HTTPException(liveUser.status, { message });
   }
   recordLiveOAuthAuthorization('authorized', liveUser.legacyClaim);
 
   if (typeof payload.jti === 'string' && await isJtiRevoked(payload.jti)) {
-    throw new HTTPException(401, { message: 'token revoked' });
+    throw unauthorized(c, { message: 'token revoked' });
   }
   // Grant-wide revocation: when a refresh token is revoked or a connected app
   // is deleted, every access JWT minted from the same Grant must die. The
   // grant_id claim is set by buildExtraTokenClaims (see oauth/provider.ts).
   if (!grantIdClaim) {
-    throw new HTTPException(401, { message: 'token missing required claims' });
+    throw unauthorized(c, { message: 'token missing required claims' });
   }
   // Redis first (eager, cheap, covers the window before a durable sweep
   // lands), then the durable answer already fetched alongside the user. A DB
   // failure never reaches here as "active": assertLiveOAuthUser has already
   // returned 503 for it, so uncertainty is fail-closed on both halves.
   if (await isGrantRevoked(grantIdClaim)) {
-    throw new HTTPException(401, { message: 'token revoked' });
+    throw unauthorized(c, { message: 'token revoked' });
   }
   if (!liveUser.grantActive) {
-    throw new HTTPException(401, { message: 'token revoked' });
+    throw unauthorized(c, { message: 'token revoked' });
   }
   const clientIdClaim = typeof (payload as { client_id?: unknown }).client_id === 'string'
     ? (payload as { client_id?: string }).client_id
@@ -464,7 +535,7 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
     }
   }
   if (!payload.partner_id) {
-    throw new HTTPException(401, { message: 'token missing required claims' });
+    throw unauthorized(c, { message: 'token missing required claims' });
   }
   try {
     // OAuth bearers run with `strictForOauth: true` — pending/suspended/churned
@@ -485,7 +556,7 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
     );
   } catch (err) {
     if (err instanceof TenantInactiveError) {
-      throw new HTTPException(401, { message: 'tenant inactive' });
+      throw unauthorized(c, { message: 'tenant inactive' });
     }
     throw err;
   }
@@ -504,6 +575,11 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
     createdBy: payload.sub,
     ...(typeof payload.grant_id === 'string' ? { oauthGrantId: payload.grant_id } : {}),
     ...(clientIdClaim ? { oauthClientId: clientIdClaim } : {}),
+    // B-W02 (#6156): live per request, so a domain edit or revocation needs
+    // no token re-mint. Reached only with grantActive === true (401 above).
+    mcpDomains: liveUser.grantMcpDomains,
+    mcpToolListMode: liveUser.grantMcpToolListMode,
+    oauthAuthEpoch: liveUser.authEpoch,
   });
   if (payload.org_id) c.set('apiKeyOrgId', payload.org_id);
 
@@ -524,52 +600,61 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
   // target a tenant (BYO MCP) tool or a self-managed core action. Every DB phase manages
   // its own short context, so the ambient wrap below is skipped rather than
   // pinning a pooled connection across the tool's outbound call.
-  if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
-    await next();
-    return;
-  }
-
-  await withDbAccessContext(
-    payload.org_id
-      ? {
-          scope: 'organization',
-          orgId: payload.org_id,
-          accessibleOrgIds: [payload.org_id],
-          // MCP-OAUTH-06: an org-scoped bearer gets NO partner-axis allowlist.
-          // A non-empty accessiblePartnerIds makes breeze_has_partner_access()
-          // pass, which on dual-axis tables (e.g. deployment_invites, whose RLS
-          // is `partner_access OR org_access`) would expose the ENTIRE partner's
-          // rows — leaking sibling-org data to a single-org caller. [] confines
-          // the token to its own org axis.
-          accessiblePartnerIds: [],
-          userId: payload.sub,
-          // Own partner — enables read-only visibility of the partner's
-          // partner-wide rows on every table carrying a
-          // `breeze_current_partner_id()` RLS SELECT branch: the CATALOG tables
-          // (scripts/alert_templates/script_categories/script_tags),
-          // cis_baselines, tenant_variables, and as of #2468 the whole
-          // configuration-policy chain + backup_profiles. This is deliberately
-          // narrower than the partner-axis capability above: currentPartnerId
-          // grants READS only — every WRITE still goes through
-          // breeze_has_partner_access, which an org token never holds.
-          currentPartnerId: payload.partner_id,
-        }
-      : {
-          scope: 'partner',
-          orgId: null,
-          // Resolved list (possibly []) — NEVER null for partner-scope tokens.
-          // [] correctly produces "no rows match" (e.g. fresh tenant with no
-          // orgs yet); null would mean "no filter, see everything".
-          accessibleOrgIds: partnerAccessibleOrgIds ?? [],
-          // Partner axis only while the user is still a partner member —
-          // a removed member gets neither axis, matching the empty org list.
-          accessiblePartnerIds: partnerAccess?.isMember ? [payload.partner_id] : [],
-          userId: payload.sub,
-          // Own partner — read-visibility of partner-wide catalog rows.
-          currentPartnerId: payload.partner_id,
-        },
-    async () => {
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed tool
+  // call opens for itself (requestStatementBudget.ts).
+  // Captured here: TypeScript drops the narrowing of `payload` (a `let`)
+  // inside the closure below.
+  const tokenUserId = payload.sub;
+  const tokenPartnerId = payload.partner_id;
+  await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), async () => {
+    if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
       await next();
+      return;
     }
-  );
+
+    await withRequestDbAccessContext(
+      payload.org_id
+        ? {
+            scope: 'organization',
+            orgId: payload.org_id,
+            accessibleOrgIds: [payload.org_id],
+            // An org-scoped bearer gets NO partner-axis allowlist.
+            // A non-empty accessiblePartnerIds makes breeze_has_partner_access()
+            // pass, which on dual-axis tables (e.g. deployment_invites, whose RLS
+            // is `partner_access OR org_access`) would expose the ENTIRE partner's
+            // rows — leaking sibling-org data to a single-org caller. [] confines
+            // the token to its own org axis.
+            accessiblePartnerIds: [],
+            userId: tokenUserId,
+            // Own partner — enables read-only visibility of the partner's
+            // partner-wide rows on every table carrying a
+            // `breeze_current_partner_id()` RLS SELECT branch: the CATALOG tables
+            // (scripts/alert_templates/script_categories/script_tags),
+            // cis_baselines, tenant_variables, and as of #2468 the whole
+            // configuration-policy chain + backup_profiles. This is deliberately
+            // narrower than the partner-axis capability above: currentPartnerId
+            // grants READS only — every WRITE still goes through
+            // breeze_has_partner_access, which an org token never holds.
+            currentPartnerId: tokenPartnerId,
+          }
+        : {
+            scope: 'partner',
+            orgId: null,
+            // Resolved list (possibly []) — NEVER null for partner-scope tokens.
+            // [] correctly produces "no rows match" (e.g. fresh tenant with no
+            // orgs yet); null would mean "no filter, see everything".
+            accessibleOrgIds: partnerAccessibleOrgIds ?? [],
+            // Partner axis only while the user is still a partner member —
+            // a removed member gets neither axis, matching the empty org list.
+            accessiblePartnerIds: partnerAccess?.isMember ? [tokenPartnerId] : [],
+            userId: tokenUserId,
+            // Own partner — read-visibility of partner-wide catalog rows.
+            currentPartnerId: tokenPartnerId,
+          },
+      async () => {
+        await next();
+      }
+    );
+  });
 }

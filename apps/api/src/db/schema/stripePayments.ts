@@ -173,6 +173,10 @@ export const invoiceStripePayments = pgTable('invoice_stripe_payments', {
   revocationCredentialId: uuid('revocation_credential_id').references(() => stripeConnectCredentials.id),
   // Defence in depth: the provider-side bound we asked Stripe for at creation.
   providerExpiresAt: timestamp('provider_expires_at', { withTimezone: true }),
+  // SHA-256 of the cookie value the public Pay request gave the browser that
+  // opened this Checkout session. Only that browser's return is handed the
+  // invoice's public link. NULL = no browser bound (staff/portal Pay, or older).
+  checkoutReturnBindingHash: char('checkout_return_binding_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (t) => [
@@ -215,6 +219,14 @@ export const stripeFinancialEvents = pgTable('stripe_financial_events', {
   refundedAmountMinor: numeric('refunded_amount_minor', { precision: 20, scale: 0 }),
   disputeAmountMinor: numeric('dispute_amount_minor', { precision: 20, scale: 0 }),
   disputeFundsWithdrawn: boolean('dispute_funds_withdrawn'),
+  // #3792: the newest Stripe refund on the charge at normalize time (charge.refunded
+  // only; looked up best-effort, so any may be null). Deliberately NOT in
+  // payload_digest — a lookup on redelivery can see a later refund. The apply
+  // step attributes it to the invoice_refunds record only when its amount equals
+  // that event's refund delta.
+  refundId: text('refund_id'),
+  refundReason: text('refund_reason'),
+  refundAmountMinor: numeric('refund_amount_minor', { precision: 20, scale: 0 }),
   payloadDigest: char('payload_digest', { length: 64 }).notNull(),
   status: stripeFinancialEventStatusEnum('status').notNull().default('pending'),
   attemptCount: integer('attempt_count').notNull().default(0),

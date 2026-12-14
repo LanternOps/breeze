@@ -193,7 +193,7 @@
     "tabs": {
       "assets": "Assets",
       "baselines": "Baselines",
-      "changes": "Änderungen",
+      "changes": "Netzwerkänderungen",
       "jobs": "Jobs",
       "profiles": "Profile",
       "topology": "Topologie"
@@ -203,6 +203,7 @@
       "scanQueued": "Erkennungsscan für „{{name}}“ in der Warteschlange",
       "profileCreated": "Erkennungsprofil „{{name}}“ erstellt",
       "profileUpdated": "Erkennungsprofil „{{name}}“ aktualisiert",
+      "profileDeleted": "Erkennungsprofil „{{name}}“ gelöscht",
       "profileMoved": "Profil nach {{site}} verschoben.",
       "assetsMoved_one": "{{count}} Netzwerkgerät verschoben",
       "assetsMoved_other": "{{count}} Netzwerkgeräte verschoben",
@@ -269,11 +270,15 @@
       "time": "Zeit",
       "timeout": "Timeout (ms)",
       "timezone": "Zeitzone",
-      "username": "Benutzername"
+      "username": "Benutzername",
+      "scanAgent": "Scan-Agent"
     },
     "options": {
       "everyHours": "Alle {{count}} Stunden",
-      "selectSite": "Wählen Sie eine Standort aus..."
+      "selectSite": "Wählen Sie eine Standort aus...",
+      "automaticAgent": "Automatisch (Agent in diesen Subnetzen bevorzugen)",
+      "agentOffline": "{{name}} (nicht online)",
+      "pinnedAgentUnlisted": "Fest zugewiesener Agent (nicht an diesem Standort)"
     },
     "placeholders": {
       "profileName": "Scan des Hauptquartiers",
@@ -294,9 +299,11 @@
     "subnetsHelp": "Geben Sie CIDR Bereiche ein, getrennt durch Kommas oder Zeilenumbrüche.",
     "validation": {
       "invalidCidr": "„{{value}}“: kein gültiger CIDR-Bereich oder keine gültige IP-Adresse",
+      "nameRequired": "Geben Sie einen Profilnamen ein.",
       "octet": "„{{value}}“: Oktettwert überschreitet 255",
       "prefix": "„{{value}}“: Die Präfixlänge muss 0–32 betragen",
-      "subnetRequired": "Es ist mindestens ein Subnetz oder eine IP-Adresse erforderlich."
+      "subnetRequired": "Es ist mindestens ein Subnetz oder eine IP-Adresse erforderlich.",
+      "subnetTooLarge": "\"{{value}}\": Subnetz ist zu groß. Der Agent überspringt Subnetze mit mehr als {{limit}} Adressen (größer als /16); teilen Sie es in kleinere Bereiche auf"
     },
     "actions": {
       "saveProfile": "Profil speichern"
@@ -312,7 +319,13 @@
       "moveAssets_one": "Auch das {{count}} von diesem Profil erkannte Netzwerkgerät an den neuen Standort verschieben",
       "moveAssets_other": "Auch die {{count}} von diesem Profil erkannten Netzwerkgeräte an den neuen Standort verschieben",
       "moveAssetsUnknown": "Auch die von diesem Profil erkannten Netzwerkgeräte an den neuen Standort verschieben"
-    }
+    },
+    "scanAgentHelp": {
+      "automatic": "Bevorzugt wird ein Online-Agent an diesem Standort mit einer Adresse in einem der Subnetze.",
+      "pinned": "Scans laufen nur über diesen Agenten. Ist er offline, schlägt der Scan fehl, statt einen anderen Agenten zu verwenden.",
+      "loadError": "Die Agenten dieses Standorts konnten nicht geladen werden. Die automatische Auswahl ist weiterhin verfügbar."
+    },
+    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte."
   },
   "discoveryProfileList": {
     "actions": {
@@ -331,6 +344,8 @@
       "subnets": "Subnetze"
     },
     "configuredCount": "{{count}} Profile konfiguriert",
+    "configuredCount_one": "{{count}} Profil konfiguriert",
+    "configuredCount_other": "{{count}} Profile konfiguriert",
     "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
     "lastRun": "Letzter Lauf {{time}}",
     "loading": "Erkennungsprofile werden geladen...",
@@ -426,7 +441,10 @@
       "interval": "Das Scanintervall muss zwischen 1 und 168 Stunden liegen.",
       "selectSite": "Wählen Sie vor dem Speichern eine Standort aus."
     },
-    "configuredCount": "{{count}} Baselines konfiguriert"
+    "configuredCount": "{{count}} Baselines konfiguriert",
+    "configuredCount_one": "{{count}} Baseline konfiguriert",
+    "configuredCount_other": "{{count}} Baselines konfiguriert",
+    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte."
   },
   "networkChangeDetailModal": {
     "acknowledgeTitle": "Ereignis bestätigen",

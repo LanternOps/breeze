@@ -88,7 +88,7 @@ describe('every slice is wiped on sign-out', () => {
     const initial = reducer(undefined, { type: '@@init' });
     const populated = reducer(
       initial,
-      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, slaScope: 'any' }, 'r', undefined)
+      loadTicketPushPrefs.fulfilled({ assignedEnabled: false, repliesEnabled: false, slaScope: 'any' }, 'r', undefined)
     );
     expect(populated.prefs.slaScope).toBe('any');
 
@@ -97,5 +97,36 @@ describe('every slice is wiped on sign-out', () => {
     const root = withLogoutReset(combineReducers({ notificationPrefs: reducer }));
     const after = root({ notificationPrefs: populated }, { type: logout.type });
     expect(after.notificationPrefs).toEqual(initial);
+    expect(after.notificationPrefs.prefs.repliesEnabled).toBe(true);
+  });
+});
+
+// ── Wisp (W06c) ────────────────────────────────────────────────────────────
+describe('wispPrefs is wiped on sign-out', () => {
+  it('wispPrefs is registered in combineReducers, so withLogoutReset clears it', async () => {
+    // Nudge preferences are per USER: the next technician on this phone must
+    // not see (or PUT back) the previous account's channels and brief time.
+    const { store } = await import('./index');
+    expect(store.getState()).toHaveProperty('wispPrefs');
+  });
+
+  it('a populated wispPrefs slice returns to its initial state on LOGOUT', async () => {
+    const { default: reducer, loadWispNudgePrefs } = await import('./wispPrefsSlice');
+    const initial = reducer(undefined, { type: '@@init' });
+    const populated = reducer(
+      initial,
+      loadWispNudgePrefs.fulfilled(
+        { ...initial.prefs, proactivity: 'chatty', briefTimeLocal: null },
+        'r',
+        undefined
+      )
+    );
+    expect(populated.prefs.proactivity).toBe('chatty');
+
+    const { withLogoutReset } = await import('./resettable');
+    const { combineReducers } = await import('@reduxjs/toolkit');
+    const root = withLogoutReset(combineReducers({ wispPrefs: reducer }));
+    const after = root({ wispPrefs: populated }, { type: logout.type });
+    expect(after.wispPrefs).toEqual(initial);
   });
 });

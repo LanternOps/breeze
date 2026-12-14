@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import BackupTab from './BackupTab';
+import BackupTab, { buildInlineSettings, inflateSettings } from './BackupTab';
+import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 import { fetchWithAuth } from '../../../stores/auth';
+import { resetHypervCheckpointAvailabilityCache } from '../../../hooks/useHypervCheckpointAvailability';
 
 const saveMock = vi.fn();
 const removeMock = vi.fn();
@@ -74,6 +76,7 @@ const baseLink = {
 describe('BackupTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetHypervCheckpointAvailabilityCache();
     saveMock.mockResolvedValue({
       id: 'link-1',
       featureType: 'backup',
@@ -122,6 +125,43 @@ describe('BackupTab', () => {
 
       return makeJsonResponse({}, false, 404);
     });
+  });
+
+  it("lists destinations and profiles for the policy's org, not the header org", async () => {
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={baseLink}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+        orgId="policy-org-1"
+      />
+    );
+
+    await screen.findByText(/Primary S3/i);
+    for (const url of ['/backup/configs', '/backup/profiles']) {
+      const call = fetchMock.mock.calls.find(([u]) => String(u) === url);
+      expect(call, url).toBeDefined();
+      expect(call![1]).toMatchObject({ orgIdOverride: 'policy-org-1' });
+    }
+  });
+
+  it('leaves the ambient org in place for a partner-wide policy (no orgId)', async () => {
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={baseLink}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+        orgId={null}
+      />
+    );
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u]) => String(u) === '/backup/configs')).toBe(true),
+    );
+    const call = fetchMock.mock.calls.find(([u]) => String(u) === '/backup/configs');
+    expect((call![1] as { orgIdOverride?: unknown } | undefined)?.orgIdOverride).toBeUndefined();
   });
 
   it('disables provider immutability when capability is unknown', async () => {
@@ -233,6 +273,42 @@ describe('BackupTab', () => {
     expect(providerOption.disabled).toBe(false);
   });
 
+  it('shows a local destination that this server does not test as not tested, not failed', async () => {
+    const unsupportedMessage = 'Local destinations are not tested from this server: BACKUP_LOCAL_ROOT is not set.';
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (String(input) === '/backup/configs/config-1/test' && method === 'POST') {
+        return makeJsonResponse({
+          id: 'config-1',
+          provider: 'local',
+          status: 'unsupported',
+          checkedAt: '2026-03-31T01:00:00Z',
+          error: unsupportedMessage,
+          providerCapabilities: {
+            objectLock: { supported: false, checkedAt: '2026-03-31T01:00:00Z', error: 'Object lock is only supported for S3 providers' },
+          },
+        });
+      }
+      return fallback(input, init);
+    });
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={baseLink}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+
+    await screen.findByText(/Primary S3/i);
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+
+    await screen.findByText(unsupportedMessage);
+    expect(screen.getByRole('button', { name: /Not tested here/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Failed$/i })).not.toBeInTheDocument();
+  });
+
   it('blocks raw save for invalid provider mode and allows downgrade save', async () => {
     render(
       <BackupTab
@@ -296,6 +372,37 @@ describe('BackupTab', () => {
 
     expect(await screen.findByText(/Add at least one backup path/i)).toBeTruthy();
     expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to the path field and explains next to Save when paths are missing (#11554)', async () => {
+    Element.prototype.scrollIntoView = vi.fn() as unknown as typeof Element.prototype.scrollIntoView;
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={{
+          ...baseLink,
+          inlineSettings: {
+            ...baseLink.inlineSettings,
+            targets: { paths: [], excludes: [] },
+            paths: [],
+          },
+        }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+
+    await screen.findByText('Primary S3');
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    const err = await screen.findByText(/Add at least one backup path/i);
+    expect(err.hasAttribute('data-field-error')).toBe(true);
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('INPUT'));
+    // The focused input is the one belonging to the path list (right above the message).
+    expect(
+      document.activeElement!.compareDocumentPosition(err) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByTestId('save-blocked-hint')).toBeTruthy();
   });
 
   it('flushes a typed-but-not-added backup path on save', async () => {
@@ -502,6 +609,39 @@ describe('BackupTab', () => {
     );
   });
 
+  it('disables Save while the destination key prefix is invalid, and re-enables it once fixed (#7081)', async () => {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url === '/backup/configs' && method === 'GET') {
+        return makeJsonResponse({ data: [] });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={undefined}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+
+    await screen.findByPlaceholderText(/Production S3 Backups/i);
+    const save = screen.getByRole('button', { name: /^Save$/i });
+    expect(save).not.toBeDisabled();
+
+    const prefixInput = screen.getByPlaceholderText('backups/breeze/');
+    fireEvent.change(prefixInput, { target: { value: 'a//b' } });
+    expect(screen.getByText('Invalid key prefix: it must not contain empty, "." or ".." segments.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Save$/i })).toBeDisabled();
+
+    fireEvent.change(prefixInput, { target: { value: 'msp/acme' } });
+    expect(screen.queryByText(/Invalid key prefix/)).toBeNull();
+    expect(screen.getByRole('button', { name: /^Save$/i })).not.toBeDisabled();
+  });
+
   it('auto-fills the region from an S3-compatible endpoint', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -627,6 +767,20 @@ describe('BackupTab', () => {
     );
     expect(screen.getByText('GFS Retention')).toBeTruthy();
     expect(screen.getByText('Backup Window')).toBeTruthy();
+  });
+
+  it('keeps runMissedBackupsOnConnect through a save of the form (#11013)', () => {
+    const inflated = inflateSettings({
+      schedule: { frequency: 'daily', time: '05:00', runMissedBackupsOnConnect: false },
+    });
+
+    expect(buildInlineSettings(inflated, 'file', {}).schedule).toMatchObject({ runMissedBackupsOnConnect: false });
+  });
+
+  it('adds no runMissedBackupsOnConnect to a policy that never set it (#11013)', () => {
+    const inflated = inflateSettings({ schedule: { frequency: 'daily', time: '05:00' } });
+
+    expect(buildInlineSettings(inflated, 'file', {}).schedule).not.toHaveProperty('runMissedBackupsOnConnect');
   });
 
   it('auto-opens the advanced disclosure when saved settings use it', async () => {
@@ -773,6 +927,47 @@ describe('BackupTab', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
+  // #8152: a link that pre-selects a destination (here a profile link, which
+  // selects the org-default sentinel) suppresses the zero-destinations
+  // auto-create, leaving the "Backups need a destination first" empty state.
+  // It must still offer a way to create the org's first destination.
+  it('zero destinations with a pre-selected destination: the empty state opens the create form (#8152)', async () => {
+    const profileLink = {
+      id: 'link-1',
+      featureType: 'backup',
+      featurePolicyId: 'prof-1',
+      inlineSettings: { backupProfileId: 'prof-1', schedule: { frequency: 'daily', time: '02:00' } },
+    };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url.startsWith('/backup/configs') && method === 'GET') {
+        return makeJsonResponse({ data: [] });
+      }
+      if (url.startsWith('/backup/profiles') && method === 'GET') {
+        return makeJsonResponse({ data: [] });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(
+      <BackupTab
+        policyId="policy-1"
+        existingLink={profileLink as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />
+    );
+
+    await screen.findByText(/Backups need a destination first/i);
+    expect(screen.queryByPlaceholderText('AKIA...')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('backup-destination-empty-create'));
+
+    expect(await screen.findByPlaceholderText('AKIA...')).toBeTruthy();
+    expect(screen.queryByTestId('backup-destination-empty-create')).toBeNull();
+  });
+
   it('destination fetch failure: shows an error instead of the create-first-destination form', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -829,5 +1024,647 @@ describe('BackupTab', () => {
     expect(screen.queryByTestId('backup-destinations-load-error')).toBeNull();
     // Still never the create-first-destination form.
     expect(screen.queryByText(/Editing storage configuration/i)).toBeNull();
+  });
+
+  // #11278: a retention written through the API or the AI tools can match no
+  // UI preset and leave fields out. Server-side an absent field means "no
+  // constraint" (no retentionDays floor, no maxVersions cap, no GFS tier), so
+  // filling the gaps with the Standard preset on save silently changes how
+  // long snapshots are kept.
+  describe('retention that matches no preset (#11278)', () => {
+    const linkWithRetention = (retention: Record<string, unknown>) => ({
+      ...baseLink,
+      inlineSettings: { ...baseLink.inlineSettings, retention },
+    });
+
+    const renderWithRetention = (retention: Record<string, unknown>) =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={linkWithRetention(retention)}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />
+      );
+
+    it('saves a schedule change without replacing the stored retention', async () => {
+      renderWithRetention({ keepDaily: 7 });
+
+      await screen.findByText('Primary S3');
+      fireEvent.change(screen.getByDisplayValue('03:00'), { target: { value: '05:00' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.schedule.time).toBe('05:00');
+      expect(payload.inlineSettings.retention).toEqual({ keepDaily: 7 });
+    });
+
+    it('shows it as Custom with unset fields marked "Not set", not as the Standard preset', async () => {
+      renderWithRetention({ keepDaily: 7 });
+
+      await screen.findByText('Primary S3');
+      expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(true);
+      expect((screen.getByRole('radio', { name: /^Standard/ }) as HTMLInputElement).checked).toBe(false);
+      // Retention days, max versions, and the weekly/monthly/yearly GFS tiers
+      // are absent; the advanced disclosure auto-opens so none is hidden.
+      const retentionInputs = screen.getAllByPlaceholderText('Not set') as HTMLInputElement[];
+      expect(retentionInputs.map((input) => input.value)).toEqual(['', '', '7', '', '', '']);
+      // No retentionDays floor, so no "below the floor" warning either.
+      expect(screen.queryByText(/retention floor/i)).toBeNull();
+    });
+
+    it('shows a preset label whose numbers do not match as Custom with the stored numbers', async () => {
+      renderWithRetention({ preset: 'standard', retentionDays: 14, maxVersions: 5 });
+
+      await screen.findByText('Primary S3');
+      expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(true);
+      expect(screen.getByDisplayValue('14')).toBeTruthy();
+    });
+
+    it('saves a stored empty retention as empty, shown as Custom with every field unset', async () => {
+      renderWithRetention({});
+
+      await screen.findByText('Primary S3');
+      expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(true);
+      const retentionInputs = screen.getAllByPlaceholderText('Not set') as HTMLInputElement[];
+      expect(retentionInputs.map((input) => input.value)).toEqual(['', '', '', '', '', '']);
+
+      fireEvent.change(screen.getByDisplayValue('03:00'), { target: { value: '05:00' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention).toEqual({});
+    });
+
+    it('shows a preset label whose numbers match as that preset, and adds no GFS fields on save', async () => {
+      renderWithRetention({ preset: 'extended', retentionDays: 90, maxVersions: 10 });
+
+      await screen.findByText('Primary S3');
+      expect((screen.getByRole('radio', { name: /^Extended/ }) as HTMLInputElement).checked).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention).toEqual({
+        preset: 'extended',
+        retentionDays: 90,
+        maxVersions: 10,
+      });
+    });
+
+    it('does not warn about the retention floor when keepDaily is unset', async () => {
+      renderWithRetention({ preset: 'custom', retentionDays: 14 });
+
+      await screen.findByText('Primary S3');
+      // Unset GFS tiers auto-open the advanced disclosure.
+      expect(screen.getByText('GFS Retention')).toBeTruthy();
+      expect(screen.queryByText(/retention floor/i)).toBeNull();
+    });
+
+    it('re-reads the retention when the link changes after mount', async () => {
+      const { rerender } = renderWithRetention({ keepDaily: 7 });
+      await screen.findByText('Primary S3');
+
+      rerender(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={linkWithRetention({ retentionDays: 14, maxVersions: 5 })}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />
+      );
+      await screen.findByDisplayValue('14');
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention).toEqual({
+        retentionDays: 14,
+        maxVersions: 5,
+      });
+    });
+
+    it('changing an inherited link for this policy copies its retention unchanged', async () => {
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={undefined}
+          parentLink={linkWithRetention({ keepDaily: 7 })}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />
+      );
+
+      await screen.findByText('Primary S3');
+      fireEvent.click(screen.getByTestId('feature-tab-change-for-policy'));
+      expect(saveMock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [linkId, payload] = saveMock.mock.calls[0]!;
+      expect(linkId).toBeNull();
+      expect(payload.inlineSettings.retention).toEqual({ keepDaily: 7 });
+    });
+
+    it("writes the picked preset's days and versions, keeps the stored GFS values, and adds none", async () => {
+      renderWithRetention({ keepDaily: 7 });
+
+      await screen.findByText('Primary S3');
+      fireEvent.click(screen.getByRole('radio', { name: /^Extended/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.retention).toEqual({
+        preset: 'extended',
+        retentionDays: 90,
+        maxVersions: 10,
+        keepDaily: 7,
+      });
+    });
+
+    it('marks an edited custom value as a custom retention', async () => {
+      renderWithRetention({ preset: 'standard', retentionDays: 14, maxVersions: 5 });
+
+      await screen.findByText('Primary S3');
+      fireEvent.change(screen.getByDisplayValue('14'), { target: { value: '21' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.retention).toEqual({
+        preset: 'custom',
+        retentionDays: 21,
+        maxVersions: 5,
+      });
+    });
+
+    it('round-trips a full UI-written retention unchanged', () => {
+      const retention = baseLink.inlineSettings.retention;
+      const inflated = inflateSettings(linkWithRetention(retention).inlineSettings);
+      expect(buildInlineSettings(inflated, 'file', {}).retention).toEqual(retention);
+    });
+
+    it('still starts a new link on the Standard preset with the GFS defaults', () => {
+      expect(buildInlineSettings(inflateSettings(undefined), 'file', {}).retention).toEqual({
+        preset: 'standard',
+        retentionDays: 30,
+        maxVersions: 5,
+        keepDaily: 7,
+        keepWeekly: 4,
+        keepMonthly: 12,
+        keepYearly: 3,
+        weeklyDay: 0,
+      });
+    });
+  });
+
+  it('a read-only viewer gets no retest or downgrade-save controls (#12469)', async () => {
+    const link = {
+      ...baseLink,
+      inlineSettings: {
+        ...baseLink.inlineSettings,
+        retention: {
+          ...((baseLink.inlineSettings?.retention as Record<string, unknown>) ?? {}),
+          immutabilityMode: 'provider',
+          immutableDays: 30,
+        },
+      },
+    };
+    const props = { policyId: 'policy-1', existingLink: link, linkedPolicyId: null, onLinkChanged: vi.fn() } as any;
+
+    const editable = render(<BackupTab {...props} />);
+    await screen.findByText(/Provider immutability is configured/i);
+    expect(screen.getByRole('button', { name: /Save with application protection/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retest config/i })).toBeInTheDocument();
+    editable.unmount();
+
+    render(
+      <FeatureReadOnlyContext.Provider value={true}>
+        <BackupTab {...props} />
+      </FeatureReadOnlyContext.Provider>,
+    );
+    await screen.findByText(/Provider immutability is configured/i);
+    expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retest config/i })).toBeNull();
+  });
+
+  it('a read-only viewer can read the advanced retention section (#12469)', async () => {
+    render(
+      <FeatureReadOnlyContext.Provider value={true}>
+        <BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />
+      </FeatureReadOnlyContext.Provider>,
+    );
+    await screen.findByText('Primary S3');
+    // The disclosure toggle is disabled for a read-only viewer; its content is already shown.
+    expect(screen.getByText('GFS Retention')).toBeTruthy();
+    expect(screen.getByText('Backup Window')).toBeTruthy();
+  });
+
+  it('testing or opening a destination does not mark the feature dirty (#12469)', async () => {
+    const reporter = vi.fn();
+    render(
+      <FeatureDirtyReporterContext.Provider value={reporter}>
+        <BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />
+      </FeatureDirtyReporterContext.Provider>,
+    );
+    await screen.findByText('Primary S3');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/backup/configs/config-1/test', expect.anything()));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
+    expect(reporter).not.toHaveBeenCalledWith(true);
+
+    // Typing into the opened form is a real edit.
+    fireEvent.change(screen.getByDisplayValue('Primary S3'), { target: { value: 'Renamed' } });
+    expect(reporter).toHaveBeenCalledWith(true);
+  });
+
+  describe('Hyper-V staging location (#13128)', () => {
+    const hypervLink = (extra: Record<string, unknown> = {}) => ({
+      ...baseLink,
+      inlineSettings: {
+        ...baseLink.inlineSettings,
+        backupMode: 'hyperv',
+        targets: { consistencyType: 'application' },
+        ...extra,
+      },
+    });
+
+    const renderTab = (link: unknown) =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={link as never}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />,
+      );
+
+    it('renders the staging location only in Hyper-V mode', async () => {
+      for (const mode of ['file', 'mssql']) {
+        const { unmount } = renderTab({
+          ...baseLink,
+          inlineSettings: { ...baseLink.inlineSettings, backupMode: mode },
+        });
+        await screen.findByText('Primary S3');
+        expect(screen.queryByTestId('backup-hyperv-staging-dir'), mode).toBeNull();
+        unmount();
+      }
+
+      renderTab(hypervLink());
+      await screen.findByText('Primary S3');
+      const input = screen.getByTestId('backup-hyperv-staging-dir') as HTMLInputElement;
+      expect(input.maxLength).toBe(260);
+      expect(screen.getByText('Staging location')).toBeTruthy();
+    });
+
+    it('round-trips stagingDir on a custom selection', async () => {
+      renderTab(hypervLink({ stagingDir: 'D:\\S' }));
+      await screen.findByText('Primary S3');
+      const input = screen.getByTestId('backup-hyperv-staging-dir') as HTMLInputElement;
+      expect(input.value).toBe('D:\\S');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.stagingDir).toBe('D:\\S');
+      expect(payload.inlineSettings.backupMode).toBe('hyperv');
+      expect(payload.inlineSettings.targets).not.toHaveProperty('stagingDir');
+    });
+
+    it('clearing the field omits it from the save', async () => {
+      renderTab(hypervLink({ stagingDir: 'D:\\S' }));
+      await screen.findByText('Primary S3');
+      fireEvent.change(screen.getByTestId('backup-hyperv-staging-dir'), {
+        target: { value: '   ' },
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings).not.toHaveProperty('stagingDir');
+      expect(payload.inlineSettings.backupMode).toBe('hyperv');
+    });
+
+    it('profile-linked: shown only when the profile backs up Hyper-V, and saved', async () => {
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (url === '/backup/configs' && method === 'GET') {
+          return makeJsonResponse({ data: [baseConfig] });
+        }
+        if (url === '/backup/profiles' && method === 'GET') {
+          return makeJsonResponse({
+            data: [
+              {
+                id: 'prof-hv',
+                name: 'Hosts',
+                partnerId: null,
+                selections: { hyperv: { enabled: true } },
+                isActive: true,
+              },
+              {
+                id: 'prof-files',
+                name: 'Files',
+                partnerId: null,
+                selections: { file: { enabled: true, paths: ['C:\\Users'] } },
+                isActive: true,
+              },
+            ],
+          });
+        }
+        return makeJsonResponse({}, false, 404);
+      });
+
+      renderTab(undefined);
+
+      fireEvent.click(await screen.findByRole('radio', { name: 'Hosts' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Primary S3' }));
+      const input = await screen.findByTestId('backup-hyperv-staging-dir');
+      fireEvent.change(input, { target: { value: 'D:\\Stage' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+      const [, hvPayload] = saveMock.mock.calls[0]!;
+      expect(hvPayload.featurePolicyId).toBe('prof-hv');
+      expect(hvPayload.inlineSettings.stagingDir).toBe('D:\\Stage');
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Files' }));
+      expect(screen.queryByTestId('backup-hyperv-staging-dir')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(2));
+      const [, filePayload] = saveMock.mock.calls[1]!;
+      expect(filePayload.featurePolicyId).toBe('prof-files');
+      expect(filePayload.inlineSettings).not.toHaveProperty('stagingDir');
+    });
+
+    it('profile-linked: keeps a stored staging location when the linked profile is not in the list', async () => {
+      // The list hides inactive profiles, and it may still be loading: the
+      // tab cannot tell whether the profile backs up Hyper-V, so a save must
+      // not clear the stored value behind the operator's back.
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (url === '/backup/configs' && method === 'GET') {
+          return makeJsonResponse({ data: [baseConfig] });
+        }
+        if (url === '/backup/profiles' && method === 'GET') {
+          return makeJsonResponse({
+            data: [{ id: 'prof-other', name: 'Other', partnerId: null, selections: {}, isActive: true }],
+          });
+        }
+        return makeJsonResponse({}, false, 404);
+      });
+
+      renderTab({
+        id: 'link-1',
+        featureType: 'backup',
+        featurePolicyId: 'prof-hidden',
+        inlineSettings: {
+          backupProfileId: 'prof-hidden',
+          schedule: { frequency: 'daily', time: '02:00' },
+          stagingDir: 'D:\\S',
+        },
+      });
+      await screen.findByRole('radio', { name: 'Other' });
+      fireEvent.click(await screen.findByRole('radio', { name: 'Primary S3' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.stagingDir).toBe('D:\\S');
+    });
+
+    it('refuses a UNC path without saving', async () => {
+      renderTab(hypervLink());
+      await screen.findByText('Primary S3');
+      fireEvent.change(screen.getByTestId('backup-hyperv-staging-dir'), {
+        target: { value: '\\\\server\\share' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      const error = await screen.findByTestId('backup-hyperv-staging-dir-error');
+      expect(error.textContent).toBe(
+        'Enter a local Windows path such as D:\\BackupStaging. Network (UNC) paths are not supported, and the path can be at most 260 characters.',
+      );
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Hyper-V backup method (#13125 W07b)', () => {
+    const AVAILABILITY = '/backup/hyperv/checkpoint-availability';
+    const answers = (byOrg: Record<string, boolean>) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.startsWith(AVAILABILITY)) {
+          const org = new URL(url, 'http://x').searchParams.get('orgId') ?? '__none__';
+          return makeJsonResponse({ data: { available: byOrg[org] === true } });
+        }
+        return base(input, init);
+      });
+    };
+    const hypervLink = (targets: Record<string, unknown> = { consistencyType: 'application' }) => ({
+      ...baseLink,
+      inlineSettings: { ...baseLink.inlineSettings, backupMode: 'hyperv', targets },
+    });
+    const renderTab = (link: unknown, orgId: string | null = 'org-1') =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={link as never}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+          orgId={orgId}
+        />,
+      );
+    const savedTargets = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      return saveMock.mock.calls[0]![1].inlineSettings.targets as Record<string, unknown>;
+    };
+
+    it("asks availability for the policy's org", async () => {
+      answers({ 'org-in': true, 'org-out': false });
+      const a = renderTab(hypervLink(), 'org-in');
+      expect(await screen.findByTestId('backup-hyperv-method')).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith(`${AVAILABILITY}?orgId=org-in`);
+      a.unmount();
+
+      // A stored checkpoint makes the settled "not available" state visible.
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }), 'org-out');
+      expect(await screen.findByTestId('backup-hyperv-method-off-note')).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith(`${AVAILABILITY}?orgId=org-out`);
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+    });
+
+    it('asks without an org for a partner-level policy', async () => {
+      answers({});
+      renderTab(hypervLink(), null);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(AVAILABILITY));
+    });
+
+    const settled = async () => {
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining(AVAILABILITY)),
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    };
+
+    it('hides the method select while the method is unavailable, with no note for export', async () => {
+      answers({ 'org-1': false });
+      renderTab(hypervLink());
+      await settled();
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      expect(screen.queryByTestId('backup-hyperv-method-off-note')).toBeNull();
+    });
+
+    it('says the check failed, not that the method is off, when the availability call fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input).startsWith(AVAILABILITY)
+          ? makeJsonResponse({}, false, 500)
+          : base(input, init),
+      );
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      expect(await screen.findByTestId('backup-hyperv-method-check-failed-note')).toBeTruthy();
+      expect(screen.queryByTestId('backup-hyperv-method-off-note')).toBeNull();
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
+
+    it('makes no availability request outside Hyper-V mode', async () => {
+      answers({ 'org-1': true });
+      renderTab({
+        ...baseLink,
+        inlineSettings: { ...baseLink.inlineSettings, backupMode: 'mssql' },
+      });
+      await screen.findByText('Primary S3');
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining(AVAILABILITY));
+    });
+
+    it('shows it in Hyper-V mode when available, default Export, and only in Hyper-V mode', async () => {
+      answers({ 'org-1': true });
+      const { unmount } = renderTab({
+        ...baseLink,
+        inlineSettings: { ...baseLink.inlineSettings, backupMode: 'mssql' },
+      });
+      await screen.findByText('Primary S3');
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      unmount();
+
+      renderTab(hypervLink());
+      const select = (await screen.findByTestId('backup-hyperv-method')) as HTMLSelectElement;
+      expect(select.value).toBe('export');
+      // Untouched: the save does not invent a method.
+      expect(await savedTargets()).not.toHaveProperty('method');
+    });
+
+    it('saves targets.method checkpoint', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink());
+      const select = await screen.findByTestId('backup-hyperv-method');
+      fireEvent.change(select, { target: { value: 'checkpoint' } });
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
+
+    it('keeps a stored checkpoint method when the method is unavailable', async () => {
+      answers({ 'org-1': false });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByText('Primary S3');
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      expect(await screen.findByTestId('backup-hyperv-method-off-note')).toBeTruthy();
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
+
+    it('does not show the off note for a stored export method', async () => {
+      answers({ 'org-1': false });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'export' }));
+      await settled();
+      expect(screen.queryByTestId('backup-hyperv-method-off-note')).toBeNull();
+    });
+
+    it('disables the consistency select with the checkpoint method', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'crash', method: 'checkpoint' }));
+      const consistency = (await screen.findByTestId('backup-hyperv-consistency')) as HTMLSelectElement;
+      await screen.findByTestId('backup-hyperv-method');
+      expect(consistency.disabled).toBe(true);
+      expect(screen.getByTestId('backup-hyperv-consistency-checkpoint-note')).toBeTruthy();
+      // The stored consistency value is not rewritten.
+      expect((await savedTargets()).consistencyType).toBe('crash');
+    });
+
+    it('keeps the consistency select enabled with the export method', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink());
+      await screen.findByTestId('backup-hyperv-method');
+      expect((screen.getByTestId('backup-hyperv-consistency') as HTMLSelectElement).disabled).toBe(false);
+      expect(screen.queryByTestId('backup-hyperv-consistency-checkpoint-note')).toBeNull();
+      // #13218: the export method says what application-consistent means and
+      // that it fails rather than falling back.
+      const help = screen.getByTestId('backup-hyperv-consistency-export-help');
+      expect(help.textContent).toMatch(/without its memory/);
+      expect(help.textContent).toMatch(/fails/);
+    });
+
+    it('hides the export consistency help with the checkpoint method', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      expect(screen.queryByTestId('backup-hyperv-consistency-export-help')).toBeNull();
+    });
+
+    it('keeps a stored crashConsistentFallback untouched and renders no control for it', async () => {
+      answers({ 'org-1': true });
+      renderTab(
+        hypervLink({
+          consistencyType: 'application',
+          method: 'checkpoint',
+          crashConsistentFallback: true,
+        }),
+      );
+      await screen.findByTestId('backup-hyperv-method');
+      expect(screen.queryByTestId('backup-hyperv-crash-fallback')).toBeNull();
+      expect(screen.queryByText(/crash-consistent backup instead/i)).toBeNull();
+      expect((await savedTargets()).crashConsistentFallback).toBe(true);
+    });
+
+    it('never adds crashConsistentFallback to a policy that did not have it', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      expect(await savedTargets()).not.toHaveProperty('crashConsistentFallback');
+    });
+
+    it('drops method when the type switch is confirmed (same as consistencyType)', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      fireEvent.click(screen.getByRole('button', { name: 'SQL Server' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Switch and clear' }));
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      const targets = await savedTargets();
+      expect(targets).not.toHaveProperty('method');
+      expect(saveMock.mock.calls[0]![1].inlineSettings.backupMode).toBe('mssql');
+    });
+
+    it('round-trips method across a mode switch', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      const select = (await screen.findByTestId('backup-hyperv-method')) as HTMLSelectElement;
+      expect(select.value).toBe('checkpoint');
+
+      // Same rule as consistencyType: a switch asks first; keeping the current
+      // type leaves the field intact.
+      fireEvent.click(screen.getByRole('button', { name: 'SQL Server' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Keep current' }));
+      expect((screen.getByTestId('backup-hyperv-method') as HTMLSelectElement).value).toBe('checkpoint');
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
   });
 });

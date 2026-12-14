@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../services/networkIsolation/episodeStore', () => ({ findUnresolvedEpisode: vi.fn(async () => null) }));
+vi.mock('../../services/networkIsolation/reconcile', () => ({ buildContainmentHeartbeatBlock: vi.fn(async () => ({ networkIsolation: null })), reconcileContainmentReport: vi.fn(async (_tx, _device, _report, _now, context) => { context.row = null; }), noteIsolationReportDropped: vi.fn(), storedContainmentHeartbeatBlock: vi.fn((row) => ({ networkIsolation: row ? { isolationId: row.id, generation: row.generation, desired: row.desiredState, allow: row.allowSnapshot } : null })) }));
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { Hono } from 'hono';
 
 // ---------- mocks ----------
@@ -6,6 +8,7 @@ import { Hono } from 'hono';
 const selectMock = vi.fn();
 const updateMock = vi.fn();
 const insertMock = vi.fn();
+const executeMock = vi.fn(async (_query: unknown) => [] as unknown[]);
 const runOutsideDbContextMock = vi.fn(async (fn: () => unknown) => fn());
 const ingestRollbackObservationMock = vi.hoisted(() => vi.fn());
 
@@ -16,6 +19,13 @@ const callOrder: string[] = [];
 // #4673 W02 — org contexts opened by the heartbeat's self-managed wrap.
 const orgDbContexts: Array<Record<string, unknown>> = [];
 
+// #5876 — work the heartbeat defers until its DB context exits. Runs inline by
+// default; the recovery-marker suite captures it instead so it can assert the
+// enqueue happens only after the context is gone.
+const afterExit: Array<() => unknown> = [];
+const runAfterDbContextExitDefault = (_label: string, work: () => unknown) => { work(); };
+const runAfterDbContextExitMock = vi.fn(runAfterDbContextExitDefault);
+
 const recordAgentHealthObservationMock = vi.hoisted(() => vi.fn(async (_input: unknown) => ({
   observationId: 'health-observation-1',
   becameLatest: true,
@@ -25,10 +35,10 @@ const recordAgentHealthObservationMock = vi.hoisted(() => vi.fn(async (_input: u
 // it can be reinstalled via mockImplementationOnce for calls a test doesn't
 // care about, while a specific call (targeted by ordering) is made to reject.
 // A `vi.fn()` (rather than a bare async function) is required so a test can
-// override ONE of the several withSystemDbAccessContext call sites in
-// heartbeat.ts (agent-update-policy lookup, policy-probe config, onedrive
-// settings, the #2930 shared policy-config block, helper settings) without
-// touching the others.
+// override ONE of the withSystemDbAccessContext call sites in heartbeat.ts
+// (agent-update-policy lookup, topology flags) without touching the others.
+// Since #8142 the post-commit policy work runs in the org-scoped
+// withDbAccessContext seam below, not here.
 const systemDbAccessContextPassthrough = async (fn: () => Promise<unknown>) => {
   callOrder.push('systemCtx:enter');
   const result = await fn();
@@ -36,20 +46,33 @@ const systemDbAccessContextPassthrough = async (fn: () => Promise<unknown>) => {
   return result;
 };
 const withSystemDbAccessContextMock = vi.fn(systemDbAccessContextPassthrough);
+// #8142 — the post-commit policy context is now the SECOND org-scoped context
+// of a beat; a vi.fn so a test can fail exactly that call.
+const orgDbAccessContextPassthrough = async (ctx: unknown, fn: () => Promise<unknown>) => {
+  orgDbContexts.push(ctx as Record<string, unknown>);
+  callOrder.push('dbContext:opened');
+  const result = await fn();
+  callOrder.push('dbContext:released');
+  return result;
+};
+const withDbAccessContextMock = vi.fn(orgDbAccessContextPassthrough);
 
 vi.mock('../../db', () => ({
   db: {
     select: (...args: unknown[]) => selectMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
     insert: (...args: unknown[]) => insertMock(...(args as [])),
+    execute: (...args: unknown[]) => executeMock(...(args as [unknown])),
   },
   runOutsideDbContext: (...args: unknown[]) =>
     runOutsideDbContextMock(...(args as [any])),
   // #8053 W1a-1 — DeferredCacheFills / HotPathTtlCache consult these. The
-  // shared policy context is system-scoped; no ambient context at flush time.
+  // mock reports a system scope, so unit fills are always cacheable; the
+  // org-scoped fill rule (#8142) is proven against real Postgres in
+  // agentHotPathQueryBudget.integration.test.ts. No ambient context at flush.
   hasDbAccessContext: () => false,
   getCurrentDbAccessContext: () => ({ scope: 'system' }),
-  runAfterDbContextExit: (_label: string, work: () => unknown) => { work(); },
+  runAfterDbContextExit: (label: string, work: () => unknown) => runAfterDbContextExitMock(label, work),
   // Pass-through that records when the org-scoped context opens and when its
   // callback resolves — in production the org transaction is released at the
   // latter point.
@@ -58,24 +81,17 @@ vi.mock('../../db', () => ({
   // request-long wrap and hand-builds this context itself; the only way to
   // prove it copies `currentPartnerId` across from the agent context is to
   // inspect what it passed.
-  withDbAccessContext: async (ctx: unknown, fn: () => Promise<unknown>) => {
-    orgDbContexts.push(ctx as Record<string, unknown>);
-    callOrder.push('dbContext:opened');
-    const result = await fn();
-    callOrder.push('dbContext:released');
-    return result;
-  },
+  withDbAccessContext: (...args: unknown[]) => withDbAccessContextMock(...(args as [unknown, () => Promise<unknown>])),
   // Pass-through by default: the effective agent-update-policy lookup (#2123,
-  // BEFORE the org block), the policy-probe read, the onedrive settings read,
-  // the shared #2930 policy-config block, and the helper-settings read all run
-  // in a system context, in that order. Invoke the callback so the mocked
+  // BEFORE the org block) and the topology flags run in a system context.
+  // Invoke the callback so the mocked
   // resolvers still run, and record enter/exit so tests can assert ordering
   // relative to the org context. A `vi.fn()` so an individual test can swap in
   // a rejection for exactly one call site via mockImplementationOnce.
   withSystemDbAccessContext: (...args: unknown[]) =>
     withSystemDbAccessContextMock(...(args as [() => Promise<unknown>])),
-  // #8053 — the helper-settings and policy-probe readers now run in savepoints
-  // inside the shared policy context; a savepoint is a pass-through here.
+  // #8053 / #8142 — SQL-issuing readers in the post-commit policy context run
+  // in savepoints; a savepoint is a pass-through here.
   withDbTransaction: async (fn: () => Promise<unknown>) => {
     callOrder.push('savepoint');
     return fn();
@@ -182,6 +198,15 @@ vi.mock('@hono/zod-validator', () => ({
   },
 }));
 
+vi.mock('./featureUpdateConfig', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./featureUpdateConfig')>();
+  return {
+    ...actual,
+    // Default block, mirroring buildPatchSourceConfigUpdate's default OFF.
+    buildFeatureUpdateConfigUpdate: vi.fn(async () => ({ mode: 'block' as const })),
+  };
+});
+
 vi.mock('./helpers', () => ({
   maybeQueueThresholdFilesystemAnalysis: vi.fn(),
   buildPolicyProbeConfigUpdate: vi.fn(() => undefined),
@@ -190,6 +215,7 @@ vi.mock('./helpers', () => ({
   buildEventLogConfigUpdate: vi.fn(() => undefined),
   buildHardwareMonitoringConfigUpdate: vi.fn(),
   buildTimeSyncConfigUpdate: vi.fn(),
+  buildWorkloadInventoryConfigUpdate: vi.fn(),
   buildMonitoringConfigUpdate: vi.fn(() => undefined),
   buildHelperConfigUpdate: vi.fn(() => undefined),
   // #8053 W1a-1 — the heartbeat reads the Redis entry itself and hands the org
@@ -202,12 +228,17 @@ vi.mock('./helpers', () => ({
   // Default OFF, mirroring buildPatchSourceConfigUpdate: every heartbeat test
   // that does not care about warranty still exercises the delivery merge rather
   // than the builder-throws path.
-  buildWarrantyConfigUpdate: vi.fn(async () => ({ hpCmslEnabled: false })),
+  buildWarrantyConfigUpdate: vi.fn(async () => ({ hpCmslOptedIn: false })),
+  buildWakeOnLanConfigUpdate: vi.fn(async () => ({ enabled: false, configureSettings: false as const, firmwareWrites: [] as string[], observeVendors: [] as string[] })),
   // Null = no onedrive policy for the device. Tests that exercise delivery
   // override this per-test. Omitting it entirely would make every heartbeat
   // test silently exercise only the builder-throws path (undefined is not a
   // function) — which is how the delivery merge went untested pre-#2322-review.
   buildOnedriveHelperConfigUpdate: vi.fn(async () => null),
+  // #8142 — OneDrive is split: a DB phase inside the policy context, a Graph
+  // phase after it commits. Null plan = no onedrive policy for the device.
+  loadOnedriveHelperConfigPlan: vi.fn(async () => null),
+  finishOnedriveHelperConfig: vi.fn(async () => null),
   // Permissive default (staged + no window = upgrade anytime) and no version
   // pins (issue #2124), so the upgrade gating is transparent to tests that don't
   // care about the org policy. The heartbeat resolves BOTH from this one call.
@@ -232,13 +263,15 @@ vi.mock('./helpers', () => ({
   resolvePinnedUpgradeTargets: async (args: {
     platform: string; architecture: string; agentId?: string;
     requests: Array<{ component: string; pin: string | null }>;
+    deviceOs?: unknown; onOsHold?: (hold: unknown) => void;
   }) => {
     const helpers = await import('./helpers');
     const out = new Map<string, string | null>();
     for (const r of args.requests) {
       out.set(r.component, await helpers.resolvePinnedUpgradeTarget({
         component: r.component, platform: args.platform, architecture: args.architecture, pin: r.pin, agentId: args.agentId,
-      }));
+        deviceOs: args.deviceOs, onOsHold: args.onOsHold,
+      } as never));
     }
     return out;
   },
@@ -249,15 +282,33 @@ vi.mock('./helpers', () => ({
   // Mirrors the real helper: only a flip INTO 'server' from a different role
   // is withheld from auto-apply; every other transition passes through.
   shouldAutoApplyAgentReportedDeviceRole: vi.fn((current: string | null | undefined, reported: string) =>
-    reported !== 'server' || current === 'server'),
+    current === reported || (current !== 'server' && reported !== 'server')),
+}));
+
+const refreshReadinessMock = vi.hoisted(() => vi.fn());
+vi.mock('../../services/bareMetalReadinessRefresh', () => ({
+  refreshReadinessAfterRecovery: refreshReadinessMock,
 }));
 
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
 }));
 
+// #10190 W05 — restart-decision audit. Its dedupe and freshness rules live in
+// services/rebootUserActionAudit.test.ts; here only the wiring is pinned.
+const recordRebootUserActionMock = vi.hoisted(() => vi.fn(async () => 'written'));
+const noteRebootUserActionDroppedMock = vi.hoisted(() => vi.fn(() => false));
+const recordRebootDroppedMock = vi.hoisted(() => vi.fn(async () => 'written'));
+vi.mock('../../services/rebootUserActionAudit', () => ({
+  recordRebootUserAction: recordRebootUserActionMock,
+  recordRebootDropped: recordRebootDroppedMock,
+  noteRebootUserActionDropped: noteRebootUserActionDroppedMock,
+}));
+
 vi.mock('../../services/deviceIpHistory', () => ({
-  processDeviceIPHistoryUpdate: vi.fn(),
+  processDeviceIPHistoryUpdate: vi.fn(async () => ({ insertedRows: 0 })),
+  checkIpHistoryNewRowBudget: vi.fn(async () => true),
+  recordIpHistoryNewRows: vi.fn(async () => undefined),
 }));
 
 const claimPendingCommandsForDeviceMock = vi.fn(async (): Promise<unknown[]> => []);
@@ -289,14 +340,31 @@ vi.mock('../../services/agentTokenPromotion', () => ({
   PREVIOUS_TOKEN_GRACE_MS: 5 * 60 * 1000,
 }));
 
-vi.mock('../../middleware/agentAuth', () => ({
-  isAgentTokenRotationDue: vi.fn(() => false),
-  // #3986 — the ONE definition of the drain claim allowlist. heartbeat.ts reads
-  // it as the fail-closed fallback for `agent.claimTypeAllowlist`, so the mock
-  // must carry the real value or the fallback would silently mean
-  // "unrestricted" in every test.
-  DRAIN_CLAIM_TYPE_ALLOWLIST: ['self_uninstall'] as const,
-}));
+vi.mock('../../middleware/agentAuth', async () => {
+  const { HTTPException } = await import('hono/http-exception');
+  return {
+    isAgentTokenRotationDue: vi.fn(() => false),
+    // #3986 — the ONE definition of the drain claim allowlist. heartbeat.ts reads
+    // it as the fail-closed fallback for `agent.claimTypeAllowlist`, so the mock
+    // must carry the real value or the fallback would silently mean
+    // "unrestricted" in every test.
+    DRAIN_CLAIM_TYPE_ALLOWLIST: ['self_uninstall'] as const,
+    // #8318 §6.4 — the stale-caller answer: the opaque token_mismatch 401.
+    staleAgentCredentialRejection: () => new HTTPException(401, { message: 'Invalid agent credentials' }),
+  };
+});
+
+// #7970 — the UniFi collector presence probe. A real (registered, so reset per
+// test) TTL cache; only the SQL probe is a mock.
+const deviceHasAgentCollectorsMock = vi.hoisted(() => vi.fn(async (_db: unknown, _deviceId: string, _orgId: string) => false));
+vi.mock('../../services/unifi/unifiCollectorService', async () => {
+  const { HotPathTtlCache } = await import('../../services/hotPathCache');
+  return {
+    agentCollectorAbsenceCache: new HotPathTtlCache<string, boolean>({ name: 'unifi-agent-collector-absence', ttlMs: 300_000, maxEntries: 100 }),
+    agentCollectorAbsenceKey: (deviceId: string, orgId: string) => `${orgId}:${deviceId}`,
+    deviceHasAgentCollectors: deviceHasAgentCollectorsMock,
+  };
+});
 
 vi.mock('../../services/agentEditionAutoMigrate', () => ({
   maybeDispatchEditionMigration: vi.fn().mockResolvedValue(undefined),
@@ -317,15 +385,30 @@ vi.mock('../../services/topology/flags', () => ({
   withResolvedTopologyFlags: (...args: unknown[]) => withResolvedTopologyFlagsMock(...args),
 }));
 
-// #8053 W1a-1 — the hierarchy is loaded in the OneDrive system context. Null by
-// default: every mocked resolver then gets `undefined` opts, exactly as before.
+// #8053 W1a-1 / #8142 — the hierarchy is loaded first in the post-commit policy
+// context. By default it is the authenticated device's own (org-1 / partner-1),
+// so every builder runs; tests override it to exercise the skip paths.
+const TEST_HIERARCHY = vi.hoisted(() => ({
+  deviceId: 'device-1', orgId: 'org-1', siteId: 'site-1', deviceRole: 'workstation', osType: 'windows',
+  org: { partnerId: 'partner-1', type: 'customer' }, site: null, groupIds: [] as string[],
+}));
 vi.mock('../../services/deviceHierarchy', () => ({
-  loadDeviceHierarchy: vi.fn(async () => null),
+  loadDeviceHierarchy: vi.fn(async (deviceId: string) => ({ ...TEST_HIERARCHY, deviceId })),
   withHierarchy: (h: unknown) => (h ? { hierarchy: h } : undefined),
+}));
+vi.mock('../../services/devicePolicySet', () => ({
+  loadDevicePolicySet: vi.fn(async () => null),
+  withPolicySet: (set: { hierarchy: unknown } | null, h: unknown) =>
+    (set ? { hierarchy: set.hierarchy, policySet: set } : h ? { hierarchy: h } : undefined),
 }));
 
 vi.mock('../../services/sentry', () => ({
   captureException: vi.fn(),
+}));
+
+const recordWorkstationCapabilitiesMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
+vi.mock('../../services/callerVerification/workstationCapabilities', () => ({
+  recordWorkstationCapabilities: (...args: unknown[]) => recordWorkstationCapabilitiesMock(...args),
 }));
 
 vi.mock('../../services/agentHealthObservations', () => ({
@@ -335,10 +418,14 @@ vi.mock('../../services/agentHealthObservations', () => ({
 
 vi.mock('../../services/remoteAccessPolicy', () => ({
   HEARTBEAT_REMOTE_ACCESS_MAX_AGE_MS: 180_000,
+  // The resolver's real shape (#8616: `resolved` = an effective config was
+  // found). The old stub lacked `settings`, so every beat silently took the
+  // resolver's catch path.
   resolveRemoteAccessForDevice: vi.fn(async () => ({
-    helperEnabled: false,
-    helperSettings: null,
-    manageRemoteManagement: false,
+    settings: { vncRelay: false },
+    policyName: null,
+    policyId: null,
+    resolved: true,
   })),
 }));
 
@@ -358,6 +445,27 @@ vi.mock('../../services/manifestSigning', () => ({
   },
 }));
 
+// #8318 wave 1b — the directive builder is unit-tested in
+// services/deviceReattach/rebindDirective.test.ts; here only its wiring.
+const rebindDirectiveForBeatMock = vi.hoisted(() => vi.fn(async (_input: unknown): Promise<unknown> => undefined));
+vi.mock('../../services/deviceReattach/rebindDirective', () => ({
+  rebindDirectiveForBeat: (input: unknown) => {
+    callOrder.push('rebind:directive');
+    return rebindDirectiveForBeatMock(input);
+  },
+}));
+
+// #8317 — only the signer is replaced; the capability and needs-sync decisions
+// run for real (they are unit-tested in agentIdentityAssertion.test.ts).
+const signAgentIdentityAssertionMock = vi.hoisted(() => vi.fn());
+vi.mock('../../services/agentIdentityAssertion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/agentIdentityAssertion')>()),
+  signAgentIdentityAssertion: (...args: unknown[]) => {
+    callOrder.push('identity:signed');
+    return signAgentIdentityAssertionMock(...args);
+  },
+}));
+
 // `routes/metrics` is mocked rather than loaded: heartbeat.ts imports
 // `recordAgentHeartbeat` from it directly (as routes/agents/helpers.ts already
 // did), and pulling the real module in would drag the whole metrics + db graph
@@ -373,14 +481,28 @@ vi.mock('../metrics', () => ({
 // evaluation itself never runs on the request path any more; the handler only
 // hands the device id to the coalescing BullMQ queue.
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
+const requestStatusTransitionReevaluationMock = vi.hoisted(() => vi.fn());
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
+  requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock,
+  previousDeviceStatus: vi.fn(() => ({ previousStatusSql: true })),
 }));
 
-import { and, eq, notInArray } from 'drizzle-orm';
-import { heartbeatRoutes, tccPermissionsMeaningfullyChanged } from './heartbeat';
+vi.mock('../../services/reliabilityBaselines', () => ({ createReliabilityBaseline: vi.fn() }));
+vi.mock('../../jobs/reliabilityWorker', () => ({ enqueueDeviceReliabilityComputation: vi.fn() }));
+
+const raiseRenamedHostnameCollisionAlertMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+vi.mock('../../services/deviceIdentityCollisionAlert', () => ({
+  raiseRenamedHostnameCollisionAlert: raiseRenamedHostnameCollisionAlertMock,
+}));
+
+import { and, eq, notInArray, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { heartbeatRoutes, normalizePamUserNotifyProtocolVersion, normalizeRetainStateProtocolVersion, tccPermissionsMeaningfullyChanged } from './heartbeat';
 import { devices, bareMetalRecoveries } from '../../db/schema';
 import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
+import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
+import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { __resetHotPathCachesForTests } from '../../services/hotPathCacheRegistry';
 
 // Otherwise a probe/helper value cached by one test is served to the next for the same org.
@@ -388,11 +510,17 @@ beforeEach(() => { __resetHotPathCachesForTests(); });
 
 // Builds a thenable mock-chain so any `.from().where().limit()` access
 // resolves to the given value.
+// The beat's own-row read is `.limit(1).for('no key update')` (#8318 §6.4,
+// selectOwnDeviceRowForUpdate); every other read awaits `.limit()` directly.
+function lockableResolved(value: unknown) {
+  return Object.assign(Promise.resolve(value), { for: vi.fn(() => Promise.resolve(value)) });
+}
+
 function selectChainResolving(value: unknown) {
   return {
     from: vi.fn(() => ({
       where: vi.fn(() => ({
-        limit: vi.fn().mockResolvedValue(value),
+        limit: vi.fn(() => lockableResolved(value)),
         orderBy: vi.fn(() => ({
           limit: vi.fn().mockResolvedValue(value),
         })),
@@ -414,16 +542,18 @@ function whereResultWithReturning(returningRows: unknown[] = [{ id: 'device-1' }
   return result;
 }
 
-function buildApp(): Hono {
+function buildApp(agentOverrides: Record<string, unknown> = {}): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('agent', {
+      installIncarnation: 1,
       deviceId: 'device-1',
       agentId: 'agent-1',
       orgId: 'org-1',
       partnerId: 'partner-1',
       siteId: 'site-1',
       role: 'agent',
+      ...agentOverrides,
     });
     await next();
   });
@@ -435,6 +565,7 @@ function buildWatchdogApp(): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('agent', {
+      installIncarnation: 1,
       deviceId: 'device-1',
       agentId: 'agent-1',
       orgId: 'org-1',
@@ -454,6 +585,7 @@ function buildDrainingApp(role: 'agent' | 'watchdog' = 'agent'): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('agent', {
+      installIncarnation: 1,
       deviceId: 'device-1',
       agentId: 'agent-1',
       orgId: 'org-1',
@@ -476,10 +608,12 @@ function buildDrainingApp(role: 'agent' | 'watchdog' = 'agent'): Hono {
 // Distinct from buildDrainingApp (a healthy device on an OFFBOARDING TENANT):
 // this one is the machine itself being uninstalled, and it gets the minimal
 // drain beat rather than a full heartbeat.
-function buildDeviceDrainApp(): Hono {
+function buildDeviceDrainApp(opts: { isPreAssignment?: boolean } = {}): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('agent', {
+      ...(opts.isPreAssignment ? { isPreAssignment: true } : {}),
+      installIncarnation: 1,
       deviceId: 'device-1',
       agentId: 'agent-1',
       orgId: 'org-1',
@@ -637,6 +771,48 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     expect(withResolvedTopologyFlagsMock).toHaveBeenCalledWith({ orgId: 'org-1', flags }, expect.any(Function));
   });
 
+  it('checks the daily address-history budget before the org transaction and charges the inserted rows after it', async () => {
+    const ipHistory = await import('../../services/deviceIpHistory') as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    ipHistory.checkIpHistoryNewRowBudget!.mockImplementation(async () => {
+      callOrder.push('ipBudget:checked');
+      return false;
+    });
+    ipHistory.processDeviceIPHistoryUpdate!.mockImplementation(async () => ({ insertedRows: 3 }));
+    ipHistory.recordIpHistoryNewRows!.mockImplementation(async () => {
+      callOrder.push('ipBudget:recorded');
+    });
+    callOrder.length = 0;
+    selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+    selectMock.mockReturnValue(selectChainResolving([]));
+    updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const response = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...minimalHeartbeatBody,
+        ipHistoryUpdate: {
+          currentIPs: [{ interfaceName: 'eth0', ipAddress: '10.0.0.5', ipType: 'ipv4' }],
+          changedIPs: [{ interfaceName: 'eth0', ipAddress: '10.0.0.5', ipType: 'ipv4' }],
+        },
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(ipHistory.processDeviceIPHistoryUpdate).toHaveBeenCalledWith(
+      'device-1', 'org-1', expect.any(Object), { newRowsAllowed: false },
+    );
+    const checked = callOrder.indexOf('ipBudget:checked');
+    const opened = callOrder.indexOf('dbContext:opened');
+    const released = callOrder.indexOf('dbContext:released');
+    const recorded = callOrder.indexOf('ipBudget:recorded');
+    expect(checked).toBeGreaterThan(-1);
+    expect(checked).toBeLessThan(opened);
+    expect(recorded).toBeGreaterThan(released);
+    expect(ipHistory.recordIpHistoryNewRows).toHaveBeenCalledWith('device-1', 3);
+  });
+
   it('skips topology collection without a nested flag read when the pre-transaction resolution fails', async () => {
     loadTopologyFlagsMock.mockRejectedValueOnce(new Error('pool busy'));
     selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
@@ -672,6 +848,9 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     const update = (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
     expect(update.status).toBe('online');
     expect(update.lastSeenAt).toBeInstanceOf(Date);
+    // #8318 D-1a: the full beat never carries the parked signal — its
+    // absence is how the agent learns it was assigned.
+    expect(await response.json()).not.toHaveProperty('parked');
   });
 
   it('records valid v1 health only after the main heartbeat DB context is released', async () => {
@@ -720,6 +899,74 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
 
     expect(response.status).toBe(200);
     expect(recordAgentHealthObservationMock).not.toHaveBeenCalled();
+  });
+
+  describe('caller verification readiness (#6354 W02)', () => {
+    function arrange() {
+      selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+      selectMock.mockReturnValue(selectChainResolving([]));
+      updateMock.mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })),
+      });
+      insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+      recordWorkstationCapabilitiesMock.mockClear();
+      vi.stubEnv('CALLER_VERIFICATION_ENABLED', 'true');
+    }
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('touches no readiness store fleet-wide while the feature is dark', async () => {
+      arrange();
+      vi.stubEnv('CALLER_VERIFICATION_ENABLED', 'false');
+      const response = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...minimalHeartbeatBody, helperCapabilities: { callerVerify: true, usernames: ['alex'] } }),
+      });
+      expect(response.status).toBe(200);
+      // recordWorkstationCapabilities is the only Redis write on this path.
+      expect(recordWorkstationCapabilitiesMock).not.toHaveBeenCalled();
+    });
+
+    it('replaces readiness from the authenticated device after the DB context is released', async () => {
+      arrange();
+      callOrder.length = 0;
+      recordWorkstationCapabilitiesMock.mockImplementationOnce(async () => {
+        callOrder.push('readiness:recorded');
+      });
+      const helperCapabilities = { callerVerify: true, usernames: ['alex'] };
+      const response = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...minimalHeartbeatBody, helperCapabilities }),
+      });
+      expect(response.status).toBe(200);
+      expect(recordWorkstationCapabilitiesMock).toHaveBeenCalledWith('org-1', 'device-1', helperCapabilities);
+      expect(callOrder.indexOf('dbContext:released')).toBeLessThan(callOrder.indexOf('readiness:recorded'));
+    });
+
+    it('clears readiness when an old main agent omits the field', async () => {
+      arrange();
+      const response = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(minimalHeartbeatBody),
+      });
+      expect(response.status).toBe(200);
+      expect(recordWorkstationCapabilitiesMock).toHaveBeenCalledWith('org-1', 'device-1', undefined);
+    });
+
+    // The malformed-report drop is zod-level: schemas.heartbeatTolerance.test.ts.
+
+    it('never lets a watchdog heartbeat touch readiness', async () => {
+      arrange();
+      const response = await buildWatchdogApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agentVersion: '0.65.10', role: 'watchdog', watchdogState: 'MONITORING' }),
+      });
+      expect(response.status).toBe(200);
+      expect(recordWorkstationCapabilitiesMock).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps reachability successful and captures a health persistence failure', async () => {
@@ -858,6 +1105,7 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     it('loads the hierarchy for the authenticated device and hands it to every resolver', async () => {
       const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
       const helpers = await import('./helpers');
+      const { buildFeatureUpdateConfigUpdate } = await import('./featureUpdateConfig');
       vi.mocked(loadDeviceHierarchy).mockResolvedValueOnce(hierarchy as never);
       arrangeBeat();
 
@@ -867,24 +1115,127 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
         helpers.buildEventLogConfigUpdate, helpers.buildHardwareMonitoringConfigUpdate,
         helpers.buildMonitoringConfigUpdate, helpers.buildPamConfigUpdate,
         helpers.buildPatchSourceConfigUpdate, helpers.buildWarrantyConfigUpdate,
-        helpers.buildTimeSyncConfigUpdate, helpers.buildOnedriveHelperConfigUpdate,
+        helpers.buildTimeSyncConfigUpdate, helpers.loadOnedriveHelperConfigPlan,
+        helpers.buildWorkloadInventoryConfigUpdate, buildFeatureUpdateConfigUpdate,
       ]) {
         expect(vi.mocked(builder)).toHaveBeenCalledWith('device-1', expect.objectContaining({ hierarchy }));
       }
+      // The wake builder also takes the agent's partner, for observe_vendors.
+      expect(vi.mocked(helpers.buildWakeOnLanConfigUpdate))
+        .toHaveBeenCalledWith('device-1', expect.objectContaining({ hierarchy }), 'partner-1');
       expect(vi.mocked(helpers.buildHelperConfigUpdate))
         .toHaveBeenCalledWith('device-1', 'org-1', expect.objectContaining({ hierarchy }));
       expect(vi.mocked(helpers.buildPolicyProbeConfigUpdate)).toHaveBeenCalledWith('org-1', { partnerId: 'partner-1' });
     });
 
-    it('drops a hierarchy whose org is not the beat\'s org (device moved mid-beat): resolvers load their own', async () => {
+    it('binds every device-keyed Redis policy cache read to the device org (#8257)', async () => {
       const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
       const helpers = await import('./helpers');
-      vi.mocked(loadDeviceHierarchy).mockResolvedValueOnce({ ...hierarchy, orgId: 'org-2' } as never);
+      vi.mocked(loadDeviceHierarchy).mockResolvedValueOnce(hierarchy as never);
       arrangeBeat();
 
       expect((await beat()).status).toBe(200);
-      expect(vi.mocked(helpers.buildEventLogConfigUpdate)).toHaveBeenCalledWith('device-1', undefined);
-      expect(vi.mocked(helpers.buildPolicyProbeConfigUpdate)).toHaveBeenCalledWith('org-1', undefined);
+      expect(vi.mocked(helpers.readCachedHelperSettings)).toHaveBeenCalledWith('device-1', 'org-1');
+      for (const builder of [
+        helpers.buildEventLogConfigUpdate, helpers.buildHardwareMonitoringConfigUpdate,
+        helpers.buildMonitoringConfigUpdate, helpers.buildPamConfigUpdate,
+      ]) {
+        expect(vi.mocked(builder)).toHaveBeenCalledWith('device-1', expect.objectContaining({ hierarchy, orgId: 'org-1' }));
+      }
+    });
+
+    it('without a hierarchy the cached resolvers name the DEVICE ROW org, not the auth org (#8257)', async () => {
+      const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+      const helpers = await import('./helpers');
+      vi.mocked(loadDeviceHierarchy).mockRejectedValueOnce(new Error('hierarchy read failed'));
+      // The device row (scoped.deviceOrgId) differs from the authenticated agent's org-1.
+      selectMock.mockReturnValueOnce(selectChainResolving([{ ...pendingDevice, orgId: 'org-row' }]));
+      selectMock.mockReturnValue(selectChainResolving([]));
+      updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+      insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+      expect((await beat()).status).toBe(200);
+      expect(vi.mocked(helpers.readCachedHelperSettings)).toHaveBeenCalledWith('device-1', 'org-row');
+      for (const builder of [
+        helpers.buildEventLogConfigUpdate, helpers.buildHardwareMonitoringConfigUpdate,
+        helpers.buildMonitoringConfigUpdate, helpers.buildPamConfigUpdate,
+      ]) {
+        expect(vi.mocked(builder)).toHaveBeenCalledWith('device-1', expect.objectContaining({ orgId: 'org-row' }));
+      }
+    });
+
+    // Each clause of the identity guard (heartbeat.ts, hierarchy load) must be
+    // the SOLE difference in at least one case, so deleting any one turns a
+    // test red. `deviceRow` overrides the authenticated device row
+    // (scoped.deviceOrgId); `agentOverride` overrides the auth context.
+    const missingCases: ReadonlyArray<{
+      label: string;
+      hierarchy: unknown;
+      deviceRow?: Record<string, unknown>;
+      agentOverride?: Record<string, unknown>;
+      reason: string;
+    }> = [
+      { label: 'hierarchy not visible at all (null)', hierarchy: null, reason: 'absent' },
+      { label: 'hierarchy and agent moved to another org (all org ids differ)', hierarchy: { ...hierarchy, orgId: 'org-2' }, reason: 'org_mismatch' },
+      { label: 'only the device row org differs (scoped.deviceOrgId)', hierarchy, deviceRow: { orgId: 'org-9' }, reason: 'org_mismatch' },
+      { label: 'only the authenticated agent org differs (agent.orgId)', hierarchy, agentOverride: { orgId: 'org-9' }, reason: 'org_mismatch' },
+      { label: 'org re-parented to another partner', hierarchy: { ...hierarchy, org: { partnerId: 'partner-2', type: 'customer' } }, reason: 'partner_mismatch' },
+    ];
+    for (const c of missingCases) {
+      it(`${c.label}: no policy builder runs, nothing is cached, Sentry is told why (#8142)`, async () => {
+        const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+        const helpers = await import('./helpers');
+        const { buildFeatureUpdateConfigUpdate } = await import('./featureUpdateConfig');
+        const { captureException } = await import('../../services/sentry');
+        const { orgPolicyProbeCache, orgHelperSettingsCache, orgPamFallbackCache } = await import('../../services/agentOrgSettingsCache');
+        vi.mocked(loadDeviceHierarchy).mockResolvedValueOnce(c.hierarchy as never);
+        selectMock.mockReturnValueOnce(selectChainResolving([{ ...pendingDevice, ...c.deviceRow }]));
+        selectMock.mockReturnValue(selectChainResolving([]));
+        updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+        insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+        const res = await buildApp(c.agentOverride).request('/agents/device-1/heartbeat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(minimalHeartbeatBody),
+        });
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as Record<string, unknown>;
+        for (const builder of [
+          helpers.buildEventLogConfigUpdate, helpers.buildMonitoringConfigUpdate, helpers.buildPamConfigUpdate,
+          helpers.buildPatchSourceConfigUpdate, helpers.buildWarrantyConfigUpdate, helpers.buildTimeSyncConfigUpdate,
+          helpers.buildWakeOnLanConfigUpdate, helpers.buildHelperConfigUpdate, helpers.buildPolicyProbeConfigUpdate, helpers.loadOnedriveHelperConfigPlan,
+          buildFeatureUpdateConfigUpdate,
+        ]) {
+          expect(vi.mocked(builder)).not.toHaveBeenCalled();
+        }
+        // "nothing is cached": every per-org cache stays empty for both orgs involved.
+        for (const orgId of ['org-1', 'org-2', 'org-9']) {
+          expect(orgPolicyProbeCache.peek(orgId)).toBeUndefined();
+          expect(orgHelperSettingsCache.peek(orgId)).toBeUndefined();
+          expect(orgPamFallbackCache.peek(orgId)).toBeUndefined();
+        }
+        expect(body.helperEnabled).toBe(false);
+        expect(body.uacInterceptionEnabled).toBe(false);
+        expect(vi.mocked(captureException)).toHaveBeenCalledWith(
+          expect.objectContaining({ message: expect.stringContaining('not visible to its own org') }),
+          undefined,
+          expect.objectContaining({ reason: c.reason, deviceId: 'device-1' }),
+        );
+      });
+    }
+
+    it('a policy-set load failure keeps the hierarchy: builders get it without a set (#8142)', async () => {
+      const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+      const { loadDevicePolicySet } = await import('../../services/devicePolicySet');
+      const helpers = await import('./helpers');
+      vi.mocked(loadDeviceHierarchy).mockResolvedValueOnce(hierarchy as never);
+      vi.mocked(loadDevicePolicySet).mockRejectedValueOnce(new Error('set read failed'));
+      arrangeBeat();
+
+      expect((await beat()).status).toBe(200);
+      expect(vi.mocked(helpers.buildEventLogConfigUpdate)).toHaveBeenCalledWith('device-1', { hierarchy, orgId: 'org-1' });
+      expect(vi.mocked(helpers.buildPolicyProbeConfigUpdate)).toHaveBeenCalledWith('org-1', { partnerId: 'partner-1' });
     });
   });
 });
@@ -1133,6 +1484,473 @@ describe('POST /agents/:id/heartbeat — manifestTrustKeys delivery (#639)', () 
 // happens once, but every agent in the fleet heartbeats, so this is how a
 // prepared rotation reaches devices that were already enrolled.
 // =====================================================================
+describe('POST /agents/:id/heartbeat — signed identity sync (#8317)', () => {
+  const DEVICE_ID = '00000000-0000-4000-8000-000000000004';
+  const ORG_B = '00000000-0000-4000-8000-0000000000b1';
+  const SITE_B = '00000000-0000-4000-8000-0000000000b2';
+  const ORG_A = '00000000-0000-4000-8000-0000000000a1';
+  const SITE_A = '00000000-0000-4000-8000-0000000000a2';
+  const NONCE = '0123456789abcdef0123456789abcdef';
+  const assertion = {
+    v: 1,
+    agentId: 'device-1',
+    deviceId: DEVICE_ID,
+    orgId: ORG_B,
+    siteId: SITE_B,
+    nonce: NONCE,
+    issuedAt: '2026-10-09T19:00:00Z',
+    expiresAt: '2026-10-09T19:15:00Z',
+    keyId: 'deploy-2026-10-09-abcdef01',
+    signature: 'sig',
+  };
+  let deviceRow: Record<string, unknown>;
+  const deviceUpdateSets: Array<Record<string, unknown>> = [];
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    callOrder.length = 0;
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    getActiveManifestKeyDelegationsMock.mockResolvedValue([]);
+    signAgentIdentityAssertionMock.mockResolvedValue(assertion);
+    const { resetWatchdogRestartLogCacheForTests, resetIdentitySyncLogStateForTests } = await import('./heartbeat');
+    resetWatchdogRestartLogCacheForTests();
+    resetIdentitySyncLogStateForTests();
+
+    // The row the agent authenticated as now lives in org B / site B.
+    deviceRow = {
+      id: DEVICE_ID,
+      orgId: ORG_B,
+      siteId: SITE_B,
+      hostname: 'host-1',
+      osType: 'linux',
+      osVersion: 'Ubuntu 22.04',
+      osBuild: null,
+      architecture: 'amd64',
+      agentVersion: '0.65.10',
+      deviceRole: 'server',
+      deviceRoleSource: 'auto',
+      agentTokenHash: 'hash',
+      tokenIssuedAt: new Date(),
+      ownershipEpoch: 1,
+      agentIdentityEpochAck: null,
+    };
+    selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+    deviceUpdateSets.length = 0;
+    updateMock.mockReturnValue({
+      set: vi.fn((values: Record<string, unknown>) => {
+        deviceUpdateSets.push(values);
+        return { where: vi.fn(() => whereResultWithReturning()) };
+      }),
+    });
+    insertMock.mockReturnValue({
+      values: vi.fn().mockResolvedValue(undefined),
+    });
+    selectMock.mockReturnValue(selectChainResolving([]));
+  });
+
+  async function beat(extra: Record<string, unknown>) {
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, ...extra }),
+    });
+    expect(resp.status).toBe(200);
+    return (await resp.json()) as Record<string, unknown>;
+  }
+
+  it('sends a signed assertion of the row identity to a capable agent that still holds the old org/site', async () => {
+    const body = await beat({
+      securityCapabilities: { identitySyncProtocolVersion: 1 },
+      reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE },
+    });
+
+    expect(signAgentIdentityAssertionMock).toHaveBeenCalledWith({
+      agentId: 'device-1',
+      deviceId: DEVICE_ID,
+      orgId: ORG_B,
+      siteId: SITE_B,
+      nonce: NONCE,
+    });
+    expect(body.identityAssertion).toEqual(assertion);
+    // Signed only after the org transaction released (#1105).
+    expect(callOrder.indexOf('dbContext:released')).toBeLessThan(callOrder.indexOf('identity:signed'));
+  });
+
+  it('also syncs a site-only change', async () => {
+    const body = await beat({
+      securityCapabilities: { identitySyncProtocolVersion: 1 },
+      reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_A, nonce: NONCE },
+    });
+    expect(body.identityAssertion).toEqual(assertion);
+  });
+
+  it('sends nothing to an agent that does not declare the capability', async () => {
+    const body = await beat({
+      reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE },
+    });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+  });
+
+  it('#8318 §6.2: a rebind-capable beat records the capability and carries the directive, built after the org transaction', async () => {
+    const directive = {
+      intentId: '00000000-0000-4000-8000-0000000000c1',
+      nonce: NONCE,
+      targetDeviceId: '00000000-0000-4000-8000-0000000000c2',
+      targetOrgId: ORG_A,
+      targetSiteId: SITE_A,
+      expiresAt: '2026-10-09T19:15:00Z',
+      keyId: 'deploy-2026-10-09-abcdef01',
+      signature: 'sig',
+    };
+    rebindDirectiveForBeatMock.mockResolvedValueOnce(directive);
+
+    const body = await beat({ securityCapabilities: { rebindProtocolVersion: 1 } });
+
+    expect(body.rebind).toEqual(directive);
+    expect(rebindDirectiveForBeatMock).toHaveBeenCalledWith({ deviceId: DEVICE_ID, agentId: 'agent-1', rebindProtocolVersion: 1 });
+    expect(callOrder.indexOf('dbContext:released')).toBeLessThan(callOrder.indexOf('rebind:directive'));
+    expect(deviceUpdateSets.some((set) => set.rebindProtocolVersion === 1)).toBe(true);
+  });
+
+  it('#8318 §6.2: a beat without the capability records 0 and carries no directive', async () => {
+    const body = await beat({});
+
+    expect(body).not.toHaveProperty('rebind');
+    expect(rebindDirectiveForBeatMock).toHaveBeenCalledWith({ deviceId: DEVICE_ID, agentId: 'agent-1', rebindProtocolVersion: 0 });
+    expect(deviceUpdateSets.some((set) => set.rebindProtocolVersion === 0)).toBe(true);
+  });
+
+  it('sends nothing when the reported identity already matches the row', async () => {
+    const body = await beat({
+      securityCapabilities: { identitySyncProtocolVersion: 1 },
+      reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, nonce: NONCE },
+    });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+  });
+
+  it('never re-points a different device id', async () => {
+    const body = await beat({
+      securityCapabilities: { identitySyncProtocolVersion: 1 },
+      reportedIdentity: { deviceId: '00000000-0000-4000-8000-000000000099', orgId: ORG_A, siteId: SITE_A, nonce: NONCE },
+    });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+  });
+
+  it('sends nothing, and keeps the beat healthy, when the deployment has no signing key', async () => {
+    signAgentIdentityAssertionMock.mockResolvedValueOnce(null);
+    const body = await beat({
+      securityCapabilities: { identitySyncProtocolVersion: 1 },
+      reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE },
+    });
+    expect(signAgentIdentityAssertionMock).toHaveBeenCalledTimes(1);
+    expect(body).not.toHaveProperty('identityAssertion');
+    expect(body.manifestTrustKeys).toEqual([]);
+  });
+
+  it('keeps the heartbeat healthy when signing fails', async () => {
+    signAgentIdentityAssertionMock.mockRejectedValueOnce(new Error('no signing key'));
+    const body = await beat({
+      securityCapabilities: { identitySyncProtocolVersion: 1 },
+      reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE },
+    });
+    expect(body).not.toHaveProperty('identityAssertion');
+    expect(body.manifestTrustKeys).toEqual([]);
+  });
+
+  // PAM ownership epochs W4 (#8206): assertion v2 carries the row's epoch.
+  describe('assertion v2 and the identity epoch ack (#8206)', () => {
+    const ackWrites = () => deviceUpdateSets.filter((set) => 'agentIdentityEpochAck' in set);
+
+    it('signs v2 with the row epoch for a v2 agent that still holds the old org', async () => {
+      deviceRow.ownershipEpoch = 2;
+      await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 2 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE, ownershipEpoch: 1 },
+      });
+      expect(signAgentIdentityAssertionMock).toHaveBeenCalledWith({
+        agentId: 'device-1',
+        deviceId: DEVICE_ID,
+        orgId: ORG_B,
+        siteId: SITE_B,
+        ownershipEpoch: 2,
+        nonce: NONCE,
+      });
+    });
+
+    it('signs nothing for a never-moved device whose v2 agent reports no epoch', async () => {
+      const body = await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 2 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, nonce: NONCE },
+      });
+      expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+      expect(body).not.toHaveProperty('identityAssertion');
+    });
+
+    it('signs v2 for an epoch-only change (same org and site, older epoch)', async () => {
+      deviceRow.ownershipEpoch = 3;
+      await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 2 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, nonce: NONCE, ownershipEpoch: 2 },
+      });
+      expect(signAgentIdentityAssertionMock).toHaveBeenCalledWith(expect.objectContaining({ ownershipEpoch: 3, orgId: ORG_B }));
+    });
+
+    it('keeps a v1 agent on v1: never signed for an epoch alone, v1 call unchanged after a move', async () => {
+      deviceRow.ownershipEpoch = 2;
+      await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 1 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, nonce: NONCE },
+      });
+      expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    });
+
+    it('drops a malformed epoch alone and still syncs the identity', async () => {
+      const body = await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 2 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE, ownershipEpoch: 'two' },
+      });
+      expect(signAgentIdentityAssertionMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_B, ownershipEpoch: 1 }));
+      expect(body.identityAssertion).toEqual(assertion);
+      expect(ackWrites()).toHaveLength(0);
+    });
+
+    it('records the reported epoch as the ack when the agent holds the row org', async () => {
+      deviceRow.ownershipEpoch = 2;
+      await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 2 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, nonce: NONCE, ownershipEpoch: 2 },
+      });
+      expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+      expect(ackWrites()).toHaveLength(1);
+    });
+
+    it('does not write the ack for another org, an epoch above the row, no epoch, or one already acked', async () => {
+      deviceRow.ownershipEpoch = 2;
+      const cases = [
+        { orgId: ORG_A, siteId: SITE_A, ownershipEpoch: 2 },
+        { orgId: ORG_B, siteId: SITE_B, ownershipEpoch: 3 },
+        { orgId: ORG_B, siteId: SITE_B },
+      ];
+      for (const reported of cases) {
+        deviceUpdateSets.length = 0;
+        selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+        await beat({
+          securityCapabilities: { identitySyncProtocolVersion: 2 },
+          reportedIdentity: { deviceId: DEVICE_ID, nonce: NONCE, ...reported },
+        });
+        expect(ackWrites()).toHaveLength(0);
+      }
+      deviceRow.agentIdentityEpochAck = 2;
+      deviceUpdateSets.length = 0;
+      selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+      await beat({
+        securityCapabilities: { identitySyncProtocolVersion: 2 },
+        reportedIdentity: { deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, nonce: NONCE, ownershipEpoch: 2 },
+      });
+      expect(ackWrites()).toHaveLength(0);
+    });
+  });
+});
+
+// #8382 — follow-ups from the #8320 review: an agent that refused the
+// assertion is not signed one every beat, and a mismatched device id is logged.
+describe('POST /agents/:id/heartbeat — identity sync refusals (#8382)', () => {
+  const DEVICE_ID = '00000000-0000-4000-8000-000000000004';
+  const ORG_B = '00000000-0000-4000-8000-0000000000b1';
+  const SITE_B = '00000000-0000-4000-8000-0000000000b2';
+  const ORG_A = '00000000-0000-4000-8000-0000000000a1';
+  const SITE_A = '00000000-0000-4000-8000-0000000000a2';
+  const ORG_C = '00000000-0000-4000-8000-0000000000c1';
+  const SITE_C = '00000000-0000-4000-8000-0000000000c2';
+  const NONCE = '0123456789abcdef0123456789abcdef';
+  const REJECTION_KEY = `identity-sync:rejected:device:${DEVICE_ID}`;
+  const capable = { securityCapabilities: { identitySyncProtocolVersion: 1 } };
+  const oldIdentity = { deviceId: DEVICE_ID, orgId: ORG_A, siteId: SITE_A, nonce: NONCE };
+
+  // The row the agent authenticated as now lives in org B / site B.
+  function queueMovedDeviceRow(id: string = DEVICE_ID) {
+    selectMock.mockReturnValueOnce(
+      selectChainResolving([
+        {
+          id,
+          orgId: ORG_B,
+          siteId: SITE_B,
+          hostname: 'host-1',
+          osType: 'linux',
+          osVersion: 'Ubuntu 22.04',
+          osBuild: null,
+          architecture: 'amd64',
+          agentVersion: '0.65.10',
+          deviceRole: 'server',
+          deviceRoleSource: 'auto',
+          agentTokenHash: 'hash',
+          tokenIssuedAt: new Date(),
+        },
+      ]),
+    );
+  }
+
+  function fakeRedis(initial: Record<string, string> = {}) {
+    const store = new Map(Object.entries(initial));
+    return {
+      store,
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string, ...options: unknown[]) => {
+        if (options.includes('NX') && store.has(key)) return null;
+        store.set(key, value);
+        return 'OK';
+      }),
+    };
+  }
+
+  async function useRedis(redis: ReturnType<typeof fakeRedis> | null) {
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(redis as never);
+  }
+
+  let warn: MockInstance<typeof console.warn>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    callOrder.length = 0;
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    getActiveManifestKeyDelegationsMock.mockResolvedValue([]);
+    signAgentIdentityAssertionMock.mockResolvedValue({ v: 1, orgId: ORG_B, siteId: SITE_B, signature: 'sig' });
+    const { resetWatchdogRestartLogCacheForTests, resetIdentitySyncLogStateForTests } = await import('./heartbeat');
+    resetWatchdogRestartLogCacheForTests();
+    resetIdentitySyncLogStateForTests();
+    const { resetAgentIdentityRejectionLogStateForTests } = await import('../../services/agentIdentityAssertion');
+    resetAgentIdentityRejectionLogStateForTests();
+    await useRedis(null);
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    // clearAllMocks keeps queued mockReturnValueOnce rows; one left over by an
+    // earlier test would be read as this test's device row.
+    selectMock.mockReset();
+    queueMovedDeviceRow();
+    updateMock.mockReturnValue({
+      set: vi.fn(() => ({
+        where: vi.fn(() => whereResultWithReturning()),
+      })),
+    });
+    insertMock.mockReturnValue({
+      values: vi.fn().mockResolvedValue(undefined),
+    });
+    selectMock.mockReturnValue(selectChainResolving([]));
+  });
+
+  afterEach(async () => {
+    warn.mockRestore();
+    await useRedis(null);
+  });
+
+  async function beat(extra: Record<string, unknown>) {
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, ...extra }),
+    });
+    expect(resp.status).toBe(200);
+    return (await resp.json()) as Record<string, unknown>;
+  }
+
+  function identityWarnings(fragment: string) {
+    return warn.mock.calls.filter((call) => String(call[0]).includes(fragment));
+  }
+
+  it('holds the assertion back on a beat that reports the agent refused the current org/site', async () => {
+    const redis = fakeRedis();
+    await useRedis(redis);
+    const body = await beat({
+      ...capable,
+      reportedIdentity: oldIdentity,
+      identityAssertionRejection: { code: 'env_override', orgId: ORG_B, siteId: SITE_B },
+    });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+    expect(JSON.parse(redis.store.get(REJECTION_KEY) ?? 'null')).toEqual({ code: 'env_override', orgId: ORG_B, siteId: SITE_B });
+    const logged = identityWarnings('refused the signed identity assertion');
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.[1]).toMatchObject({ agentId: 'device-1', deviceId: DEVICE_ID, orgId: ORG_B, siteId: SITE_B, code: 'env_override' });
+  });
+
+  it('keeps holding it back on later beats while the refusal is on record', async () => {
+    await useRedis(fakeRedis({ [REJECTION_KEY]: JSON.stringify({ code: 'unpinned_key', orgId: ORG_B, siteId: SITE_B }) }));
+    const body = await beat({ ...capable, reportedIdentity: oldIdentity });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+  });
+
+  it('signs for a device moved again, whatever the agent refused for the earlier target', async () => {
+    await useRedis(fakeRedis({ [REJECTION_KEY]: JSON.stringify({ code: 'gave_up', orgId: ORG_C, siteId: SITE_C }) }));
+    const body = await beat({
+      ...capable,
+      reportedIdentity: oldIdentity,
+      identityAssertionRejection: { code: 'gave_up', orgId: ORG_C, siteId: SITE_C },
+    });
+    expect(signAgentIdentityAssertionMock).toHaveBeenCalledTimes(1);
+    expect(body).toHaveProperty('identityAssertion');
+  });
+
+  it('signs as before when Redis is unavailable and the beat reports nothing', async () => {
+    const body = await beat({ ...capable, reportedIdentity: oldIdentity });
+    expect(signAgentIdentityAssertionMock).toHaveBeenCalledTimes(1);
+    expect(body).toHaveProperty('identityAssertion');
+  });
+
+  it('ignores a refusal from an agent whose identity already matches the row', async () => {
+    const redis = fakeRedis();
+    await useRedis(redis);
+    const body = await beat({
+      ...capable,
+      reportedIdentity: { ...oldIdentity, orgId: ORG_B, siteId: SITE_B },
+      identityAssertionRejection: { code: 'invalid', orgId: ORG_B, siteId: SITE_B },
+    });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it('warns, rate-limited, when the reported device id is not the row, and still sends nothing', async () => {
+    const otherDevice = '00000000-0000-4000-8000-000000000099';
+    const body = await beat({ ...capable, reportedIdentity: { ...oldIdentity, deviceId: otherDevice } });
+    expect(signAgentIdentityAssertionMock).not.toHaveBeenCalled();
+    expect(body).not.toHaveProperty('identityAssertion');
+    const mismatch = identityWarnings('device id that is not the device its credential belongs to');
+    expect(mismatch).toHaveLength(1);
+    expect(mismatch[0]?.[1]).toEqual({ agentId: 'device-1', reportedDeviceId: otherDevice, rowDeviceId: DEVICE_ID });
+
+    queueMovedDeviceRow();
+    await beat({ ...capable, reportedIdentity: { ...oldIdentity, deviceId: otherDevice } });
+    expect(identityWarnings('device id that is not the device its credential belongs to')).toHaveLength(1);
+  });
+
+  // #8623 — the limit is per device: a second device with a copied agent.yaml
+  // is not hidden behind the first one's warning.
+  it('rate-limits the device-id mismatch per device, not fleet-wide', async () => {
+    const SECOND_DEVICE_ID = '00000000-0000-4000-8000-000000000005';
+    const otherDevice = '00000000-0000-4000-8000-000000000099';
+    await beat({ ...capable, reportedIdentity: { ...oldIdentity, deviceId: otherDevice } });
+    queueMovedDeviceRow();
+    await beat({ ...capable, reportedIdentity: { ...oldIdentity, deviceId: otherDevice } });
+    expect(identityWarnings('device id that is not the device its credential belongs to')).toHaveLength(1);
+
+    queueMovedDeviceRow(SECOND_DEVICE_ID);
+    await beat({ ...capable, reportedIdentity: { ...oldIdentity, deviceId: otherDevice } });
+    const mismatch = identityWarnings('device id that is not the device its credential belongs to');
+    expect(mismatch).toHaveLength(2);
+    expect(mismatch[1]?.[1]).toEqual({ agentId: 'device-1', reportedDeviceId: otherDevice, rowDeviceId: SECOND_DEVICE_ID });
+  });
+
+  it('does not warn about a device id from an agent without the capability', async () => {
+    await beat({ reportedIdentity: { ...oldIdentity, deviceId: '00000000-0000-4000-8000-000000000099' } });
+    expect(identityWarnings('device id that is not the device its credential belongs to')).toHaveLength(0);
+  });
+});
+
 describe('POST /agents/:id/heartbeat — manifestKeyDelegations delivery (Wave 6 Task 7)', () => {
   const delegation = {
     schemaVersion: 1 as const,
@@ -1842,6 +2660,66 @@ describe('shouldLogWatchdogRestartActivity (flap-log dedupe unit)', () => {
   });
 });
 
+// #8623 — the device-id mismatch warning is limited per device, in a map that
+// stays bounded on a 10k+ agent fleet.
+describe('claimIdentityDeviceMismatchWarning (per-device limit unit)', () => {
+  const INTERVAL = 10 * 60 * 1000;
+  const CAP = 10_000;
+
+  beforeEach(async () => {
+    const { resetIdentitySyncLogStateForTests } = await import('./heartbeat');
+    resetIdentitySyncLogStateForTests();
+  });
+
+  it('limits each device on its own and re-arms after the interval', async () => {
+    const { claimIdentityDeviceMismatchWarning: claim } = await import('./heartbeat');
+    const t0 = 1_000_000;
+    expect(claim('dev-a', t0)).toBe(true);
+    // dev-a beating every minute does not use up a fleet-wide limit...
+    for (let i = 1; i < 10; i++) expect(claim('dev-a', t0 + i * 60_000)).toBe(false);
+    // ...so dev-b is still logged.
+    expect(claim('dev-b', t0 + 9 * 60_000)).toBe(true);
+    expect(claim('dev-b', t0 + 9 * 60_000 + 1)).toBe(false);
+    expect(claim('dev-a', t0 + INTERVAL)).toBe(true);
+    // The clock stepped back an hour: the device is not muted until it catches up.
+    expect(claim('dev-a', t0 + INTERVAL - 60 * 60_000)).toBe(true);
+    expect(claim('dev-a', t0 + INTERVAL - 60 * 60_000 + 60_000)).toBe(false);
+  });
+
+  it('bounds the map: a full map drops the entries past the interval', async () => {
+    const {
+      claimIdentityDeviceMismatchWarning: claim,
+      identityDeviceMismatchLogSizeForTests: size,
+    } = await import('./heartbeat');
+    const t0 = 1_000_000;
+    for (let i = 0; i < CAP; i++) claim(`dev-${i}`, t0 + i);
+    expect(size()).toBe(CAP);
+    // dev-0 … dev-4999 are past the interval by now; the rest are not.
+    const now = t0 + INTERVAL + CAP / 2 - 1;
+    expect(claim('dev-new', now)).toBe(true);
+    expect(size()).toBe(CAP / 2 + 1);
+    expect(claim(`dev-${CAP / 2}`, now)).toBe(false);
+    expect(claim(`dev-${CAP - 1}`, now)).toBe(false);
+  });
+
+  it('bounds the map when every entry is recent: drops the one logged longest ago', async () => {
+    const {
+      claimIdentityDeviceMismatchWarning: claim,
+      identityDeviceMismatchLogSizeForTests: size,
+    } = await import('./heartbeat');
+    const t0 = 1_000_000;
+    for (let i = 0; i < CAP; i++) claim(`dev-${i}`, t0);
+    // Logged again after the interval, in reverse: the eviction order follows
+    // the latest log, so dev-(CAP-1) is now the one logged longest ago.
+    for (let i = CAP - 1; i >= 0; i--) expect(claim(`dev-${i}`, t0 + INTERVAL)).toBe(true);
+    expect(claim('dev-new', t0 + INTERVAL + 1)).toBe(true);
+    expect(size()).toBe(CAP);
+    expect(claim('dev-0', t0 + INTERVAL + 2)).toBe(false);
+    expect(claim(`dev-${CAP - 1}`, t0 + INTERVAL + 2)).toBe(true);
+    expect(size()).toBe(CAP);
+  });
+});
+
 // ---------------------------------------------------------------------
 // #1104 — watchdog-branch agent recovery: when the watchdog heartbeats
 // and the MAIN agent is silent (wedged) AND its recorded version is
@@ -2014,6 +2892,36 @@ describe('POST /agents/:id/heartbeat — watchdog-branch agent recovery upgradeT
 
     // Restore the suite's default resolver impl (clearAllMocks does not).
     vi.mocked(resolvePinnedUpgradeTarget).mockResolvedValue('0.66.0');
+  });
+
+  // #12169 — both watchdog-branch resolves (the watchdog's own offer and the
+  // agent recovery offer) are judged against the Mac's stored OS version, and a
+  // held recovery target yields no upgradeTo.
+  it('a Mac below the floor gets no recovery upgradeTo, and both resolves carry its OS', async () => {
+    const { compareAgentVersions, resolvePinnedUpgradeTarget } = await import('./helpers');
+    vi.mocked(compareAgentVersions).mockReturnValue(1);
+    vi.mocked(resolvePinnedUpgradeTarget).mockResolvedValue(null); // the gate held it
+    primeSelects(
+      {
+        id: 'device-1', orgId: 'org-1', hostname: 'host', osType: 'macos', osVersion: 'darwin 12.7.6',
+        architecture: 'arm64', agentVersion: '0.65.10', watchdogVersion: '0.65.20',
+        lastSeenAt: sixteenMinutesAgo, mainAgentSilentSince: new Date(),
+      },
+      [{ version: '0.90.0' }],
+    );
+
+    try {
+      const resp = await post();
+      expect(resp.status).toBe(200);
+      expect(((await resp.json()) as { upgradeTo?: string }).upgradeTo).toBeUndefined();
+      const calls = vi.mocked(resolvePinnedUpgradeTarget).mock.calls.map((c) => c[0] as any);
+      expect(calls.map((a) => a.component).sort()).toEqual(['agent', 'watchdog']);
+      for (const a of calls) {
+        expect(a.deviceOs).toEqual({ platform: 'macos', reportedOsVersion: null, storedOsVersion: 'darwin 12.7.6' });
+      }
+    } finally {
+      vi.mocked(resolvePinnedUpgradeTarget).mockResolvedValue('0.66.0');
+    }
   });
 });
 
@@ -2219,6 +3127,25 @@ describe('POST /agents/:id/heartbeat — artifact-edition offer gate (#4072)', (
     expect(typeof args.resolveTarget).toBe('function');
   });
 
+  // #12169 — the migration target is resolved through the gated resolver with
+  // the device's OS, so a Mac is never migrated onto a build its OS is below.
+  it('the edition-migration target resolve carries the device OS (#12169)', async () => {
+    const { agentAcceptsServedEdition, resolvePinnedUpgradeTarget } = await import('./helpers');
+    vi.mocked(agentAcceptsServedEdition).mockImplementation(() => false);
+    const { maybeDispatchEditionMigration } = await import('../../services/agentEditionAutoMigrate');
+    prime([{ version: '0.66.0' }]);
+
+    expect((await beat({ osVersion: 'darwin 12.7.6' })).status).toBe(200);
+    const args = vi.mocked(maybeDispatchEditionMigration).mock.calls[0]![0];
+    vi.mocked(resolvePinnedUpgradeTarget).mockClear();
+    await args.resolveTarget();
+    const call = vi.mocked(resolvePinnedUpgradeTarget).mock.calls[0]![0] as any;
+    expect(call.component).toBe('agent');
+    expect(call.deviceOs).toEqual(
+      expect.objectContaining({ platform: args.device.osType, reportedOsVersion: 'darwin 12.7.6' }),
+    );
+  });
+
   it('does NOT launch the dispatch when the cheap precheck says no (flag off / non-candidate)', async () => {
     const { agentAcceptsServedEdition } = await import('./helpers');
     vi.mocked(agentAcceptsServedEdition).mockImplementation(() => false);
@@ -2417,6 +3344,179 @@ describe('POST /agents/:id/heartbeat — artifact-edition offer gate (#4072)', (
       for (const [arg] of calls) {
         expect(arg).toEqual({ reportedEdition: 'self-host', agentVersion: '0.105.1' });
       }
+    });
+
+    // #12169 — the minimum-OS hold shares this column with the edition reason.
+    describe('minimum-OS hold (#12169)', () => {
+      const macRow = { osType: 'macos', osVersion: 'darwin 12.7.6' };
+      type HoldArgs = { component: string; onOsHold?: (hold: unknown) => void; deviceOs?: unknown };
+
+      async function holdAgent(reason = 'os_below_minimum') {
+        const { resolvePinnedUpgradeTarget } = await import('./helpers');
+        vi.mocked(resolvePinnedUpgradeTarget).mockImplementation((async (args: HoldArgs) => {
+          if (args.component !== 'agent') return null;
+          args.onOsHold?.({
+            component: 'agent',
+            blockedVersion: '0.140.0',
+            reason,
+            requiredOs: '13.0',
+            reportedOs: reason === 'os_below_minimum' ? '12.7.6' : null,
+          });
+          return null;
+        }) as never);
+      }
+
+      afterEach(async () => {
+        const { resolvePinnedUpgradeTarget } = await import('./helpers');
+        vi.mocked(resolvePinnedUpgradeTarget).mockImplementation((async () => '0.66.0') as never);
+      });
+
+      const withheldWrites = (spy: ReturnType<typeof captureSet>) =>
+        setCalls(spy).filter((s) => 'updateOfferWithheldReason' in s);
+
+      it('macOS 12 beat gets no upgradeTo and persists os_below_minimum', async () => {
+        await holdAgent();
+        const setSpy = captureSet();
+        primeWithRow({ ...macRow, updateOfferWithheldReason: null, updateOfferWithheldSince: null });
+
+        const resp = await beat({ osVersion: 'darwin 12.7.6' });
+        expect(resp.status).toBe(200);
+        expect(((await resp.json()) as { upgradeTo?: string }).upgradeTo).toBeFalsy();
+        const writes = withheldWrites(setSpy);
+        expect(writes).toHaveLength(1);
+        expect(writes[0]!.updateOfferWithheldReason).toBe('os_below_minimum');
+        expect(writes[0]!.updateOfferWithheldSince).toBeInstanceOf(Date);
+      });
+
+      it('passes the beat OS version and the stored one to the resolver', async () => {
+        const { resolvePinnedUpgradeTarget } = await import('./helpers');
+        captureSet();
+        primeWithRow({ ...macRow, updateOfferWithheldReason: null });
+
+        await beat({ osVersion: 'darwin 13.1' });
+        const args = vi.mocked(resolvePinnedUpgradeTarget).mock.calls.map((c) => c[0] as HoldArgs);
+        expect(args.length).toBeGreaterThan(0);
+        for (const a of args) {
+          expect(a.deviceOs).toEqual({ platform: 'macos', reportedOsVersion: 'darwin 13.1', storedOsVersion: 'darwin 12.7.6' });
+        }
+      });
+
+      it('persists os_version_unknown for an unknown-OS hold', async () => {
+        await holdAgent('os_version_unknown');
+        const setSpy = captureSet();
+        primeWithRow({ ...macRow, osVersion: 'darwin', updateOfferWithheldReason: null });
+
+        await beat();
+        expect(withheldWrites(setSpy).map((s) => s.updateOfferWithheldReason)).toEqual(['os_version_unknown']);
+      });
+
+      it('edition reason wins over an os hold', async () => {
+        const { agentAcceptsServedEdition } = await import('./helpers');
+        vi.mocked(agentAcceptsServedEdition).mockImplementation(() => false);
+        await holdAgent();
+        const setSpy = captureSet();
+        primeWithRow({ ...macRow, updateOfferWithheldReason: 'os_below_minimum' });
+
+        await beat();
+        expect(withheldWrites(setSpy).map((s) => s.updateOfferWithheldReason)).toEqual(['edition_unconfirmed']);
+      });
+
+      it('edition clear leaves os_below_minimum (the edition writer clears only its own code)', async () => {
+        await holdAgent();
+        const setSpy = captureSet();
+        primeWithRow({
+          ...macRow,
+          updateOfferWithheldReason: 'os_below_minimum',
+          updateOfferWithheldSince: new Date('2026-11-01T00:00:00Z'),
+        });
+
+        await beat();
+        expect(withheldWrites(setSpy)).toHaveLength(0);
+      });
+
+      it('edition clears and an os hold applies in the same beat → os_below_minimum', async () => {
+        await holdAgent();
+        const setSpy = captureSet();
+        primeWithRow({ ...macRow, updateOfferWithheldReason: 'edition_unconfirmed' });
+
+        await beat();
+        expect(withheldWrites(setSpy).map((s) => s.updateOfferWithheldReason)).toEqual([null, 'os_below_minimum']);
+      });
+
+      it('lookup failure keeps os_below_minimum', async () => {
+        const { resolvePinnedUpgradeTarget } = await import('./helpers');
+        vi.mocked(resolvePinnedUpgradeTarget).mockImplementation((async () => {
+          throw new Error('db down');
+        }) as never);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const setSpy = captureSet();
+        primeWithRow({ ...macRow, updateOfferWithheldReason: 'os_below_minimum' });
+
+        try {
+          expect((await beat()).status).toBe(200);
+          expect(withheldWrites(setSpy)).toHaveLength(0);
+        } finally {
+          errSpy.mockRestore();
+        }
+      });
+
+      it('a failed hold write is reported and the beat still succeeds', async () => {
+        await holdAgent();
+        const { captureException } = await import('../../services/sentry');
+        const failure = new Error('write failed');
+        const setSpy = vi.fn((values: Record<string, unknown>) => {
+          if (values.updateOfferWithheldReason === 'os_below_minimum') throw failure;
+          return { where: vi.fn(() => whereResultWithReturning()) };
+        });
+        updateMock.mockReturnValue({ set: setSpy });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        primeWithRow({ ...macRow, updateOfferWithheldReason: null });
+
+        try {
+          const resp = await beat({ osVersion: 'darwin 12.7.6' });
+          expect(resp.status).toBe(200);
+          expect(((await resp.json()) as { upgradeTo?: string }).upgradeTo).toBeFalsy();
+          expect(setSpy.mock.calls.some((c) => c[0].updateOfferWithheldReason === 'os_below_minimum')).toBe(true);
+          expect(vi.mocked(captureException)).toHaveBeenCalledWith(failure);
+        } finally {
+          errSpy.mockRestore();
+        }
+      });
+
+      it('os hold clears when the device upgrades its OS', async () => {
+        const setSpy = captureSet(); // default resolver: no hold
+        primeWithRow({ ...macRow, updateOfferWithheldReason: 'os_below_minimum' });
+
+        await beat({ osVersion: 'darwin 13.1' });
+        const writes = withheldWrites(setSpy);
+        expect(writes).toHaveLength(1);
+        expect(writes[0]!.updateOfferWithheldReason).toBeNull();
+        expect(writes[0]!.updateOfferWithheldSince).toBeNull();
+      });
+
+      it('steady-state held beat writes nothing', async () => {
+        await holdAgent();
+        const setSpy = captureSet();
+        primeWithRow({
+          ...macRow,
+          updateOfferWithheldReason: 'os_below_minimum',
+          updateOfferWithheldSince: new Date('2026-11-01T00:00:00Z'),
+        });
+
+        await beat();
+        expect(withheldWrites(setSpy)).toHaveLength(0);
+      });
+
+      it('a hold on a build the device already runs is not recorded', async () => {
+        const { compareAgentVersions } = await import('./helpers');
+        vi.mocked(compareAgentVersions).mockReturnValue(0);
+        await holdAgent();
+        const setSpy = captureSet();
+        primeWithRow({ ...macRow, updateOfferWithheldReason: null });
+
+        await beat();
+        expect(withheldWrites(setSpy)).toHaveLength(0);
+      });
     });
 
     // #4073 — the update-attempt record stamped by WS update_status is closed
@@ -2657,6 +3757,35 @@ describe('POST /agents/:id/heartbeat — artifact-edition offer gate (#4072)', (
       expect(resp.status).toBe(200);
       expect(vi.mocked(agentAcceptsServedEdition)).toHaveBeenCalledWith({
         reportedEdition: 'hosted',
+        agentVersion: '0.107.1',
+      });
+    });
+
+    it('a SILENT watchdog beat does not resurrect a stale stored watchdogEdition — this beat supersedes it, so the main-agent fallback decides (#4297)', async () => {
+      const { agentAcceptsServedEdition } = await import('./helpers');
+      selectMock.mockReturnValueOnce(
+        selectChainResolving([
+          {
+            id: 'device-1', orgId: 'org-1', hostname: 'host', osType: 'windows',
+            architecture: 'amd64', agentVersion: '0.107.1', watchdogVersion: '0.108.0',
+            // Reported by an earlier, newer watchdog build; the build beating
+            // now (e.g. after a rollback) is silent.
+            watchdogEdition: 'hosted',
+            agentEdition: 'self-host',
+            lastSeenAt: sixteenMinutesAgo, mainAgentSilentSince: new Date(),
+          },
+        ]),
+      );
+      selectMock.mockReturnValue(selectChainResolving([{ version: '0.66.0' }]));
+
+      const resp = await buildWatchdogApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'watchdog', agentVersion: '0.107.1', watchdogState: 'FAILOVER' }),
+      });
+      expect(resp.status).toBe(200);
+      expect(vi.mocked(agentAcceptsServedEdition)).toHaveBeenCalledWith({
+        reportedEdition: 'self-host',
         agentVersion: '0.107.1',
       });
     });
@@ -3206,6 +4335,55 @@ describe('outboundNetworkPolicyVersion capability handshake (Wave 6)', () => {
     expect(updateArg.pamLifetimeProtocolVersion).toBe(expectedPam);
   });
 
+  it.each([
+    { capabilities: { pamLifetimeProtocolVersion: 0, pamReconciliationResetProtocolVersion: 1 }, expected: 1 },
+    { capabilities: undefined, expected: 0 },
+    { capabilities: {}, expected: 0 },
+    { capabilities: { pamReconciliationResetProtocolVersion: 0 }, expected: 0 },
+    { capabilities: { pamReconciliationResetProtocolVersion: 2 }, expected: 0 },
+    { capabilities: { pamReconciliationResetProtocolVersion: 1.5 }, expected: 0 },
+    { capabilities: { pamReconciliationResetProtocolVersion: '1' }, expected: 0 },
+  ])('rewrites the independent PAM reset capability without stale or inferred support: %j', async ({ capabilities, expected }) => {
+    const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) }));
+    await setupMocks(setSpy);
+    const response = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, securityCapabilities: capabilities }),
+    });
+    expect(response.status).toBe(200);
+    const update = (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+    expect(update.pamReconciliationResetProtocolVersion).toBe(expected);
+    expect(update.pamLifetimeProtocolVersion).toBe(0);
+  });
+
+  // #8928 — the user-outcome notice capability is same-heartbeat, non-sticky
+  // truth like every other protocol column. #10190 W07 adds version 2 (the
+  // agent also decodes decidedBy on pam_apply_v2); anything but 1 or 2 is 0.
+  it.each([
+    [1, 1], [0, 0], [2, 2], [3, 0], ['1', 0], ['2', 0], [undefined, 0], [1.5, 0], [null, 0],
+  ])('normalizePamUserNotifyProtocolVersion(%j) === %j', (input, expected) => {
+    expect(normalizePamUserNotifyProtocolVersion(input)).toBe(expected);
+  });
+
+  it.each([
+    { capabilities: { pamUserNotifyProtocolVersion: 1 }, expected: 1 },
+    { capabilities: undefined, expected: 0 },
+    { capabilities: {}, expected: 0 },
+    { capabilities: { pamUserNotifyProtocolVersion: 0 }, expected: 0 },
+    { capabilities: { pamUserNotifyProtocolVersion: 2 }, expected: 2 },
+    { capabilities: { pamUserNotifyProtocolVersion: 3 }, expected: 0 },
+  ])('rewrites the PAM user-notify capability every beat: %j', async ({ capabilities, expected }) => {
+    const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) }));
+    await setupMocks(setSpy);
+    const response = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, securityCapabilities: capabilities }),
+    });
+    expect(response.status).toBe(200);
+    const update = (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+    expect(update.pamUserNotifyProtocolVersion).toBe(expected);
+  });
+
   // #5537 — desktopFenceProtocolVersion is recorded non-sticky on
   // every beat exactly like revocationLeaseProtocolVersion — omitted, zero,
   // unknown, fractional and string values all persist as 0 so an agent
@@ -3308,6 +4486,35 @@ describe('outboundNetworkPolicyVersion capability handshake (Wave 6)', () => {
     expect(updateArg.consentPromptProtocolVersion).toBe(expected);
   });
 
+  // workloadInventoryProtocolVersion: same non-sticky contract as the other
+  // capability counters. Only the exact integer 1 is recorded; an agent that
+  // stops reporting it (old build, downgrade) self-heals back to 0.
+  it.each([
+    { name: 'recognized version 1', capabilities: { workloadInventoryProtocolVersion: 1 }, expected: 1 },
+    { name: 'omitted capability object', capabilities: undefined, expected: 0 },
+    { name: 'omitted key (pre-collector agent)', capabilities: {}, expected: 0 },
+    { name: 'explicit zero downgrade', capabilities: { workloadInventoryProtocolVersion: 0 }, expected: 0 },
+    { name: 'unknown integer version', capabilities: { workloadInventoryProtocolVersion: 2 }, expected: 0 },
+    { name: 'fractional version', capabilities: { workloadInventoryProtocolVersion: 1.5 }, expected: 0 },
+    { name: 'string version', capabilities: { workloadInventoryProtocolVersion: '1' }, expected: 0 },
+  ])('persists tolerant non-sticky workload-inventory capability: $name', async ({ capabilities, expected }) => {
+    const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) }));
+    await setupMocks(setSpy);
+
+    const body = capabilities === undefined
+      ? minimalHeartbeatBody
+      : { ...minimalHeartbeatBody, securityCapabilities: capabilities };
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    expect(resp.status).toBe(200);
+    const updateArg = (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+    expect(updateArg.workloadInventoryProtocolVersion).toBe(expected);
+  });
+
   // The backup helper's brokered-read protocol is a TOP-LEVEL heartbeat field
   // (not inside securityCapabilities), reported from the INSTALLED helper and
   // recorded non-sticky on every beat: omitted, lower, unknown, fractional and
@@ -3343,7 +4550,8 @@ describe('outboundNetworkPolicyVersion capability handshake (Wave 6)', () => {
     { name: 'recognized versions', extra: { backupIntegrityProtocolVersion: 2, backupWriteProtocolVersion: 1 }, integrity: 2, write: 1 },
     { name: 'integrity version 1', extra: { backupIntegrityProtocolVersion: 1 }, integrity: 1, write: 0 },
     { name: 'omitted (older helper or agent)', extra: {}, integrity: 0, write: 0 },
-    { name: 'unknown future versions', extra: { backupIntegrityProtocolVersion: 3, backupWriteProtocolVersion: 2 }, integrity: 0, write: 0 },
+    { name: 'write version 2 (honours a Hyper-V staging location, #13128)', extra: { backupWriteProtocolVersion: 2 }, integrity: 0, write: 2 },
+    { name: 'unknown future versions', extra: { backupIntegrityProtocolVersion: 3, backupWriteProtocolVersion: 3 }, integrity: 0, write: 0 },
     { name: 'fractional and string versions', extra: { backupIntegrityProtocolVersion: 1.5, backupWriteProtocolVersion: '1' }, integrity: 0, write: 0 },
     { name: 'negative versions', extra: { backupIntegrityProtocolVersion: -1, backupWriteProtocolVersion: -1 }, integrity: 0, write: 0 },
     {
@@ -3475,6 +4683,104 @@ describe('agentEdition / migrationRequired persistence (self-healing)', () => {
     expect(updateArg).toHaveProperty('watchdogStatus');
     expect(updateArg).not.toHaveProperty('agentEdition');
     expect(updateArg).not.toHaveProperty('migrationRequired');
+  });
+});
+
+// ---------------------------------------------------------------------
+// watchdogEdition persistence (#4297). The column records what the watchdog
+// reported about ITSELF, paired with the watchdog_version it reported in the
+// same beat; it must never outlive the build it describes.
+// ---------------------------------------------------------------------
+describe('watchdogEdition persistence (#4297)', () => {
+  const deviceRow = {
+    id: 'device-1',
+    orgId: 'org-1',
+    siteId: 'site-1',
+    hostname: 'host-1',
+    osType: 'linux',
+    osVersion: 'Ubuntu 22.04',
+    osBuild: null,
+    architecture: 'amd64',
+    agentVersion: '0.65.10',
+    watchdogVersion: '0.65.10',
+    watchdogEdition: 'hosted',
+    deviceRole: 'server',
+    deviceRoleSource: 'auto',
+    agentTokenHash: 'hash',
+    tokenIssuedAt: new Date(),
+    mainAgentSilentSince: null,
+  };
+
+  async function setup(row: Record<string, unknown> = deviceRow) {
+    const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) }));
+    vi.clearAllMocks();
+    const { resetWatchdogRestartLogCacheForTests } = await import('./heartbeat');
+    resetWatchdogRestartLogCacheForTests();
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    selectMock.mockReturnValueOnce(selectChainResolving([row]));
+    updateMock.mockReturnValue({ set: setSpy });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    selectMock.mockReturnValue(selectChainResolving([]));
+    return setSpy;
+  }
+
+  function firstSet(setSpy: ReturnType<typeof vi.fn>): Record<string, unknown> {
+    return (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+  }
+
+  function watchdogBeat(extra: Record<string, unknown> = {}) {
+    return buildWatchdogApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'watchdog', agentVersion: '0.66.0', watchdogState: 'MONITORING', ...extra }),
+    });
+  }
+
+  function mainBeat(extra: Record<string, unknown> = {}) {
+    return buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, ...extra }),
+    });
+  }
+
+  it('a watchdog beat writes its reported edition together with its version', async () => {
+    const setSpy = await setup({ ...deviceRow, lastSeenAt: new Date(), watchdogEdition: null });
+    const resp = await watchdogBeat({ agentEdition: 'self-host' });
+    expect(resp.status).toBe(200);
+    expect(firstSet(setSpy)).toMatchObject({ watchdogVersion: '0.66.0', watchdogEdition: 'self-host' });
+  });
+
+  it('a SILENT watchdog beat clears the stored edition — the build at this version has not reported one', async () => {
+    const setSpy = await setup({ ...deviceRow, lastSeenAt: new Date() });
+    const resp = await watchdogBeat();
+    expect(resp.status).toBe(200);
+    const update = firstSet(setSpy);
+    expect(update.watchdogVersion).toBe('0.66.0');
+    expect(update).toHaveProperty('watchdogEdition', null);
+  });
+
+  it('a main-agent beat reporting a DIFFERENT installed watchdog version clears the stored edition', async () => {
+    const setSpy = await setup();
+    const resp = await mainBeat({ watchdogVersion: '0.64.0' });
+    expect(resp.status).toBe(200);
+    const update = firstSet(setSpy);
+    expect(update.watchdogVersion).toBe('0.64.0');
+    expect(update).toHaveProperty('watchdogEdition', null);
+  });
+
+  it('a main-agent beat reporting the SAME watchdog version leaves the stored edition alone', async () => {
+    const setSpy = await setup();
+    const resp = await mainBeat({ watchdogVersion: '0.65.10' });
+    expect(resp.status).toBe(200);
+    expect(firstSet(setSpy)).not.toHaveProperty('watchdogEdition');
+  });
+
+  it('a main-agent beat without a watchdog version (old agent) leaves the stored edition alone', async () => {
+    const setSpy = await setup();
+    const resp = await mainBeat();
+    expect(resp.status).toBe(200);
+    expect(firstSet(setSpy)).not.toHaveProperty('watchdogEdition');
   });
 });
 
@@ -3654,6 +4960,15 @@ describe('uninstallIntentAt clearing (#2764)', () => {
   });
 });
 
+describe('normalizeRetainStateProtocolVersion (#8616)', () => {
+  it('maps exactly the number 1 to 1 and everything else to 0', () => {
+    expect(normalizeRetainStateProtocolVersion(1)).toBe(1);
+    for (const v of [0, 2, -1, 1.5, '1', true, null, undefined, {}, [1], NaN]) {
+      expect(normalizeRetainStateProtocolVersion(v)).toBe(0);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------
 // PAM config delivery (#uacInterceptionEnabled in heartbeat response)
 // ---------------------------------------------------------------------
@@ -3761,9 +5076,9 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     expect(configUpdate?.patch_source_settings).toBeUndefined();
   });
 
-  it('includes warranty_settings in configUpdate when HP CMSL collection is enabled (#5511 W02)', async () => {
-    const { buildWarrantyConfigUpdate } = await import('./helpers');
-    vi.mocked(buildWarrantyConfigUpdate).mockResolvedValueOnce({ hpCmslEnabled: true });
+  it('includes feature_update_settings in configUpdate with snake_case pin fields', async () => {
+    const { buildFeatureUpdateConfigUpdate } = await import('./featureUpdateConfig');
+    vi.mocked(buildFeatureUpdateConfigUpdate).mockResolvedValueOnce({ mode: 'pin', product: 'windows-11', targetVersion: '25H2' });
 
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
@@ -3774,13 +5089,12 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     expect(resp.status).toBe(200);
     const body = (await resp.json()) as Record<string, unknown>;
     const configUpdate = body.configUpdate as Record<string, unknown> | null;
-    // Snake_case INSIDE the block too — contract D6 pins the wire shape.
-    expect(configUpdate?.warranty_settings).toEqual({ hp_cmsl_enabled: true });
+    expect(configUpdate?.feature_update_settings).toEqual({ mode: 'pin', product: 'windows-11', target_version: '25H2' });
   });
 
-  it('delivers warranty_settings false when no warranty policy resolves (revoke-on-unassign)', async () => {
-    const { buildWarrantyConfigUpdate } = await import('./helpers');
-    vi.mocked(buildWarrantyConfigUpdate).mockResolvedValueOnce({ hpCmslEnabled: false });
+  it('omits feature_update_settings when its resolver throws (the agent keeps its last policy)', async () => {
+    const { buildFeatureUpdateConfigUpdate } = await import('./featureUpdateConfig');
+    vi.mocked(buildFeatureUpdateConfigUpdate).mockRejectedValueOnce(new Error('boom'));
 
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
@@ -3788,9 +5102,68 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
       body: JSON.stringify(minimalHeartbeatBody),
     });
 
+    expect(resp.status).toBe(200);
     const body = (await resp.json()) as Record<string, unknown>;
     const configUpdate = body.configUpdate as Record<string, unknown> | null;
-    expect(configUpdate?.warranty_settings).toEqual({ hp_cmsl_enabled: false });
+    expect(configUpdate?.feature_update_settings).toBeUndefined();
+  });
+
+  describe('warranty_settings (#5511 observe-first §1)', () => {
+    // The mocked agent's partner. Test-only; the canary partner is never named.
+    const AGENT_PARTNER = 'partner-1';
+    const OFF = { hp_cmsl_enabled: false, hp_cmsl_mode: 'off', hp_cmsl_tiers: [] };
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    async function warrantyBlock(optedIn: boolean): Promise<unknown> {
+      const { buildWarrantyConfigUpdate } = await import('./helpers');
+      vi.mocked(buildWarrantyConfigUpdate).mockResolvedValueOnce({ hpCmslOptedIn: optedIn });
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(minimalHeartbeatBody),
+      });
+      expect(resp.status).toBe(200);
+      const body = (await resp.json()) as Record<string, unknown>;
+      return (body.configUpdate as Record<string, unknown> | null)?.warranty_settings;
+    }
+
+    it('is off for a partner outside the canary list even with current consent', async () => {
+      vi.stubEnv('BREEZE_VENDOR_CANARY_PARTNER_IDS', '00000000-0000-4000-8000-0000000000c2');
+      expect(await warrantyBlock(true)).toEqual(OFF);
+    });
+
+    it('is observe for the canary partner with current-EULA consent, and never enables CMSL', async () => {
+      vi.stubEnv('BREEZE_VENDOR_CANARY_PARTNER_IDS', AGENT_PARTNER);
+      // Snake_case INSIDE the block too — contract D6 pins the wire shape.
+      expect(await warrantyBlock(true)).toEqual({ hp_cmsl_enabled: false, hp_cmsl_mode: 'observe', hp_cmsl_tiers: [] });
+    });
+
+    it('is off for the canary partner without effective consent (none, or a stale EULA)', async () => {
+      vi.stubEnv('BREEZE_VENDOR_CANARY_PARTNER_IDS', AGENT_PARTNER);
+      expect(await warrantyBlock(false)).toEqual(OFF);
+    });
+
+    it('is off when hp_warranty:hp is disabled', async () => {
+      vi.stubEnv('BREEZE_VENDOR_CANARY_PARTNER_IDS', AGENT_PARTNER);
+      vi.stubEnv('BREEZE_VENDOR_CANARY_DISABLED', 'hp_warranty:hp');
+      expect(await warrantyBlock(true)).toEqual(OFF);
+    });
+
+    it.each([true, false])(
+      'always sends every field, valid against the shared wire schema (opted in: %s)',
+      async (optedIn) => {
+        vi.stubEnv('BREEZE_VENDOR_CANARY_PARTNER_IDS', AGENT_PARTNER);
+        const { warrantySettingsWireSchema } = await import('@breeze/shared/validators');
+        const block = await warrantyBlock(optedIn);
+        expect(Object.keys(block as object).sort()).toEqual(['hp_cmsl_enabled', 'hp_cmsl_mode', 'hp_cmsl_tiers']);
+        expect(warrantySettingsWireSchema.safeParse(block).success).toBe(true);
+        // hp_cmsl_enabled is false unless act: an older agent's persisted true is revoked.
+        expect((block as { hp_cmsl_enabled: boolean }).hp_cmsl_enabled).toBe(false);
+      },
+    );
   });
 
   it('omits warranty_settings entirely when the warranty resolver throws (no unintended revocation)', async () => {
@@ -3809,8 +5182,106 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     expect(configUpdate?.warranty_settings).toBeUndefined();
   });
 
-  it('delivers onedrive_helper_settings in configUpdate alongside other config (post-#1105 hoist merge)', async () => {
-    const { buildOnedriveHelperConfigUpdate, buildPatchSourceConfigUpdate } = await import('./helpers');
+  it('delivers wake_on_lan_settings enabled=false with no wake_on_lan policy (configure off, no firmware writes)', async () => {
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as Record<string, unknown>;
+    const configUpdate = body.configUpdate as Record<string, unknown> | null;
+    expect(configUpdate?.wake_on_lan_settings).toEqual({
+      enabled: false,
+      configure_settings: false,
+      firmware_writes: [],
+      observe_vendors: [],
+    });
+  });
+
+  it('delivers wake_on_lan_settings enabled=true when a wake_on_lan policy resolves', async () => {
+    const { buildWakeOnLanConfigUpdate } = await import('./helpers');
+    vi.mocked(buildWakeOnLanConfigUpdate).mockResolvedValueOnce({ enabled: true, configureSettings: false, firmwareWrites: [], observeVendors: [] });
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    const body = (await resp.json()) as Record<string, unknown>;
+    const configUpdate = body.configUpdate as Record<string, unknown> | null;
+    expect(configUpdate?.wake_on_lan_settings).toEqual({
+      enabled: true,
+      configure_settings: false,
+      firmware_writes: [],
+      observe_vendors: [],
+    });
+  });
+
+  // Observe-first amendment §1: the list rides the existing block, snake_case,
+  // resolved for the authenticated agent's partner.
+  it('delivers observe_vendors from the builder, resolved for the agent partner', async () => {
+    const { buildWakeOnLanConfigUpdate } = await import('./helpers');
+    vi.mocked(buildWakeOnLanConfigUpdate).mockClear();
+    vi.mocked(buildWakeOnLanConfigUpdate).mockResolvedValueOnce({
+      enabled: true, configureSettings: false, firmwareWrites: [], observeVendors: ['hp', 'lenovo'],
+    });
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as Record<string, unknown>;
+    const configUpdate = body.configUpdate as Record<string, unknown> | null;
+    expect(configUpdate?.wake_on_lan_settings).toEqual({
+      enabled: true,
+      configure_settings: false,
+      firmware_writes: [],
+      observe_vendors: ['hp', 'lenovo'],
+    });
+    expect(vi.mocked(buildWakeOnLanConfigUpdate).mock.calls[0]?.[2]).toBe('partner-1');
+  });
+
+  it('runs the wake_on_lan builder inside withDbTransaction so a failing fallback query cannot poison the request transaction', async () => {
+    const { buildWakeOnLanConfigUpdate } = await import('./helpers');
+    const { buildWarrantyConfigUpdate } = await import('./helpers');
+    callOrder.length = 0;
+    // Marker immediately before the wake builder's call site, so the adjacent
+    // 'savepoint' entry can only come from the wake builder's own wrapper.
+    vi.mocked(buildWarrantyConfigUpdate).mockImplementationOnce(async () => {
+      callOrder.push('warranty:ran');
+      return null as never;
+    });
+    vi.mocked(buildWakeOnLanConfigUpdate).mockImplementationOnce(async () => {
+      callOrder.push('wakeBuilder:ran');
+      return { enabled: false, configureSettings: false as const, firmwareWrites: [] as string[], observeVendors: [] as string[] };
+    });
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    const ran = callOrder.indexOf('wakeBuilder:ran');
+    expect(callOrder.slice(ran - 2, ran + 1)).toEqual(['warranty:ran', 'savepoint', 'wakeBuilder:ran']);
+  });
+
+  it('omits wake_on_lan_settings entirely when the resolver throws (agent keeps its state)', async () => {
+    const { buildWakeOnLanConfigUpdate } = await import('./helpers');
+    vi.mocked(buildWakeOnLanConfigUpdate).mockRejectedValueOnce(new Error('boom'));
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as Record<string, unknown>;
+    const configUpdate = body.configUpdate as Record<string, unknown> | null;
+    expect(configUpdate?.wake_on_lan_settings).toBeUndefined();
+  });
+
+  it('delivers onedrive_helper_settings: plan inside the policy context, Graph phase after it commits (#8142)', async () => {
+    const helpers = await import('./helpers');
     const settings = {
       base: {
         silentAccountConfig: true, filesOnDemand: true, kfmSilentOptIn: false,
@@ -3821,8 +5292,17 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
         groupId: 'g-1', groupName: null, hiveScope: 'hkcu', allowedUpns: ['u@contoso.com'],
       }],
     };
-    vi.mocked(buildOnedriveHelperConfigUpdate).mockResolvedValueOnce(settings as any);
-    vi.mocked(buildPatchSourceConfigUpdate).mockResolvedValueOnce({ exclusiveWindowsUpdate: true });
+    const plan = { deviceId: 'device-1', orgId: 'org-1' };
+    callOrder.length = 0;
+    vi.mocked(helpers.loadOnedriveHelperConfigPlan).mockImplementationOnce(async () => {
+      callOrder.push('onedrive:plan');
+      return plan as never;
+    });
+    vi.mocked(helpers.finishOnedriveHelperConfig).mockImplementationOnce(async () => {
+      callOrder.push('onedrive:finish');
+      return settings as never;
+    });
+    vi.mocked(helpers.buildPatchSourceConfigUpdate).mockResolvedValueOnce({ exclusiveWindowsUpdate: true });
 
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
@@ -3831,30 +5311,46 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     });
 
     expect(resp.status).toBe(200);
-    const body = (await resp.json()) as Record<string, unknown>;
-    const configUpdate = body.configUpdate as Record<string, unknown> | null;
+    const configUpdate = ((await resp.json()) as Record<string, any>).configUpdate as Record<string, unknown>;
     // The exact wire key the agent reads — a rename here darkens the feature fleet-wide.
-    expect(configUpdate?.onedrive_helper_settings).toEqual(settings);
-    // And the three-way spread must compose, not replace, the other config.
-    expect(configUpdate?.patch_source_settings).toEqual({ exclusiveWindowsUpdate: true });
+    expect(configUpdate.onedrive_helper_settings).toEqual(settings);
+    // And the merge must compose, not replace, the other config.
+    expect(configUpdate.patch_source_settings).toEqual({ exclusiveWindowsUpdate: true });
+    expect(helpers.finishOnedriveHelperConfig).toHaveBeenCalledWith(plan);
+    // #1105: the plan is built inside the policy context; Graph runs only after it is released.
+    const policyOpened = callOrder.lastIndexOf('dbContext:opened');
+    const policyReleased = callOrder.lastIndexOf('dbContext:released');
+    expect(callOrder.indexOf('onedrive:plan')).toBeGreaterThan(policyOpened);
+    expect(callOrder.indexOf('onedrive:plan')).toBeLessThan(policyReleased);
+    expect(callOrder.indexOf('onedrive:finish')).toBeGreaterThan(policyReleased);
   });
 
-  it('omits onedrive_helper_settings when the builder throws — heartbeat still 200 with other config intact', async () => {
-    const { buildOnedriveHelperConfigUpdate, buildPatchSourceConfigUpdate } = await import('./helpers');
-    vi.mocked(buildOnedriveHelperConfigUpdate).mockRejectedValueOnce(new Error('graph down'));
-    vi.mocked(buildPatchSourceConfigUpdate).mockResolvedValueOnce({ exclusiveWindowsUpdate: true });
-
+  it('omits onedrive_helper_settings when the DB phase throws — other config intact', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.loadOnedriveHelperConfigPlan).mockRejectedValueOnce(new Error('libraries read failed'));
+    vi.mocked(helpers.buildPatchSourceConfigUpdate).mockResolvedValueOnce({ exclusiveWindowsUpdate: true });
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(minimalHeartbeatBody),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(minimalHeartbeatBody),
     });
-
     expect(resp.status).toBe(200);
-    const body = (await resp.json()) as Record<string, unknown>;
-    const configUpdate = body.configUpdate as Record<string, unknown> | null;
-    expect(configUpdate?.onedrive_helper_settings).toBeUndefined();
-    expect(configUpdate?.patch_source_settings).toEqual({ exclusiveWindowsUpdate: true });
+    const configUpdate = ((await resp.json()) as Record<string, any>).configUpdate as Record<string, unknown>;
+    expect(configUpdate.onedrive_helper_settings).toBeUndefined();
+    expect(configUpdate.patch_source_settings).toEqual({ exclusiveWindowsUpdate: true });
+    expect(helpers.finishOnedriveHelperConfig).not.toHaveBeenCalled();
+  });
+
+  it('omits onedrive_helper_settings when the Graph phase throws — other config intact', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.loadOnedriveHelperConfigPlan).mockResolvedValueOnce({ deviceId: 'device-1' } as never);
+    vi.mocked(helpers.finishOnedriveHelperConfig).mockRejectedValueOnce(new Error('graph down'));
+    vi.mocked(helpers.buildPatchSourceConfigUpdate).mockResolvedValueOnce({ exclusiveWindowsUpdate: true });
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    const configUpdate = ((await resp.json()) as Record<string, any>).configUpdate as Record<string, unknown>;
+    expect(configUpdate.onedrive_helper_settings).toBeUndefined();
+    expect(configUpdate.patch_source_settings).toEqual({ exclusiveWindowsUpdate: true });
   });
 
   // #2930 coverage gap — event_log_settings and monitoring_settings were only
@@ -3868,6 +5364,7 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
       collect_categories: ['security', 'system'],
       minimum_level: 'warning',
       collection_interval_minutes: 15,
+      application_providers: [],
     };
     vi.mocked(buildEventLogConfigUpdate).mockResolvedValueOnce(settings);
 
@@ -3923,7 +5420,7 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     expect(((await res.json()) as Record<string, any>).configUpdate ?? {}).not.toHaveProperty('hardware_monitoring_settings');
   });
 
-  it('delivers time settings after releasing org scope inside the shared system context', async () => {
+  it('delivers time settings after releasing org scope inside the post-commit policy context', async () => {
     const { buildTimeSyncConfigUpdate } = await import('./helpers');
     const payload = {
       enforce_ntp: false,
@@ -3935,9 +5432,7 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     callOrder.length = 0;
     vi.mocked(buildTimeSyncConfigUpdate).mockImplementationOnce(async () => {
       expect(callOrder).toContain('dbContext:released');
-      expect(callOrder.lastIndexOf('systemCtx:enter')).toBeGreaterThan(
-        callOrder.lastIndexOf('systemCtx:exit'),
-      );
+      expect(callOrder.lastIndexOf('dbContext:opened')).toBeGreaterThan(callOrder.lastIndexOf('dbContext:released'));
       return payload;
     });
     const res = await buildApp().request('/agents/device-1/heartbeat', {
@@ -3960,6 +5455,39 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as Record<string, any>).configUpdate ?? {}).not.toHaveProperty('time_sync_settings');
+  });
+
+  it('delivers workload inventory settings under the shared system context', async () => {
+    const { buildWorkloadInventoryConfigUpdate } = await import('./helpers');
+    const payload = {
+      enabled: false,
+      docker_enabled: true,
+      podman_enabled: true,
+      hyperv_enabled: true,
+      proxmox_enabled: true,
+      interval_minutes: 60,
+      accepts_image_provenance: true as const,
+    };
+    vi.mocked(buildWorkloadInventoryConfigUpdate).mockResolvedValueOnce(payload);
+    const res = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Record<string, any>).configUpdate.workload_inventory_settings).toEqual(payload);
+  });
+
+  it('omits workload settings when its resolver fails, preserving the heartbeat', async () => {
+    const { buildWorkloadInventoryConfigUpdate } = await import('./helpers');
+    vi.mocked(buildWorkloadInventoryConfigUpdate).mockRejectedValueOnce(new Error('policy read failed'));
+    const res = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Record<string, any>).configUpdate ?? {}).not.toHaveProperty('workload_inventory_settings');
   });
 
   it('includes monitoring_settings in configUpdate when the resolver succeeds', async () => {
@@ -4063,36 +5591,30 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     expect(body.uacInterceptionEnabled).toBe(true);
   });
 
-  // #2930 — the shared policy-config block (event_log / monitoring / pam /
-  // patch_source) runs AFTER the org transaction has already committed and
-  // its claimed commands are marked delivered. If the outer try/catch around
-  // `withSystemDbAccessContext(...)` were removed, a transaction setup/commit
-  // failure here (e.g. pool exhaustion under #1105-style connection pressure)
-  // would escape as an unhandled rejection and 500 the heartbeat — losing
-  // those already-delivered commands for no benefit, since every field this
-  // block produces is re-resolved on the next heartbeat anyway. This test
-  // pins the fail-safe: only the shared policy-config context is made to
-  // reject (targeted by call order — it is the 4th of 4 withSystemDbAccessContext
-  // calls per heartbeat: #2123 update-policy, topology flags, onedrive, THIS
-  // ONE; since #8053 the helper-settings and policy-probe readers run inside it),
-  // and the response must still be 200 with all four policy config keys
-  // omitted, uacInterceptionEnabled and helperEnabled defaulted to false, and
-  // the failure reported to Sentry.
-  it('returns 200 and omits all four policy config keys when the shared policy-config system context itself fails', async () => {
+  // #2930 — the post-commit policy context (helper, probe, event_log,
+  // monitoring, pam, patch_source, warranty, time sync, OneDrive DB phase)
+  // runs AFTER the org transaction has already committed and its claimed
+  // commands are marked delivered. If the outer try/catch around it were
+  // removed, a transaction setup/commit failure here (e.g. pool exhaustion
+  // under #1105-style connection pressure) would escape as an unhandled
+  // rejection and 500 the heartbeat — losing those already-delivered commands
+  // for no benefit, since every field this block produces is re-resolved on
+  // the next heartbeat anyway. This test pins the fail-safe: only the policy
+  // context is made to reject (targeted by call order — since #8142 it is the
+  // SECOND withDbAccessContext call per heartbeat: the org block, THIS ONE),
+  // and the response must still be 200 with every policy config key omitted,
+  // uacInterceptionEnabled and helperEnabled defaulted to false, and the
+  // failure reported to Sentry.
+  it('returns 200 and omits all policy config keys when the post-commit policy context itself fails to open', async () => {
     const { captureException } = await import('../../services/sentry');
-
-    withSystemDbAccessContextMock
-      .mockImplementationOnce(systemDbAccessContextPassthrough) // #2123 update-policy lookup
-      .mockImplementationOnce(systemDbAccessContextPassthrough) // topology flags (before the org block)
-      .mockImplementationOnce(systemDbAccessContextPassthrough) // onedrive settings
+    withDbAccessContextMock
+      .mockImplementationOnce(orgDbAccessContextPassthrough) // the org block
       .mockImplementationOnce(async () => {
-        throw new Error('shared policy-config system context failed');
-      }); // #2930 shared policy-config block — the one under test
+        throw new Error('policy context failed to open');
+      }); // the post-commit policy context — the one under test
 
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(minimalHeartbeatBody),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(minimalHeartbeatBody),
     });
 
     expect(resp.status).toBe(200);
@@ -4101,6 +5623,7 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
     expect(configUpdate?.event_log_settings).toBeUndefined();
     expect(configUpdate?.monitoring_settings).toBeUndefined();
     expect(configUpdate?.patch_source_settings).toBeUndefined();
+    expect(configUpdate?.onedrive_helper_settings).toBeUndefined();
     expect(body.uacInterceptionEnabled).toBe(false);
     expect(body.helperEnabled).toBe(false);
     expect(vi.mocked(captureException)).toHaveBeenCalled();
@@ -4108,15 +5631,326 @@ describe('POST /agents/:id/heartbeat — uacInterceptionEnabled delivery', () =>
 });
 
 // ---------------------------------------------------------------------
-// #8053 — the post-commit readers share ONE system context. The helper
-// settings and policy-probe readers used to open their own; they now run
-// first inside the shared policy context, each in its own savepoint.
+// #8616 — retain-state: a beat advertising retainStateProtocolVersion 1 gets
+// `retainState` for features with no decision instead of a false/absent value;
+// every other beat gets the legacy payload, byte for byte.
+// ---------------------------------------------------------------------
+
+describe('POST /agents/:id/heartbeat — retainState emission (#8616)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    selectMock.mockReturnValueOnce(selectChainResolving([{
+      id: 'device-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1',
+      osType: 'windows', osVersion: 'Windows 11', osBuild: null, architecture: 'amd64',
+      agentVersion: '0.70.0', deviceRole: 'workstation', deviceRoleSource: 'auto',
+      agentTokenHash: 'hash', tokenIssuedAt: new Date(),
+    }]));
+    selectMock.mockReturnValue(selectChainResolving([]));
+    updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const V1 = { retainStateProtocolVersion: 1 };
+
+  async function beatRaw(securityCapabilities?: Record<string, unknown>) {
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(securityCapabilities ? { ...minimalHeartbeatBody, securityCapabilities } : minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    return resp.text();
+  }
+  async function beat(securityCapabilities?: Record<string, unknown>) {
+    return JSON.parse(await beatRaw(securityCapabilities)) as Record<string, unknown>;
+  }
+  /** Re-arm the authenticated device row for a second beat in the same test. */
+  function rearmDevice() {
+    selectMock.mockReturnValueOnce(selectChainResolving([{
+      id: 'device-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1',
+      osType: 'windows', osVersion: 'Windows 11', osBuild: null, architecture: 'amd64',
+      agentVersion: '0.70.0', deviceRole: 'workstation', deviceRoleSource: 'auto',
+      agentTokenHash: 'hash', tokenIssuedAt: new Date(),
+    }]));
+  }
+
+  it('returns the resolved device info switch and portal URL in the heartbeat', async () => {
+    const helpers = await import('./helpers');
+    const settings = {
+      enabled: true, showOpenPortal: true, showDeviceInfo: false, showRequestSupport: true,
+      portalUrl: 'https://portal.example.test',
+    };
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce(settings);
+    expect((await beat(V1)).helperSettings).toMatchObject(settings);
+  });
+
+  describe('Assist portal link default (customer portal, not the technician app)', () => {
+    const NO_URL = { enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true };
+    function stubPortalEnv(appUrl: string) {
+      vi.stubEnv('PUBLIC_PORTAL_URL', '');
+      vi.stubEnv('DASHBOARD_URL', '');
+      vi.stubEnv('PORTAL_BASE_PATH', '');
+      vi.stubEnv('PUBLIC_APP_URL', appUrl);
+    }
+
+    it.each([undefined, V1])('a freshly resolved setting without a link sends the portal base (capabilities %o)', async (caps) => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ ...NO_URL });
+      expect((await beat(caps)).helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://app.example.test/portal' });
+    });
+
+    it('a cached setting without a link (cached before this default) sends the portal base', async () => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ ...NO_URL });
+      const body = await beat(V1);
+      expect(vi.mocked(helpers.buildHelperConfigUpdate)).not.toHaveBeenCalled();
+      expect(body.helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://app.example.test/portal' });
+    });
+
+    it('a policy-set link wins over the portal base', async () => {
+      stubPortalEnv('https://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ ...NO_URL, portalUrl: 'https://support.example.test' });
+      expect((await beat(V1)).helperSettings).toEqual({ ...NO_URL, portalUrl: 'https://support.example.test' });
+    });
+
+    it('a non-https portal base sends no link', async () => {
+      stubPortalEnv('http://app.example.test');
+      const helpers = await import('./helpers');
+      vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ ...NO_URL });
+      expect((await beat(V1)).helperSettings).toEqual(NO_URL);
+    });
+  });
+
+  it('v1 beat + pam resolver throws: retainState has pam, no uacInterceptionEnabled key, Sentry still told', async () => {
+    const helpers = await import('./helpers');
+    const { captureException } = await import('../../services/sentry');
+    vi.mocked(helpers.buildPamConfigUpdate).mockRejectedValueOnce(new Error('pam boom'));
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true } as never);
+
+    const body = await beat(V1);
+
+    expect(body.retainState).toEqual(['pam']);
+    expect('uacInterceptionEnabled' in body).toBe(false);
+    expect(body.helperEnabled).toBe(true);
+    expect(vi.mocked(captureException)).toHaveBeenCalledWith(expect.objectContaining({ message: 'pam boom' }));
+  });
+
+  it('pam resolver throws: a beat without the capability, or with any value but 1, gets the legacy payload byte for byte', async () => {
+    const helpers = await import('./helpers');
+    const variants: Array<Record<string, unknown> | undefined> = [
+      undefined,
+      {},
+      { retainStateProtocolVersion: 0 },
+      { retainStateProtocolVersion: 2 },
+      { retainStateProtocolVersion: '1' },
+      { retainStateProtocolVersion: true },
+      { retainStateProtocolVersion: -1 },
+    ];
+    const raws: string[] = [];
+    for (const [i, caps] of variants.entries()) {
+      if (i > 0) rearmDevice();
+      vi.mocked(helpers.buildPamConfigUpdate).mockRejectedValueOnce(new Error('pam boom'));
+      raws.push(await beatRaw(caps));
+    }
+    const legacy = JSON.parse(raws[0]!) as Record<string, unknown>;
+    expect(legacy.uacInterceptionEnabled).toBe(false);
+    expect(legacy.helperEnabled).toBe(false);
+    expect('retainState' in legacy).toBe(false);
+    for (const raw of raws) expect(raw).toBe(raws[0]);
+  });
+
+  it('kill switch off (HEARTBEAT_RETAIN_STATE_ENABLED=false) + v1 beat: legacy payload byte for byte', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildPamConfigUpdate).mockRejectedValueOnce(new Error('pam boom'));
+    const legacyRaw = await beatRaw();
+
+    vi.stubEnv('HEARTBEAT_RETAIN_STATE_ENABLED', 'false');
+    rearmDevice();
+    vi.mocked(helpers.buildPamConfigUpdate).mockRejectedValueOnce(new Error('pam boom'));
+    const killedRaw = await beatRaw(V1);
+
+    expect(killedRaw).toBe(legacyRaw);
+    expect(JSON.parse(killedRaw).uacInterceptionEnabled).toBe(false);
+  });
+
+  it('device hierarchy missing mid-beat + v1: pam and helper retained, policy blocks still omitted', async () => {
+    const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+    const helpers = await import('./helpers');
+    vi.mocked(loadDeviceHierarchy).mockResolvedValueOnce(null as never);
+
+    const body = await beat(V1);
+
+    expect(body.retainState).toEqual(['pam', 'helper']);
+    expect('uacInterceptionEnabled' in body).toBe(false);
+    expect('helperEnabled' in body).toBe(false);
+    expect('helperSettings' in body).toBe(false);
+    expect(vi.mocked(helpers.buildPamConfigUpdate)).not.toHaveBeenCalled();
+    const configUpdate = body.configUpdate as Record<string, unknown> | null;
+    expect(configUpdate?.monitoring_settings).toBeUndefined();
+    expect(configUpdate?.event_log_settings).toBeUndefined();
+  });
+
+  it('helper throws, pam decided true + v1: uacInterceptionEnabled:true sent, only helper retained', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildHelperConfigUpdate).mockRejectedValueOnce(new Error('helper boom'));
+    vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });
+
+    const body = await beat(V1);
+
+    expect(body.uacInterceptionEnabled).toBe(true);
+    expect(body.retainState).toEqual(['helper']);
+    expect('helperEnabled' in body).toBe(false);
+    expect('helperSettings' in body).toBe(false);
+  });
+
+  it('pam decided false (admin disabled) + v1: uacInterceptionEnabled:false sent explicitly, nothing retained', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: false });
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: false } as never);
+
+    const body = await beat(V1);
+
+    expect(body.uacInterceptionEnabled).toBe(false);
+    expect(body.helperEnabled).toBe(false);
+    expect('retainState' in body).toBe(false);
+  });
+
+  it('remote-access resolver throws: v1 retains remoteManagement, legacy keeps the absent key, Sentry is told', async () => {
+    const { resolveRemoteAccessForDevice } = await import('../../services/remoteAccessPolicy');
+    const helpers = await import('./helpers');
+    const { captureException } = await import('../../services/sentry');
+    vi.mocked(resolveRemoteAccessForDevice).mockRejectedValueOnce(new Error('remote boom'));
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true } as never);
+    vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });
+
+    const v1 = await beat(V1);
+    expect(v1.retainState).toEqual(['remoteManagement']);
+    expect('manageRemoteManagement' in v1).toBe(false);
+    expect(vi.mocked(captureException)).toHaveBeenCalledWith(expect.objectContaining({ message: 'remote boom' }));
+
+    rearmDevice();
+    vi.mocked(resolveRemoteAccessForDevice).mockRejectedValueOnce(new Error('remote boom'));
+    const legacy = await beat();
+    expect('manageRemoteManagement' in legacy).toBe(false);
+    expect('retainState' in legacy).toBe(false);
+  });
+
+  it('remote-access resolved:false (no effective config) + v1: remoteManagement retained even though the default is on; legacy still sends the default', async () => {
+    const { resolveRemoteAccessForDevice } = await import('../../services/remoteAccessPolicy');
+    const unresolved = { settings: { vncRelay: true }, policyName: null, policyId: null, resolved: false };
+    vi.mocked(resolveRemoteAccessForDevice).mockResolvedValueOnce(unresolved as never);
+
+    const v1 = await beat(V1);
+    expect(v1.retainState).toEqual(expect.arrayContaining(['remoteManagement']));
+    expect('manageRemoteManagement' in v1).toBe(false);
+
+    rearmDevice();
+    vi.mocked(resolveRemoteAccessForDevice).mockResolvedValueOnce(unresolved as never);
+    const legacy = await beat();
+    expect(legacy.manageRemoteManagement).toBe(true);
+  });
+
+  it('hierarchy load ERRORS + v1: pam and helper retained although the resolvers returned defaults, and their cache writes are skipped', async () => {
+    const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+    const helpers = await import('./helpers');
+    vi.mocked(loadDeviceHierarchy).mockRejectedValueOnce(new Error('hierarchy read failed'));
+    vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: false });
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: false } as never);
+
+    const body = await beat(V1);
+
+    expect(body.retainState).toEqual(['pam', 'helper']);
+    expect('uacInterceptionEnabled' in body).toBe(false);
+    expect('helperEnabled' in body).toBe(false);
+    // Decision 13 (approved override of the plan's OD13): no per-device Redis
+    // write of a value read without the beat's own hierarchy.
+    expect(vi.mocked(helpers.buildPamConfigUpdate))
+      .toHaveBeenCalledWith('device-1', expect.objectContaining({ skipCacheWrite: true }));
+    expect(vi.mocked(helpers.buildHelperConfigUpdate))
+      .toHaveBeenCalledWith('device-1', 'org-1', expect.objectContaining({ skipCacheWrite: true }));
+  });
+
+  it('hierarchy load ERRORS, legacy beat: the resolver values are still delivered exactly as before', async () => {
+    const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+    const helpers = await import('./helpers');
+    vi.mocked(loadDeviceHierarchy).mockRejectedValueOnce(new Error('hierarchy read failed'));
+    vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });
+    vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true } as never);
+
+    const body = await beat();
+
+    expect(body.uacInterceptionEnabled).toBe(true);
+    expect(body.helperEnabled).toBe(true);
+    expect('retainState' in body).toBe(false);
+  });
+
+  it.each([true, false])('rechecks a cached disable with live issuances and revokes only with a loaded hierarchy (%s)', async loaded => {
+    const helpers = await import('./helpers');
+    vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'off');
+    updateMock.mockReturnValue({ set: () => ({ where: () => whereResultWithReturning([{ id: 'device-1', hasAssistIssuances: true }]) }) });
+    vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ enabled: false } as never);
+    if (!loaded) {
+      const { loadDeviceHierarchy } = await import('../../services/deviceHierarchy');
+      vi.mocked(loadDeviceHierarchy).mockRejectedValueOnce(new Error('hierarchy unavailable'));
+    }
+    await beat(V1);
+    expect(helpers.buildHelperConfigUpdate).toHaveBeenCalledWith('device-1', 'org-1', expect.objectContaining({
+      skipCacheRead: true, revokeOnDisable: loaded,
+    }));
+  });
+
+  it('loaded hierarchy: a cached enable remains a decision with live Assist issuances', async () => {
+    updateMock.mockReturnValue({ set: () => ({ where: () => whereResultWithReturning([{ id: 'device-1', hasAssistIssuances: true }]) }) });
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.readCachedHelperSettings).mockResolvedValueOnce({ enabled: true } as never);
+    vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });
+
+    const body = await beat(V1);
+
+    expect(body.helperEnabled).toBe(true);
+    expect(body.uacInterceptionEnabled).toBe(true);
+    expect('retainState' in body).toBe(false);
+    expect(vi.mocked(helpers.buildHelperConfigUpdate)).not.toHaveBeenCalled();
+    expect(vi.mocked(helpers.buildPamConfigUpdate))
+      .toHaveBeenCalledWith('device-1', expect.objectContaining({ skipCacheWrite: false }));
+  });
+
+  it('the policy context fails to open + v1: pam and helper retained instead of false', async () => {
+    withDbAccessContextMock
+      .mockImplementationOnce(orgDbAccessContextPassthrough)
+      .mockImplementationOnce(async () => {
+        throw new Error('policy context failed to open');
+      });
+
+    const body = await beat(V1);
+
+    expect(body.retainState).toEqual(['pam', 'helper']);
+    expect('uacInterceptionEnabled' in body).toBe(false);
+    expect('helperEnabled' in body).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------
+// #8053 / #8142 — the post-commit readers share ONE context. Since #8142 it
+// is org-scoped (the org block's own dbContext), not a system context; the
+// helper and policy-probe readers run first inside it, each behind its own
+// savepoint where it may issue SQL.
 // ---------------------------------------------------------------------
 
 describe('POST /agents/:id/heartbeat — shared post-commit policy context (#8053)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     callOrder.length = 0;
+    orgDbContexts.length = 0;
     selectMock.mockReset();
     selectMock.mockReturnValueOnce(selectChainResolving([{
       id: 'device-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1',
@@ -4140,7 +5974,7 @@ describe('POST /agents/:id/heartbeat — shared post-commit policy context (#805
     return (await resp.json()) as Record<string, unknown>;
   }
 
-  it('opens four system contexts per beat, with helper and policy probe in savepoints of the shared one', async () => {
+  it('opens two system contexts and ONE org-scoped policy context per beat, carrying the agent partner (#8142)', async () => {
     const helpers = await import('./helpers');
     vi.mocked(helpers.buildHelperConfigUpdate).mockImplementationOnce(async () => {
       callOrder.push('helper:resolved');
@@ -4154,22 +5988,32 @@ describe('POST /agents/:id/heartbeat — shared post-commit policy context (#805
       callOrder.push('eventLog:resolved');
       return undefined as never;
     });
+    vi.mocked(helpers.loadOnedriveHelperConfigPlan).mockImplementationOnce(async () => {
+      callOrder.push('onedrive:plan');
+      return null;
+    });
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockImplementationOnce(async () => {
+      callOrder.push('monitoring:resolved');
+      return null;
+    });
 
     const body = await beat();
 
     expect(body.helperEnabled).toBe(true);
-    // update policy, topology flags, onedrive, shared policy context — no more.
-    expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(4);
-    const released = callOrder.indexOf('dbContext:released');
-    const sharedEnter = callOrder.lastIndexOf('systemCtx:enter');
-    expect(sharedEnter).toBeGreaterThan(released);
-    // Both run inside the shared context, each behind its own savepoint, and
-    // before any policy builder that could abort the shared transaction.
-    expect(callOrder.slice(sharedEnter)).toEqual(expect.arrayContaining(['savepoint', 'helper:resolved', 'policyProbe:resolved']));
-    expect(callOrder.filter((e) => e === 'savepoint')).toHaveLength(2);
-    expect(callOrder.indexOf('helper:resolved')).toBeLessThan(callOrder.indexOf('eventLog:resolved'));
-    expect(callOrder.indexOf('policyProbe:resolved')).toBeLessThan(callOrder.indexOf('eventLog:resolved'));
-    expect(callOrder.indexOf('eventLog:resolved')).toBeLessThan(callOrder.lastIndexOf('systemCtx:exit'));
+    // update policy + topology flags only; no OneDrive or policy SYSTEM context any more.
+    expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(2);
+    expect(orgDbContexts).toHaveLength(2);
+    expect(orgDbContexts[1]).toMatchObject({
+      scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'], accessiblePartnerIds: [], currentPartnerId: 'partner-1',
+      // fillScopeIsCacheable refuses every per-org fill under a userId-bearing context.
+      userId: null,
+    });
+    const policyOpened = callOrder.lastIndexOf('dbContext:opened');
+    const order = ['helper:resolved', 'policyProbe:resolved', 'eventLog:resolved', 'onedrive:plan', 'monitoring:resolved']
+      .map((e) => callOrder.indexOf(e));
+    expect(order.every((i) => i > policyOpened)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[order.length - 1]).toBeLessThan(callOrder.lastIndexOf('dbContext:released'));
   });
 
   it('a helper-settings failure stays inside its savepoint: pam and policy configs still deliver', async () => {
@@ -4202,30 +6046,89 @@ describe('POST /agents/:id/heartbeat — shared post-commit policy context (#805
     expect(vi.mocked(captureException)).toHaveBeenCalledWith(expect.objectContaining({ message: 'probe read failed' }));
   });
 
-  it('helper settings read before a later failure aborts the shared context are still delivered', async () => {
+  it('with a policy set, helper and the per-feature builders get it, and only the hierarchy/set, probe and topology savepoints open (#8142)', async () => {
+    const helpers = await import('./helpers');
+    const { loadDevicePolicySet } = await import('../../services/devicePolicySet');
+    const set = { deviceId: 'device-1', hierarchy: { ...TEST_HIERARCHY }, candidates: [] };
+    vi.mocked(loadDevicePolicySet).mockResolvedValueOnce(set as never);
+    vi.mocked(helpers.buildPolicyProbeConfigUpdate).mockResolvedValueOnce(null);
+    const { orgPolicyProbeCache } = await import('../../services/agentOrgSettingsCache');
+    orgPolicyProbeCache.invalidate();
+    callOrder.length = 0;
+
+    await beat();
+
+    for (const builder of [
+      helpers.buildEventLogConfigUpdate, helpers.buildHardwareMonitoringConfigUpdate,
+      helpers.buildMonitoringConfigUpdate, helpers.buildPamConfigUpdate,
+      helpers.buildPatchSourceConfigUpdate, helpers.buildWarrantyConfigUpdate, helpers.buildTimeSyncConfigUpdate,
+    ]) {
+      expect(vi.mocked(builder)).toHaveBeenCalledWith('device-1', expect.objectContaining({ policySet: set, hierarchy: set.hierarchy }));
+    }
+    expect(vi.mocked(helpers.buildHelperConfigUpdate))
+      .toHaveBeenCalledWith('device-1', 'org-1', expect.objectContaining({ policySet: set }));
+    // No onedrive link in the set → no OneDrive DB phase at all.
+    expect(helpers.loadOnedriveHelperConfigPlan).not.toHaveBeenCalled();
+    // Hierarchy/set + two policy probe savepoints + topology. #4618's negative
+    // containment lookup adds no savepoint, and the absent episode needs no block
+    // build.
+    expect(callOrder.filter((e) => e === 'savepoint')).toHaveLength(4);
+  });
+
+  it('with a policy set holding a OneDrive settings link, the OneDrive DB phase runs with the set, in a savepoint, before monitoring (#8142)', async () => {
+    const helpers = await import('./helpers');
+    const { loadDevicePolicySet } = await import('../../services/devicePolicySet');
+    const set = {
+      deviceId: 'device-1',
+      hierarchy: { ...TEST_HIERARCHY },
+      candidates: [{
+        assignmentId: 'a-1', level: 'organization', targetId: 'org-1', priority: 0,
+        roleFilter: null, osFilter: null, assignmentCreatedAt: new Date(0),
+        policyId: 'p-1', policyName: 'OneDrive', policyOrgId: 'org-1', policyPartnerId: null, parentPolicyId: null,
+        links: { onedrive_helper: { id: 'l-1', featureType: 'onedrive_helper', onedrive: { id: 'od-1' } } },
+      }],
+    };
+    vi.mocked(loadDevicePolicySet).mockResolvedValueOnce(set as never);
+    vi.mocked(helpers.loadOnedriveHelperConfigPlan).mockImplementationOnce(async () => {
+      callOrder.push('onedrive:plan');
+      return null;
+    });
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockImplementationOnce(async () => {
+      callOrder.push('monitoring:resolved');
+      return null;
+    });
+    callOrder.length = 0;
+
+    await beat();
+
+    expect(vi.mocked(helpers.loadOnedriveHelperConfigPlan))
+      .toHaveBeenCalledWith('device-1', expect.objectContaining({ policySet: set }));
+    const plan = callOrder.indexOf('onedrive:plan');
+    expect(plan).toBeGreaterThan(callOrder.lastIndexOf('dbContext:opened'));
+    expect(callOrder[plan - 1]).toBe('savepoint');
+    expect(plan).toBeLessThan(callOrder.indexOf('monitoring:resolved'));
+  });
+
+  it('values read before a COMMIT failure are still delivered (read-only transaction) (#8142)', async () => {
     const helpers = await import('./helpers');
     vi.mocked(helpers.buildHelperConfigUpdate).mockResolvedValueOnce({ enabled: true } as never);
     vi.mocked(helpers.buildPamConfigUpdate).mockResolvedValueOnce({ uacInterceptionEnabled: true });
-    // The shared context runs its callback (every reader resolves), then its
-    // COMMIT throws — what a resolver's caught SQL error does to the shared
-    // transaction in production.
-    withSystemDbAccessContextMock
-      .mockImplementationOnce(systemDbAccessContextPassthrough) // update policy
-      .mockImplementationOnce(systemDbAccessContextPassthrough) // topology flags
-      .mockImplementationOnce(systemDbAccessContextPassthrough) // onedrive
-      .mockImplementationOnce(async (fn: () => Promise<unknown>) => {
+    vi.mocked(helpers.buildPatchSourceConfigUpdate).mockResolvedValueOnce({ exclusiveWindowsUpdate: true });
+    withDbAccessContextMock
+      .mockImplementationOnce(orgDbAccessContextPassthrough) // org block
+      .mockImplementationOnce(async (_ctx: unknown, fn: () => Promise<unknown>) => {
         await fn();
         throw new Error('current transaction is aborted');
       });
 
     const body = await beat();
 
-    // The helper's own read succeeded in its savepoint: it is kept, so the
-    // helper is not switched off by an unrelated resolver's failure.
+    // Every value was read successfully before a later statement aborted the
+    // read-only transaction; delivering them is correct. (W01 kept only the
+    // helper and probe; #8142 keeps every result, written as it is produced.)
     expect(body.helperEnabled).toBe(true);
-    // The policy configs are the shared block's return value and degrade to
-    // "no update this cycle", exactly as before #8053.
-    expect(body.uacInterceptionEnabled).toBe(false);
+    expect(body.uacInterceptionEnabled).toBe(true);
+    expect((body.configUpdate as Record<string, unknown>).patch_source_settings).toEqual({ exclusiveWindowsUpdate: true });
   });
 });
 
@@ -4478,6 +6381,49 @@ describe('POST /agents/:id/heartbeat — helper/watchdog upgrade gating', () => 
     expect(body.watchdogUpgradeTo).toBe('0.66.0'); // bootstrap → offered despite manual
   });
 
+  // #13141 — agents before the fix kept reporting a deleted helper's last
+  // version (read from status files that outlive the install) while also
+  // reporting helperInstallIssue 'awaiting_server_offer'. The issue code means
+  // no helper is installed, so it takes the ungated bootstrap branch, including
+  // when the stale version already equals the latest.
+  async function postStaleHelperVersion(helperInstallIssue?: string) {
+    const { compareAgentVersions, getOrgAgentUpdateConfig } = await import('./helpers');
+    vi.mocked(compareAgentVersions).mockReturnValue(0); // stale version == latest
+    vi.mocked(getOrgAgentUpdateConfig).mockResolvedValue({ settings: { policy: 'manual', maintenanceWindow: null }, pins: { agent: null, watchdog: null } });
+    selectMock.mockReturnValueOnce(selectChainResolving([deviceWithWatchdog]));
+    selectMock.mockReturnValue(selectChainResolving([{ version: '0.66.0' }]));
+    return buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        role: 'agent', agentVersion: '0.65.10', helperVersion: '0.66.0',
+        ...(helperInstallIssue ? { helperInstallIssue } : {}),
+        metrics: minimalHeartbeatBody.metrics,
+      }),
+    });
+  }
+
+  it('awaiting_server_offer with a stale helperVersion → bootstraps the helper under manual policy', async () => {
+    const resp = await postStaleHelperVersion('awaiting_server_offer');
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBe('0.66.0');
+  });
+
+  it('a reported helperVersion with no install issue → no helper offer at the same version', async () => {
+    const resp = await postStaleHelperVersion();
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBeFalsy();
+  });
+
+  it('a different install issue does not trigger the bootstrap offer', async () => {
+    const resp = await postStaleHelperVersion('crash_loop');
+    expect(resp.status).toBe(200);
+    const body = await resp.json() as { helperUpgradeTo?: string | null };
+    expect(body.helperUpgradeTo).toBeFalsy();
+  });
+
   // #2125 — a policy lookup failure must fail closed on the helper and watchdog
   // version-to-version channels too, not just the main agent channel.
   it('policy lookup failure → withholds helper and watchdog version-to-version upgrades (fail closed)', async () => {
@@ -4635,11 +6581,11 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
     deviceRoleSource: 'auto', lastSeenAt: new Date(), mainAgentSilentSince: null,
   };
 
-  function arrange() {
+  function arrange(row: Record<string, unknown> = deviceRow) {
     vi.clearAllMocks();
     requestDeviceGroupReevaluationMock.mockResolvedValue('job-1');
     getActiveTrustKeysetMock.mockResolvedValue([]);
-    selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+    selectMock.mockReturnValueOnce(selectChainResolving([row]));
     selectMock.mockReturnValue(selectChainResolving([]));
     updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
     insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
@@ -4699,14 +6645,12 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
     // deviceRole is not in the update set, so it is excluded from the
     // filterable-change list and never reaches dynamic-group re-evaluation.
     expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
+    // The claim is recorded through the refusal aggregator, once per change
+    // (rows: heartbeat.deviceRole.test.ts), not written on every beat.
     const { writeAuditEvent } = await import('../../services/auditEvents');
-    expect(vi.mocked(writeAuditEvent)).toHaveBeenCalledWith(
+    expect(vi.mocked(writeAuditEvent)).not.toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        action: 'device.role.self_reported_privileged_flip_blocked',
-        resourceId: 'device-1',
-        details: { from: 'workstation', reported: 'server' },
-      }),
+      expect.objectContaining({ action: 'device.role.self_reported_privileged_flip_blocked' }),
     );
   });
 
@@ -4744,6 +6688,29 @@ describe('POST /agents/:id/heartbeat — dynamic device group re-evaluation enqu
 
     expect(resp.status).toBe(200);
     expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
+  });
+
+  it('requests a status re-evaluation from the status read under the row lock', async () => {
+    arrange({ ...deviceRow, status: 'offline' });
+
+    const resp = await post({ agentVersion: '0.66.0' });
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledTimes(1);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-1', orgId: 'org-1', from: 'offline', to: 'online',
+    });
+  });
+
+  it('hands an online device\'s beat to the helper as online -> online (which requests nothing)', async () => {
+    arrange({ ...deviceRow, status: 'online' });
+
+    const resp = await post({ agentVersion: '0.66.0' });
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'online', to: 'online' }),
+    );
   });
 
   it('answers without waiting on the enqueue — a stalled Redis must not hold the transaction', async () => {
@@ -5240,7 +7207,7 @@ describe('POST /agents/:id/heartbeat — terminal-status guard (#2230)', () => {
     const firstSet = (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
     expect(firstSet.status).toBe('online');
     expect((whereSpy.mock.calls as any[])[0]?.[0]).toEqual(
-      and(eq(devices.id, 'device-1'), notInArray(devices.status, ['decommissioned', 'quarantined'])),
+      and(and(eq(devices.id, 'device-1'), eq(devices.agentId, 'agent-1')), notInArray(devices.status, ['decommissioned', 'quarantined'])),
     );
 
     // Finding #10: a guard-rejected (0-row) write must NOT record a phantom
@@ -5341,6 +7308,21 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       resourceType: 'device',
       resourceId: 'device-1',
     });
+  });
+
+  it('logs only the start of a long mismatched ipHistoryUpdate.deviceId', async () => {
+    arrange();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const resp = await beat({ ...minimalHeartbeatBody, ipHistoryUpdate: { deviceId: 'd'.repeat(1_000_000) } });
+      expect(resp.status).toBe(200);
+      const lines = warn.mock.calls.map((call) => call.map(String).join(' '));
+      const mismatch = lines.find((line) => line.includes('mismatched ipHistoryUpdate.deviceId'));
+      expect(mismatch).toBeDefined();
+      expect(mismatch!.length).toBeLessThan(1_000);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('hostname change emits a state_change audit with before/after', async () => {
@@ -5610,6 +7592,71 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
           { capability: 'write', before: 1, after: 0 },
         ]);
         warn.mockRestore();
+      });
+    });
+
+    // #13125 W05a — the Hyper-V checkpoint capability is its own field and
+    // column. Unlike the protocols above, a null beat never keeps a stored
+    // positive value: a downgraded helper whose probe fails must not keep it.
+    describe('Hyper-V checkpoint capability', () => {
+      function arrangeCapturing(deviceOverrides: Record<string, unknown>) {
+        arrange(deviceOverrides);
+        const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
+        updateMock.mockReturnValue({ set: setSpy });
+        return () => (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+      }
+
+      it.each([
+        { name: '1', reported: 1, expected: 1 },
+        { name: '0', reported: 0, expected: 0 },
+        { name: 'an unknown future version', reported: 2, expected: 0 },
+        { name: 'a string', reported: '1', expected: 0 },
+      ])('writes backupHypervCheckpointProtocolVersion from the beat: $name', async ({ reported, expected }) => {
+        const update = arrangeCapturing({ backupHypervCheckpointProtocolVersion: null });
+        const resp = await beat({ ...minimalHeartbeatBody, backupHypervCheckpointProtocolVersion: reported });
+        expect(resp.status).toBe(200);
+        expect(update().backupHypervCheckpointProtocolVersion).toBe(expected);
+      });
+
+      it('never keeps a stored capability across a null beat', async () => {
+        const update = arrangeCapturing({
+          backupWriteProtocolVersion: 2,
+          backupHypervCheckpointProtocolVersion: 1,
+        });
+        const resp = await beat({
+          ...minimalHeartbeatBody,
+          backupWriteProtocolVersion: null,
+          backupHypervCheckpointProtocolVersion: null,
+          backupVersion: '0.130.0',
+        });
+        expect(resp.status).toBe(200);
+        const updateArg = update();
+        expect(Object.hasOwn(updateArg, 'backupHypervCheckpointProtocolVersion')).toBe(true);
+        expect(updateArg.backupHypervCheckpointProtocolVersion).toBeNull();
+        // The write protocol keeps its last known value across the same beat.
+        expect(Object.hasOwn(updateArg, 'backupWriteProtocolVersion')).toBe(false);
+        // Unknown is not a regression; the move to unreported is a state change.
+        expect(await regressionAudits()).toEqual([]);
+        const changes = (await auditCalls()).flatMap((c) => (c[1] as unknown as { details: { changes: any[] } }).details.changes);
+        expect(changes).toContainEqual({ field: 'backupHypervCheckpointProtocolVersion', before: 1, after: null });
+      });
+
+      it('writes 0 when an older agent omits the field, and audits the drop', async () => {
+        const update = arrangeCapturing({ backupHypervCheckpointProtocolVersion: 1 });
+        const resp = await beat({ ...minimalHeartbeatBody });
+        expect(resp.status).toBe(200);
+        expect(update().backupHypervCheckpointProtocolVersion).toBe(0);
+        expect((await regressionAudits()).map((a) => a.details)).toEqual([
+          { capability: 'hyperv_checkpoint', before: 1, after: 0 },
+        ]);
+        expect(regressed).toHaveBeenCalledWith('hyperv_checkpoint', 1);
+      });
+
+      it('a first report of 1 is not a regression', async () => {
+        arrangeCapturing({ backupHypervCheckpointProtocolVersion: null });
+        const resp = await beat({ ...minimalHeartbeatBody, backupHypervCheckpointProtocolVersion: 1 });
+        expect(resp.status).toBe(200);
+        expect(await regressionAudits()).toEqual([]);
       });
     });
 
@@ -6095,6 +8142,76 @@ describe('POST /agents/:id/heartbeat — agentRuntime gauges (#2389)', () => {
   });
 });
 
+describe('POST /agents/:id/heartbeat — the carrying beat hands its Hyper-V checkpoint capability to delivery (#13125 W05a)', () => {
+  const claimedAt = new Date('2026-07-13T00:00:00Z');
+  const checkpointBackup = {
+    id: 'cmd-hv',
+    type: 'hyperv_backup',
+    payload: { vmName: 'vm-a', backupMethod: 'checkpoint' },
+    executedAt: claimedAt,
+  };
+  let seen: Array<Record<string, unknown>> = [];
+  let original: Record<string, unknown>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    seen = [];
+    const { deliveryRefreshers } = await import('../../services/commandDelivery');
+    original = { ...deliveryRefreshers };
+    deliveryRefreshers.hyperv_backup = async (p, ctx) => {
+      seen.push(ctx as unknown as Record<string, unknown>);
+      return p;
+    };
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    updateMock.mockReturnValue({
+      set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })),
+    });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+  });
+
+  afterEach(async () => {
+    const { deliveryRefreshers } = await import('../../services/commandDelivery');
+    for (const key of Object.keys(deliveryRefreshers)) delete deliveryRefreshers[key];
+    Object.assign(deliveryRefreshers, original);
+  });
+
+  it.each([
+    { name: 'reported 1', extra: { backupHypervCheckpointProtocolVersion: 1 }, expected: 1 },
+    { name: 'reported null (probe got no answer)', extra: { backupHypervCheckpointProtocolVersion: null }, expected: null },
+    { name: 'absent (older agent)', extra: {}, expected: 0 },
+  ])('$name', async ({ extra, expected }) => {
+    selectMock.mockReturnValueOnce(
+      selectChainResolving([
+        {
+          id: 'device-1',
+          orgId: 'org-1',
+          siteId: 'site-1',
+          hostname: 'host-1',
+          osType: 'windows',
+          architecture: 'amd64',
+          agentVersion: '0.65.10',
+          agentTokenHash: 'hash',
+          tokenIssuedAt: new Date(),
+          backupHypervCheckpointProtocolVersion: 1,
+        },
+      ]),
+    );
+    selectMock.mockReturnValue(selectChainResolving([]));
+    claimPendingCommandsForDeviceMock.mockResolvedValueOnce([checkpointBackup]);
+
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, ...extra }),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(Object.hasOwn(seen[0]!, 'reportedBackupHypervCheckpointProtocolVersion')).toBe(true);
+    expect(seen[0]!.reportedBackupHypervCheckpointProtocolVersion).toBe(expected);
+  });
+});
+
 describe('POST /agents/:id/heartbeat — undecryptable claimed commands are released, siblings deliver (#2414)', () => {
   const claimedAt = new Date('2026-07-13T00:00:00Z');
   const goodCommand = {
@@ -6189,7 +8306,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     });
 
     expect(resp.status).toBe(200);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith('device-1', 10, 'watchdog', undefined);
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'watchdog', undefined);
     const body = (await resp.json()) as { commands: Array<{ id: string }> };
     expect(body.commands.map((cmd) => cmd.id)).toEqual(['cmd-good']);
     expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-bad', claimedAt);
@@ -6219,7 +8336,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         ...minimalHeartbeatBody,
-        securityCapabilities: { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 },
+        securityCapabilities: { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2, pamReconciliationResetProtocolVersion: 1, pamUserNotifyProtocolVersion: 1 },
       }),
     });
 
@@ -6230,8 +8347,8 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     ]);
     expect(releaseClaimedCommandDeliveryMock).not.toHaveBeenCalled();
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      'device-1', 10, 'agent', undefined,
-      { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 },
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined,
+      { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2, pamReconciliationResetProtocolVersion: 1, pamUserNotifyProtocolVersion: 1 },
     );
   });
 
@@ -6266,11 +8383,11 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
 
     expect(resp.status).toBe(200);
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      'device-1',
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 },
       10,
       'agent',
       ['self_uninstall'],
-      { peripheralPolicyProtocolVersion: 0, rollbackProtocolVersion: 0, pamLifetimeProtocolVersion: 0 },
+      { peripheralPolicyProtocolVersion: 0, rollbackProtocolVersion: 0, pamLifetimeProtocolVersion: 0, pamReconciliationResetProtocolVersion: 0, pamUserNotifyProtocolVersion: 0 },
     );
   });
 
@@ -6414,7 +8531,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     });
 
     expect(resp.status).toBe(200);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith('device-1', 10, 'watchdog', [
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'watchdog', [
       'self_uninstall',
     ]);
   });
@@ -6482,40 +8599,28 @@ describe('PUT /:id/monitoring-results — secret redaction (#2434)', () => {
 // held idle-in-transaction across Redis round trips. The per-request result
 // count is bounded before any DB or Redis work.
 describe('PUT /:id/monitoring-results — DB context and per-request bounds', () => {
+  // The device's failure-counter hash (`svc-mon:failures:<deviceId>`), keyed
+  // by field; the route updates it in one script call.
   function recordingRedis(initial: Record<string, string> = {}) {
     const store = new Map<string, string>(Object.entries(initial));
-    const run = (cmd: string, key: string): unknown => {
-      callOrder.push(`redis:${cmd}`);
-      if (cmd === 'incr') {
-        const next = Number(store.get(key) ?? '0') + 1;
-        store.set(key, String(next));
-        return next;
-      }
-      if (cmd === 'expire') return 1;
-      if (cmd === 'get') return store.get(key) ?? null;
-      if (cmd === 'del') {
-        const had = store.has(key);
-        store.delete(key);
-        return had ? 1 : 0;
-      }
-      return null;
-    };
     const client = {
-      incr: vi.fn(async (key: string) => run('incr', key)),
-      expire: vi.fn(async (key: string) => run('expire', key)),
-      get: vi.fn(async (key: string) => run('get', key)),
-      del: vi.fn(async (key: string) => run('del', key)),
-      pipeline: vi.fn(() => {
-        const queued: Array<[string, string]> = [];
-        const p: Record<string, unknown> = {};
-        for (const cmd of ['incr', 'expire', 'get', 'del']) {
-          p[cmd] = (key: string) => {
-            queued.push([cmd, key]);
-            return p;
-          };
+      eval: vi.fn(async (_script: string, numKeys: number, ...rest: Array<string | number>) => {
+        callOrder.push('redis:eval');
+        expect(rest[0]).toBe('svc-mon:failures:device-1');
+        const args = rest.slice(numKeys).map(String);
+        const out: number[] = [];
+        for (let i = 3; i < args.length; i += 2) {
+          const field = args[i + 1]!;
+          if (args[i] === 'f') {
+            const next = Number(store.get(field) ?? '0') + 1;
+            store.set(field, String(next));
+            out.push(next);
+          } else {
+            out.push(Number(store.get(field) ?? '0'));
+            store.delete(field);
+          }
         }
-        p.exec = async () => queued.map(([cmd, key]) => [null, run(cmd, key)]);
-        return p;
+        return out;
       }),
     };
     return { client, store };
@@ -6565,7 +8670,7 @@ describe('PUT /:id/monitoring-results — DB context and per-request bounds', ()
   it('runs the failure-counter Redis work only after the DB context is released', async () => {
     mockDeviceLookup();
     insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
-    const { client, store } = recordingRedis({ 'svc-mon:device-1:nginx:failures': '3' });
+    const { client, store } = recordingRedis({ 'process:nginx': '3' });
     const { getRedis } = await import('../../services/redis');
     vi.mocked(getRedis).mockReturnValue(client as any);
 
@@ -6591,10 +8696,10 @@ describe('PUT /:id/monitoring-results — DB context and per-request bounds', ()
     expect(redisIdx.length).toBeGreaterThan(0);
     expect(Math.min(...redisIdx)).toBeGreaterThan(released);
 
-    // Same counter semantics as before: a failure increments with a 1h TTL, a
-    // recovery clears the counter and reports how many failures preceded it.
-    expect(store.get('svc-mon:device-1:sshd:failures')).toBe('1');
-    expect(store.has('svc-mon:device-1:nginx:failures')).toBe(false);
+    // Same counter semantics as before: a failure increments, a recovery
+    // clears the counter and reports how many failures preceded it.
+    expect(store.get('service:sshd')).toBe('1');
+    expect(store.has('process:nginx')).toBe(false);
 
     const { publishEvent } = await import('../../services/eventBus');
     expect(publishEvent).toHaveBeenCalledWith(
@@ -6654,6 +8759,402 @@ describe('PUT /:id/monitoring-results — DB context and per-request bounds', ()
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ accepted: 1000 });
     expect(values).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Monitoring results are bounded by what the device is configured to watch:
+// the main agent credential only, a per-element schema, results only for
+// configured watches, one failure-counter hash per device with a field cap,
+// and a cap on events per request.
+describe('PUT /:id/monitoring-results — configured watches and per-device bounds', () => {
+  function hashRedis(initial: Record<string, Record<string, string>> = {}) {
+    const hashes = new Map<string, Map<string, string>>(
+      Object.entries(initial).map(([k, v]) => [k, new Map(Object.entries(v))]),
+    );
+    const keysTouched = new Set<string>();
+    const client = {
+      eval: vi.fn(async (_script: string, numKeys: number, ...rest: Array<string | number>) => {
+        const key = String(rest[0]);
+        const args = rest.slice(numKeys).map(String);
+        keysTouched.add(key);
+        const cap = Number(args[0]);
+        const h = hashes.get(key) ?? new Map<string, string>();
+        hashes.set(key, h);
+        const out: number[] = [];
+        for (let i = 3; i < args.length; i += 2) {
+          const op = args[i]!;
+          const field = args[i + 1]!;
+          if (op === 'f') {
+            if (h.has(field) || h.size < cap) {
+              const next = Number(h.get(field) ?? '0') + 1;
+              h.set(field, String(next));
+              out.push(next);
+            } else {
+              out.push(-1);
+            }
+          } else {
+            const prev = Number(h.get(field) ?? '0');
+            h.delete(field);
+            out.push(prev);
+          }
+        }
+        return out;
+      }),
+      pipeline: vi.fn(() => {
+        throw new Error('per-name pipeline keys are not used');
+      }),
+      incr: vi.fn(),
+      expire: vi.fn(),
+      get: vi.fn(),
+      del: vi.fn(),
+    };
+    return { client, hashes, keysTouched };
+  }
+
+  function mockDeviceLookup() {
+    selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([
+            { id: 'device-1', orgId: 'org-1', siteId: 'site-1' },
+          ]),
+        }),
+      }),
+    });
+  }
+
+  async function configureWatches(watches: Array<{ watch_type: 'service' | 'process'; name: string }> | null) {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockResolvedValue(
+      watches === null
+        ? null
+        : {
+            check_interval_seconds: 60,
+            watches: watches.map((w) => ({
+              ...w,
+              alert_on_stop: true,
+              alert_after_consecutive_failures: 2,
+              auto_restart: false,
+              max_restart_attempts: 3,
+              restart_cooldown_seconds: 300,
+            })),
+          } as any,
+    );
+  }
+
+  function put(body: unknown, agentOverrides: Record<string, unknown> = {}) {
+    return buildApp(agentOverrides).request('/agents/agent-1/monitoring-results', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    // No queued answers carry over from one test to the next.
+    selectMock.mockReset();
+    insertMock.mockReset();
+    updateMock.mockReset();
+    callOrder.length = 0;
+    orgDbContexts.length = 0;
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(null);
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockResolvedValue(undefined as any);
+  });
+
+  it('refuses a watchdog credential before any DB work', async () => {
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] }, { role: 'watchdog' });
+    expect(res.status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('drops an element whose name exceeds the column instead of failing the batch', async () => {
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'x'.repeat(256), status: 'stopped' },
+        { watchType: 'service', name: 'sshd', status: 'running', cpuPercent: 1.5 },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 1, dropped: 1 });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string }>;
+    expect(inserted.map((r) => r.name)).toEqual(['sshd']);
+  });
+
+  it('drops elements with out-of-range numbers and keeps an oversized details object cut to the cap', async () => {
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: [
+        { watchType: 'process', name: 'a', status: 'running', pid: -5 },
+        { watchType: 'process', name: 'b', status: 'running', memoryMb: Number.MAX_VALUE },
+        { watchType: 'process', name: 'c', status: 'error', details: { blob: 'y'.repeat(20_000) } },
+        { watchType: 'process', name: 'd', status: 'running', pid: 4321 },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2, dropped: 2 });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string; details: Record<string, unknown> | null }>;
+    expect(inserted.map((r) => r.name)).toEqual(['c', 'd']);
+    expect(inserted[0]!.details).toMatchObject({ truncated: true });
+    expect(Buffer.byteLength(JSON.stringify(inserted[0]!.details), 'utf-8')).toBeLessThanOrEqual(2048);
+  });
+
+  function mockLatestRows(rows: Array<{ id: string; watchType: string; name: string; status?: string; timestamp: Date }>) {
+    selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockResolvedValue(rows),
+        }),
+      }),
+    });
+  }
+
+  it('replaces the latest row of a watch whose previous result is newer than the minimum interval, instead of adding a row', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }, { watch_type: 'service', name: 'cron' }]);
+    mockDeviceLookup();
+    mockLatestRows([
+      { id: 'row-sshd', watchType: 'service', name: 'sshd', timestamp: new Date(Date.now() - 2_000) },
+      { id: 'row-cron', watchType: 'service', name: 'cron', timestamp: new Date(Date.now() - 120_000) },
+    ]);
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'sshd', status: 'stopped' },
+        { watchType: 'service', name: 'cron', status: 'running' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2 });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0]![0]).toMatchObject({ status: 'stopped' });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string }>;
+    expect(inserted.map((r) => r.name)).toEqual(['cron']);
+  });
+
+  it('keeps the replaced row dated at its first reading, so a run of close results cannot keep one row alive', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const firstReading = new Date(Date.now() - 2_000);
+    mockLatestRows([{ id: 'row-sshd', watchType: 'service', name: 'sshd', status: 'stopped', timestamp: firstReading }]);
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] });
+
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0]![0]).toMatchObject({ status: 'stopped' });
+    expect(set.mock.calls[0]![0]).not.toHaveProperty('timestamp');
+  });
+
+  it('dates a replaced row at the new reading when the status changed, so a reader polling by time sees the change', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const firstReading = new Date(Date.now() - 2_000);
+    mockLatestRows([{ id: 'row-sshd', watchType: 'service', name: 'sshd', status: 'running', timestamp: firstReading }]);
+    const set = vi.fn((_values: Record<string, unknown>) => ({ where: vi.fn().mockResolvedValue(undefined) }));
+    updateMock.mockReturnValue({ set });
+
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] });
+
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledTimes(1);
+    const written = set.mock.calls[0]![0] as { status: string; timestamp?: Date };
+    expect(written.status).toBe('stopped');
+    expect(written.timestamp).toBeInstanceOf(Date);
+    expect(written.timestamp!.getTime()).toBeGreaterThan(firstReading.getTime());
+  });
+
+  it('serializes one device\'s reports: the device lock is taken in the org transaction before the latest rows are read', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const order: string[] = [];
+    executeMock.mockImplementationOnce(async () => {
+      order.push(`execute:${callOrder.filter((e) => e === 'savepoint').length}`);
+      return [];
+    });
+    selectMock.mockImplementationOnce(() => {
+      order.push('latest');
+      return {
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) }),
+        }),
+      };
+    });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const res = await put({ results: [{ watchType: 'service', name: 'sshd', status: 'stopped' }] });
+
+    expect(res.status).toBe(200);
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    const query = new PgDialect().sqlToQuery(executeMock.mock.calls[0]![0] as SQL);
+    expect(query.sql).toContain('pg_advisory_xact_lock(hashtextextended(');
+    expect(query.params).toContain('svc-mon-results:device-1');
+    expect(order[0]).toMatch(/^execute:/);
+    expect(order[1]).toBe('latest');
+  });
+
+  it('keeps results unfiltered and answers 200 when the watch-set resolver throws', async () => {
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.buildMonitoringConfigUpdate).mockRejectedValue(new Error('policy read failed'));
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const res = await put({ results: [{ watchType: 'service', name: 'anything', status: 'running' }] });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ accepted: 1 });
+      expect((values.mock.calls[0]![0] as Array<{ name: string }>).map((r) => r.name)).toEqual(['anything']);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps results unfiltered and answers 200 when the watch-set resolver returns nothing', async () => {
+    await configureWatches(null);
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({ results: [{ watchType: 'process', name: 'nginx', status: 'running' }] });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 1 });
+    expect((values.mock.calls[0]![0] as Array<{ name: string }>).map((r) => r.name)).toEqual(['nginx']);
+  });
+
+  it('stores only results for watches the device is configured to watch, under the configured name', async () => {
+    await configureWatches([
+      { watch_type: 'service', name: 'Spooler' },
+      { watch_type: 'process', name: 'nginx' },
+    ]);
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'spooler', status: 'stopped' },
+        { watchType: 'process', name: 'nginx', status: 'running' },
+        { watchType: 'service', name: 'not-configured-1', status: 'stopped' },
+        { watchType: 'process', name: 'Spooler', status: 'stopped' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2, dropped: 2 });
+    const inserted = values.mock.calls[0]![0] as Array<{ name: string; watchType: string }>;
+    expect(inserted.map((r) => `${r.watchType}:${r.name}`)).toEqual(['service:Spooler', 'process:nginx']);
+  });
+
+  it('stores nothing and opens no Redis work when the device watches nothing', async () => {
+    await configureWatches([]);
+    mockDeviceLookup();
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    const { client } = hashRedis();
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(client as any);
+
+    const res = await put({
+      results: Array.from({ length: 50 }, (_, i) => ({ watchType: 'service', name: `svc-${i}`, status: 'stopped' })),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 0, dropped: 50 });
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(client.eval).not.toHaveBeenCalled();
+    const { publishEvent } = await import('../../services/eventBus');
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps one result per configured watch from a batch that repeats it', async () => {
+    await configureWatches([{ watch_type: 'service', name: 'sshd' }]);
+    mockDeviceLookup();
+    const values = vi.fn().mockResolvedValue(undefined);
+    insertMock.mockReturnValue({ values });
+
+    const res = await put({
+      results: Array.from({ length: 20 }, () => ({ watchType: 'service', name: 'sshd', status: 'stopped' })),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 1, dropped: 19 });
+    expect((values.mock.calls[0]![0] as unknown[]).length).toBe(1);
+  });
+
+  it('keeps failure counters in one hash per device and never past the field cap', async () => {
+    const { MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE } = await import('./heartbeat');
+    expect(MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE).toBeGreaterThan(0);
+    const full: Record<string, string> = {};
+    for (let i = 0; i < MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE; i++) full[`service:old-${i}`] = '1';
+    const { client, hashes, keysTouched } = hashRedis({ 'svc-mon:failures:device-1': full });
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(client as any);
+    mockDeviceLookup();
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const res = await put({
+      results: [
+        { watchType: 'service', name: 'old-1', status: 'stopped' },
+        { watchType: 'service', name: 'brand-new', status: 'stopped' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect([...keysTouched]).toEqual(['svc-mon:failures:device-1']);
+    const h = hashes.get('svc-mon:failures:device-1')!;
+    expect(h.size).toBe(MAX_MONITORING_FAILURE_COUNTERS_PER_DEVICE);
+    expect(h.get('service:old-1')).toBe('2');
+    expect(h.has('service:brand-new')).toBe(false);
+
+    const { publishEvent } = await import('../../services/eventBus');
+    expect(publishEvent).toHaveBeenCalledTimes(1);
+    expect(publishEvent).toHaveBeenCalledWith(
+      'monitoring.check_failed',
+      'org-1',
+      { deviceId: 'device-1', name: 'old-1', watchType: 'service', status: 'stopped', consecutiveFailures: 2 },
+      'agent-monitoring',
+      { siteId: 'site-1' },
+    );
+  });
+
+  it('publishes at most the per-request event cap', async () => {
+    const { MAX_MONITORING_EVENTS_PER_REQUEST } = await import('./heartbeat');
+    expect(MAX_MONITORING_EVENTS_PER_REQUEST).toBeGreaterThan(0);
+    const { client } = hashRedis();
+    const { getRedis } = await import('../../services/redis');
+    vi.mocked(getRedis).mockReturnValue(client as any);
+    mockDeviceLookup();
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+
+    const res = await put({
+      results: Array.from({ length: MAX_MONITORING_EVENTS_PER_REQUEST + 40 }, (_, i) => ({
+        watchType: 'service', name: `svc-${i}`, status: 'stopped',
+      })),
+    });
+
+    expect(res.status).toBe(200);
+    const { publishEvent } = await import('../../services/eventBus');
+    expect(vi.mocked(publishEvent).mock.calls.length).toBe(MAX_MONITORING_EVENTS_PER_REQUEST);
   });
 });
 
@@ -6761,14 +9262,15 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
     // ...and the response carries NOTHING the Go agent would act on. Asserted
     // as an exact key set, not key-by-key: a future field added to the normal
     // response must not be able to leak in unnoticed.
-    expect(Object.keys(body)).toEqual(['commands']);
+    expect(Object.keys(body)).toEqual(['commands', 'containment']);
+    expect(body.containment).toEqual({ networkIsolation: null });
   });
 
   it('claims with the derived self_uninstall allowlist and nothing wider', async () => {
     await drainBeat();
 
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledTimes(1);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith('device-1', 10, 'agent', [
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', [
       'self_uninstall',
     ]);
   });
@@ -6815,6 +9317,7 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
     expect(helpers.buildPamConfigUpdate).not.toHaveBeenCalled();
     expect(helpers.buildPatchSourceConfigUpdate).not.toHaveBeenCalled();
     expect(helpers.buildOnedriveHelperConfigUpdate).not.toHaveBeenCalled();
+    expect(helpers.loadOnedriveHelperConfigPlan).not.toHaveBeenCalled();
     expect(helpers.buildPolicyProbeConfigUpdate).not.toHaveBeenCalled();
     expect(helpers.buildHelperConfigUpdate).not.toHaveBeenCalled();
   });
@@ -6831,7 +9334,22 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
     const resp = await drainBeat();
 
     expect(resp.status).toBe(200);
-    expect(await resp.json()).toEqual({ commands: [] });
+    expect(await resp.json()).toEqual({ commands: [], containment: { networkIsolation: null } });
+  });
+
+  // #8318 D-1a: a removed device that is parked keeps the parked signal, so
+  // its agent does not read the minimal beat as an assignment and resume
+  // loops every route of which is refused. A regular device's drain beat
+  // never carries it (exact key set above).
+  it('a parked device in the drain window keeps `parked: true`', async () => {
+    const resp = await buildDeviceDrainApp({ isPreAssignment: true }).request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(richHeartbeatBody),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(await resp.json()).toEqual({ commands: [], containment: { networkIsolation: null }, parked: true });
   });
 
   it('a TENANT drain still gets the full heartbeat (the minimal branch is device-scoped only)', async () => {
@@ -7009,6 +9527,7 @@ describe('POST /agents/:id/heartbeat implicit pending-rotation promotion (#2773)
     const app = new Hono();
     app.use('*', async (c, next) => {
       c.set('agent', {
+        installIncarnation: 1,
         deviceId: 'device-1',
         agentId: 'agent-1',
         orgId: 'org-1',
@@ -7078,7 +9597,7 @@ describe('POST /agents/:id/heartbeat implicit pending-rotation promotion (#2773)
     expect(resp.status).toBe(200);
     expect(promotePendingAgentCredentialsMock).toHaveBeenCalledTimes(1);
     expect(promotePendingAgentCredentialsMock.mock.calls[0]![0]).toMatchObject({
-      deviceId: 'device-1',
+      agent: expect.objectContaining({ deviceId: 'device-1' }),
       pendingTokenHash: 'presented-hash',
       expectedAgentTokenHash: 'current-hash',
     });
@@ -7260,6 +9779,112 @@ describe('POST /agents/:id/heartbeat — reboot status (#3207 W5)', () => {
     expect(updateArg.rebootMaxDeferrals).toBeNull();
   });
 
+  // #10190 W05 — the restart decision the person made on the device.
+  it('hands lastUserAction to the restart-decision audit with the snapshot counters', async () => {
+    arrange();
+    const lastUserAction = { action: 'postponed', atUnixMs: 1_788_349_000_000, renderer: 'assist' };
+    const resp = await beat({
+      rebootStatus: {
+        scheduledAt: SCHEDULED_AT,
+        deadline: DEADLINE,
+        source: 'patch_job',
+        deferralsUsed: 2,
+        maxDeferrals: 3,
+        lastUserAction,
+      },
+    });
+
+    expect(resp.status).toBe(200);
+    expect(recordRebootUserActionMock).toHaveBeenCalledTimes(1);
+    const [deviceId, orgId, action, context] = recordRebootUserActionMock.mock.calls[0]! as unknown as [
+      string, string, unknown, Record<string, unknown>,
+    ];
+    // The authenticated device and its org, never a body-supplied identity.
+    expect(deviceId).toBe('device-1');
+    expect(orgId).toBe('org-1');
+    expect(action).toEqual(lastUserAction);
+    expect(context).toMatchObject({ scheduledAt: SCHEDULED_AT, deferralsUsed: 2, maxDeferrals: 3, agentId: 'device-1' });
+    expect(context.c).toBeDefined();
+    expect(noteRebootUserActionDroppedMock).not.toHaveBeenCalled();
+  });
+
+  it("attributes the restart-decision audit to the device row's org", async () => {
+    // The row's org (the org transaction's), never the token's cached org:
+    // after an org move the audit must land in the device's current tenant.
+    arrange({ orgId: 'org-2' });
+    await beat({
+      rebootStatus: {
+        scheduledAt: SCHEDULED_AT,
+        lastUserAction: { action: 'postponed', atUnixMs: 1_788_349_000_000, renderer: 'assist' },
+      },
+    });
+    expect(recordRebootUserActionMock).toHaveBeenCalledTimes(1);
+    expect((recordRebootUserActionMock.mock.calls[0] as unknown[])[1]).toBe('org-2');
+  });
+
+  it('does not hold the heartbeat response on the restart-decision audit', async () => {
+    arrange();
+    recordRebootUserActionMock.mockReturnValueOnce(new Promise(() => {}));
+    const resp = await beat({
+      rebootStatus: {
+        scheduledAt: SCHEDULED_AT,
+        lastUserAction: { action: 'restart_now', atUnixMs: 1_788_349_000_000, renderer: 'assist' },
+      },
+    });
+    expect(resp.status).toBe(200);
+  });
+
+  it('checks for a dropped lastUserAction when a schedule arrives without one', async () => {
+    arrange();
+    await beat({ rebootStatus: { scheduledAt: SCHEDULED_AT, deferralsUsed: 1, maxDeferrals: 3 } });
+    expect(noteRebootUserActionDroppedMock).toHaveBeenCalledTimes(1);
+    const [deviceId, raw, parsed] = noteRebootUserActionDroppedMock.mock.calls[0] as unknown as [string, any, unknown];
+    expect(deviceId).toBe('device-1');
+    expect(raw.rebootStatus.scheduledAt).toBe(SCHEDULED_AT);
+    expect(parsed).toBeUndefined();
+  });
+
+  it('does not call the restart-decision audit when there is no lastUserAction', async () => {
+    arrange();
+    await beat({ rebootStatus: { scheduledAt: SCHEDULED_AT, deferralsUsed: 0, maxDeferrals: 3 } });
+    await beat({ rebootStatus: null });
+    await beat({ pendingReboot: true });
+    expect(recordRebootUserActionMock).not.toHaveBeenCalled();
+  });
+
+  it('a failing restart-decision audit does not fail the heartbeat', async () => {
+    const setSpy = arrange();
+    recordRebootUserActionMock.mockRejectedValueOnce(new Error('audit path exploded'));
+    const resp = await beat({
+      rebootStatus: {
+        scheduledAt: SCHEDULED_AT,
+        lastUserAction: { action: 'restart_now', atUnixMs: 1_788_349_000_000, renderer: 'native' },
+      },
+    });
+    expect(resp.status).toBe(200);
+    // The schedule itself still landed.
+    expect(updateArgOf(setSpy).rebootScheduledAt).toEqual(new Date(SCHEDULED_AT));
+    // The lastUserAction member is an audit input, never a device column.
+    expect(Object.hasOwn(updateArgOf(setSpy), 'lastUserAction')).toBe(false);
+  });
+
+  // #12833 — a pending restart the agent dropped instead of performing.
+  it('hands rebootDropped to its audit and stores nothing on the device row', async () => {
+    const setSpy = arrange({ orgId: 'org-2' });
+    const rebootDropped = { reason: 'expired', scheduledAt: SCHEDULED_AT, atUnixMs: 1_788_349_000_000 };
+    const resp = await beat({ rebootStatus: null, rebootDropped });
+    expect(resp.status).toBe(200);
+    expect(recordRebootDroppedMock).toHaveBeenCalledTimes(1);
+    const [deviceId, orgId, dropped, context] = recordRebootDroppedMock.mock.calls[0]! as unknown as [
+      string, string, unknown, Record<string, unknown>,
+    ];
+    expect([deviceId, orgId, dropped]).toEqual(['device-1', 'org-2', rebootDropped]);
+    expect(context).toMatchObject({ agentId: 'device-1' });
+    expect(Object.hasOwn(updateArgOf(setSpy), 'rebootDropped')).toBe(false);
+    await beat({ rebootStatus: null });
+    expect(recordRebootDroppedMock).toHaveBeenCalledTimes(1);
+  });
+
   // NOTE: the zod-level drops (malformed scheduledAt, out-of-range counters,
   // a source outside ^[a-z0-9_]{1,32}$) are NOT testable from here — this file
   // mocks '@hono/zod-validator' so the handler reads the raw body. They live in
@@ -7283,6 +9908,7 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
     agentVersion: '0.65.10',
     deviceRole: 'server',
     deviceRoleSource: 'auto',
+    enrolledAt: new Date('2026-01-01T00:00:00.000Z'),
     agentTokenHash: 'hash',
     tokenIssuedAt: new Date(),
     status: 'online',
@@ -7293,12 +9919,25 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
 
   let recoverySetCalls: Record<string, unknown>[];
   let deviceSetCalls: Record<string, unknown>[];
+  // Rows the guarded checked_in transition returns: one row = this heartbeat
+  // won it; [] = a concurrent heartbeat already did.
+  let transitionRows: unknown[];
+
+  afterEach(() => {
+    runAfterDbContextExitMock.mockImplementation(runAfterDbContextExitDefault);
+    afterExit.length = 0;
+  });
 
   function arrange(recoveryRows: unknown[]) {
     vi.clearAllMocks();
     getActiveTrustKeysetMock.mockResolvedValue([]);
     recoverySetCalls = [];
     deviceSetCalls = [];
+    transitionRows = [{ id: RECOVERY_ID }];
+    afterExit.length = 0;
+    runAfterDbContextExitMock.mockImplementation((_label: string, work: () => unknown) => { afterExit.push(work); });
+    vi.mocked(createReliabilityBaseline).mockResolvedValue({ id: 'baseline-1' } as Awaited<ReturnType<typeof createReliabilityBaseline>>);
+    vi.mocked(enqueueDeviceReliabilityComputation).mockResolvedValue('job-1');
 
     selectMock
       .mockReturnValueOnce(selectChainResolving([baselineDevice])) // device lookup
@@ -7310,7 +9949,7 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
         return {
           set: vi.fn((values: Record<string, unknown>) => {
             recoverySetCalls.push(values);
-            return { where: vi.fn(() => Promise.resolve(undefined)) };
+            return { where: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve(transitionRows)) })) };
           }),
         };
       }
@@ -7332,16 +9971,25 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
     });
   }
 
-  it('completes a rebooted recovery when the nonce matches and acks', async () => {
-    arrange([{
+  function recoveryRow(overrides: Record<string, unknown> = {}) {
+    return {
       id: RECOVERY_ID, orgId: 'org-1', deviceId: 'device-1', snapshotId: 'snap-1',
       identity: 'original', status: 'rebooted', nonceHash: hashRecoveryNonce(NONCE), rebootedAt: null,
-    }]);
+      ...overrides,
+    };
+  }
 
-    const res = await beat({
+  async function beatWithMarker() {
+    return beat({
       ...minimalHeartbeatBody,
       recoveryMarker: { recoveryId: RECOVERY_ID, nonce: NONCE },
     });
+  }
+
+  it('completes a rebooted recovery when the nonce matches and acks', async () => {
+    arrange([recoveryRow()]);
+
+    const res = await beatWithMarker();
 
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -7351,18 +9999,78 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
     expect(recoverySetCalls[0]!.checkedInAt).toBeInstanceOf(Date);
     expect(deviceSetCalls[0]!.recoveredAt).toBeInstanceOf(Date);
     expect(deviceSetCalls[0]!.recoveredFromSnapshotId).toBe('snap-1');
+    expect(refreshReadinessMock).toHaveBeenCalledTimes(1);
+  });
+
+  // #8318 §6.4 (review of wave 1b-1): the beat's first read is bound to the
+  // authenticated id + agent_id and locked. A beat the old install sent just
+  // before a reattach confirm (or an in-place re-enroll) finds 0 rows there and
+  // stops BEFORE the check-in, the readiness refresh and any audit — those
+  // would otherwise commit onto the new install's row.
+  it('a stale beat stops at the bound read: 401, no check-in, no readiness refresh, no audit, no device write', async () => {
+    arrange([recoveryRow()]);
+    refreshReadinessMock.mockClear();
+    const boundRead = { where: undefined as unknown, lock: undefined as unknown };
+    selectMock.mockReset();
+    selectMock
+      .mockReturnValueOnce({
+        from: vi.fn(() => ({
+          where: vi.fn((condition: unknown) => {
+            boundRead.where = condition;
+            return {
+              limit: vi.fn(() => ({
+                for: vi.fn((strength: unknown) => {
+                  boundRead.lock = strength;
+                  return Promise.resolve([]);
+                }),
+              })),
+            };
+          }),
+        })),
+      })
+      // ownDeviceRowChangedHands: the row now carries another agent_id.
+      .mockReturnValueOnce(selectChainResolving([{ agentId: 'agent-after-reattach' }]));
+    selectMock.mockReturnValue(selectChainResolving([]));
+    const { writeAuditEvent } = await import('../../services/auditEvents');
+
+    const res = await beat({ ...minimalHeartbeatBody, deviceRole: 'server', recoveryMarker: { recoveryId: RECOVERY_ID, nonce: NONCE } });
+
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe('Invalid agent credentials');
+    // Bound to the authenticated device id AND agent_id (the predicate's exact
+    // SQL is pinned against the real schema in agentOwnDeviceRow.test.ts; this
+    // file mocks the schema), and locked.
+    const { params } = new PgDialect().sqlToQuery(boundRead.where as SQL);
+    expect(params).toEqual(expect.arrayContaining(['device-1', 'agent-1']));
+    expect(boundRead.lock).toBe('no key update');
+    expect(selectMock).toHaveBeenCalledTimes(2); // the bound read + the one re-read, nothing else
+    expect(recoverySetCalls).toHaveLength(0);
+    expect(deviceSetCalls).toHaveLength(0);
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(refreshReadinessMock).not.toHaveBeenCalled();
+    expect(vi.mocked(writeAuditEvent)).not.toHaveBeenCalled();
+    expect(vi.mocked(createReliabilityBaseline)).not.toHaveBeenCalled();
+  });
+
+  it('a vanished row (bound read and re-read both empty) keeps the 404', async () => {
+    arrange([recoveryRow()]);
+    selectMock.mockReset();
+    selectMock.mockReturnValue(selectChainResolving([]));
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Device not found' });
+    expect(recoverySetCalls).toHaveLength(0);
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   it('ignores a marker whose nonce does not match (no ack, no update, audit failure)', async () => {
-    arrange([{
-      id: RECOVERY_ID, orgId: 'org-1', deviceId: 'device-1', snapshotId: 'snap-1',
-      identity: 'original', status: 'rebooted', nonceHash: hashRecoveryNonce('b'.repeat(64)), rebootedAt: null,
-    }]);
+    refreshReadinessMock.mockClear();
+    arrange([recoveryRow({ nonceHash: hashRecoveryNonce('b'.repeat(64)) })]);
 
-    const res = await beat({
-      ...minimalHeartbeatBody,
-      recoveryMarker: { recoveryId: RECOVERY_ID, nonce: NONCE },
-    });
+    const res = await beatWithMarker();
 
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -7373,18 +10081,13 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
       (c) => (c[1] as { action?: string })?.action === 'bmr.recovery.checked_in',
     );
     expect(failureCall?.[1]).toMatchObject({ result: 'failure' });
+    expect(refreshReadinessMock).not.toHaveBeenCalled();
   });
 
   it('ignores a marker for a recovery in a terminal failed state', async () => {
-    arrange([{
-      id: RECOVERY_ID, orgId: 'org-1', deviceId: 'device-1', snapshotId: 'snap-1',
-      identity: 'original', status: 'failed', nonceHash: hashRecoveryNonce(NONCE), rebootedAt: null,
-    }]);
+    arrange([recoveryRow({ status: 'failed' })]);
 
-    const res = await beat({
-      ...minimalHeartbeatBody,
-      recoveryMarker: { recoveryId: RECOVERY_ID, nonce: NONCE },
-    });
+    const res = await beatWithMarker();
 
     expect(res.status).toBe(200);
     expect((await res.json()).recoveryMarkerAck).toBeUndefined();
@@ -7392,15 +10095,9 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
   });
 
   it('re-acks an already checked_in recovery without writing again', async () => {
-    arrange([{
-      id: RECOVERY_ID, orgId: 'org-1', deviceId: 'device-1', snapshotId: 'snap-1',
-      identity: 'original', status: 'checked_in', nonceHash: hashRecoveryNonce(NONCE), rebootedAt: new Date(),
-    }]);
+    arrange([recoveryRow({ status: 'checked_in', rebootedAt: new Date() })]);
 
-    const res = await beat({
-      ...minimalHeartbeatBody,
-      recoveryMarker: { recoveryId: RECOVERY_ID, nonce: NONCE },
-    });
+    const res = await beatWithMarker();
 
     expect(res.status).toBe(200);
     expect((await res.json()).recoveryMarkerAck).toBe(true);
@@ -7413,14 +10110,125 @@ describe('POST /agents/:id/heartbeat — recovery marker check-in', () => {
     // recovery scoped to a different device would never match this device's row.
     arrange([]);
 
-    const res = await beat({
-      ...minimalHeartbeatBody,
-      recoveryMarker: { recoveryId: RECOVERY_ID, nonce: NONCE },
-    });
+    const res = await beatWithMarker();
 
     expect(res.status).toBe(200);
     expect((await res.json()).recoveryMarkerAck).toBeUndefined();
     expect(recoverySetCalls).toHaveLength(0);
+  });
+
+  it('creates a reimaged marker exactly when it wins the transition and enqueues after exit (#5876)', async () => {
+    arrange([recoveryRow()]);
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    expect(createReliabilityBaseline).toHaveBeenCalledTimes(1);
+    expect(createReliabilityBaseline).toHaveBeenCalledWith(expect.objectContaining({
+      device: { id: 'device-1', orgId: 'org-1', deviceRole: 'server', enrolledAt: baselineDevice.enrolledAt },
+      reason: 'reimaged', note: null, source: 'bare_metal_recovery', sourceRef: RECOVERY_ID,
+      createdBy: null, recompute: false,
+    }));
+    // The marker's baselineAt is the check-in instant written on the recovery.
+    const markerInput = vi.mocked(createReliabilityBaseline).mock.calls[0]![0];
+    expect(markerInput.baselineAt).toBe(recoverySetCalls[0]!.checkedInAt);
+    const { writeAuditEvent } = await import('../../services/auditEvents');
+    const markerAudit = vi.mocked(writeAuditEvent).mock.calls.find(
+      (c) => (c[1] as { action?: string })?.action === 'device.reliability.baseline_set',
+    );
+    expect(markerAudit?.[1]).toMatchObject({
+      orgId: 'org-1', actorType: 'system', resourceType: 'device', resourceId: 'device-1', result: 'success',
+      details: { baselineId: 'baseline-1', reason: 'reimaged', source: 'bare_metal_recovery', recoveryId: RECOVERY_ID },
+    });
+    expect(enqueueDeviceReliabilityComputation).not.toHaveBeenCalled();
+    for (const work of afterExit.splice(0)) await work();
+    expect(enqueueDeviceReliabilityComputation).toHaveBeenCalledWith('device-1', { dedupeKey: `bmr-${RECOVERY_ID}` });
+  });
+
+  it('creates no marker when a concurrent heartbeat already won the transition (#5876)', async () => {
+    arrange([recoveryRow()]);
+    transitionRows = [];
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    // Losing the race still acks: the recovery IS checked in.
+    expect((await res.json()).recoveryMarkerAck).toBe(true);
+    expect(createReliabilityBaseline).not.toHaveBeenCalled();
+    expect(deviceSetCalls[0]?.recoveredAt).toBeUndefined();
+    const { writeAuditEvent } = await import('../../services/auditEvents');
+    expect(vi.mocked(writeAuditEvent).mock.calls.some(
+      (c) => (c[1] as { action?: string })?.action === 'bmr.recovery.checked_in',
+    )).toBe(false);
+    expect(afterExit).toHaveLength(0);
+  });
+
+  it('creates no marker on an idempotent re-ack of a checked_in recovery (#5876)', async () => {
+    arrange([recoveryRow({ status: 'checked_in', rebootedAt: new Date() })]);
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    expect(createReliabilityBaseline).not.toHaveBeenCalled();
+    expect(afterExit).toHaveLength(0);
+  });
+
+  it('writes no marker audit and enqueues nothing when the marker already exists (#5876)', async () => {
+    arrange([recoveryRow()]);
+    vi.mocked(createReliabilityBaseline).mockResolvedValue(null);
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    expect(createReliabilityBaseline).toHaveBeenCalledTimes(1);
+    const { writeAuditEvent } = await import('../../services/auditEvents');
+    expect(vi.mocked(writeAuditEvent).mock.calls.some(
+      (c) => (c[1] as { action?: string })?.action === 'device.reliability.baseline_set',
+    )).toBe(false);
+    expect(afterExit).toHaveLength(0);
+  });
+
+  it('still completes the check-in when placing the marker fails (#5876)', async () => {
+    arrange([recoveryRow()]);
+    const failure = new Error('scorer exploded');
+    vi.mocked(createReliabilityBaseline).mockRejectedValue(failure);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { captureException } = await import('../../services/sentry');
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).recoveryMarkerAck).toBe(true);
+    expect(recoverySetCalls[0]!.status).toBe('checked_in');
+    expect(deviceSetCalls[0]!.recoveredAt).toBeInstanceOf(Date);
+    expect(afterExit).toHaveLength(0);
+    expect(vi.mocked(captureException)).toHaveBeenCalledWith(failure);
+    errSpy.mockRestore();
+  });
+
+  it('reports a failed post-commit recompute enqueue instead of dropping it (#5876)', async () => {
+    arrange([recoveryRow()]);
+    const failure = new Error('redis down');
+    vi.mocked(enqueueDeviceReliabilityComputation).mockRejectedValueOnce(failure);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { captureException } = await import('../../services/sentry');
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    for (const work of afterExit.splice(0)) await work();
+    expect(vi.mocked(captureException)).toHaveBeenCalledWith(failure);
+    errSpy.mockRestore();
+  });
+
+  it('does not create a marker for a new-identity recovery (#5876)', async () => {
+    arrange([recoveryRow({ identity: 'new' })]);
+
+    const res = await beatWithMarker();
+
+    expect(res.status).toBe(200);
+    expect(recoverySetCalls).toHaveLength(0);
+    expect(createReliabilityBaseline).not.toHaveBeenCalled();
   });
 });
 
@@ -7465,7 +10273,14 @@ describe('tccPermissionsMeaningfullyChanged (#4340)', () => {
 // helper settings or policy, and no ingest.
 // ---------------------------------------------------------------------
 describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () => {
-  const PARKED_ALLOWED_KEYS = ['commands', 'renewCert', 'rotateToken', 'confirmTokenRotation'];
+  // #8318 §6.2: the main agent's parked beat also carries the trust keyset and
+  // delegations (so it can verify the signed `rebind` directive) and, while
+  // the device is the source of an open reattach intent, the directive.
+  const PARKED_ALLOWED_KEYS: Record<'agent' | 'watchdog', string[]> = {
+    agent: ['parked', 'commands', 'containment', 'renewCert', 'rotateToken', 'confirmTokenRotation', 'manifestTrustKeys', 'manifestKeyDelegations', 'rebind', 'configUpdate'],
+    watchdog: ['parked', 'commands', 'containment', 'renewCert', 'rotateToken', 'confirmTokenRotation'],
+  };
+  const TRUST_KEYS = ['manifestTrustKeys', 'manifestKeyDelegations'];
   const FORBIDDEN_KEYS = [
     'configUpdate',
     'upgradeTo',
@@ -7473,8 +10288,6 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     'watchdogUpgradeTo',
     'backup_server_url',
     'mergedConfigUpdate',
-    'manifestTrustKeys',
-    'manifestKeyDelegations',
     'manageRemoteManagement',
     'remoteAccess',
     'networkContextReceipt',
@@ -7539,6 +10352,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       c.set('agentTokenRotationRequired', flags.rotationRequired === true);
       c.set('agentPendingTokenPresented', flags.pendingPresented === true);
       c.set('agent', {
+        installIncarnation: 1,
         deviceId: 'device-1',
         agentId: 'agent-1',
         orgId: 'pool-org-1',
@@ -7599,18 +10413,30 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       expect(resp.status).toBe(200);
       const body = (await resp.json()) as Record<string, unknown>;
       for (const key of Object.keys(body)) {
-        expect(PARKED_ALLOWED_KEYS).toContain(key);
+        expect(PARKED_ALLOWED_KEYS[role]).toContain(key);
       }
-      for (const key of FORBIDDEN_KEYS) {
+      for (const key of role === 'watchdog' ? [...FORBIDDEN_KEYS, ...TRUST_KEYS] : FORBIDDEN_KEYS.filter((k) => k !== 'configUpdate')) {
         expect(body).not.toHaveProperty(key);
       }
+      // #8318 wave T2: the main agent's parked beat carries the TPM
+      // attestation switch, and nothing else of the config.
+      if (role === 'agent') expect(body.configUpdate).toEqual({ tpm_attestation_enabled: false });
+    });
+
+    // #8318 D-1a: the explicit parked signal the agent suspends its loops on.
+    // The full beat never carries it (asserted in the normal-path tests below).
+    it(`${role}: carries parked: true`, async () => {
+      const resp = await parkedBeat(role);
+
+      expect(resp.status).toBe(200);
+      expect(((await resp.json()) as Record<string, unknown>).parked).toBe(true);
     });
 
     it(`${role}: claims only self_uninstall`, async () => {
       await parkedBeat(role);
 
       expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledTimes(1);
-      expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith('device-1', 10, role, ['self_uninstall']);
+      expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, role, ['self_uninstall']);
     });
 
     it(`${role}: runs no ingest, config, upgrade, policy or trust resolution`, async () => {
@@ -7628,8 +10454,11 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
       expect(loadTopologyFlagsMock).not.toHaveBeenCalled();
       expect(withResolvedTopologyFlagsMock).not.toHaveBeenCalled();
-      expect(getActiveTrustKeysetMock).not.toHaveBeenCalled();
-      expect(getActiveManifestKeyDelegationsMock).not.toHaveBeenCalled();
+      if (role === 'watchdog') {
+        expect(getActiveTrustKeysetMock).not.toHaveBeenCalled();
+        expect(getActiveManifestKeyDelegationsMock).not.toHaveBeenCalled();
+        expect(rebindDirectiveForBeatMock).not.toHaveBeenCalled();
+      }
 
       const helpers = await import('./helpers');
       expect(helpers.maybeQueueThresholdFilesystemAnalysis).not.toHaveBeenCalled();
@@ -7640,6 +10469,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       expect(helpers.buildPamConfigUpdate).not.toHaveBeenCalled();
       expect(helpers.buildPatchSourceConfigUpdate).not.toHaveBeenCalled();
       expect(helpers.buildOnedriveHelperConfigUpdate).not.toHaveBeenCalled();
+      expect(helpers.loadOnedriveHelperConfigPlan).not.toHaveBeenCalled();
       expect(helpers.buildPolicyProbeConfigUpdate).not.toHaveBeenCalled();
       expect(helpers.buildHelperConfigUpdate).not.toHaveBeenCalled();
       expect(helpers.buildWarrantyConfigUpdate).not.toHaveBeenCalled();
@@ -7658,11 +10488,19 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     });
   }
 
-  it('agent: still delivers certificate renewal and token rotation', async () => {
+  const PARKED_CONFIG = { configUpdate: { tpm_attestation_enabled: false } };
+  const PARKED_TRUST = {
+    manifestTrustKeys: [{ keyId: 'k-1', publicKeyB64: 'AAA=', validFrom: '2026-01-01T00:00:00.000Z' }],
+    manifestKeyDelegations: [{ keyId: 'k-1' }],
+  };
+
+  it('agent: still delivers token rotation, never certificate renewal (#8318 spec §10.4)', async () => {
+    // The fixture's certificate is past two thirds of its lifetime: the full
+    // beat would ask for renewal, the parked beat does not.
     const resp = await parkedBeat('agent');
 
     const body = (await resp.json()) as Record<string, unknown>;
-    expect(body).toEqual({ commands: [], renewCert: true, rotateToken: true });
+    expect(body).toEqual({ parked: true, containment: { networkIsolation: null }, commands: [], rotateToken: true, ...PARKED_TRUST, ...PARKED_CONFIG });
   });
 
   it('agent: a superseded-token caller is not asked to rotate (request flags reach the shared helper)', async () => {
@@ -7672,7 +10510,38 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       body: JSON.stringify(richHeartbeatBody),
     });
 
-    expect(await resp.json()).toEqual({ commands: [], renewCert: true });
+    expect(await resp.json()).toEqual({ parked: true, containment: { networkIsolation: null }, commands: [], ...PARKED_TRUST, ...PARKED_CONFIG });
+  });
+
+  it('agent (#8318 §6.2): records the declared rebind capability and returns the signed directive', async () => {
+    const directive = {
+      intentId: '00000000-0000-4000-8000-0000000000a1',
+      nonce: '0123456789abcdef0123456789abcdef',
+      targetDeviceId: '00000000-0000-4000-8000-000000000004',
+      targetOrgId: '00000000-0000-4000-8000-000000000001',
+      targetSiteId: '00000000-0000-4000-8000-000000000003',
+      expiresAt: '2026-10-09T19:15:00Z',
+      keyId: 'k-1',
+      signature: 'sig',
+    };
+    rebindDirectiveForBeatMock.mockResolvedValueOnce(directive);
+
+    const resp = await parkedBeat('agent', { ...richHeartbeatBody, securityCapabilities: { rebindProtocolVersion: 1 } });
+
+    const body = (await resp.json()) as Record<string, unknown>;
+    expect(body.rebind).toEqual(directive);
+    expect(body.manifestTrustKeys).toEqual(PARKED_TRUST.manifestTrustKeys);
+    expect(rebindDirectiveForBeatMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', rebindProtocolVersion: 1 });
+    const written = setSpy.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written.rebindProtocolVersion).toBe(1);
+  });
+
+  it('agent (#8318 §6.2): an unknown rebind version is recorded as 0 and asks for no directive', async () => {
+    await parkedBeat('agent', { ...richHeartbeatBody, securityCapabilities: { rebindProtocolVersion: 7 } });
+
+    expect(rebindDirectiveForBeatMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', rebindProtocolVersion: 0 });
+    const written = setSpy.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written.rebindProtocolVersion).toBe(0);
   });
 
   it('agent: a staged-token caller is told to confirm when the implicit promotion does not land', async () => {
@@ -7690,10 +10559,10 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       body: JSON.stringify(richHeartbeatBody),
     });
 
-    expect(await resp.json()).toEqual({ commands: [], renewCert: true, confirmTokenRotation: true });
+    expect(await resp.json()).toEqual({ parked: true, containment: { networkIsolation: null }, commands: [], confirmTokenRotation: true, ...PARKED_TRUST, ...PARKED_CONFIG });
     // Promotion was attempted for exactly the staged hash the caller presented.
     expect(promotePendingAgentCredentialsMock).toHaveBeenCalledWith(expect.objectContaining({
-      deviceId: 'device-1',
+      agent: expect.objectContaining({ deviceId: 'device-1' }),
       pendingTokenHash: 'pending-hash',
       expectedAgentTokenHash: 'hash',
     }));
@@ -7710,31 +10579,67 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     expect(body.commands.map((cmd) => cmd.type)).toEqual(['self_uninstall']);
   });
 
-  it('agent: records liveness only — lastSeenAt, online status and agent version, guarded against terminal statuses', async () => {
+  it('agent: records liveness only — lastSeenAt, online status, agent version and the rebind capability, guarded against terminal statuses', async () => {
     await parkedBeat('agent');
 
     expect(setSpy).toHaveBeenCalledTimes(1);
     const written = setSpy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(Object.keys(written).sort()).toEqual(['agentVersion', 'lastSeenAt', 'status']);
+    expect(Object.keys(written).sort()).toEqual(['agentVersion', 'lastSeenAt', 'rebindProtocolVersion', 'status']);
+    expect(written.rebindProtocolVersion).toBe(0);
     expect(written.status).toBe('online');
     expect(written.agentVersion).toBe('0.70.1');
     expect(written.lastSeenAt).toBeInstanceOf(Date);
     expect(whereSpy.mock.calls[0]![0]).toEqual(
-      and(eq(devices.id, 'device-1'), notInArray(devices.status, ['decommissioned', 'quarantined'])),
+      and(and(eq(devices.id, 'device-1'), eq(devices.agentId, 'agent-1')), notInArray(devices.status, ['decommissioned', 'quarantined'])),
     );
+  });
+
+  it('agent: requests a status re-evaluation with the status the same UPDATE replaced', async () => {
+    whereSpy.mockImplementation(() => whereResultWithReturning([{ id: 'device-1', previousStatus: 'offline' }]));
+
+    const resp = await parkedBeat('agent');
+
+    expect(resp.status).toBe(200);
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: 'device-1', orgId: 'pool-org-1', from: 'offline', to: 'online',
+    });
+  });
+
+  it('watchdog: a parked watchdog beat writes no status and requests no status re-evaluation', async () => {
+    await parkedBeat('watchdog');
+
+    expect(requestStatusTransitionReevaluationMock).not.toHaveBeenCalled();
   });
 
   it('watchdog: records watchdog liveness only and receives no rotation signal', async () => {
     const resp = await parkedBeat('watchdog');
 
     const body = (await resp.json()) as Record<string, unknown>;
-    expect(body).toEqual({ commands: [] });
+    expect(body).toEqual({ parked: true, commands: [], containment: { networkIsolation: null } });
     expect(setSpy).toHaveBeenCalledTimes(1);
     const written = setSpy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(Object.keys(written).sort()).toEqual(['watchdogLastSeen', 'watchdogStatus', 'watchdogVersion']);
+    // #4297 — watchdogEdition rides with watchdogVersion so the pair always
+    // describes the same build; this body reports none, so it is cleared.
+    expect(Object.keys(written).sort()).toEqual(['watchdogEdition', 'watchdogLastSeen', 'watchdogStatus', 'watchdogVersion']);
+    expect(written.watchdogEdition).toBeNull();
     expect(whereSpy.mock.calls[0]![0]).toEqual(
-      and(eq(devices.id, 'device-1'), notInArray(devices.status, ['decommissioned', 'quarantined'])),
+      and(and(eq(devices.id, 'device-1'), eq(devices.agentId, 'agent-1')), notInArray(devices.status, ['decommissioned', 'quarantined'])),
     );
+  });
+
+  it("watchdog: records the watchdog's reported edition with its version (#4297)", async () => {
+    await parkedBeat('watchdog', { ...richHeartbeatBody, agentEdition: 'hosted' });
+
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    const written = setSpy.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written).toMatchObject({ watchdogVersion: '0.70.1', watchdogEdition: 'hosted' });
+  });
+
+  it('agent: a parked main-agent beat never writes watchdogEdition (#4297)', async () => {
+    await parkedBeat('agent', { ...richHeartbeatBody, agentEdition: 'hosted' });
+
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(setSpy.mock.calls[0]![0]).not.toHaveProperty('watchdogEdition');
   });
 
   it('refuses a credential role mismatch the same way the full beat does', async () => {
@@ -7761,5 +10666,237 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     const body = (await resp.json()) as Record<string, unknown>;
     expect(Object.keys(body)).toContain('configUpdate');
     expect(Object.keys(body)).toContain('manifestTrustKeys');
+  });
+});
+
+describe('POST /agents/:id/heartbeat — UniFi collector presence hint (#7970)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    callOrder.length = 0;
+    selectMock.mockReset();
+    selectMock.mockReturnValueOnce(selectChainResolving([{
+      id: 'device-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1',
+      osType: 'windows', osVersion: 'Windows 11', osBuild: null, architecture: 'amd64',
+      agentVersion: '0.70.0', deviceRole: 'workstation', deviceRoleSource: 'auto',
+      agentTokenHash: 'hash', tokenIssuedAt: new Date(),
+    }]));
+    selectMock.mockReturnValue(selectChainResolving([]));
+    updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    deviceHasAgentCollectorsMock.mockReset();
+  });
+
+  async function beatConfig(): Promise<Record<string, unknown>> {
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(minimalHeartbeatBody),
+    });
+    expect(resp.status).toBe(200);
+    return (((await resp.json()) as Record<string, unknown>).configUpdate ?? {}) as Record<string, unknown>;
+  }
+
+  it('sends true for a collector device, probing by the token org and device inside a savepoint of the policy context', async () => {
+    deviceHasAgentCollectorsMock.mockImplementation(async () => {
+      callOrder.push('unifi:probe');
+      return true;
+    });
+    expect((await beatConfig()).unifi_collectors_assigned).toBe(true);
+    expect(deviceHasAgentCollectorsMock).toHaveBeenCalledWith(expect.anything(), 'device-1', 'org-1');
+    const probe = callOrder.indexOf('unifi:probe');
+    expect(callOrder[probe - 1]).toBe('savepoint');
+    expect(probe).toBeGreaterThan(callOrder.lastIndexOf('dbContext:opened'));
+    expect(probe).toBeLessThan(callOrder.lastIndexOf('dbContext:released'));
+  });
+
+  it('sends false for a collector-less device and serves later beats from the shared negative cache', async () => {
+    deviceHasAgentCollectorsMock.mockResolvedValue(false);
+    expect((await beatConfig()).unifi_collectors_assigned).toBe(false);
+    selectMock.mockReturnValueOnce(selectChainResolving([{
+      id: 'device-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1', osType: 'windows',
+      agentVersion: '0.70.0', deviceRole: 'workstation', deviceRoleSource: 'auto', agentTokenHash: 'hash', tokenIssuedAt: new Date(),
+    }]));
+    expect((await beatConfig()).unifi_collectors_assigned).toBe(false);
+    expect(deviceHasAgentCollectorsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never caches "present": a collector device probes on every beat', async () => {
+    deviceHasAgentCollectorsMock.mockResolvedValue(true);
+    await beatConfig();
+    selectMock.mockReturnValueOnce(selectChainResolving([{
+      id: 'device-1', orgId: 'org-1', siteId: 'site-1', hostname: 'host-1', osType: 'windows',
+      agentVersion: '0.70.0', deviceRole: 'workstation', deviceRoleSource: 'auto', agentTokenHash: 'hash', tokenIssuedAt: new Date(),
+    }]));
+    expect((await beatConfig()).unifi_collectors_assigned).toBe(true);
+    expect(deviceHasAgentCollectorsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('omits the key (agent: no change) when the probe fails, and still delivers the heartbeat', async () => {
+    const { captureException } = await import('../../services/sentry');
+    deviceHasAgentCollectorsMock.mockRejectedValue(new Error('probe failed'));
+    const config = await beatConfig();
+    expect(config).not.toHaveProperty('unifi_collectors_assigned');
+    expect(captureException).toHaveBeenCalled();
+  });
+});
+
+
+describe('heartbeat agent update isolation version floor', () => {
+  const episode = { id: 'isolation-1', deviceId: 'device-1', state: 'verified', desiredState: 'isolated' };
+  const deviceRow = {
+    id: 'device-1', orgId: 'org-1', hostname: 'host', osType: 'windows', architecture: 'amd64',
+    agentVersion: '0.65.10', watchdogVersion: null, lastSeenAt: new Date(Date.now() - 20 * 60_000),
+    mainAgentSilentSince: null,
+  };
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    selectMock.mockReturnValueOnce(selectChainResolving([deviceRow]));
+    selectMock.mockReturnValue(selectChainResolving([]));
+    updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+    const helpers = await import('./helpers');
+    vi.mocked(helpers.compareAgentVersions).mockReturnValue(1);
+    vi.mocked(helpers.agentAcceptsServedEdition).mockReturnValue(true);
+    vi.mocked(helpers.getOrgAgentUpdateConfig).mockResolvedValue({ settings: { policy: 'auto', maintenanceWindow: null }, pins: { agent: null, watchdog: null } });
+    vi.mocked(helpers.resolvePinnedUpgradeTarget).mockResolvedValue('0.66.0');
+    const { findUnresolvedEpisode } = await import('../../services/networkIsolation/episodeStore');
+    vi.mocked(findUnresolvedEpisode).mockResolvedValue(episode as never);
+    const { reconcileContainmentReport } = await import('../../services/networkIsolation/reconcile');
+    vi.mocked(reconcileContainmentReport).mockImplementation(async (_tx, _device, _report, _at, context) => { context!.row = episode as never; });
+  });
+  afterEach(async () => {
+    const { findUnresolvedEpisode } = await import('../../services/networkIsolation/episodeStore');
+    vi.mocked(findUnresolvedEpisode).mockResolvedValue(null);
+    const { reconcileContainmentReport } = await import('../../services/networkIsolation/reconcile');
+    vi.mocked(reconcileContainmentReport).mockImplementation(async (_tx, _device, _report, _at, context) => { context!.row = null; });
+  });
+  async function post(role: 'agent' | 'watchdog') {
+    return (role === 'watchdog' ? buildWatchdogApp() : buildApp()).request('/agents/device-1/heartbeat', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, role, watchdogState: 'FAILOVER' }),
+    });
+  }
+  it.each(['agent', 'watchdog'] as const)('withholds an unsafe %s target while an episode is unresolved', async (role) => {
+    const response = await post(role);
+    expect(response.status).toBe(200);
+    expect((await response.json()).upgradeTo).toBeFalsy();
+    const { findUnresolvedEpisode } = await import('../../services/networkIsolation/episodeStore');
+    expect(findUnresolvedEpisode).toHaveBeenCalledTimes(role === 'watchdog' ? 1 : 0);
+  });
+  it.each(['agent', 'watchdog'] as const)('allows a supported %s target while an episode is unresolved', async (role) => {
+    const { resolvePinnedUpgradeTarget } = await import('./helpers');
+    vi.mocked(resolvePinnedUpgradeTarget).mockResolvedValue('999.0.0');
+    const response = await post(role);
+    expect(response.status).toBe(200);
+    expect((await response.json()).upgradeTo).toBe('999.0.0');
+    const { findUnresolvedEpisode } = await import('../../services/networkIsolation/episodeStore');
+    expect(findUnresolvedEpisode).not.toHaveBeenCalled();
+  });
+  it('allows an ordinary target once the episode has resolved', async () => {
+    const { reconcileContainmentReport } = await import('../../services/networkIsolation/reconcile');
+    vi.mocked(reconcileContainmentReport).mockImplementation(async (_tx, _device, _report, _at, context) => { context!.row = { ...episode, state: 'released' } as never; });
+    const response = await post('agent');
+    expect((await response.json()).upgradeTo).toBe('0.66.0');
+  });
+  it.each(['release_requested', 'released_locally', 'self_released'])('keeps the floor during %s', async (state) => {
+    const { reconcileContainmentReport } = await import('../../services/networkIsolation/reconcile');
+    vi.mocked(reconcileContainmentReport).mockImplementation(async (_tx, _device, _report, _at, context) => { context!.row = { ...episode, state } as never; });
+    const response = await post('agent');
+    expect((await response.json()).upgradeTo).toBeFalsy();
+  });
+  it('fails the heartbeat when reconciliation lookup fails outside a savepoint', async () => {
+    const { reconcileContainmentReport } = await import('../../services/networkIsolation/reconcile');
+    vi.mocked(reconcileContainmentReport).mockRejectedValueOnce(new Error('isolation lookup unavailable'));
+    const response = await post('agent');
+    expect(response.status).toBeGreaterThanOrEqual(500);
+  });
+  it('withholds an unsafe normal upgrade when reconciliation did not establish episode state', async () => {
+    const { reconcileContainmentReport, buildContainmentHeartbeatBlock } = await import('../../services/networkIsolation/reconcile');
+    vi.mocked(reconcileContainmentReport).mockResolvedValueOnce(undefined);
+    vi.mocked(buildContainmentHeartbeatBlock).mockResolvedValueOnce({ networkIsolation: null });
+    const response = await post('agent');
+    expect(response.status).toBe(200);
+    expect((await response.json()).upgradeTo).toBeFalsy();
+  });
+  it('does not launch an MSI edition migration while isolation is unresolved', async () => {
+    const { agentAcceptsServedEdition } = await import('./helpers');
+    vi.mocked(agentAcceptsServedEdition).mockReturnValueOnce(false);
+    const { maybeDispatchEditionMigration } = await import('../../services/agentEditionAutoMigrate');
+    const response = await post('agent');
+    expect(response.status).toBe(200);
+    expect(maybeDispatchEditionMigration).not.toHaveBeenCalled();
+  });
+  it('never queries episodes on a watchdog heartbeat with no upgrade candidate', async () => {
+    const { compareAgentVersions } = await import('./helpers');
+    vi.mocked(compareAgentVersions).mockReturnValue(0);
+    await post('watchdog');
+    const { findUnresolvedEpisode } = await import('../../services/networkIsolation/episodeStore');
+    expect(findUnresolvedEpisode).not.toHaveBeenCalled();
+  });
+  it('withholds watchdog recovery on an episode lookup failure', async () => {
+    const { findUnresolvedEpisode } = await import('../../services/networkIsolation/episodeStore');
+    const failure = new Error('episode lookup unavailable');
+    vi.mocked(findUnresolvedEpisode).mockRejectedValueOnce(failure);
+    const response = await post('watchdog');
+    expect(response.status).toBe(200);
+    expect((await response.json()).upgradeTo).toBeFalsy();
+    const { captureException } = await import('../../services/sentry');
+    expect(captureException).toHaveBeenCalledWith(failure, undefined, {
+      phase: 'isolation_watchdog_upgrade_lookup', deviceId: 'device-1', orgId: 'org-1',
+    });
+  });
+});
+
+// A heartbeat that renames the device runs the same hostname-collision check
+// enrollment runs, after the rename is written.
+describe('POST /agents/:id/heartbeat — hostname collision check on rename', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReturnValueOnce(selectChainResolving([watchdogDeviceRow]));
+    updateMock.mockReturnValue({
+      set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })),
+    });
+    insertMock.mockImplementation(() => ({ values: vi.fn(() => Promise.resolve(undefined)) }));
+    selectMock.mockReturnValue(selectChainResolving([]));
+  });
+
+  async function beat(hostname: string) {
+    return buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, hostname }),
+    });
+  }
+
+  it('checks the new hostname once the rename is written', async () => {
+    const resp = await beat('host-2');
+
+    expect(resp.status).toBe(200);
+    expect(raiseRenamedHostnameCollisionAlertMock).toHaveBeenCalledTimes(1);
+    expect(raiseRenamedHostnameCollisionAlertMock).toHaveBeenCalledWith({ deviceId: 'device-1', hostname: 'host-2' });
+  });
+
+  it('does not check a beat that repeats the stored hostname', async () => {
+    const resp = await beat('host-1');
+
+    expect(resp.status).toBe(200);
+    expect(raiseRenamedHostnameCollisionAlertMock).not.toHaveBeenCalled();
+  });
+});
+
+// The agent config read is main-agent only, by its own guard rather than by
+// where the router is mounted; the watchdog keeps its heartbeat.
+describe('GET /agents/:id/config — credential role', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('refuses the watchdog credential before any read', async () => {
+    const resp = await buildWatchdogApp().request('/agents/device-1/config');
+
+    expect(resp.status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
   });
 });

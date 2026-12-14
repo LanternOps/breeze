@@ -15,6 +15,13 @@ const dbMock = vi.hoisted(() => {
   return m;
 });
 
+// The generic key mint routes refuse an org Breeze manages; these tests
+// target ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -120,9 +127,24 @@ vi.mock('../services/rate-limit', () => ({
 const assertTtlWithinCapMock = vi.fn(
   async (_orgId: string, _ttlMinutes: number | undefined) => null as string | null,
 );
+// #9616: the no-expiry / no-maxUsage branch resolves the partner/org defaults.
+// Default = nothing configured at partner/org level (product fallbacks only).
+const getEnrollmentDefaultsForOrgMock = vi.fn(async (_orgId: string) => ({
+  ttlMinutes: 43200,
+  deviceCount: 50,
+  maxTtlMinutes: 525600,
+  ttlConfigured: false,
+  deviceCountConfigured: false,
+}));
+// Non-default deployment TTL (stands in for ENROLLMENT_KEY_DEFAULT_TTL_MINUTES)
+// so the env-fallback assertion discriminates from the 43200 product default.
+vi.mock('../services/enrollmentKeyTtlDefault', () => ({
+  getDefaultEnrollmentKeyTtlMinutes: () => 720,
+}));
 vi.mock('../services/enrollmentDefaults', () => ({
   assertTtlWithinCap: (...args: [string, number | undefined]) =>
     assertTtlWithinCapMock(...args),
+  getEnrollmentDefaultsForOrg: (orgId: string) => getEnrollmentDefaultsForOrgMock(orgId),
 }));
 
 import { enrollmentKeyRoutes } from './enrollmentKeys';
@@ -248,7 +270,7 @@ function mockInsertCapture(rows: any[]): () => any {
 // The env var is unset in tests, so the literal 43200 (30 days) is the resolved value
 // (the constant is captured at module import — a later env mutation cannot
 // change it).
-const DEFAULT_TTL_MINUTES = 43200;
+const DEFAULT_TTL_MINUTES = 720;
 
 describe('enrollment key routes — list & create', () => {
   let app: Hono;
@@ -741,6 +763,40 @@ describe('enrollment key routes — list & create', () => {
       },
     );
 
+    it('refuses an org Breeze manages with 409 before minting anything', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'managed', code: 'ORG_PROTECTED' } as any);
+      await useOrganizationSiteScope(undefined);
+
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Managed Key' }),
+      });
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses an Add Device parent key in an org Breeze manages with 409', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'managed', code: 'ORG_PROTECTED' } as any);
+      await useOrganizationSiteScope(undefined);
+
+      const res = await app.request('/enrollment-keys/add-device-parent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ siteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+      });
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('allows a restricted organization caller to create a key for an allowed current site', async () => {
       await useOrganizationSiteScope([SITE_A]);
       mockSelectFromWhereLimit([{ id: SITE_A }]);
@@ -843,7 +899,14 @@ describe('enrollment key routes — list & create', () => {
       expect(createAuditLogAsync).toHaveBeenCalledTimes(1);
     });
 
-    it('defaults maxUsage to 1 when the caller omits it', async () => {
+    it('defaults maxUsage to the explicitly configured partner/org device count when the caller omits it (#9616)', async () => {
+      getEnrollmentDefaultsForOrgMock.mockResolvedValueOnce({
+        ttlMinutes: 43200,
+        deviceCount: 10,
+        maxTtlMinutes: 525600,
+        ttlConfigured: false,
+        deviceCountConfigured: true,
+      });
       const created = makeEnrollmentKey();
       const captured = mockInsertCapture([created]);
 
@@ -853,6 +916,19 @@ describe('enrollment key routes — list & create', () => {
         body: JSON.stringify({ name: 'Test Key' }),
       });
 
+      expect(res.status).toBe(201);
+      expect(captured().maxUsage).toBe(10);
+    });
+
+    it('keeps the previous default of 1 when maxUsage is omitted and no partner/org device count is configured (#9616)', async () => {
+      // Resolver reports the 50-device PRODUCT default but deviceCountConfigured=false:
+      // an API caller that never set a count must not get a 50-device key.
+      const captured = mockInsertCapture([makeEnrollmentKey()]);
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Unconfigured count', ttlMinutes: 60 }),
+      });
       expect(res.status).toBe(201);
       expect(captured().maxUsage).toBe(1);
     });
@@ -960,7 +1036,75 @@ describe('enrollment key routes — list & create', () => {
       expect(inserted.expiresAt.getTime()).toBe(explicit.getTime());
     });
 
-    it('falls back to DEFAULT_ENROLLMENT_KEY_TTL_MINUTES when neither ttlMinutes nor expiresAt is sent', async () => {
+    it('rejects an explicit expiresAt that is already in the past (key would be born expired)', async () => {
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Past', expiresAt: new Date(Date.now() - 60_000).toISOString() }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain('Expiry must be in the future');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('does not consult the defaults resolver when maxUsage and ttlMinutes are both explicit, and persists them (#9616)', async () => {
+      getEnrollmentDefaultsForOrgMock.mockClear();
+      const captured = mockInsertCapture([makeEnrollmentKey()]);
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Explicit', maxUsage: 3, ttlMinutes: 60 }),
+      });
+      expect(res.status).toBe(201);
+      expect(getEnrollmentDefaultsForOrgMock).not.toHaveBeenCalled();
+      expect(captured().maxUsage).toBe(3);
+    });
+
+    it('keeps an explicit maxUsage over the resolved device count when only the expiry is omitted (#9616)', async () => {
+      getEnrollmentDefaultsForOrgMock.mockResolvedValueOnce({
+        ttlMinutes: 1440,
+        deviceCount: 10,
+        maxTtlMinutes: 525600,
+        ttlConfigured: true,
+        deviceCountConfigured: true,
+      });
+      const captured = mockInsertCapture([makeEnrollmentKey()]);
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Explicit count', maxUsage: 3 }),
+      });
+      expect(res.status).toBe(201);
+      expect(captured().maxUsage).toBe(3);
+    });
+
+    it('uses the resolved partner/org default TTL when neither ttlMinutes nor expiresAt is sent (#9616)', async () => {
+      getEnrollmentDefaultsForOrgMock.mockResolvedValueOnce({
+        ttlMinutes: 1440,
+        deviceCount: 50,
+        maxTtlMinutes: 525600,
+        ttlConfigured: true,
+        deviceCountConfigured: false,
+      });
+      const getInserted = mockInsertCapture([makeEnrollmentKey()]);
+      const before = Date.now();
+
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Org default TTL' }),
+      });
+
+      const after = Date.now();
+      expect(res.status).toBe(201);
+      const ttlMs = 1440 * 60 * 1000;
+      const inserted = getInserted();
+      expect(inserted.expiresAt.getTime()).toBeGreaterThanOrEqual(before + ttlMs - 50);
+      expect(inserted.expiresAt.getTime()).toBeLessThanOrEqual(after + ttlMs + 50);
+    });
+
+    it('falls back to the deployment default TTL (ENROLLMENT_KEY_DEFAULT_TTL_MINUTES) when no partner/org expiry is configured (#9616)', async () => {
       const getInserted = mockInsertCapture([makeEnrollmentKey()]);
       const before = Date.now();
 
@@ -977,6 +1121,26 @@ describe('enrollment key routes — list & create', () => {
       const ttlMs = DEFAULT_TTL_MINUTES * 60 * 1000;
       expect(inserted.expiresAt.getTime()).toBeGreaterThanOrEqual(before + ttlMs - 50);
       expect(inserted.expiresAt.getTime()).toBeLessThanOrEqual(after + ttlMs + 50);
+    });
+
+    it('clamps the deployment fallback TTL to the partner cap when no expiry default is configured (#9616)', async () => {
+      getEnrollmentDefaultsForOrgMock.mockResolvedValueOnce({
+        ttlMinutes: 43200,
+        deviceCount: 50,
+        maxTtlMinutes: 60,
+        ttlConfigured: false,
+        deviceCountConfigured: false,
+      });
+      const getInserted = mockInsertCapture([makeEnrollmentKey()]);
+      const before = Date.now();
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Capped fallback', maxUsage: 1 }),
+      });
+      expect(res.status).toBe(201);
+      expect(getInserted().expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 60 * 60 * 1000 + 50);
+      expect(getInserted().expiresAt.getTime()).toBeGreaterThanOrEqual(before + 60 * 60 * 1000 - 50);
     });
 
     it('rejects when both ttlMinutes and expiresAt are sent', async () => {

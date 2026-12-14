@@ -126,12 +126,13 @@ export async function notifyCustomerOfOnBehalfAcceptance(res: {
         signature: partner.emailSignature,
       });
       // Own purpose, same partner-branded billing envelope as the quote send: the MSP's
-      // verified sending domain when it has one, else "<Partner> via Breeze";
+      // verified sending domain when it has one, else the company name on EMAIL_FROM;
       // replies land in the MSP's billing inbox — which is the point of
       // "reply to this email".
       await emailService.sendEmail({
         to,
         purpose: 'quote.acceptance_recorded',
+        trigger: 'internal',
         partnerId: res.quote.partnerId,
         partnerName: partner.name ?? null,
         replyTo: partner.billingEmail?.trim() || undefined,

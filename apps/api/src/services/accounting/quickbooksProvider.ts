@@ -3,9 +3,10 @@ import { toMinorUnits } from '@breeze/shared';
 import { runOutsideDbContext } from '../../db';
 import { parseQboFault, qboErrorToProviderError, qboFaultOf } from './quickbooksFault';
 import { adoptFeeEntry, feeEntryDocumentNumber, feeEntryError, feeEntryMarker, findFeeEntry, validateFeeEntry } from './accountingFeeEntry';
-import { AccountingProviderError } from './accountingProviderError';
+import { AccountingCompanyNotConfirmedError, AccountingProviderError } from './accountingProviderError';
 import { withProviderCallSlot } from './accountingRateLimit';
 import { parseRetryAfterMs } from './retryAfter';
+import { capWithSuffix } from './accountingLineDescription';
 import { captureException } from '../sentry';
 import { QBO_CLIENT_ID, QBO_CLIENT_SECRET, QBO_ENVIRONMENT, QBO_REDIRECT_URI } from '../../config/env';
 import type {
@@ -14,6 +15,7 @@ import type {
   AccountingDeletePaymentPayload,
   AccountingEntityMapping,
   AccountingInvoiceLineMapping,
+  AccountingInvoicePushHooks,
   AccountingInvoicePayload,
   AccountingItemPayload,
   AccountingPaymentMethod,
@@ -33,6 +35,7 @@ import type {
   RemoteItem,
   RemoteRef,
 } from './types';
+import { CALLBACK_REALM_ID_PATTERN } from './types';
 import type { AccountingConnection, AccountingEnvironment } from './accountingConnectionService';
 import { parseBreezePaymentMarker } from './accountingPaymentMarker';
 
@@ -41,6 +44,11 @@ const QBO_TOKEN_URL = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer
 const QBO_SCOPE = 'com.intuit.quickbooks.accounting';
 const QBO_API_MINOR_VERSION = '70';
 const QBO_QUERY_PAGE_SIZE = 1000; // QBO hard cap per query page
+/**
+ * #8605: Intuit Invoice reference, SalesItemLine `Description`: "max
+ * character: Max 4000 chars". Applied in UTF-16 units (accountingLineDescription).
+ */
+export const QBO_LINE_DESCRIPTION_MAX = 4000;
 
 /**
  * Abort budget for the OPTIONAL home-currency capture. It is awaited inline in
@@ -108,6 +116,18 @@ function qboApiBase(environment: 'sandbox' | 'production'): string {
   return environment === 'production'
     ? 'https://quickbooks.api.intuit.com'
     : 'https://sandbox-quickbooks.api.intuit.com';
+}
+
+/** The company information path for one company; the id is encoded as a single path segment. */
+export function qboCompanyInfoPath(realmId: string): string {
+  const company = encodeURIComponent(realmId);
+  return `/v3/company/${company}/companyinfo/${company}`;
+}
+
+function assertQboRealmId(realmId: string): void {
+  if (!CALLBACK_REALM_ID_PATTERN.test(realmId)) {
+    throw new AccountingCompanyNotConfirmedError({ provider: 'quickbooks', reason: 'invalid_company_id' });
+  }
 }
 
 interface QboRawAddress {
@@ -596,8 +616,13 @@ export class QuickbooksProvider implements AccountingProvider {
     return this.boundary('QuickBooks item upsert', () => this.upsertItemRaw(conn, item, mapping));
   }
 
-  async pushInvoice(conn: AccountingConnection, invoice: AccountingInvoicePayload, lineMappings: readonly AccountingInvoiceLineMapping[]): Promise<InvoicePushResult> {
-    return this.boundary('QuickBooks invoice push', () => this.pushInvoiceRaw(conn, invoice, lineMappings));
+  async pushInvoice(
+    conn: AccountingConnection,
+    invoice: AccountingInvoicePayload,
+    lineMappings: readonly AccountingInvoiceLineMapping[],
+    hooks: AccountingInvoicePushHooks = {},
+  ): Promise<InvoicePushResult> {
+    return this.boundary('QuickBooks invoice push', () => this.pushInvoiceRaw(conn, invoice, lineMappings, hooks));
   }
 
   async voidInvoice(conn: AccountingConnection, invoice: AccountingVoidInvoicePayload, mapping: AccountingEntityMapping): Promise<InvoiceVoidResult> {
@@ -659,7 +684,69 @@ export class QuickbooksProvider implements AccountingProvider {
   }
 
   private async exchangeCodeRaw(code: string, realmId: string): Promise<ConnectionTokens> {
-    return this.requestTokens('authorization_code', { code, realmId });
+    // Refused before the code is spent: the id goes into the confirmation path.
+    assertQboRealmId(realmId);
+    const tokens = await this.requestTokens('authorization_code', { code, realmId });
+    // The callback's realmId is a query value. Only the provider can say the
+    // grant is for that company, so nothing is returned (and nothing stored)
+    // until it answers a read of that company with the token just issued.
+    await this.confirmCompanyRaw(tokens.accessToken, realmId);
+    return tokens;
+  }
+
+  /**
+   * Read `companyinfo/<realmId>` with `accessToken`. The confirmation relies on
+   * QuickBooks refusing (401/403) a token used for a company it was not issued
+   * for; that answer has not been confirmed against QuickBooks itself. No call
+   * slot: there is no connection row yet, like the token request itself.
+   */
+  private async confirmCompanyRaw(accessToken: string, realmId: string): Promise<void> {
+    assertQboRealmId(realmId);
+    const url = `${qboApiBase(this.connectEnvironment())}${qboCompanyInfoPath(realmId)}?minorversion=${QBO_API_MINOR_VERSION}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('QuickBooks company confirmation timed out')), QBO_PREFERENCES_TIMEOUT_MS);
+    // The deadline covers the body too: headers can arrive and the body stall,
+    // and the OAuth callback waits on this answer.
+    try {
+      await this.confirmCompanyResponseRaw(url, accessToken, controller);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async confirmCompanyResponseRaw(url: string, accessToken: string, controller: AbortController): Promise<void> {
+    const response = await runOutsideDbContext(() =>
+      fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        signal: controller.signal,
+      })
+    );
+
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel().catch(() => {});
+      throw new AccountingCompanyNotConfirmedError({ provider: 'quickbooks', reason: 'refused', httpStatus: response.status });
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw Object.assign(new Error(`QuickBooks company confirmation failed with ${response.status}`), {
+        status: response.status,
+        retryAfterMs: response.status === 429
+          ? parseRetryAfterMs(response.headers.get('retry-after')) ?? 60_000
+          : undefined,
+      });
+    }
+    let parsed: { CompanyInfo?: unknown };
+    try {
+      parsed = await response.json() as { CompanyInfo?: unknown };
+    } catch {
+      // A body cut off by the deadline is a timeout, not an answer.
+      if (controller.signal.aborted) throw controller.signal.reason;
+      parsed = {};
+    }
+    if (!parsed.CompanyInfo || typeof parsed.CompanyInfo !== 'object') {
+      throw new AccountingCompanyNotConfirmedError({ provider: 'quickbooks', reason: 'unexpected_response', httpStatus: response.status });
+    }
   }
 
   private async refreshRaw(refreshToken: string): Promise<ConnectionTokens> {
@@ -729,44 +816,50 @@ export class QuickbooksProvider implements AccountingProvider {
         () => controller.abort(preferencesError(null, 'timed out')),
         QBO_PREFERENCES_TIMEOUT_MS,
       );
-      let response: Response;
+      // The deadline covers the body too: headers can arrive and the body stall.
       try {
-        response = await runOutsideDbContext(() =>
-          fetch(url, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${conn.accessToken}`,
-              Accept: 'application/json',
-            },
-            signal: controller.signal,
-          })
-        );
+        return await this.readRealmPreferencesRaw(url, conn, controller);
       } finally {
         clearTimeout(timer);
       }
-
-      if (!response.ok) {
-        // Sanitized, unlike listRemoteCustomers. The body is never read — but it
-        // must still be discarded, or undici holds the connection open until GC.
-        await response.body?.cancel().catch(() => {});
-        throw preferencesError(response.status, 'failed');
-      }
-
-      // Guarded: a proxy/WAF can answer 200 with an HTML page, and the SyntaxError
-      // from an unguarded .json() embeds a snippet of that body in its message —
-      // which the OAuth callback would hand straight to captureException, defeating
-      // the sanitization above.
-      let parsed: QboRawPreferences;
-      try {
-        parsed = await response.json() as QboRawPreferences;
-      } catch {
-        throw preferencesError(response.status, 'returned a non-JSON body');
-      }
-      return {
-        homeCurrency: mapQboHomeCurrency(parsed),
-        multiCurrencyEnabled: mapQboMultiCurrencyEnabled(parsed),
-      };
     });
+  }
+
+  private async readRealmPreferencesRaw(url: string, conn: AccountingConnection, controller: AbortController): Promise<RealmSettings> {
+    const response = await runOutsideDbContext(() =>
+      fetch(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${conn.accessToken}`,
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      })
+    );
+
+    if (!response.ok) {
+      // Sanitized, unlike listRemoteCustomers. The body is never read — but it
+      // must still be discarded, or undici holds the connection open until GC.
+      await response.body?.cancel().catch(() => {});
+      throw preferencesError(response.status, 'failed');
+    }
+
+    // Guarded: a proxy/WAF can answer 200 with an HTML page, and the SyntaxError
+    // from an unguarded .json() embeds a snippet of that body in its message —
+    // which the OAuth callback would hand straight to captureException, defeating
+    // the sanitization above.
+    let parsed: QboRawPreferences;
+    try {
+      parsed = await response.json() as QboRawPreferences;
+    } catch {
+      // A body cut off by the deadline is a timeout, not a non-JSON answer.
+      if (controller.signal.aborted) throw controller.signal.reason;
+      throw preferencesError(response.status, 'returned a non-JSON body');
+    }
+    return {
+      homeCurrency: mapQboHomeCurrency(parsed),
+      multiCurrencyEnabled: mapQboMultiCurrencyEnabled(parsed),
+    };
   }
 
   private async listRemoteIncomeAccountsRaw(conn: AccountingConnection): Promise<RemoteIncomeAccount[]> {
@@ -936,6 +1029,7 @@ export class QuickbooksProvider implements AccountingProvider {
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
     lineMappings: readonly AccountingInvoiceLineMapping[],
+    hooks: AccountingInvoicePushHooks,
   ): Promise<InvoicePushResult> {
     const mapping = invoice.mapping;
     if (mapping && !mapping.remoteSyncToken) {
@@ -950,8 +1044,16 @@ export class QuickbooksProvider implements AccountingProvider {
         // The wire-time Number() conversion — storage stays a major-unit
         // decimal string (spec §12); QBO wants a JSON number.
         Amount: Number(line.lineTotal),
-        Description: line.description,
+        // #8605: sent verbatim within QuickBooks' 4000-character limit (no
+        // trim, so every fitting description is unchanged). An over-limit one
+        // is truncated before the worked-vs-billed suffix, which stays whole;
+        // previously it was sent whole and QuickBooks refused the invoice.
+        Description: capWithSuffix(line.description, line.descriptionSuffix ?? '', QBO_LINE_DESCRIPTION_MAX),
         SalesItemLineDetail: {
+          // #8605: Intuit SalesItemLineDetail.ServiceDate (optional Date, "Date
+          // when the service is performed"). Present only when the invoice's
+          // frozen line detail shows dates; the date stays out of the text.
+          ...(line.serviceDate ? { ServiceDate: line.serviceDate } : {}),
           ItemRef: itemRef ? { value: itemRef.id } : undefined,
           Qty: Number(line.quantity),
           UnitPrice: Number(line.unitPrice),
@@ -1019,6 +1121,9 @@ export class QuickbooksProvider implements AccountingProvider {
         // attempt that actually succeeded but whose response was lost), so
         // retrying with the same number would loop forever — let QBO assign one.
         if (e.status === 400 && invoice.docNumber && typeof e.body === 'string' && /Duplicate Document Number/i.test(e.body)) {
+          // A retry is a later write than the one the caller checked its
+          // destination for: the caller rechecks it before this one goes out.
+          await hooks.beforeRetry?.();
           return await this.qboRequest<{ Invoice?: QboRawInvoice }>(
             conn,
             invoicePath(!mapping),
@@ -1046,6 +1151,7 @@ export class QuickbooksProvider implements AccountingProvider {
       // there is not about our revision, and a retry could duplicate).
       if (!mapping || !isQboStaleObject(err)) throw err;
       const freshSyncToken = await this.readInvoiceSyncToken(conn, mapping.remoteEntityId);
+      await hooks.beforeRetry?.();
       parsed = await attempt(freshSyncToken);
     }
 

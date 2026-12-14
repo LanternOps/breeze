@@ -16,7 +16,8 @@ import {
   reconcileAutomationRun,
   seedAutomationActionResults,
 } from '../../services/automationActionResults';
-import { getDeviceCascadeDeleteTables, getDeviceOrgDenormalizedTables } from '../../routes/devices/core';
+import { getDeviceOrgDenormalizedTables } from '../../routes/devices/core';
+import { getDeviceCascadeDeleteTables } from '../../services/deviceCascadeTables';
 import { cascadeDeleteOrg, getOrgCascadeDeleteOrder } from '../../services/tenantCascade';
 import { getTenantExportPolicyRegistry } from '../../services/tenantExportPolicyRegistry';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -87,7 +88,7 @@ describe('automation action results', () => {
     expect(getDeviceOrgDenormalizedTables()).toContain('automation_action_results');
     expect(Object.keys(getTenantExportPolicyRegistry().automation_action_results!.columns).sort()).toEqual([
       'action_index', 'action_type', 'agent_run_id', 'command_id', 'completed_at', 'created_at',
-      'deployment_result_id', 'device_id', 'error', 'id', 'message', 'org_id', 'output', 'run_id',
+      'deployment_result_id', 'device_id', 'error', 'failure_notified_at', 'id', 'message', 'org_id', 'output', 'run_id',
       'script_execution_id', 'status', 'terminal_source', 'trigger_key', 'trigger_kind',
       'trigger_ref_id', 'updated_at',
     ].sort());

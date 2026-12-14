@@ -59,7 +59,7 @@ vi.mock('../../middleware/auth', () => ({
   }),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
-  withAuthDbAccessContext: async (_auth: unknown, fn: () => Promise<unknown>) => fn(),
+  withAuthDbAccessContext: vi.fn(async (_auth: unknown, fn: () => Promise<unknown>) => fn()),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
@@ -90,6 +90,10 @@ vi.mock('../../services/aiRemoteToolsPolicy', () => ({
 // seam and the shared run-status resolver (with its cancel-and-fail
 // transaction) all run for real against the mocked db above.
 
+vi.mock('./commandOrgScope', () => ({
+  deviceCommandsInCurrentOrg: vi.fn(async () => ({ type: 'commandOrgScope' })),
+}));
+
 vi.mock('./helpers', () => ({
   SITE_ACCESS_DENIED: Symbol.for('site-access-denied'),
   getDeviceWithOrgAndSiteCheck: getDeviceWithOrgAndSiteCheckMock,
@@ -101,6 +105,8 @@ import { MIN_AGENT_VERSION_SYSTEM_CLEANUP } from '../../services/systemCleanup';
 const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
 const COMMAND_ID = '33333333-3333-4333-8333-333333333333';
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
+const TENANT_INACTIVE_MSG =
+  'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
 
 const modernDevice = { id: DEVICE_ID, orgId: 'org-1', hostname: 'LAB-1', agentVersion: '0.116.0' };
 
@@ -161,6 +167,14 @@ describe('POST /devices/:id/filesystem/system-cleanup/list', () => {
     const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
     expect(res.status).toBe(409);
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 TENANT_INACTIVE when the device\'s organization or partner is not active', async () => {
+    queueCommandForExecutionMock.mockResolvedValue({ error: TENANT_INACTIVE_MSG, refusal: 'tenant_inactive' });
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
 });
 
@@ -293,6 +307,21 @@ describe('POST /devices/:id/filesystem/system-cleanup/run', () => {
     expect(res.status).toBe(500);
     // A `running` row nobody will ever close is worse than no row at all.
     expect(updateMock).toHaveBeenCalled();
+  });
+
+  it('answers 409 TENANT_INACTIVE when the device\'s organization or partner is not active, and still marks the run failed', async () => {
+    const setSpy = vi.fn((_values: unknown) => ({ where: () => Promise.resolve([{ id: RUN_ID }]) }));
+    updateMock.mockReturnValue({ set: setSpy });
+    queueCommandForExecutionMock.mockResolvedValue({ error: TENANT_INACTIVE_MSG, refusal: 'tenant_inactive' });
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ actionIds: ['linux_pkg_cache_clean'] }),
+    });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
 });
 
@@ -435,6 +464,19 @@ describe('POST /devices/:id/filesystem/system-cleanup/run/:cleanupRunId/cancel',
     expect(updateMock.mock.calls[0]![0]).toMatchObject({ id: 'runs.id' });
     expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       action: 'device.filesystem.system_cleanup.cancel',
+      details: { cleanupRunId: RUN_ID, commandId: COMMAND_ID, commandCancelled: true },
+    }));
+  });
+
+  it('records that the command was NOT cancelled when the device had already claimed it (#10161 review)', async () => {
+    selectMock.mockReturnValueOnce(selectReturning([{ id: RUN_ID, deviceId: DEVICE_ID, orgId: 'org-1', kind: 'system', status: 'running', commandId: COMMAND_ID }]));
+    updateReturning([{ id: RUN_ID, commandId: COMMAND_ID }], []); // the command CAS (status = 'pending') matched nothing
+
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/run/${RUN_ID}/cancel`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      details: { cleanupRunId: RUN_ID, commandId: COMMAND_ID, commandCancelled: false },
     }));
   });
 
@@ -521,5 +563,28 @@ describe('system cleanup honours the per-device remote-tools policy', () => {
     const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
     expect(res.status).toBe(404);
     expect(checkDeviceRemoteToolsPolicyMock).not.toHaveBeenCalled();
+  });
+});
+
+// The poll GETs and the cancel POST keep the request's own transaction, so
+// their device check reads in it rather than opening a second pooled one.
+describe('routes that keep the request transaction read in it', () => {
+  it.each([
+    ['GET', `/devices/${DEVICE_ID}/filesystem/system-cleanup/list/${COMMAND_ID}`],
+    ['GET', `/devices/${DEVICE_ID}/filesystem/system-cleanup/run/${RUN_ID}`],
+    ['POST', `/devices/${DEVICE_ID}/filesystem/system-cleanup/run/${RUN_ID}/cancel`],
+  ])('%s %s opens no context of its own', async (method, path) => {
+    const { withAuthDbAccessContext } = await import('../../middleware/auth');
+    vi.mocked(withAuthDbAccessContext).mockClear();
+    await app().request(path, { method });
+    expect(getDeviceWithOrgAndSiteCheckMock).toHaveBeenCalled();
+    expect(withAuthDbAccessContext).not.toHaveBeenCalled();
+  });
+
+  it('the POSTs that own their context still open one', async () => {
+    const { withAuthDbAccessContext } = await import('../../middleware/auth');
+    vi.mocked(withAuthDbAccessContext).mockClear();
+    await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
+    expect(withAuthDbAccessContext).toHaveBeenCalled();
   });
 });

@@ -136,6 +136,13 @@ describe('backupContinuityHandler', () => {
   });
 
   describe('consecutive_failures', () => {
+    it('does not reset or extend a failure streak at a seed checkpoint', async () => {
+      setJobs([{ status: 'failed' }, { status: 'checkpointed' }, { status: 'failed' }]);
+      const result = await backupContinuityHandler.evaluate(
+        { type: 'backup_continuity', check: 'consecutive_failures', failureCount: 3 }, DEVICE_ID
+      );
+      expect(result).toMatchObject({ passed: false, actualValue: 2 });
+    });
     it('passes when the newest N jobs are all failures', async () => {
       setJobs([
         { status: 'failed', startedAt: hoursAgo(1), completedAt: hoursAgo(1) },
@@ -203,6 +210,13 @@ describe('backupContinuityHandler', () => {
   // and streak checks), and it has its own check so an operator can choose to
   // page on it.
   describe('completed_with_errors (#5396)', () => {
+    it('does not let a seed checkpoint hide the last completed run with errors', async () => {
+      setJobs([{ status: 'checkpointed' }, { status: 'completed_with_errors' }]);
+      const result = await backupContinuityHandler.evaluate(
+        { type: 'backup_continuity', check: 'completed_with_errors' }, DEVICE_ID
+      );
+      expect(result.passed).toBe(true);
+    });
     it('counts a completed_with_errors run as a successful backup for no_successful_backup', async () => {
       setJobs([
         { status: 'completed_with_errors', startedAt: hoursAgo(2), completedAt: hoursAgo(2) },

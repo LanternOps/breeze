@@ -16,12 +16,14 @@ import {
   policyIdSchema,
 } from './schemas';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../../services/permissions';
+import { withoutObservedStateValues } from '../../services/complianceRuleResults';
 import {
   getPagination,
   ensureOrgAccess,
   getPolicyWithOrgCheck,
   automationPolicyOwnershipCondition,
   getPolicyComplianceMap,
+  getDistinctDeviceCompliance,
   complianceSiteCondition,
   buildComplianceSummary,
   extractViolationsFromComplianceDetails,
@@ -332,17 +334,6 @@ complianceRoutes.get(
     // Merge all policies for summary
     const allPolicies = [...policies, ...configPolicyEntries];
 
-    const overall = allPolicies.reduce(
-      (acc, policy) => {
-        acc.total += policy.compliance.total;
-        acc.compliant += policy.compliance.compliant;
-        acc.nonCompliant += policy.compliance.nonCompliant;
-        acc.unknown += policy.compliance.unknown;
-        return acc;
-      },
-      { total: 0, compliant: 0, nonCompliant: 0, unknown: 0 }
-    );
-
     // --- Non-compliant devices: legacy ---
     const policyIdSet = new Set(policyIds);
     let nonCompliantDevices: Array<{
@@ -490,6 +481,15 @@ complianceRoutes.get(
       }
     }
 
+    // Device-level overview: every device counted once at its worst status
+    // across all policies (#8967). Per-policy `compliance` entries above stay
+    // per-policy observations.
+    const overall = await getDistinctDeviceCompliance(
+      policyIds,
+      configFeatureLinkIds,
+      perms?.allowedSiteIds
+    );
+
     const complianceOverview = {
       compliant: overall.compliant,
       non_compliant: overall.nonCompliant,
@@ -590,7 +590,7 @@ complianceRoutes.get(
         configItemName: row.configItemName,
         deviceId: row.deviceId,
         status: row.status,
-        details: row.details,
+        details: withoutObservedStateValues(row.details),
         lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
         remediationAttempts: row.remediationAttempts,
         updatedAt: row.updatedAt?.toISOString() ?? null,
@@ -736,7 +736,7 @@ complianceRoutes.get(
         });
 
       return c.json({
-        data: rows,
+        data: rows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
         pagination: { page, limit, total },
         overall,
         trend: [],
@@ -962,7 +962,7 @@ complianceRoutes.get(
       });
 
     return c.json({
-      data: configRows,
+      data: configRows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
       pagination: { page, limit, total: configTotal },
       overall: configOverall,
       trend: [],

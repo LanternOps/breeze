@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { AiConnectionDto, AiModelsSnapshotDto } from '@breeze/shared';
 import ConnectionDrawer from './ConnectionDrawer';
+import { jobFingerprint, useJobPoll } from './useJobPoll';
 import ResidencySwitch from './ResidencySwitch';
 import { ADDABLE_CONNECTION_KINDS, ADD_KIND_LABEL_KEYS, ADD_KIND_TEST_IDS, type AddableConnectionKind } from './connectionForms/connectionKinds';
 import { resolvedFormattingLocale } from '../../../lib/i18n/format';
@@ -70,15 +71,17 @@ function relativeTime(iso: string): string {
 export default function ConnectionsCard({
   snapshot,
   onChanged,
+  onPoll,
 }: {
   snapshot: AiModelsSnapshotDto;
   onChanged: () => void | Promise<void>;
+  /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
+  onPoll?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
+  const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? onChanged);
   const [drawer, setDrawer] = useState<DrawerState>({ mode: 'closed' });
   const [chooserOpen, setChooserOpen] = useState(false);
-  // compat_uq: one Anthropic-dialect (BYOK or catalog) connection per partner.
-  const hasCompatConnection = snapshot.connections.some((c) => c.id !== null && (c.kind === 'anthropic_byok' || c.kind === 'catalog'));
   const modelCount = (id: string | null) => snapshot.offerings.filter((o) => o.connectionId === id).length;
   const editing = drawer.mode === 'edit' ? snapshot.connections.find((c) => c.id === drawer.id) ?? null : null;
 
@@ -103,22 +106,17 @@ export default function ConnectionsCard({
             </button>
             {chooserOpen && (
               <div data-testid="ai-connection-add-chooser" className="absolute right-0 z-10 mt-1 w-64 space-y-1 rounded-md border bg-background p-2 shadow-md">
-                {ADDABLE_CONNECTION_KINDS.map((k) => {
-                  const unavailable = k === 'anthropic_byok' && hasCompatConnection;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      data-testid={ADD_KIND_TEST_IDS[k]}
-                      disabled={unavailable}
-                      onClick={() => { setChooserOpen(false); setDrawer({ mode: 'create', kind: k }); }}
-                      className="block w-full rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <span className="block font-medium">{t(/* i18n-dynamic */ ADD_KIND_LABEL_KEYS[k])}</span>
-                      {unavailable && <span className="block text-xs text-muted-foreground">{t('aiModels.connections.alreadyConnected')}</span>}
-                    </button>
-                  );
-                })}
+                {ADDABLE_CONNECTION_KINDS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    data-testid={ADD_KIND_TEST_IDS[k]}
+                    onClick={() => { setChooserOpen(false); setDrawer({ mode: 'create', kind: k }); }}
+                    className="block w-full rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+                  >
+                    <span className="block font-medium">{t(/* i18n-dynamic */ ADD_KIND_LABEL_KEYS[k])}</span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -207,11 +205,11 @@ export default function ConnectionsCard({
 
       {drawer.mode === 'create' && (
         <ConnectionDrawer connection={null} initialKind={drawer.kind} catalog={snapshot.catalog} catalogEnabled={snapshot.catalogEnabled}
-          onClose={() => setDrawer({ mode: 'closed' })} onSaved={onChanged} />
+          onClose={() => setDrawer({ mode: 'closed' })} onSaved={onChanged} onJobQueued={pollForJob} />
       )}
       {drawer.mode === 'edit' && editing && (
         <ConnectionDrawer key={editing.id} connection={editing} catalog={snapshot.catalog} catalogEnabled={snapshot.catalogEnabled}
-          onClose={() => setDrawer({ mode: 'closed' })} onSaved={onChanged} />
+          onClose={() => setDrawer({ mode: 'closed' })} onSaved={onChanged} onJobQueued={pollForJob} />
       )}
     </section>
   );

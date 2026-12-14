@@ -10,8 +10,7 @@ import MfaPolicyOffBanner from '../components/auth/MfaPolicyOffBanner';
 import AuthOverlay from '../components/auth/AuthOverlay';
 import AdminSessionManager from '../components/auth/AdminSessionManager';
 import AccountInactiveGuard from '../components/auth/AccountInactiveGuard';
-import AiChatSidebar from '../components/ai/AiChatSidebar';
-import HelpPanel from '../components/help/HelpPanel';
+import DockShell from '../components/layout/DockShell';
 import GlobalShortcuts from '../components/layout/GlobalShortcuts';
 import OnboardingTour from '../components/onboarding/OnboardingTour';
 import ToastContainer from '../components/shared/Toast';
@@ -29,7 +28,7 @@ const currentPath = Astro.url.pathname;
 const getAccentClass = (path: string): string => {
   if (path.startsWith('/organizations')) return 'bg-primary';
   if (path.startsWith('/devices') || path.startsWith('/fleet') || path.startsWith('/remote')) return 'bg-primary';
-  if (path.startsWith('/security') || path.startsWith('/cis-hardening') || path.startsWith('/audit-baselines') || path.startsWith('/sensitive-data') || path.startsWith('/ai-risk')) return 'bg-warning';
+  if (path.startsWith('/security') || path.startsWith('/cis-hardening') || path.startsWith('/audit-baselines') || path.startsWith('/sensitive-data')) return 'bg-warning';
   if (path.startsWith('/alerts')) return 'bg-destructive';
   if (path.startsWith('/tickets')) return 'bg-primary/70';
   if (path.startsWith('/billing')) return 'bg-success/70';
@@ -37,7 +36,7 @@ const getAccentClass = (path: string): string => {
   if (path.startsWith('/settings') || path.startsWith('/admin')) return 'bg-muted-foreground/30';
   if (path.startsWith('/reports') || path.startsWith('/analytics') || path.startsWith('/audit') || path.startsWith('/logs')) return 'bg-primary/50';
   if (path.startsWith('/monitoring') || path.startsWith('/snmp') || path.startsWith('/peripherals')) return 'bg-warning/70';
-  if (path.startsWith('/workspace')) return 'bg-primary/70';
+  if (path.startsWith('/wisp') || path.startsWith('/workspace') || path.startsWith('/ai/wisp') || path.startsWith('/ai/chat') || path.startsWith('/ai-risk')) return 'bg-primary/70';
   return '';
 };
 const accentClass = getAccentClass(currentPath);
@@ -69,8 +68,7 @@ const accentClass = getAccentClass(currentPath);
       </main>
     </div>
   </div>
-  <AiChatSidebar client:load transition:persist />
-  <HelpPanel client:load transition:persist />
+  <DockShell client:load transition:persist />
   {/* Keyboard shortcuts (g-chords, /, ?, [), the recents recorder and the
       shortcuts cheat sheet — see GlobalShortcuts.tsx. */}
   <GlobalShortcuts client:load transition:persist />

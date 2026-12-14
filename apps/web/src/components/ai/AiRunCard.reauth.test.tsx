@@ -1,0 +1,230 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * #13279: a critical (L4) approve needs a fresh account re-authentication (the
+ * account password or an authenticator code) on top of the approver-device
+ * proof. The run card's inline step approvals had no field for it, so a
+ * critical step could only be approved from the Approvals page. Each step now
+ * asks for it in place once the server says it is needed.
+ */
+
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+const decideIntentApproval = vi.hoisted(() => vi.fn());
+const showToast = vi.hoisted(() => vi.fn());
+const authState = vi.hoisted(() => ({
+  user: null as null | { mfaEnabled: boolean; mfaMethod: string | null; totpEnrolled?: boolean; hasPassword?: boolean },
+}));
+
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth,
+  useAuthStore: Object.assign((select: (state: typeof authState) => unknown) => select(authState), {
+    getState: () => authState,
+  }),
+  fetchAndApplyPreferences: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/intentApprovals', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/intentApprovals')>()),
+  decideIntentApproval,
+}));
+vi.mock('@/components/shared/Toast', () => ({ showToast }));
+
+import AiRunCard from './AiRunCard';
+import { ActionError } from '@/lib/runAction';
+
+const RUN = '11111111-1111-4111-8111-111111111111';
+
+const intent = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  status: 'pending_approval',
+  actionName: `tool_${id}`,
+  approvalScope: 'four_eyes',
+  decidedVia: null,
+  actionLabel: `Label ${id}`,
+  approvalRequestId: `req-${id}`,
+  ...over,
+});
+const awaiting = (intents: unknown[]) => ({
+  ok: true,
+  json: async () => ({
+    data: { id: RUN, status: 'awaiting_approval', summary: null, computeCents: 0, costCents: 0, artifacts: [], intents },
+  }),
+});
+
+const REAUTH_REQUIRED = () => new ActionError('reauth_required', 401, undefined, { error: 'reauth_required' });
+const CREDENTIALS_REFUSED = () =>
+  new ActionError('Invalid credentials', 401, 'invalid_credentials', {
+    error: 'Invalid credentials',
+    message: 'Invalid credentials',
+    code: 'invalid_credentials',
+  });
+const PASSWORD_THROTTLED = () =>
+  new ActionError('Too many attempts', 429, undefined, {
+    error: 'Too many attempts',
+    message: 'Too many attempts',
+    retryAfter: 300,
+  });
+
+function sendThenReject(err: unknown) {
+  decideIntentApproval.mockImplementationOnce(async (...args: unknown[]) => {
+    (args[4] as { onCodeSent?: () => void } | undefined)?.onCodeSent?.();
+    throw err;
+  });
+}
+function sendThenResolve(outcome: string) {
+  decideIntentApproval.mockImplementationOnce(async (...args: unknown[]) => {
+    (args[4] as { onCodeSent?: () => void } | undefined)?.onCodeSent?.();
+    return outcome;
+  });
+}
+const lastOpts = () => decideIntentApproval.mock.calls.at(-1)?.[4] as Record<string, unknown> | undefined;
+
+async function renderCard() {
+  render(<AiRunCard runId={RUN} initialStatus="running" run={undefined} />);
+  await screen.findByTestId('ai-run-card-step-approve-a');
+}
+async function openReauthField() {
+  decideIntentApproval.mockRejectedValueOnce(REAUTH_REQUIRED());
+  fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+  await screen.findByTestId('approval-reauth-field-a');
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  decideIntentApproval.mockReset();
+  decideIntentApproval.mockResolvedValue('decided');
+  fetchWithAuth.mockResolvedValue(awaiting([intent('a'), intent('b')]));
+  authState.user = { mfaEnabled: true, mfaMethod: 'totp', totpEnrolled: true, hasPassword: true };
+});
+
+describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
+  it('a non-critical approve shows no field and sends no password or code', async () => {
+    await renderCard();
+    expect(screen.queryByTestId('approval-reauth-field-a')).toBeNull();
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() => expect(decideIntentApproval).toHaveBeenCalledTimes(1));
+    expect(decideIntentApproval).toHaveBeenLastCalledWith('req-a', 'approve', undefined, 'four_eyes', expect.any(Object));
+    expect(lastOpts()?.reauthPassword).toBeUndefined();
+    expect(lastOpts()?.mfaCode).toBeUndefined();
+    expect(lastOpts()?.reauthRequiredMessage).toMatch(/critical request.*password or a code/i);
+    expect(screen.queryByTestId('approval-reauth-field-a')).toBeNull();
+  });
+
+  it('reauth_required asks for the password on that step only; the retry sends it and succeeds', async () => {
+    await renderCard();
+    await openReauthField();
+    expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/critical request/i);
+    expect(screen.queryByTestId('approval-reauth-field-b')).toBeNull();
+    expect(screen.getByTestId('ai-run-card-step-approve-a')).toBeDisabled();
+    expect(screen.getByTestId('ai-run-card-step-approve-b')).not.toBeDisabled();
+
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'hunter2' } });
+    // The next poll no longer lists step a.
+    fetchWithAuth.mockResolvedValue(awaiting([intent('b'), intent('a', { status: 'approved' })]));
+    sendThenResolve('decided');
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+
+    await waitFor(() => expect(decideIntentApproval).toHaveBeenCalledTimes(2));
+    expect(decideIntentApproval).toHaveBeenLastCalledWith(
+      'req-a',
+      'approve',
+      undefined,
+      'four_eyes',
+      expect.objectContaining({ reauthPassword: 'hunter2' }),
+    );
+    expect(lastOpts()?.mfaCode).toBeUndefined();
+    await waitFor(() => expect(screen.queryByTestId('ai-run-card-step-approve-a')).toBeNull());
+    expect(screen.queryByTestId('approval-reauth-field-a')).toBeNull();
+  });
+
+  it('switching to the authenticator code sends it as the code, and it is cleared once sent', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.click(screen.getByTestId('approval-reauth-switch-a'));
+    fireEvent.change(screen.getByTestId('approval-reauth-code-a'), { target: { value: '123456' } });
+    sendThenResolve('decided');
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() => expect(decideIntentApproval).toHaveBeenCalledTimes(2));
+    expect(lastOpts()).toEqual(expect.objectContaining({ mfaCode: '123456' }));
+    expect(lastOpts()?.reauthPassword).toBeUndefined();
+    // Still listed (the poll has not caught up): the field holds nothing.
+    await waitFor(() => expect(screen.queryByTestId('approval-reauth-field-a')).toBeNull());
+  });
+
+  it('a wrong password says so and is cleared', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'wrong' } });
+    sendThenReject(CREDENTIALS_REFUSED());
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/password was not accepted/i),
+    );
+    expect(screen.getByTestId('approval-reauth-password-a')).toHaveValue('');
+  });
+
+  it('a wrong code says so and is cleared', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.click(screen.getByTestId('approval-reauth-switch-a'));
+    fireEvent.change(screen.getByTestId('approval-reauth-code-a'), { target: { value: '000000' } });
+    sendThenReject(CREDENTIALS_REFUSED());
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/code was not accepted/i),
+    );
+    expect(screen.getByTestId('approval-reauth-code-a')).toHaveValue('');
+  });
+
+  it('too many password attempts shows the lockout copy', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'pw' } });
+    sendThenReject(PASSWORD_THROTTLED());
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/too many password attempts/i),
+    );
+  });
+
+  it('an expired request shows the expiry copy and clears the password', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'pw' } });
+    sendThenReject(new ActionError('expired', 410, undefined, { error: 'expired' }));
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/expired before it could be decided/i),
+    );
+    expect(screen.queryByTestId('approval-reauth-password-a')?.getAttribute('value') ?? '').toBe('');
+  });
+
+  it('a refused proof after the password was sent says so on the step, and the password is gone', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'pw' } });
+    sendThenReject(new ActionError('assertion_failed', 401, undefined, { error: 'assertion_failed' }));
+    fireEvent.click(screen.getByTestId('ai-run-card-step-approve-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/failed to submit/i),
+    );
+    expect(screen.getByTestId('approval-reauth-password-a')).toHaveValue('');
+  });
+
+  it('typing a new password clears the last refusal', async () => {
+    await renderCard();
+    await openReauthField();
+    expect(screen.getByTestId('ai-run-card-step-error-a')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'p' } });
+    expect(screen.queryByTestId('ai-run-card-step-error-a')).toBeNull();
+  });
+
+  it('deny never carries the typed password', async () => {
+    await renderCard();
+    await openReauthField();
+    fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByTestId('ai-run-card-step-deny-a'));
+    await waitFor(() => expect(decideIntentApproval).toHaveBeenCalledTimes(2));
+    expect(decideIntentApproval).toHaveBeenLastCalledWith('req-a', 'deny', undefined, 'four_eyes');
+  });
+});

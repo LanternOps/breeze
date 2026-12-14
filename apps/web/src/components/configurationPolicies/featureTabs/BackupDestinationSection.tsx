@@ -1,15 +1,22 @@
+import { useFeatureReadOnly } from "./featureEditing";
 import {
   CheckCircle2,
   Cloud,
   Loader2,
   Lock,
+  MinusCircle,
   Pencil,
   Plus,
   Server,
   Shield,
   XCircle,
 } from "lucide-react";
-import { deriveS3RegionFromEndpoint } from "@breeze/shared";
+import {
+  BACKUP_DESTINATION_PREFIX_MAX_LENGTH,
+  type BackupDestinationPrefixInvalidReason,
+  deriveS3RegionFromEndpoint,
+  normalizeBackupDestinationPrefix,
+} from "@breeze/shared";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { i18n } from "@/lib/i18n";
 import { ToggleRow, FieldError } from "./backupTabPrimitives";
@@ -84,9 +91,44 @@ export const emptyConfigForm: ConfigFormState = {
   isDefault: false,
 };
 
+// ── Key prefix validation (#7081) ──────────────────────────────────────────────
+// An S3 destination's prefix relocates its new snapshots to
+// `<prefix>/snapshots/`. The rules are the shared validator's, the same ones
+// the API applies on save and at backup time.
+function prefixReasonMessage(reason: BackupDestinationPrefixInvalidReason): string {
+  switch (reason) {
+    case "too_long":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.backupTab.keyPrefixInvalidTooLong",
+        { max: BACKUP_DESTINATION_PREFIX_MAX_LENGTH },
+      );
+    case "empty_or_dot_segment":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.backupTab.keyPrefixInvalidSegment",
+      );
+    case "reserved_segment":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.backupTab.keyPrefixInvalidReserved",
+      );
+    case "unsafe_characters":
+    case "not_a_string":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.backupTab.keyPrefixInvalidCharacters",
+      );
+  }
+}
+
+/** The form's key-prefix error, localized; null when valid or not an S3 destination. */
+export function destinationPrefixError(form: ConfigFormState): string | null {
+  if (form.provider !== "s3") return null;
+  const result = normalizeBackupDestinationPrefix(form.prefix);
+  return result.ok ? null : prefixReasonMessage(result.reason);
+}
+
 export type DestinationMode = "select" | "create" | "edit";
 
-export type TestStatus = "idle" | "testing" | "success" | "failed";
+/** "unsupported": the server does not test this destination (not a failure). */
+export type TestStatus = "idle" | "testing" | "success" | "failed" | "unsupported";
 
 // ── Capability helpers (also used by the Protection section) ───────────────────
 export function getObjectLockCapability(config?: BackupConfig | null) {
@@ -135,7 +177,7 @@ export function capabilitySummary(config?: BackupConfig | null): string {
 
 const PROVIDER_LABELS: Record<string, string> = {
   s3: "Amazon S3",
-  local: "Local / NAS",
+  local: "Local disk",
 };
 
 export function providerLabel(provider: string): string {
@@ -177,6 +219,8 @@ function DestinationCard({
   onTest: () => void;
   testStatus: TestStatus;
 }) {
+  // A read-only viewer (#12469) gets no Edit or Test: Test writes a result.
+  const readOnly = useFeatureReadOnly();
   const detailLine =
     config.provider === "s3"
       ? [config.details.bucket, config.details.region]
@@ -261,7 +305,7 @@ function DestinationCard({
             {objectLockText(config)}
           </span>
         </span>
-        {selected && (
+        {selected && !readOnly && (
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -269,6 +313,7 @@ function DestinationCard({
                 e.preventDefault();
                 onEdit();
               }}
+              data-feature-dirty-ignore
               className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition hover:bg-muted"
             >
               <Pencil className="h-3 w-3" />
@@ -280,6 +325,7 @@ function DestinationCard({
                 e.preventDefault();
                 onTest();
               }}
+              data-feature-dirty-ignore
               disabled={testStatus === "testing"}
               className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition hover:bg-muted disabled:opacity-50"
             >
@@ -291,6 +337,9 @@ function DestinationCard({
               )}
               {testStatus === "failed" && (
                 <XCircle className="h-3 w-3 text-destructive" />
+              )}
+              {testStatus === "unsupported" && (
+                <MinusCircle className="h-3 w-3 text-muted-foreground" />
               )}
               {testStatus === "idle" && <Shield className="h-3 w-3" />}
               {testStatus === "testing"
@@ -305,7 +354,11 @@ function DestinationCard({
                     ? i18n.t(
                         "policies:configurationPolicies.featureTabs.backupTab.failed2",
                       )
-                    : i18n.t(
+                    : testStatus === "unsupported"
+                      ? i18n.t(
+                          "policies:configurationPolicies.featureTabs.backupTab.notTestedHere",
+                        )
+                      : i18n.t(
                         "policies:configurationPolicies.featureTabs.backupTab.test",
                       )}
             </button>
@@ -355,8 +408,12 @@ export default function BackupDestinationSection({
     defaultName: string | null;
   };
 }) {
+  // A read-only viewer (#12469) gets no New destination: it opens a form whose
+  // save creates a destination.
+  const readOnly = useFeatureReadOnly();
   const selectedConfig = configs.find((c) => c.id === selectedConfigId);
   const showForm = mode === "create" || mode === "edit";
+  const prefixError = showForm ? destinationPrefixError(form) : null;
 
   if (configsLoading) {
     return (
@@ -385,6 +442,23 @@ export default function BackupDestinationSection({
               "policies:configurationPolicies.featureTabs.backupTab.noDestinationsBody",
             )}
           </p>
+          {/* The grid's "New destination" tile only renders when destinations
+              exist, so the empty state needs its own create action — without
+              it an org with zero destinations has no way to make one (#8152). */}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onStartCreate}
+              data-feature-dirty-ignore
+              data-testid="backup-destination-empty-create"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition hover:border-primary/40 hover:text-primary"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.backupTab.newDestination",
+              )}
+            </button>
+          )}
         </div>
       )}
 
@@ -443,16 +517,19 @@ export default function BackupDestinationSection({
               testStatus={config.id === selectedConfigId ? testStatus : "idle"}
             />
           ))}
-          <button
-            type="button"
-            onClick={onStartCreate}
-            className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-md border border-dashed p-3 text-sm text-muted-foreground transition hover:border-primary/40 hover:text-primary"
-          >
-            <Plus className="h-4 w-4" />
-            {i18n.t(
-              "policies:configurationPolicies.featureTabs.backupTab.newDestination",
-            )}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onStartCreate}
+              data-feature-dirty-ignore
+              className="flex min-h-24 flex-col items-center justify-center gap-1 rounded-md border border-dashed p-3 text-sm text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+            >
+              <Plus className="h-4 w-4" />
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.backupTab.newDestination",
+              )}
+            </button>
+          )}
         </div>
       )}
 
@@ -547,10 +624,10 @@ export default function BackupDestinationSection({
                     {
                       value: "local" as const,
                       label: i18n.t(
-                        "policies:configurationPolicies.featureTabs.backupTab.localNetworkPath",
+                        "policies:configurationPolicies.featureTabs.backupTab.localDiskDestination",
                       ),
                       description: i18n.t(
-                        "policies:configurationPolicies.featureTabs.backupTab.localDiskNASOrUNCShare",
+                        "policies:configurationPolicies.featureTabs.backupTab.localDiskOnDeviceDescription",
                       ),
                       icon: Server,
                     },
@@ -697,13 +774,19 @@ export default function BackupDestinationSection({
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.backupsBreeze",
                     )}
+                    aria-invalid={prefixError ? true : undefined}
+                    aria-describedby="backup-destination-prefix-help"
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
-                  <p className="mt-1 chart-legend-xs text-muted-foreground">
+                  <p
+                    id="backup-destination-prefix-help"
+                    className="mt-1 chart-legend-xs text-muted-foreground"
+                  >
                     {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.keyPrefixForOrganizingObjectsInThe",
+                      "policies:configurationPolicies.featureTabs.backupTab.keyPrefixHelp",
                     )}
                   </p>
+                  <FieldError message={prefixError ?? undefined} />
                 </div>
                 <div>
                   <label className="text-xs text-muted-foreground">
@@ -758,13 +841,13 @@ export default function BackupDestinationSection({
                 value={form.localPath}
                 onChange={(e) => onFormChange({ localPath: e.target.value })}
                 placeholder={i18n.t(
-                  "policies:configurationPolicies.featureTabs.backupTab.varBackupsBreezeOrNasBackups",
+                  "policies:configurationPolicies.featureTabs.backupTab.localPathExample",
                 )}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <p className="mt-1 chart-legend-xs text-muted-foreground">
                 {i18n.t(
-                  "policies:configurationPolicies.featureTabs.backupTab.localDiskPathMountedNASOrUNC",
+                  "policies:configurationPolicies.featureTabs.backupTab.localPathAttachedDiskHelp",
                 )}
               </p>
               <FieldError message={fieldErrors.localPath} />

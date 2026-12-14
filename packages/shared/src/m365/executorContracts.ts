@@ -1,17 +1,8 @@
 import { z } from 'zod';
+import { MICROSOFT_GRAPH_RESOURCE_APPLICATION_ID } from './profiles';
 
 const guidSchema = z.string().guid();
 const timestampSchema = z.string().datetime({ offset: true });
-
-export const completeConsentRequestSchema = z.object({
-  correlationId: guidSchema,
-  consentAttemptId: guidSchema,
-  tenantHint: guidSchema,
-  authorizationCode: z.string().min(1).max(8192),
-  codeVerifier: z.string().min(43).max(128),
-  nonce: z.string().min(1).max(512),
-  redirectUri: z.string().url().max(2048),
-}).strict();
 
 export const retestRequestSchema = z.object({
   correlationId: guidSchema,
@@ -80,11 +71,40 @@ const verifiedResultFields = {
   verifiedAt: timestampSchema,
 } as const;
 
-const completeReconciliationFields = {
+/**
+ * A grant observed through the Graph token fallback (#12085): a Microsoft
+ * Graph role whose id is the manifest's (required roles) or unresolved (any
+ * other role, `appRoleId: null`). The value is always present.
+ */
+export const graphTokenRoleAssignmentSchema = z.object({
+  resourceApplicationId: z.literal(MICROSOFT_GRAPH_RESOURCE_APPLICATION_ID),
+  appRoleId: guidSchema.nullable(),
+  value: z.string().min(1),
+}).strict();
+
+const exactReconciliationFields = {
   grantReconciliation: z.literal('complete'),
+  // Optional only for deploy skew: an executor built before #12085 omits it,
+  // and such an executor only ever read the exact inventory. Every current
+  // executor sends it. graph_token_only (below) always requires it.
+  grantReconciliationMode: z.literal('exact').optional(),
   observedGrants: z.array(canonicalAppRoleAssignmentSchema),
   missingGrants: z.array(canonicalAppRoleAssignmentSchema),
   unexpectedGrants: z.array(canonicalAppRoleAssignmentSchema),
+  grantsVerifiedAt: timestampSchema,
+} as const;
+
+/**
+ * Complete for Microsoft Graph only: the appRoleAssignments read was denied,
+ * so app roles on other resources were not checked. Missing grants always
+ * come from the manifest and keep their ids.
+ */
+const graphTokenOnlyReconciliationFields = {
+  grantReconciliation: z.literal('complete'),
+  grantReconciliationMode: z.literal('graph_token_only'),
+  observedGrants: z.array(graphTokenRoleAssignmentSchema),
+  missingGrants: z.array(canonicalAppRoleAssignmentSchema),
+  unexpectedGrants: z.array(graphTokenRoleAssignmentSchema),
   grantsVerifiedAt: timestampSchema,
 } as const;
 
@@ -102,33 +122,19 @@ const executorFailureResultSchema = z.object({
   errorCode: executorFailureCodeSchema,
 }).strict();
 
-const completeConsentVerifiedResultSchema = z.discriminatedUnion('grantReconciliation', [
+const retestVerifiedResultSchema = z.union([
   z.object({
     ...verifiedResultFields,
-    administratorObjectId: guidSchema,
-    ...completeReconciliationFields,
+    ...exactReconciliationFields,
   }).strict(),
   z.object({
     ...verifiedResultFields,
-    administratorObjectId: guidSchema,
-    ...unavailableReconciliationFields,
-  }).strict(),
-]);
-
-const retestVerifiedResultSchema = z.discriminatedUnion('grantReconciliation', [
-  z.object({
-    ...verifiedResultFields,
-    ...completeReconciliationFields,
+    ...graphTokenOnlyReconciliationFields,
   }).strict(),
   z.object({
     ...verifiedResultFields,
     ...unavailableReconciliationFields,
   }).strict(),
-]);
-
-export const completeConsentResultSchema = z.union([
-  completeConsentVerifiedResultSchema,
-  executorFailureResultSchema,
 ]);
 
 export const retestResultSchema = z.union([
@@ -136,11 +142,9 @@ export const retestResultSchema = z.union([
   executorFailureResultSchema,
 ]);
 
-export type CompleteConsentRequest = z.infer<typeof completeConsentRequestSchema>;
 export type RetestRequest = z.infer<typeof retestRequestSchema>;
 export type VerifyConsentIdentityRequest = z.infer<typeof verifyConsentIdentityRequestSchema>;
 export type VerifyConsentIdentityResult = z.infer<typeof verifyConsentIdentityResultSchema>;
 export type IdentityFailureCode = z.infer<typeof identityFailureCodeSchema>;
 export type ExecutorFailureCode = z.infer<typeof executorFailureCodeSchema>;
-export type CompleteConsentResult = z.infer<typeof completeConsentResultSchema>;
 export type RetestResult = z.infer<typeof retestResultSchema>;

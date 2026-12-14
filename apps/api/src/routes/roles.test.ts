@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { roleRoutes } from './roles';
 
@@ -108,6 +108,45 @@ function mockOrgTypeLookup(type: 'customer' | 'quick_support' = 'customer') {
       where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ type }]) })
     })
   } as any);
+}
+
+// #9600 depth-bound tests. Serves every db.select by chain shape:
+//   - `.where().limit()` role-row reads: the queued `leadRows` first (the
+//     route's own role / parent lookups), then an inheritance chain of
+//     `chainLength` roles, repeating for each lineage walk;
+//   - an awaited `.where()` (children of a role): a linear subtree
+//     `subtreeHeight` deep, repeating for each traversal;
+//   - `.innerJoin().where()` grant reads: none.
+function mockInheritanceTopology(opts: { leadRows: unknown[]; chainLength: number; subtreeHeight: number }) {
+  const lead = [...opts.leadRows];
+  let hop = 0;
+  let level = 0;
+  const nextRoleRow = () => {
+    if (lead.length > 0) return [lead.shift()];
+    const i = hop++ % opts.chainLength;
+    return [{
+      name: `Ancestor ${i}`,
+      scope: 'partner',
+      partnerId: 'partner-123',
+      orgId: null,
+      isSystem: false,
+      parentRoleId: i === opts.chainLength - 1 ? null : `ancestor-${hop}`
+    }];
+  };
+  const nextChildren = () => {
+    const i = level++ % (opts.subtreeHeight + 1);
+    return i < opts.subtreeHeight ? [{ id: `descendant-${level}` }] : [];
+  };
+  vi.mocked(db.select).mockImplementation((() => ({
+    from: () => ({
+      where: () => ({
+        limit: () => Promise.resolve(nextRoleRow()),
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+          Promise.resolve(nextChildren()).then(resolve, reject)
+      }),
+      innerJoin: () => ({ where: () => Promise.resolve([]) })
+    })
+  })) as any);
 }
 
 describe('role routes', () => {
@@ -435,6 +474,158 @@ describe('role routes', () => {
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
     });
 
+    // #9600: inheritance now grants the parent's permissions at runtime, so the
+    // parent must be a global template or the caller's own tenant's role. An
+    // is_system row owned by ANOTHER partner used to pass on is_system alone.
+    it('refuses an is_system parent role that is owned by another partner', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                id: '33333333-3333-4333-8333-333333333333',
+                scope: 'partner',
+                isSystem: true,
+                partnerId: 'partner-other',
+                orgId: null
+              }
+            ])
+          })
+        })
+      } as any);
+
+      const res = await app.request('/roles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Borrowed',
+          parentRoleId: '33333333-3333-4333-8333-333333333333',
+          permissions: []
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('Parent role not accessible');
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('refuses a parent whose own inheritance chain is already at the depth limit', async () => {
+      const { MAX_ROLE_INHERITANCE_DEPTH } = await import('../services/roleInheritance');
+      const parentId = '44444444-4444-4444-8444-444444444444';
+      let validated = false;
+      let ancestor = 0;
+      const defaultSelect = vi.mocked(db.select).getMockImplementation()!;
+      // validateParentRole reads the parent first; every later role-row read
+      // is a hop of the lineage walk and always has a further (unique) parent,
+      // so the walk only stops at the depth bound. Grant reads return none.
+      vi.mocked(db.select).mockImplementation((() => ({
+        from: () => ({
+          where: () => ({
+            limit: () => {
+              if (!validated) {
+                validated = true;
+                return Promise.resolve([
+                  { id: parentId, scope: 'partner', isSystem: false, partnerId: 'partner-123', orgId: null }
+                ]);
+              }
+              ancestor += 1;
+              return Promise.resolve([{
+                name: `Level ${ancestor}`,
+                scope: 'partner',
+                partnerId: 'partner-123',
+                orgId: null,
+                isSystem: false,
+                parentRoleId: `ancestor-${ancestor}`
+              }]);
+            }
+          }),
+          innerJoin: () => ({ where: () => Promise.resolve([]) })
+        })
+      })) as any);
+
+      try {
+        const res = await app.request('/roles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Too deep', parentRoleId: parentId, permissions: [] })
+        });
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toBe(
+          `Role inheritance cannot be more than ${MAX_ROLE_INHERITANCE_DEPTH} levels deep`
+        );
+        expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+      } finally {
+        vi.mocked(db.select).mockImplementation(defaultSelect);
+      }
+    });
+
+    describe('inheritance depth bound at the limit (#9600)', () => {
+      const parentId = '55555555-5555-4555-8555-555555555555';
+      const parentRow = { id: parentId, scope: 'partner', isSystem: false, partnerId: 'partner-123', orgId: null };
+      const depthError = async (res: Response) => (await res.json().catch(() => ({}))).error;
+      let defaultSelect: any;
+
+      beforeEach(async () => {
+        defaultSelect = vi.mocked(db.select).getMockImplementation();
+      });
+      afterEach(() => {
+        vi.mocked(db.select).mockImplementation(defaultSelect);
+      });
+
+      it.each([
+        [8, false],
+        [9, true]
+      ] as const)('POST: a parent whose lineage is %i roles long is refused=%s', async (chainLength, refused) => {
+        const { MAX_ROLE_INHERITANCE_DEPTH } = await import('../services/roleInheritance');
+        mockInheritanceTopology({ leadRows: [parentRow], chainLength, subtreeHeight: 0 });
+
+        const res = await app.request('/roles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Edge', parentRoleId: parentId, permissions: [] })
+        });
+
+        const msg = `Role inheritance cannot be more than ${MAX_ROLE_INHERITANCE_DEPTH} levels deep`;
+        if (refused) {
+          expect(res.status).toBe(400);
+          expect(await depthError(res)).toBe(msg);
+          expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+        } else {
+          expect(await depthError(res)).not.toBe(msg);
+          expect(vi.mocked(db.transaction)).toHaveBeenCalled();
+        }
+      });
+
+      it.each([
+        [5, false],
+        [6, true]
+      ] as const)('PATCH: re-parenting a role with a 3-deep subtree under a %i-role lineage is refused=%s', async (chainLength, refused) => {
+        const { MAX_ROLE_INHERITANCE_DEPTH } = await import('../services/roleInheritance');
+        const editedRole = {
+          id: 'role-2', name: 'Edited', scope: 'partner', isSystem: false,
+          partnerId: 'partner-123', orgId: null, parentRoleId: null
+        };
+        mockInheritanceTopology({ leadRows: [editedRole, parentRow], chainLength, subtreeHeight: 3 });
+
+        const res = await app.request('/roles/role-2', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parentRoleId: parentId })
+        });
+
+        const msg = `Role inheritance cannot be more than ${MAX_ROLE_INHERITANCE_DEPTH} levels deep`;
+        if (refused) {
+          expect(res.status).toBe(400);
+          expect(await depthError(res)).toBe(msg);
+          expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+        } else {
+          expect(await depthError(res)).not.toBe(msg);
+          expect(vi.mocked(db.transaction)).toHaveBeenCalled();
+        }
+      });
+    });
+
     // #3524: a partner admin targets a specific org so the role is ORGANIZATION-
     // scoped (the SSO default-role picker only offers org-scoped, non-system
     // roles). The org must be inside the partner's own tree.
@@ -612,6 +803,174 @@ describe('role routes', () => {
       });
 
       expect(res.status).toBe(403);
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+  });
+
+  // #8370: the web dialog now states the owner axis explicitly (`ownerScope`)
+  // instead of the server inferring it from whichever org happened to be
+  // focused in the header. Create-only; omitting it keeps the legacy inference.
+  describe('POST /roles — explicit ownerScope (#8370)', () => {
+    const ORG_A = '55555555-5555-4555-8555-555555555555';
+    const ORG_FOREIGN = '66666666-6666-4666-8666-666666666666';
+
+    function setPartnerAuth() {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          scope: 'partner',
+          partnerId: 'partner-123',
+          partnerOrgAccess: 'all',
+          orgId: null,
+          user: { id: 'user-123', email: 'test@example.com' },
+          canAccessOrg: (id: string) => id === ORG_A
+        });
+        return next();
+      });
+    }
+
+    function setOrgAuth() {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          scope: 'organization',
+          partnerId: null,
+          orgId: ORG_A,
+          user: { id: 'user-123', email: 'test@example.com' },
+          canAccessOrg: (id: string) => id === ORG_A
+        });
+        return next();
+      });
+    }
+
+    // Wires a successful insert with no permissions; returns the role-insert spy.
+    function mockSuccessfulInsert(scope: 'partner' | 'organization') {
+      const roleInsertValues = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([
+          { id: 'role-new', name: 'Tech', description: null, scope, isSystem: false, forceMfa: false, parentRoleId: null, createdAt: new Date(), updatedAt: new Date() }
+        ])
+      });
+      const txInsert = vi.fn().mockReturnValueOnce({ values: roleInsertValues });
+      vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ insert: txInsert } as any));
+      return roleInsertValues;
+    }
+
+    function post(body: Record<string, unknown>) {
+      return app.request('/roles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Tech', permissions: [], ...body })
+      });
+    }
+
+    it('partner caller with ownerScope=partner creates a PARTNER role', async () => {
+      setPartnerAuth();
+      const roleInsertValues = mockSuccessfulInsert('partner');
+
+      const res = await post({ ownerScope: 'partner' });
+
+      expect(res.status).toBe(201);
+      const inserted = roleInsertValues.mock.calls[0]![0] as Record<string, unknown>;
+      expect(inserted).toMatchObject({ scope: 'partner', partnerId: 'partner-123' });
+      expect(inserted.orgId).toBeUndefined();
+    });
+
+    it('rejects ownerScope=partner combined with an orgId (400, no txn)', async () => {
+      setPartnerAuth();
+
+      const res = await post({ ownerScope: 'partner', orgId: ORG_A });
+
+      expect(res.status).toBe(400);
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('refuses an ORG-scope caller asking for a partner role (403, no txn)', async () => {
+      setOrgAuth();
+
+      const res = await post({ ownerScope: 'partner' });
+
+      expect(res.status).toBe(403);
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('requires a partner caller to name the org for ownerScope=organization (400, no txn)', async () => {
+      setPartnerAuth();
+
+      const res = await post({ ownerScope: 'organization' });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toContain('orgId');
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('refuses a partner caller creating an org role for an org outside its access (403, no txn)', async () => {
+      setPartnerAuth();
+
+      const res = await post({ ownerScope: 'organization', orgId: ORG_FOREIGN });
+
+      expect(res.status).toBe(403);
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('partner caller with ownerScope=organization and an accessible org creates an ORG role', async () => {
+      setPartnerAuth();
+      mockOrgTypeLookup('customer');
+      const roleInsertValues = mockSuccessfulInsert('organization');
+
+      const res = await post({ ownerScope: 'organization', orgId: ORG_A });
+
+      expect(res.status).toBe(201);
+      const inserted = roleInsertValues.mock.calls[0]![0] as Record<string, unknown>;
+      expect(inserted).toMatchObject({ scope: 'organization', orgId: ORG_A });
+      expect(inserted.partnerId).toBeUndefined();
+    });
+
+    it('ORG-scope caller with ownerScope=organization creates a role in its own org', async () => {
+      setOrgAuth();
+      const roleInsertValues = mockSuccessfulInsert('organization');
+
+      const res = await post({ ownerScope: 'organization' });
+
+      expect(res.status).toBe(201);
+      const inserted = roleInsertValues.mock.calls[0]![0] as Record<string, unknown>;
+      expect(inserted).toMatchObject({ scope: 'organization', orgId: ORG_A });
+    });
+
+    it('ORG-scope caller naming a different org is refused (403, no txn)', async () => {
+      setOrgAuth();
+
+      const res = await post({ ownerScope: 'organization', orgId: ORG_FOREIGN });
+
+      expect(res.status).toBe(403);
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('an explicit ownerScope=organization cannot bypass the hidden quick_support exclusion (403)', async () => {
+      setPartnerAuth();
+      mockOrgTypeLookup('quick_support');
+
+      const res = await post({ ownerScope: 'organization', orgId: ORG_A });
+
+      expect(res.status).toBe(403);
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
+    it('ORG-scope caller may name its own org alongside ownerScope=organization', async () => {
+      setOrgAuth();
+      const roleInsertValues = mockSuccessfulInsert('organization');
+
+      const res = await post({ ownerScope: 'organization', orgId: ORG_A });
+
+      expect(res.status).toBe(201);
+      const inserted = roleInsertValues.mock.calls[0]![0] as Record<string, unknown>;
+      expect(inserted).toMatchObject({ scope: 'organization', orgId: ORG_A });
+    });
+
+    it('rejects an unknown ownerScope value (400)', async () => {
+      setPartnerAuth();
+
+      const res = await post({ ownerScope: 'system' });
+
+      expect(res.status).toBe(400);
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
     });
   });
@@ -865,6 +1224,103 @@ describe('role routes', () => {
       expect(res.status).toBe(200);
     });
 
+    describe('role MFA requirement held by the caller', () => {
+      // Queues exactly the reads each request makes, so nothing is left
+      // queued for later tests: the role, its members, and (only when the
+      // update commits) the role's permission list.
+      function mockRoleAndMembers(role: { forceMfa: boolean }, members: string[], commits: boolean) {
+        vi.mocked(db.select)
+          .mockReturnValueOnce({
+            from: () => ({ where: () => ({ limit: async () => [{ id: 'role-2', scope: 'partner', partnerId: 'partner-123', orgId: null, isSystem: false, forceMfa: role.forceMfa }] }) })
+          } as any)
+          .mockReturnValueOnce({ from: () => ({ where: async () => members.map((userId) => ({ userId })) }) } as any);
+        if (commits) {
+          vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: async () => [] }) }) } as any);
+        }
+      }
+
+      function mockRoleTx(lockedForceMfa: boolean) {
+        const set = vi.fn(() => ({ where: () => ({ returning: async () => [{ id: 'role-2', name: 'Ops', forceMfa: false }] }) }));
+        const lockModes: string[] = [];
+        // The locked re-read, then (when the edit can lower the role) the
+        // role-edit ceiling's walk: the role row and its grants (none here).
+        const select = vi.fn(() => ({
+          from: () => ({
+            where: () => {
+              const chain: any = {
+                for: (mode: string) => { lockModes.push(mode); return chain; },
+                limit: async () => [{ forceMfa: lockedForceMfa }],
+              };
+              return chain;
+            },
+            innerJoin: () => ({ where: async () => [] }),
+          }),
+        }));
+        vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ update: () => ({ set }), select }));
+        return { set, select, lockModes };
+      }
+
+      function patchRole(body: Record<string, unknown>) {
+        return app.request('/roles/role-2', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      }
+
+      it('refuses to remove the MFA requirement from a role the caller holds', async () => {
+        mockRoleAndMembers({ forceMfa: true }, ['user-123', 'user-456'], false);
+        const { set } = mockRoleTx(true);
+
+        const res = await patchRole({ forceMfa: false });
+
+        expect(set).not.toHaveBeenCalled();
+        expect(res.status).toBe(403);
+        expect((await res.json()).error).toMatch(/another administrator/i);
+        expect(db.transaction).not.toHaveBeenCalled();
+      });
+
+      it('refuses when the requirement was turned on after the request read the role', async () => {
+        mockRoleAndMembers({ forceMfa: false }, ['user-123'], false);
+        const { set, lockModes } = mockRoleTx(true);
+
+        const res = await patchRole({ name: 'Ops', forceMfa: false });
+
+        expect(set).not.toHaveBeenCalled();
+        expect(lockModes).toEqual(['update']);
+        expect(res.status).toBe(403);
+        expect((await res.json()).error).toMatch(/another administrator/i);
+      });
+
+      it('saves other edits to a role the caller holds when it does not require MFA', async () => {
+        mockRoleAndMembers({ forceMfa: false }, ['user-123'], true);
+        const { set } = mockRoleTx(false);
+
+        const res = await patchRole({ name: 'Ops', forceMfa: false });
+
+        expect(res.status).toBe(200);
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ops', forceMfa: false }));
+      });
+
+      // Removing the requirement can lower the role, so it takes the row lock
+      // and the role-edit ceiling (the caller holds '*:*'); turning it on
+      // does neither.
+      it.each([
+        { label: 'another administrator removes it', members: ['user-456'], forceMfa: false, lockModes: ['update'] },
+        { label: 'a member turns it on', members: ['user-123'], forceMfa: true, lockModes: [] },
+      ])('allows the change when $label', async ({ members, forceMfa, lockModes: expectedLocks }) => {
+        mockRoleAndMembers({ forceMfa: true }, members, true);
+        const { set, select, lockModes } = mockRoleTx(true);
+
+        const res = await patchRole({ forceMfa });
+
+        expect(res.status).toBe(200);
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({ forceMfa }));
+        expect(lockModes).toEqual(expectedLocks);
+        if (expectedLocks.length === 0) expect(select).not.toHaveBeenCalled();
+      });
+    });
+
     it('should update a role and its permissions', async () => {
       const rolePerms = [{ resource: 'devices', action: 'write' }];
 
@@ -939,8 +1395,20 @@ describe('role routes', () => {
         values: vi.fn().mockResolvedValue(undefined)
       });
 
+      // The locked role row, then the role-edit ceiling's walk over the
+      // role's current grants (none here).
+      const txSelect = vi.fn(() => ({
+        from: () => ({
+          where: () => {
+            const chain: any = { for: () => chain, limit: async () => [{ forceMfa: false }] };
+            return chain;
+          },
+          innerJoin: () => ({ where: async () => [] })
+        })
+      }));
+
       vi.mocked(db.transaction).mockImplementation(async (fn) => {
-        return fn({ update: txUpdate, delete: txDelete, insert: txInsert } as any);
+        return fn({ select: txSelect, update: txUpdate, delete: txDelete, insert: txInsert } as any);
       });
 
       const res = await app.request('/roles/role-2', {

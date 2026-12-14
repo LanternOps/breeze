@@ -110,7 +110,7 @@ function buildEmail(overrides: Partial<NormalizedInboundEmail> & { to: string; f
     // Default to a sender-authenticated message (R4) so these cross-partner isolation
     // cases keep exercising the trusted match/create paths. An unverified sender is now
     // routed to quarantine before any identity/state action.
-    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true },
+    senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: overrides.from.split('@')[1]!.toLowerCase() },
     attachments: [],
     raw: {},
     ...overrides
@@ -141,7 +141,7 @@ beforeEach(async () => {
   const janeEmail = `jane-${suffix}@known.test`;
   const [janePortalUser] = await db
     .insert(portalUsers)
-    .values({ orgId: orgA.id, email: janeEmail, name: 'Jane Known' })
+    .values({ browserAccess: 'granted', orgId: orgA.id, email: janeEmail, name: 'Jane Known' })
     .returning({ id: portalUsers.id });
 
   // Partner B's victim ticket. Known thread key + internal number so a forged
@@ -483,7 +483,7 @@ describe('processInboundEmail — cross-partner isolation (real driver, system c
       eq(ticketOutbox.eventType, 'ticket.status_changed')
     ));
     expect(outboxRows).toHaveLength(1);
-    expect(outboxRows[0]!.payload).toEqual({ from: 'resolved', to: 'open' });
+    expect(outboxRows[0]!.payload).toEqual({ from: 'resolved', to: 'open', statusId: null });
 
     // A public inbound comment row AND the status-change feed row were
     // appended. The feed row's user_id is NULL: the synthetic system actor is
@@ -500,6 +500,23 @@ describe('processInboundEmail — cross-partner isolation (real driver, system c
     expect(inboundComment).toBeDefined();
     expect(inboundComment.isPublic).toBe(true);
     expect(inboundComment.commentType).toBe('comment');
+
+    // #8326: the reply itself writes a `ticket.commented` outbox row in the same
+    // ingest transaction as the reopen's `ticket.status_changed`, so webhooks
+    // and automations see the customer's reply. Same payload as every other
+    // comment writer; the origin is the stored row's (`user`, no principal).
+    const commentedRows = await admin().select().from(ticketOutbox).where(and(
+      eq(ticketOutbox.ticketId, fx.aResolvedTicketId),
+      eq(ticketOutbox.eventType, 'ticket.commented')
+    ));
+    expect(commentedRows).toHaveLength(1);
+    expect(commentedRows[0]!.orgId).toBe(fx.orgA.id);
+    expect(commentedRows[0]!.payload).toEqual({
+      commentId: inboundComment.id,
+      isPublic: true,
+      originPrincipalKind: 'user',
+      originPrincipalId: null,
+    });
 
     // Logged as `matched` under partner A.
     const aRows = await inboundRowsFor(fx.partnerA.id, providerMessageId);
@@ -528,7 +545,7 @@ describe('processInboundEmail — cross-partner isolation (real driver, system c
       .returning({ id: tickets.id });
 
     const colleagueEmail = `colleague-${suffix}@known.test`;
-    await admin().insert(portalUsers).values({
+    await admin().insert(portalUsers).values({ browserAccess: 'granted',
       orgId: fx.orgA.id,
       email: colleagueEmail,
       name: 'Same Org Colleague'
@@ -578,7 +595,7 @@ describe('processInboundEmail — cross-partner isolation (real driver, system c
     const victimNumber = uniqueInternalNumber();
     const [newRequester] = await admin()
       .insert(portalUsers)
-      .values({
+      .values({ browserAccess: 'granted',
         orgId: fx.orgA.id,
         email: `new-requester-${suffix}@known.test`,
         name: 'New Requester'

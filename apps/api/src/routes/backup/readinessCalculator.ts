@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import * as dbModule from '../../db';
+import { db, withDbTransactionIfHeld, withSystemDbAccessContextIsolated } from '../../db';
+import { reportBackupDbFallback } from './dbFallbackReport';
 import { backupJobs as backupJobsTable, devices, recoveryReadiness as recoveryReadinessTable, RESTORABLE_BACKUP_JOB_STATUSES } from '../../db/schema';
 import { publishEvent } from '../../services/eventBus';
 import {
@@ -10,7 +11,9 @@ import {
   upsertRecoveryReadiness
 } from './store';
 import { resolveAllBackupAssignedDevices, type BackupAssignedDevice } from '../../services/featureConfigResolver';
-import { VERIFICATION_TIMEOUT_MS, type BackupVerification, type RecoveryReadiness, type RecoveryRiskFactor } from './types';
+import { type BackupVerification, type RecoveryReadiness, type RecoveryRiskFactor } from './types';
+import { checkpointJobIds } from './verificationScheduled';
+import { verificationStuckAfterMs } from './verificationTimeout';
 // NOTE: Circular import with verificationService is intentional and safe.
 // listBackupVerifications is only called at function invocation time, not at module evaluation.
 import {
@@ -21,17 +24,44 @@ import {
   listBackupVerifications
 } from './verificationService';
 import { isCriticalBackupDevice } from './criticality';
+import { loadBareMetalEvidence, type BareMetalEvidenceSummary } from '../../services/bareMetalReadinessEvidence';
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MISSING_RESTORE_PROOF_PENALTY = 20;
 
-const { db } = dbModule;
-const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
-  const withSystem = dbModule.withSystemDbAccessContext;
-  return typeof withSystem === 'function' ? withSystem(fn) : fn();
+
+const BARE_METAL_FAILED_PENALTY = 10;
+
+const BARE_METAL_EVIDENCE_UNAVAILABLE: RecoveryRiskFactor = {
+  code: 'bare_metal_evidence_unavailable',
+  severity: 'low',
+  message: 'Bare-metal rebuild history could not be read; this score reflects verification results only.',
 };
+
+/**
+ * Evidence is additive: a lookup failure must never block the generic readiness
+ * write, but the persisted row says so (`unavailable`) instead of silently
+ * dropping a failed-rebuild penalty.
+ */
+async function loadBareMetalEvidenceSafe(
+  orgId: string,
+  deviceId: string,
+  now: number,
+): Promise<{ summary: BareMetalEvidenceSummary | null; unavailable: boolean }> {
+  if (!isUuid(orgId) || !isUuid(deviceId)) return { summary: null, unavailable: false };
+  try {
+    const summary = await withDbTransactionIfHeld(() => loadBareMetalEvidence(orgId, deviceId, now));
+    return { summary: summary.hasEvidence ? summary : null, unavailable: false };
+  } catch (error) {
+    console.warn(
+      `[BackupReadiness] Bare-metal evidence lookup failed (org ${orgId}, device ${deviceId}); using verification-only readiness:`,
+      error instanceof Error ? (error.stack ?? error.message) : error,
+    );
+    return { summary: null, unavailable: true };
+  }
+}
 
 function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
@@ -89,13 +119,15 @@ async function addMissingAssignedDevicesToReadiness(
   orgId: string,
   rows: RecoveryReadiness[],
   allowedSiteIds?: readonly string[],
+  onDbReadFailure?: () => void,
 ): Promise<RecoveryReadiness[]> {
   let assignedDevices: BackupAssignedDevice[] = [];
 
   try {
-    assignedDevices = await resolveAllBackupAssignedDevices(orgId);
+    assignedDevices = await withDbTransactionIfHeld(() => resolveAllBackupAssignedDevices(orgId));
   } catch (error) {
-    console.error(`[BackupReadiness] Failed to resolve assigned devices for readiness listing:`, error instanceof Error ? error.message : error);
+    reportBackupDbFallback('[BackupReadiness] Failed to resolve assigned devices for readiness listing', error);
+    onDbReadFailure?.();
     return rows;
   }
 
@@ -106,7 +138,7 @@ async function addMissingAssignedDevicesToReadiness(
   if (allowedSiteIds) {
     if (allowedSiteIds.length === 0) return [];
     try {
-      const visible = await runWithSystemDbAccess(() => db
+      const visible = await withSystemDbAccessContextIsolated(() => db
         .select({ id: devices.id })
         .from(devices)
         .where(and(
@@ -120,7 +152,8 @@ async function addMissingAssignedDevicesToReadiness(
       // `rows` is already site-scoped by listRecoveryReadinessFromDb. Returning
       // it unaugmented drops the synthetic assigned-device rows rather than
       // adding ones we could not confirm are visible — no unscoped row escapes.
-      console.warn('[backupVerification] Site-scoped assigned-device lookup failed; skipping synthetic readiness rows:', error);
+      reportBackupDbFallback('[backupVerification] Site-scoped assigned-device lookup failed; skipping synthetic readiness rows', error);
+      onDbReadFailure?.();
       return rows;
     }
   }
@@ -209,7 +242,7 @@ async function getLatestCompletedBackup(
 ): Promise<{ completedAt: Date | string | null } | null> {
   if (supportsDbOrg(orgId) && isUuid(deviceId)) {
     try {
-      const [row] = await runWithSystemDbAccess(() => db
+      const [row] = await withSystemDbAccessContextIsolated(() => db
         .select({ completedAt: backupJobsTable.completedAt })
         .from(backupJobsTable)
         .where(and(
@@ -221,24 +254,29 @@ async function getLatestCompletedBackup(
         .limit(1));
       if (row) return row;
     } catch (error) {
-      console.warn('[backupVerification] DB latest backup lookup failed; falling back to memory:', error);
+      reportBackupDbFallback('[backupVerification] DB latest backup lookup failed; falling back to memory', error);
     }
   }
 
   const latestBackup = backupJobs
     .filter((job) => jobOrgById.get(job.id) === orgId)
+    .filter((job) => String(job.status) !== 'checkpointed')
     .filter((job) => job.deviceId === deviceId && Boolean(job.completedAt))
     .sort((a, b) => toEpoch(b.completedAt) - toEpoch(a.completedAt))[0];
 
   return latestBackup ? { completedAt: latestBackup.completedAt ?? null } : null;
 }
 
-async function listRecoveryReadinessFromDb(orgId: string, allowedSiteIds?: readonly string[]): Promise<RecoveryReadiness[] | null> {
+async function listRecoveryReadinessFromDb(
+  orgId: string,
+  allowedSiteIds?: readonly string[],
+  onDbReadFailure?: () => void,
+): Promise<RecoveryReadiness[] | null> {
   if (!supportsDbOrg(orgId)) return null;
   if (allowedSiteIds?.length === 0) return [];
 
   try {
-    const rows = await runWithSystemDbAccess(() => db
+    const rows = await withSystemDbAccessContextIsolated(() => db
       .select()
       .from(recoveryReadinessTable)
       .where(and(
@@ -257,7 +295,8 @@ async function listRecoveryReadinessFromDb(orgId: string, allowedSiteIds?: reado
       riskFactors: row.riskFactors as unknown,
     }));
   } catch (error) {
-    console.warn('[backupVerification] DB readiness read failed; falling back to memory:', error);
+    reportBackupDbFallback('[backupVerification] DB readiness read failed; falling back to memory', error);
+    onDbReadFailure?.();
     if (allowedSiteIds) return [];
     return null;
   }
@@ -269,7 +308,7 @@ export async function getRecoveryReadinessForDevice(
 ): Promise<RecoveryReadiness | null> {
   if (supportsDbOrg(orgId) && isUuid(deviceId)) {
     try {
-      const [row] = await runWithSystemDbAccess(() => db
+      const [row] = await withSystemDbAccessContextIsolated(() => db
         .select()
         .from(recoveryReadinessTable)
         .where(and(
@@ -284,7 +323,7 @@ export async function getRecoveryReadinessForDevice(
         });
       }
     } catch (error) {
-      console.warn('[backupVerification] DB readiness lookup failed; falling back to memory:', error);
+      reportBackupDbFallback('[backupVerification] DB readiness lookup failed; falling back to memory', error);
     }
   }
 
@@ -295,7 +334,7 @@ export async function persistRecoveryReadinessToDb(row: RecoveryReadiness): Prom
   if (!isUuid(row.orgId) || !isUuid(row.deviceId)) return;
 
   try {
-    await runWithSystemDbAccess(() => db.insert(recoveryReadinessTable).values({
+    await withSystemDbAccessContextIsolated(() => db.insert(recoveryReadinessTable).values({
       id: row.id,
       orgId: row.orgId,
       deviceId: row.deviceId,
@@ -315,7 +354,7 @@ export async function persistRecoveryReadinessToDb(row: RecoveryReadiness): Prom
       }
     }));
   } catch (error) {
-    console.warn('[backupVerification] DB readiness write failed; keeping memory record only:', error);
+    reportBackupDbFallback('[backupVerification] DB readiness write failed; keeping memory record only', error);
   }
 }
 
@@ -343,11 +382,20 @@ async function safePublish(
 
 // ---- Public readiness listing ----
 
-export async function listRecoveryReadiness(orgId: string, allowedSiteIds?: readonly string[]): Promise<RecoveryReadiness[]> {
+export async function listRecoveryReadiness(
+  orgId: string,
+  allowedSiteIds?: readonly string[],
+  onDbReadFailure?: () => void,
+): Promise<RecoveryReadiness[]> {
   if (allowedSiteIds?.length === 0) return [];
-  const dbRows = await listRecoveryReadinessFromDb(orgId, allowedSiteIds);
+  const dbRows = await listRecoveryReadinessFromDb(orgId, allowedSiteIds, onDbReadFailure);
   const rows = dbRows ?? (allowedSiteIds ? [] : listRecoveryReadinessFromMemory(orgId));
-  return addMissingAssignedDevicesToReadiness(orgId, rows, allowedSiteIds);
+  return addMissingAssignedDevicesToReadiness(orgId, rows, allowedSiteIds, onDbReadFailure);
+}
+
+async function withoutCheckpoints(orgId: string, rows: BackupVerification[]) {
+  const checkpoints = await checkpointJobIds(orgId, rows.map(row => row.backupJobId));
+  return rows.filter(row => !checkpoints.has(row.backupJobId));
 }
 
 // ---- Main readiness computation ----
@@ -356,19 +404,24 @@ export async function recomputeRecoveryReadinessForDevice(
   orgId: string,
   deviceId: string
 ): Promise<RecoveryReadiness> {
-  const [listed, previous] = await Promise.all([
-    listBackupVerifications(orgId, { deviceId, limit: BACKUP_MAX_RECENT_VERIFICATIONS, excludeSimulated: true }),
-    getRecoveryReadinessForDevice(orgId, deviceId)
-  ]);
+  // In sequence: each read is its own savepoint when a context is held, and
+  // savepoints beside each other on one connection fail together (#11203).
+  const history = await listBackupVerifications(orgId, {
+    deviceId, limit: BACKUP_MAX_RECENT_VERIFICATIONS, excludeSimulated: true,
+  });
+  const listed = await withoutCheckpoints(orgId, history);
+  const previous = await getRecoveryReadinessForDevice(orgId, deviceId);
   const previousScore = previous?.readinessScore ?? null;
   const now = Date.now();
   // #7495: a verification that has not finished yet (pending/running) is
   // neutral — it is excluded from the score instead of counting as a failure.
-  // One stuck past VERIFICATION_TIMEOUT_MS is a real failure (the timeout job
-  // will mark it failed; count it here too so a lagging reaper can't hide it).
+  // One stuck past its deadline is a real failure (the timeout job will mark it
+  // failed; count it here too so a lagging reaper can't hide it). This view has
+  // no executed_at, so it uses the safe upper bound (undelivered limit + the
+  // row's scaled budget + grace) and never flags a healthy run.
   const recent = listed.map((row): BackupVerification => {
     if (row.status !== 'pending' && row.status !== 'running') return row;
-    const stuck = (now - toEpoch(row.startedAt)) > VERIFICATION_TIMEOUT_MS;
+    const stuck = (now - toEpoch(row.startedAt)) > verificationStuckAfterMs(row.verificationType, row.details);
     return stuck ? { ...row, status: 'failed' } : row;
   }).filter((row) => row.status !== 'pending' && row.status !== 'running');
 
@@ -478,11 +531,24 @@ export async function recomputeRecoveryReadinessForDevice(
     ? Math.max(0, Math.round((now - toEpoch(latestBackup.completedAt)) / MINUTE_MS))
     : null;
 
+  // W08: real bare-metal rebuild outcomes. A measured full rebuild is stronger
+  // RTO evidence than a file-level test restore, so take the slower of the two;
+  // a failed latest rebuild is a recovery-proof failure and costs 10 points.
+  const { summary: bareMetal, unavailable: bareMetalUnavailable } = await loadBareMetalEvidenceSafe(orgId, deviceId, now);
+  if (bareMetalUnavailable) riskFactors.push(BARE_METAL_EVIDENCE_UNAVAILABLE);
+  const verificationRtoMinutes = avgRestoreSeconds ? Math.ceil(avgRestoreSeconds / 60) : null;
+  const measuredRto = bareMetal?.measuredRtoMinutes ?? null;
+  const estimatedRtoMinutes = verificationRtoMinutes !== null && measuredRto !== null
+    ? Math.max(verificationRtoMinutes, measuredRto)
+    : (measuredRto ?? verificationRtoMinutes);
+  if (bareMetal) riskFactors.push(...bareMetal.riskFactors);
+  const finalScore = bareMetal?.latestFailed ? clamp(readinessScore - BARE_METAL_FAILED_PENALTY, 0, 100) : readinessScore;
+
   const readiness = await writeRecoveryReadiness({
     orgId,
     deviceId,
-    readinessScore,
-    estimatedRtoMinutes: avgRestoreSeconds ? Math.ceil(avgRestoreSeconds / 60) : null,
+    readinessScore: finalScore,
+    estimatedRtoMinutes,
     estimatedRpoMinutes,
     riskFactors,
     calculatedAt: new Date().toISOString()
@@ -509,6 +575,8 @@ export async function recomputeRecoveryReadinessForDevice(
 // ---- Health summary ----
 
 export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: readonly string[]): Promise<{
+  /** A database read failed, so the figures below may understate the real state. */
+  readFailed: boolean;
   verification: {
     total: number;
     passedLast24h: number;
@@ -526,16 +594,28 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
     criticalVerificationFailures: number;
   };
 }> {
-  const [rows, readiness, assignedResult] = await Promise.all([
-    listBackupVerifications(orgId, { excludeSimulated: true, allowedSiteIds }),
-    listRecoveryReadiness(orgId, allowedSiteIds),
-    resolveAllBackupAssignedDevices(orgId)
-      .then((assigned) => ({ assigned, failed: false as const }))
-      .catch((err) => {
-        console.error(`[BackupReadiness] Failed to resolve assigned devices:`, err instanceof Error ? err.message : err);
-        return { assigned: [] as BackupAssignedDevice[], failed: true as const };
-      })
-  ]);
+  // In sequence: each read is its own savepoint when a context is held, and
+  // savepoints beside each other on one connection fail together (#11203).
+  // Every read below can fall back to an empty list or "not critical", which
+  // would otherwise read as a healthy fleet. The flag lets the verdict say it
+  // does not know, so any fallback that feeds the summary must set it.
+  let readFailed = false;
+  const onDbReadFailure = () => { readFailed = true; };
+  const history = await listBackupVerifications(orgId, { excludeSimulated: true, allowedSiteIds, onDbReadFailure });
+  // checkpointJobIds isolates its query in withSystemDbAccessContextIsolated.
+  const rows = await withoutCheckpoints(orgId, history).catch((err) => {
+    reportBackupDbFallback('[BackupReadiness] Failed to classify checkpoint jobs', err);
+    onDbReadFailure();
+    return [];
+  });
+  const readiness = await listRecoveryReadiness(orgId, allowedSiteIds, onDbReadFailure);
+  const assignedResult = await withDbTransactionIfHeld(() => resolveAllBackupAssignedDevices(orgId))
+    .then((assigned) => ({ assigned, failed: false as const }))
+    .catch((err) => {
+      reportBackupDbFallback('[BackupReadiness] Failed to resolve assigned devices', err);
+      onDbReadFailure();
+      return { assigned: [] as BackupAssignedDevice[], failed: true as const };
+    });
   const now = Date.now();
   const dayAgo = now - DAY_MS;
 
@@ -545,7 +625,7 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
     if (allowedSiteIds.length === 0) assigned = [];
     else {
       try {
-        const visible = await runWithSystemDbAccess(() => db
+        const visible = await withSystemDbAccessContextIsolated(() => db
           .select({ id: devices.id })
           .from(devices)
           .where(and(
@@ -556,7 +636,8 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
         const visibleIds = new Set(visible.map((row) => row.id));
         assigned = assigned.filter((device) => visibleIds.has(device.deviceId));
       } catch (error) {
-        console.warn('[BackupReadiness] Site-scoped assigned-device lookup failed closed:', error);
+        reportBackupDbFallback('[BackupReadiness] Site-scoped assigned-device lookup failed closed', error);
+        onDbReadFailure();
         assigned = [];
       }
     }
@@ -572,12 +653,14 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
   );
   const failedLast24h = last24h.filter((row) => row.status === 'failed');
   const lowReadiness = readiness.filter((row) => row.readinessScore < BACKUP_LOW_READINESS_THRESHOLD);
-  const [criticalFailureFlags, criticalReadinessFlags] = await Promise.all([
-    Promise.all(failedLast24h.map((row) => isCriticalBackupDevice(orgId, row.deviceId))),
-    Promise.all(lowReadiness.map((row) => isCriticalBackupDevice(orgId, row.deviceId))),
-  ]);
-  const criticalFailures = failedLast24h.filter((_row, index) => criticalFailureFlags[index]);
-  const criticalReadinessRisk = lowReadiness.filter((_row, index) => criticalReadinessFlags[index]);
+  const criticalFailures: typeof failedLast24h = [];
+  for (const row of failedLast24h) {
+    if (await isCriticalBackupDevice(orgId, row.deviceId, onDbReadFailure)) criticalFailures.push(row);
+  }
+  const criticalReadinessRisk: typeof lowReadiness = [];
+  for (const row of lowReadiness) {
+    if (await isCriticalBackupDevice(orgId, row.deviceId, onDbReadFailure)) criticalReadinessRisk.push(row);
+  }
 
   const averageScore = readiness.length > 0
     ? Math.round((readiness.reduce((sum, row) => sum + row.readinessScore, 0) / readiness.length) * 10) / 10
@@ -589,6 +672,7 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
     : 100;
 
   return {
+    readFailed,
     verification: {
       total: rows.length,
       passedLast24h: last24h.filter((row) => row.status === 'passed').length,

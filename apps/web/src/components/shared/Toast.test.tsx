@@ -2,6 +2,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
+import { Dialog } from './Dialog';
+import { Drawer } from './Drawer';
 
 describe('ToastContainer', () => {
   beforeEach(() => {
@@ -334,6 +336,29 @@ describe('ToastContainer', () => {
   });
 });
 
+describe('ToastContainer action button (#9840 W3)', () => {
+  beforeEach(() => _resetToastQueueForTests());
+  afterEach(() => _resetToastQueueForTests());
+
+  it('renders a labelled action on any toast type; clicking runs it once and dismisses the toast', () => {
+    render(<ToastContainer />);
+    const onClick = vi.fn();
+    act(() => {
+      showToast({ type: 'warning', message: 'Investigations open from the topology map', action: { label: 'Open in side panel', onClick } });
+    });
+    const button = within(screen.getByTestId('toast')).getByRole('button', { name: 'Open in side panel' });
+    act(() => { button.click(); });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+  });
+
+  it('a toast without an action renders no action button', () => {
+    render(<ToastContainer />);
+    act(() => { showToast({ type: 'warning', message: 'plain' }); });
+    expect(screen.queryByTestId('toast-action')).not.toBeInTheDocument();
+  });
+});
+
 describe('ToastContainer bottom anchor (#2151)', () => {
   beforeEach(() => _resetToastQueueForTests());
   afterEach(() => {
@@ -356,4 +381,55 @@ describe('ToastContainer bottom anchor (#2151)', () => {
     expect(container.className).toContain('fixed');
     expect(container.className).toContain('right-6');
   });
+
+  it('duration 0 keeps the toast until dismissed and copyValue renders a copyable field (#9603)', () => {
+    vi.useFakeTimers();
+    try {
+      render(<ToastContainer />);
+      act(() => {
+        showToast({ type: 'warning', message: 'Share this link', duration: 0, copyValue: 'https://x.test/i', copyLabel: 'Copy link', copiedLabel: 'Copied' });
+      });
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(screen.getByTestId('toast')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('https://x.test/i')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('ToastContainer over overlays (#11821)', () => {
+  beforeEach(() => _resetToastQueueForTests());
+  afterEach(() => _resetToastQueueForTests());
+
+  // jsdom does no stacking, so compare the Tailwind z-index each layer
+  // carries: the overlays portal after the toast, so a tie puts the toast under.
+  const z = (el: Element) => Number(/\bz-\[?(\d+)\]?/.exec(el.className)?.[1]);
+
+  it('stacks above an open Drawer and Dialog, so an error raised from one is visible', () => {
+    render(
+      <>
+        <ToastContainer />
+        <Drawer open onClose={() => {}} title="Drawer"><p>body</p></Drawer>
+        <Dialog open onClose={() => {}} title="Dialog"><p>body</p></Dialog>
+      </>,
+    );
+    act(() => {
+      showToast({ type: 'error', message: 'Unknown tool' });
+    });
+
+    const toastZ = z(screen.getByTestId('toast-container'));
+    const overlays = document.querySelectorAll('.dialog-backdrop');
+    expect(overlays).toHaveLength(2);
+    overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
+  });
+});
+
+it('announces info politely with a neutral message icon', () => {
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'info', message: 'New reply' }));
+  const toast = screen.getByRole('status');
+  expect(toast).toHaveAttribute('aria-live', 'polite');
+  expect(toast.querySelector('.lucide-message-square')).toHaveClass('text-muted-foreground');
 });

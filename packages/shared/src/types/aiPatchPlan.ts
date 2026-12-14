@@ -230,11 +230,44 @@ export const PATCH_INELIGIBLE_REASONS = [
   'held_by_deferral',
   'blocked_by_category',
   'blocked_by_app_rule',
+  /** The ring's Windows feature-update policy (block, or a pin on another release) excludes this feature release. */
+  'blocked_by_feature_update_policy',
+  /** A vendor lane is really delivering this driver or firmware on this device, so Breeze patch jobs leave it to the lane (spec 4.6). */
+  'managed_by_vendor_updates',
   /** No manual approval and no auto-approve rule admits it. */
   'awaiting_manual_approval',
+  /**
+   * An update (any source) with no known category: neither its device's own
+   * report nor the curated catalog gives one (a row its device has not
+   * reported since devices kept their own category). Category rules and the
+   * ring's severity and third-party settings wait for the device's next
+   * scan; a manual approval still admits it (Install on the device needs
+   * only that; scheduled installs stay subject to the ring's category lists
+   * and feature-update policy). Also the reason a manually approved Windows
+   * Update with no title from its device (and no category from it, or the
+   * `feature` category) is left out of scheduled installs by a ring that
+   * blocks or pins feature updates.
+   */
+  'awaiting_device_report',
+  /** An operator explicitly declined this patch (`patch_approvals.status='rejected'`) — terminal, beats auto-approve (#9369). */
+  'explicitly_declined',
   /** The device resolves to no update ring, so only a manual approval could admit it — and none does. */
   'no_ring_resolved',
   'device_not_in_org',
+  /**
+   * The device's patch policy links an update ring that does not resolve
+   * (missing, not a ring, or another partner's). Fails closed: every candidate
+   * is denied until the link is fixed — the ring owns the app rules, so
+   * treating it as "no ring" could install a blocked app (#8186).
+   */
+  'ring_reference_invalid',
+  /**
+   * The device row is a per-user WinGet install (`device_patches.scope='user'`,
+   * #2727). The agent runs as SYSTEM and cannot install into a user's profile,
+   * so it is detection-only until per-user remediation exists (#10249). Denied
+   * before any approval rule, so no ring or manual approval can admit it.
+   */
+  'unsupported_user_scope',
 ] as const;
 export type PatchIneligibleReason = (typeof PATCH_INELIGIBLE_REASONS)[number];
 

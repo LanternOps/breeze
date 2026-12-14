@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   primaryKey,
   check,
+  foreignKey,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
@@ -59,6 +60,18 @@ export const configFeatureTypeEnum = pgEnum('config_feature_type', [
   'hardware_monitoring',
   // #7455. APPENDED, matching the migration's ADD VALUE order.
   'time_sync',
+  // #3834. APPENDED, matching the migration's ADD VALUE order.
+  'workload_inventory',
+  // #4609. APPENDED, matching the migration's ADD VALUE order.
+  'system_protection',
+  // #6960. APPENDED, matching the migration's ADD VALUE order.
+  'security_agents',
+  // #10100 — network-isolation containment tuning, inline-only, partner-wide
+  'containment',
+  // #11065 — vendor updates, inline-only, partner-wide. APPENDED, matching the migration.
+  'oem_updates',
+  // #10838 — Wake-on-LAN button mode, inline-only, partner-wide. APPENDED, matching the migration.
+  'wake_on_lan',
 ]);
 
 export const configAssignmentLevelEnum = pgEnum('config_assignment_level', [
@@ -264,6 +277,12 @@ export const configPolicyAutomations = pgTable('config_policy_automations', {
   actions: jsonb('actions').notNull(),
   onFailure: automationOnFailureEnum('on_failure').notNull().default('stop'),
   sortOrder: integer('sort_order').notNull().default(0),
+  // Stable item identity across saves (2027-02-17-100200): a save deletes and
+  // re-inserts the live rows, copying each item's `itemKey` from the settings.
+  itemKey: uuid('item_key').notNull().defaultRandom(),
+  // Per-device quiet period across the item's triggers, 0 to 1440 minutes
+  // (2027-02-17-121000). Stored now; applied by the worker from a later release.
+  quietPeriodMinutes: integer('quiet_period_minutes').notNull().default(60),
   // W05c1 retirement (2026-10-23-120000-legacy-source-retirement-columns.sql):
   // Converted or operator-retired rows stay for history; readers filter
   // retired_at IS NULL. FK to monitor_definitions ON DELETE SET NULL in SQL.
@@ -275,6 +294,40 @@ export const configPolicyAutomations = pgTable('config_policy_automations', {
 }, (table) => ({
   featureLinkIdIdx: index('cpaut_feature_link_id_idx').on(table.featureLinkId),
   triggerTypeEnabledIdx: index('cpaut_trigger_type_enabled_idx').on(table.triggerType),
+  // Target of config_policy_automation_triggers' composite foreign key.
+  idFeatureLinkUq: uniqueIndex('config_policy_automations_id_feature_link_uq').on(table.id, table.featureLinkId),
+  quietPeriodCheck: check('config_policy_automations_quiet_period_check', sql`${table.quietPeriodMinutes} BETWEEN 0 AND 1440`),
+}));
+
+// One row per trigger of a config-policy automation item (2027-02-17-121000,
+// #13837). A policy save deletes and re-inserts the item's rows, and with them
+// these; `triggerKey` is copied from the item settings, so it identifies the
+// trigger across saves. `featureLinkId` is the item's own (composite FK), so
+// RLS and the partner-export trigger read the link directly. An item with no
+// rows here reads as its legacy single trigger
+// (services/configPolicyAutomationTriggers.ts).
+export const configPolicyAutomationTriggers = pgTable('config_policy_automation_triggers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  automationId: uuid('automation_id').notNull(),
+  featureLinkId: uuid('feature_link_id').notNull(),
+  triggerKey: uuid('trigger_key').notNull(),
+  kind: varchar('kind', { length: 16 }).notNull().$type<'schedule' | 'event'>(),
+  cronExpression: varchar('cron_expression', { length: 100 }),
+  timezone: varchar('timezone', { length: 100 }),
+  eventType: varchar('event_type', { length: 200 }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  automationFk: foreignKey({
+    name: 'config_policy_automation_triggers_automation_fk',
+    columns: [table.automationId, table.featureLinkId],
+    foreignColumns: [configPolicyAutomations.id, configPolicyAutomations.featureLinkId],
+  }).onDelete('cascade'),
+  keyUq: uniqueIndex('config_policy_automation_triggers_key_uq').on(table.automationId, table.triggerKey),
+  kindEventIdx: index('config_policy_automation_triggers_kind_event_idx').on(table.kind, table.eventType),
+  featureLinkIdx: index('config_policy_automation_triggers_feature_link_idx').on(table.featureLinkId),
+  kindCheck: check('config_policy_automation_triggers_kind_check', sql`${table.kind} IN ('schedule', 'event')`),
 }));
 
 // Multi-item: one row per compliance rule within a feature link
@@ -298,8 +351,9 @@ export const configPolicyPatchSettings = pgTable('config_policy_patch_settings',
   id: uuid('id').primaryKey().defaultRandom(),
   featureLinkId: uuid('feature_link_id').notNull().unique().references(() => configPolicyFeatureLinks.id, { onDelete: 'cascade' }),
   sources: text('sources').array().notNull().default(['os']),
-  autoApprove: boolean('auto_approve').notNull().default(false),
-  autoApproveSeverities: text('auto_approve_severities').array().default([]),
+  // auto_approve / auto_approve_severities dropped by
+  // 2026-12-31-160000-drop-policy-patch-auto-approve.sql (#8188): the Update
+  // Ring owns auto-approval.
   scheduleFrequency: varchar('schedule_frequency', { length: 20 }).notNull().default('weekly'),
   scheduleTime: varchar('schedule_time', { length: 10 }).notNull().default('02:00'),
   scheduleDayOfWeek: varchar('schedule_day_of_week', { length: 10 }).default('sun'),
@@ -314,6 +368,12 @@ export const configPolicyPatchSettings = pgTable('config_policy_patch_settings',
   rebootAllowDeferral: boolean('reboot_allow_deferral').notNull().default(false),
   rebootMaxDeferrals: integer('reboot_max_deferrals').notNull().default(3),
   rebootDeferralMinutes: integer('reboot_deferral_minutes').notNull().default(60),
+  // #8030: optional replacement text for the end-user restart prompt. NULL
+  // keeps the agent's built-in text. Plain text, validated by the shared
+  // patchInlineSettingsSchema; `{{countdown}}` is substituted by the agent.
+  rebootPromptTitle: varchar('reboot_prompt_title', { length: 100 }),
+  rebootPromptBody: varchar('reboot_prompt_body', { length: 500 }),
+  rebootPromptButton: varchar('reboot_prompt_button', { length: 40 }),
   // #1872: when true, the Windows agent suppresses the native Windows Update
   // automatic-install channel (NoAutoUpdate=1) so patches flow only through
   // Breeze. Breeze's own WUA-driven installs are unaffected.
@@ -337,6 +397,11 @@ export const configPolicyMaintenanceSettings = pgTable('config_policy_maintenanc
   timezone: varchar('timezone', { length: 100 }).notNull().default('UTC'),
   /** ISO-8601 datetime for 'once' recurrence (e.g. "2026-03-15T02:00:00"). Ignored for other recurrence types. */
   windowStart: varchar('window_start', { length: 30 }),
+  // #9574: the weekday a 'weekly' window opens on and the day a 'monthly' one
+  // opens on (clamped to the month's last day), in `timezone`. Defaults are
+  // the days the evaluator pinned before these columns existed.
+  dayOfWeek: varchar('day_of_week', { length: 3 }).notNull().default('sun'),
+  dayOfMonth: integer('day_of_month').notNull().default(1),
   suppressAlerts: boolean('suppress_alerts').notNull().default(true),
   suppressPatching: boolean('suppress_patching').notNull().default(false),
   suppressAutomations: boolean('suppress_automations').notNull().default(false),
@@ -347,7 +412,13 @@ export const configPolicyMaintenanceSettings = pgTable('config_policy_maintenanc
   notifyOnEnd: boolean('notify_on_end').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  check(
+    'config_policy_maintenance_settings_day_of_week_check',
+    sql`${t.dayOfWeek} IN ('sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat')`,
+  ),
+  check('config_policy_maintenance_settings_day_of_month_check', sql`${t.dayOfMonth} BETWEEN 1 AND 31`),
+]);
 
 // Single-item: one row per feature link (event log settings)
 export const configPolicyEventLogSettings = pgTable('config_policy_event_log_settings', {
@@ -356,6 +427,7 @@ export const configPolicyEventLogSettings = pgTable('config_policy_event_log_set
   retentionDays: integer('retention_days').notNull().default(30),
   maxEventsPerCycle: integer('max_events_per_cycle').notNull().default(100),
   collectCategories: text('collect_categories').array().notNull().default(['security', 'hardware', 'application', 'system']),
+  applicationProviders: text('application_providers').array().notNull().default(sql`'{}'::text[]`),
   minimumLevel: eventLogLevelEnum('minimum_level').notNull().default('info'),
   // 15m default (was 5m) — issue #2390. Shadowed in practice (writes always go
   // through eventLogInlineSettingsSchema, which supplies the value), but kept in
@@ -366,7 +438,9 @@ export const configPolicyEventLogSettings = pgTable('config_policy_event_log_set
   enableCorrelation: boolean('enable_correlation').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  check('config_policy_event_log_settings_app_providers_max', sql`cardinality(${t.applicationProviders}) <= 20`),
+]);
 
 // Single-item: one row per feature link (inherited RAID/disk-health
 // collection settings, #6856). Inline-only — no linked-policy variant.
@@ -425,6 +499,34 @@ export const configPolicyTimeSyncSettings = pgTable(
     check(
       'config_policy_time_sync_enforce_chk',
       sql`NOT ${t.enforceNtp} OR cardinality(${t.ntpServers}) >= 1`,
+    ),
+  ],
+);
+
+// Single-item: one row per feature link (workload inventory enumeration
+// settings, #3834). Inline-only — no linked-policy variant. Detection is
+// always on; these gate enumeration only.
+export const configPolicyWorkloadInventorySettings = pgTable(
+  'config_policy_workload_inventory_settings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    featureLinkId: uuid('feature_link_id')
+      .notNull()
+      .unique()
+      .references(() => configPolicyFeatureLinks.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(false),
+    dockerEnabled: boolean('docker_enabled').notNull().default(true),
+    podmanEnabled: boolean('podman_enabled').notNull().default(true),
+    hypervEnabled: boolean('hyperv_enabled').notNull().default(true),
+    proxmoxEnabled: boolean('proxmox_enabled').notNull().default(true),
+    intervalMinutes: integer('interval_minutes').notNull().default(60),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    check(
+      'config_policy_workload_inventory_interval_chk',
+      sql`${t.intervalMinutes} BETWEEN 15 AND 1440`,
     ),
   ],
 );
@@ -498,10 +600,13 @@ export const configPolicyRemoteAccessSettings = pgTable('config_policy_remote_ac
   id: uuid('id').primaryKey().defaultRandom(),
   featureLinkId: uuid('feature_link_id').notNull().unique().references(() => configPolicyFeatureLinks.id, { onDelete: 'cascade' }),
   sessionPromptMode: text('session_prompt_mode').notNull().default('notify'),
-  consentUnavailableBehavior: text('consent_unavailable_behavior').notNull().default('proceed'),
+  consentUnavailableBehavior: text('consent_unavailable_behavior').notNull().default('block'),
   notifyOnSessionEnd: boolean('notify_on_session_end').notNull().default(true),
   showActiveIndicator: boolean('show_active_indicator').notNull().default(true),
   technicianIdentityLevel: text('technician_identity_level').notNull().default('name_email'),
+  // #10190 W06 (OD-5 (c)): the person at the keyboard may end the session from
+  // the on-screen indicator (with confirmation; audited remote.session.ended_by_user).
+  allowUserEndSession: boolean('allow_user_end_session').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

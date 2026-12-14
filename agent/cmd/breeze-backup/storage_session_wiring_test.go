@@ -21,6 +21,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 	"github.com/breeze-rmm/agent/internal/backupipc"
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 const wiringAgentID = "agent-wiring-1"
@@ -196,11 +197,11 @@ func TestStorageSessionWiring_CoreCommands(t *testing.T) {
 		}, checkRestored(files)},
 		{"restore via dispatcher", viaExecute("backup_restore"), checkRestored(files)},
 		{"verify direct", func(_ *brokeredEnv, mgr *backup.BackupManager, payload json.RawMessage) backupipc.BackupCommandResult {
-			return execBackupVerifyContext(context.Background(), "c2", payload, mgr, &vaultManagerRef{}, nil)
+			return execBackupVerifyContext(context.Background(), "c2", payload, mgr, &vaultManagerRef{}, nil, 0)
 		}, checkStatus("passed")},
 		{"verify via dispatcher", viaExecute("backup_verify"), checkStatus("passed")},
 		{"test restore direct", func(_ *brokeredEnv, mgr *backup.BackupManager, payload json.RawMessage) backupipc.BackupCommandResult {
-			return execBackupTestRestoreContext(context.Background(), "c3", payload, mgr, &vaultManagerRef{}, nil)
+			return execBackupTestRestoreContext(context.Background(), "c3", payload, mgr, &vaultManagerRef{}, nil, 0)
 		}, checkStatus("passed")},
 		{"test restore via dispatcher", viaExecute("backup_test_restore"), checkStatus("passed")},
 	}
@@ -476,6 +477,13 @@ func TestStorageSessionWiring_HypervRestore(t *testing.T) {
 	e.put(manifest.Files[0].BackupPath, []byte("disk"))
 	e.put(manifest.Files[1].BackupPath, []byte("cfg"))
 
+	// The staging volume's real free space is host-dependent and the preflight
+	// headroom scales with the volume; this test is about the brokered
+	// download, so it gets a roomy volume like every other Hyper-V test.
+	prevSpace := hypervVolumeSpace
+	hypervVolumeSpace = func(dir string) (volinfo.Info, error) { return volinfo.Info{Root: dir, Free: 1 << 40}, nil }
+	t.Cleanup(func() { hypervVolumeSpace = prevSpace })
+
 	orig := importHypervVM
 	var importedDisk string
 	importHypervVM = func(importRoot, vmName string) (*hyperv.RestoreResult, error) {
@@ -492,7 +500,7 @@ func TestStorageSessionWiring_HypervRestore(t *testing.T) {
 		importedDisk = ""
 		var mgr *backup.BackupManager
 		if withMgr {
-			mgr = backup.NewBackupManager(backup.BackupConfig{Provider: providers.NewLocalProvider(t.TempDir())})
+			mgr = backup.NewBackupManager(backup.BackupConfig{Provider: privateTestLocalProvider(t, t.TempDir())})
 		}
 		result := executeCommand(backupipc.BackupCommandRequest{CommandID: "h", CommandType: "hyperv_restore", Payload: sessionPayloadJSON(t, map[string]any{
 			"snapshotId": id, "vmName": "vm1-restored", "storageSession": e.session(),

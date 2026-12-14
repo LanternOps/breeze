@@ -29,11 +29,28 @@
  *     ceiling `isBoundedTagValue` enforces.
  */
 export const SENTRY_EVENT_CODES = [
+  'pax8_order_execution_result',
   // --- middleware -------------------------------------------------------
   /** A request was refused by a body-size limit (global gate or route rule). */
   'body_limit_rejected',
   /** A mobile caller's device id resolved to no `mobile_devices` row. */
   'mobile_device_unresolved',
+
+  // --- AI agent ---------------------------------------------------------
+  /** The Agent SDK reported `session_writes_lost` for a transcript it was resuming; the session is rebuilt fresh (#11818). */
+  'ai_sdk_session_writes_lost',
+  /**
+   * The one read-only proof read reserved for a held Wisp restart was
+   * refused before it was sent (a send that throws is reported through
+   * `captureException` instead). Not retried, so the watch is left without
+   * proof (#12956 W03a).
+   */
+  'wisp_proof_read_not_sent',
+  /**
+   * The proof read was sent but no agent answer was recorded for it (a server
+   * timeout or cancellation). Not retried; the watch is left without proof.
+   */
+  'wisp_proof_read_not_answered',
 
   // --- background workers -----------------------------------------------
   /**
@@ -52,6 +69,14 @@ export const SENTRY_EVENT_CODES = [
    * silent, indefinite gap in offline detection for that one device (#5867).
    */
   'offline_detector_invalid_device_row',
+  /**
+   * The maintenance-reboot sweep decided a device should reboot inside its
+   * maintenance window and the dispatch was refused. Not a throw: the sweep
+   * logs it and moves on, and the device is re-evaluated on a later sweep. The
+   * refusal class (`CommandDispatchRefusal`, services/commandQueue.ts) rides
+   * as the `command_dispatch_refusal` tag (#8022).
+   */
+  'maintenance_reboot_dispatch_refused',
 
   // --- database / pool --------------------------------------------------
   /** Pool-health watchdog published a non-healthy verdict. */
@@ -166,6 +191,10 @@ export const SENTRY_EVENT_CODES = [
   'inbound_email_sender_auth_unverified',
   /** Inbound mail lost the message-id claim race and duplicated a ticket. */
   'inbound_email_claim_race_lost',
+  /** W07 (#4176): a published AI reply's email was withheld (recipient changed, or an unpinned M365 lane). */
+  'ticket_ai_reply_email_withheld',
+  /** W07 (#4176): an AI reply event named an intent for another ticket; no email. */
+  'ticket_ai_reply_intent_mismatch',
   /**
    * The email-domain provider reported a domain state this build does not know.
    * It is treated as `pending` (which cannot send), so mail is safe — but an
@@ -182,8 +211,21 @@ export const SENTRY_EVENT_CODES = [
   // --- ai spend / billing -----------------------------------------------
   /** The billing service's AI-credit check failed; the gate fell open. */
   'ai_billing_credits_check_failed',
-  /** A platform-funded AI deduction did not land — that spend went unbilled. */
+  /**
+   * A platform-funded AI deduction did not land — that spend went unbilled.
+   * Emitted only by the legacy UNKEYED deduct, deleted in #9451 (compute now
+   * debits keyed: `ai_credit_debit_rejected` / `_retries_exhausted`). Kept
+   * registered so historical events and alert rules keep resolving.
+   */
   'ai_billing_credits_deduct_failed',
+  /**
+   * #7717 item 3: the sweep found platform credit debits stamped failed
+   * (terminal 4xx incl. auth after a billing-key rotation, or retries
+   * exhausted) and/or dead pending settlements. Neither is retried on its own;
+   * an operator re-drives / replays them at /api/v1/admin/ai-billing. At most
+   * hourly per process; tags carry the two counts.
+   */
+  'ai_billing_operator_backlog',
   /** An org reached the AI billing path with no partner row to bill. */
   'ai_billing_org_partner_missing',
   /**
@@ -223,6 +265,15 @@ export const SENTRY_EVENT_CODES = [
    * review finding 3).
    */
   'ai_usage_snapshot_regressed',
+  /**
+   * #7773: the pricing decision for an unbound BYOK refusal-fallback key could
+   * not be read or attested while SETTLING against a reservation (lock
+   * timeout, connection error). The key billed the bound rate instead; if the
+   * turn had already attested an offering rate, the ledger now disagrees with
+   * that attestation (or a retry hits a fingerprint conflict). Tags carry
+   * org_id + ai_reservation_id.
+   */
+  'ai_unbound_byok_rate_lookup_failed',
   /**
    * Execution plane W04 (#5715): the sandbox backend's create circuit opened
    * after 5 consecutive failures — no analysis run can start in this region
@@ -272,6 +323,13 @@ export const SENTRY_EVENT_CODES = [
    */
   'ai_agent_onlytools_unknown_name',
   /**
+   * An in-process SDK MCP server handed to `unknownToolArgsHooks` was not built
+   * by `createArgCheckedSdkMcpServer` (or is a copy of one), so unknown tool
+   * arguments on it are stripped by the SDK instead of refused (#11861).
+   * Always a wiring bug; expected never to fire.
+   */
+  'ai_tool_arg_guard_unrecorded_server',
+  /**
    * An AI chat tool call reached our handler without the SDK's tool_use id
    * (`_meta['claudecode/toolUseId']`), so its result was paired by tool name
    * instead (#7931). Reported once per session. Expected never to fire; if it
@@ -287,6 +345,29 @@ export const SENTRY_EVENT_CODES = [
   'backup_result_org_divergence',
   /** Snapshots are unattributable because two orgs share a destination. */
   'backup_snapshot_ambiguous_destination',
+  /**
+   * The stale-backup reaper's signal-recording window keeps closing before it
+   * outlives the stall limit, so the stall rule cannot fail a running backup
+   * (#11766, jobs/backupSignalRecording.ts). Usually recurring pool-acquire or
+   * context-setup timeouts on an otherwise healthy database.
+   */
+  'backup_signal_window_reset_repeatedly',
+
+  // --- filesystem analysis results (#8024) ------------------------------
+  /** A `filesystem_analysis` result reported `completed` but its stdout was
+   *  empty or not a JSON object, so no snapshot was written and the Disk
+   *  Cleanup tab shows nothing. The agent always marshals an object on success,
+   *  so a run of these is a producer or transport defect. */
+  'filesystem_analysis_result_unparseable',
+  /** A `filesystem_analysis` result arrived for a device id with no `devices`
+   *  row (deleted mid-scan, or invisible under RLS); the result was dropped. */
+  'filesystem_analysis_result_unknown_device',
+  /** A `filesystem_analysis` result whose command id is already the volume's
+   *  applied receipt reached the snapshot write again. The terminal
+   *  compare-and-set runs first in the same transaction and should stop a
+   *  replay, so an occurrence is unexpected: a bypassed guard or a stale
+   *  receipt. */
+  'filesystem_analysis_result_duplicate',
 
   // --- tenant erasure -----------------------------------------------------
   /**
@@ -299,6 +380,18 @@ export const SENTRY_EVENT_CODES = [
    * would otherwise raise no alert on its own.
    */
   'tenant_erasure_refused_legal_hold',
+  /** An unresolved isolation prevents erasing its recovery records. */
+  'tenant_erasure_refused_isolation',
+  /** An AI sandbox could not be destroyed during erasure; its row is kept and the erasure stopped partway. */
+  'tenant_erasure_refused_sandbox_pending',
+  /** Forced credential suspension leaves isolation recovery to expiry and the offline code. */
+  'network_isolation_forced_token_suspension',
+  /**
+   * #10919: an isolate or release command reached delivery that is not the row
+   * the isolation service issued (the episode's command_id / release_command_id).
+   * Cancelled at claim; nothing a running service produces, so each one is worth a look.
+   */
+  'network_isolation_command_unbound',
   /**
    * Helper screenshot files could not be removed after their rows were
    * deleted (org erasure, device purge, site delete) or by the orphan sweep
@@ -306,6 +399,12 @@ export const SENTRY_EVENT_CODES = [
    * owner left on disk until the next orphan sweep succeeds.
    */
   'screenshot_file_removal_failed',
+  /**
+   * Patch compliance report files could not be removed after their rows were
+   * deleted (org erasure) or by the retention job's orphan sweep. The bytes
+   * stay on disk with no row until a later sweep succeeds.
+   */
+  'patch_report_file_removal_failed',
 
   // --- agent binary serving ---------------------------------------------
   /** No promoted `agent_versions` row, so downloads fall back to the
@@ -319,12 +418,26 @@ export const SENTRY_EVENT_CODES = [
   'device_deletion_parent_lock_missing',
   /** Auto edition migration (#4072) dispatched its script to at least one stranded device this process lifetime. */
   'agent_edition_auto_migration_dispatched',
+  /** Auto edition migration (#5016): an org's canary device was dispatched and has not come back on the target edition, so the rest of the org is held. */
+  'agent_edition_auto_migration_canary_unresolved',
+
+  // --- restore checkpoint ledger (#4757) --------------------------------
+  /** An agent reported a restore-point status this API does not know (agent/API version skew); the ledger row stays `requested`. */
+  'restore_point_outcome_unknown_status',
+  /** An agent reported a restore-point outcome (other than skipped_disabled) for a request id the ledger has no row for. */
+  'restore_point_outcome_unrequested',
 
   // --- mcp transport ----------------------------------------------------
   /** A principal presented an `Mcp-Session-Id` owned by someone else (MED-1). */
   'mcp_session_principal_mismatch',
   /** Unknown/expired `Mcp-Session-Id` rate spiked — suspect session-store loss (#3744). */
   'mcp_session_unknown_rate_high',
+  /** SEP-2243 header/body mismatch rate spiked on stateless MCP — suspect a body-rewriting gateway or request smuggling (B-W03 #6157). */
+  'mcp_header_mismatch_rate_high',
+  /** A legacy MCP session's negotiated-extension side key could not be written; that session gets no MCP Apps for its lifetime (B-W05 #6159). */
+  'mcp_session_ext_write_failed',
+  /** A Tasks-declaring tools/call filed an intent but the owned reload returned nothing; the client got pending_approval (B-W06 #6160). */
+  'mcp_task_reload_missing',
 
   // --- retention --------------------------------------------------------
   /**
@@ -333,6 +446,31 @@ export const SENTRY_EVENT_CODES = [
    * job can prune it — raise the job's batch-size / max-batches knobs.
    */
   'retention_backlog_remaining',
+  /**
+   * #8208: PAM_EVIDENCE_RETENTION_DAYS is not a positive integer (the job
+   * falls back to the 400-day default) or is below the 30-day floor (clamped
+   * to 30). Fix the env value; evidence is never deleted sooner than the floor.
+   */
+  'pam_evidence_retention_config',
+  /**
+   * #8855: a nightly AI tool output retention run finished with orgs that
+   * failed or were skipped, or transcript deletes that failed, so expired tool
+   * outputs (or SDK transcripts) remain. Per-org errors are in the worker log
+   * (`[AiToolOutputRetention]`).
+   */
+  'ai_tool_output_retention_incomplete',
+  /**
+   * #9050: the nightly SDK transcript sweep found orphaned transcripts it could
+   * not delete on this container's disk (`[AiTranscriptSweeper]` log has ids).
+   */
+  'ai_transcript_sweep_incomplete',
+  /**
+   * #4342 W4: a nightly AI transcript retention run (report or enforce) had
+   * orgs that failed or carried an unusable window, or transcript deletes that
+   * failed, so its counts or its stubbing are incomplete. Per-org errors are in
+   * the worker log (`[AiTranscriptRetention]`).
+   */
+  'ai_transcript_retention_incomplete',
 
   // --- server-side i18n (#3860) -----------------------------------------
   /** `tApi` was asked for a key no bundle defines — the raw key string is
@@ -370,6 +508,60 @@ export const SENTRY_EVENT_CODES = [
    *  `remote_desktop_stop_undelivered` because the actionable target is the
    *  relay (Redis/BullMQ), not the device. */
   'remote_desktop_stop_dispatch_failed',
+
+  // --- quotes / payments --------------------------------------------------
+  /** A public quote accept gave up waiting on the Stripe Checkout mint
+   *  (ACCEPT_CHECKOUT_TIMEOUT_MS) and sent the customer to the invoice page.
+   *  A run of these means Stripe (or the partner's account) is slow. */
+  'quote_accept_checkout_timeout',
+  /** #8603: a partner's stored `timezone` is not a zone Intl knows, so invoice
+   *  line work dates were computed in UTC instead (assembly never blocks on
+   *  it). Fix the partner's timezone setting; near-midnight lines may be a day off. */
+  'invoice_work_date_invalid_timezone',
+
+  // --- legacy automation → flow conversion (#5221 W06) -------------------
+  /** `publishEvent` got a publisher-supplied `occurredAt` more than 60 s in the
+   *  future. Reported only (Decision 6 residual (b)): such an instant can land
+   *  after a conversion's `switch_at` and be attempted by both engines, where
+   *  the occurrence claim then dedupes it. A run of these is a publisher clock
+   *  or a bug in the publisher's timestamp. */
+  'event_occurred_at_future',
+  /** A converted automation's event had no usable `metadata.timestamp`; both
+   *  engines fall back to "legacy prefers it" (claims dedupe). */
+  'flow_conversion_event_instant_missing',
+  /** A converted automation's event id cannot be an occurrence key (not a
+   *  uuid): legacy admits it without a claim and a switched flow does not
+   *  attempt it, so exactly one engine runs it. */
+  'flow_conversion_event_key_unbuildable',
+
+  // --- portal directory deprovisioning (portal registration W8 #11385) ----
+  /** An enforced directory run was held whole for MSP approval (D8a/D8c): a
+   *  threshold or the chain's first enforcement. Leavers keep access until the
+   *  MSP applies or dismisses it in the org's Portal tab. Counts only. */
+  'portal_directory_held',
+
+  // --- portal Entra SCIM provisioning (portal registration W9 #11386) ------
+  /** The Redis session purge after a SCIM deactivate failed. The auth epoch
+   *  bump already makes both session stores refuse those sessions; this is
+   *  cleanup, with no retry (W9 plan OD3). Ids only, in the log. */
+  'portal_scim_purge_failed',
+
+  // --- trust center serving set (#9087) ----------------------------------
+  /** A serving-set reconcile lost the epoch check three times in a row and
+   *  applied without removing members (a stale member lingers until the next
+   *  reconcile). Frequent events mean writers are contending for the epoch. */
+  'trust_serving_reconcile_fallback',
+
+  // --- audit chain anchor ------------------------------------------------
+  /** A chain that held rows at its last anchor is now empty. Retention can
+   *  do this for an org with no activity in its window, so it is not raised
+   *  as tamper, but an operator should confirm it. */
+  'audit_chain_emptied',
+
+  // --- AI workspace reaper -------------------------------------------------
+  /** The reaper gave up destroying a sandbox after its attempt ceiling; the
+   *  provider deadline still stops it. */
+  'workspace_destroy_abandoned',
 ] as const;
 
 /**

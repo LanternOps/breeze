@@ -1,6 +1,8 @@
-import { Hono } from 'hono';
+import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
+import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
+import { withFilterBounds } from '@breeze/shared';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { deployments, deploymentDevices, devices } from '../db/schema';
@@ -15,6 +17,16 @@ import {
 } from '../services/deploymentEngine';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
+import {
+  assertOwnTargetDevices,
+  BrokenTargetGroupsError,
+  checkTargetGroups,
+  createDraftDeployment,
+  ForeignTargetDeviceIdsError,
+  foreignTargetDeviceRefusal,
+  MAX_TARGET_DEVICE_IDS
+} from '../services/deploymentWrites';
+import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 export const deploymentRoutes = new Hono();
 const requireDeploymentRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
@@ -85,9 +97,12 @@ const rolloutConfigSchema = z.object({
 
 const targetConfigSchema = z.object({
   type: z.enum(['devices', 'groups', 'filter', 'all']),
-  deviceIds: z.array(z.string().guid()).optional(),
+  // Bounded because the list feeds an `inArray` when the draft is created or
+  // updated, and an unbounded array would build an unbounded SQL statement.
+  deviceIds: z.array(z.string().guid()).max(MAX_TARGET_DEVICE_IDS).optional(),
   groupIds: z.array(z.string().guid()).optional(),
-  filter: z.any().optional()
+  // Within the filter limits (MAX_FILTER_CONDITIONS, MAX_FILTER_DEPTH).
+  filter: withFilterBounds(z.any()).optional()
 });
 
 const scheduleSchema = z.object({
@@ -138,6 +153,19 @@ const listDevicesQuerySchema = z.object({
 // ============================================
 
 deploymentRoutes.use('*', authMiddleware);
+
+/**
+ * Creating, editing, deleting, initializing or driving a deployment changes
+ * an organization-wide object (see services/deploymentWrites.ts). Callers with
+ * a site or exact-device ceiling are refused before the deployment is read.
+ * The per-device retry route keeps its own device/site check instead.
+ */
+const requireUnrestrictedDeploymentAccess = async (c: Context, next: Next) => {
+  if (!canMutateOrgWideGovernance(c.get('auth'))) {
+    return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+  }
+  return next();
+};
 
 // ============================================
 // Helper Functions
@@ -343,12 +371,15 @@ deploymentRoutes.get(
 deploymentRoutes.post(
   '/',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentWrite,
   requireMfa(),
   zValidator('json', createDeploymentSchema),
   async (c) => {
     const auth = c.get('auth');
     const payload = c.req.valid('json');
+    const partnerGroupIds = await findPartnerOwnedGroupIds(payload.targetConfig?.groupIds ?? []);
+    if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
     let orgId = payload.orgId;
     if (auth.scope === 'organization') {
@@ -373,9 +404,15 @@ deploymentRoutes.post(
       return c.json({ error: 'orgId is required' }, 400);
     }
 
-    const [deployment] = await db
-      .insert(deployments)
-      .values({
+    // The target-ownership check lives in the shared writer
+    // (services/deploymentWrites.ts), so POST, PUT and the AI tool all agree:
+    // a foreign or non-existent device id is refused before the draft is
+    // persisted. It surfaces here as a 400 with a code, matching the
+    // partner-group refusal above — nothing about the caller's entitlements
+    // is in question, only the ids they listed.
+    let created: Awaited<ReturnType<typeof createDraftDeployment>>;
+    try {
+      created = await createDraftDeployment(auth, {
         orgId: orgId!,
         name: payload.name,
         type: payload.type,
@@ -384,11 +421,20 @@ deploymentRoutes.post(
         targetConfig: payload.targetConfig,
         schedule: payload.schedule ?? null,
         rolloutConfig: payload.rolloutConfig,
-        status: 'draft',
         createdBy: auth.user.id
-      })
-      .returning();
+      });
+    } catch (err) {
+      if (err instanceof ForeignTargetDeviceIdsError) {
+        return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+      }
+      // A target group whose definition is broken never selects a device.
+      if (err instanceof BrokenTargetGroupsError) {
+        return c.json(err.body, 400);
+      }
+      throw err;
+    }
 
+    const { deployment, warnings } = created;
     if (!deployment) {
       return c.json({ error: 'Failed to create deployment' }, 500);
     }
@@ -405,7 +451,7 @@ deploymentRoutes.post(
       }
     });
 
-    return c.json({ data: mapDeploymentRow(deployment) }, 201);
+    return c.json({ data: mapDeploymentRow(deployment), ...(warnings.length > 0 ? { warnings } : {}) }, 201);
   }
 );
 
@@ -458,6 +504,7 @@ deploymentRoutes.get(
 deploymentRoutes.put(
   '/:id',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentWrite,
   requireMfa(),
   zValidator('param', idParamSchema),
@@ -466,6 +513,8 @@ deploymentRoutes.put(
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
+    const partnerGroupIds = await findPartnerOwnedGroupIds(payload.targetConfig?.groupIds ?? []);
+    if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
 
     const deployment = await getDeploymentWithAccess(id, auth);
     if (!deployment) {
@@ -489,6 +538,26 @@ deploymentRoutes.put(
       return c.json({ data: mapDeploymentRow(deployment) });
     }
 
+    // PUT replaces `targetConfig` wholesale, so the same ownership check as
+    // create applies — the shared writer already covers `POST /deployments`
+    // and the AI tool; this is the third write path. The org the ids must
+    // belong to is the deployment's, not the caller's choice.
+    let warnings: string[] = [];
+    if (payload.targetConfig !== undefined) {
+      try {
+        await assertOwnTargetDevices(deployment.orgId, payload.targetConfig);
+        warnings = await checkTargetGroups(deployment.orgId, payload.targetConfig, auth);
+      } catch (err) {
+        if (err instanceof ForeignTargetDeviceIdsError) {
+          return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+        }
+        if (err instanceof BrokenTargetGroupsError) {
+          return c.json(err.body, 400);
+        }
+        throw err;
+      }
+    }
+
     const [updated] = await db
       .update(deployments)
       .set(updates)
@@ -510,7 +579,7 @@ deploymentRoutes.put(
       }
     });
 
-    return c.json({ data: mapDeploymentRow(updated) });
+    return c.json({ data: mapDeploymentRow(updated), ...(warnings.length > 0 ? { warnings } : {}) });
   }
 );
 
@@ -518,6 +587,7 @@ deploymentRoutes.put(
 deploymentRoutes.delete(
   '/:id',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentWrite,
   requireMfa(),
   zValidator('param', idParamSchema),
@@ -556,6 +626,7 @@ deploymentRoutes.delete(
 deploymentRoutes.post(
   '/:id/initialize',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentExecute,
   requireMfa(),
   zValidator('param', idParamSchema),
@@ -609,6 +680,7 @@ deploymentRoutes.post(
 deploymentRoutes.post(
   '/:id/start',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentExecute,
   requireMfa(),
   zValidator('param', idParamSchema),
@@ -663,6 +735,7 @@ deploymentRoutes.post(
 deploymentRoutes.post(
   '/:id/pause',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentExecute,
   requireMfa(),
   zValidator('param', idParamSchema),
@@ -713,6 +786,7 @@ deploymentRoutes.post(
 deploymentRoutes.post(
   '/:id/resume',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentExecute,
   requireMfa(),
   zValidator('param', idParamSchema),
@@ -763,6 +837,7 @@ deploymentRoutes.post(
 deploymentRoutes.post(
   '/:id/cancel',
   requireScope('organization', 'partner', 'system'),
+  requireUnrestrictedDeploymentAccess,
   requireDeploymentExecute,
   requireMfa(),
   zValidator('param', idParamSchema),

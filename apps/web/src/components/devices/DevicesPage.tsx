@@ -1,26 +1,29 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { useEventStream } from '../../hooks/useEventStream';
 import { useAdvancedFilterIds } from '../../hooks/useAdvancedFilterIds';
-import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw } from 'lucide-react';
+import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw, Upload } from 'lucide-react';
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type DeviceBulkActionId, type FilterConditionGroup } from '@breeze/shared';
+import { readColumnVisibility } from './columnVisibility';
 import DeviceList, { type Device, type DeviceClass, type DeviceStatus, type OSType } from './DeviceList';
 import type { DeviceRole } from '@/lib/deviceRoles';
 import DeviceCard from './DeviceCard';
+import { toDeviceListRow } from './deviceRowTransform';
 import DecommissionedHiddenHint from './DecommissionedHiddenHint';
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
-import DeviceSettingsModal from './DeviceSettingsModal';
+import SendMessageDialog from '../endpointMessages/SendMessageDialog';
 import RemoveDeviceDialog from './RemoveDeviceDialog';
 import { BulkPurgeDialog } from './BulkPurgeDialog';
 import AddDeviceModal from './AddDeviceModal';
 import ManualAssetModal from './ManualAssetModal';
 import AddNetworkAssetModal from './AddNetworkAssetModal';
 import RmmCustomFieldImport from './RmmCustomFieldImport';
-import CreateGroupModal from './CreateGroupModal';
 import LinkVmHostModal from './LinkVmHostModal';
+import { addToLinkGroupInit, deviceLabel, MAX_LINK_GROUP_ADD_PER_REQUEST, planLinkSelection, type LinkGroupKind, type LinkSelectionPlan } from './linkGroupSelection';
 import { DeviceFilterBar } from '../filters/DeviceFilterBar';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
 import { type ListFilters, DEFAULT_LIST_FILTERS } from './deviceListFilters';
@@ -30,17 +33,18 @@ import { DeviceClassSegment } from './DeviceClassSegment';
 import {
   filterDevicesByClass,
   countDevicesByClass,
+  readDeviceClassFromHash,
   type DeviceClassFilter,
 } from './deviceClassFilter';
 import { useDeviceClassFilter } from './useDeviceClassFilter';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
-import { runAction } from '../../lib/runAction';
+import { runAction, ActionError } from '../../lib/runAction';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
-import { useOrgScope } from '@/hooks/useOrgScope';
+import { orgScopeKey as orgScopeKeyOf, useOrgScope } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, permanentDeleteDevice, sendWakeCommand, sendBulkWakeCommand, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, WakeCommandError, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse } from '../../services/deviceActions';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
@@ -48,12 +52,28 @@ import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
 import { getErrorMessage, getErrorTitle, isAccessDenied } from '@/lib/errorMessages';
 import AccessDenied from '../shared/AccessDenied';
-import { asRecord, toPercent } from '@/lib/deviceUtils';
-import { ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
+import { ENABLE_ENDPOINT_MESSAGING, ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
+import { useFeatureAvailable } from '@/lib/featureMaturity';
+import type { DeviceRow } from '@/lib/deviceList/types';
+import {
+  DeviceListView,
+  type DeviceLiveEvent,
+  type DeviceLiveSource,
+  type DeviceMatchingHandler,
+  type DeviceRowsHandler,
+} from './list/DeviceListView';
+import { useDeviceListPreview } from './list/useDeviceListPreview';
+import { gatingActionId, type DeviceActionId } from './list/deviceActions';
+import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
-import { DECOMMISSION_BLOCKED_BULK_ACTIONS, isCommandQueueable } from './bulkActionGating';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
+import ChangeSiteModal from './ChangeSiteModal';
+import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
+import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
 import { matchesMergedListFilters, sortByDisplayName, summarizeHiddenNonAgentDevices, VPN_FACET_FIELD } from './mergedListFilter';
 import { COLUMN_LABELS } from './columnVisibility';
 import { FILTER_FIELDS } from '../filters/filterFields';
@@ -63,21 +83,6 @@ import { asList } from '@/lib/asList';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
-
-// vm_host member role (#2308): unknown values degrade to "ungrouped" (null) by
-// design — a wrong nesting would be worse than none — but the degradation must
-// be observable, or a future third role silently flattens every affected fleet
-// until someone files "VM nesting stopped working". Warn once per value, not
-// per row/refetch.
-const warnedUnknownLinkGroupRoles = new Set<string>();
-function normalizeLinkGroupRole(value: unknown): 'host' | 'guest' | null {
-  if (value === 'host' || value === 'guest') return value;
-  if (value != null && !warnedUnknownLinkGroupRoles.has(String(value))) {
-    warnedUnknownLinkGroupRoles.add(String(value));
-    console.warn(`[devices] unknown linkGroupRole ${JSON.stringify(value)} — treating the device as ungrouped`);
-  }
-  return null;
-}
 
 type ViewMode = 'list' | 'grid';
 
@@ -150,6 +155,11 @@ const CONFIRM_KEY_OVERRIDES: Record<string, string> = {
 };
 const confirmKeyFor = (action: string): string => CONFIRM_KEY_OVERRIDES[action] ?? action;
 
+// Return-to-tab re-sync (#9936): a list fetched less than this long ago is
+// treated as fresh. A refetch walks every device page plus orgs, sites and
+// groups, so quick tab flicks must not re-walk a large fleet each time.
+const RETURN_RESYNC_MIN_AGE_MS = 15_000;
+
 /**
  * The Devices page's "Add" control (#4622 W04). What was a single "Install
  * agent" button (opens AddDeviceModal — enrollment, creates no row) is now a
@@ -169,12 +179,14 @@ function AddAssetMenu({
   onAddManualAsset,
   onAddNetworkAsset,
   variant,
+  menuAlignment,
   testIdPrefix,
 }: {
   onInstallAgent: () => void;
   onAddManualAsset: () => void;
   onAddNetworkAsset: () => void;
   variant: 'primary' | 'secondary';
+  menuAlignment: 'left' | 'right';
   /** Distinguishes the header instance from the empty-state duplicate for testids. */
   testIdPrefix: string;
 }) {
@@ -226,7 +238,7 @@ function AddAssetMenu({
         <div
           role="menu"
           data-testid={testIdPrefix}
-          className="absolute right-0 z-20 mt-1 w-56 rounded-md border bg-card shadow-lg"
+          className={`absolute ${menuAlignment === 'left' ? 'left-0' : 'right-0'} z-50 mt-1 w-56 rounded-md border bg-card shadow-lg`}
         >
           {canInstallAgent && (
             <button
@@ -274,10 +286,13 @@ function AddAssetMenu({
 
 export default function DevicesPage() {
   const { t } = useTranslation('devices');
+  // #9036: the empty-org state offers "Install agent" only to a role that can
+  // mint enrollment keys — the same UX gate as the Add menu item (#7217).
+  const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  // Org scope is shown by the always-visible top-bar switcher (scope pill +
-  // org picker); the page header no longer repeats it. orgStoreOrgs is still
-  // used to name orgs in the run-script confirm dialog.
+  // Org scope is shown by the top-bar switcher and, since #9035, as a muted
+  // suffix in this page's heading (ContextScopeLine skips /devices). orgStoreOrgs
+  // is still used to name orgs in the run-script confirm dialog.
   const { organizations: orgStoreOrgs } = useOrgStore();
 
   // #4147 — the list fetch carries no orgId of its own: fetchWithAuth injects
@@ -302,13 +317,8 @@ export default function DevicesPage() {
   // zero orgs — is terminal and harmless: there is nothing to scope to, so it
   // fetches and settles instead of spinning.
   const orgContextFailed = orgScope.status === 'error';
-  // Prefixed so an org id can never collide with a status/fleet sentinel.
-  const orgScopeKey =
-    orgScope.status !== 'resolved'
-      ? `status:${orgScope.status}`
-      : orgScope.scope === 'all'
-        ? 'scope:all'
-        : `org:${orgScope.orgId}`;
+  // The same key keys the toolbar's Groups menu (useMenuGroups).
+  const orgScopeKey = orgScopeKeyOf(orgScope);
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [orgs, setOrgs] = useState<Org[]>([]);
@@ -329,6 +339,25 @@ export default function DevicesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  // device_list_v2 (#13852 W2c): a partner with the preview gets the new list,
+  // which reads one page at a time from POST /devices/query; everyone else
+  // keeps this page's list. The old list's reads wait for the answer, so a
+  // previewing partner never pays for the whole-fleet read. The grid view
+  // draws the new list's page as cards.
+  const listV2Flag = useDeviceListPreview();
+  const listV2Mode = listV2Flag.available;
+  const listV2ModeRef = useRef(listV2Mode);
+  listV2ModeRef.current = listV2Mode;
+  // Bumped to make the new list read again (header Refresh, after an action).
+  const [listV2RefreshKey, setListV2RefreshKey] = useState(0);
+  // The new list answered with a permission denial: the header drops its
+  // actions, as the old list's AccessDenied page has none (#14049).
+  const [listV2Denied, setListV2Denied] = useState(false);
+  // Ids the server resolved for the last confirmed "all matching" action of the
+  // new list: those devices may be on pages the list never showed, so they
+  // count as listed for this page's handlers (canActOnDevices).
+  const listV2MatchingIds = useRef<Set<string>>(new Set());
+  const { available: compareAvailable } = useFeatureAvailable('device_compare');
   const [actionInProgress, setActionInProgress] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
   // The three hash-seeded states below adopt the hash post-mount via
@@ -371,11 +400,16 @@ export default function DevicesPage() {
   // silently discarded.
   type PendingDecommissionedSkip = { action: string; devices: Device[]; skippedCount: number; totalCount: number };
   const [pendingDecommissionedSkip, setPendingDecommissionedSkip] = useState<PendingDecommissionedSkip | null>(null);
+  // #9032: bulk agent commands that fire immediately (reboot/shutdown/lock/
+  // wake/maintenance-off) ask once, naming verb, online/queued split and org(s).
+  const [pendingBulkCommand, setPendingBulkCommand] = useState<{ action: string; devices: Device[] } | null>(null);
   // #3698: single-device destructive actions from the row kebab. The device
   // DETAIL page has always confirmed these (DeviceActions.tsx); the list did
   // not, so whether rebooting a production box asked "are you sure?" depended
   // on which screen you were on — and the list is the dense, easy-to-mis-click
   // one, with Reboot sitting next to Run Script and Wake.
+  // #11153: the API refused a permanent delete because the agent never confirmed its uninstall.
+  const [forceDelete, setForceDelete] = useState<{ device: Device; state: UninstallState } | null>(null);
   const [pendingDeviceAction, setPendingDeviceAction] = useState<{ action: string; device: Device } | null>(null);
   // #3987: bulk Remove asks the agent question ONCE for the whole selection,
   // then runBulkRemove runs the per-device DELETE loop with that one answer.
@@ -384,6 +418,17 @@ export default function DevicesPage() {
   // once for the whole (already manual-only) selection before the per-item
   // DELETE loop in runBulkDeleteManual.
   const [pendingBulkDeleteManual, setPendingBulkDeleteManual] = useState<Device[] | null>(null);
+  // Endpoint messaging: the agent devices a technician is composing a message for.
+  const [messageDevices, setMessageDevices] = useState<Device[] | null>(null);
+  // "Move to site" (#9796): one device → ChangeSiteModal's PATCH variant; a
+  // bulk selection → its POST /devices/bulk/site variant.
+  const [moveSiteTarget, setMoveSiteTarget] = useState<
+    { kind: 'single'; device: Device } | { kind: 'bulk'; devices: Device[] } | null
+  >(null);
+  // Bulk "Add to group" / "Remove from group" (#9866): agents of one org.
+  const [groupMembershipTarget, setGroupMembershipTarget] = useState<
+    { mode: BulkGroupMembershipMode; devices: Device[] } | null
+  >(null);
   // #2787: bulk Delete permanently. The dialog asks for the count to be typed;
   // runBulkPurge then starts the async job and polls it.
   const [pendingBulkPurge, setPendingBulkPurge] = useState<Device[] | null>(null);
@@ -391,7 +436,15 @@ export default function DevicesPage() {
   // Bumped whenever a poll chain is superseded (a new run, or unmount), so a
   // tick already in flight cannot land its result over a newer run's.
   const purgePollTokenRef = useRef(0);
-  const [settingsDevice, setSettingsDevice] = useState<Device | null>(null);
+  const [warrantyRequested, setWarrantyRequested] = useState(() => readColumnVisibility().has('warranty'));
+  const [diskUsageVisible, setDiskUsageVisible] = useState(() => readColumnVisibility().has('diskUsage'));
+  const diskUsageRequested = diskUsageVisible && viewMode === 'list';
+  // Read the latest column requirements without changing fetchDevices' identity
+  // and triggering a foreground reload that would unmount the list.
+  const requestedDetails = useRef({ includeWarranty: warrantyRequested, includeDisks: diskUsageRequested });
+  requestedDetails.current = { includeWarranty: warrantyRequested, includeDisks: diskUsageRequested };
+  const [rowsHaveWarranty, setRowsHaveWarranty] = useState(false);
+  const [rowsHaveDisks, setRowsHaveDisks] = useState(false);
   // v2 chip bar seeds its filter from the URL hash so a filtered view is
   // shareable; the legacy DeviceFilterBar owns its own state and ignores it.
   const [advancedFilter, setAdvancedFilter] = useHashState<FilterConditionGroup | null>(null, (h) => decodeFilterFromHash(h) ?? undefined);
@@ -413,6 +466,10 @@ export default function DevicesPage() {
   // clobbering the newer result.
   const deviceFetchGeneration = useRef(0);
   useEffect(() => () => { deviceFetchGeneration.current += 1; }, []);
+  // When the last fetchDevices pass STARTED (ms epoch). Read by the
+  // return-to-tab re-sync below (#9936) to skip a refetch while the list is
+  // still fresh or a fetch is already in flight.
+  const lastDeviceFetchStartedAt = useRef(0);
   const filtersV2 = typeof window !== 'undefined' ? isFiltersV2Enabled() : false;
   // #3205 W06: a coverage-notice deep link pins the org in the hash. Adoption is a
   // LAYOUT effect, and its position above useAdvancedFilterIds is load-bearing:
@@ -434,10 +491,10 @@ export default function DevicesPage() {
     // mutation changed a filtered attribute. Every post-mutation refresh below
     // goes through `refreshDevices`, which re-resolves the id set as well.
     refetch: refetchAdvancedFilterIds,
-  } = useAdvancedFilterIds(advancedFilter, orgScopeKey);
+    // device_list_v2: the new list filters on the server, and nothing is resolved
+    // before the preview answers (a filtered link would otherwise resolve first).
+  } = useAdvancedFilterIds(listV2Mode || !listV2Flag.settled ? null : advancedFilter, orgScopeKey);
   const advancedFilterBlocked = advancedFilterLoading || advancedFilterState === 'error' || advancedFilterError;
-  const [showCreateGroup, setShowCreateGroup] = useState(false);
-  const [autoSelectGroupId, setAutoSelectGroupId] = useState<string | null>(null);
 
   // #1459 — distinct software names for the filter picker, fetched server-side
   // (debounced) as the user types so the picker searches the real inventory
@@ -499,7 +556,8 @@ export default function DevicesPage() {
         : 'selected devices';
 
   const scriptTargetOs = useMemo(() => {
-    const unique = [...new Set(scriptTargetDevices.map(d => d.os))];
+    // A device the new list resolved but never showed has no OS here (#13860).
+    const unique = [...new Set(scriptTargetDevices.map(d => d.os).filter(Boolean))];
     return unique.length > 0 ? unique : undefined;
   }, [scriptTargetDevices]);
 
@@ -554,10 +612,16 @@ export default function DevicesPage() {
     () => advancedFilterBlocked ? [] : devices.filter(d => matchesMergedListFilters(d, listFilterContext)),
     [devices, listFilterContext, advancedFilterBlocked]
   );
-  const canActOnDevices = (targets: Device[]) => !advancedFilterBlocked
-    && targets.length > 0
-    && targets.every(target => devices.some(device => device.id === target.id && matchesMergedListFilters(device, { ...listFilterContext, includeDecommissioned: true })));
+  // The new list filters on the server, so its rows are checked against the
+  // rows it handed over (`devices` holds them in that mode), not this page's filters.
+  const canActOnDevices = (targets: Device[]) => listV2Mode
+    ? targets.length > 0 && targets.every(target =>
+        listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id))
+    : !advancedFilterBlocked
+      && targets.length > 0
+      && targets.every(target => devices.some(device => device.id === target.id && matchesMergedListFilters(device, { ...listFilterContext, includeDecommissioned: true })));
   useEffect(() => {
+    listV2MatchingIds.current = new Set();
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
     setPendingDecommissionedSkip(null);
@@ -572,10 +636,26 @@ export default function DevicesPage() {
   // The merged list narrowed by class only — what the table receives.
   // DeviceList applies the shared predicate itself (it owns paging), while the
   // grid below applies it here; both start from the same class-narrowed set.
-  // The segment only renders when the list carries a non-agent arm. When it is
-  // hidden, a remembered/deep-linked Network or Manual choice would empty the
-  // list with no control to undo it, so the class filter stands down.
-  const showDeviceClassSegment = ENABLE_NETWORK_DEVICES_IN_LIST || deviceClassCounts.manual > 0;
+  // The segment only renders when it has something to say (#9035): a manual
+  // row, or (network arm on) a network row, exists in the unfiltered list, or a
+  // deep link names a
+  // non-agent class (so the choice stays visible and undoable). An agent-only
+  // fleet gets no "Agent 3 / Network 0 / Manual 0" row. When it is hidden, a
+  // remembered Network or Manual choice would empty the list with no control
+  // to undo it, so the class filter stands down.
+  const unfilteredClassCounts = useMemo(() => countDevicesByClass(devices), [devices]);
+  const classPinnedByHash =
+    typeof window !== 'undefined' &&
+    (deviceClassFilter === 'manual' || (deviceClassFilter === 'network' && ENABLE_NETWORK_DEVICES_IN_LIST)) &&
+    // Read at render on purpose: the segment click writes the hash and sets
+    // state in the same step, so this never lags a user choice.
+    readDeviceClassFromHash(window.location.hash) === deviceClassFilter;
+  // An empty list has nothing to segment (#9036): no "All 0 / Agent 0" row.
+  const showDeviceClassSegment =
+    devices.length > 0 &&
+    ((ENABLE_NETWORK_DEVICES_IN_LIST && unfilteredClassCounts.network > 0) ||
+      unfilteredClassCounts.manual > 0 ||
+      classPinnedByHash);
   const effectiveDeviceClass: DeviceClassFilter = showDeviceClassSegment ? deviceClassFilter : 'all';
   const classFilteredDevices = useMemo(
     () => filterDevicesByClass(devices, effectiveDeviceClass),
@@ -641,8 +721,14 @@ export default function DevicesPage() {
   const shownDecommissionedCount = includeDecommissioned ? decommissionedCount : 0;
 
   const fetchDevices = useCallback(async (signal?: AbortSignal, opts?: { background?: boolean }) => {
+    // The new list reads its own page; every refresh of the fleet reads it again.
+    if (listV2ModeRef.current) {
+      setListV2RefreshKey((k) => k + 1);
+      return;
+    }
     const background = opts?.background === true;
     const generation = ++deviceFetchGeneration.current;
+    lastDeviceFetchStartedAt.current = Date.now();
     const isCurrentDeviceFetch = () => generation === deviceFetchGeneration.current && !signal?.aborted;
     try {
       if (background) setRefreshing(true);
@@ -660,9 +746,12 @@ export default function DevicesPage() {
       // `signal` is wired by the mount useEffect's AbortController so a
       // navigate-away mid-walk stops the next page request and prevents
       // setState on an unmounted component (#778 review).
+      const { includeWarranty, includeDisks } = requestedDetails.current;
       const [devicesResult, networkResult, manualResult, orgsResponse, sitesResult, groupsResponse] = await Promise.all([
         fetchAllDevices({
           includeDecommissioned: true,
+          includeWarranty,
+          includeDisks,
           signal,
           // Surface the silent-cap case (#778 review). Without this, hitting
           // the safety ceiling would render an incomplete device list and
@@ -729,120 +818,7 @@ export default function DevicesPage() {
       const deviceList = devicesResult.data;
 
       // Transform API response to match Device type
-      const transformedDevices: Device[] = deviceList.map((d: Record<string, unknown>) => {
-        const metrics = asRecord(d.metrics);
-        const hardware = asRecord(d.hardware);
-
-        return {
-          id: d.id as string,
-          hostname: (d.hostname ?? stableT('devicesPage.unknownDevice')) as string,
-          displayName: typeof d.displayName === 'string' ? d.displayName : undefined,
-          os: (d.osType ?? d.os ?? 'windows') as OSType,
-          osVersion: (d.osVersion ?? '') as string,
-          status: (d.status ?? 'offline') as DeviceStatus,
-          cpuPercent: toPercent(metrics?.cpuPercent ?? d.cpuPercent ?? hardware?.cpuPercent),
-          ramPercent: toPercent(metrics?.ramPercent ?? d.ramPercent ?? hardware?.ramPercent),
-          lastSeen: (d.lastSeenAt ?? d.lastSeen ?? '') as string,
-          orgId: (d.orgId ?? '') as string,
-          orgName: '', // Will be resolved from orgs
-          siteId: (d.siteId ?? '') as string,
-          siteName: '', // Will be resolved from sites
-          agentVersion: (d.agentVersion ?? '') as string,
-          updateOfferWithheldReason: (d.updateOfferWithheldReason ?? null) as string | null,
-          updateAttemptTargetVersion: (d.updateAttemptTargetVersion ?? null) as string | null,
-          updateAttemptStartedAt: (d.updateAttemptStartedAt ?? null) as string | null,
-          updateAttemptLastAt: (d.updateAttemptLastAt ?? null) as string | null,
-          watchdogVersion: (d.watchdogVersion ?? null) as string | null,
-          helperVersion: (d.helperVersion ?? null) as string | null,
-          helperInstallIssue: (d.helperInstallIssue ?? null) as string | null,
-          agentServerUrl: (d.agentServerUrl ?? null) as string | null,
-          // Opt-in WAN/LAN IP columns (#2503). Both are string-or-null on the
-          // wire; anything else degrades to null so a malformed value renders
-          // the dash instead of leaking through the type.
-          wanIp: typeof d.wanIp === 'string' ? d.wanIp : null,
-          lanIp: typeof d.lanIp === 'string' ? d.lanIp : null,
-          tags: (d.tags ?? []) as string[],
-          deviceRole: d.deviceRole as DeviceRole | undefined,
-          deviceRoleSource: d.deviceRoleSource as string | undefined,
-          mainAgentSilentSince: (d.mainAgentSilentSince ?? null) as string | null,
-          watchdogStatus: (d.watchdogStatus ?? null) as Device['watchdogStatus'],
-          lastUser: d.lastUser as string | undefined,
-          uptimeSeconds: typeof d.uptimeSeconds === 'number' ? d.uptimeSeconds : undefined,
-          osBuild: d.osBuild as string | undefined,
-          architecture: d.architecture as string | undefined,
-          isHeadless: typeof d.isHeadless === 'boolean' ? d.isHeadless : undefined,
-          pendingReboot: d.pendingReboot === true,
-          // RMM-QA-176: the manual maintenance lease end. This transform is an
-          // explicit whitelist, so omitting it would silently make every
-          // leased device look "not in maintenance" to isInMaintenance while
-          // every other test stayed green.
-          maintenanceUntil: typeof d.maintenanceUntil === 'string' ? d.maintenanceUntil : null,
-          // Collision enrollment (#2764). A non-null uuid means this row may be
-          // replacing an earlier device with the same hostname; the list shows
-          // a "Possible duplicate" badge and the device page a review banner.
-          // Anything non-string degrades to null so a malformed value can never
-          // light the badge.
-          possibleReplacementOfDeviceId:
-            typeof d.possibleReplacementOfDeviceId === 'string'
-              ? d.possibleReplacementOfDeviceId
-              : null,
-          batteryStatus: (d.batteryStatus as Device['batteryStatus']) ?? null,
-          activeVpns: (d.activeVpns as Device['activeVpns']) ?? null,
-          // Linked multi-boot profiles (#2138): grouping is computed
-          // client-side per page in DeviceList from this id alone.
-          linkGroupId: typeof d.linkGroupId === 'string' ? d.linkGroupId : null,
-          // vm_host member role (#2308): validated against the known values so
-          // an unexpected API value degrades to "ungrouped" instead of leaking
-          // (warned once per value — see normalizeLinkGroupRole).
-          linkGroupRole: normalizeLinkGroupRole(d.linkGroupRole),
-          enrolledAt: d.enrolledAt as string | undefined,
-          lastLogAt: (d.lastLogAt ?? null) as string | null,
-          desktopAccess: (d.desktopAccess as Device['desktopAccess']) ?? null,
-          hardware: hardware ? {
-            cpuModel: hardware.cpuModel as string | undefined,
-            cpuCores: typeof hardware.cpuCores === 'number' ? hardware.cpuCores : undefined,
-            ramTotalMb: typeof hardware.ramTotalMb === 'number' ? hardware.ramTotalMb : undefined,
-            diskTotalGb: typeof hardware.diskTotalGb === 'number' ? hardware.diskTotalGb : undefined,
-          } : undefined,
-          // Reliability column (#1720): score is null until the reliability
-          // worker has computed one for the device; the column renders a dash
-          // and sorts those rows last. Trend is validated against the known
-          // enum rather than blind-cast, so an unexpected API value falls back
-          // to null (no glyph) instead of leaking through the type.
-          reliabilityScore: typeof d.reliabilityScore === 'number' ? d.reliabilityScore : null,
-          reliabilityTrend:
-            d.reliabilityTrend === 'improving' ||
-            d.reliabilityTrend === 'stable' ||
-            d.reliabilityTrend === 'degrading'
-              ? d.reliabilityTrend
-              : null,
-          // Hardware & RAID rollup (#6854 W04): null until a report arrives.
-          // The API summary is `{counts, controllerNames}`; the web Device
-          // field is the flat numeric counts record the column tooltip reads.
-          hardwareHealth:
-            d.hardwareHealth === 'ok' || d.hardwareHealth === 'warning' ||
-            d.hardwareHealth === 'critical' || d.hardwareHealth === 'unknown'
-              ? d.hardwareHealth
-              : null,
-          hardwareHealthSummary: asRecord(d.hardwareHealthSummary)
-            ? Object.fromEntries(Object.entries(
-                asRecord(asRecord(d.hardwareHealthSummary)?.counts) ?? asRecord(d.hardwareHealthSummary)!,
-              ).filter((entry): entry is [string, number] =>
-                typeof entry[1] === 'number' && Number.isFinite(entry[1]))) : null,
-          // RDS per-session helper mode (Task 12): validated against the known
-          // values so an unexpected API value falls back to null rather than
-          // leaking through the type — Tasks 13/14 gate the session picker on
-          // this being exactly 'on-demand'.
-          helperLifecycleMode:
-            d.helperLifecycleMode === 'always-on' || d.helperLifecycleMode === 'on-demand'
-              ? d.helperLifecycleMode
-              : null,
-          // Custom field values (#6594) — powers the opt-in custom field
-          // columns. Agent rows only; the API's customFields column is
-          // already selected in the list query (routes/devices/core.ts).
-          customFields: (asRecord(d.customFields) ?? null) as Record<string, unknown> | null,
-        };
-      });
+      const transformedDevices: Device[] = deviceList.map((d: Record<string, unknown>) => toDeviceListRow(d));
 
       // Network arm (#1322): normalize discovered_assets rows into the same
       // Device shape so they render in one list. Agent-only fields stay blank.
@@ -878,7 +854,6 @@ export default function DevicesPage() {
         responseTimeMs: typeof d.responseTimeMs === 'number' ? d.responseTimeMs : null,
         monitoringEnabled: d.monitoringEnabled === true,
         enrolledAt: d.enrolledAt as string | undefined,
-        lastLogAt: (d.lastLogAt ?? null) as string | null,
         // #5213 — provenance (scan | unifi | manual) and the website/service
         // identity. Anything else degrades to null rather than leaking an
         // unexpected API value through the type.
@@ -926,7 +901,6 @@ export default function DevicesPage() {
         notes: (d.notes ?? null) as string | null,
         monitoringEnabled: false,
         enrolledAt: d.enrolledAt as string | undefined,
-        lastLogAt: (d.lastLogAt ?? null) as string | null,
       }));
 
       const allTransformed = [...transformedDevices, ...transformedNetworkDevices, ...transformedManualAssets];
@@ -975,6 +949,8 @@ export default function DevicesPage() {
       setDeviceGroups(groupsList);
       setGroupMembershipMap(memberMap);
       setDevices(devicesWithNames);
+      setRowsHaveWarranty(includeWarranty);
+      setRowsHaveDisks(includeDisks);
       setOrgs(orgsList);
       setSites(sitesList);
 
@@ -1030,6 +1006,55 @@ export default function DevicesPage() {
   }, [stableT]);
 
   /**
+   * With the new list (device_list_v2) the page reads only what its filter
+   * toolbar and Agent Version column need: organizations, sites and groups
+   * (without memberships). The rows themselves are the list's own reads.
+   */
+  const fetchListV2Support = useCallback(async (signal: AbortSignal) => {
+    try {
+      const [orgsResponse, sitesResult, groupsResponse] = await Promise.all([
+        fetchWithAuth('/orgs', { signal }),
+        fetchAllSites<Site>('/orgs/sites', { signal }).catch((err) => {
+          if (err instanceof Error && err.name === 'AbortError') throw err;
+          console.warn('Failed to fetch sites:', err);
+          return [] as Site[];
+        }),
+        fetchWithAuth('/device-groups', { signal }).catch((err) => {
+          if (err instanceof Error && err.name === 'AbortError') throw err;
+          console.warn('Failed to fetch device groups:', err);
+          return null;
+        }),
+      ]);
+      let orgsList: Org[] = [];
+      if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
+      else console.warn('Failed to fetch orgs:', orgsResponse.status);
+      let groupsList: DeviceGroup[] = [];
+      if (groupsResponse?.ok) {
+        const groupsData = await groupsResponse.json();
+        groupsList = groupsData.data ?? groupsData.groups ?? [];
+      } else if (groupsResponse) {
+        console.warn('Failed to fetch device groups:', groupsResponse.status);
+      }
+      if (signal.aborted) return;
+      setOrgs(orgsList);
+      setSites(sitesResult);
+      setDeviceGroups(groupsList);
+      const orgIdsForVersions = [...new Set(orgsList.map((o) => o.id))];
+      if (orgIdsForVersions.length > 0) {
+        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal });
+        const data = res.ok ? (await res.json())?.data : null;
+        if (!signal.aborted && data && typeof data === 'object' && !Array.isArray(data)) setEffectiveAgentVersionByOrgId(data);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      // The list still loads; only the toolbar's value pickers and the version tint go without.
+      console.warn('Failed to load the device list filter options:', err);
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  /**
    * The post-change refresh — use this, not `fetchDevices`, anywhere something
    * has just altered the fleet (#5023).
    *
@@ -1072,23 +1097,44 @@ export default function DevicesPage() {
     // OrgLoadFailedState instead of a misleading fleet-wide list. Both clear
     // via orgScopeKey, which re-runs this effect.
     if (orgScopeResolving || orgContextFailed) return;
+    // device_list_v2: nothing is read until the preview answers (see listV2Flag).
+    if (!listV2Flag.settled) return;
     const controller = new AbortController();
-    fetchDevices(controller.signal);
+    if (listV2Mode) void fetchListV2Support(controller.signal);
+    else fetchDevices(controller.signal);
     return () => controller.abort();
-  }, [fetchDevices, orgScopeResolving, orgContextFailed, orgScopeKey]);
+  }, [fetchDevices, fetchListV2Support, orgScopeResolving, orgContextFailed, orgScopeKey, listV2Flag.settled, listV2Mode]);
 
-  const handleGroupCreated = useCallback(async (newGroupId: string) => {
-    setShowCreateGroup(false);
-    setAutoSelectGroupId(newGroupId);
-    await refreshDevices();
-  }, [refreshDevices]);
+  // A newly visible optional column needs a background reload if the displayed
+  // rows lack its details. Waiting for the first walk keeps the initial load
+  // in charge, and the error card's Retry uses the latest column requirements.
+  useEffect(() => {
+    if (loading || error || orgScopeResolving || orgContextFailed || listV2Mode) return;
+    if ((!warrantyRequested || rowsHaveWarranty) && (!diskUsageRequested || rowsHaveDisks)) return;
+    void fetchDevices(undefined, { background: true });
+  }, [warrantyRequested, diskUsageRequested, rowsHaveWarranty, rowsHaveDisks, loading, error, fetchDevices, orgScopeResolving, orgContextFailed, listV2Mode]);
 
-  const handleAutoSelectConsumed = useCallback(() => {
-    setAutoSelectGroupId(null);
-  }, []);
+  // The new list (device_list_v2) hears this page's device events and decides
+  // itself what to patch in place and when to offer a refresh.
+  const listV2LiveListeners = useRef(new Set<(event: DeviceLiveEvent) => void>());
+  const listV2LiveEvents = useMemo<DeviceLiveSource>(
+    () => ({
+      subscribe(listener) {
+        listV2LiveListeners.current.add(listener);
+        return () => {
+          listV2LiveListeners.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
 
   // Real-time device status updates
   const handleDeviceEvent = useCallback((event: { type: string; payload: Record<string, unknown> }) => {
+    if (listV2ModeRef.current) {
+      for (const listener of listV2LiveListeners.current) listener(event);
+      return;
+    }
     const { type, payload } = event;
     const deviceId = payload.deviceId as string;
     if (!deviceId) return;
@@ -1113,9 +1159,9 @@ export default function DevicesPage() {
       // 'watchdogVersion'. The watchdog version refreshes on the next list
       // fetch / device-detail load. Wire a producer in the watchdog heartbeat
       // branch before adding a consumer here.
-    } else if (type === 'device.enrolled' || type === 'device.decommissioned') {
+    } else if (type === 'device.enrolled') {
       // #4147 review: useEventStream connects as soon as there is an auth
-      // token, independent of org resolution, so an enroll/decommission event
+      // token, independent of org resolution, so an enroll event
       // can land inside the same pre-resolution window the mount effect holds
       // for. Refetching here would issue the very unscoped request that gate
       // exists to prevent — and could land AFTER the scoped one, leaving the
@@ -1131,8 +1177,42 @@ export default function DevicesPage() {
   const { subscribe } = useEventStream({ onEvent: handleDeviceEvent });
 
   useEffect(() => {
-    subscribe(['device.online', 'device.offline', 'device.updated', 'device.enrolled', 'device.decommissioned']);
+    subscribe(['device.online', 'device.offline', 'device.updated', 'device.enrolled']);
   }, [subscribe]);
+
+  // Re-sync when the user comes back to this tab (#9936). The stream above
+  // carries status and version deltas only: nothing publishes a removal,
+  // restore, rename or site move, so a device removed in another tab (or by
+  // another user) stayed listed here until a manual refresh. #9510 dropped
+  // the never-published `device.decommissioned`; #8836 L4 owns re-adding it
+  // with a real publisher. Until then, and for every other unpublished change,
+  // refresh on return. Bounded: a return within RETURN_RESYNC_MIN_AGE_MS of
+  // the last fetch START is skipped, which also absorbs the visibilitychange +
+  // focus pair a single tab switch fires and any fetch still in flight. It
+  // reuses the header Refresh path, so the list stays on screen and the
+  // server-resolved filter ids are refreshed with the rows (#5023).
+  useEffect(() => {
+    // Same #4147 gate as the mount effect: a return before the org scope
+    // resolves must not issue an unscoped request.
+    if (orgScopeResolving || orgContextFailed) return;
+    // The new list (device_list_v2) is re-read by its Refresh, not on every return to the tab.
+    if (listV2Mode) return;
+    // A foreground load is still walking the fleet (a large fleet can take
+    // longer than the freshness window). Superseding it would discard its
+    // rows and clear `loading` early, flashing an empty list.
+    if (loading) return;
+    const onReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastDeviceFetchStartedAt.current < RETURN_RESYNC_MIN_AGE_MS) return;
+      void handleManualRefresh();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [handleManualRefresh, orgScopeResolving, orgContextFailed, loading, listV2Mode]);
 
   // A failed advanced-filter preview (403 on a pinned orgId the caller can't
   // access, 500, network error) must never render as a silently unfiltered
@@ -1150,9 +1230,9 @@ export default function DevicesPage() {
   // Mirror the chip-bar filter into the URL hash so the view is shareable.
   // Only active under v2; the legacy bar doesn't expect hash interop.
   useEffect(() => {
-    if (!filtersV2) return;
+    if (!filtersV2 || listV2Mode) return;
     writeFilterToHash(advancedFilter);
-  }, [advancedFilter, filtersV2]);
+  }, [advancedFilter, filtersV2, listV2Mode]);
 
   const handleSelectDevice = (device: Device) => {
     // A manual asset has no detail page in v1 (#4622 W04 — #1424 owns the
@@ -1207,19 +1287,31 @@ export default function DevicesPage() {
       const refused = result.targets.filter(target => target.admission !== 'admitted');
 
       if (admitted.length === 0) {
-        const reasons = [...new Set(refused.map(target => target.reasonCode ?? target.admission))].join(', ');
+        const reasons = admissionReasonsSummary(t, refused);
         showToast({ type: 'error', message: `${t('devicesPage.toasts.scriptQueueFailed')}: ${reasons}` });
         return;
       }
 
       if (refused.length > 0) {
-        const reasons = [...new Set(refused.map(target => target.reasonCode ?? target.admission))].join(', ');
+        const reasons = admissionReasonsSummary(t, refused);
         showToast({
           type: 'warning',
-          message: `${admitted.length} of ${result.targets.length} script targets queued; ${refused.length} not admitted (${reasons})`,
+          message: t('deviceGroupsPage.bulkScriptPartiallyQueued', {
+            admitted: admitted.length,
+            total: result.targets.length,
+            refused: refused.length,
+            reasons,
+          }),
         });
       } else if (devices.length === 1) {
-        showToast({ type: 'success', message: t('devicesPage.toasts.scriptQueuedOne', { script: script.name, hostname: devices[0].hostname }) });
+        // #11553: an offline device only picks the script up on reconnect; say so.
+        const queuedParams = { script: script.name, hostname: devices[0].hostname };
+        showToast({
+          type: 'success',
+          message: admitted[0]?.delivery === 'queued_offline'
+            ? t('devicesPage.toasts.scriptQueuedOneOffline', queuedParams)
+            : t('devicesPage.toasts.scriptQueuedOne', queuedParams),
+        });
       } else {
         showToast({ type: 'success', message: t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }) });
       }
@@ -1229,6 +1321,31 @@ export default function DevicesPage() {
       showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.scriptQueueFailed') });
     } finally {
       setActionInProgress(false);
+    }
+  };
+
+  // #11153: `force` is only ever true when the operator chose "Delete anyway"
+  // in the force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
+  const runPermanentDelete = async (device: Device, force: boolean) => {
+    try {
+      await permanentDeleteRequest(device.id, {
+        force,
+        errorFallback: t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }),
+        onUnauthorized: handleSessionExpired,
+      });
+      // No warning branch: the API returns `{ success: true }` and nothing else since #2787.
+      showToast({ type: 'success', message: t('devicesPage.toasts.permanentlyDeleted', { hostname: device.hostname }) });
+      await refreshDevices();
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      const state = uninstallNotConfirmedState(err);
+      if (state) {
+        setForceDelete({ device, state });
+        return;
+      }
+      if (!(err instanceof ActionError)) {
+        showToast({ type: 'error', message: t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }) });
+      }
     }
   };
 
@@ -1330,7 +1447,12 @@ export default function DevicesPage() {
 
         case 'wake': {
           try {
-            const wake = await sendWakeCommand(device.id);
+            const wake = await runAction<WakeResponse>({
+              request: () => requestWakeCommand(device.id),
+              onUnauthorized: handleSessionExpired,
+              errorFallback: t('devicesPage.toasts.actionFailed', { action: 'wake', hostname: device.hostname }),
+              friendly: (code, message) => `${device.hostname}: ${wakeFriendlyErrorMessage(code) ?? message}`,
+            });
             const hostname = device.hostname;
             showToast({
               type: 'success',
@@ -1359,12 +1481,8 @@ export default function DevicesPage() {
                 wakeWatchersRef.current.delete(wakeController);
               });
           } catch (err) {
-            if (err instanceof WakeCommandError) {
-              const friendly = wakeFriendlyErrorMessage(err.code) ?? err.message;
-              showToast({ type: 'error', message: t('devicesPage.toasts.deviceError', { hostname: device.hostname, error: friendly }) });
-            } else {
-              throw err;
-            }
+            if (err instanceof ActionError) break; // runAction already handled feedback, including 401.
+            throw err;
           }
           break;
         }
@@ -1413,8 +1531,14 @@ export default function DevicesPage() {
           openScriptPicker([device]);
           break;
 
-        case 'settings':
-          setSettingsDevice(device);
+        case 'edit-details':
+          // A device's record is edited on its Details tab, the one place for it.
+          void navigateTo(`/devices/${device.id}#details`);
+          return;
+
+        case 'move-site':
+          // The dialog does the PATCH (expectedSiteId-guarded) and reports back via onSaved.
+          setMoveSiteTarget({ kind: 'single', device });
           break;
 
         case 'decommission': {
@@ -1473,17 +1597,9 @@ export default function DevicesPage() {
               showToast({ type: 'success', message: t('devicesPage.toasts.permanentDeleteCancelled'), duration: 2000 });
             }
           });
-          setTimeout(async () => {
+          setTimeout(() => {
             if (pdCancelled) return;
-            try {
-              await permanentDeleteDevice(device.id);
-              // No warning branch: the API returns `{ success: true }` and
-              // nothing else since #2787 (see permanentDeleteDevice).
-              showToast({ type: 'success', message: t('devicesPage.toasts.permanentlyDeleted', { hostname: device.hostname }) });
-              await refreshDevices();
-            } catch (err) {
-              showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }) });
-            }
+            void runPermanentDelete(device, false);
           }, 5000);
           break;
         }
@@ -1542,6 +1658,59 @@ export default function DevicesPage() {
     }
   };
 
+  // #13493: a link action over a selection that already touches a link group.
+  // The plan is decided client-side from the rows' linkGroupId/linkGroupRole:
+  // one group + unlinked devices extends that group, anything else is refused
+  // here by device NAME (the API's 409 names only ids).
+  const linkSelectionErrorMessage = (
+    plan: Extract<LinkSelectionPlan, { action: 'error' }>,
+    kind: LinkGroupKind,
+  ): string => {
+    const names = plan.names.join(', ');
+    switch (plan.code) {
+      case 'spans_groups':
+        return t('devicesPage.linkGroup.spansGroups', { names });
+      case 'kind_mismatch':
+        return kind === 'vm_host'
+          ? t('devicesPage.linkGroup.alreadyMultiboot', { names })
+          : t('devicesPage.linkGroup.alreadyVmHost', { names });
+      case 'nothing_to_add':
+        return t('devicesPage.linkGroup.nothingToAdd');
+      case 'too_many':
+        return t('devicesPage.linkGroup.tooMany', { max: MAX_LINK_GROUP_ADD_PER_REQUEST });
+    }
+  };
+
+  // PATCH addDeviceIds onto the existing group. The API makes every added
+  // member of a vm_host group a guest, so the group's host stays the host.
+  // The caller owns actionInProgress.
+  const addSelectionToLinkGroup = async (
+    plan: Extract<LinkSelectionPlan, { action: 'add' }>,
+    kind: LinkGroupKind,
+  ) => {
+    const count = plan.addDeviceIds.length;
+    const host = devices.find(d => d.linkGroupId === plan.groupId && d.linkGroupRole === 'host');
+    const errorFallback = t('devicesPage.linkGroup.addFailed');
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/devices/link-groups/${plan.groupId}`, addToLinkGroupInit(plan.addDeviceIds)),
+        errorFallback,
+        onUnauthorized: handleSessionExpired,
+        successMessage: kind === 'vm_host'
+          ? t('devicesPage.linkGroup.guestsAdded', { count, host: host ? deviceLabel(host) : t('devicesPage.linkGroup.theHost') })
+          : t('devicesPage.linkGroup.profilesAdded', { count }),
+      });
+    } catch (err) {
+      // runAction already toasted an ActionError (or redirected on 401).
+      if (!(err instanceof ActionError)) {
+        console.error('Adding devices to link group failed:', err);
+        showToast({ type: 'error', message: errorFallback });
+      }
+      return;
+    }
+    await refreshDevices();
+  };
+
   /**
    * Report the outcome of a maintenance ENTRY (RMM-QA-176 D2/D10).
    *
@@ -1577,7 +1746,7 @@ export default function DevicesPage() {
         showToast({
           type: 'error',
           message: t('devicesPage.toasts.bulkMaintenanceSomeFailed', {
-            succeeded: bulk.succeeded.length,
+            count: bulk.succeeded.length,
             verb,
             failed: failedNames.length,
             devices: summarizeFailedDevices(failedNames),
@@ -1593,6 +1762,47 @@ export default function DevicesPage() {
       type: 'success',
       message: t('devicesPage.toasts.maintenanceOn', { hostname: targets[0]?.hostname ?? '' }),
     });
+  };
+
+  /**
+   * Report a bulk site move (#9796). The route answers 200 with one outcome per
+   * device even when none moved, so the BODY decides: all at the target →
+   * success; some moved → warning "Moved N of M" naming the rest; none moved →
+   * error. (Whole-batch 400/403s never get here: runAction toasted them.)
+   *
+   * Each refused device is named with WHY (#10082), grouped by outcome, so the
+   * user can tell a retryable `conflict` (the list is refreshed after every
+   * bulk move) from a `forbidden` a retry will not fix.
+   */
+  const reportBulkSiteMove = (devices: Device[], result: BulkSiteMoveResponse, site: string) => {
+    const summary = summarizeBulkSiteMove(result, devices);
+    if (summary.tone === 'success') {
+      showToast({ type: 'success', message: t('devicesPage.toasts.bulkMoveSiteSuccess', { count: summary.total, site }) });
+      return;
+    }
+    const notMoved = (outcome: BulkSiteMoveFailureOutcome, names: string[]): string => {
+      const list = summarizeFailedDevices(names);
+      switch (outcome) {
+        case 'conflict': return t('devicesPage.toasts.bulkMoveSiteNotMovedConflict', { devices: list });
+        case 'forbidden': return t('devicesPage.toasts.bulkMoveSiteNotMovedForbidden', { devices: list });
+        case 'not_found': return t('devicesPage.toasts.bulkMoveSiteNotMovedNotFound', { devices: list });
+        case 'error': return t('devicesPage.toasts.bulkMoveSiteNotMovedError', { devices: list });
+      }
+    };
+    const failedDevices = summary.failed.map((group) => notMoved(group.outcome, group.names)).join('; ');
+    if (summary.tone === 'warning') {
+      showToast({
+        type: 'warning',
+        message: t('devicesPage.toasts.bulkMoveSiteSomeFailed', {
+          moved: summary.moved, total: summary.total, site, devices: failedDevices,
+        }),
+      });
+    } else {
+      showToast({
+        type: 'error',
+        message: t('devicesPage.toasts.bulkMoveSiteAllFailed', { site, devices: failedDevices }),
+      });
+    }
   };
 
   const handleBulkAction = async (action: string, allSelectedDevices: Device[]) => {
@@ -1649,6 +1859,11 @@ export default function DevicesPage() {
       });
     }
 
+    if (action === 'send-message') {
+      setMessageDevices(selectedDevices);
+      return;
+    }
+
     // Compare is navigation, not an agent command — nothing queues, so the
     // decommissioned gate below doesn't apply (comparing a decommissioned
     // device's last-known data is legitimate). The menu gates on a 2-4
@@ -1691,7 +1906,7 @@ export default function DevicesPage() {
       if (eligibleDevices.length === 0) {
         showToast({
           type: 'error',
-          message: t('devicesPage.toasts.bulkAllDecommissioned', { total: selectedDevices.length }),
+          message: t('devicesPage.toasts.bulkAllDecommissioned', { count: selectedDevices.length }),
         });
         return;
       }
@@ -1704,6 +1919,11 @@ export default function DevicesPage() {
         });
         return;
       }
+    }
+
+    if (CONFIRM_REQUIRED_BULK_COMMANDS.has(action)) {
+      setPendingBulkCommand({ action, devices: selectedDevices });
+      return;
     }
 
     await runBulkAction(action, selectedDevices);
@@ -1726,6 +1946,52 @@ export default function DevicesPage() {
 
     if (action === 'run-script') {
       openScriptPicker(selectedDevices);
+      return;
+    }
+
+    // #9796: the bulk bar already disables this item for a mixed-org or
+    // over-cap selection (bulkMoveSiteBlock); re-checked here because this
+    // funnel must not trust its callers. Never chunked past the cap — that
+    // would be the client loop spec Decision 5 rejected.
+    if (action === 'move-site') {
+      const block = bulkMoveSiteBlock(selectedDevices);
+      if (block === 'mixed_org') {
+        showToast({ type: 'error', message: t('deviceList.moveSiteMixedOrgs') });
+        return;
+      }
+      if (block === 'over_cap') {
+        showToast({ type: 'error', message: t('deviceList.moveSiteOverCap', { count: BULK_SITE_MOVE_CAP }) });
+        return;
+      }
+      if (block === 'no_agents') {
+        showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyAction') });
+        return;
+      }
+      setMoveSiteTarget({ kind: 'bulk', devices: bulkMoveSiteAgents(selectedDevices) });
+      return;
+    }
+
+    // #9866: same defence-in-depth as move-site — the bulk bar disables these
+    // for a mixed-org / over-cap selection; re-checked because this funnel
+    // must not trust its callers. Never chunked past the cap.
+    if (action === 'add-to-group' || action === 'remove-from-group') {
+      const block = bulkGroupMembershipBlock(selectedDevices);
+      if (block === 'mixed_org') {
+        showToast({ type: 'error', message: t('deviceList.moveSiteMixedOrgs') });
+        return;
+      }
+      if (block === 'over_cap') {
+        showToast({ type: 'error', message: t('deviceList.groupMembershipOverCap', { count: BULK_GROUP_MEMBERSHIP_CAP }) });
+        return;
+      }
+      if (block === 'no_agents') {
+        showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyAction') });
+        return;
+      }
+      setGroupMembershipTarget({
+        mode: action === 'add-to-group' ? 'add' : 'remove',
+        devices: bulkMoveSiteAgents(selectedDevices),
+      });
       return;
     }
 
@@ -1752,6 +2018,22 @@ export default function DevicesPage() {
         showToast({ type: 'error', message: 'Select at least two devices — one host server and its guest VMs.' });
         return;
       }
+      // #13493: when the selection extends an existing group, its host is
+      // already fixed — add the rest as guests without offering a host choice.
+      const plan = planLinkSelection(selectedDevices, 'vm_host');
+      if (plan.action === 'error') {
+        showToast({ type: 'error', message: linkSelectionErrorMessage(plan, 'vm_host') });
+        return;
+      }
+      if (plan.action === 'add') {
+        setActionInProgress(true);
+        try {
+          await addSelectionToLinkGroup(plan, 'vm_host');
+        } finally {
+          setActionInProgress(false);
+        }
+        return;
+      }
       setVmHostPickerDevices(selectedDevices);
       return;
     }
@@ -1763,6 +2045,17 @@ export default function DevicesPage() {
         case 'link-multiboot': {
           if (deviceIds.length < 2) {
             showToast({ type: 'error', message: t('devicesPage.toasts.selectTwoForMultiboot') });
+            break;
+          }
+          // #13493: extend an existing multiboot group instead of a create
+          // the API would refuse with 409.
+          const plan = planLinkSelection(selectedDevices, 'multiboot');
+          if (plan.action === 'error') {
+            showToast({ type: 'error', message: linkSelectionErrorMessage(plan, 'multiboot') });
+            break;
+          }
+          if (plan.action === 'add') {
+            await addSelectionToLinkGroup(plan, 'multiboot');
             break;
           }
           await linkDevicesMultiboot(deviceIds);
@@ -1850,7 +2143,7 @@ export default function DevicesPage() {
           } else if (mSucceeded === 0) {
             showToast({ type: 'error', message: t('devicesPage.toasts.bulkMaintenanceAllFailed', { count: mFailed.length, devices: summarizeFailedDevices(mFailed) }) });
           } else {
-            showToast({ type: 'error', message: t('devicesPage.toasts.bulkMaintenanceSomeFailed', { succeeded: mSucceeded, verb: mVerb, failed: mFailed.length, devices: summarizeFailedDevices(mFailed) }) });
+            showToast({ type: 'error', message: t('devicesPage.toasts.bulkMaintenanceSomeFailed', { count: mSucceeded, verb: mVerb, failed: mFailed.length, devices: summarizeFailedDevices(mFailed) }) });
           }
           await refreshDevices();
           break;
@@ -1880,7 +2173,7 @@ export default function DevicesPage() {
           } else if (result.succeeded.length === 0) {
             showToast({ type: 'error', message: t('devicesPage.toasts.bulkRestoreAllFailed', { count: result.failed.length }), ...failureDetail });
           } else {
-            showToast({ type: 'error', message: t('devicesPage.toasts.bulkRestoreSomeFailed', { succeeded: result.succeeded.length, failed: result.failed.length }), ...failureDetail });
+            showToast({ type: 'error', message: t('devicesPage.toasts.bulkRestoreSomeFailed', { count: result.succeeded.length, failed: result.failed.length }), ...failureDetail });
           }
           // A SEPARATE toast, deliberately: the device row came back, but those
           // machines had already been handed the uninstall and may be gone.
@@ -1898,7 +2191,7 @@ export default function DevicesPage() {
           // job. Prune to rows still present in the current fetch: the
           // selection persists across filter changes, so a stale id would be
           // rejected by the API and counted against the typed total.
-          const present = new Set(devices.map(d => d.id));
+          const present = new Set([...devices.map(d => d.id), ...listV2MatchingIds.current]);
           setPendingBulkPurge(selectedDevices.filter(d => present.has(d.id)));
           return;
         }
@@ -1908,28 +2201,50 @@ export default function DevicesPage() {
           // and returns per-device outcome. We render one summary toast
           // grouped by failure code so a 50-device bulk doesn't spam 50
           // toasts.
-          const summary = await sendBulkWakeCommand(deviceIds);
-          const failureSummary = summarizeBulkWakeFailures(summary.failed);
-          if (summary.failed.length === 0) {
-            showToast({
-              type: 'success',
-              message: t('devicesPage.toasts.bulkWakeSent', { count: summary.succeeded.length }),
+          // #10838: the server decided which devices may show Wake; a device
+          // with `wakeAvailability.show === false` is never sent, and the toast
+          // says how many were left out for policy.
+          const wakeEligible = selectedDevices.filter(d => d.wakeAvailability?.show !== false);
+          // A device whose policy lookup failed is hidden too, but that is a
+          // transient failure (retry), not a policy decision: count it apart.
+          const lookupFailed = selectedDevices.filter(d => d.wakeAvailability?.state === 'lookup_failed').length;
+          const policySkipped = selectedDevices.length - wakeEligible.length - lookupFailed;
+          if (wakeEligible.length === 0) {
+            const blocked = [
+              policySkipped > 0 ? t('devicesPage.toasts.bulkWakeAllBlockedByPolicy', { count: policySkipped }) : '',
+              lookupFailed > 0 ? t('devicesPage.toasts.bulkWakeAllLookupFailed', { count: lookupFailed }) : '',
+            ].filter(Boolean);
+            showToast({ type: 'warning', message: blocked.join('. ') });
+            break;
+          }
+          try {
+            const wakeIds = wakeEligible.map(d => d.id);
+            const summary = await runAction<BulkWakeSummary>({
+              request: () => requestBulkWakeCommand(wakeIds),
+              onUnauthorized: handleSessionExpired,
+              errorFallback: t('devicesPage.toasts.bulkActionFailed', { action: 'wake' }),
             });
-          } else if (summary.succeeded.length === 0) {
-            showToast({
-              type: 'error',
-              message: t('devicesPage.toasts.bulkWakeAllFailed', { count: summary.failed.length, failureSummary }),
+            const baseMessage = t('devicesPage.toasts.bulkWakeResult', {
+              sent: summary.succeeded.length,
+              skipped: summary.failed.length,
             });
-          } else {
+            const policyNote = [
+              policySkipped > 0 ? t('devicesPage.toasts.bulkWakePolicySkipped', { count: policySkipped }) : '',
+              lookupFailed > 0 ? t('devicesPage.toasts.bulkWakeLookupFailedSkipped', { count: lookupFailed }) : '',
+            ].filter(Boolean).join('. ');
+            const message = summary.failed.length
+              ? `${baseMessage}: ${summarizeBulkWakeFailures(summary.failed)}`
+              : baseMessage;
+            const failedType = summary.failed.some(failure => failure.code !== 'TARGET_ONLINE')
+              ? (summary.succeeded.length ? 'warning' : 'error')
+              : 'success';
             showToast({
-              type: 'error',
-              message: t('devicesPage.toasts.bulkWakeSomeFailed', {
-                succeeded: summary.succeeded.length,
-                total: summary.succeeded.length + summary.failed.length,
-                failed: summary.failed.length,
-                failureSummary,
-              }),
+              type: failedType === 'success' && (policySkipped > 0 || lookupFailed > 0) ? 'warning' : failedType,
+              message: policyNote ? `${message}. ${policyNote}` : message,
             });
+          } catch (err) {
+            if (err instanceof ActionError) break; // runAction already handled feedback, including 401.
+            throw err;
           }
           break;
         }
@@ -1954,6 +2269,20 @@ export default function DevicesPage() {
   // unmount), and every terminal state stops the chain explicitly rather than
   // relying on the next tick not being scheduled.
   // -------------------------------------------------------------------------
+  // One sentence per refusal code, each already carrying its count and the
+  // "skipped" wording, so the toast templates never repeat or nest it.
+  const describePurgeSkips = useCallback(
+    (byCode: Record<string, number>) =>
+      Object.entries(byCode)
+        .map(([code, count]) =>
+          code === 'UNINSTALL_NOT_CONFIRMED'
+            ? t('devicesPage.toasts.bulkPurgeSkipUninstallNotConfirmed', { count })
+            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, code }),
+        )
+        .join(' '),
+    [t],
+  );
+
   const stopPurgePolling = useCallback(() => {
     if (purgePollTimeoutRef.current !== null) {
       clearTimeout(purgePollTimeoutRef.current);
@@ -1996,12 +2325,12 @@ export default function DevicesPage() {
           // must not become 40 toasts, and a bare count would hide WHY.
           const byCode: Record<string, number> = {};
           for (const s of skipped) byCode[s.code] = (byCode[s.code] ?? 0) + 1;
-          const reasons = Object.entries(byCode).map(([code, n]) => `${n} ${code}`).join('; ');
+          const reasons = describePurgeSkips(byCode);
           showToast({
             type: 'warning',
             message: purged === 0
               ? t('devicesPage.toasts.bulkPurgeNoneDeleted', { reasons })
-              : t('devicesPage.toasts.bulkPurgeDoneWithSkips', { purged, skipped: skipped.length, reasons }),
+              : t('devicesPage.toasts.bulkPurgeDoneWithSkips', { count: purged, skipped: skipped.length, reasons }),
           });
         }
         await refreshDevices();
@@ -2024,7 +2353,7 @@ export default function DevicesPage() {
 
       scheduleNextTick(); // 'waiting' | 'active' | 'delayed'
     },
-    [refreshDevices, stopPurgePolling, t],
+    [describePurgeSkips, refreshDevices, stopPurgePolling, t],
   );
 
   const runBulkPurge = async (targets: Device[]) => {
@@ -2040,8 +2369,9 @@ export default function DevicesPage() {
         // survive a delete the operator believes they ordered.
         const byCode: Record<string, number> = {};
         for (const r of started.rejected) byCode[r.code] = (byCode[r.code] ?? 0) + 1;
-        const reasons = Object.entries(byCode).map(([code, n]) => `${n} ${code}`).join('; ');
-        showToast({ type: 'warning', message: t('devicesPage.toasts.bulkPurgeDoneWithSkips', { purged: started.accepted, skipped: started.rejected.length, reasons }) });
+        // The success toast above already says how many are being deleted;
+        // nothing is deleted yet, so this one names only what was left out.
+        showToast({ type: 'warning', message: describePurgeSkips(byCode) });
       }
       stopPurgePolling(); // drop anything from a previous run
       const token = purgePollTokenRef.current;
@@ -2085,7 +2415,7 @@ export default function DevicesPage() {
         showToast({
           type: 'error',
           message: t('devicesPage.toasts.bulkDecommissionFailed', {
-            succeeded: result.succeeded,
+            count: result.succeeded,
             failed: result.failed.length,
             devices: summarizeFailedDevices(result.failed.map(f => f.hostname)),
           }),
@@ -2184,6 +2514,152 @@ export default function DevicesPage() {
   // position — keeps it mounted across the refresh; only the second child
   // (skeleton / error / real content) swaps out underneath it. Covered by
   // DevicesPage.postCreateHandoff.test.tsx ("keeps the network-asset modal mounted...").
+  // #9035: the list/grid toggle lives in each view's header strip (the table's
+  // for list, the grid's own for grid) instead of the page header.
+  const viewToggle = (
+    <div className="flex rounded-md border">
+      <button
+        type="button"
+        onClick={() => setViewMode('list')}
+        aria-pressed={viewMode === 'list'}
+        className={`flex h-8 w-8 items-center justify-center rounded-l-md transition ${
+          viewMode === 'list' ? 'bg-muted' : 'hover:bg-muted/50'
+        }`}
+        title={t('devicesPage.listView')}
+        aria-label={t('devicesPage.listView')}
+      >
+        <List className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('grid')}
+        aria-pressed={viewMode === 'grid'}
+        className={`flex h-8 w-8 items-center justify-center rounded-r-md transition ${
+          viewMode === 'grid' ? 'bg-muted' : 'hover:bg-muted/50'
+        }`}
+        title={t('devicesPage.gridView')}
+        aria-label={t('devicesPage.gridView')}
+      >
+        <Grid className="h-4 w-4" />
+      </button>
+    </div>
+  );
+  // #9036: one action for the no-match state — drop the advanced group and the
+  // list-local narrowing (search, VPN facet).
+  const handleClearFilters = () => {
+    setAdvancedFilter(null);
+    setListFilters(DEFAULT_LIST_FILTERS);
+  };
+  // Offer "Clear filters" only when it would change something: a list emptied
+  // by the hidden-removed rule alone has the count line's "show" hint instead.
+  const hasClearableFilters =
+    (advancedFilter?.conditions.length ?? 0) > 0 ||
+    listFilters.search.trim() !== '' ||
+    (listFilters.vpn ?? 'all') !== 'all';
+  // The unfiltered fetch is empty: nothing to filter, segment, count or page.
+  // The new list has no fleet fetch; it shows its own empty state.
+  const listIsEmpty = !listV2Mode && devices.length === 0;
+
+  // The new list (device_list_v2) reads its own rows and hands each page here,
+  // so this page's handlers and dialogs act on them as they do on the old list's.
+  const listV2Context = useMemo(
+    () =>
+      orgScope.status === 'resolved' && orgScope.scope === 'org' && orgScope.orgId
+        ? ({ scope: 'org', orgId: orgScope.orgId } as const)
+        : ({ scope: 'all' } as const),
+    [orgScope.status, orgScope.scope, orgScope.orgId],
+  );
+  const handleListV2RowsLoaded = useCallback((rows: DeviceRow[]) => {
+    const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+    setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
+  }, []);
+  // Every bulk action the new list offers goes to this page's bulk handler
+  // (which also serves a single row), under the id that handler uses.
+  // Compare only while it is previewed.
+  const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
+    (Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[])
+      .filter((id) => id !== 'compare' || compareAvailable)
+      .map((id) => [
+        id,
+        (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
+      ]),
+  );
+  // "All matching" on the new list: the server resolved and the user confirmed
+  // the ids, so they go to this page's handlers as rows. A device on a page the
+  // list never showed is described only by what the resolution guarantees: its
+  // class, its organization when the action needs one organization (the list's
+  // organization, a listed row's, or the site the resolution gave), and for a
+  // site move its current site.
+  const handleListV2Matching: DeviceMatchingHandler = async (id, { deviceIds, knownRows, moveFacts }) => {
+    // The list's dialog has closed on the user's confirm: never end in silence.
+    if (actionInProgress) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.matchingBusy') });
+      return;
+    }
+    if (deviceIds.length === 0) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyAction') });
+      return;
+    }
+    const limits = DEVICE_BULK_ACTIONS[id];
+    const known = new Map(knownRows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+    const siteById = new Map((moveFacts ?? []).map((fact) => [fact.id, fact.siteId]));
+    const firstSite = moveFacts?.[0]?.siteId;
+    const sharedOrgId =
+      (listV2Context.scope === 'org' ? listV2Context.orgId : null) ??
+      knownRows[0]?.orgId ??
+      (firstSite ? sites.find((site) => site.id === firstSite)?.orgId : undefined) ??
+      null;
+    if (limits.sameOrg && !sharedOrgId) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.matchingOrgUnknown') });
+      return;
+    }
+    const deviceClass = limits.classes.includes('agent') ? 'agent' : 'manual';
+    const targets: Device[] = deviceIds.map((deviceId) => {
+      const base: Device = known.get(deviceId) ?? {
+        id: deviceId,
+        deviceClass,
+        hostname: deviceId,
+        os: '' as Device['os'],
+        osVersion: '',
+        status: 'unknown' as Device['status'],
+        cpuPercent: 0,
+        ramPercent: 0,
+        lastSeen: '',
+        orgId: limits.sameOrg || listV2Context.scope === 'org' ? (sharedOrgId ?? '') : '',
+        orgName: '',
+        siteId: '',
+        siteName: '',
+        agentVersion: '',
+        tags: [],
+      };
+      const siteId = siteById.get(deviceId);
+      return siteId ? { ...base, siteId } : base;
+    });
+    listV2MatchingIds.current = new Set(deviceIds);
+    if (id === 'delete-manual') {
+      setPendingBulkDeleteManual(targets);
+      return;
+    }
+    if (id === 'send-message') {
+      setMessageDevices(targets);
+      return;
+    }
+    // The confirm dialog of the list stood in for the page's own: the server
+    // already left out the classes and statuses the action skips.
+    await runBulkAction(gatingActionId(id), targets);
+  };
+  const emptyOrgScope = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope : null;
+  const headingScope =
+    orgScope.status !== 'resolved'
+      ? null
+      : orgScope.scope === 'all'
+        ? t('common:layout.org.allOrganizations')
+        : (orgScope.org?.name ?? null);
+  // Grid count-line denominator: the class-narrowed list minus hidden removed rows.
+  const gridTotal = includeDecommissioned
+    ? classFilteredDevices.length
+    : classFilteredDevices.filter(d => d.status !== 'decommissioned').length;
+
   const addNetworkAssetModal = (
     <AddNetworkAssetModal
       isOpen={showAddNetworkAsset}
@@ -2283,74 +2759,68 @@ export default function DevicesPage() {
       {addNetworkAssetModal}
       <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 data-testid="devices-heading" className="text-xl font-semibold tracking-tight">{t('devicesPage.title')}</h1>
+        <div className="min-w-0">
+          {/* #9035: the scope rides in the heading instead of a separate
+              layout line above the banner (ContextScopeLine skips /devices). */}
+          <h1 data-testid="devices-heading" className="text-xl font-semibold tracking-tight">
+            {t('devicesPage.title')}
+            {headingScope && (
+              <span data-testid="devices-heading-scope" className="font-normal text-muted-foreground">
+                {' · '}
+                {headingScope}
+              </span>
+            )}
+          </h1>
           <p className="text-muted-foreground">
             {t('devicesPage.subtitle')}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            data-testid="devices-page-refresh"
-            onClick={() => { void handleManualRefresh(); }}
-            disabled={refreshing}
-            aria-busy={refreshing ? 'true' : 'false'}
-            title={t('devicesPage.refresh')}
-            aria-label={t('devicesPage.refresh')}
-            className="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted disabled:cursor-default disabled:opacity-60"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
-          <div className="flex rounded-md border">
+        {!listV2Denied && (
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setViewMode('list')}
-              className={`flex h-10 w-10 items-center justify-center rounded-l-md transition ${
-                viewMode === 'list' ? 'bg-muted' : 'hover:bg-muted/50'
-              }`}
-              title={t('devicesPage.listView')}
-              aria-label={t('devicesPage.listView')}
+              data-testid="devices-page-refresh"
+              onClick={() => { void handleManualRefresh(); }}
+              disabled={refreshing}
+              aria-busy={refreshing ? 'true' : 'false'}
+              title={t('devicesPage.refresh')}
+              aria-label={t('devicesPage.refresh')}
+              className="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted disabled:cursor-default disabled:opacity-60"
             >
-              <List className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('grid')}
-              className={`flex h-10 w-10 items-center justify-center rounded-r-md transition ${
-                viewMode === 'grid' ? 'bg-muted' : 'hover:bg-muted/50'
-              }`}
-              title={t('devicesPage.gridView')}
-              aria-label={t('devicesPage.gridView')}
+              data-testid="devices-page-import-rmm"
+              onClick={() => {
+                window.location.hash = 'import-definitions';
+                setShowRmmImport(true);
+              }}
+              title={t('devicesPage.importFromRmm')}
+              aria-label={t('devicesPage.importFromRmm')}
+              className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
             >
-              <Grid className="h-4 w-4" />
+              {/* #9037: at phone width the full label wrapped to four lines. */}
+              <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
+              <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
+              <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
+            <AddAssetMenu
+              variant="primary"
+              menuAlignment="right"
+              testIdPrefix="devices-page-add-menu"
+              onInstallAgent={() => setShowAddDevice(true)}
+              onAddManualAsset={() => setShowAddManualAsset(true)}
+              onAddNetworkAsset={() => {
+                window.location.hash = 'add-network-asset';
+                setShowAddNetworkAsset(true);
+              }}
+            />
           </div>
-          <button
-            type="button"
-            data-testid="devices-page-import-rmm"
-            onClick={() => {
-              window.location.hash = 'import-definitions';
-              setShowRmmImport(true);
-            }}
-            className="flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-          >
-            {t('devicesPage.importFromRmm')}
-          </button>
-          <AddAssetMenu
-            variant="primary"
-            testIdPrefix="devices-page-add-menu"
-            onInstallAgent={() => setShowAddDevice(true)}
-            onAddManualAsset={() => setShowAddManualAsset(true)}
-            onAddNetworkAsset={() => {
-              window.location.hash = 'add-network-asset';
-              setShowAddNetworkAsset(true);
-            }}
-          />
-        </div>
+        )}
       </div>
 
-      {filtersV2 ? (
+      {listIsEmpty || listV2Mode ? null : filtersV2 ? (
         <DeviceFilterToolbar
           value={advancedFilter}
           onChange={setAdvancedFilter}
@@ -2361,13 +2831,14 @@ export default function DevicesPage() {
           groups={deviceGroups}
           softwareOptions={softwareOptions}
           onSoftwareSearch={handleSoftwareSearch}
-          onCreateGroup={() => setShowCreateGroup(true)}
+          // Save as group lists the device class as list state a group
+          // cannot hold (#13184 W3b).
+          deviceClass={effectiveDeviceClass}
         />
       ) : (
         <DeviceFilterBar
           value={advancedFilter}
           onChange={setAdvancedFilter}
-          showSavedFilters={true}
           collapsible={true}
         />
       )}
@@ -2381,7 +2852,7 @@ export default function DevicesPage() {
           its count) on an org that has manual assets but the network arm off.
           Narrows both views: the table via classFilteredDevices, the grid via
           gridDevices (same class rule over the filtered fleet). */}
-      {showDeviceClassSegment && (
+      {showDeviceClassSegment && !listV2Mode && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DeviceClassSegment
             value={deviceClassFilter}
@@ -2410,8 +2881,45 @@ export default function DevicesPage() {
         </div>
       )}
 
-      {devices.length === 0 ? (
-        <div className="rounded-lg border bg-card p-8">
+      {listIsEmpty && emptyOrgScope ? (
+        // (a) The working org has no devices at all (#9036). Naming the org
+        // keeps "Your fleet is empty" from contradicting the switcher.
+        <div data-testid="devices-empty-org" className="rounded-lg border bg-card p-8">
+          <div className="max-w-lg">
+            <h2 className="text-lg font-semibold text-foreground mb-2">
+              {emptyOrgScope.org?.name
+                ? t('devicesPage.emptyOrgTitle', { org: emptyOrgScope.org.name })
+                : t('devicesPage.emptyOrgTitleUnnamed')}
+            </h2>
+            <p className="text-sm text-muted-foreground mb-6">
+              {t('devicesPage.emptyOrgDescription')}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {can('organizations', 'write') && (
+                <button
+                  type="button"
+                  data-testid="devices-empty-install-agent"
+                  onClick={() => setShowAddDevice(true)}
+                  className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+                >
+                  <Plus className="h-4 w-4" />
+                  {t('devicesPage.addMenu.installAgent')}
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="devices-empty-view-all-orgs"
+                onClick={() => { void applyOrgSwitch(null, t('common:layout.org.toast.showingAll')); }}
+                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                {t('devicesPage.viewAllOrganizations')}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : listIsEmpty ? (
+        // (b) The whole fleet is empty — first-run onboarding.
+        <div data-testid="devices-empty-fleet" className="rounded-lg border bg-card p-8">
           <div className="max-w-lg">
             <h2 className="text-lg font-semibold text-foreground mb-2">{t('devicesPage.emptyTitle')}</h2>
             <p className="text-sm text-muted-foreground mb-6">
@@ -2420,6 +2928,7 @@ export default function DevicesPage() {
             <div className="flex gap-3">
               <AddAssetMenu
                 variant="primary"
+                menuAlignment="left"
                 testIdPrefix="devices-page-empty-add-menu"
                 onInstallAgent={() => setShowAddDevice(true)}
                 onAddManualAsset={() => setShowAddManualAsset(true)}
@@ -2434,8 +2943,54 @@ export default function DevicesPage() {
             </div>
           </div>
         </div>
+      ) : listV2Mode ? (
+        <DeviceListView
+          context={listV2Context}
+          handlers={listV2Handlers}
+          onMatchingTargets={handleListV2Matching}
+          liveEvents={listV2LiveEvents}
+          onRowsLoaded={handleListV2RowsLoaded}
+          messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+          toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
+          toolbarEnd={viewToggle}
+          effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
+          refreshKey={listV2RefreshKey}
+          onAccessDenied={setListV2Denied}
+          gridCard={
+            viewMode === 'grid'
+              ? (row: DeviceRow) => (
+                  <DeviceCard
+                    key={row.rowId}
+                    device={deviceRowToLegacyDevice(row)}
+                    onClick={handleSelectDevice}
+                    onAction={handleDeviceAction}
+                  />
+                )
+              : undefined
+          }
+          emptyState={
+            <div data-testid="devices-list-v2-empty" className="space-y-3 py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t('devicesPage.emptyDescription')}</p>
+              <div className="flex justify-center">
+                <AddAssetMenu
+                  variant="primary"
+                  menuAlignment="left"
+                  testIdPrefix="devices-list-v2-empty-add-menu"
+                  onInstallAgent={() => setShowAddDevice(true)}
+                  onAddManualAsset={() => setShowAddManualAsset(true)}
+                  onAddNetworkAsset={() => {
+                    window.location.hash = 'add-network-asset';
+                    setShowAddNetworkAsset(true);
+                  }}
+                />
+              </div>
+            </div>
+          }
+        />
       ) : viewMode === 'list' ? (
         <DeviceList
+          onWarrantyRequiredChange={setWarrantyRequested}
+          onDiskUsageColumnVisibilityChange={setDiskUsageVisible}
           devices={classFilteredDevices}
           orgs={orgs}
           sites={sites}
@@ -2454,14 +3009,23 @@ export default function DevicesPage() {
           onHideDecommissioned={onHideDecommissioned}
           listFilters={listFilters}
           onListFiltersChange={setListFilters}
-          onCreateGroup={() => setShowCreateGroup(true)}
-          autoSelectGroupId={autoSelectGroupId}
-          onAutoSelectConsumed={handleAutoSelectConsumed}
           networkDevicesEnabled={ENABLE_NETWORK_DEVICES_IN_LIST}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
+          headerActions={viewToggle}
+          onClearFilters={hasClearableFilters ? handleClearFilters : undefined}
+          sortInHash
         />
       ) : (
         <div className="space-y-3">
+          <div
+            data-testid="device-grid-header-strip"
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <p className="text-sm text-muted-foreground">
+              {t('deviceList.countLine', { shown: gridDevices.length, count: gridTotal })}
+            </p>
+            {viewToggle}
+          </div>
           {/* Grid view has no filter toolbar to host DeviceList's inline
               pill, and the toast fired above is transient (auto-dismisses)
               and one-shot (only fires on the false→true transition) — a user
@@ -2496,6 +3060,25 @@ export default function DevicesPage() {
                 onHide={onHideDecommissioned}
               />
             </p>
+          )}
+          {gridDevices.length === 0 && !advancedFilterBlocked && (
+            // (c) Rows exist but the filters exclude every one (#9036).
+            <div
+              data-testid="device-grid-no-matches"
+              className="flex flex-col items-center gap-2 rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground"
+            >
+              <p className="font-medium text-foreground">{t('deviceList.noMatchesTitle')}</p>
+              {hasClearableFilters && (
+                <button
+                  type="button"
+                  data-testid="device-grid-clear-filters"
+                  onClick={handleClearFilters}
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+                >
+                  {t('deviceFilters.clearFilters')}
+                </button>
+              )}
+            </div>
           )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {gridDevices.map(device => (
@@ -2537,12 +3120,6 @@ export default function DevicesPage() {
         />
       )}
 
-      <CreateGroupModal
-        isOpen={showCreateGroup}
-        onClose={() => setShowCreateGroup(false)}
-        onCreated={handleGroupCreated}
-      />
-
       {vmHostPickerDevices && !advancedFilterBlocked && (
         <LinkVmHostModal
           isOpen={true}
@@ -2562,6 +3139,47 @@ export default function DevicesPage() {
             reportMaintenanceEntryOutcome(maintenanceDialogDevices, result);
             void fetchDevices();
           }}
+        />
+      )}
+
+      {moveSiteTarget?.kind === 'single' && (
+        <ChangeSiteModal
+          device={moveSiteTarget.device}
+          isOpen
+          onClose={() => setMoveSiteTarget(null)}
+          onSaved={() => {
+            showToast({ type: 'success', message: t('devicesPage.toasts.deviceMovedToSite', { hostname: moveSiteTarget.device.hostname }) });
+            void refreshDevices();
+          }}
+        />
+      )}
+      {moveSiteTarget?.kind === 'bulk' && (
+        <ChangeSiteModal
+          devices={moveSiteTarget.devices}
+          isOpen
+          onClose={() => setMoveSiteTarget(null)}
+          onSaved={() => void refreshDevices()}
+          onBulkMoved={(result, site) => reportBulkSiteMove(moveSiteTarget.devices, result, site)}
+          onUnauthorized={handleSessionExpired}
+        />
+      )}
+
+      {groupMembershipTarget && (
+        <BulkGroupMembershipDialog
+          mode={groupMembershipTarget.mode}
+          devices={groupMembershipTarget.devices}
+          onClose={() => setGroupMembershipTarget(null)}
+          onDone={() => void refreshDevices()}
+          onUnauthorized={handleSessionExpired}
+        />
+      )}
+
+      {messageDevices && (
+        <SendMessageDialog
+          open
+          onClose={() => setMessageDevices(null)}
+          targets={{ deviceIds: messageDevices.map(d => d.id) }}
+          devices={messageDevices.map(d => ({ id: d.id, hostname: d.hostname, osType: d.os, agentVersion: d.agentVersion }))}
         />
       )}
 
@@ -2601,6 +3219,49 @@ export default function DevicesPage() {
         );
       })()}
 
+      {pendingBulkCommand && (() => {
+        const { action, devices: targets } = pendingBulkCommand;
+        const orgIds = [...new Set(targets.map(d => d.orgId).filter(Boolean))];
+        const orgNames = orgIds.length > 0
+          ? orgIds.map(id => orgStoreOrgs.find(o => o.id === id)?.name ?? id)
+          : [t('devicesPage.selectedOrganization')];
+        const scope = orgNames.length <= 1
+          ? t('devicesPage.confirmBulkCommand.scopeSingle', { org: orgNames[0] })
+          : t('devicesPage.confirmBulkCommand.scopeMulti', { count: orgNames.length, orgs: orgNames.join(', ') });
+        const verb = t(/* i18n-dynamic */ `devicesPage.confirmBulkCommand.verbs.${action === 'maintenance-off' ? 'maintenanceOff' : action}`);
+        const online = targets.filter(d => d.status === 'online').length;
+        const split = QUEUEING_BULK_COMMANDS.has(action);
+        return (
+          <ConfirmDialog
+            open={true}
+            onClose={() => setPendingBulkCommand(null)}
+            onConfirm={() => {
+              const p = pendingBulkCommand;
+              setPendingBulkCommand(null);
+              void runBulkAction(p.action, p.devices);
+            }}
+            title={t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
+            variant="warning"
+            confirmLabel={verb}
+            confirmTestId="confirm-bulk-command"
+            message={split
+              ? t('devicesPage.confirmBulkCommand.messageSplit', {
+                action: verb,
+                count: targets.length,
+                scope,
+                online,
+                queued: targets.length - online,
+              })
+              : t('devicesPage.confirmBulkCommand.message', {
+                action: verb,
+                count: targets.length,
+                scope,
+              })}
+            isLoading={actionInProgress}
+          />
+        );
+      })()}
+
       {/* Decommissioned-skip confirm (#2465): the selection contained retired,
           agent-less devices, which the API refuses. Name the count being dropped
           and make the user own the reduced batch. Offline devices are NOT
@@ -2627,6 +3288,12 @@ export default function DevicesPage() {
           onConfirm={() => {
             const p = pendingDecommissionedSkip;
             setPendingDecommissionedSkip(null);
+            // #9032: the skip dialog names neither verb nor orgs, so the
+            // confirm-required commands still get their own confirm.
+            if (CONFIRM_REQUIRED_BULK_COMMANDS.has(p.action)) {
+              setPendingBulkCommand({ action: p.action, devices: p.devices });
+              return;
+            }
             void runBulkAction(p.action, p.devices);
           }}
           title={t('devicesPage.confirmDecommissionedSkip.title')}
@@ -2636,11 +3303,24 @@ export default function DevicesPage() {
           message={t('devicesPage.confirmDecommissionedSkip.message', {
             skipped: pendingDecommissionedSkip.skippedCount,
             total: pendingDecommissionedSkip.totalCount,
-            eligible: pendingDecommissionedSkip.devices.length,
+            count: pendingDecommissionedSkip.devices.length,
           })}
         />
       )}
 
+      {forceDelete && (
+        <ForcePermanentDeleteDialog
+          hostname={forceDelete.device.hostname}
+          state={forceDelete.state}
+          onClose={() => setForceDelete(null)}
+          onConfirm={() => {
+            const target = forceDelete.device;
+            setForceDelete(null);
+            void runPermanentDelete(target, true);
+          }}
+          confirmTestId="permanent-delete-force-confirm"
+        />
+      )}
       {/* #3698: mirror of the device-detail confirm gate, reusing the SAME
           deviceActions.confirm.* copy so the two screens read identically and
           no new locale keys are needed. Double-click safety is the shared
@@ -2739,15 +3419,6 @@ export default function DevicesPage() {
         />
       )}
 
-      {settingsDevice && (
-        <DeviceSettingsModal
-          device={settingsDevice}
-          isOpen={!!settingsDevice}
-          onClose={() => setSettingsDevice(null)}
-          onSaved={refreshDevices}
-          onAction={handleDeviceAction}
-        />
-      )}
       </div>
     </>
   );

@@ -4,7 +4,10 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
+import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBadge";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type PolicySummary = {
@@ -21,12 +24,12 @@ export default function SoftwarePolicyTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(
     effectiveLink?.featurePolicyId ?? null,
@@ -91,18 +94,6 @@ export default function SoftwarePolicyTab({
       setLinkedPolicySummary(null);
     }
   };
-  const handleOverride = async () => {
-    if (!parentLink?.featurePolicyId) return;
-    clearError();
-    const result = await save(null, {
-      featureType: "software_policy",
-      featurePolicyId: parentLink.featurePolicyId,
-    });
-    if (result) {
-      onLinkChanged(result, "software_policy");
-      setSelectedPolicyId(parentLink.featurePolicyId);
-    }
-  };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
     const ok = await remove(existingLink.id);
@@ -120,10 +111,9 @@ export default function SoftwarePolicyTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      onRemove={existingLink ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={existingLink && parentLink ? handleRevert : undefined}
+      {...change.shellProps}
     >
       <div className="space-y-4">
         <div>
@@ -149,7 +139,12 @@ export default function SoftwarePolicyTab({
         {/* Read-only summary of linked policy */}
         {linkedPolicySummary && (
           <div className="rounded-md border bg-muted/20 p-4">
-            <h4 className="text-sm font-medium">{linkedPolicySummary.name}</h4>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-sm font-medium">{linkedPolicySummary.name}</h4>
+              {selectedPolicyId && (
+                <SoftwarePolicyCoverageBadge policyId={selectedPolicyId} />
+              )}
+            </div>
             <p className="mt-1 text-xs text-muted-foreground capitalize">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.softwarePolicyTab.mode",

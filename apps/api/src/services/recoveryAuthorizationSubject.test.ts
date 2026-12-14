@@ -73,6 +73,7 @@ function dependencies(
       principalType: 'human',
       principalId: null,
       createdBy: USER_ID,
+      ownerOrgType: 'customer',
     })),
     loadServicePrincipal: vi.fn(async (id, orgId) => ({
       id,
@@ -168,6 +169,15 @@ describe('captureRecoveryAuthorizationSubject', () => {
     expect(subject.authorizationPrincipalId).toBe(RUN_ID);
   });
 
+  it('refuses a flow principal: no flow kind is persisted and a flow run is not an agent run (W04 #5219)', async () => {
+    await expect(captureRecoveryAuthorizationSubject(
+      auth({ kind: 'flow', flowId: PRINCIPAL_ID, runId: RUN_ID }),
+      ORG_ID,
+      { operation: 'restore', requiredAiTool: 'execute_dr_plan' },
+      dependencies(),
+    )).rejects.toMatchObject({ code: 'principal_kind_not_supported' });
+  });
+
   it('accepts only an allowlisted system reason for its operation', async () => {
     await expect(captureRecoveryAuthorizationSubject(
       auth({ kind: 'system', reason: 'backup-verification-scheduler' }),
@@ -249,6 +259,35 @@ describe('rehydrateRecoveryAuthorizationSubject', () => {
     )).rejects.toMatchObject({ code: 'principal_inactive', retriable: false });
   });
 
+  it.each([
+    ['human', null],
+    ['service', PRINCIPAL_ID],
+  ])('denies a %s API key whose owner organization is managed by Breeze', async (principalType, principalId) => {
+    for (const ownerOrgType of ['quick_support', 'unassigned_pool']) {
+      const deps = dependencies({
+        loadApiKey: vi.fn(async (id, orgId) => ({
+          id,
+          orgId,
+          status: 'active',
+          expiresAt: new Date('2026-08-25T00:00:00.000Z'),
+          updatedAt: new Date('2026-08-24T17:00:00.000Z'),
+          scopes: ['ai:execute'],
+          principalType,
+          principalId,
+          createdBy: USER_ID,
+          ownerOrgType,
+        })),
+      });
+
+      await expect(rehydrateRecoveryAuthorizationSubject(
+        stored('api_key', KEY_ID),
+        ORG_ID,
+        'restore',
+        deps,
+      )).rejects.toMatchObject({ code: 'principal_org_managed', retriable: false });
+    }
+  });
+
   it('denies a human API key when its creator can no longer delegate the stored scopes', async () => {
     const deps = dependencies({
       loadUser: vi.fn(async (id, orgId) => ({
@@ -289,6 +328,7 @@ describe('rehydrateRecoveryAuthorizationSubject', () => {
         principalType: 'service',
         principalId: PRINCIPAL_ID,
         createdBy: USER_ID,
+        ownerOrgType: 'customer',
       })),
     });
 
@@ -316,6 +356,7 @@ describe('rehydrateRecoveryAuthorizationSubject', () => {
         principalType: 'service',
         principalId: PRINCIPAL_ID,
         createdBy: USER_ID,
+        ownerOrgType: 'customer',
       })),
       loadServicePrincipal: vi.fn(async (id, orgId) => ({
         id,

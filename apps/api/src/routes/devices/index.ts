@@ -1,10 +1,19 @@
 import { Hono } from 'hono';
+import { assistStartRoutes } from './assistStart';
 import { coreRoutes } from './core';
+import { siteAssignmentConfirmationRoutes } from './siteAssignmentConfirmation';
 import { metricsRoutes } from './metrics';
 import { processSamplesRoutes } from './processSamples';
 import { softwareRoutes } from './software';
 import { commandsRoutes } from './commands';
+import { networkIsolationRoutes } from './networkIsolation';
+import { forceRebootRoutes } from './forceReboot';
+import { reattachRoutes } from './reattach';
+import { tpmBaselineRoutes } from './tpmBaseline';
+import { oemUpdatesRoutes } from './oemUpdates';
 import { hardwareRoutes } from './hardware';
+import { placementRoutes } from './placement';
+import { deviceCircuitsRoutes } from './circuits';
 import { alertsRoutes } from './alerts';
 import { deviceMonitorsRoutes } from './monitors';
 import { anomaliesRoutes } from './anomalies';
@@ -16,21 +25,27 @@ import { eventsRoutes } from './events';
 import { eventLogsRoutes } from './eventlogs';
 import { hardwareHealthRoutes } from './hardwareHealth';
 import { timeStatusRoutes } from './timeStatus';
+import { deviceWorkloadsRoutes } from './workloads';
 import { filesystemSystemCleanupRoutes } from './filesystemSystemCleanup';
 import { filesystemRoutes } from './filesystem';
 import { sessionsRoutes } from './sessions';
 import { diagnosticLogsRoutes } from './diagnosticLogs';
 import { tabCountsRoutes } from './tabCounts';
+import { attentionCountsRoutes } from './attentionCounts';
+import { tpmCoverageRoutes } from './tpmCoverage';
 import { watchdogLogsRoutes } from './watchdogLogs';
 import { bootMetricsRoutes } from './bootMetrics';
+import { deviceRestorePointAttemptsRoutes } from './restorePoints';
 import { diagnoseRoutes } from './diagnose';
 import { warrantyRoutes } from './warranty';
 import { billingRoutes } from './billing';
 import { provisionRoutes } from './provision';
 import { moveOrgRoutes } from './moveOrg';
 import { actuateElevationRoutes } from './actuateElevation';
+import { pamReconciliationRoutes } from './pamReconciliation';
 import { softwareActionsRoutes } from './softwareActions';
 import { homebrewBootstrapRoutes } from './homebrewBootstrap';
+import { agentRecoveryRoutes } from './agentRecovery';
 import { networkRoutes } from './network';
 import { manualRoutes } from './manual';
 import { customFieldValuesRoutes } from './customFieldValues';
@@ -43,6 +58,10 @@ import { optionsRoutes } from './options';
 import { healthRoutes } from './health';
 import { removalConfigRoutes } from './removalConfig';
 import { bulkLifecycleRoutes } from './bulkLifecycle';
+import { bulkSiteRoutes } from './bulkSite';
+import { deviceQueryRoutes } from './query';
+import { deviceQueryTargetsRoutes } from './queryTargets';
+import { deviceQueryExportRoutes } from './queryExport';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -65,10 +84,15 @@ deviceRoutes.route('/', customFieldValuesRoutes);
 //    where it is — would be the same #2066 shadowing of the API-key branch that
 //    the comment above exists to prevent.
 deviceRoutes.route('/', customFieldImportRoutes);
+deviceRoutes.route('/', assistStartRoutes);
 
 // Mount the server-backed selector before coreRoutes so the static `/options`
 // path cannot be consumed by core's `GET /:id` matcher.
 deviceRoutes.route('/', optionsRoutes);
+// Same reason: static `/attention-counts` (#9038) must not reach core's `GET /:id`.
+deviceRoutes.route('/', attentionCountsRoutes);
+// Same reason: static `/tpm-coverage` (#8318 T1) must not reach core's `GET /:id`.
+deviceRoutes.route('/', tpmCoverageRoutes);
 
 deviceRoutes.route('/', healthRoutes);
 
@@ -89,6 +113,13 @@ deviceRoutes.route('/', filesystemRoutes);
 // Mount move-org BEFORE core routes — its POST /:id/move-org would collide
 // with any future :id-prefixed match in core if registered after.
 deviceRoutes.route('/', moveOrgRoutes);
+// #8729: POST /:id/force-reboot, the only (step-up) way to force-reboot a device.
+deviceRoutes.route('/', forceRebootRoutes);
+// #8318 wave 2-2: GET /:id/reinstall-candidates and POST /:id/reattach.
+deviceRoutes.route('/', reattachRoutes);
+// #8318 wave T2: GET /:id/tpm-baseline and POST /:id/tpm-baseline/mismatch.
+deviceRoutes.route('/', tpmBaselineRoutes);
+deviceRoutes.route('/', networkIsolationRoutes);
 
 // Mount the network arm of the unified Devices list (#1322) BEFORE core
 // routes — `GET /network` is a static path that must not be eaten by the
@@ -131,8 +162,20 @@ deviceRoutes.route('/', removalConfigRoutes);
 // `POST /:id/restore` with the literal id "bulk" and 404). Pinned by
 // bulkLifecycle.mountorder.test.ts.
 deviceRoutes.route('/', bulkLifecycleRoutes);
+// POST /devices/bulk/site (#9796) — same reason: the static `bulk` segment must be matched before
+// core's `/:id`. Pinned by bulkLifecycle.mountorder.test.ts.
+deviceRoutes.route('/', bulkSiteRoutes);
+// POST /devices/query (#13852): the device list endpoint. Static `query` segment, so BEFORE core's
+// `/:id`. Pinned by bulkLifecycle.mountorder.test.ts.
+deviceRoutes.route('/', deviceQueryRoutes);
+// POST /devices/query/targets (#13852 W3a1): "select all matching" resolved for one bulk action.
+deviceRoutes.route('/', deviceQueryTargetsRoutes);
+// POST /devices/query/export (#13852 W3a1): the device list as CSV, at most 10,000 rows.
+deviceRoutes.route('/', deviceQueryExportRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
+// Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").
+deviceRoutes.route('/', siteAssignmentConfirmationRoutes);
 deviceRoutes.route('/', coreRoutes);
 
 // Mount sub-resource routes
@@ -147,11 +190,17 @@ deviceRoutes.route('/', softwareActionsRoutes);
 deviceRoutes.route('/', softwareRoutes);
 deviceRoutes.route('/', commandsRoutes);
 deviceRoutes.route('/', hardwareRoutes);
+// GET/PUT/DELETE /:id/placement — physical placement (room/rack/U), #8134.
+deviceRoutes.route('/', placementRoutes);
+// GET /:id/circuits — WAN circuits and interfaces of a device (read only), #8134.
+deviceRoutes.route('/', deviceCircuitsRoutes);
 deviceRoutes.route('/', alertsRoutes);
 // #6371 W05c2: GET /:id/monitors — effective monitors for the device page.
 deviceRoutes.route('/', deviceMonitorsRoutes);
 deviceRoutes.route('/', anomaliesRoutes);
 deviceRoutes.route('/', patchesRoutes);
+// #11065 W04: POST /:id/oem-updates/run (Run vendor updates), GET status and history.
+deviceRoutes.route('/', oemUpdatesRoutes);
 deviceRoutes.route('/', scriptsRoutes);
 // #5022 W02: GET /:id/ai-origin, GET /:id/ai-activity. :id-prefixed, so
 // mounting order relative to coreRoutes is immaterial (only STATIC paths
@@ -162,6 +211,7 @@ deviceRoutes.route('/', eventsRoutes);
 deviceRoutes.route('/', eventLogsRoutes);
 deviceRoutes.route('/', hardwareHealthRoutes);
 deviceRoutes.route('/', timeStatusRoutes);
+deviceRoutes.route('/', deviceWorkloadsRoutes);
 deviceRoutes.route('/', sessionsRoutes);
 deviceRoutes.route('/', diagnosticLogsRoutes);
 deviceRoutes.route('/', watchdogLogsRoutes);
@@ -172,8 +222,14 @@ deviceRoutes.route('/', warrantyRoutes);
 // index.test.ts so a later static sibling cannot silently reorder it.
 deviceRoutes.route('/', billingRoutes);
 deviceRoutes.route('/', bootMetricsRoutes);
+// #4759 W08: GET /:id/restore-point-attempts (System Restore request ledger, read-only).
+// :id-prefixed, so it cannot be shadowed by core's /:id matcher.
+deviceRoutes.route('/', deviceRestorePointAttemptsRoutes);
 deviceRoutes.route('/', actuateElevationRoutes);
+deviceRoutes.route('/', pamReconciliationRoutes);
 deviceRoutes.route('/', homebrewBootstrapRoutes);
+// #9234 step 1: POST /:id/agent-recovery (watchdog restart/start of the agent).
+deviceRoutes.route('/', agentRecoveryRoutes);
 
 // Re-export helpers and schemas for potential use elsewhere
 export * from './helpers';

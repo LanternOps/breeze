@@ -10,6 +10,7 @@ import {
   catalogBundleComponents, catalogItems, contracts, contractLines, timeEntries, ticketParts, tickets,
   accountingEntityMappings, accountingConnections, portalBranding, aiUsageCharges
 } from '../db/schema';
+import { sqlOpenForOverdue } from '../db/schema/invoices';
 import { getConnection } from './stripeConnectService';
 import { computeLineTotal, computeInvoiceTotals, resolveEffectiveTaxRate, deriveInvoiceStatus, toCents, fromCents } from './invoiceMath';
 import { computeDueDate, resolveInvoiceTermsDays } from './invoiceTerms';
@@ -20,10 +21,11 @@ import { snapshotCost } from './catalogPricing';
 // to keep allocation atomic with the number write inside its single transaction.
 import { formatInvoiceNumber } from './invoiceNumbers';
 import { emitInvoiceEvent } from './invoiceEvents';
-import { resolveDraftBillTo, invoiceTicketNumberSql, invoiceTicketCategorySql, invoiceLineTicketNumberSql, invoiceLineTicketSubjectSql, invoiceLineTicketCategorySql } from './invoicePdf';
+import { resolveDraftBillTo, invoiceTicketNumberSql, invoiceTicketCategorySql, invoiceLineTicketNumberSql, invoiceLineTicketSubjectSql, invoiceLineTicketCategorySql } from './invoiceRenderHelpers';
 import { freezeDocumentFooter } from './documentFooter';
 import { resolveOrgTaxRate, resolveOrgTaxRateOn, OrgNotVisibleForTaxError, PartnerNotVisibleForTaxError } from './taxRateResolver';
 import { stampedPresentation } from './invoicePresentation';
+import { partnerPageSizeWire } from './documentThemes';
 import { enqueueInvoicePdfRender } from '../jobs/invoiceWorker';
 import {
   enqueueAccountingInvoicePush, enqueueAccountingInvoiceVoid,
@@ -38,7 +40,10 @@ import { isInvoiceRemoteDeletedMarker, type AccountingProviderId } from './accou
 import { accountingProviderDisplayName, LEGACY_UNTARGETED_JOB_PROVIDER } from './accounting/providerRegistry';
 import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTicketBillables, mergeAssembly, type AssemblyResult, type DraftLineSpec, type MissingRateSpec } from './invoiceAssembly';
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
+import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
+import { planTimeLineRefresh, summarizeRefresh, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
 import { InvoiceServiceError } from './invoiceTypes';
+import { findPaymentByIdempotencyKey, assertSameRecordedPayment, type InvoicePaymentRow } from './invoicePaymentIdempotency';
 import {
   assertInvoiceSessionsRevoked,
   requestInvoiceSessionRevocation,
@@ -72,7 +77,11 @@ import { resolvePartnerDocumentLocale } from './documentLocale';
 import { retryOnTransientLockError } from '../utils/pgErrors';
 import { mergeBillingContact, type ContactBlob } from './contacts/compat';
 import type { InvoiceActor } from './invoiceTypes';
-import { isRepresentableInCurrency, minorUnitExponent, roundToCurrency, buildStripeCurrencyWarning, type ManualLineInput, type RecordPaymentInput } from '@breeze/shared';
+import { lockTicketsForWrite } from './ticketRowLock';
+import { assertInvoiceBillingEnabled, assertInvoiceBillingEnabledById } from './invoiceBillingGate';
+import { isRepresentableInCurrency, minorUnitExponent, roundToCurrency, buildStripeCurrencyWarning, stampInvoiceLineDetail, resolveInvoiceLineDetail, invoiceLineText, type InvoiceLineDetail, type InvoiceLineGrouping, type ManualLineInput, type RecordPaymentInput } from '@breeze/shared';
+
+import { documentLabelsFor, type CustomerInvoiceHeaderDto, type CustomerInvoiceLineCore, type DocumentBillToAddress, type DocumentSellerSnapshot } from '@breeze/shared/documents';
 
 function requirePartner(actor: InvoiceActor): string {
   if (!actor.partnerId) throw new InvoiceServiceError('Partner could not be resolved', 400, 'PARTNER_UNRESOLVABLE');
@@ -106,6 +115,20 @@ export function requireInvoiceAccess(actor: InvoiceActor, inv: { orgId: string; 
   requireSiteAccess(actor, inv.siteId);
 }
 
+/**
+ * Org + site guard for an invoice row loaded under a SYSTEM context (no RLS),
+ * where the row is found whoever asks. An invoice in an organization the actor
+ * cannot reach answers 404 INVOICE_NOT_FOUND, exactly like a missing id, so the
+ * answer never tells an outsider which ids exist. The site leg is unchanged
+ * (403 SITE_DENIED): it only runs for an actor inside the invoice's org.
+ */
+export function requireInvoiceVisible(actor: InvoiceActor, inv: { orgId: string; siteId: string | null }): void {
+  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(inv.orgId)) {
+    throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+  }
+  requireSiteAccess(actor, inv.siteId);
+}
+
 /** Either the ambient `db` handle or a `db.transaction` callback handle. */
 type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -117,6 +140,39 @@ export async function getOwnedInvoiceOr404(id: string, dbc: DbExecutor = db) {
 
 function assertDraft(inv: { status: string }): void {
   if (inv.status !== 'draft') throw new InvoiceServiceError('Invoice is not a draft', 409, 'NOT_A_DRAFT');
+}
+
+/**
+ * #8972 W0 (spec "Ticketing: merge, SLA calendars, routing" §3.5): issuing or
+ * voiding an invoice flips the billing status of time entries and parts,
+ * which are ticket child rows, so it locks their TICKETS before those rows:
+ * `FOR UPDATE` in ascending id order (lockTicketsForWrite), AFTER the
+ * contracts / contract_lines and BEFORE time_entries. That is the billing
+ * run's order: generateDueInvoice locks the contract first (#3778) and its
+ * hour-block close then locks the tickets of the entries it claims
+ * (lockHourBlockSourceTickets). Taking the tickets ahead of the invoice and
+ * contract rows deadlocked against that run. No ticket-side writer locks an
+ * invoice, line, contract or charge, so tickets after them cannot cycle.
+ * No org SHARE: it cannot be this transaction's first lock, and issue / void
+ * never took it before W0.
+ *
+ * `timeIds` / `partIds` come from the LOCKED invoice lines; their tickets are
+ * read unlocked. A source relinked to another ticket after that read is then
+ * flipped without its new ticket's lock: that is safe, because this
+ * transaction never requests a ticket lock after it has locked a source row
+ * (no late lock), so it can never hold a child row while waiting on a ticket.
+ */
+async function lockInvoiceSourceTickets(timeIds: readonly string[], partIds: readonly string[]): Promise<void> {
+  const ticketIds = [
+    ...(timeIds.length
+      ? (await db.select({ ticketId: timeEntries.ticketId }).from(timeEntries).where(inArray(timeEntries.id, timeIds))).map((r) => r.ticketId)
+      : []),
+    ...(partIds.length
+      ? (await db.select({ ticketId: ticketParts.ticketId }).from(ticketParts).where(inArray(ticketParts.id, partIds))).map((r) => r.ticketId)
+      : []),
+  ].filter((id): id is string => !!id);
+  if (ticketIds.length === 0) return; // no ticket child rows on this invoice: nothing to take
+  await lockTicketsForWrite(db, ticketIds);
 }
 
 /**
@@ -173,6 +229,7 @@ export async function createManualInvoice(input: { orgId: string; siteId?: strin
   const partnerId = requirePartner(actor);
   requireOrgAccess(actor, input.orgId);
   requireSiteAccess(actor, input.siteId ?? null);
+  await assertInvoiceBillingEnabled(input.orgId);
   // Stamp the document currency at creation (spec §5): the explicit override
   // (used internally by contract generation, which copies the CONTRACT's stamp)
   // or the org's currency — never the partner's, and never a DB default.
@@ -298,7 +355,7 @@ async function insertLineAndRecompute(
 
 export async function addManualLine(invoiceId: string, input: ManualLineInput, actor: InvoiceActor) {
   return db.transaction(async (tx) => {
-    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv);
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     const unitPrice = Number(input.unitPrice).toFixed(2);
     const costBasis = input.costBasis != null ? Number(input.costBasis).toFixed(2) : null;
     assertRepresentable(unitPrice, inv.currencyCode);
@@ -315,7 +372,7 @@ export async function addManualLine(invoiceId: string, input: ManualLineInput, a
 
 export async function addCatalogLine(invoiceId: string, catalogItemId: string, quantity: number, actor: InvoiceActor) {
   return db.transaction(async (tx) => {
-    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv);
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     // Price book in the invoice's currency (org override → catalog_item_prices),
     // never another currency's row, never converted.
     const resolved = await resolveInvoicePrice(tx, catalogItemId, inv, actor);
@@ -336,7 +393,7 @@ export async function addCatalogLine(invoiceId: string, catalogItemId: string, q
 
 export async function addBundleLine(invoiceId: string, bundleId: string, quantity: number, actor: InvoiceActor) {
   return db.transaction(async (tx) => {
-    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv);
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     // Economics in the INVOICE's currency on the locked tx (throws NOT_A_BUNDLE etc.).
     // The bundle's own gap and any component gap are typed 409s — a bundle is
     // never billed from a partial price book (wave 3, #3775).
@@ -362,7 +419,7 @@ export async function addBundleLine(invoiceId: string, bundleId: string, quantit
     const parent = await insertLineAndRecompute(tx, invoiceId, inv.orgId, {
       sourceType: 'bundle', sourceId: null, catalogItemId: bundleId, parentLineId: null, ticketId: null,
       name: bundle?.name ?? 'Bundle', description: bundle?.description ?? null, quantity: qty, unitPrice: econ.headlinePrice,
-      costBasis: econ.totalCost, // null when any component's cost is in another currency (margin unavailable)
+      costBasis: econ.totalCost, // null when any component's cost is unknown (NULL, #9223) or in another currency (margin unavailable)
       taxable: true, customerVisible: true,
       lineTotal: computeLineTotal(qty, econ.headlinePrice, inv.currencyCode), isUnapprovedTime: false
     });
@@ -421,6 +478,54 @@ export async function addBundleLine(invoiceId: string, bundleId: string, quantit
  * the contract engine — no additional scoping is applied here).
  */
 export type ContractLinePricedFrom = 'org_override' | 'price_book' | 'contract_snapshot';
+
+/** invoice_lines.name is varchar(255). */
+const INVOICE_LINE_NAME_MAX = 255;
+
+/**
+ * #9664: the title + blurb of a contract-sourced invoice line. The staff
+ * views, the invoice PDF and the portal print `name` as the title and
+ * `description` as the blurb under it (falling back to `description` as the
+ * title only when `name` is NULL), so a contract line stored with name NULL
+ * showed an empty Name box in the editor. The accounting push sends only the
+ * title (`name ?? description`), never the blurb.
+ *
+ * The title is the catalog item's name when the line references one, else the
+ * first non-blank line of the contract line's text. `description` then keeps
+ * only what the title does not already say — a blurb that repeats the title
+ * would print twice on the PDF and portal. When the title had to be capped to
+ * the column, the full text stays as the blurb so nothing is lost.
+ *
+ * `titleSuffix` (a derived line's marker, e.g. the hour-block overage period)
+ * is appended to the TITLE and always survives the cap, so a multi-line base
+ * text can never push it down into the blurb.
+ */
+function contractInvoiceLineLabel(
+  text: string, catalogName: string | null, titleSuffix = '',
+): { name: string | null; description: string | null } {
+  const capped = (s: string) => {
+    const room = INVOICE_LINE_NAME_MAX - titleSuffix.length;
+    return s.length <= room
+      ? { value: `${s}${titleSuffix}`, truncated: false }
+      : { value: `${s.slice(0, room - 1)}…${titleSuffix}`, truncated: true };
+  };
+  const full = text.trim();
+  const catalogTitle = catalogName?.trim();
+  if (catalogTitle) {
+    const { value } = capped(catalogTitle);
+    return { name: value, description: full && full !== catalogTitle ? full : null };
+  }
+  const [first = '', ...rest] = full.split(/\r?\n/);
+  const firstLine = first.trim();
+  // Unreachable while contract_lines.description is validated non-blank; a
+  // blank text stays a legacy (name NULL) line rather than a '—' title.
+  if (!firstLine) return { name: titleSuffix.trim() || null, description: full || null };
+  const { value, truncated } = capped(firstLine);
+  if (truncated) return { name: value, description: full };
+  const blurb = rest.join('\n').trim();
+  return { name: value, description: blurb || null };
+}
+
 export async function addContractLine(
   invoiceId: string,
   input: {
@@ -441,6 +546,9 @@ export async function addContractLine(
      *  source_type='contract' line without it is a 500-worthy bug, never a
      *  silent insert, because the ACTIVE-contract restamp keys on this column. */
     contractId: string;
+    /** #9664: appended to the line's title (not its text), e.g. the hour-block
+     *  overage period, so it stays in the title for a multi-line base text. */
+    titleSuffix?: string;
   },
   actor: InvoiceActor
 ): Promise<{ line: typeof invoiceLines.$inferSelect; pricedFrom: ContractLinePricedFrom }> {
@@ -479,6 +587,7 @@ export async function addContractLine(
     let taxable: boolean;
     let costBasis: string | null = null;
     let pricedFrom: ContractLinePricedFrom;
+    let catalogName: string | null = null;
 
     if (input.catalogItemId) {
       // Catalog path: resolve price through the tenant-scoped catalog service in
@@ -508,6 +617,11 @@ export async function addContractLine(
         costBasis = null;
         pricedFrom = 'contract_snapshot';
       }
+      // #9664: the line's title. resolvePrice has already proven the item is
+      // the actor's (it throws before a price-book gap otherwise).
+      const [item] = await tx.select({ name: catalogItems.name }).from(catalogItems)
+        .where(eq(catalogItems.id, input.catalogItemId)).limit(1);
+      catalogName = item?.name ?? null;
     } else {
       // Non-catalog path: normalize like addManualLine/updateLine (Finding 2).
       unitPrice = Number(input.unitPrice).toFixed(2);
@@ -524,7 +638,7 @@ export async function addContractLine(
     const line = await insertLineAndRecompute(tx, invoiceId, inv.orgId, {
       sourceType: 'contract', sourceId: input.sourceId ?? null, sourceContractId: input.contractId,
       catalogItemId: input.catalogItemId ?? null,
-      parentLineId: null, ticketId: null, description: input.description, quantity,
+      parentLineId: null, ticketId: null, ...contractInvoiceLineLabel(input.description, catalogName, input.titleSuffix), quantity,
       unitPrice, costBasis, taxable, customerVisible: true,
       lineTotal: computeLineTotal(quantity, unitPrice, inv.currencyCode), isUnapprovedTime: false
     });
@@ -534,15 +648,19 @@ export async function addContractLine(
 
 export async function updateLine(invoiceId: string, lineId: string, patch: { name?: string | null; description?: string | null; quantity?: number; unitPrice?: number; taxable?: boolean; customerVisible?: boolean }, actor: InvoiceActor) {
   return db.transaction(async (tx) => {
-    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv);
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     const [existing] = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.id, lineId), eq(invoiceLines.invoiceId, invoiceId))).limit(1);
     if (!existing) throw new InvoiceServiceError('Line not found', 404, 'LINE_NOT_FOUND');
     const quantity = patch.quantity != null ? String(patch.quantity) : existing.quantity;
     const unitPrice = patch.unitPrice != null ? Number(patch.unitPrice).toFixed(2) : existing.unitPrice;
     if (patch.unitPrice != null) assertRepresentable(unitPrice, inv.currencyCode);
+    // #8606: only an ACTUAL description change marks the line hand-edited, so
+    // a full-row save that resends the same text never opts it out of refresh.
+    const descriptionChanged = patch.description !== undefined && patch.description !== existing.description;
     await tx.update(invoiceLines).set({
       name: patch.name !== undefined ? patch.name : existing.name,
       description: patch.description !== undefined ? patch.description : existing.description, quantity, unitPrice,
+      descriptionEdited: descriptionChanged ? true : existing.descriptionEdited,
       taxable: patch.taxable ?? existing.taxable, customerVisible: patch.customerVisible ?? existing.customerVisible,
       lineTotal: computeLineTotal(quantity, unitPrice, inv.currencyCode)
     }).where(eq(invoiceLines.id, lineId));
@@ -551,9 +669,72 @@ export async function updateLine(invoiceId: string, lineId: string, patch: { nam
   });
 }
 
+/**
+ * #8606: "Refresh from time entries" on an unissued draft. Re-reads each
+ * time_entry line's source entry and refreshes the snapshot fields assembly
+ * copied (description, work_date, worked_minutes, is_unapproved_time) through
+ * the same helper assembly uses (planTimeLineRefresh → timeEntryToLineSpec).
+ *
+ * Never changes quantity, unit price, line total or the invoice totals; never
+ * adds or removes a line. A hand-edited description (`description_edited`) is
+ * kept. A line whose entry would now bill a different quantity is reported
+ * `quantityDrifted` and left alone; an entry that assembly would no longer
+ * gather (billed elsewhere, deleted, contract/no-charge, held for a block of
+ * hours, ...) is skipped with its reason. Draft gathering never flips
+ * billing_status, so `not_billed` is the only refreshable source state.
+ *
+ * Lock order matches every draft writer (B10): the invoice row first
+ * (lockDraftInvoice → 409 NOT_A_DRAFT on anything issued), then lines.
+ */
+export async function refreshDraftTimeLines(invoiceId: string, actor: InvoiceActor): Promise<{
+  invoiceId: string; orgId: string; summary: TimeLineRefreshSummary; lines: TimeLineRefreshOutcome[];
+}> {
+  return db.transaction(async (tx) => {
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
+    const lines = await tx.select({
+      id: invoiceLines.id, sourceId: invoiceLines.sourceId, description: invoiceLines.description,
+      descriptionEdited: invoiceLines.descriptionEdited, quantity: invoiceLines.quantity,
+      workDate: invoiceLines.workDate, workedMinutes: invoiceLines.workedMinutes, isUnapprovedTime: invoiceLines.isUnapprovedTime,
+    }).from(invoiceLines)
+      .where(and(eq(invoiceLines.invoiceId, invoiceId), eq(invoiceLines.sourceType, 'time_entry')))
+      .orderBy(invoiceLines.sortOrder, invoiceLines.id);
+    const sourceIds = [...new Set(lines.map((l) => l.sourceId).filter((id): id is string => id !== null))];
+    const entries = sourceIds.length === 0 ? [] : await tx.select({
+      id: timeEntries.id, orgId: timeEntries.orgId, ticketId: timeEntries.ticketId, description: timeEntries.description,
+      durationMinutes: timeEntries.durationMinutes, billableMinutes: timeEntries.billableMinutes,
+      hourlyRate: timeEntries.hourlyRate, isApproved: timeEntries.isApproved, isBillable: timeEntries.isBillable,
+      billingStatus: timeEntries.billingStatus, currencyCode: timeEntries.currencyCode,
+      startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt,
+    // FOR SHARE, in id order (the order issueInvoice takes FOR UPDATE on the
+    // same rows): another invoice cannot bill, and a timesheet edit cannot
+    // change, an entry between this eligibility read and the line write.
+    // Lock order stays invoice → sources, like every other draft writer.
+    }).from(timeEntries).where(inArray(timeEntries.id, sourceIds)).orderBy(timeEntries.id).for('share');
+    const byId = new Map(entries.map((e) => [e.id, e]));
+    // Same zone and hold rule assembly uses, so a refreshed line matches what
+    // a fresh assembly of the entry would write.
+    const [partner] = await tx.select({ timezone: partners.timezone }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+    const windows = lines.length === 0 ? [] : await hourBlockHoldWindows(inv.orgId);
+    const ctx = {
+      orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: partner?.timezone || 'UTC',
+      isHeld: (endedAt: Date) => isHeldForHourBlock(windows, endedAt),
+    };
+
+    const outcomes: TimeLineRefreshOutcome[] = [];
+    for (const line of lines) {
+      const plan = planTimeLineRefresh(line, line.sourceId ? byId.get(line.sourceId) : undefined, ctx);
+      if (plan.set) await tx.update(invoiceLines).set(plan.set).where(eq(invoiceLines.id, line.id));
+      outcomes.push(plan.outcome);
+    }
+    const summary = summarizeRefresh(outcomes);
+    if (summary.refreshed > 0) await tx.update(invoices).set({ updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+    return { invoiceId, orgId: inv.orgId, summary, lines: outcomes };
+  });
+}
+
 export async function removeLine(invoiceId: string, lineId: string, actor: InvoiceActor) {
   return db.transaction(async (tx) => {
-    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv);
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     // cascade FK removes bundle children when a parent is deleted
     await tx.delete(invoiceLines).where(and(eq(invoiceLines.id, lineId), eq(invoiceLines.invoiceId, invoiceId)));
     await recomputeInvoiceTotals(invoiceId, undefined, tx);
@@ -564,7 +745,7 @@ export async function removeLine(invoiceId: string, lineId: string, actor: Invoi
 /** Returns the deleted invoice's id and org so the caller can audit the delete. */
 export async function deleteDraftInvoice(invoiceId: string, actor: InvoiceActor): Promise<{ id: string; orgId: string }> {
   return db.transaction(async (tx) => {
-    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv);
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     await tx.delete(invoices).where(eq(invoices.id, invoiceId)); // lines cascade
     return { id: inv.id, orgId: inv.orgId };
   });
@@ -576,12 +757,17 @@ export async function deleteDraftInvoice(invoiceId: string, actor: InvoiceActor)
  *  resolveInvoiceTermsDays), so a draft dueDate is advisory until then. */
 export async function updateInvoice(
   invoiceId: string,
-  patch: { notes?: string; siteId?: string | null; dueDate?: string; termsAndConditions?: string | null },
+  patch: {
+    notes?: string; siteId?: string | null; dueDate?: string; termsAndConditions?: string | null;
+    // #8604 per-invoice line itemization override; null = inherit the partner default.
+    lineGrouping?: InvoiceLineGrouping | null; lineShowDate?: boolean | null;
+    lineShowNote?: boolean | null; lineShowWorkedTime?: boolean | null;
+  },
   actor: InvoiceActor
 ) {
   return db.transaction(async (tx) => {
     const inv = await lockDraftInvoice(tx, invoiceId);
-    requireInvoiceAccess(actor, inv);
+    requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     // A site-restricted caller may not move the invoice to a site it can't access
     // (nor clear it to null, which a restricted caller can never see).
     if (patch.siteId !== undefined) requireSiteAccess(actor, patch.siteId);
@@ -590,6 +776,11 @@ export async function updateInvoice(
     if (patch.siteId !== undefined) set.siteId = patch.siteId;     // null clears it
     if (patch.dueDate !== undefined) set.dueDate = patch.dueDate;  // date string
     if (patch.termsAndConditions !== undefined) set.termsAndConditions = patch.termsAndConditions;
+    // #8604: draft-only by construction (lockDraftInvoice above); frozen at issue.
+    if (patch.lineGrouping !== undefined) set.lineGrouping = patch.lineGrouping;
+    if (patch.lineShowDate !== undefined) set.lineShowDate = patch.lineShowDate;
+    if (patch.lineShowNote !== undefined) set.lineShowNote = patch.lineShowNote;
+    if (patch.lineShowWorkedTime !== undefined) set.lineShowWorkedTime = patch.lineShowWorkedTime;
     await tx.update(invoices).set(set).where(eq(invoices.id, invoiceId));
     return getOwnedInvoiceOr404(invoiceId, tx);
   });
@@ -616,7 +807,7 @@ export async function changeInvoiceCurrency(
     // concurrent issue or line write serializes against the restamp instead of
     // deadlocking or observing a half-changed draft.
     const inv = await lockDraftInvoice(tx, invoiceId);
-    requireInvoiceAccess(actor, inv);
+    requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     if (inv.currencyCode === input.currencyCode) return inv; // no-op restamp
 
     const lineRows = await tx.select({
@@ -690,7 +881,7 @@ export async function updateIssuedDueDate(invoiceId: string, dueDate: string, ac
   return db.transaction(async tx => {
     const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1).for('update');
     if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
-    requireInvoiceAccess(actor, inv);
+    requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
     if (!['sent', 'partially_paid', 'overdue'].includes(inv.status)) {
       throw new InvoiceServiceError('Due date can only be changed on an open issued invoice', 409, 'INVALID_STATE');
     }
@@ -875,54 +1066,44 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
     currencyWarning: connected ? buildStripeCurrencyWarning(inv.currencyCode, conn.defaultCurrency) : null,
     accountingSync,
     billToEmail,
+    // #8604: the line itemization this document renders with — a draft
+    // previews override ?? partner default; issued reads the frozen columns.
+    // The raw nullable overrides stay on `invoice` for the draft editor.
+    lineDetail: await resolveDocumentLineDetail(inv),
   };
 }
 
-export type CustomerInvoiceLine = {
-  ticketNumber: string | null;
-  ticketCategory?: string | null;
-  /**
-   * Line title, mirroring invoice_lines.name (#3319). NULL for legacy lines
-   * created before the name/description split, where `description` holds the
-   * title — the portal renders `name ?? description` as the title and shows
-   * `description` as a sub-line only when `name` is set, exactly like
-   * invoicePdf's lineTitle/lineBlurb.
-   */
-  name: string | null;
-  description: string;
-  quantity: string;
-  unitPrice: string;
-  taxable: boolean;
-  lineTotal: string;
-  /** #6467: worked minutes for a time_entry line — the portal renders the
-   *  worked-vs-billed note from this, never from `description`. Null for
-   *  non-time-entry lines and legacy rows predating the column. */
-  workedMinutes: number | null;
-};
+/** #8604: resolved line itemization for the staff invoice view. Only a draft
+ *  consults the partner row (resolveInvoiceLineDetail ignores it otherwise).
+ *  Exported for the staff customer-view assembler (customerDocument.ts, #9402),
+ *  which resolves a draft's partner defaults BEFORE projecting its lines. */
+export async function resolveDocumentLineDetail(inv: InvoiceRow): Promise<InvoiceLineDetail> {
+  if (inv.status !== 'draft') return resolveInvoiceLineDetail(inv, null);
+  const [partner] = await db.select({
+    invoiceLineGrouping: partners.invoiceLineGrouping, invoiceLineShowDate: partners.invoiceLineShowDate,
+    invoiceLineShowNote: partners.invoiceLineShowNote, invoiceLineShowWorkedTime: partners.invoiceLineShowWorkedTime,
+  }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+  return resolveInvoiceLineDetail(inv, partner ?? null);
+}
 
-type InvoiceRow = typeof invoices.$inferSelect;
+/** The customer line projection (#9402: the DTO's core keyset; the OD-9 keys are
+ *  added only by customerDocument.ts's loader). Field notes:
+ *  - `name` mirrors invoice_lines.name (#3319). NULL for legacy lines, where
+ *    `description` holds the title — renderers show `name ?? description` as the
+ *    title and `description` as a sub-line only when `name` is set.
+ *  - `workedMinutes` (#6467) is withheld (null) when the #8604 worked-time
+ *    toggle is off; `workDate` (#8604) is null unless the invoice prints dates. */
+export type CustomerInvoiceLine = CustomerInvoiceLineCore;
 
-export type CustomerInvoiceHeader = Pick<InvoiceRow,
-  | 'id'
-  | 'invoiceNumber'
-  | 'status'
-  | 'currencyCode'
-  | 'issueDate'
-  | 'dueDate'
-  | 'subtotal'
-  | 'taxRate'
-  | 'taxTotal'
-  | 'total'
-  | 'amountPaid'
-  | 'balance'
-  | 'depositDue'
-  | 'billToName'
-  | 'notes'
-  | 'sellerSnapshot'
-  | 'termsAndConditions'
->;
+export type InvoiceRow = typeof invoices.$inferSelect;
+
+/** The customer invoice header minus `displayStatus`, which the assembler adds. */
+export type CustomerInvoiceHeader = Omit<CustomerInvoiceHeaderDto, 'displayStatus'>;
 
 type CustomerInvoiceLineSource = {
+  /** invoice_lines.id — the line's opaque row key in the customer DTO (#9402). */
+  id: string;
+  parentLineId?: string | null;
   ticketId?: string | null;
   ticketNumber?: string | null;
   ticketSubject?: string | null;
@@ -934,24 +1115,49 @@ type CustomerInvoiceLineSource = {
   taxable: boolean;
   lineTotal: string;
   workedMinutes?: number | null;
+  sourceType?: string | null;
+  workDate?: string | null;
 };
 
-/** Explicit serialization boundary: never spread an invoice_lines row here. */
-export function toCustomerInvoiceLine(line: CustomerInvoiceLineSource): CustomerInvoiceLine {
+/** #8604: the customer view's line itemization. Customer surfaces only ever
+ *  show issued invoices, so this reads the frozen columns (a NULL column =
+ *  issued before #8604 = the default document). */
+export function customerLineDetail(invoice: Pick<InvoiceRow,
+  'status' | 'lineGrouping' | 'lineShowDate' | 'lineShowNote' | 'lineShowWorkedTime'>): InvoiceLineDetail {
+  return resolveInvoiceLineDetail(invoice, null);
+}
+
+/** Explicit serialization boundary: never spread an invoice_lines row here.
+ *  #8604: the line-detail toggles are applied HERE, server-side, so a
+ *  withheld note / worked time / date never reaches the customer payload. A
+ *  hidden time-entry note is replaced by the localised generic labor label. */
+export function toCustomerInvoiceLine(
+  line: CustomerInvoiceLineSource,
+  // Required (no default): an omitted detail must not fail open and ship a
+  // withheld note / worked time to the customer (#8604).
+  detail: InvoiceLineDetail,
+  locale = 'en',
+): CustomerInvoiceLine {
+  const text = invoiceLineText(line, detail);
+  const noteWithheld = !detail.showNote && line.sourceType === 'time_entry';
+  // Never emits ticketSubject / isChild even though the source selects
+  // ticketSubject: only customerDocument.ts's loader adds the OD-9 keys.
   return {
+    id: line.id,
     ticketNumber: line.ticketNumber ?? null,
     ticketCategory: line.ticketCategory ?? null,
     // Carry BOTH fields (#3319). This previously collapsed to
     // `description ?? name`, which is the INVERSE of the fallback every other
     // renderer uses, so a line with both set showed the customer only the
     // blurb and never the title.
-    name: line.name ?? null,
-    description: line.description ?? '',
+    name: noteWithheld ? (text.title ?? documentLabelsFor(locale).laborLine) : line.name ?? null,
+    description: noteWithheld ? '' : line.description ?? '',
     quantity: line.quantity,
     unitPrice: line.unitPrice,
     taxable: line.taxable,
     lineTotal: line.lineTotal,
-    workedMinutes: line.workedMinutes ?? null,
+    workedMinutes: detail.showWorkedTime ? line.workedMinutes ?? null : null,
+    workDate: detail.showDate ? line.workDate ?? null : null,
   };
 }
 
@@ -972,48 +1178,58 @@ export function toCustomerInvoiceHeader(invoice: InvoiceRow): CustomerInvoiceHea
     balance: invoice.balance,
     depositDue: invoice.depositDue,
     billToName: invoice.billToName,
+    billToAddress: asDocumentBillToAddress(invoice.billToAddress),
+    billToTaxId: invoice.billToTaxId ?? null,
+    terms: invoice.terms ?? null,
     notes: invoice.notes,
-    sellerSnapshot: invoice.sellerSnapshot,
+    sellerSnapshot: asDocumentSellerSnapshot(invoice.sellerSnapshot),
     termsAndConditions: invoice.termsAndConditions,
+    lineGrouping: customerLineDetail(invoice).grouping,
   };
 }
 
-export async function getCustomerInvoice(
-  invoiceId: string,
-  orgId?: string
-): Promise<{ invoice: CustomerInvoiceHeader; lines: CustomerInvoiceLine[]; partnerId: string }> {
-  const inv = await getOwnedInvoiceOr404(invoiceId); // RLS scopes; portal context supplies org access
-  // App-layer org guard (defense-in-depth over RLS). 404, not 403 — don't leak existence to the portal.
-  if (orgId !== undefined && inv.orgId !== orgId) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
-  const rows = await db.select({
-    ticketId: invoiceLines.ticketId,
-    ticketNumber: invoiceLineTicketNumberSql(inv.status),
-    ticketSubject: invoiceLineTicketSubjectSql(inv.status),
-    ticketCategory: invoiceLineTicketCategorySql(inv.status),
-    name: invoiceLines.name,
-    description: invoiceLines.description,
-    quantity: invoiceLines.quantity,
-    unitPrice: invoiceLines.unitPrice,
-    taxable: invoiceLines.taxable,
-    lineTotal: invoiceLines.lineTotal,
-    workedMinutes: invoiceLines.workedMinutes,
-  }).from(invoiceLines).leftJoin(tickets, and(
-    eq(tickets.id, invoiceLines.ticketId),
-    eq(tickets.orgId, inv.orgId),
-    isNull(tickets.deletedAt),
-  ))
-  .where(and(
-    eq(invoiceLines.invoiceId, invoiceId),
-    eq(invoiceLines.orgId, inv.orgId),
-    eq(invoiceLines.customerVisible, true),
-  )).orderBy(invoiceLines.sortOrder);
-  const lines = rows.map(toCustomerInvoiceLine);
-  // partnerId rides OUTSIDE the serialized header: the portal route needs it
-  // for the partner-name branding lookup, but CustomerInvoiceHeader is the
-  // customer payload and internal ids stay out of it. Reading it off the
-  // header (`result.invoice.partnerId`) compiled as `undefined` and made
-  // every portal invoice-detail request 500 in the partners query.
-  return { invoice: toCustomerInvoiceHeader(inv), lines, partnerId: inv.partnerId };
+const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+/** Narrow the untyped `bill_to_address` jsonb to the DTO address; same rebuild-from-known-keys rule as the seller. */
+export function asDocumentBillToAddress(value: unknown): DocumentBillToAddress | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const a = value as Record<string, unknown>;
+  return {
+    line1: str(a.line1), line2: str(a.line2), city: str(a.city),
+    region: str(a.region), postalCode: str(a.postalCode), country: str(a.country),
+  };
+}
+
+/** Narrow the untyped `seller_snapshot` jsonb to the customer DTO shape. Rebuilds
+ *  the object from the known keys, so an unexpected key frozen into a legacy
+ *  snapshot can never ride into a customer payload; a non-object reads as null. */
+export function asDocumentSellerSnapshot(value: unknown): DocumentSellerSnapshot | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const a = v.address && typeof v.address === 'object' && !Array.isArray(v.address) ? v.address as Record<string, unknown> : null;
+  return {
+    name: str(v.name),
+    address: a ? {
+      line1: str(a.line1), line2: str(a.line2), city: str(a.city),
+      region: str(a.region), postalCode: str(a.postalCode), country: str(a.country),
+    } : null,
+    phone: str(v.phone),
+    email: str(v.email),
+    website: str(v.website),
+  };
+}
+
+/**
+ * The portal's invoice row read: RLS-scoped load plus an app-layer org guard
+ * (defense-in-depth over RLS). A mismatch is the same 404 as a missing row —
+ * never 403 — so the portal cannot probe for another tenant's invoice ids.
+ * Returns the raw row; the caller keeps its own draft refusal and hands the row
+ * to customerDocument.ts for the customer projection (#9402).
+ */
+export async function getPortalInvoiceRowOr404(invoiceId: string, orgId: string): Promise<InvoiceRow> {
+  const inv = await getOwnedInvoiceOr404(invoiceId);
+  if (inv.orgId !== orgId) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+  return inv;
 }
 
 export async function listInvoices(query: { orgId?: string; status?: string; limit: number; cursor?: string }, actor: InvoiceActor) {
@@ -1050,15 +1266,24 @@ export async function updatePartnerBillingSettings(
     currencyCode: string; defaultTaxRate?: number | null; invoiceNumberPrefix: string;
     invoiceTermsDays: number; defaultMarkupPercent?: number | null; autoTaxHardware?: boolean;
     invoiceDeviceAppendix?: boolean;
+    invoiceLineGrouping?: InvoiceLineGrouping;
+    invoiceLineShowDate?: boolean;
+    invoiceLineShowNote?: boolean;
+    invoiceLineShowWorkedTime?: boolean;
     autoEmailInvoiceOnQuoteAccept?: boolean;
     notifyCustomerOnBehalfAcceptance?: boolean;
     catalogAiStyle?: string | null;
     invoiceFooter?: string | null;
-    documentTheme?: 'classic' | 'condensed'; documentPageSize?: 'letter' | 'a4';
+    // #12097: null = no choice → the partner's region default.
+    documentTheme?: 'classic' | 'condensed'; documentPageSize?: 'letter' | 'a4' | null;
     billingCompanyName?: string | null; billingPhone?: string | null; billingWebsite?: string | null;
     billingAddressLine1?: string | null; billingAddressLine2?: string | null; billingAddressCity?: string | null;
     billingAddressRegion?: string | null; billingAddressPostalCode?: string | null; billingAddressCountry?: string | null;
     billingTermsAndConditions?: string | null;
+    // #9075 W4a: agreement-request defaults (read only via agreementRequestDefaults.ts).
+    agreementDefaultExpiryDays?: number;
+    agreementReminderIntervalDays?: number | null;
+    agreementMaxReminders?: number;
   },
   actor: InvoiceActor
 ) {
@@ -1077,6 +1302,10 @@ export async function updatePartnerBillingSettings(
   }
   if (patch.autoTaxHardware !== undefined) set.autoTaxHardware = patch.autoTaxHardware;
   if (patch.invoiceDeviceAppendix !== undefined) set.invoiceDeviceAppendix = patch.invoiceDeviceAppendix;
+  if (patch.invoiceLineGrouping !== undefined) set.invoiceLineGrouping = patch.invoiceLineGrouping;
+  if (patch.invoiceLineShowDate !== undefined) set.invoiceLineShowDate = patch.invoiceLineShowDate;
+  if (patch.invoiceLineShowNote !== undefined) set.invoiceLineShowNote = patch.invoiceLineShowNote;
+  if (patch.invoiceLineShowWorkedTime !== undefined) set.invoiceLineShowWorkedTime = patch.invoiceLineShowWorkedTime;
   if (patch.autoEmailInvoiceOnQuoteAccept !== undefined) set.autoEmailInvoiceOnQuoteAccept = patch.autoEmailInvoiceOnQuoteAccept;
   if (patch.notifyCustomerOnBehalfAcceptance !== undefined) set.notifyCustomerOnBehalfAcceptance = patch.notifyCustomerOnBehalfAcceptance;
   if (patch.catalogAiStyle !== undefined) set.catalogAiStyle = patch.catalogAiStyle?.trim() || null;
@@ -1087,6 +1316,8 @@ export async function updatePartnerBillingSettings(
     'billingCompanyName', 'billingPhone', 'billingWebsite', 'billingAddressLine1', 'billingAddressLine2',
     'billingAddressCity', 'billingAddressRegion', 'billingAddressPostalCode', 'billingAddressCountry',
     'billingTermsAndConditions',
+    // null interval = automatic reminders off.
+    'agreementDefaultExpiryDays', 'agreementReminderIntervalDays', 'agreementMaxReminders',
   ] as const) {
     if (patch[key] !== undefined) set[key] = patch[key];
   }
@@ -1095,13 +1326,21 @@ export async function updatePartnerBillingSettings(
     invoiceNumberPrefix: partners.invoiceNumberPrefix, invoiceTermsDays: partners.invoiceTermsDays,
     defaultMarkupPercent: partners.defaultMarkupPercent, autoTaxHardware: partners.autoTaxHardware,
     invoiceDeviceAppendix: partners.invoiceDeviceAppendix,
+    invoiceLineGrouping: partners.invoiceLineGrouping, invoiceLineShowDate: partners.invoiceLineShowDate,
+    invoiceLineShowNote: partners.invoiceLineShowNote, invoiceLineShowWorkedTime: partners.invoiceLineShowWorkedTime,
     autoEmailInvoiceOnQuoteAccept: partners.autoEmailInvoiceOnQuoteAccept,
     notifyCustomerOnBehalfAcceptance: partners.notifyCustomerOnBehalfAcceptance,
     catalogAiStyle: partners.catalogAiStyle, invoiceFooter: partners.invoiceFooter,
     documentTheme: partners.documentTheme, documentPageSize: partners.documentPageSize,
+    agreementDefaultExpiryDays: partners.agreementDefaultExpiryDays,
+    agreementReminderIntervalDays: partners.agreementReminderIntervalDays,
+    agreementMaxReminders: partners.agreementMaxReminders,
+    // #12097: read back only to resolve the region default below, never returned.
+    billingAddressCountry: partners.billingAddressCountry, settings: partners.settings,
   });
   if (!row) throw new InvoiceServiceError('Partner could not be resolved', 400, 'PARTNER_UNRESOLVABLE');
-  return row;
+  const { billingAddressCountry: _country, settings: _settings, ...saved } = row;
+  return { ...saved, ...partnerPageSizeWire(row) };
 }
 
 /** Org billing-settings projection. `currencyCode` is included (#3778) so the
@@ -1223,7 +1462,10 @@ export async function updateOrgBillingSettings(
 
       // Merged FIRST so the projection read below observes the re-projected
       // blob. The compat call takes the org row lock before touching contacts.
-      await mergeBillingContact(tx, orgId, contactPatch, actor.userId ?? null);
+      await mergeBillingContact(
+        tx, orgId, contactPatch, 'staff', actor.userId ?? null,
+        ...(actor.reportRecipientAuthority ? [actor.reportRecipientAuthority] as const : [] as const),
+      );
     }
 
     // `set` is empty only when the patch carried ONLY contact fields, and
@@ -1251,8 +1493,25 @@ async function materializeLines(invoiceId: string, orgId: string, specs: DraftLi
     invoiceId, orgId, sourceType: s.sourceType, sourceId: s.sourceId, catalogItemId: s.catalogItemId,
     parentLineId: null, ticketId: s.ticketId, description: s.description, quantity: s.quantity,
     unitPrice: s.unitPrice, costBasis: s.costBasis, taxable: s.taxable, customerVisible: s.customerVisible,
-    lineTotal: s.lineTotal, isUnapprovedTime: s.isUnapprovedTime, workedMinutes: s.workedMinutes, sortOrder: sort++
+    lineTotal: s.lineTotal, isUnapprovedTime: s.isUnapprovedTime, workedMinutes: s.workedMinutes, workDate: s.workDate,
+    sortOrder: sort++
   })));
+}
+
+/** The partner settings assembly reads before creating a draft.
+ *  - timeZone (#8603): the zone a draft's time-entry lines are dated in
+ *    (`invoice_lines.work_date`). `partners.timezone` is NOT NULL DEFAULT 'UTC';
+ *    the fallback only covers a row the context cannot see, and an unknown zone
+ *    string is handled downstream by `toPartnerLocalDate` (UTC).
+ *  - documentLocale (#9669): groups the numbers in generated line text. An
+ *    invoice has no stamped document_locale until issue/send, so a draft uses
+ *    the partner's language (`resolvePartnerDocumentLocale`, 'en' fallback).
+ *  Runs in the caller's DB context — a partner request can read its own
+ *  partners row. Never blocks assembly. */
+async function readPartnerAssemblyDefaults(partnerId: string): Promise<{ timeZone: string; documentLocale: string }> {
+  const [row] = await db.select({ timezone: partners.timezone, settings: partners.settings })
+    .from(partners).where(eq(partners.id, partnerId)).limit(1);
+  return { timeZone: row?.timezone || 'UTC', documentLocale: resolvePartnerDocumentLocale(row) };
 }
 
 /** One blocked group on an assembly response: unbilled work snapshotted in a
@@ -1296,25 +1555,36 @@ async function finishAssembly(
 ) {
   const blockedByCurrency = summarizeBlocked(gathered.blockedByCurrency);
   const missingRate = summarizeMissingRate(gathered.missingRate);
+  // #8181: entries a block of hours will bill at its period close. Always on
+  // the result (and on every empty-gather 409) so the caller can say why work
+  // it can see did not land on the draft.
+  const heldForHourBlock = gathered.heldForHourBlock;
   if (gathered.included.length === 0) {
     await db.delete(invoices).where(eq(invoices.id, inv.id));
     if (blockedByCurrency.length > 0) {
       throw new InvoiceServiceError(
         `All unbilled work is in ${blockedByCurrency.map((b) => b.currencyCode).join(', ')}; this draft is in ${inv.currencyCode} — assemble a draft in that currency instead`,
-        409, 'ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency, missingRate }
+        409, 'ALL_BLOCKED_BY_CURRENCY', { blockedByCurrency, missingRate, heldForHourBlock }
       );
     }
     if (missingRate.length > 0) {
       throw new InvoiceServiceError(
         `${missingRate.length} billable time ${missingRate.length === 1 ? 'entry has' : 'entries have'} no hourly rate in ${inv.currencyCode} — set a rate on ${missingRate.length === 1 ? 'it' : 'them'} and assemble again`,
-        409, 'ALL_MISSING_RATE', { missingRate }
+        409, 'ALL_MISSING_RATE', { missingRate, heldForHourBlock }
+      );
+    }
+    if (heldForHourBlock.count > 0) {
+      const n = heldForHourBlock.count;
+      throw new InvoiceServiceError(
+        `${nothingMessage} — ${n} ${n === 1 ? 'entry' : 'entries'} (${heldForHourBlock.hours} h) ${n === 1 ? 'is' : 'are'} held for a block of hours and will bill when its period closes`,
+        409, 'NOTHING_TO_INVOICE', { heldForHourBlock }
       );
     }
     throw new InvoiceServiceError(nothingMessage, 409, 'NOTHING_TO_INVOICE');
   }
   await materializeLines(inv.id, inv.orgId, gathered.included);
   await recomputeInvoiceTotals(inv.id);
-  return { ...(await getInvoice(inv.id, actor)), blockedByCurrency, missingRate };
+  return { ...(await getInvoice(inv.id, actor)), blockedByCurrency, missingRate, heldForHourBlock };
 }
 
 export async function assembleDraftFromOrg(
@@ -1324,6 +1594,9 @@ export async function assembleDraftFromOrg(
   const partnerId = requirePartner(actor);
   requireOrgAccess(actor, input.orgId);
   requireSiteAccess(actor, input.siteId ?? null);
+  await assertInvoiceBillingEnabled(input.orgId);
+  // Read BEFORE the draft insert so a failed read cannot orphan an empty draft.
+  const { timeZone, documentLocale } = await readPartnerAssemblyDefaults(partnerId);
   const from = new Date(input.from + 'T00:00:00Z');
   const to = new Date(input.to + 'T23:59:59Z');
   // Create the draft FIRST so the gathered line totals are rounded in the
@@ -1344,9 +1617,9 @@ export async function assembleDraftFromOrg(
   // month; see gatherOrgAiUsageCharges). The ticket path
   // (assembleDraftFromTicket) intentionally does not gather them.
   const gathered = mergeAssembly(
-    await gatherOrgTimeEntries(input.orgId, from, to, inv!.currencyCode),
+    await gatherOrgTimeEntries(input.orgId, from, to, inv!.currencyCode, new Date(), timeZone),
     await gatherOrgParts(input.orgId, from, to, inv!.currencyCode),
-    await gatherOrgAiUsageCharges(input.orgId, to, inv!.currencyCode)
+    await gatherOrgAiUsageCharges(input.orgId, to, inv!.currencyCode, documentLocale)
   );
   return finishAssembly(inv!, gathered, 'No unbilled billable work in range', actor);
 }
@@ -1356,9 +1629,12 @@ export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceAc
   const [tk] = await db.select({ orgId: tickets.orgId }).from(tickets).where(eq(tickets.id, ticketId)).limit(1);
   if (!tk) throw new InvoiceServiceError('Ticket not found', 404, 'INVOICE_NOT_FOUND');
   requireOrgAccess(actor, tk.orgId);
+  await assertInvoiceBillingEnabled(tk.orgId);
   // This path produces an org-level (null-site) invoice; a site-restricted caller
   // can never see such a row, so deny it up front rather than orphan an invoice.
   requireSiteAccess(actor, null);
+  // Read BEFORE the draft insert so a failed read cannot orphan an empty draft.
+  const { timeZone } = await readPartnerAssemblyDefaults(partnerId);
   // Draft first: gathered line totals must round in the invoice row's actual
   // currency (see assembleDraftFromOrg). Empty gathers delete the transient draft.
   // Ticket org's currency (spec §5) or the explicit old-currency override (spec §7),
@@ -1368,7 +1644,7 @@ export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceAc
     const currencyCode = opts.currencyCode ?? org.currencyCode;
     return tx.insert(invoices).values({ partnerId, orgId: tk.orgId, status: 'draft', currencyCode, createdBy: actor.userId }).returning();
   });
-  const gathered = await gatherTicketBillables(ticketId, inv!.currencyCode);
+  const gathered = await gatherTicketBillables(ticketId, inv!.currencyCode, new Date(), timeZone);
   return finishAssembly(inv!, gathered, 'Nothing billable on this ticket', actor);
 }
 
@@ -1384,11 +1660,13 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
   const pre = await getOwnedInvoiceOr404(invoiceId);
   assertDraft(pre);
   requireInvoiceAccess(actor, pre);
+  await assertInvoiceBillingEnabled(pre.orgId);
 
   // Everything below runs in ONE system transaction (withSystemDbAccessContext
   // wraps its callback in baseDb.transaction — db/index.ts). Lock order is the
   // repo-wide invoice contract (see lockDraftInvoice): invoices row → invoice
-  // lines → source rows (contracts before contract_lines, then time_entries,
+  // lines → source rows (contracts before contract_lines, then the source
+  // rows' tickets (#8972 W0, lockInvoiceSourceTickets), then time_entries,
   // then ticket_parts, then ai_usage_charges (#7608), each deduplicated +
   // ORDER BY id; a later source type appends after ai_usage_charges). The AI
   // monthly close never locks an existing charge (it only inserts new ones),
@@ -1463,6 +1741,12 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       if (missing.length) {
         throw new InvoiceServiceError(`${label} no longer exist for this organization: ${missing.join(', ')}`, 409, 'SOURCE_NOT_FOUND');
       }
+      // #4617: held time is unbilled but not invoiceable — its own refusal, not "already billed".
+      const held = ids.filter((id) => byId.get(id)!.billingStatus === 'awaiting_approval');
+      if (held.length) {
+        throw new InvoiceServiceError(
+          `${label} are awaiting customer approval and cannot be invoiced yet: ${held.join(', ')}`, 409, 'SOURCE_AWAITING_APPROVAL');
+      }
       const billed = ids.filter((id) => byId.get(id)!.billingStatus !== 'not_billed');
       if (billed.length) {
         throw new InvoiceServiceError(`${label} already billed: ${billed.join(', ')}`, 409, 'SOURCE_ALREADY_BILLED');
@@ -1476,10 +1760,35 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
         );
       }
     };
+    // #8972 W0: the source rows' tickets, after the contracts and before the
+    // ticket child rows (lockInvoiceSourceTickets has the order).
+    await lockInvoiceSourceTickets(timeIds, partIds);
     if (timeIds.length) {
-      validateBillable('Time entries', timeIds, await db
-        .select({ id: timeEntries.id, orgId: timeEntries.orgId, billingStatus: timeEntries.billingStatus, currencyCode: timeEntries.currencyCode })
-        .from(timeEntries).where(inArray(timeEntries.id, timeIds)).orderBy(timeEntries.id).for('update'));
+      const lockedTime = await db
+        .select({
+          id: timeEntries.id, orgId: timeEntries.orgId, billingStatus: timeEntries.billingStatus, currencyCode: timeEntries.currencyCode,
+          isBillable: timeEntries.isBillable, endedAt: timeEntries.endedAt,
+        })
+        .from(timeEntries).where(inArray(timeEntries.id, timeIds)).orderBy(timeEntries.id).for('update');
+      validateBillable('Time entries', timeIds, lockedTime);
+      // #8970: assembly and refresh hold block-covered time, but a draft built
+      // before the hold applied (block line added later, contract paused at
+      // assembly, void-and-reissue) can still carry it. Billing it here would
+      // bill hourly the time the period close is about to draw from the block.
+      // Same predicate as the close (billable, not_billed, ended inside a
+      // window); every row is not_billed in inv.orgId after validateBillable.
+      // Plain reads of the Shape-1 contract tables — no new lock class. A
+      // window that opens after this read serializes as "issued first": the
+      // close then skips the billed rows (it claims only not_billed).
+      const windows = await hourBlockHoldWindows(inv.orgId);
+      const held = lockedTime
+        .filter((r) => r.isBillable && r.endedAt !== null && isHeldForHourBlock(windows, r.endedAt))
+        .map((r) => r.id);
+      if (held.length) {
+        throw new InvoiceServiceError(
+          `Time entries are held for a block of hours and bill when its period closes; remove them from this draft to issue it: ${held.join(', ')}`,
+          409, 'SOURCE_HELD_FOR_HOUR_BLOCK', { heldEntryIds: held });
+      }
     }
     if (partIds.length) {
       validateBillable('Parts', partIds, await db
@@ -1498,9 +1807,9 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
     //    before the guarded write.
     const [org] = await db.select().from(organizations).where(eq(organizations.id, inv.orgId)).limit(1);
     const [partner] = await db.select().from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
-    // Portal-branding footer for the invoice's org — the last resort of the
-    // shared footer chain (resolveDocumentFooter, documentFooter.ts). Read here,
-    // after all locks, alongside the org/partner snapshot reads: a pure
+    // #7510: the portal-branding footer for the invoice's org is the org override
+    // in the shared footer chain (resolveDocumentFooter, documentFooter.ts),
+    // ahead of the partner default. Read here, after all locks, alongside the org/partner snapshot reads: a pure
     // additional SELECT on a read-only table, no new lock class.
     const [issueBranding] = await db.select({ footerText: portalBranding.footerText })
       .from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
@@ -1539,7 +1848,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       taxRate, subtotal, taxTotal, total, balance: total,
       billToName: org?.name ?? null, billToAddress, billToTaxId: org?.taxId ?? null,
       billToTaxExempt: org?.taxExempt ?? false,
-      // `terms` is the small footer line (from partner.invoiceFooter); `termsAndConditions`
+      // `terms` is the small footer line (org footer, else partner.invoiceFooter); `termsAndConditions`
       // is the labeled Terms & Conditions block (from partner.billingTermsAndConditions).
       // Resolved through the SHARED chain (settings audit rule 5, finding 22)
       // so issue time sees the portal-branding fallback the render path always
@@ -1567,6 +1876,10 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       // sanctioned re-render produces. Same two-writer rule document_locale
       // follows, for the same reason.
       deviceAppendix: inv.deviceAppendix ?? partner?.invoiceDeviceAppendix ?? false,
+      // #8604: freeze the line itemization (date / note / worked time /
+      // grouping) the same way — resolved override ?? partner default, written
+      // as concrete values the renderer reads exclusively from now on.
+      ...stampInvoiceLineDetail(inv, partner),
       // #6227 presentation snapshot (settings audit rule 6): freeze the theme
       // and page size the customer will see, through the ONE resolver. A draft
       // carries NULL (live partner preview), so this resolves the partner's
@@ -1677,11 +1990,17 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
  *  The locking payment writers (recordPayment, voidPayment, recordStripePayment)
  *  hold the invoice row lock and pass their `tx`, so the sum read here is
  *  consistent with the write (B10) — a global-db call from a locked writer
- *  would escape the transaction and race the lock it holds. Exception:
- *  reflectStripeRefund (stripeReconcile.ts) does NOT lock the invoice row
- *  before calling this — deliberately deferred, tracked as #3803 item 1. */
+ *  would escape the transaction and race the lock it holds. Stripe refunds and
+ *  disputes reach this through applyStripeFinancialEvent (stripeReversalState.ts),
+ *  which takes the invoice row FOR UPDATE first and calls this with the ambient
+ *  `db`, i.e. inside that same system-context transaction. */
 export async function recomputeInvoiceStatus(invoiceId: string, dbc: DbExecutor = db): Promise<void> {
   const inv = await getOwnedInvoiceOr404(invoiceId, dbc);
+  // #3792: `refunded` is terminal. It holds no payment (the database refuses
+  // one: invoice_payments_not_refunded_guard), so there is nothing to derive,
+  // and deriving would pick sent/overdue and make it payable again (the
+  // invoices_refunded_terminal_guard trigger would also refuse that write).
+  if (inv.status === 'refunded') return;
   const paidRows = await dbc.select({ amount: invoicePayments.amount }).from(invoicePayments).where(eq(invoicePayments.invoiceId, invoiceId));
   const amountPaid = fromCents(paidRows.reduce((s, r) => s + toCents(r.amount), 0));
   const balance = fromCents(toCents(inv.total) - toCents(amountPaid));
@@ -1697,6 +2016,57 @@ export async function recomputeInvoiceStatus(invoiceId: string, dbc: DbExecutor 
   if (status !== 'paid' && inv.paidAt !== null) patch.paidAt = null;
   if (status === 'overdue' && inv.markedOverdueAt === null) patch.markedOverdueAt = new Date();
   await dbc.update(invoices).set(patch).where(eq(invoices.id, invoiceId));
+}
+
+/** Thrown wherever a write would take money for, or change, a refunded invoice. */
+export function invoiceRefundedError(action: string): InvoiceServiceError {
+  return new InvoiceServiceError(
+    `Cannot ${action} a refunded invoice. A refunded invoice is final; bill again with a new invoice.`,
+    409, 'INVOICE_REFUNDED',
+  );
+}
+
+/**
+ * #3792: put a fully refunded invoice into the terminal `refunded` state.
+ * Called by the Stripe reversal path when a capture has just been refunded in
+ * full, inside its transaction and under the invoice row lock it already
+ * holds, AFTER the payment change and recomputeInvoiceStatus.
+ *
+ * "Fully refunded" is judged on the invoice, not the one capture — the
+ * decision makes a FULL refund terminal and keeps partial refunds as they are:
+ *   - no payment of any kind is left (a manual payment that survives a Stripe
+ *     refund leaves the invoice partially paid);
+ *   - fully refunded Stripe captures cover the invoice total, so a refunded
+ *     deposit or part-payment reopens the balance (today's behaviour) instead
+ *     of stranding the rest of the receivable in a state nothing reopens;
+ *   - no Stripe payment on it is under a dispute that could still be won and
+ *     restored (the restore would be refused on a refunded invoice).
+ * Mirrored by the backfill in 2027-02-10-100510-invoice-refunds-terminal-guards.sql.
+ * Returns whether the invoice is now refunded.
+ */
+export async function markInvoiceRefunded(invoiceId: string, dbc: DbExecutor = db): Promise<boolean> {
+  const inv = await getOwnedInvoiceOr404(invoiceId, dbc);
+  if (inv.status === 'refunded') return true;
+  if (inv.status === 'draft' || inv.status === 'void') return false;
+  const [remaining] = await dbc.select({ id: invoicePayments.id }).from(invoicePayments)
+    .where(eq(invoicePayments.invoiceId, invoiceId)).limit(1);
+  if (remaining) return false;
+  const mappings = await dbc.select({
+    status: invoiceStripePayments.status, amount: invoiceStripePayments.amount, source: invoiceStripePayments.source,
+    paymentReceivedAt: invoiceStripePayments.paymentReceivedAt, paymentCapturedAt: invoiceStripePayments.paymentCapturedAt,
+  }).from(invoiceStripePayments).where(eq(invoiceStripePayments.invoiceId, invoiceId));
+  if (mappings.some((m) => m.status === 'disputed' || m.status === 'partially_disputed')) return false;
+  const refundedPrincipalCents = mappings
+    // Only captures that were applied to the invoice: an autopay charge refunded
+    // before it was ever applied (no received/captured stamp) never paid it.
+    .filter((m) => m.status === 'refunded'
+      && (m.paymentReceivedAt !== null || m.paymentCapturedAt !== null || m.source === 'checkout'))
+    .reduce((sum, m) => sum + toCents(m.amount), 0);
+  if (refundedPrincipalCents < toCents(inv.total) || toCents(inv.total) <= 0) return false;
+  await dbc.update(invoices).set({
+    status: 'refunded', amountPaid: '0.00', balance: '0.00', paidAt: null, updatedAt: new Date(),
+  }).where(eq(invoices.id, invoiceId));
+  return true;
 }
 
 /**
@@ -1724,7 +2094,25 @@ async function inSystemContext<T>(label: string, fn: (runner: DbContextRunner) =
   });
 }
 
+/** The answer to a retry whose key already names a recorded payment (#3803). */
+function replayedPaymentResult(invoice: Awaited<ReturnType<typeof getOwnedInvoiceOr404>>, prior: InvoicePaymentRow) {
+  return {
+    invoice,
+    audit: {
+      orgId: invoice.orgId,
+      paymentId: prior.id,
+      invoiceId: invoice.id,
+      amount: prior.amount,
+      method: prior.method,
+      reference: prior.reference,
+      recordedBy: prior.recordedBy,
+    },
+    replayed: true as const,
+  };
+}
+
 export async function recordPayment(invoiceId: string, input: RecordPaymentInput, actor: InvoiceActor) {
+  const idempotencyKey = input.idempotencyKey ?? null;
   // Status PRE-CHECK, before any revocation intent is written (#5611). The
   // revocation below is irreversible — it expires the invoice's live Stripe
   // pay links — and used to run before the draft/void validation inside the
@@ -1734,11 +2122,25 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
   // the transaction remains the authoritative one (an issued invoice never
   // returns to draft, and a void that lands in between has already revoked
   // its own sessions, so the in-tx 409 is the only thing that can change).
-  const [pre] = await db.select({ status: invoices.status }).from(invoices)
+  const [pre] = await db.select({ status: invoices.status, orgId: invoices.orgId, siteId: invoices.siteId }).from(invoices)
     .where(eq(invoices.id, invoiceId)).limit(1);
   if (!pre) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+  // Idempotent replay PRE-CHECK (#3803), ahead of the status checks and the
+  // revocation for the same reason as the status pre-check: a retry of a
+  // payment that already landed records nothing, so it must not expire a pay
+  // link minted since for the remaining balance. The in-lock lookup below stays
+  // authoritative for retries that race the original.
+  if (idempotencyKey) {
+    const prior = await findPaymentByIdempotencyKey(db, invoiceId, idempotencyKey);
+    if (prior) {
+      requireInvoiceAccess(actor, pre);
+      assertSameRecordedPayment(prior, input);
+      return replayedPaymentResult(await getOwnedInvoiceOr404(invoiceId), prior);
+    }
+  }
   if (pre.status === 'draft') throw new InvoiceServiceError('Cannot record payment on a draft', 409, 'INVALID_STATE');
   if (pre.status === 'void') throw new InvoiceServiceError('Cannot record payment on a void invoice', 409, 'INVALID_STATE');
+  if (pre.status === 'refunded') throw invoiceRefundedError('record a payment on');
 
   // FAIL-CLOSED, phases 1-2, BEFORE the transaction.
   //
@@ -1767,14 +2169,28 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
   // land. Every helper gets the `tx` handle — inside a request context this
   // transaction is a savepoint on the request tx, and a stray global-`db` call
   // would escape it.
-  const { inv, payment, updated, paymentPushMappingId } = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1).for('update');
     if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
     // Re-authorize against the locked row (it may have moved site/org since any
     // earlier unlocked read the caller made).
     requireInvoiceAccess(actor, inv);
+    // Authoritative idempotency lookup (#3803), under the lock and before any
+    // check that the original payment itself changed (a full payoff makes the
+    // balance 0, so a retry must not reach OVERPAYMENT). A retry that raced the
+    // original waited on this lock and now sees its committed row. recordPayment
+    // is the only writer of keyed rows and holds this lock across the lookup and
+    // the insert, so the unique index is a backstop this path should never trip.
+    if (idempotencyKey) {
+      const prior = await findPaymentByIdempotencyKey(tx, invoiceId, idempotencyKey);
+      if (prior) {
+        assertSameRecordedPayment(prior, input);
+        return { kind: 'replayed' as const, prior, updated: await getOwnedInvoiceOr404(invoiceId, tx) };
+      }
+    }
     if (inv.status === 'draft') throw new InvoiceServiceError('Cannot record payment on a draft', 409, 'INVALID_STATE');
     if (inv.status === 'void') throw new InvoiceServiceError('Cannot record payment on a void invoice', 409, 'INVALID_STATE');
+    if (inv.status === 'refunded') throw invoiceRefundedError('record a payment on');
     await assertCollectionAmountAvailable(tx, invoiceId, String(input.amount));
     // Phase 3, under the invoice lock so a session minted between phase
     // 2 and here cannot slip through. Refuses with 503 STRIPE_REVOCATION_PENDING
@@ -1818,7 +2234,8 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
 
     const [payment] = await tx.insert(invoicePayments).values({
       invoiceId, orgId: inv.orgId, amount: Number(input.amount).toFixed(2), method: input.method,
-      reference: input.reference ?? null, receivedAt: input.receivedAt, recordedBy: actor.userId, note: input.note ?? null
+      reference: input.reference ?? null, receivedAt: input.receivedAt, recordedBy: actor.userId, note: input.note ?? null,
+      idempotencyKey,
     }).returning();
     await recomputeInvoiceStatus(invoiceId, tx);
     // The mapping row is the OUTBOX and it is written HERE, in the same
@@ -1832,15 +2249,17 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
       invoicePaymentId: payment!.id, invoiceId, partnerId: inv.partnerId,
     });
     const updated = await getOwnedInvoiceOr404(invoiceId, tx);
-    return { inv, payment: payment!, updated, paymentPushMappingId };
+    return { kind: 'recorded' as const, inv, payment: payment!, updated, paymentPushMappingId };
   });
+  // A replay recorded nothing: no event, no QuickBooks push, no audit entry.
+  if (outcome.kind === 'replayed') return replayedPaymentResult(outcome.updated, outcome.prior);
+  const { inv, payment, updated, paymentPushMappingId } = outcome;
 
-  // Event emission runs after db.transaction returns, but that does NOT mean
-  // the invoice row lock is released: on the request path db.transaction is a
-  // SAVEPOINT inside the request-wide withDbAccessContext transaction, so the
-  // FOR UPDATE lock persists until the request tx commits. (recordStripePayment
-  // avoids this by emitting after its top-level system tx has returned.)
-  // Moving emission to post-commit is the follow-up tracked in #3803.
+  // Registered after db.transaction returns (the payment is final), but
+  // PUBLISHED only once the outermost transaction commits (#3803 item 9): on
+  // the request path db.transaction is a savepoint of the request-wide
+  // transaction, which still holds the invoice row lock here. Redis is never
+  // waited on under that lock, and a request that rolls back publishes nothing.
   await emitInvoiceEvent({ type: 'payment.recorded', invoiceId, orgId: inv.orgId, partnerId: inv.partnerId, paymentId: payment.id, actorUserId: actor.userId });
   if (updated.status === 'paid') await emitInvoiceEvent({ type: 'invoice.paid', invoiceId, orgId: inv.orgId, partnerId: inv.partnerId, actorUserId: actor.userId });
   // Fire-and-forget nudge, AFTER the transaction callback returned.
@@ -1889,6 +2308,7 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
       reference: payment.reference,
       recordedBy: payment.recordedBy,
     },
+    replayed: false as const,
   };
 }
 
@@ -2100,9 +2520,9 @@ export async function voidPayment(paymentId: string, actor: InvoiceActor) {
       },
     });
   }
-  // Emitted after db.transaction returns — NOT after the lock is released: on
-  // the request path this is a savepoint of the request-wide tx, so the invoice
-  // row lock is held until the request commits. Post-commit emission: #3803.
+  // Published only once the outermost transaction commits (#3803 item 9), so
+  // the request's invoice row lock never waits on Redis and a rolled-back void
+  // announces nothing. See emitInvoiceEvent.
   await emitInvoiceEvent({ type: 'payment.voided', invoiceId: audit.invoiceId, orgId: audit.orgId, partnerId: inv.partnerId, paymentId, actorUserId: actor.userId });
   // Same fire-and-forget contract as the record hook above: the mapping row
   // already carries pending_op='delete', so a failed enqueue only delays the
@@ -2234,6 +2654,8 @@ function chunksOf<T>(items: readonly T[], size: number): T[][] {
  * issue validation is never bypassed (owner-fixed: no conversion, snapshots rule).
  */
 export async function voidInvoice(invoiceId: string, reason: string, opts: { reissue?: boolean }, actor: InvoiceActor) {
+  // Billing master switch BEFORE the revocation request below, which writes.
+  await assertInvoiceBillingEnabledById(invoiceId);
   // FAIL-CLOSED, phases 1-2, BEFORE the transaction. #5180 already
   // refuses a void with applied payments, so a voidable invoice has no
   // legitimate open payment capability — a Checkout session that survives the
@@ -2251,12 +2673,14 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
   let voidedOrgId = '';
   let voidedPartnerId = '';
   await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-    // 1. Invoice row FIRST, FOR UPDATE — status is re-validated on the LOCKED row.
+    // 1. Invoice row first, FOR UPDATE — status is re-validated on the LOCKED row.
     const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1).for('update');
     if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
-    requireInvoiceAccess(actor, inv);
+    requireInvoiceVisible(actor, inv);
     if (inv.status === 'draft') throw new InvoiceServiceError('Delete drafts instead of voiding', 409, 'INVALID_STATE');
     if (inv.status === 'void') throw new InvoiceServiceError('Already void', 409, 'INVALID_STATE');
+    // #3792: terminal. Its money was returned; voiding would rewrite the record.
+    if (inv.status === 'refunded') throw invoiceRefundedError('void');
     await assertNoActiveCollection(db, invoiceId);
 
     // 1b. APPLIED PAYMENTS BLOCK THE VOID (#5180).
@@ -2329,7 +2753,9 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
         .where(inArray(contractLines.id, contractLineIds)).orderBy(contractLines.id).for('update');
     }
 
-    // 4. Source rows FOR UPDATE before they are released.
+    // 4. Source rows FOR UPDATE before they are released — their tickets
+    //    first (#8972 W0, lockInvoiceSourceTickets has the order).
+    await lockInvoiceSourceTickets(timeIds, partIds);
     if (timeIds.length) {
       await db.select({ id: timeEntries.id }).from(timeEntries)
         .where(inArray(timeEntries.id, timeIds)).orderBy(timeEntries.id).for('update');
@@ -2381,6 +2807,12 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
       // evidence_version IS, because the evidence itself is being cloned — a
       // clone must not read as a pre-W07 invoice.
       evidenceVersion: inv.evidenceVersion,
+      // #8604: the voided invoice's frozen line itemization becomes the
+      // replacement draft's override, so the reissue keeps the presentation
+      // the customer already saw (still editable while it is a draft). An
+      // invoice issued before #8604 carries NULLs → the draft inherits.
+      lineGrouping: inv.lineGrouping, lineShowDate: inv.lineShowDate,
+      lineShowNote: inv.lineShowNote, lineShowWorkedTime: inv.lineShowWorkedTime,
     }).returning();
     draftId = draft!.id;
     await db.update(invoices).set({ replacedByInvoiceId: draft!.id }).where(eq(invoices.id, invoiceId));
@@ -2395,7 +2827,10 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
       sourceContractId: l.sourceContractId,
       parentLineId, ticketId: l.ticketId, name: l.name, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice,
       costBasis: l.costBasis, revenueAllocation: l.revenueAllocation, taxable: l.taxable, customerVisible: l.customerVisible,
-      lineTotal: l.lineTotal, isUnapprovedTime: l.isUnapprovedTime, workedMinutes: l.workedMinutes, sortOrder: l.sortOrder
+      lineTotal: l.lineTotal, isUnapprovedTime: l.isUnapprovedTime, workedMinutes: l.workedMinutes,
+      // #8603: copied verbatim — the reissue keeps the date the work was done,
+      // never re-derived from the (possibly edited) time entry.
+      workDate: l.workDate, descriptionEdited: l.descriptionEdited, sortOrder: l.sortOrder
     });
     // Mint every new line id UP FRONT — parents AND children — so the map is
     // complete and order-independent before a single row is written.
@@ -2465,14 +2900,25 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
   return getInvoice(invoiceId, actor);
 }
 
-/** Daily sweep: flip sent/partially_paid past their due date (balance>0) to overdue. */
+/**
+ * Daily sweep: flip sent/partially_paid past their due date (balance>0) to overdue.
+ *
+ * One guarded UPDATE ... RETURNING (#3803 item 2), not select-then-update-by-id.
+ * Payment record/void, void and due-date changes all hold the invoice row
+ * FOR UPDATE while they write. When this UPDATE reaches a row one of them holds,
+ * it waits; once that writer commits, Postgres re-evaluates this WHERE against
+ * the committed row (READ COMMITTED re-check). An invoice paid, voided or given
+ * a later due date in that window no longer matches and is left alone. The old
+ * update keyed on id alone and stamped those rows overdue, a voided invoice
+ * included.
+ */
 export async function runOverdueSweep(asOf: Date = new Date()): Promise<number> {
-  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+  const flipped = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const today = asOf.toISOString().slice(0, 10);
-    const due = await db.select({ id: invoices.id, orgId: invoices.orgId, partnerId: invoices.partnerId })
-      .from(invoices)
+    return db.update(invoices)
+      .set({ status: 'overdue', markedOverdueAt: asOf, updatedAt: asOf })
       .where(and(
-        inArray(invoices.status, ['sent', 'partially_paid'] as never),
+        sqlOpenForOverdue(invoices),
         lt(invoices.dueDate, today),
         sql`${invoices.balance} > 0`,
         // Org-lifecycle Wave 4: never flip an ARCHIVED/purging/merging tenant's
@@ -2481,13 +2927,16 @@ export async function runOverdueSweep(asOf: Date = new Date()): Promise<number> 
         // → notification/webhook) would be work nobody can see or act on,
         // landing inside a tenant counting down to erasure.
         buildAutomationEligibleOrgPredicate(invoices.orgId),
-      ));
-    for (const r of due) {
-      await db.update(invoices).set({ status: 'overdue', markedOverdueAt: asOf, updatedAt: asOf }).where(eq(invoices.id, r.id));
-      await emitInvoiceEvent({ type: 'invoice.overdue', invoiceId: r.id, orgId: r.orgId, partnerId: r.partnerId });
-    }
-    return due.length;
+      ))
+      .returning({ id: invoices.id, orgId: invoices.orgId, partnerId: invoices.partnerId });
   }));
+  // Announce only rows this sweep actually flipped, and only after its
+  // transaction has committed: no Redis round-trip while the row locks are held,
+  // and no event for a status change that rolled back.
+  for (const r of flipped) {
+    await emitInvoiceEvent({ type: 'invoice.overdue', invoiceId: r.id, orgId: r.orgId, partnerId: r.partnerId });
+  }
+  return flipped.length;
 }
 
 /** Portal/email open: stamp viewed timestamps (independent of status). */

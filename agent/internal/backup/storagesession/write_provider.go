@@ -1,9 +1,13 @@
 package storagesession
 
 import (
+	"bytes"
 	"context"
+	"crypto/md5"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,10 +15,12 @@ import (
 	"hash"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -98,14 +104,20 @@ type WriteProvider struct {
 	// so tests can reach it).
 	partLimit int
 
-	mu           sync.Mutex
-	batch        batchState
-	snapshotID   string
-	readOnly     bool
-	resumeCalled bool
-	wrote        bool
-	sseAlgorithm string
-	sseKMSKeyID  string
+	mu                        sync.Mutex
+	batch                     batchState
+	snapshotID                string
+	readOnly                  bool
+	resumeCalled              bool
+	wrote                     bool
+	sseAlgorithm              string
+	sseKMSKeyID               string
+	singleTier, multipartTier string
+
+	// refusals counts the store's refusals across every store request of
+	// this writer (uploads, parts, read-backs) and, past
+	// destinationRefusalThreshold, fails every later one (#11765).
+	refusals refusalTracker
 }
 
 var (
@@ -114,6 +126,7 @@ var (
 	_ providers.DigestUploader       = (*WriteProvider)(nil)
 	_ providers.SnapshotIDIssuer     = (*WriteProvider)(nil)
 	_ providers.StoredObjectDigester = (*WriteProvider)(nil)
+	_ providers.SessionWindow        = (*WriteProvider)(nil)
 	_ providers.JournalIdentity      = (*WriteProvider)(nil)
 	_ providers.JournalScoper        = (*WriteProvider)(nil)
 	_ providers.WriterFence          = (*WriteProvider)(nil)
@@ -237,6 +250,12 @@ func (p *WriteProvider) call(ctx context.Context, op string, body any, out any) 
 	return p.callWithHeader(ctx, op, body, out, nil)
 }
 
+// exhaustedControlRetries means that no definitive answer arrived. A
+// multipart completion may have committed before the last retry.
+type exhaustedControlRetries struct{ error }
+
+func (e *exhaustedControlRetries) Unwrap() error { return e.error }
+
 // callWithHeader is call that also returns the 200 answer's headers in hdr.
 func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any, out any, hdr *http.Header) error {
 	if err := p.ensureLease(ctx); err != nil {
@@ -258,7 +277,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 			}
 			transient++
 			if transient >= transientMaxAttempts {
-				return fmt.Errorf("storage session: %s failed after %d attempts: %w", op, transient, err)
+				return &exhaustedControlRetries{fmt.Errorf("storage session: %s failed after %d attempts: %w", op, transient, err)}
 			}
 			wait = delay
 		} else {
@@ -307,11 +326,15 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 					return fmt.Errorf("%w (%s: waited %s)", providers.ErrPreviousWriterActive, op, writerWaited.Round(time.Second))
 				}
 				writerWaited += wait
+			case op == "objects:head" && status == http.StatusBadGateway:
+				// HEAD is charged even when storage fails. Re-upload instead.
+				drain(resp)
+				return &controlError{op: op, status: status}
 			case isRetryableStatus(status):
 				drain(resp)
 				transient++
 				if transient >= transientMaxAttempts {
-					return sessionErr("%s failed with status %d after %d attempts", op, status, transient)
+					return &exhaustedControlRetries{sessionErr("%s failed with status %d after %d attempts", op, status, transient)}
 				}
 				wait = httputil.ParseRetryAfter(resp.Header, time.Now())
 				if wait <= 0 {
@@ -463,6 +486,8 @@ func (p *WriteProvider) ResumeSnapshot(ctx context.Context, journalID string) (p
 // --- resolve ---
 
 type writeRequest struct {
+	SHA256     string `json:"sha256,omitempty"`
+	MD5        string `json:"md5,omitempty"`
 	Method     string `json:"method"`
 	Key        string `json:"key"`
 	Size       *int64 `json:"size,omitempty"`
@@ -556,7 +581,10 @@ func (r *hashingReader) digest() providers.UploadDigest {
 // urlExpiredError.
 func (p *WriteProvider) idleContext(parent context.Context, urlExpiresAt time.Time) (context.Context, func(), func(error) error, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
-	timer := time.AfterFunc(p.idleTimeout, func() { cancel(errStorageStalled) })
+	// The idle watchdog goes through the same seam as the read path's
+	// (idleAfterFunc, #7380/#8500); the URL-expiry timer below stays on real
+	// time.
+	timer := idleAfterFunc(p.idleTimeout, func() { cancel(errStorageStalled) })
 	touch := func() { timer.Reset(p.idleTimeout) }
 	var expiry *time.Timer
 	if !urlExpiresAt.IsZero() {
@@ -586,7 +614,10 @@ func (p *WriteProvider) idleContext(parent context.Context, urlExpiresAt time.Ti
 // sendPut PUTs size bytes from body to a resolved URL with exactly its signed
 // headers plus Content-Length — never a credential — and follows no
 // redirect. It returns the response's ETag.
-func (p *WriteProvider) sendPut(ctx context.Context, obj *resolvedWrite, body io.Reader, size int64, touch func()) (string, error) {
+func (p *WriteProvider) sendPut(ctx context.Context, obj *resolvedWrite, key string, body io.Reader, size int64, touch func()) (string, error) {
+	if err := p.refusals.err(); err != nil {
+		return "", err
+	}
 	var reqBody io.Reader = http.NoBody
 	if size > 0 {
 		reqBody = &progressReader{r: body, onRead: touch}
@@ -609,11 +640,12 @@ func (p *WriteProvider) sendPut(ctx context.Context, obj *resolvedWrite, body io
 	defer drain(resp)
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		p.refusals.succeeded()
 		return resp.Header.Get("ETag"), nil
 	case isRedirect(resp.StatusCode):
 		return "", sessionErr("storage answered an upload with a redirect (status %d); redirects are not followed", resp.StatusCode)
 	default:
-		return "", &storageStatusError{status: resp.StatusCode, retryAfter: httputil.ParseRetryAfter(resp.Header, time.Now())}
+		return "", p.refusals.refused(key, true, newStorageStatusError(resp))
 	}
 }
 
@@ -702,6 +734,10 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	if strings.TrimSpace(localPath) == "" {
 		return providers.UploadDigest{}, sessionErr("local source path is required")
 	}
+	if err := p.refusals.err(); err != nil {
+		// Not even a resolve: the destination already refused this run.
+		return providers.UploadDigest{}, err
+	}
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	ctx = withoutWriterWait(ctx)
@@ -709,17 +745,21 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
+	p.mu.Lock()
+	single, multi := p.singleTier, p.multipartTier
+	p.mu.Unlock()
+	// Proof changes the signing of each kind, never the upload threshold.
 	if info.Size() > p.singlePutMax {
-		return p.multipartUpload(ctx, localPath, remotePath, 0)
+		return p.multipartUpload(ctx, localPath, remotePath, 0, multi != "")
 	}
-	return p.putUpload(ctx, localPath, remotePath)
+	return p.putUpload(ctx, localPath, remotePath, single, multi != "")
 }
 
-func (p *WriteProvider) putUpload(ctx context.Context, localPath, key string) (providers.UploadDigest, error) {
+func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier string, multipartProved bool) (providers.UploadDigest, error) {
 	var retry retryState
 	existingChecked := false
 	for {
-		d, err := p.putAttempt(ctx, localPath, key)
+		d, err := p.putAttempt(ctx, localPath, key, tier, multipartProved)
 		if err == nil {
 			return d, nil
 		}
@@ -733,12 +773,15 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key string) (p
 				return providers.UploadDigest{}, sessionErr("object %s already exists", key)
 			}
 			existingChecked = true
-			stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key)
-			if checkErr != nil {
-				return providers.UploadDigest{}, checkErr
-			}
-			if same {
-				return stored, nil
+			// A bound PUT already checked the key by HEAD inside putAttempt.
+			if tier == "" {
+				stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key)
+				if checkErr != nil {
+					return providers.UploadDigest{}, checkErr
+				}
+				if same {
+					return stored, nil
+				}
 			}
 			if delErr := p.deleteContext(ctx, key); delErr != nil {
 				return providers.UploadDigest{}, fmt.Errorf("storage session: replace earlier object %s: %w", key, delErr)
@@ -750,7 +793,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key string) (p
 			// The link cannot carry the whole object within a URL's life:
 			// send it in parts small enough to finish in time instead.
 			if info, statErr := os.Stat(localPath); statErr == nil && info.Size() > p.minPartSize {
-				return p.multipartUpload(ctx, localPath, key, max(p.minPartSize, info.Size()/4))
+				return p.multipartUpload(ctx, localPath, key, max(p.minPartSize, info.Size()/4), multipartProved)
 			}
 		}
 		again, finalErr := retry.next(ctx, err)
@@ -762,7 +805,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key string) (p
 
 // putAttempt resolves a PUT URL for the file's current size and sends
 // exactly that many bytes, hashing them as they are read.
-func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key string) (providers.UploadDigest, error) {
+func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier string, multipartProved bool) (providers.UploadDigest, error) {
 	file, err := os.Open(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
@@ -773,6 +816,13 @@ func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key string) (
 		return providers.UploadDigest{}, fmt.Errorf("failed to stat source file: %w", err)
 	}
 	size := info.Size()
+	if (tier != "" || multipartProved) && size > p.singlePutMax {
+		// The source grew after the initial stat.
+		return p.uploadParts(ctx, file, key, size, 0, partSigning{bound: multipartProved})
+	}
+	if tier != "" {
+		return p.boundPut(ctx, file, key, size, tier, false)
+	}
 	obj, err := p.resolveOne(ctx, writeRequest{Method: http.MethodPut, Key: key, Size: &size})
 	if err != nil {
 		return providers.UploadDigest{}, err
@@ -785,7 +835,7 @@ func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key string) (
 	attemptCtx, touch, mapErr, done := p.idleContext(ctx, obj.expiresAt)
 	defer done()
 	started := time.Now()
-	if _, err := p.sendPut(attemptCtx, obj, body, size, touch); err != nil {
+	if _, err := p.sendPut(attemptCtx, obj, key, body, size, touch); err != nil {
 		return providers.UploadDigest{}, mapErr(err)
 	}
 	p.recordThroughput(size, time.Since(started))
@@ -864,6 +914,7 @@ func minPartFor(remaining int64, parts int) int64 {
 }
 
 type completedPart struct {
+	SHA256     string `json:"sha256,omitempty"`
 	PartNumber int    `json:"partNumber"`
 	ETag       string `json:"etag"`
 }
@@ -916,7 +967,7 @@ func (p *WriteProvider) checkAppliedEncryption(applied *appliedEncryption) error
 // maxMultipartParts × (the bytes it moves in ~5.5 minutes) — for example
 // about 3.3 TB at 1 MB/s. A larger object fails with an error naming this
 // limit once its parts cannot shrink any further.
-func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key string, initialPart int64) (providers.UploadDigest, error) {
+func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key string, initialPart int64, bound bool) (providers.UploadDigest, error) {
 	file, err := os.Open(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
@@ -927,6 +978,16 @@ func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key stri
 		return providers.UploadDigest{}, fmt.Errorf("failed to stat source file: %w", err)
 	}
 	size := info.Size()
+	return p.uploadParts(ctx, file, key, size, initialPart, partSigning{bound: bound})
+}
+
+type partSigning struct {
+	bound bool
+	probe bool
+	wrong bool // negative probe only
+}
+
+func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key string, size, initialPart int64, signing partSigning) (providers.UploadDigest, error) {
 	partSize, err := p.multipartPlan(size, initialPart)
 	if err != nil {
 		return providers.UploadDigest{}, err
@@ -937,7 +998,11 @@ func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key stri
 		UploadID          string             `json:"uploadId"`
 		AppliedEncryption *appliedEncryption `json:"appliedEncryption"`
 	}
-	if err := p.call(ctx, "multipart:create", map[string]any{"key": key}, &created); err != nil {
+	create := map[string]any{"key": key}
+	if signing.bound {
+		create["checksumAlgorithm"] = "SHA256"
+	}
+	if err := p.call(ctx, "multipart:create", create, &created); err != nil {
 		return providers.UploadDigest{}, err
 	}
 	if created.UploadID == "" || len(created.UploadID) > 1024 {
@@ -960,12 +1025,13 @@ func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key stri
 	progress := providers.UploadProgressFunc(ctx)
 	var sent int64
 	var parts []completedPart
-	for number := 1; sent < size; number++ {
+	for number := 1; sent < size || (signing.bound && number == 1); number++ {
 		if number > p.partLimit {
 			abort()
 			return providers.UploadDigest{}, sessionErr("object %s needs more than %d parts", key, p.partLimit)
 		}
-		etag, n, err := p.streamPart(ctx, file, key, uploadID, number, sent, size, partSize, h, progress)
+		part := completedPart{PartNumber: number}
+		etag, n, err := p.streamPart(ctx, file, key, uploadID, &part, sent, size, partSize, h, progress, signing)
 		if err != nil {
 			abort()
 			if ctx.Err() != nil {
@@ -977,13 +1043,31 @@ func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key stri
 			partSize = n // a part that had to shrink keeps later parts small too
 		}
 		sent += n
-		parts = append(parts, completedPart{PartNumber: number, ETag: etag})
+		part.ETag = etag
+		parts = append(parts, part)
 	}
 	digest := providers.UploadDigest{SHA256: hex.EncodeToString(h.Sum(nil)), Size: sent}
 
-	if err := p.completeMultipart(ctx, key, uploadID, parts, digest); err != nil {
+	if signing.wrong {
+		// The store accepted a deliberately corrupt part. Never publish it.
+		abort()
+		return digest, nil
+	}
+	composite := ""
+	if signing.bound {
+		h := sha256.New()
+		for _, part := range parts {
+			raw, _ := base64.StdEncoding.DecodeString(part.SHA256)
+			h.Write(raw)
+		}
+		composite = base64.StdEncoding.EncodeToString(h.Sum(nil)) + "-" + strconv.Itoa(len(parts))
+	}
+	if err := p.completeMultipart(ctx, key, uploadID, parts, digest, composite); err != nil {
 		abort()
 		return providers.UploadDigest{}, err
+	}
+	if signing.bound {
+		reportEvidence(ctx, "A", composite)
 	}
 	return digest, nil
 }
@@ -993,7 +1077,8 @@ func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key stri
 // smaller (never below minPartSize, nor below what keeps the rest within the
 // part limit). h is advanced by exactly the bytes of the successful attempt.
 // It returns the part's ETag and length.
-func (p *WriteProvider) streamPart(ctx context.Context, file *os.File, key, uploadID string, number int, offset, size, partSize int64, h hash.Hash, progress func(int64)) (string, int64, error) {
+func (p *WriteProvider) streamPart(ctx context.Context, file io.ReaderAt, key, uploadID string, part *completedPart, offset, size, partSize int64, h hash.Hash, progress func(int64), signing partSigning) (string, int64, error) {
+	number := part.PartNumber
 	marshaler, ok := h.(encoding.BinaryMarshaler)
 	if !ok {
 		return "", 0, sessionErr("digest state cannot be saved")
@@ -1010,9 +1095,14 @@ func (p *WriteProvider) streamPart(ctx context.Context, file *os.File, key, uplo
 		if err := h.(encoding.BinaryUnmarshaler).UnmarshalBinary(before); err != nil {
 			return "", 0, fmt.Errorf("storage session: restore digest state: %w", err)
 		}
-		etag, err := p.partAttempt(ctx, file, key, uploadID, number, offset, n, h, progress, p.nextParts(key, uploadID, number, offset+n, size, n))
+		etag, err := p.partAttempt(ctx, file, key, uploadID, part, offset, n, h, progress, size, signing.bound, signing.wrong)
 		if err == nil {
 			return etag, n, nil
+		}
+		// Probe the store once, just like the single PUT probe. In
+		// particular, a 403 is evidence about support, not a stale URL.
+		if signing.probe {
+			return "", 0, err
 		}
 		var expiredErr *urlExpiredError
 		if errors.As(err, &expiredErr) && n > floor {
@@ -1055,8 +1145,17 @@ func (p *WriteProvider) nextParts(key, uploadID string, number int, offset, size
 
 // partAttempt resolves an UploadPart URL for n bytes at offset and sends
 // them from the file, hashing them into h as they are read.
-func (p *WriteProvider) partAttempt(ctx context.Context, file *os.File, key, uploadID string, number int, offset, n int64, h hash.Hash, progress func(int64), lookahead []writeRequest) (string, error) {
-	obj, err := p.resolveWithLookahead(ctx, writeRequest{Method: "UPLOAD_PART", Key: key, Size: &n, UploadID: uploadID, PartNumber: number}, lookahead)
+func (p *WriteProvider) partAttempt(ctx context.Context, file io.ReaderAt, key, uploadID string, part *completedPart, offset, n int64, h hash.Hash, progress func(int64), size int64, bound, wrong bool) (string, error) {
+	number := part.PartNumber
+	req := writeRequest{Method: "UPLOAD_PART", Key: key, Size: &n, UploadID: uploadID, PartNumber: number}
+	var obj *resolvedWrite
+	var err error
+	if bound {
+		obj, _, err = p.resolveBound(ctx, &req, file, offset, size, "A", wrong)
+		part.SHA256 = req.SHA256
+	} else {
+		obj, err = p.resolveWithLookahead(ctx, req, p.nextParts(key, uploadID, number, offset+n, size, n))
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1068,7 +1167,7 @@ func (p *WriteProvider) partAttempt(ctx context.Context, file *os.File, key, upl
 	attemptCtx, touch, mapErr, done := p.idleContext(ctx, obj.expiresAt)
 	defer done()
 	started := time.Now()
-	etag, err := p.sendPut(attemptCtx, obj, body, n, touch)
+	etag, err := p.sendPut(attemptCtx, obj, key, body, n, touch)
 	if err != nil {
 		return "", mapErr(err)
 	}
@@ -1088,7 +1187,7 @@ func (p *WriteProvider) partAttempt(ctx context.Context, file *os.File, key, upl
 // completion the control plane no longer knows may have succeeded on an
 // earlier, unanswered attempt: it counts when the stored object holds these
 // bytes.
-func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID string, parts []completedPart, digest providers.UploadDigest) error {
+func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID string, parts []completedPart, digest providers.UploadDigest, composite string) error {
 	body := map[string]any{"key": key, "uploadId": uploadID, "parts": parts}
 	replaced := false
 	for {
@@ -1097,12 +1196,24 @@ func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID str
 			return nil
 		}
 		existing := isControlError(err, http.StatusPreconditionFailed, "")
-		if !existing && !isControlError(err, http.StatusForbidden, "unknown_upload") {
+		var exhausted *exhaustedControlRetries
+		ambiguous := composite != "" && errors.As(err, &exhausted)
+		if !existing && !ambiguous && !isControlError(err, http.StatusForbidden, "unknown_upload") {
 			return err
 		}
-		stored, storedErr := p.StoredObjectDigest(ctx, key)
-		if storedErr == nil && stored == digest {
-			return nil
+		if composite != "" {
+			same, headErr := p.matchesDigest(ctx, key, digest.Size, "A", composite)
+			if headErr != nil {
+				return headErr
+			}
+			if same {
+				return nil
+			}
+		} else {
+			stored, storedErr := p.StoredObjectDigest(ctx, key)
+			if storedErr == nil && stored == digest {
+				return nil
+			}
 		}
 		if !existing || replaced {
 			return err
@@ -1185,6 +1296,9 @@ func (p *WriteProvider) getObject(ctx context.Context, key string, sink func(io.
 }
 
 func (p *WriteProvider) getAttempt(ctx context.Context, key string, sink func(io.Reader) error) error {
+	if err := p.refusals.err(); err != nil {
+		return err
+	}
 	obj, err := p.resolveOne(ctx, writeRequest{Method: http.MethodGet, Key: key})
 	if err != nil {
 		return err
@@ -1208,12 +1322,13 @@ func (p *WriteProvider) getAttempt(ctx context.Context, key string, sink func(io
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		p.refusals.succeeded()
 	case isRedirect(resp.StatusCode):
 		return sessionErr("storage answered a download with a redirect (status %d); redirects are not followed", resp.StatusCode)
 	default:
-		statusErr := &storageStatusError{status: resp.StatusCode, retryAfter: httputil.ParseRetryAfter(resp.Header, time.Now())}
+		statusErr := newStorageStatusError(resp)
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return statusErr
+		return p.refusals.refused(key, false, statusErr)
 	}
 	if err := sink(&progressReader{r: resp.Body, onRead: touch}); err != nil {
 		if ctx.Err() != nil {
@@ -1312,4 +1427,340 @@ func (p *WriteProvider) deleteContext(ctx context.Context, key string) error {
 		}
 	}
 	return nil
+}
+
+// DigestStorageIdentity deliberately excludes BackupIdentity's config
+// fallback. Two sessions without a storage identity may use different stores.
+func (p *WriteProvider) DigestStorageIdentity() string {
+	if p.desc.StorageIdentity == "" {
+		return ""
+	}
+	// The same bucket can return different ETags under different encryption
+	// plans. The helper hashes this tuple before naming the cache file.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return fmt.Sprintf("%q %q %q", p.desc.StorageIdentity, p.sseAlgorithm, p.sseKMSKeyID)
+}
+
+// CanHead is independent of digest_put for an ordinary run checking an
+// earlier helper's signed upload.
+func (p *WriteProvider) CanHead() bool { return hasCapability(p.desc.Capabilities, "head") }
+
+// DigestCapable describes the broker only. EnableDigests is a separate,
+// explicit step after the destination has proved each kind of upload.
+func (p *WriteProvider) DigestCapable() bool {
+	return hasCapability(p.desc.Capabilities, "digest_put") && p.CanHead()
+}
+
+func (p *WriteProvider) EnableDigests(single, multipart string) error {
+	if !p.DigestCapable() || (single == "" && multipart == "") || (single != "" && single != "A" && single != "B") || (multipart != "" && multipart != "A") {
+		return sessionErr("invalid or unavailable upload digest tier")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.singleTier, p.multipartTier = single, multipart
+	return nil
+}
+
+func (p *WriteProvider) DigestsEnabled() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.singleTier != "" || p.multipartTier != ""
+}
+
+type evidenceKey struct{}
+
+// WithUploadEvidence sends the successful upload's journal receipt to fn
+// synchronously. Keep it with that worker's result, separate from the file's
+// SHA-256 in providers.UploadDigest. No per-file state accumulates here.
+func (p *WriteProvider) WithUploadEvidence(ctx context.Context, fn func(tier, digest string)) context.Context {
+	return context.WithValue(ctx, evidenceKey{}, fn)
+}
+
+func reportEvidence(ctx context.Context, tier, digest string) {
+	if fn, _ := ctx.Value(evidenceKey{}).(func(string, string)); fn != nil {
+		fn(tier, digest)
+	}
+}
+
+// bind hashes just the range to be signed, with bounded memory even for
+// multi-GiB parts. MD5 is solely S3 Content-MD5, never a manifest checksum.
+func (r *writeRequest) bind(ctx context.Context, src io.Reader, tier string, wrong bool) (providers.UploadDigest, error) {
+	sha := sha256.New()
+	var dst io.Writer = sha
+	var md hash.Hash
+	if tier == "B" {
+		md = md5.New()
+		dst = io.MultiWriter(sha, md)
+	}
+	n, err := io.CopyN(dst, &ctxReader{ctx: ctx, r: src}, *r.Size)
+	if err != nil {
+		return providers.UploadDigest{}, fmt.Errorf("hash upload range: %w", err)
+	}
+	sum := sha.Sum(nil)
+	d := providers.UploadDigest{SHA256: hex.EncodeToString(sum), Size: n}
+	if md != nil {
+		sum = md.Sum(nil)
+	}
+	if wrong {
+		sum[0] ^= 1
+	}
+	encoded := base64.StdEncoding.EncodeToString(sum)
+	if md != nil {
+		r.MD5 = encoded
+	} else {
+		r.SHA256 = encoded
+	}
+	return d, nil
+}
+
+func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key string, size int64, tier string, wrong bool) (providers.UploadDigest, error) {
+	r := writeRequest{Method: http.MethodPut, Key: key, Size: &size}
+	obj, d, err := p.resolveBound(ctx, &r, file, 0, size, tier, wrong)
+	if err != nil {
+		return providers.UploadDigest{}, err
+	}
+	if err := p.checkEncryption(obj.headers); err != nil {
+		return providers.UploadDigest{}, err
+	}
+	body := &hashingReader{r: io.NewSectionReader(file, 0, size), h: sha256.New(), onRead: providers.UploadProgressFunc(ctx)}
+	attempt, touch, mapErr, done := p.idleContext(ctx, obj.expiresAt)
+	defer done()
+	started := time.Now()
+	_, err = p.sendPut(attempt, obj, key, body, size, touch)
+	sum := r.SHA256
+	if tier == "B" {
+		sum = r.MD5
+	}
+	if err != nil {
+		err = mapErr(err)
+		var transport *storageTransportError
+		// A proxy may return a 5xx after the store committed the PUT.
+		// Check before retrying, including on non-conditional stores.
+		ambiguous := errors.As(err, &transport)
+		if status, ok := errors.AsType[*storageStatusError](err); ok {
+			ambiguous = status.status == http.StatusPreconditionFailed ||
+				(status.status >= 500 && isRetryableStatus(status.status))
+		}
+		if wrong || ctx.Err() != nil || !ambiguous {
+			return providers.UploadDigest{}, err
+		}
+		same, headErr := p.matchesDigest(ctx, key, size, tier, sum)
+		if headErr != nil {
+			return providers.UploadDigest{}, headErr
+		}
+		if !same {
+			return providers.UploadDigest{}, err
+		}
+		// A precondition failure may arrive before storage reads the
+		// body. HEAD then proves the planned bytes, not the current file.
+		// Recheck the source before accepting that earlier upload.
+		current := writeRequest{Size: &size}
+		actual, readErr := current.bind(ctx, io.NewSectionReader(file, 0, size), tier, false)
+		if readErr != nil {
+			return providers.UploadDigest{}, readErr
+		}
+		if actual != d {
+			return providers.UploadDigest{}, sessionErr("source changed during digest-bound upload")
+		}
+	} else {
+		p.recordThroughput(size, time.Since(started))
+		if body.digest() != d {
+			return providers.UploadDigest{}, sessionErr("source changed during digest-bound upload")
+		}
+	}
+	reportEvidence(ctx, tier, sum)
+	return d, nil
+}
+
+func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int64, tier, digest string) (bool, error) {
+	matches, err := p.CheckDigests(ctx, []string{key}, func(string) (int64, string, string) { return size, tier, digest })
+	return matches[key], err
+}
+
+// CheckDigests uses bounded parallel HEAD batches. All requests are under
+// the current reservation. Only a positive match permits reuse. A failed
+// batch leaves its entries false unless the session or caller stopped.
+func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	ctx, stop := p.merge(ctx)
+	defer stop()
+	results := make(map[string]bool, len(keys))
+	requested := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if _, seen := results[key]; !seen && p.CanHead() && p.ownsKey(key) {
+			requested = append(requested, key)
+		}
+		results[key] = false
+	}
+	keys = requested
+	for len(keys) > 0 {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		var first error
+		for i := 0; i < 4 && len(keys) > 0; i++ {
+			n := min(len(keys), p.desc.MaxBatch)
+			batch := keys[:n]
+			keys = keys[n:]
+			wg.Go(func() {
+				matches, err := p.headBatch(ctx, batch, expected)
+				mu.Lock()
+				defer mu.Unlock()
+				if first == nil && (errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
+					first = err
+					stop()
+				}
+				maps.Copy(results, matches)
+			})
+		}
+		wg.Wait()
+		if first != nil {
+			return nil, first
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return results, ctx.Err()
+}
+
+func (p *WriteProvider) headBatch(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	var wire struct {
+		Objects, Denied []json.RawMessage
+	}
+	if err := p.call(ctx, "objects:head", map[string]any{"keys": keys}, &wire); err != nil {
+		return nil, err
+	}
+	matches := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		matches[key] = false
+	}
+	// Decode each entry separately so malformed evidence cannot invalidate
+	// another key. Any denial (including forbidden and not_found), duplicate
+	// or missing response leaves the corresponding key unproved.
+	seen := make(map[string]bool, len(keys))
+	for _, raw := range wire.Denied {
+		var denied struct{ Key string }
+		if json.Unmarshal(raw, &denied) == nil {
+			seen[denied.Key] = true
+		}
+	}
+	for _, raw := range wire.Objects {
+		var obj struct {
+			Key          string
+			Size         *int64
+			SHA256, ETag string
+		}
+		err := json.Unmarshal(raw, &obj)
+		if _, wanted := matches[obj.Key]; !wanted {
+			continue
+		}
+		if seen[obj.Key] {
+			matches[obj.Key] = false
+			continue
+		}
+		seen[obj.Key] = true
+		if err != nil || obj.Size == nil || *obj.Size < 0 {
+			continue
+		}
+		size, tier, digest := expected(obj.Key)
+		if size != *obj.Size || digest == "" || strings.ContainsAny(digest, "\r\n") {
+			continue
+		}
+		switch tier {
+		case "A":
+			base, count, multi := strings.Cut(digest, "-")
+			raw, err := base64.StdEncoding.Strict().DecodeString(base)
+			n, _ := strconv.Atoi(count)
+			matches[obj.Key] = err == nil && len(raw) == sha256.Size && (!multi || n >= 1 && n <= maxMultipartParts && strconv.Itoa(n) == count) && obj.SHA256 == digest
+		case "B":
+			raw, err := base64.StdEncoding.Strict().DecodeString(digest)
+			etag := obj.ETag
+			if len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
+				etag = etag[1 : len(etag)-1]
+			}
+			matches[obj.Key] = err == nil && len(raw) == md5.Size && strings.EqualFold(etag, hex.EncodeToString(raw))
+		}
+	}
+	return matches, nil
+}
+
+// ProbeDigests proves the positive and negative cases independently for
+// each upload kind. A one-part multipart upload exercises S3's composite
+// checksum without having to send a full non-final part.
+func (p *WriteProvider) ProbeDigests(ctx context.Context) (single, multipart string, err error) {
+	if !p.DigestCapable() {
+		return "", "", sessionErr("digest probe unavailable")
+	}
+	ctx, stop := p.merge(ctx)
+	defer stop()
+	for _, tier := range []string{"A", "B"} {
+		ok, err := p.probeTier(ctx, tier, false)
+		if err != nil {
+			return "", "", err
+		}
+		if ok && single == "" {
+			single = tier
+		}
+	}
+	ok, err := p.probeTier(ctx, "A", true)
+	if err != nil {
+		return "", "", err
+	}
+	if ok {
+		multipart = "A"
+	}
+	// Best-effort cleanup of the final probe (delete or multipart abort)
+	// may itself have discovered a revoked session.
+	if err := p.sessionLost(); err != nil {
+		return "", "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	return single, multipart, nil
+}
+
+func (p *WriteProvider) probeTier(ctx context.Context, tier string, multi bool) (bool, error) {
+	data := make([]byte, 32)
+	rand.Read(data)
+	for _, wrong := range []bool{false, true} {
+		var nonce [16]byte
+		rand.Read(nonce[:])
+		key := "snapshots/" + p.SnapshotID() + "/digest-probe/" + hex.EncodeToString(nonce[:])
+		if err := p.checkWritable(key); err != nil {
+			return false, err
+		}
+		var sum string
+		uploadCtx := p.WithUploadEvidence(ctx, func(_, digest string) { sum = digest })
+		var err error
+		if multi {
+			_, err = p.uploadParts(uploadCtx, bytes.NewReader(data), key, int64(len(data)), 0, partSigning{bound: true, probe: true, wrong: wrong})
+		} else {
+			_, err = p.boundPut(uploadCtx, bytes.NewReader(data), key, int64(len(data)), tier, wrong)
+		}
+		var status *storageStatusError
+		if errors.As(err, &status) && !isRetryableStatus(status.status) {
+			// A definitive store refusal disqualifies only this tier and
+			// upload kind. Only BadDigest proves enforcement on the negative test.
+			return wrong && status.status == http.StatusBadRequest && status.code == "BadDigest", nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if wrong {
+			if !multi {
+				_ = p.deleteContext(ctx, key)
+			}
+			return false, nil
+		}
+		// A transient HEAD failure must not be cached as lack of support.
+		matches, err := p.headBatch(ctx, []string{key}, func(string) (int64, string, string) {
+			return int64(len(data)), tier, sum
+		})
+		_ = p.deleteContext(ctx, key)
+		if err != nil || !matches[key] {
+			return false, err
+		}
+	}
+	return true, nil
 }

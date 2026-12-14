@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/config"
@@ -124,8 +125,8 @@ func TestApplyNonOwnerNeverMutatesMachineAssist(t *testing.T) {
 				mgr.CheckUpdate(tc.pending)
 			}
 
-			mgr.Apply(&Settings{Enabled: tc.enabled, ShowTrayIcon: true})
-			mgr.Apply(&Settings{Enabled: tc.enabled, ShowTrayIcon: true})
+			mgr.Apply(&Settings{Enabled: tc.enabled, ShowOpenPortal: true})
+			mgr.Apply(&Settings{Enabled: tc.enabled, ShowOpenPortal: true})
 
 			if calls != (ownershipCalls{}) {
 				t.Fatalf("non-owner touched machine-wide Assist state: %+v", calls)
@@ -142,6 +143,9 @@ func TestApplyNonOwnerNeverMutatesMachineAssist(t *testing.T) {
 			if !mgr.nonOwnerNoticeLogged {
 				t.Fatal("non-owner should log once that it is leaving Assist alone")
 			}
+			if fileExists(filepath.Join(f.baseDir, ownershipFileName)) {
+				t.Fatal("non-owner wrote the machine-wide Assist ownership record")
+			}
 		})
 	}
 }
@@ -155,6 +159,7 @@ func TestApplyOwnerStillManagesMachineAssist(t *testing.T) {
 		f := newOwnershipFixture(t, true)
 		stubMachineSeams(t, &calls, f.binaryPath)
 		mgr := newOwnershipManager(t, f, &calls, WithMachineInstallOwner(true))
+		markAgentInstalled(t, mgr) // the agent removes only its own install (#10185)
 
 		mgr.Apply(&Settings{Enabled: false})
 
@@ -209,5 +214,58 @@ func TestNewDerivesBaseDirFromAgentConfigDir(t *testing.T) {
 	t.Setenv("ProgramData", t.TempDir())
 	if got, want := New(context.Background(), nil, nil, "").baseDir, config.ConfigDir(); got != want {
 		t.Fatalf("baseDir = %q, want the agent config dir %q", got, want)
+	}
+}
+
+func TestTrustedAssistVersionRequiresMatchingAgentInstall(t *testing.T) {
+	f := newOwnershipFixture(t, true)
+	m := newOwnershipManager(t, f, &ownershipCalls{}, WithMachineInstallOwner(true))
+	m.sessions["1"] = newSessionState("1", f.baseDir)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(f.sessionConfig), "helper_status.yaml"), []byte("version: 99.0.0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// This fixture lives in the unprivileged test account's temporary directory.
+	version := func() string { return m.trustedInstalledVersion(func(string) bool { return true }) }
+	if got := version(); got != "" {
+		t.Errorf("status-only version = %q", got)
+	}
+	m.adoptOnFirstApplyLocked(true, true)
+	if got := version(); got != "" {
+		t.Errorf("adopted status version = %q", got)
+	}
+	m.markInstalledLocked("1.9.0")
+	if got := version(); got != "1.9.0" {
+		t.Errorf("recorded version = %q", got)
+	}
+	m.markInstalledLocked("2.0.0")
+	if got := version(); got != "2.0.0" {
+		t.Errorf("verified version = %q", got)
+	}
+	if err := os.WriteFile(f.binaryPath, []byte("rolled back"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got != "" {
+		t.Errorf("stale install receipt returned %q", got)
+	}
+}
+
+func TestTrustedAssistVersionRejectsWritableReceipt(t *testing.T) {
+	f := newOwnershipFixture(t, true)
+	m := newOwnershipManager(t, f, &ownershipCalls{}, WithMachineInstallOwner(true))
+	m.markInstalledLocked("99.0.0")
+	if runtime.GOOS != "windows" {
+		want := ""
+		if os.Geteuid() == 0 {
+			want = "99.0.0"
+		}
+		if got := m.TrustedInstalledVersion(); got != want {
+			t.Fatalf("receipt trust for uid %d: got %q, want %q", os.Geteuid(), got, want)
+		}
+	}
+	if err := os.Chmod(filepath.Join(f.baseDir, ownershipFileName), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if v := m.TrustedInstalledVersion(); v != "" {
+		t.Fatalf("accepted an untrusted receipt: %q", v)
 	}
 }

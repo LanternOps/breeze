@@ -1,200 +1,51 @@
 ---
 title: Integrations
-description: Connect Breeze to PSA ticketing platforms, communication channels, and monitoring endpoints, with per-organization or partner-wide scoping.
+description: Connect Breeze to PSA, accounting, distributor, and network platforms, with per-organization or partner-wide scoping.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Integrations connect Breeze to the tools your team already uses -- PSA platforms for ticketing, communication channels for alerting, and monitoring endpoints for telemetry forwarding. Most integrations are scoped to an organization and configured independently, so MSPs can tailor connections per customer without cross-tenant interference; PSA connections can also be owned **partner-wide**, so one connection serves every organization under the partner (see [PSA Integrations](/features/psa-integrations/#connection-ownership)). PSA credentials are encrypted at rest using AES-256-GCM, and every configuration change is recorded in the audit log.
+Integrations connect Breeze to the tools your team already uses -- PSA platforms, accounting, distributors, and network controllers. Most integrations are scoped to an organization and configured independently, so MSPs can tailor connections per customer without cross-tenant interference; PSA connections can also be owned **partner-wide**, so one connection serves every organization under the partner (see [PSA Integrations](/features/psa-integrations/#connection-ownership)). PSA credentials are encrypted at rest using AES-256-GCM, and every configuration change is recorded in the audit log.
 
-<Aside type="caution" title="Implementation Status">
-  **PSA integrations** are fully database-backed with encrypted credential storage. **Communication, monitoring, and ticketing integrations** currently use in-memory storage and do not persist across API restarts. A migration to database-backed persistence for non-PSA integrations is planned.
+<Aside type="caution">
+  The `/api/v1/integrations/*` settings endpoints are deprecated and will not be removed before 22 December 2026; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
 </Aside>
 
 ---
 
 ## Integration Types
 
-Breeze supports three categories of integrations, each served by a dedicated set of API routes.
+Breeze supports the following categories of integrations.
 
 | Category | Providers | Purpose |
 |----------|-----------|---------|
-| **Communication** | Slack, Microsoft Teams, Discord | Alert notifications, status updates, and on-call messaging |
+| **Communication** | Slack, Microsoft Teams, webhooks | Alert delivery through notification channels under **Alerts → Delivery → Channels** (see [Notifications](/features/notifications/)) |
 | **PSA / Ticketing** | Jira, ServiceNow, ConnectWise, Autotask, Freshservice, Zendesk | Connection management and credential storage today; ticket sync is not implemented yet (see [PSA Integrations](/features/psa-integrations/)) |
-| **Monitoring** | External monitoring endpoints | Forward device telemetry and health data to third-party observability platforms (see [Monitoring & Observability Integrations](/features/monitoring-integrations/)) |
 | **Accounting** | QuickBooks Online | Connect your accounting platform (see [Accounting Integrations](/features/accounting-integrations/)) |
 | **Distributors** | Pax8, TD SYNNEX | Sync licenses and pull live distributor pricing into your [Product Catalog](/features/product-catalog/) -- see [Distributor Integrations](/features/distributor-integrations/) |
 | **Network** | UniFi (Ubiquiti Site Manager cloud, or a self-hosted controller) | Discover UniFi fleet inventory and WAN health via the cloud, or connect a self-hosted controller directly through a Breeze agent -- with optional agent-collected deep telemetry either way (see [UniFi Network Integration](/features/unifi-integration/)) |
 
 <Aside>
-  Communication and monitoring integrations are configured through the `/integrations` routes. PSA connections use the dedicated `/psa` routes, which provide full CRUD, credential encryption, ticket mapping, and sync management.
+  PSA connections use the dedicated `/psa` routes, which provide full CRUD, credential encryption, and ticket mapping.
 </Aside>
 
 <Aside type="note">
-  Every write route across communication, monitoring, ticketing, and PSA integrations -- saving or testing a provider, and creating, updating, or testing a PSA connection -- requires an **MFA-verified session**. If your account signed in without completing MFA, these actions are rejected until you do.
+  Creating, updating, or testing a PSA connection requires an **MFA-verified session**. If your account signed in without completing MFA, these actions are rejected until you do.
 </Aside>
 
 ---
 
-## Communication Integrations
+## Connection Health
 
-Communication integrations push notifications from Breeze into your team's messaging platform. Each provider is configured with a POST request containing the webhook URL and any provider-specific settings.
+The **Connection health** panel at the top of **Integrations** (v0.124.0+) lists every connection that is currently broken -- a failed sync, a revoked authorization, a webhook whose retries ran out, a Google Workspace service account that Google no longer accepts -- each with a **Fix** link to the place where it is repaired, and a **Recently resolved** list underneath. Breeze checks connections every 15 minutes and clears an incident on its own once the connection works again. The people who can fix an incident also get an in-app notice and a daily digest email.
 
-### Setting Up a Provider
-
-<Tabs>
-  <TabItem label="Slack">
-    ```bash
-    POST /integrations/slack
-    Content-Type: application/json
-
-    {
-      "webhookUrl": "https://hooks.slack.com/services/T00/B00/xxxx",
-      "channel": "#breeze-alerts",
-      "username": "Breeze RMM",
-      "notifyOn": ["alert.critical", "alert.warning", "device.offline"]
-    }
-    ```
-  </TabItem>
-  <TabItem label="Microsoft Teams">
-    ```bash
-    POST /integrations/teams
-    Content-Type: application/json
-
-    {
-      "webhookUrl": "https://outlook.office.com/webhook/...",
-      "notifyOn": ["alert.critical", "device.offline"]
-    }
-    ```
-  </TabItem>
-  <TabItem label="Discord">
-    ```bash
-    POST /integrations/discord
-    Content-Type: application/json
-
-    {
-      "webhookUrl": "https://discord.com/api/webhooks/...",
-      "notifyOn": ["alert.critical", "alert.warning"]
-    }
-    ```
-  </TabItem>
-</Tabs>
-
-Each provider endpoint accepts an optional `"test": true` flag in the request body. When present, the API queues a test notification to the configured webhook. Note that the configuration is saved to the in-memory store before the test is executed, so sending `"test": true` does persist the settings for the lifetime of the current API process.
-
-```bash
-POST /integrations/slack
-{
-  "webhookUrl": "https://hooks.slack.com/services/T00/B00/xxxx",
-  "test": true
-}
-```
-
-Response:
-
-```json
-{ "success": true, "message": "slack test notification queued." }
-```
-
-### Retrieving Communication Settings
-
-Fetch the current communication configuration for an organization:
-
-```bash
-GET /integrations/communication?orgId=<uuid>
-```
-
-The response contains all configured providers in a single object:
-
-```json
-{
-  "data": {
-    "slack": { "webhookUrl": "...", "channel": "#breeze-alerts" },
-    "teams": { "webhookUrl": "..." }
-  }
-}
-```
-
-If no communication settings exist for the organization, the endpoint returns `404`.
-
----
-
-## Monitoring Integration
-
-The monitoring integration forwards device telemetry to an external observability platform. Configuration is stored as a freeform JSON object, so you can include whatever fields your monitoring endpoint requires.
-
-### Saving Monitoring Settings
-
-```bash
-PUT /integrations/monitoring
-Content-Type: application/json
-
-{
-  "orgId": "<uuid>",
-  "endpoint": "https://monitoring.example.com/ingest",
-  "apiKey": "mon_xxxxxxxxxxxx",
-  "metricsEnabled": true,
-  "forwardEvents": ["cpu", "memory", "disk", "network"]
-}
-```
-
-### Retrieving Monitoring Settings
-
-```bash
-GET /integrations/monitoring?orgId=<uuid>
-```
-
-Returns the stored configuration object, or an empty object `{}` if nothing has been configured.
-
-### Testing Monitoring Connectivity
-
-```bash
-POST /integrations/monitoring/test
-```
-
-Returns `{ "success": true, "message": "Connection successful." }` when the monitoring endpoint is reachable.
-
----
-
-## Ticketing Integration
-
-The ticketing integration provides a lightweight configuration store for generic ticketing systems that are not covered by the dedicated PSA routes.
-
-### Saving Ticketing Settings
-
-```bash
-POST /integrations/ticketing
-Content-Type: application/json
-
-{
-  "orgId": "<uuid>",
-  "provider": "custom",
-  "apiUrl": "https://tickets.example.com/api",
-  "apiKey": "tk_xxxxxxxxxxxx",
-  "projectKey": "BREEZE",
-  "autoCreate": true
-}
-```
-
-### Retrieving Ticketing Settings
-
-```bash
-GET /integrations/ticketing?orgId=<uuid>
-```
-
-### Testing Ticketing Connectivity
-
-```bash
-POST /integrations/ticketing/test
-```
-
-Returns `{ "success": true, "message": "Connection successful. Credentials validated." }`.
+The **Health notifications** card on the same page decides whether the admins of a customer organization also hear about their own organization's connections: off by default, with a partner default and a per-organization override. The checks, the digest and the opt-outs are described under [Connection Health Checks](/features/notifications/#connection-health-checks).
 
 ---
 
 ## PSA Integrations
 
-PSA (Professional Services Automation) integrations are the most fully featured integration type. They are backed by a dedicated database table (`psa_connections`) with encrypted credential storage, sync tracking, and ticket mapping. Use the `/psa` routes for all PSA operations.
+PSA (Professional Services Automation) integrations are backed by a dedicated database table (`psa_connections`) with encrypted credential storage and ticket mapping. Use the `/psa` routes for all PSA operations.
 
 ### Supported PSA Providers
 
@@ -360,7 +211,7 @@ TD SYNNEX provides live product price and availability you can import straight i
 
 ## UniFi Network
 
-UniFi is a **partner-level**, strictly read-only integration that discovers your Ubiquiti network fleet across every customer site and reconciles it into Breeze's unified network view, so gateways, switches, and access points show up alongside your agent-discovered assets without duplicating them. Configure it on the **UniFi** tab of the Integrations page, either through Ubiquiti's cloud (**Site Manager**), optionally paired with on-site deep telemetry agents, or fully **self-hosted** with a Breeze agent talking directly to your on-prem controller and no Ubiquiti cloud account at all.
+UniFi is a **partner-level**, strictly read-only integration that discovers your Ubiquiti network fleet across the customer sites your connection can see and reconciles it into Breeze's unified network view, so gateways, switches, and access points show up alongside your agent-discovered assets without duplicating them. Configure it on the **UniFi** tab of the Integrations page, either through Ubiquiti's cloud (**Site Manager**), optionally paired with on-site deep telemetry agents, or fully **self-hosted** with a Breeze agent talking directly to your on-prem controller and no Ubiquiti cloud account at all.
 
 The full connection walkthrough for both modes, deep telemetry, and what Breeze pulls from UniFi is documented on its own page: see [UniFi Network Integration](/features/unifi-integration/).
 
@@ -368,28 +219,7 @@ The full connection walkthrough for both modes, deep telemetry, and what Breeze 
 
 ## Testing Connections
 
-Every integration type provides a test endpoint. Testing verifies that the configured credentials and endpoint are reachable.
-
-### Communication Test
-
-Pass `"test": true` in the provider configuration body:
-
-```bash
-POST /integrations/slack
-{ "webhookUrl": "https://hooks.slack.com/...", "test": true }
-```
-
-### Monitoring Test
-
-```bash
-POST /integrations/monitoring/test
-```
-
-### Ticketing Test
-
-```bash
-POST /integrations/ticketing/test
-```
+Testing verifies that the configured credentials and endpoint are reachable.
 
 ### PSA Connection Test
 
@@ -444,16 +274,6 @@ DELETE /psa/connections/:id
   Deleting a connection also removes all associated ticket mappings. This action cannot be undone.
 </Aside>
 
-### Triggering a Sync
-
-```bash
-POST /psa/connections/:id/sync
-```
-
-<Aside type="caution">
-  PSA ticket sync is not implemented yet. This endpoint always returns `501 Not Implemented` with `{ "error": "PSA ticket sync is not implemented yet" }` -- no ticket data moves between Breeze and the PSA today.
-</Aside>
-
 ### Updating Connection Status
 
 Set a custom status on a connection (e.g., `active`, `paused`, `error`):
@@ -503,25 +323,6 @@ Returns only ticket mappings associated with the specified PSA connection.
 
 ## API Reference
 
-### Integration Routes (`/integrations`)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| **GET** | `/integrations/communication` | Retrieve communication integration settings for an organization |
-| **POST** | `/integrations/slack` | Configure or test Slack integration |
-| **POST** | `/integrations/teams` | Configure or test Microsoft Teams integration |
-| **POST** | `/integrations/discord` | Configure or test Discord integration |
-| **GET** | `/integrations/monitoring` | Retrieve monitoring integration settings |
-| **PUT** | `/integrations/monitoring` | Save monitoring integration settings |
-| **POST** | `/integrations/monitoring/test` | Test monitoring endpoint connectivity |
-| **GET** | `/integrations/ticketing` | Retrieve ticketing integration settings |
-| **POST** | `/integrations/ticketing` | Save ticketing integration settings |
-| **POST** | `/integrations/ticketing/test` | Test ticketing endpoint connectivity |
-| **GET** | `/integrations/psa` | Retrieve legacy PSA settings (use `/psa` routes instead) |
-| **POST** | `/integrations/psa` | Save legacy PSA settings |
-| **PUT** | `/integrations/psa` | Update legacy PSA settings |
-| **POST** | `/integrations/psa/test` | Test legacy PSA connection |
-
 ### PSA Routes (`/psa`)
 
 | Method | Path | Description |
@@ -532,13 +333,16 @@ Returns only ticket mappings associated with the specified PSA connection.
 | **PATCH** | `/psa/connections/:id` | Update connection name, credentials, or settings |
 | **DELETE** | `/psa/connections/:id` | Delete a connection and its ticket mappings |
 | **POST** | `/psa/connections/:id/test` | Test connection credentials |
-| **POST** | `/psa/connections/:id/sync` | Trigger a manual data sync |
 | **POST** | `/psa/connections/:id/status` | Update connection status |
 | **GET** | `/psa/connections/:id/tickets` | List ticket mappings for a connection |
 | **GET** | `/psa/tickets` | List all ticket mappings across accessible connections |
 
+<Aside type="note">
+  `POST /psa/connections/:id/sync` is deprecated; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). To bring companies in from a PSA, use `POST /psa/connections/:id/import` (preview with `POST /psa/connections/:id/import/preview`). Both require partner or system scope.
+</Aside>
+
 <Aside>
-  All integration and PSA routes require authentication. PSA routes additionally require the `orgs:read` permission for GET endpoints and `orgs:write` for mutating endpoints.
+  All PSA routes require authentication. They additionally require the `orgs:read` permission for GET endpoints and `orgs:write` for mutating endpoints.
 </Aside>
 
 ---
@@ -585,9 +389,6 @@ PSA connections and ticket mappings are stored in two tables defined in the inte
 
 ## Troubleshooting
 
-**Communication webhook not receiving notifications.**
-Verify the webhook URL is correct and publicly reachable. Use the `"test": true` flag to send a test notification. Check that your messaging platform has not revoked or rotated the webhook token.
-
 **PSA connection test fails.**
 Confirm that the credentials are correct and the PSA platform's API is accessible from your Breeze API server. Some providers require IP allowlisting or VPN access. Check the `lastTestedAt` and sync status fields on the connection for additional context.
 
@@ -598,7 +399,7 @@ The `APP_ENCRYPTION_KEY` environment variable is not set or is invalid. It's req
 This is expected today -- PSA ticket sync is not implemented yet (see [PSA Integrations](/features/psa-integrations/)), so no ticket mappings are ever created.
 
 **"Organization context required" error.**
-Integration routes require an organization scope. If you are authenticated with a partner or system scope, pass the `orgId` query parameter or include it in the request body to specify which organization's integrations you are managing.
+An organization-scoped token with no organization receives this. Partner and system callers can list connections without `orgId`, or pass it as a query parameter to filter to one organization; when creating a connection owned by one organization, include `orgId` in the request body.
 
 **Deleted connection -- can I recover ticket mappings?**
 No. Deleting a PSA connection removes all associated ticket mappings from the database. This action is irreversible. Export or back up ticket data before deleting a connection if you need to retain it.

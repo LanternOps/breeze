@@ -10,6 +10,7 @@ This file holds rules and pointers. **The pointed-to docs are mandatory reading 
 | Writing or renaming a migration | `apps/api/migrations/README.md` |
 | Running a scoped test or a contract/integration suite; deciding which CI job catches what | `docs/agents/testing.md` (conventions: `breeze-testing` skill) |
 | Touching `pages/settings/**` or a `*Settings*` component | `docs/agents/settings.md` |
+| Adding or changing a page, list, table, filter, tab strip or overlay in `apps/web` | `docs/agents/ui-coherence.md` (how it looks: `apps/web/DESIGN.md`) |
 | Merging a PR, or deploying to the EU/US droplets | `docs/agents/merge-and-deploy.md` |
 | Bringing up / tearing down a local Docker stack | `docs/agents/local-stacks.md` (per-worktree: `worktree-stack` skill) |
 | Choosing a model or delegating to Codex/Laguna | `docs/agents/model-routing.md` (`delegating-to-codex` skill) |
@@ -34,16 +35,20 @@ Full contract, the six tenancy shapes, and the cascade/export registration table
 
 - API connects as unprivileged `breeze_app`. Every tenant-scoped table has RLS enabled + forced + policies **in the same migration that creates it**. No app-layer-only fallback.
 - **DB context helpers** (`apps/api/src/db/index.ts`): `withDbAccessContext` on the request path; `withSystemDbAccessContext` for background/seeds (call `runOutsideDbContext` first if inside a request). Bare pool in request code is forbidden.
+- **A catch around a query must wrap the query in `withDbTransaction`, with the catch outside it.** Otherwise the failure is rethrown when the request transaction ends, and the caught 4xx or degraded 200 becomes a 500. Raw `SAVEPOINT` does not work with postgres.js, and never start `withDbTransaction` beside siblings in a `Promise.all` (`docs/agents/tenancy-rls.md`).
 - Every composite FK referencing an `org_id` column is `DEFERRABLE INITIALLY IMMEDIATE` (org merge defers constraints).
 - **A new `org_id` table is not done until it is registered** in `CORE_ORG_CASCADE_DELETE_ORDER`, `orgMergeRegistry.ts`, and `CORE_TENANT_EXPORT_POLICY` — plus the device/ticket lists when it has those columns. RLS coverage does not imply cascade coverage. Code review caught this 0/5 times; contract tests 5/5. Grep, don't judge.
 - **Adding a column** to an org-cascade table needs an export-policy classification; any `json`/`jsonb`/`bytea` column is `excludedOpen`.
-- The org-cascade and export-policy suites fail only under **Integration Tests**, never Test API. A stacked PR (base ≠ main) runs no CI: `gh workflow run CI --ref <branch>`.
+- The org-cascade and export-policy suites fail only under **Integration Tests**, never Test API. A plain sibling-based PR outside a native stack runs no CI and requires `gh workflow run CI --ref <branch>` (see [native stacks](docs/agents/stacked-prs.md)).
 
 ### Partner-Wide First (config/policy tables) — epic #2135
 New config-ish tables (policies, templates, rules, windows, baselines) default to `org_id` XOR `partner_id`; `org_id NOT NULL` needs a stated justification in the PR. Org-first designs have needed painful retrofits every time (#1724, #2126–#2129). The 7-step playbook (migration, write gate `canManagePartnerWidePolicies`, SELECT-only partner read branch, config-policy linkage, worker fan-out by device org's partner, tests + UI, repo-wide `<table>.orgId` sweep) is in `docs/agents/tenancy-rls.md`.
 
 ### File Size Guideline
 Aim for files under ~500 lines, by judgment, not as a hard rule. Declarative files (`aiTools*.ts`, schemas) can run longer. Follow the `aiTools*.ts` pattern: a thin hub file plus per-domain files. Split route files by resource and services by domain. Do not proactively split working files just to meet a count.
+
+### Device lists
+Every device list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`); never draw device rows by hand. `no-new-device-tables.test.ts` enforces it.
 
 ### URL State in Components
 Use `window.location.hash` for transient UI state (selected tab, selected list item) — see `DeviceDetails.tsx`, `OrganizationsPage.tsx`. Not query params.
@@ -96,7 +101,7 @@ Delegate exploration, large reads, log/test-output inspection, and reviews; keep
 Multi-wave features are tracked on GitHub (parent issue labeled `feature`, `wave` sub-issues) via the `feature-lifecycle` MCP server and skill; GitHub state is the source of truth, not the plan doc. After `writing-plans` finishes a multi-wave plan: `register_feature` and add `tracking_issue:` to its frontmatter. Starting a wave: `get_feature_status`, branch `feature/<parent#>-<slug>/wave-<subissue#>`, `start_wave`. PR bodies carry `Closes #<sub-issue>`.
 
 ## Testing
-Vitest (API, web, shared), Go `testing` (`go test -race ./...`), Playwright E2E (`data-testid` only). Tests sit alongside source. CI jobs `test-api`, `test-web`, `test-agent` and the 8-shard `integration-test` all block PRs. `pnpm test` does **not** run the RLS/integration contract suites. Scoped-run traps (never `pnpm --filter <pkg> test -- --run <path>`; vitest path filters are substring matches), contract-suite commands and CI job map: **`docs/agents/testing.md`**.
+Vitest (API, web, shared), Go `testing` (`go test -race ./...`), Playwright E2E (`data-testid` only). Tests sit alongside source. CI jobs `test-api`, `test-web`, `test-agent` and the 16-shard `integration-test` all block PRs. `pnpm test` does **not** run the RLS/integration contract suites. Scoped-run traps (never `pnpm --filter <pkg> test -- --run <path>`; vitest path filters are substring matches), contract-suite commands and CI job map: **`docs/agents/testing.md`**.
 
 ## Development Commands
 ```bash
@@ -105,7 +110,7 @@ export DATABASE_URL="postgresql://breeze:breeze@localhost:5432/breeze"
 pnpm db:migrate | db:seed | db:check-drift | db:studio
 cd agent && make run
 ```
-Node is pinned to 22.23.2 (`.nvmrc`). No root typecheck script — typecheck runs via turbo/CI.
+Node is pinned to 22.23.4 (`.nvmrc`). No root typecheck script — typecheck runs via turbo/CI.
 
 **Tear down what you bring up** (`pnpm wt-stack down`, `pnpm test-stack down`, compose `down -v`) and say what you left running — see `docs/agents/local-stacks.md`. Deleting a config file? Sweep compose bind mounts in the same PR (`composeBindMounts.test.ts`).
 

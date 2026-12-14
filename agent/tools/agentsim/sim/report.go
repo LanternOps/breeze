@@ -2,11 +2,12 @@ package sim
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
 
 // ReportSchema identifies the run-report format W0c's perf workflow reads.
@@ -26,6 +27,11 @@ type Report struct {
 	Routes    []RouteReport `json:"routes"`
 	WS        WSReport      `json:"ws"`
 	Commands  CommandReport `json:"commands"`
+
+	// Storm sections (W06): additive, omitted in plain runs.
+	Timeline *TimelineReport `json:"timeline,omitempty"`
+	Pool     *PoolReport     `json:"pool,omitempty"`
+	Storm    *StormReport    `json:"storm,omitempty"`
 }
 
 type RetryReport struct {
@@ -43,9 +49,15 @@ type ReportConfig struct {
 	WSEnabled         bool               `json:"wsEnabled"`
 	AgentVersion      string             `json:"agentVersion"`
 	OSType            string             `json:"osType"`
+	CadenceProfile    string             `json:"cadenceProfile"`
 	CadenceSeconds    map[string]float64 `json:"cadenceSeconds"`
 	CommandsPerMinute float64            `json:"commandsPerMinute"`
 	Retry             RetryReport        `json:"retry"`
+
+	StormFile           string             `json:"stormFile,omitempty"`
+	LegacyRetryFraction float64            `json:"legacyRetryFraction,omitempty"`
+	PreW09Fraction      float64            `json:"preW09Fraction,omitempty"`
+	Gates               map[string]float64 `json:"gates,omitempty"`
 }
 
 type AgentReport struct {
@@ -56,6 +68,8 @@ type AgentReport struct {
 	ReusedFromStore    int `json:"reusedFromStore"`
 	Reenrolled         int `json:"reenrolled"`
 	EnrollFailures     int `json:"enrollFailures"`
+	Legacy             int `json:"legacy,omitempty"` // legacy-retry cohort size (ignores Retry-After)
+	PreW09             int `json:"preW09,omitempty"` // #9145-pacing cohort size (no start jitter, ignores drain hints)
 }
 
 type WindowReport struct {
@@ -135,17 +149,21 @@ func perAgentMinute(n uint64, minutes float64) float64 {
 	return float64(n) / minutes
 }
 
-// onlyNotFound is true when a route was answered and every answer was 404.
-func onlyNotFound(counts map[int]uint64) bool {
-	if counts[http.StatusNotFound] == 0 {
-		return false
-	}
+// onlyBackedOff is true when a route was answered and every answer was one the
+// agent backs off from: 404 (module not loaded), or 503/403 (see
+// workspaceindex.ConfigPollBackoff).
+func onlyBackedOff(counts map[int]uint64) bool {
+	answered := false
 	for code, c := range counts {
-		if c > 0 && code != http.StatusNotFound {
+		if c == 0 {
+			continue
+		}
+		if _, backsOff := workspaceindex.ConfigPollBackoff(code, 0); !backsOff {
 			return false
 		}
+		answered = true
 	}
-	return true
+	return answered
 }
 
 type routeSnapshot struct {
@@ -169,9 +187,10 @@ func (r *Recorder) snapshotRoutes() map[string]routeSnapshot {
 
 // BuildReport freezes the recorder into a report. started is how many agents
 // actually began running.
-func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int) Report {
+// storm is nil for a plain run.
+func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm *StormInputs) Report {
 	routes := rec.snapshotRoutes()
-	model := ExpectedPerAgentMinute(cfg.Cadence, onlyNotFound(routes[RouteCrawlConfig].statusTotal))
+	model := ExpectedPerAgentMinute(cfg.Cadence, onlyBackedOff(routes[RouteCrawlConfig].statusTotal))
 	minutes, onlineAtOpen := rec.agentMinutes(ended)
 
 	windowEnd := rec.WindowClose
@@ -188,14 +207,16 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int) Report
 		Config: ReportConfig{
 			Agents: cfg.Agents, RampPerSecond: cfg.RampPerSecond, DurationSeconds: cfg.Duration.Seconds(),
 			WarmupSeconds: cfg.Warmup.Seconds(), StartMode: cfg.StartMode, WSEnabled: cfg.WSEnabled,
-			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceSeconds: cfg.Cadence.Seconds(),
+			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceProfile: cfg.CadenceProfile, CadenceSeconds: cfg.Cadence.Seconds(),
 			CommandsPerMinute: cfg.Commander.PerMinute,
 			Retry:             RetryReport{MaxRetries: cfg.Retry.MaxRetries, InitialDelaySeconds: cfg.Retry.InitialDelay.Seconds(), MaxDelaySeconds: cfg.Retry.MaxDelay.Seconds()},
+			StormFile:         cfg.StormPath, LegacyRetryFraction: cfg.LegacyRetryFraction, PreW09Fraction: cfg.PreW09Fraction, Gates: cfg.Gates.asMap(),
 		},
 		Agents: AgentReport{
 			Configured: cfg.Agents, Started: started, OnlineAtWindowOpen: onlineAtOpen,
 			EnrolledThisRun: int(rec.enrolled.Load()), ReusedFromStore: int(rec.reused.Load()),
 			Reenrolled: int(rec.reenrolled.Load()), EnrollFailures: int(rec.enrollFailed.Load()),
+			Legacy: legacyCount(&cfg), PreW09: preW09Count(&cfg),
 		},
 		Window: WindowReport{Start: rec.WindowOpen.UTC(), End: windowEnd.UTC(), Seconds: seconds, AgentMinutes: minutes},
 	}
@@ -256,6 +277,27 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int) Report
 		ResultsSent: copyCounts(rec.resVia),
 	}
 	rec.mu.Unlock()
+
+	if t := rec.Timeline(); t != nil {
+		runEndS := ended.Sub(rec.Start).Seconds()
+		var buckets []Bucket
+		for _, b := range t.Buckets() {
+			if b.T <= runEndS { // the run's own length, not the allocated tail
+				buckets = append(buckets, b)
+			}
+		}
+		rep.Timeline = &TimelineReport{StepSeconds: t.Step().Seconds(), Buckets: buckets}
+	}
+	if storm != nil && storm.Sampled {
+		samples := storm.Samples
+		if samples == nil {
+			samples = []PoolSample{}
+		}
+		rep.Pool = &PoolReport{IntervalSeconds: cfg.ScrapeInterval.Seconds(), URL: storm.URL, Samples: samples}
+	}
+	if storm != nil && cfg.Storm != nil {
+		rep.Storm = buildStorm(rec, cfg, ended, storm)
+	}
 	return rep
 }
 

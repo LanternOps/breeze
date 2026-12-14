@@ -106,6 +106,24 @@ type RollbackSwapArtifact struct {
 
 type RollbackSwapSet struct {
 	DirectiveID string
-	JournalPath string
-	Artifacts   []RollbackSwapArtifact
+	// DirectiveDigest is the digest of the verified directive's signed bytes.
+	// The journal records it, and recovery acts on the journal only when it
+	// matches the directive verified again at that time.
+	DirectiveDigest string
+	JournalPath     string
+	Artifacts       []RollbackSwapArtifact
+}
+
+// RollbackJournalBinding is what the agent knows about a swap independently
+// of the journal file: the verified directive it belongs to and the live
+// path of each of the directive's components on this machine. Every
+// operation that reads a journal back (recover, commit, the Windows restart
+// helper) acts on it only when it matches.
+type RollbackJournalBinding struct {
+	DirectiveID     string
+	DirectiveDigest string
+	ComponentPaths  map[RollbackComponent]string
+	// Components lists the directive's components in its signed order, the
+	// order the swap writes them to the journal.
+	Components []RollbackComponent
 }

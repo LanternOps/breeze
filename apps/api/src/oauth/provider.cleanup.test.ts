@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { db } from '../db';
 import {
   oauthAuthorizationCodes,
@@ -14,9 +16,15 @@ import {
   DCR_STALE_CLIENT_TTL_MS,
   OAUTH_LIFECYCLE_ROW_RETENTION_MS,
 } from './provider';
+import * as providerModule from './provider';
 
 vi.mock('../db', () => ({
   db: { delete: vi.fn() },
+}));
+
+const { pruneInCtidBatchesMock } = vi.hoisted(() => ({ pruneInCtidBatchesMock: vi.fn() }));
+vi.mock('../jobs/retentionBatch', () => ({
+  pruneInCtidBatches: (...args: unknown[]) => pruneInCtidBatchesMock(...args),
 }));
 
 const deleteMock = vi.mocked(db.delete);
@@ -84,10 +92,31 @@ describe('OAuth cleanup helpers', () => {
 
     expect(deleteMock).toHaveBeenCalledWith(oauthClients);
     const predicateSql = collectSqlStrings(staleDelete.where.mock.calls[0]![0]);
-    expect((predicateSql.match(/NOT EXISTS/g) ?? [])).toHaveLength(4);
-    expect((predicateSql.match(/SELECT 1/g) ?? [])).toHaveLength(4);
+    expect((predicateSql.match(/NOT EXISTS/g) ?? [])).toHaveLength(6);
+    expect((predicateSql.match(/SELECT 1/g) ?? [])).toHaveLength(6);
     expect((predicateSql.match(/>=/g) ?? [])).toHaveLength(3);
     expect(predicateSql).toContain('IS NULL');
+  });
+
+  // B-W03 (#6157, D-B20): a stable CIMD URL must not erase its own disable or
+  // org blocks by ageing out and re-materialising, and an approval_requests
+  // reference (FK without ON DELETE) would fail the whole delete.
+  it('cleanup never deletes a disabled client, one with org blocks, or one referenced by an approval request', async () => {
+    const staleDelete = queueDeleteReturning([]);
+    await cleanupStaleOauthClients(new Date('2026-05-02T12:00:00.000Z'));
+    const predicate = staleDelete.where.mock.calls[0]![0];
+    // Render the real SQL so a flipped NOT EXISTS / AND→OR fails here.
+    const rendered = new PgDialect().sqlToQuery(predicate as SQL).sql.replace(/\s+/g, ' ');
+    expect(rendered).toMatch(/^\(.* and .*\)$/);
+    expect(rendered).not.toMatch(/ or "oauth_clients"\."disabled_at"/);
+    expect(rendered).toContain('"oauth_clients"."disabled_at" is null');
+    expect(rendered).toContain(
+      'NOT EXISTS ( SELECT 1 FROM "oauth_client_blocks" WHERE "oauth_client_blocks"."client_id" = "oauth_clients"."id" )',
+    );
+    expect(rendered).toContain(
+      'NOT EXISTS ( SELECT 1 FROM "approval_requests" WHERE "approval_requests"."requesting_client_id" = "oauth_clients"."id" )',
+    );
+    expect(rendered).not.toMatch(/(?<!NOT )EXISTS \( SELECT 1 FROM "(oauth_client_blocks|approval_requests)"/);
   });
 
   // #5610: the age test must accept a client that WAS used once but not since
@@ -137,5 +166,29 @@ describe('OAuth cleanup helpers', () => {
     expect(collectSqlStrings(deletes[4]!.where.mock.calls[0]![0])).toContain('IS NOT NULL');
     expect(deletes.every((d) => d.returning.mock.calls.length === 1)).toBe(true);
     expect(expectedCutoff.toISOString()).toBe('2026-04-25T12:00:00.000Z');
+  });
+
+  it('removes interaction rows already past their expiry in bounded batches, with no retention', async () => {
+    const cleanupInteractions = (providerModule as unknown as {
+      cleanupExpiredOauthInteractions: (now?: Date) => Promise<{ deleted: number; batches: number; hasMore: boolean }>;
+    }).cleanupExpiredOauthInteractions;
+    pruneInCtidBatchesMock.mockResolvedValueOnce({ deleted: 7, batches: 1, hasMore: false });
+    const now = new Date('2026-05-02T12:00:00.000Z');
+
+    await expect(cleanupInteractions(now)).resolves.toEqual({ deleted: 7, batches: 1, hasMore: false });
+
+    // One bounded ctid batch at a time, each in its own transaction, with a
+    // per-run cap; never one unbounded DELETE returning every id.
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(pruneInCtidBatchesMock).toHaveBeenCalledTimes(1);
+    const options = pruneInCtidBatchesMock.mock.calls[0]![0] as {
+      table: string; where: SQL; batchSize: number; maxBatches: number; label: string;
+    };
+    expect(options.table).toBe('oauth_interactions');
+    expect(options.batchSize).toBe(5000);
+    expect(options.maxBatches).toBe(20);
+    const rendered = new PgDialect().sqlToQuery(options.where);
+    expect(rendered.sql).toMatch(/expires_at\s*<\s*\$1::timestamptz/);
+    expect(rendered.params).toEqual([now.toISOString()]);
   });
 });

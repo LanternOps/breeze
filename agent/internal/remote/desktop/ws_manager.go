@@ -98,7 +98,7 @@ func (m *WsSessionManager) StartSession(id string, displayIndex int, config Stre
 
 	// Create input handler
 	if m.newCapturer == nil {
-		inputHandler = NewInputHandler("user_session")
+		inputHandler = NewSafeInput(NewInputHandler("user_session"), id)
 	}
 
 	// Create and start session
@@ -139,6 +139,15 @@ func (m *WsSessionManager) IsCurrent(id string, stream *WsStreamSession) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.sessions[id] == stream
+}
+
+// HasSession reports whether a stream is running under id (#10316: the
+// agent's banner sweep asks before hiding a session's banner).
+func (m *WsSessionManager) HasSession(id string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, ok := m.sessions[id]
+	return ok
 }
 
 // StopSession stops and removes a session. It holds the manager lock through

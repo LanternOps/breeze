@@ -3,9 +3,20 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DRPlanGroupCard, { DR_STEP_TYPES, type DRGroupForm } from './DRPlanGroupCard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
+
+// Two step types belong to hidden features in the feature maturity registry
+// (vm_restore_from_backup, vm_instant_boot). Every test previews both unless it says otherwise.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 const makeJsonResponse = (payload: unknown): Response =>
   ({ ok: true, status: 200, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -64,18 +75,18 @@ describe('DRPlanGroupCard step type', () => {
     const values = Array.from(select.options).map((option) => option.value);
     expect(values).toEqual(['', ...DR_STEP_TYPES]);
     expect(DR_STEP_TYPES).toEqual([
-      'VM_RESTORE_FROM_BACKUP',
-      'VM_INSTANT_BOOT',
-      'HYPERV_RESTORE',
-      'MSSQL_RESTORE',
-      'BMR_RECOVER',
+      'vm_restore_from_backup',
+      'vm_instant_boot',
+      'hyperv_restore',
+      'mssql_restore',
+      'bmr_recover',
       'BARE_METAL_REBUILD',
     ]);
   });
 
   it('defaults the select to the loaded group step type and hides rebuild fields for other types', () => {
-    renderCard(makeGroup({ stepType: 'HYPERV_RESTORE' }));
-    expect((screen.getByTestId('dr-group-step-type') as HTMLSelectElement).value).toBe('HYPERV_RESTORE');
+    renderCard(makeGroup({ stepType: 'hyperv_restore' }));
+    expect((screen.getByTestId('dr-group-step-type') as HTMLSelectElement).value).toBe('hyperv_restore');
     expect(screen.queryByTestId('dr-group-rebuild-options')).toBeNull();
   });
 
@@ -177,4 +188,41 @@ describe('DRPlanGroupCard rebuild host platform (W06d)', () => {
     fireEvent.change(screen.getByTestId('dr-group-rebuild-host-os'), { target: { value: 'windows' } });
     expect(await screen.findByTestId('dr-group-rebuild-output-dir-os-mismatch')).toBeInTheDocument();
   });
+});
+
+describe('DRPlanGroupCard step types of hidden features', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [],
+      page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' },
+    }));
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+  });
+
+  it('offers neither vm_restore_from_backup nor vm_instant_boot while both are hidden', () => {
+    renderCard(makeGroup());
+    const values = Array.from((screen.getByTestId('dr-group-step-type') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toEqual(['', 'hyperv_restore', 'mssql_restore', 'bmr_recover', 'BARE_METAL_REBUILD']);
+  });
+
+  it('offers only the previewed one when one of the two is previewed', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_instant_boot'] });
+    renderCard(makeGroup());
+    const values = Array.from((screen.getByTestId('dr-group-step-type') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toContain('vm_instant_boot');
+    expect(values).not.toContain('vm_restore_from_backup');
+  });
+
+  it.each(['vm_restore_from_backup', 'vm_instant_boot'] as const)(
+    'keeps a group saved with %s showing its step type as the selected option',
+    (stepType) => {
+      renderCard(makeGroup({ stepType }));
+      const select = screen.getByTestId('dr-group-step-type') as HTMLSelectElement;
+      expect(select.value).toBe(stepType);
+      const option = Array.from(select.options).find((o) => o.value === stepType);
+      expect(option?.textContent).toBeTruthy();
+      expect(option?.textContent).not.toBe(stepType);
+    },
+  );
 });

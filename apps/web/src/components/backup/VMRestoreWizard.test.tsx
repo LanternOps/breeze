@@ -1,12 +1,14 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VMRestoreWizard from './VMRestoreWizard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  restoreAccessTokenFromCookie: vi.fn(async () => true),
 }));
 
 // runAction routes every outcome through the Toast singleton.
@@ -24,6 +26,16 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+// Full (Hyper-V) restore and instant boot are hidden features in the feature
+// maturity registry. Every test previews both unless it says otherwise.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 describe('VMRestoreWizard', () => {
   beforeEach(() => {
@@ -150,13 +162,13 @@ describe('VMRestoreWizard', () => {
     expect(screen.getAllByTestId('snapshot-integrity-badge').map((el) => el.textContent)).toEqual(['Checking']);
   });
 
-  it('renders alpha banner', async () => {
+  it('renders the Beta banner', async () => {
     render(<VMRestoreWizard />);
 
     await screen.findByText('VM Restore Wizard');
-    expect(
-      screen.getByText(/Restoring backups as Hyper-V VMs and Instant Boot are in early access/i)
-    ).toBeTruthy();
+    expect(screen.getByTestId('maturity-badge-backup_vm_restore_new').textContent).toMatch(
+      /Restoring backups as Hyper-V VMs and Instant Boot are in early access/i
+    );
   });
 
   it('prefills VM specs from the estimate and submits the nested VM restore payload', async () => {
@@ -339,6 +351,98 @@ describe('VMRestoreWizard', () => {
     expect(bodies[0]).not.toHaveProperty('confirmUnattestedRestore');
     expect(bodies[1]).toMatchObject({ snapshotId: 'snapshot-1', vmName: 'Instant VM', confirmUnattestedRestore: true });
     await waitFor(() => expect(screen.queryByTestId('unattested-restore-stepup')).toBeNull());
+  });
+
+  it('sends a user without a second factor to set one up before an instant boot, and Retry resubmits it', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let posts = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/backup/restore/instant-boot') {
+        posts += 1;
+        if (posts === 1) {
+          return makeJsonResponse({
+            error: 'Enroll a second factor to confirm this restore.',
+            code: 'MFA_ENROLLMENT_REQUIRED',
+            stepUp: {
+              operation: 'backup_unattested_restore',
+              method: 'enroll',
+              reason: 'producer_only_other_target',
+              resource: { snapshotId: 'snapshot-1', targetDeviceId: 'device-1', commandType: 'vm_instant_boot' },
+            },
+          }, false, 403);
+        }
+      }
+      return base(input, init);
+    });
+
+    render(<VMRestoreWizard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+    fireEvent.change(screen.getByLabelText(/VM Name/i), { target: { value: 'Instant VM' } });
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Instant Boot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Instant Boot/i }));
+
+    const prompt = await screen.findByTestId('unattested-restore-stepup');
+    expect(prompt.textContent).toMatch(/only the original device can check/i);
+    expect(screen.getByTestId('unattested-restore-stepup-enroll').getAttribute('href')).toBe('/settings/profile');
+    expect(screen.queryByTestId('unattested-restore-stepup-confirm')).toBeNull();
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+
+    fireEvent.click(screen.getByTestId('unattested-restore-stepup-retry'));
+    await waitFor(() => expect(posts).toBe(2));
+    const bodies = fetchMock.mock.calls
+      .filter(([url]) => url === '/backup/restore/instant-boot')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[1]).not.toHaveProperty('stepUpGrant');
+    await waitFor(() => expect(screen.queryByTestId('unattested-restore-stepup')).toBeNull());
+  });
+
+  it('a Retry that fails keeps the set-up link and Retry visible; nothing was restored', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let posts = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/backup/restore/instant-boot') {
+        posts += 1;
+        if (posts === 1) {
+          return makeJsonResponse({
+            error: 'Enroll a second factor to confirm this restore.',
+            code: 'MFA_ENROLLMENT_REQUIRED',
+            stepUp: {
+              operation: 'backup_unattested_restore',
+              method: 'enroll',
+              reason: 'producer_only_other_target',
+              resource: { snapshotId: 'snapshot-1', targetDeviceId: 'device-1', commandType: 'vm_instant_boot' },
+            },
+          }, false, 403);
+        }
+        return makeJsonResponse({ error: 'Instant boot service unavailable' }, false, 500);
+      }
+      return base(input, init);
+    });
+
+    render(<VMRestoreWizard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+    fireEvent.change(screen.getByLabelText(/VM Name/i), { target: { value: 'Instant VM' } });
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Instant Boot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Instant Boot/i }));
+    await screen.findByTestId('unattested-restore-stepup-enroll');
+
+    fireEvent.click(screen.getByTestId('unattested-restore-stepup-retry'));
+    await waitFor(() => expect(posts).toBe(2));
+    await waitFor(() => expect(screen.getByTestId('unattested-restore-stepup-retry')).not.toBeDisabled());
+    expect(screen.getByTestId('unattested-restore-stepup-enroll')).toBeTruthy();
+    expect(await screen.findByText('Instant boot service unavailable')).toBeTruthy();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
   it('does not offer the rebuild engine for a snapshot without a layout manifest', async () => {
@@ -682,5 +786,145 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
     const radio = (await screen.findByRole('radio', { name: /hv-rebuild-01/i })) as HTMLInputElement;
     expect(radio.checked).toBe(false);
     expect(screen.queryByRole('radio', { name: /^rebuild-01/i })).toBeNull();
+  });
+});
+
+describe('VMRestoreWizard — hidden restore modes (feature maturity registry)', () => {
+  const plainSnapshot = { id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: '2026-03-28T10:00:00Z' };
+  const wholeMachine = { id: 'snapshot-linux', label: 'Linux Server Snapshot', layoutManifestKey: 'k', layoutPlatform: 'linux', bareMetalRestorable: true };
+
+  function mockWithSnapshots(snapshots: unknown[]) {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/snapshots') return makeJsonResponse({ data: snapshots });
+      if (url.startsWith('/devices/options?')) {
+        return makeJsonResponse({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
+      }
+      return makeJsonResponse({});
+    });
+  }
+
+  const preview = (previewFeatures: string[]) =>
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: previewFeatures as never });
+  const pills = () => screen.getAllByRole('button', { name: /^\d\. / }).map((b) => b.textContent);
+  const restoreCalls = () =>
+    fetchMock.mock.calls.filter(([url]) => url === '/backup/restore/as-vm' || url === '/backup/restore/instant-boot');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('both hidden, snapshot not rebuild-eligible: no mode is offered, an empty state shows, and nothing is submitted', async () => {
+    preview([]);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+    expect(pills()).toEqual(['1. Snapshot', '2. Mode']);
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+
+    expect(screen.queryByRole('button', { name: /^Full Restore/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Instant Boot/i })).toBeNull();
+    expect(screen.queryByTestId('vm-restore-engine-rebuild')).toBeNull();
+    expect(screen.getByTestId('vm-restore-no-mode')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Start/i })).toBeNull();
+    expect(screen.queryByTestId('maturity-badge-backup_vm_restore_new')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(restoreCalls()).toEqual([]);
+  });
+
+  it('both hidden, whole-machine snapshot: only the rebuild engine is offered, and it is the default', async () => {
+    preview([]);
+    mockWithSnapshots([wholeMachine, plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
+    expect(pills()).toEqual(['1. Snapshot', '2. Mode', '3. VM Specs', '4. Review']);
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    expect(screen.getByTestId('vm-restore-engine-rebuild')).toBeTruthy();
+    expect(screen.getByTestId('vm-restore-rebuild-host-picker')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Full Restore/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Instant Boot/i })).toBeNull();
+
+    // A snapshot the rebuild engine cannot take never falls back to a hidden mode.
+    fireEvent.click(screen.getByRole('button', { name: /1\. Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Nightly Snapshot/i }));
+    expect(pills()).toEqual(['1. Snapshot', '2. Mode']);
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    expect(screen.getByTestId('vm-restore-no-mode')).toBeTruthy();
+    expect(restoreCalls()).toEqual([]);
+  });
+
+  it('only full restore previewed: Full Restore is offered and the default, Instant Boot is not', async () => {
+    preview(['backup_vm_restore_new']);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+    expect(pills()).toEqual(['1. Snapshot', '2. Mode', '3. Target Host', '4. VM Specs', '5. VM Name', '6. Review']);
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    expect(screen.getByRole('button', { name: /^Full Restore/i }).className).toContain('border-primary');
+    expect(screen.queryByRole('button', { name: /^Instant Boot/i })).toBeNull();
+    expect(screen.queryByTestId('vm-restore-no-mode')).toBeNull();
+    expect(screen.getByTestId('maturity-badge-backup_vm_restore_new')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    expect(screen.getByRole('button', { name: /Start Full Restore/i })).toBeTruthy();
+  });
+
+  it('keeps the mode in effect when the step leaves Mode, even if /config answers later', async () => {
+    // /config still pending: only the rebuild engine is available, so it is the default.
+    const realLoad = useFeaturesStore.getState().load;
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [], load: async () => {} });
+    try {
+      mockWithSnapshots([wholeMachine]);
+      render(<VMRestoreWizard />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
+      fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+      expect(screen.getByTestId('vm-restore-engine-rebuild').className).toContain('border-primary');
+      fireEvent.click(screen.getByRole('button', { name: /4\. Review/i }));
+      expect(screen.getByRole('button', { name: /Start Rebuild/i })).toBeTruthy();
+
+      // /config answers and previews Full Restore: the Review step must not switch engines.
+      act(() => {
+        useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_vm_restore_new'] as never });
+      });
+      expect(screen.getByRole('button', { name: /Start Rebuild/i })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Start Full Restore/i })).toBeNull();
+    } finally {
+      useFeaturesStore.setState({ load: realLoad });
+    }
+  });
+
+  it('subtitle does not mention instant boot while it is not previewed', async () => {
+    preview(['backup_vm_restore_new']);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    await screen.findByRole('button', { name: /Nightly Snapshot/i });
+    expect(screen.getByText('Restore a backup as a Hyper-V virtual machine.')).toBeTruthy();
+    expect(screen.queryByText('Restore a backup as a Hyper-V virtual machine or instant boot.')).toBeNull();
+  });
+
+  it('subtitle mentions instant boot while it is previewed', async () => {
+    preview(['backup_vm_restore_new', 'backup_instant_boot']);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    await screen.findByRole('button', { name: /Nightly Snapshot/i });
+    expect(screen.getByText('Restore a backup as a Hyper-V virtual machine or instant boot.')).toBeTruthy();
+  });
+
+  it('only instant boot previewed: Instant Boot is offered and the default, Full Restore is not', async () => {
+    preview(['backup_instant_boot']);
+    mockWithSnapshots([plainSnapshot]);
+    render(<VMRestoreWizard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+    expect(screen.getByRole('button', { name: /^Instant Boot/i }).className).toContain('border-primary');
+    expect(screen.queryByRole('button', { name: /^Full Restore/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    expect(screen.getByRole('button', { name: /Start Instant Boot/i })).toBeTruthy();
   });
 });

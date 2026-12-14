@@ -28,6 +28,69 @@ interface SelfManagedRoute {
 }
 
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
+  // Human override of a failed script review (#10954). The proposal claim, the
+  // audit row and the execution rows must all COMMIT before any command is sent
+  // (#7103: an agent can otherwise answer a row the result path cannot see).
+  { method: 'POST', pattern: /^\/api\/v1\/ai\/script-proposals\/[0-9a-f-]{36}\/override-run\/?$/i },
+  // YARA rule test upload (#6263 W04-2): the sandboxed `breeze-yarac match`
+  // child runs up to 30 s; inside the request transaction it would pin a
+  // pooled connection idle-in-transaction (#1105). The handler reads the set
+  // in a short caller-scoped context and audits afterwards.
+  { method: 'POST', pattern: /^\/api\/v1\/security\/yara\/rule-sets\/[0-9a-f-]{36}\/test\/?$/i },
+  // IOC sweep create and cancel (#6263 W05-6): the per-user create limiter
+  // is a Redis round-trip that must precede any DB context (#1105); the
+  // service then takes its own caller-scoped transaction (per-org advisory
+  // locks, FOR UPDATE on the sweep) and audits + enqueues the pump only
+  // after it commits. Preview and the reads keep the request's context.
+  { method: 'POST', pattern: /^\/api\/v1\/security\/sweeps\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/security\/sweeps\/[0-9a-f-]{36}\/cancel\/?$/i },
+  { method: 'POST', pattern: /^\/api\/v1\/security\/sweeps\/groups\/[0-9a-f-]{36}\/cancel\/?$/i },
+  // Scan now and the scan cancel (#10057 gap 2): the Scan now row must COMMIT
+  // before its claim job is enqueued (a job that ran first would not see it),
+  // so the service owns its caller-scoped transaction; the cancel does the
+  // same so its CAS and the command-cancel propagation are one short unit.
+  { method: 'POST', pattern: /^\/api\/v1\/security\/scan\/[0-9a-f-]{36}\/?$/i },
+  // Run vendor updates (#11065 W04): the dispatch seam commits the run on its own
+  // connection and only then pushes it to the socket. Under a request transaction
+  // the handler would hold one pooled connection while waiting for a second
+  // (#1105). The handler reads the device in a short caller-scoped context.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[0-9a-f-]{36}\/oem-updates\/run\/?$/i },
+  { method: 'POST', pattern: /^\/api\/v1\/security\/scans\/[0-9a-f-]{36}\/cancel\/?$/i },
+  // Connection tests and probes against a provider or a caller-supplied URL:
+  // the handler reads in a short caller-scoped context and makes the outbound
+  // call with no transaction held, so waiting on the other host holds no
+  // pooled database connection.
+  { method: 'POST', pattern: /^\/api\/v1\/google\/connection\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/(?:connect|test)\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/unifi\/hosts\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
+  // Catalog image import downloads a caller-supplied URL between a short
+  // ownership read and a short image write.
+  { method: 'POST', pattern: /^\/api\/v1\/catalog\/[0-9a-f-]{36}\/image\/from-url\/?$/i },
+  // Quote image upload or copy-from-URL: same shape (short read, download with
+  // nothing held, short write).
+  { method: 'POST', pattern: /^\/api\/v1\/quotes\/[0-9a-f-]{36}\/images\/?$/i },
+  // Quick Support end waits on the agent relay twice (the self-destruct
+  // command, then the socket close). The handler reads the session in a short
+  // caller-scoped context; endSupportSession opens its own short contexts.
+  { method: 'POST', pattern: /^\/api\/v1\/remote\/support-sessions\/[0-9a-f-]{36}\/end\/?$/i },
+  // Customer domain ownership check: a DNS (or HTTPS) lookup of the domain
+  // between short reads; the verification service owns its own contexts.
+  { method: 'POST', pattern: /^\/api\/v1\/orgs\/organizations\/[^/]+\/customer-domains\/[^/]+\/verification\/check\/?$/ },
+  // Trust Center publish and unpublish (#9087, spec trust-center §7 "live when
+  // the toast says so"): the publish must COMMIT before the serving set is
+  // reconciled against the DB, and the response waits for that reconcile.
+  // Under the request transaction the reconcile would read the pre-publish
+  // rows. The handler runs its DB work in one caller-scoped context, then
+  // reconciles with no context held.
+  { method: 'POST', pattern: /^\/api\/v1\/orgs\/[^/]+\/trust-page\/publish\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/orgs\/[^/]+\/trust-page\/unpublish\/?$/ },
+  // Billing portal session and support message: forwarded to the billing
+  // service. The support handler reads the sender in a short caller-scoped
+  // context; the portal handler does no DB work of its own.
+  { method: 'POST', pattern: /^\/api\/v1\/billing\/portal\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/support\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/invoices\/[^/]+\/autopay\/charge-now\/?$/ },
   // Autopay routes own short authorized contexts; no outer request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/billing\/autopay\/?$/ },
@@ -111,6 +174,18 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // asserts no DB context is held across that call.
   { method: 'POST', pattern: /^\/api\/v1\/portal\/invoices\/[^/]+\/autopay-confirmation\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/invoices\/public\/[^/]+\/autopay-confirmation\/?$/ },
+  // #9585: customer-portal invoice detail and PDF. Branding, online-payment
+  // availability, the autopay offers and an on-demand render's partner row are
+  // partner-axis reads, each in a system context of its own; under the portal
+  // request transaction each took a SECOND pooled connection while the first sat
+  // idle (the #9446/#9454 lock-queue stall). The handlers open their own org
+  // transactions with the middleware's exact scope (portalOrgDbAccessContext) and
+  // run the system reads with none open. HEAD runs the GET handler (Hono), so it
+  // must opt out with it.
+  { method: 'GET', pattern: /^\/api\/v1\/portal\/invoices\/[^/]+\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/portal\/invoices\/[^/]+\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/portal\/invoices\/[^/]+\/pdf\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/portal\/invoices\/[^/]+\/pdf\/?$/ },
   // #6175 Network Visibility overview. Portal auth has already resolved the
   // owning partner, so the handler opens one org-scoped context with
   // currentPartnerId populated for SELECT-only partner-wide network_monitors
@@ -119,6 +194,22 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // #5861 PR 2: the per-asset list opens the same org-scoped context as the
   // overview, so it must opt out of the portal request transaction too.
   { method: 'GET', pattern: /^\/api\/v1\/portal\/network\/assets\/?$/ },
+  // CPEV-W2: the site filter options and the per-site health summary open the
+  // same org-scoped context (with currentPartnerId) as the overview, so they
+  // opt out too; otherwise the portal auth context (currentPartnerId null)
+  // wins and the handler's own context never takes effect.
+  { method: 'GET', pattern: /^\/api\/v1\/portal\/network\/sites\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/portal\/network\/sites\/health\/?$/ },
+  // #8973 W4 Gate B1: portal ticket create. portalTicketsEnabledMiddleware
+  // opens one org-scoped context with currentPartnerId (the validated owning
+  // partner) BEFORE its enable_tickets read, so createTicket's business-calendar
+  // resolver can read a partner-wide default through the SELECT-only branch.
+  // Every other portal ticket route keeps the generic request transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/portal\/tickets\/?$/ },
+  // #8973 W4 D12 apply-revision: walks open tickets in 500-row chunks, each
+  // in its own short caller-scoped transaction (FOR UPDATE SKIP LOCKED), so
+  // no request transaction holds every touched ticket's row lock to the end.
+  { method: 'POST', pattern: /^\/api\/v1\/business-calendars\/[0-9a-f-]{36}\/apply-revision\/?$/i },
   // Stripe key verification — savePartnerStripeKey calls accounts.retrieve.
   { method: 'POST', pattern: /^\/api\/v1\/partner\/stripe-connect\/key\/?$/ },
   // Stripe cache lazy refresh — getPartnerStripeAccountSnapshot may call accounts.retrieve.
@@ -212,6 +303,24 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // enqueues, so it keeps the ambient transaction (same call as
   // `quotes/bulk-send`).
   { method: 'POST', pattern: /^\/api\/v1\/devices\/bulk\/restore\/?$/ },
+  // Wake prepares each attempt + relay command in runBulkIsolated, then sends
+  // after that device commits (#7103/#7109). An ambient batch transaction
+  // would hide the rows from a fast relay result. Non-wake commands retain
+  // one explicit withAuthDbAccessContext around the whole branch.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/bulk\/commands\/?$/ },
+  // Same reasoning for a single wake. The other command types run in one
+  // explicit withAuthDbAccessContext, as they did under the request transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/commands\/?$/ },
+  // Auto-update persists in a short caller-scoped context and awaits the
+  // deferred delivery after commit, like the manual command route.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/auto-update\/?$/ },
+  // #9796 bulk site move — same connection-hold reason as bulk restore. `runBulkIsolated` moves
+  // each device (row lock + guarded UPDATE + denormalized rewrite) in its own short RLS
+  // transaction, up to BULK_SITE_MOVE_CAP. Under the ambient request transaction every row lock
+  // would be held until the last device finished, and a Postgres error late in the batch would
+  // roll back every move already reported `moved`. The handler's whole-batch pre-read opens its
+  // own caller-scoped context too.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/bulk\/site\/?$/ },
   // Parked-device assignment. Each assignment runs in its own short system
   // transaction (one per device for a bulk batch of up to 50), and the list
   // opens its own system read. Under the ambient request transaction every one
@@ -225,11 +334,33 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
+  // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
+  // its own system context and then run one system transaction (holding-area
+  // lock, step-up consumption); revoke commits the revocation and then runs
+  // the per-device expiry transactions; the list is a partner-scoped system
+  // read. Under the ambient request transaction each would pin a second
+  // pooled connection while the request's sat idle (#1105).
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/rotate\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/revoke\/?$/ },
+  // Reinstall reattach (#8318 wave 2-2). The request reads Redis (target
+  // liveness) before any lock, then runs one system transaction that holds the
+  // holding-area lock and both device rows while it consumes the step-up grant
+  // (Redis GETDEL); the candidates read is a partner-wide system read. Under
+  // the ambient request transaction each would pin a second pooled connection
+  // while the request's sat idle (#1105).
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/reattach\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/devices\/[^/]+\/reinstall-candidates\/?$/ },
+  // #8318 wave T2: accepting or dismissing a held TPM key change runs one
+  // system transaction that holds the device row while it consumes the
+  // step-up grant (Redis GETDEL), as the reattach request does.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/tpm-baseline\/mismatch\/?$/ },
   // PR3 (SSO/OIDC) — the three provider routes that run OIDC discovery
-  // (`discoverOIDCConfig` → `safeFetch`, up to OIDC_FETCH_TIMEOUT_MS = 10s
+  // (`discoverOIDCConfig` → `safeFetch`, up to OIDC_FETCH_DEADLINE_MS = 30s
   // against a TENANT-CONTROLLED issuer host). Held inside the request
   // transaction, a tenant admin pointing `issuer` at a blackholed host pins a
-  // pooled connection idle-in-transaction for 10s per call, on unrate-limited
+  // pooled connection idle-in-transaction for up to 30s per call, on unrate-limited
   // routes, against a 25-connection prod pool — tenant-triggerable pool
   // starvation for every tenant (#1105 class). The handlers wrap each DB op in
   // its own short `withDbAccessContext(dbAccessContextFromAuth(auth), …)` block
@@ -301,6 +432,14 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // refuses a held context; the handlers run their reads in short
   // withAuthDbAccessContext phases and call it with none held.
   { method: 'POST', pattern: /^\/api\/v1\/remediation-suggestions\/(?:generate|research)\/?$/ },
+  // #7943 — AI agents manual-run trigger. Admission
+  // (createAndEnqueueAgentRun) opens its own system transaction(s) and
+  // enqueues the BullMQ job after they commit; under the ambient request
+  // transaction each click pinned a second pooled connection for the whole
+  // admission (#2417 / #6671). The handler runs its agent + device
+  // authorization reads in one short withAuthDbAccessContext and admits with
+  // none held. GET on the same path (the run list) keeps the ambient tx.
+  { method: 'POST', pattern: /^\/api\/v1\/ai\/agents\/[^/]+\/runs\/?$/ },
   // #7347 — manual automation trigger (both spellings). The handler inserts the
   // automation_runs row and enqueues `execute-run`, which the automation worker
   // loads on its own connection. Under the ambient request transaction a fast
@@ -352,6 +491,25 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // blocks (see withAuthDbAccessContext in middleware/auth.ts) and runs the HTTP call
   // between them.
   { method: 'POST', pattern: /^\/api\/v1\/psa\/connections\/[^/]+\/test\/?$/ },
+  // Ticket import sources and runs (#8313 W4, spec 2026-10-19 §5.6–§5.7).
+  // Create, edit and preflight call the module's connect (and catalog)
+  // against a TENANT-CONTROLLED base URL through safeFetch, which refuses to
+  // run inside a held DB context; each handler reads and writes in short
+  // withAuthDbAccessContext blocks around the call. Starting a run commits
+  // the run row before enqueueing its first slice, or the worker could take
+  // the job before the row is visible.
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/?$/ },
+  { method: 'PATCH', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/preflight\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/runs\/?$/ },
+  // Removing a source's created contacts (#8313 W4b, spec §5.13): one short
+  // transaction per contact, each under its own locks, so a batch of 500
+  // holds no lock (source, org, contacts) across the whole batch.
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/created-contacts\/remove\/?$/ },
+  // Naming the report's source people (#8313 W6, spec §5.10) calls the
+  // module against the tenant-controlled base URL through safeFetch, which
+  // refuses to run inside a held DB context.
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/source-users\/resolve\/?$/ },
   // PSA company import (#3246), both halves.
   //
   // PREVIEW walks the PSA's own pagination — up to PSA_COMPANY_LIST_CAP/100
@@ -371,6 +529,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // blocks and do everything else outside any context.
   { method: 'POST', pattern: /^\/api\/v1\/psa\/connections\/[^/]+\/import\/preview\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/psa\/connections\/[^/]+\/import\/?$/ },
+  // PSA alert-ticket pickers (#10499 W2-A): up to three live PSA listings
+  // (boards, priorities, a board's statuses) at the 20s psaFetch timeout
+  // against a TENANT-CONTROLLED baseUrl — the same #1105 shape as /test. The
+  // handler reads the connection in a short withAuthDbAccessContext block and
+  // calls the PSA outside any context. The config GET/PUT stay ambient.
+  { method: 'GET', pattern: /^\/api\/v1\/psa\/connections\/[^/]+\/alert-ticketing\/options\/?$/ },
   // Live agent session listing — the handler issues a `list_sessions` command to
   // the agent and awaits the round-trip for up to LIST_SESSIONS_TIMEOUT_MS (10s).
   // That await is a network wait on a customer device, not a DB operation, so
@@ -417,6 +581,25 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // for the length of the accept. The handler opens its own short
   // withAuthDbAccessContext for the org-scoped lookup instead.
   { method: 'POST', pattern: /^\/api\/v1\/quotes\/[^/]+\/accept-on-behalf\/?$/ },
+  // Record signed agreement (#8865 W1c) — the agreement counterpart of
+  // accept-on-behalf, same reason: the handler reads the org owner + template
+  // in a short withAuthDbAccessContext, then runs the request insert + freeze
+  // as ONE transaction under runOutsideDbContext(withSystemDbAccessContext).
+  // Without this entry the ambient request transaction stays held alongside
+  // the system one — two pooled connections for the whole freeze.
+  { method: 'POST', pattern: /^\/api\/v1\/contracts\/agreement-requests\/record-signed\/?$/ },
+  // Agreement request send (#9075 W2b) — the quotes/:id/send shape: the
+  // handler runs the draft→sent transition in a short withAuthDbAccessContext
+  // and the returned deferred email (agreementRequestLifecycle,
+  // DeferredAgreementRequestEmail) after it COMMITS, so no request-row lock
+  // and no pooled connection is held across SMTP. `/link` and `/void` stay on
+  // the ambient transaction (they mail nothing). The public
+  // /agreements/public/* routes need no entry: they carry no auth middleware,
+  // so no ambient transaction is ever opened there.
+  { method: 'POST', pattern: /^\/api\/v1\/contracts\/agreement-requests\/[^/]+\/send\/?$/ },
+  // #9075 W3b — remind re-mails the same link: identical shape to send (a short
+  // auth transaction for the counter bump, the deferred email after it commits).
+  { method: 'POST', pattern: /^\/api\/v1\/contracts\/agreement-requests\/[^/]+\/remind\/?$/ },
   // #3922 review round 2 — revision AUTHORING is the second network-touching
   // route on this surface, and the quieter one. `createRevision` runs
   // `validateBaseUrl` → `assertSafeUrl` on the operator-supplied base URL,
@@ -488,6 +671,26 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/backup\/providers\/connections\/?$/ },
   { method: 'PATCH', pattern: /^\/api\/v1\/backup\/providers\/connections\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/providers\/connections\/[^/]+\/test\/?$/ },
+  // #8164 W01b — the same three for the EDR provider connections: each makes a
+  // REAL vendor `testConnection` call (GravityZone `getApiKeyDetails` against an
+  // operator-supplied Access URL) and so must not hold the request transaction
+  // across it (#1105). The handlers wrap their DB work in short
+  // `withAuthDbAccessContext` blocks. `/connections/:id/sync`, DELETE and
+  // `PUT /tenants/:id/mapping` make no outbound call and keep the ambient tx.
+  { method: 'POST', pattern: /^\/api\/v1\/edr\/connections\/?$/ },
+  { method: 'PATCH', pattern: /^\/api\/v1\/edr\/connections\/[^/]+\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/edr\/connections\/[^/]+\/test\/?$/ },
+  // #8167 W03 PR-B — vendor push opt-in / opt-out / test event: each makes a
+  // vendor push-settings call between short `withAuthDbAccessContext` phases.
+  { method: 'POST', pattern: /^\/api\/v1\/edr\/connections\/[^/]+\/push\/?$/ },
+  { method: 'DELETE', pattern: /^\/api\/v1\/edr\/connections\/[^/]+\/push\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/edr\/connections\/[^/]+\/push\/test\/?$/ },
+  // #8167 W03 — EDR response actions. `dispatchEdrAction` must COMMIT its
+  // `edr_actions` row (and audit) before the one vendor call, and must not hold
+  // a pooled connection across vendor HTTP (#1105): impossible inside the
+  // ambient request transaction. It asserts no context is held and opens its
+  // own short caller-scoped / system contexts. `GET /edr/actions` keeps the tx.
+  { method: 'POST', pattern: /^\/api\/v1\/edr\/actions\/?$/ },
   // Caller verification (#6354 W01): the three Graph-backed operations
   // (directory picker search, authoritative sync, manual binding) each open
   // short `withAuthDbAccessContext` phases around a Microsoft Graph read, so
@@ -529,9 +732,30 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction — between them, with no context held. clientAiAuth and
   // helperAuth consult this registry too; only the send POST opts out.
   { method: 'POST', pattern: /^\/api\/v1\/ai\/sessions\/[^/]+\/messages\/?$/ },
+  // #9427 — the AI chat attach stream stays open for a whole turn. It reads the
+  // owner-bound session in one short withAuthDbAccessContext before streaming
+  // and does no DB work inside the stream; under the ambient request
+  // transaction it would pin a pooled connection for the turn's length (#1105).
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/sessions\/[^/]+\/stream\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/ai\/script-builder\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/client-ai\/sessions\/[^/]+\/messages\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/helper\/chat\/sessions\/[^/]+\/messages\/?$/ },
+  // Assist thread and console presence release their scoped connection before contacting Redis.
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
+  { method: 'HEAD', pattern: /^\/api\/v1\/helper\/requests\/[0-9a-f-]{36}\/?$/i },
+  { method: 'PUT', pattern: /^\/api\/v1\/tickets\/[0-9a-f-]{36}\/assist-presence\/?$/i },
+  { method: 'DELETE', pattern: /^\/api\/v1\/tickets\/[0-9a-f-]{36}\/assist-presence\/?$/i },
+  // Assist mutations finish their credential-scoped read before opening the writing transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/helper\/requests(?:\/[^/]+\/(?:read|replies|attachments))?\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/requests\/[^/]+\/attachments\/[^/]+\/?$/ },
+  // #10190 W04: the helper config names the caller-verify logo by the sha the
+  // heartbeat's promptIdentity block carries, through the heartbeat's own
+  // resolver. On a device-cache miss that resolver opens a short system read
+  // of its own (and may start a background logo load); under the ambient
+  // request transaction that read would hold a second pooled connection
+  // (#1105 / #2417). The handler reads permissions and branding in one short
+  // helper context (helperDbAccessContext) and resolves the logo after it.
+  { method: 'GET', pattern: /^\/api\/v1\/helper\/config\/?$/ },
   // AI model registry W05 (#7603, D12): the continuation route makes a
   // provider call (the summary) and takes/settles a budget reservation in
   // their own system transactions; it must not hold the request's connection
@@ -545,6 +769,25 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // #2417). The handler reads the owner-bound session in one short
   // withAuthDbAccessContext and runs the loader reads with no context held.
   { method: 'GET', pattern: /^\/api\/v1\/ai\/models\/choices\/(chat|ai-agents)\/?$/ },
+  // #8333: the recovery-media catalog looks up the signed release manifest
+  // (safeFetch, 1-2 s) once per arch. Its only DB work is the permission gate,
+  // which opens its own short context; the handler itself is read-only and
+  // touches no table, so it needs no ambient request transaction.
+  { method: 'GET', pattern: /^\/api\/v1\/backup\/bmr\/boot-media\/?$/ },
+  // Wisp autonomy ladder W03b (#12956): the trust report and the canary report
+  // each read in ONE repeatable-read, READ ONLY transaction they open
+  // themselves in the reader's own access context (the grant check, the
+  // counts, the promotion and the graduation from one snapshot; the few reads
+  // that need system visibility are raised on that same transaction, see
+  // `withSystemReadInReadOnlyTransaction`). Under the ambient request
+  // transaction that would hold a second pooled connection (#1105 / #2417).
+  // The handlers check org access and the site rule from the auth context
+  // before the report opens. HEAD runs the GET handler (Hono), so it opts out
+  // too. `/suspensions` and `/acknowledge` keep the ambient tx.
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
 ];
 
 /**

@@ -742,6 +742,21 @@ it('checks only the increase when replacing an imported payment', async () => {
     });
   });
 
+  it('refuses a payment against a refunded invoice (#3792) and marks the invoice mapping instead', async () => {
+    currentInvoices = [invoiceRow({ status: 'refunded' })];
+
+    const result = await applyAccountingPayment(conn(), LINE, runCtx, REALM_FP);
+
+    expect(result).toMatchObject({ outcome: 'invoice_void', invoiceId: INVOICE_ID, invoicePaymentId: null });
+    expect(stmts.some((s) => s.kind === 'insert')).toBe(false);
+    expect(recomputeMock).not.toHaveBeenCalled();
+    const mappingUpdate = stmts.find((s) => s.kind === 'update' && s.table === 'accounting_entity_mappings')!;
+    expect(mappingUpdate.set).toMatchObject({
+      syncStatus: 'error',
+      lastError: 'Payment pull: Payment received in QuickBooks against a refunded invoice',
+    });
+  });
+
   it('refuses a payment against a voided invoice and marks the invoice mapping instead', async () => {
     currentInvoices = [invoiceRow({ status: 'void' })];
 
@@ -1437,7 +1452,7 @@ describe('the echo of a Breeze-origin payment (spec decision 5)', () => {
   });
 
   it('does NOT clobber a Stripe partial-refund instruction with "Edited in QuickBooks"', async () => {
-    // stripeReconcile lowers `invoice_payments.amount` on a partial refund and
+    // stripeReversalState lowers `invoice_payments.amount` on a partial refund and
     // stamps the row with the "record the refund in QuickBooks" instruction —
     // deliberately leaving the QuickBooks Payment at its full amount. Any later
     // re-save of that Payment (a memo edit, a deposit) therefore arrives here

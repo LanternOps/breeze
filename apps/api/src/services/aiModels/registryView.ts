@@ -14,12 +14,16 @@ import { eq } from 'drizzle-orm';
 import {
   AI_ASSIGNMENT_WRITE_ROLES,
   CONFIGURABLE_AI_SURFACE_ROLES,
+  isConfigurableAiSurface,
+  envManagementState,
+  envStateDtoFields,
   isGatewayConnectionKind,
   TOOL_REQUIRING_SURFACES,
   type AiAssignmentRowDto,
   type AiConnectionDto,
   type AiModelsSnapshotDto,
   type AiOfferingDto,
+  type AiOfferingContextWindowDto,
   type AiOfferingVerificationDto,
   type AiOrgModelDefaultsDto,
   type AiSurface,
@@ -38,6 +42,10 @@ import {
   platformModelView,
   type LoadedCandidate,
 } from './candidateLoader';
+import { isStaleObservedWindow, resolveEffectiveContextWindow } from './contextWindowFacts';
+import { readSurfaceReadiness, readinessProfileKey, surfaceReadinessState, type ToolSurface } from './surfaceReadiness';
+import { toolProfileFactsFrom } from './toolProfileFacts';
+import { buildToolProfileDto, type StoredToolSettings, type ToolProfileCatalog } from './toolSettingsWrite';
 import { enableBlockerFor, type EnableEligibilityContext } from './eligibility';
 import { getPlatformInferenceGeo, listPlatformModels, type PlatformModel } from './platformModels';
 import { listConnections, type PartnerAiConnection } from './connections';
@@ -45,7 +53,6 @@ import { listOfferings, type Offering } from './offerings';
 import { listAssignmentRows } from './assignmentRows';
 import { mergeEffectiveAssignment, selectRoleRows } from './assignments';
 import { endpointFingerprint, verifiedGatewayCapabilities } from './gatewayCapabilities';
-import { isEnvManaged, isEnvReleased } from './gatewayConnections';
 
 const TOOL_SURFACES = new Set<string>(TOOL_REQUIRING_SURFACES);
 
@@ -74,12 +81,79 @@ export async function buildCatalogSummary(): Promise<AiModelsSnapshotDto['catalo
  */
 function verificationDto(o: Offering, conn: PartnerAiConnection | undefined): AiOfferingVerificationDto | null {
   if (!conn || !isGatewayConnectionKind(conn.kind)) return null;
-  const { state, record } = verifiedGatewayCapabilities(
-    o.capabilities,
-    endpointFingerprint({ kind: conn.kind, baseUrl: conn.baseUrl, providerConfig: conn.providerConfig ?? null }),
-  );
-  return { state, at: record?.at ?? null, harnessVersion: record?.harnessVersion ?? null, summary: record?.summary ?? null };
+  const fingerprint = endpointFingerprint({ kind: conn.kind, baseUrl: conn.baseUrl, providerConfig: conn.providerConfig ?? null });
+  const { state, record } = verifiedGatewayCapabilities(o.capabilities, fingerprint, { offeringId: o.id });
+  return {
+    state, at: record?.at ?? null, harnessVersion: record?.harnessVersion ?? null, summary: record?.summary ?? null,
+    surfaces: surfaceReadinessDto(o, conn, fingerprint),
+  };
 }
+
+/**
+ * #11397: each tool surface's verify round trip, judged as the resolver
+ * judges it (the current endpoint, stage version and the profile the surface
+ * resolves to now). Only the verdict, time, profile, tokens and scrubbed
+ * summary leave; never the binding keys.
+ */
+function surfaceReadinessDto(o: Offering, conn: PartnerAiConnection, fingerprint: string): AiOfferingVerificationDto['surfaces'] {
+  const readiness = readSurfaceReadiness(o.capabilities);
+  const window = resolveEffectiveContextWindow(o, conn.configVersion);
+  const facts = toolProfileFactsFrom(o, 'gateway', window.value, isStaleObservedWindow(window));
+  const out = {} as AiOfferingVerificationDto['surfaces'];
+  for (const surface of TOOL_REQUIRING_SURFACES as readonly ToolSurface[]) {
+    const entry = readiness[surface];
+    const state = surfaceReadinessState(entry, { endpointFingerprint: fingerprint, profileKey: readinessProfileKey(facts, surface) });
+    out[surface] = {
+      state,
+      at: entry?.at ?? null,
+      profile: entry?.profile ?? null,
+      promptTokens: entry?.promptTokens ?? null,
+      cachedTokens: entry?.cachedTokens ?? null,
+      summary: entry?.summary ?? null,
+    };
+  }
+  return out;
+}
+
+/**
+ * #11396: the context window evidence for a gateway offering, judged against
+ * the connection's CURRENT config_version. null for every non-gateway offering.
+ */
+function contextWindowDto(o: Offering, conn: PartnerAiConnection | undefined): AiOfferingContextWindowDto | null {
+  if (!conn || !isGatewayConnectionKind(conn.kind)) return null;
+  const w = resolveEffectiveContextWindow(o, conn.configVersion);
+  const observed = o.contextWindowObserved != null && o.contextWindowObservedAt != null
+    ? { value: o.contextWindowObserved, at: o.contextWindowObservedAt.toISOString(), applies: w.observedApplies }
+    : null;
+  return {
+    effective: w.value,
+    source: w.source,
+    override: o.contextWindowOverride ?? null,
+    discovered: o.contextWindowDiscovered ?? null,
+    observed,
+  };
+}
+
+/**
+ * #11398: the tool profile set on the model and what each surface resolves
+ * to now. The window is the gateway's effective one (null elsewhere, so `auto`
+ * stays `full` there). The `ai_agents` floor shown is the device
+ * troubleshooting run's, the only run profile with registry tools it requires.
+ */
+function toolProfileDto(o: StoredToolSettings, conn: PartnerAiConnection | undefined, toolCatalog: ToolProfileCatalog): AiOfferingDto['toolProfile'] {
+  const gateway = Boolean(conn && isGatewayConnectionKind(conn.kind));
+  const window = gateway ? resolveEffectiveContextWindow(o, conn!.configVersion) : null;
+  return buildToolProfileDto(o, {
+    effectiveWindow: window?.value ?? null,
+    windowStale: window !== null && isStaleObservedWindow(window),
+    gateway,
+    catalog: toolCatalog,
+    troubleshootingRuns: true,
+  });
+}
+
+/** A model with no stored row (a synthesized platform offering): `auto`, nothing set. */
+const NO_TOOL_SETTINGS: StoredToolSettings = { toolProfile: 'auto', toolAllowlist: null };
 
 function offeringDto(
   o: Offering,
@@ -87,6 +161,7 @@ function offeringDto(
   blocker: AiOfferingDto['enableBlocker'],
   defaultFor: AiOfferingDto['defaultFor'],
   conn: PartnerAiConnection | undefined,
+  toolCatalog: ToolProfileCatalog,
 ): AiOfferingDto {
   const own = o.priceInputCentsPerM === null || o.priceOutputCentsPerM === null
     || o.priceCacheReadCentsPerM === null || o.priceCacheWriteCentsPerM === null
@@ -125,6 +200,8 @@ function offeringDto(
     defaultFor,
     updatedAt: o.updatedAt.toISOString(),
     verification: verificationDto(o, conn),
+    contextWindow: contextWindowDto(o, conn),
+    toolProfile: toolProfileDto(o, conn, toolCatalog),
   };
 }
 
@@ -134,6 +211,7 @@ function synthesizedPlatformOffering(
   pm: PlatformModel,
   platformGeo: string | null,
   ctx: EnableEligibilityContext,
+  toolCatalog: ToolProfileCatalog,
 ): AiOfferingDto {
   const view = platformModelView(pm);
   return {
@@ -165,6 +243,8 @@ function synthesizedPlatformOffering(
     defaultFor: [],
     updatedAt: null,
     verification: null,
+    contextWindow: null,
+    toolProfile: buildToolProfileDto(NO_TOOL_SETTINGS, { effectiveWindow: null, gateway: false, catalog: toolCatalog, troubleshootingRuns: true }),
   };
 }
 
@@ -210,7 +290,11 @@ function assignmentRowDto(r: AiModelAssignmentRow): AiAssignmentRowDto {
   };
 }
 
-export async function buildPartnerModelsSnapshot(partnerId: string): Promise<AiModelsSnapshotDto> {
+/**
+ * `toolCatalog` (#11398) is the tool registries' view (toolProfileCatalog.ts),
+ * passed in by the route so the registries stay out of this module's import graph.
+ */
+export async function buildPartnerModelsSnapshot(partnerId: string, toolCatalog: ToolProfileCatalog): Promise<AiModelsSnapshotDto> {
   const facts = await loadPartnerFacts(partnerId);
   const hosted = isHosted();
   const ctx: EnableEligibilityContext = { partnerId, partnerPlan: facts.plan, hosted };
@@ -245,6 +329,9 @@ export async function buildPartnerModelsSnapshot(partnerId: string): Promise<AiM
     const seen = new Set<string>();
     const defaultFor = allRows
       .filter((r) => r.defaultOfferingId === o.id)
+      // Platform-only surfaces (patch_test) have no UI row to manage, and the
+      // resolver reads them with no partner: counting them strands the model (#9455).
+      .filter((r) => isConfigurableAiSurface(r.surface))
       .map((r) => ({ surface: r.surface as AiSurface, level: r.orgId === null ? 'partner' as const : 'org' as const, orgId: r.orgId }))
       .filter((d) => {
         const k = `${d.surface}/${d.level}/${d.orgId ?? ''}`;
@@ -253,12 +340,12 @@ export async function buildPartnerModelsSnapshot(partnerId: string): Promise<AiM
         return true;
       });
     const conn = o.connectionId === null ? undefined : connectionsById.get(o.connectionId);
-    offeringDtos.push(offeringDto(o, c, enableBlockerFor(c.facts, ctx), defaultFor, conn));
+    offeringDtos.push(offeringDto(o, c, enableBlockerFor(c.facts, ctx), defaultFor, conn, toolCatalog));
   }
   const added = new Set(offerings.filter((o) => o.connectionId === null).map((o) => o.platformModelId));
   for (const pm of platformModels) {
     if (!pm.platformOffered || pm.lifecycle !== 'available' || added.has(pm.id)) continue;
-    offeringDtos.push(synthesizedPlatformOffering(partnerId, pm, platformGeo, ctx));
+    offeringDtos.push(synthesizedPlatformOffering(partnerId, pm, platformGeo, ctx, toolCatalog));
   }
 
   const catalogEnabled = isLlmProviderCatalogEnabled();
@@ -288,8 +375,7 @@ export async function buildPartnerModelsSnapshot(partnerId: string): Promise<AiM
     discoveryError: null,
     funding: 'platform',
     baseUrl: null,
-    managedBy: null,
-    envReleased: false,
+    ...envStateDtoFields(null),
   };
   const partnerConns: AiConnectionDto[] = connections.map((c) => {
     const gateway = isGatewayConnectionKind(c.kind);
@@ -313,8 +399,7 @@ export async function buildPartnerModelsSnapshot(partnerId: string): Promise<AiM
       funding: 'partner_key' as const,
       // Gateway kinds only; the base URL never carries credentials (byoBaseUrlSchema / byoEndpointPolicy refuse them).
       baseUrl: gateway ? c.baseUrl : null,
-      managedBy: gateway && isEnvManaged(c) ? 'env' as const : null,
-      envReleased: gateway && isEnvReleased(c),
+      ...envStateDtoFields(gateway ? envManagementState(c.providerConfig) : null),
     };
   });
 
