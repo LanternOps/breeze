@@ -11,8 +11,10 @@
  * next start.
  *
  * The pass opens ONE dedicated connection with the migration role's URL,
- * takes a session advisory lock so only one replica runs it, checks the
- * session is writable, READ COMMITTED and session-affine, and then CALLs
+ * sends its session settings in the startup packet (never with SET), checks
+ * the session is writable, READ COMMITTED and kept those settings, takes a
+ * session advisory lock so only one replica runs it, checks the session is
+ * still the same backend, and then CALLs
  * public.breeze_policy_predicates_converge with the list function
  * public.breeze_policy_predicate_canary_tables(). The procedure commits after
  * each table, so it must not run inside a transaction block, and it ends its
@@ -21,9 +23,12 @@
  * Switch: DB_POLICY_STATEMENT_CONTEXT_DISABLED (1/true/yes/on) skips it.
  * AUTO_MIGRATE=false skips it too; the operator runs the CALL by hand (see the
  * upgrade notes). Log lines: `[policy-predicates] <event> <one-line JSON>`.
+ * A failed pass is also reported once to the error tracker, with its stage
+ * and SQLSTATE only.
  */
 import postgres from 'postgres';
 import { breezeRole, type BreezeRole } from '../config/env';
+import { captureException } from '../services/sentry';
 
 export interface PolicyPredicatePassConfig {
   enabled: boolean;
@@ -41,11 +46,25 @@ export interface PolicyPredicatePassConnection {
 
 export interface PolicyPredicateNotice { message: string; code?: string }
 
+/** The pass's own backend, as its session check read it. */
+export interface PolicyPredicatePassBackend {
+  pid: number;
+  /** pg_stat_activity.backend_start in microseconds since the epoch, as text. */
+  backendStart: string | null;
+  database: string;
+  /** As the server sees it: DATABASE_URL can override the name the pass sends. */
+  applicationName: string;
+}
+
+export interface PolicyPredicatePassFailure { stage: string; sqlstate: string | null }
+
 export interface PolicyPredicatePassOptions {
   role?: BreezeRole;
   config?: Partial<PolicyPredicatePassConfig>;
   connect?: (url: string, onNotice: (n: PolicyPredicateNotice) => void) => PolicyPredicatePassConnection;
-  terminate?: (url: string, pid: number) => Promise<void>;
+  terminate?: (url: string, backend: PolicyPredicatePassBackend) => Promise<void>;
+  /** Called at most once, for a failed pass. Default: the error tracker. */
+  report?: (failure: PolicyPredicatePassFailure) => void;
   logger?: Pick<Console, 'log' | 'warn'>;
   now?: () => number;
   watchdogMs?: number;
@@ -71,6 +90,32 @@ export interface PolicyPredicatePassHandle {
 
 const LOG_PREFIX = '[policy-predicates]';
 const APPLICATION_NAME = 'breeze-policy-predicates';
+/**
+ * Session settings, sent as startup parameters so they belong to this one
+ * session and nothing is SET on a backend another client could later get.
+ * statement_timeout 0: the procedure keeps its own 60 s budget and the pass
+ * its watchdog. client_min_messages notice: the procedure reports every table
+ * through notices. The keepalives and the connection check let the server
+ * notice a client that vanished without closing its socket, so the session,
+ * and the advisory lock with it, ends within about a minute.
+ * The marker is a parameter no pooler tracks. A transaction-mode pooler
+ * refuses startup parameters it does not track (PgBouncer: SQLSTATE 08P01,
+ * "unsupported startup parameter"), or, if told to ignore them, drops them;
+ * either way the session check sees no marker and the pass stops there,
+ * before any lock. postgres.js leaves falsy values out of the startup packet:
+ * every value here is a non-empty string.
+ */
+const SESSION_PARAMETERS = {
+  application_name: APPLICATION_NAME,
+  statement_timeout: '0',
+  client_min_messages: 'notice',
+  tcp_keepalives_idle: '30',
+  tcp_keepalives_interval: '10',
+  tcp_keepalives_count: '3',
+  client_connection_check_interval: '5s',
+  'breeze_policy_pass.session': 'on',
+} as const;
+const NOT_SESSION_AFFINE = 'the pass needs DATABASE_URL to reach PostgreSQL directly (see the upgrade notes)';
 const DISABLE_FLAG = 'DB_POLICY_STATEMENT_CONTEXT_DISABLED';
 const LOCK = "hashtextextended('breeze-policy-predicates-pass', 0)";
 const CALL_TEXT = 'CALL public.breeze_policy_predicates_converge(public.breeze_policy_predicate_canary_tables())';
@@ -143,7 +188,7 @@ function connectWithPostgres(url: string, onNotice: (n: PolicyPredicateNotice) =
     connect_timeout: 10,
     prepare: false,
     onnotice: (n) => onNotice({ message: String(n.message ?? ''), code: n.code === undefined ? undefined : String(n.code) }),
-    connection: { application_name: APPLICATION_NAME },
+    connection: { ...SESSION_PARAMETERS },
     onclose: () => { closed = true; },
   });
   return {
@@ -163,14 +208,21 @@ function connectWithPostgres(url: string, onNotice: (n: PolicyPredicateNotice) =
   };
 }
 
-async function terminateWithPostgres(url: string, pid: number): Promise<void> {
+/**
+ * Terminates the pass's own backend: the pid alone could have been reused, and
+ * the application name can be overridden by DATABASE_URL, so the backend is
+ * matched by pid, start time and database.
+ */
+async function terminateWithPostgres(url: string, backend: PolicyPredicatePassBackend): Promise<void> {
   const sql = postgres(url, {
     max: 1, max_lifetime: 0, idle_timeout: 0, connect_timeout: 2, prepare: false, onnotice: () => {},
     connection: { application_name: `${APPLICATION_NAME}-stop`, statement_timeout: 2000 },
   });
   try {
     await sql`SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
-               WHERE pid = ${pid} AND application_name = ${APPLICATION_NAME}`;
+               WHERE pid = ${backend.pid}
+                 AND (EXTRACT(epoch FROM backend_start) * 1000000)::bigint::text = ${backend.backendStart}
+                 AND datname = ${backend.database}`;
   } finally {
     await sql.end({ timeout: 1 }).catch(() => {});
   }
@@ -195,18 +247,34 @@ class Stage extends Error {
   constructor(readonly stage: string, readonly cause: unknown) { super(stage); }
 }
 
+class PolicyPredicatePassFailed extends Error {
+  override name = 'PolicyPredicatePassFailed';
+  constructor(stage: string, readonly code: string | undefined) {
+    super(`start-up policy pass failed at stage ${stage}`);
+  }
+}
+
+/** The stage (a fixed label) and SQLSTATE only: no driver message, URL, table or tenant data. */
+function reportToErrorTracker({ stage, sqlstate }: PolicyPredicatePassFailure): void {
+  captureException(new PolicyPredicatePassFailed(stage, sqlstate ?? undefined), undefined,
+    { policy_pass_stage: stage }, { fingerprint: ['policy-predicate-pass', stage, sqlstate ?? 'none'] });
+}
+
 export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {}): PolicyPredicatePassHandle {
   const logger = options.logger ?? console;
   const now = options.now ?? Date.now;
   const watchdogMs = options.watchdogMs ?? 120_000;
+  // stop() worst case is about 11 s: the cancel wait (5 s), then the
+  // terminate step (at most 5 s), then closing the session (about 1 s).
   const stopWaitMs = options.stopWaitMs ?? 5_000;
   const connect = options.connect ?? connectWithPostgres;
   const terminate = options.terminate ?? terminateWithPostgres;
+  const report = options.report ?? reportToErrorTracker;
 
   let stopRequested = false;
   let conn: PolicyPredicatePassConnection | null = null;
   let url: string | undefined;
-  let pid: number | null = null;
+  let backend: PolicyPredicatePassBackend | null = null;
   let activeCall: { result: Promise<void>; cancel(): void } | null = null;
   let aborting: Promise<void> | null = null;
   let cancelled = false;
@@ -262,8 +330,10 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
       cancelled = true;
       try { call.cancel(); } catch { /* swallowed */ }
       if (await settlesWithin(call.result, stopWaitMs)) return;
-      if (url && pid !== null) {
-        const terminating = (async () => terminate(url!, pid!))();
+      if (url && backend) {
+        const target = backend;
+        emit('warn', 'terminate', { pid: target.pid, applicationName: target.applicationName });
+        const terminating = (async () => terminate(url!, target))();
         await settlesWithin(terminating, stopWaitMs);
       }
       try { await conn?.end(0); } catch { /* swallowed */ }
@@ -322,10 +392,32 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
 
     let locked = false;
     try {
-      const session = await one<{ ro: string; iso: string; pid: number | string }>('session',
+      const session = await one<{
+        ro: string; iso: string; pid: number | string; statement_timeout: string; client_min_messages: string;
+        app: string; db: string; backend_start: string | null; marker: string | null;
+      }>('session',
         "SELECT pg_catalog.current_setting('transaction_read_only') AS ro, "
-        + "pg_catalog.current_setting('transaction_isolation') AS iso, pg_catalog.pg_backend_pid() AS pid");
-      pid = Number(session.pid);
+        + "pg_catalog.current_setting('transaction_isolation') AS iso, pg_catalog.pg_backend_pid() AS pid, "
+        + "pg_catalog.current_setting('statement_timeout') AS statement_timeout, "
+        + "pg_catalog.current_setting('client_min_messages') AS client_min_messages, "
+        + "pg_catalog.current_setting('application_name') AS app, pg_catalog.current_database() AS db, "
+        + '(SELECT (EXTRACT(epoch FROM a.backend_start) * 1000000)::bigint::text '
+        + 'FROM pg_catalog.pg_stat_activity a WHERE a.pid = pg_catalog.pg_backend_pid()) AS backend_start, '
+        + "pg_catalog.current_setting('breeze_policy_pass.session', true) AS marker").catch((error: unknown) => {
+        const { sqlstate, message } = errorFields(error instanceof Stage ? error.cause : error);
+        if (sqlstate === '08P01' && /unsupported startup parameter/i.test(message)) {
+          return { refused: { sqlstate, message } } as const;
+        }
+        throw error;
+      });
+      if ('refused' in session) {
+        emit('warn', 'not_session_affine', {
+          reason: `the endpoint refused the session settings sent at connect; ${NOT_SESSION_AFFINE}`, ...session.refused,
+        });
+        return { status: 'not_session_affine' };
+      }
+      const pid = Number(session.pid);
+      backend = { pid, backendStart: session.backend_start ?? null, database: session.db, applicationName: session.app };
       if (session.ro === 'on') {
         emit('log', 'read_only', {});
         return { status: 'read_only' };
@@ -333,6 +425,17 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
       if (session.iso !== 'read committed') {
         emit('warn', 'not_read_committed', { isolation: session.iso });
         return { status: 'not_read_committed', isolation: session.iso };
+      }
+      if (session.marker !== SESSION_PARAMETERS['breeze_policy_pass.session']
+        || session.statement_timeout !== SESSION_PARAMETERS.statement_timeout
+        || session.client_min_messages !== SESSION_PARAMETERS.client_min_messages) {
+        emit('warn', 'not_session_affine', {
+          reason: `the session did not keep the settings sent at connect; ${NOT_SESSION_AFFINE}, `
+            + 'and must not override statement_timeout or client_min_messages',
+          marker: session.marker ?? null,
+          statement_timeout: session.statement_timeout, client_min_messages: session.client_min_messages,
+        });
+        return { status: 'not_session_affine' };
       }
       if (stopRequested) return stoppedBeforeStart();
 
@@ -347,7 +450,7 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
         'SELECT pg_catalog.pg_backend_pid() AS pid, EXISTS (SELECT 1 FROM pg_catalog.pg_locks '
         + "WHERE locktype = 'advisory' AND granted AND pid = pg_catalog.pg_backend_pid()) AS holds");
       if (Number(affinity.pid) !== pid || !affinity.holds) {
-        emit('warn', 'not_session_affine', { reason: 'the connection did not keep its session; DATABASE_URL must be a direct or session-mode endpoint' });
+        emit('warn', 'not_session_affine', { reason: `the connection did not keep its session; ${NOT_SESSION_AFFINE}` });
         return { status: 'not_session_affine' };
       }
 
@@ -369,11 +472,6 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
         emit('warn', 'empty_list', {});
         return { status: 'empty_list' };
       }
-      if (stopRequested) return stoppedBeforeStart();
-
-      await step('call', () => conn!.query('SET statement_timeout = 0'));
-      // The procedure reports every table through notices.
-      await step('call', () => conn!.query('SET client_min_messages = notice'));
       // Checked with no await before the CALL is sent: a stop() from here on
       // finds activeCall set and cancels it.
       if (stopRequested) return stoppedBeforeStart();
@@ -431,13 +529,24 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
     return { status: 'stopped_before_start' };
   };
 
+  let reported = false;
+  const reportOnce = (failure: PolicyPredicatePassFailure) => {
+    if (reported) return;
+    reported = true;
+    try { report(failure); } catch { /* the tracker must not reach the pass */ }
+  };
+
   const done: Promise<PolicyPredicatePassOutcome> = pass().catch((error: unknown) => {
     const stage = error instanceof Stage ? error.stage : 'unknown';
     const { sqlstate, message } = errorFields(error instanceof Stage ? error.cause : error);
     const outcome = { status: 'failed' as const, durationMs: now() - started, stage, sqlstate, message, sqlstates: { ...sqlstates } };
     emit('warn', 'failed', { stage, sqlstate, message, durationMs: outcome.durationMs, sqlstates: outcome.sqlstates });
+    reportOnce({ stage, sqlstate });
     return outcome;
-  }).catch(() => ({ status: 'failed' as const, durationMs: 0, stage: 'unknown', sqlstate: null, message: 'unknown', sqlstates: {} }));
+  }).catch(() => {
+    reportOnce({ stage: 'unknown', sqlstate: null });
+    return { status: 'failed' as const, durationMs: 0, stage: 'unknown', sqlstate: null, message: 'unknown', sqlstates: {} };
+  });
 
   const stop = (): Promise<void> => {
     if (stopping) return stopping;
@@ -448,11 +557,9 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
         await settlesWithin(done, 1_000);
         return;
       }
+      // No CALL yet, and none can start: the pass checks stopRequested, with
+      // no await in between, right before it sends the CALL.
       if (await settlesWithin(done, stopWaitMs)) return;
-      if (activeCall) {
-        await abortCall();
-        return;
-      }
       try { await conn?.end(0); } catch { /* swallowed */ }
     })().catch(() => {});
     return stopping;

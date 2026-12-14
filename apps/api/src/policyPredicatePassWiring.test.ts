@@ -37,9 +37,23 @@ describe('start-up policy pass wiring (index.ts)', () => {
     expect(bootstrap.indexOf('await initializeWorkers();')).toBeLessThan(launchAt);
     expect(bootstrap.indexOf('serve({')).toBeGreaterThan(-1);
     expect(bootstrap.indexOf('serve({')).toBeLessThan(launchAt);
-    // Nothing but the handle's own catch follows the launch.
-    const after = bootstrap.slice(bootstrap.indexOf(';', launchAt) + 1).replace(/\s+/g, ' ').trim();
-    expect(after).toBe('void policyPredicatePass.done.catch(() => {}); }');
+    // Nothing follows the launch's try/catch.
+    const tail = bootstrap.slice(launchAt).replace(/\s+/g, ' ');
+    expect(tail).toMatch(/\} catch \(error\) \{.*\} \}$/);
+  });
+
+  it('a synchronous throw from the launch cannot reject bootstrap()', () => {
+    const launchAt = bootstrap.indexOf('startPolicyPredicatePass(');
+    const tryAt = bootstrap.lastIndexOf('try {', launchAt);
+    expect(tryAt).toBeGreaterThan(bootstrap.lastIndexOf('installSignalHandlers();'));
+    const block = bootstrap.slice(tryAt);
+    const catchAt = block.indexOf('} catch (error) {');
+    expect(catchAt).toBeGreaterThan(block.indexOf('startPolicyPredicatePass('));
+    const handler = block.slice(catchAt, block.indexOf('\n  }', catchAt));
+    // The handler logs and reports; it never rethrows or exits.
+    expect(handler).not.toMatch(/\bthrow\b|process\.exit/);
+    expect(handler).toContain('[policy-predicates] failed');
+    expect(handler).toMatch(/captureException\(/);
   });
 
   it('never awaits the pass in bootstrap', () => {

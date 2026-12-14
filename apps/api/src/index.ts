@@ -2443,9 +2443,15 @@ async function bootstrap(): Promise<void> {
   // evaluate the caller's tenant context once per statement. Detached and
   // last: the API is already serving, and the pass can leave tables
   // unconverted but never fails or delays the boot (its promise never
-  // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off.
-  policyPredicatePass = startPolicyPredicatePass();
-  void policyPredicatePass.done.catch(() => {});
+  // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
+  // try/catch keeps a synchronous throw from ever rejecting bootstrap().
+  try {
+    policyPredicatePass = startPolicyPredicatePass();
+    void policyPredicatePass.done.catch(() => {});
+  } catch (error) {
+    console.warn('[policy-predicates] failed {"stage":"start"}', error);
+    captureException(new Error('start-up policy pass failed at stage start'), undefined, { policy_pass_stage: 'start' });
+  }
 }
 
 if (!process.env.VITEST) {

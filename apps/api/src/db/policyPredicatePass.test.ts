@@ -12,6 +12,12 @@ const ON: PolicyPredicatePassConfig = { enabled: true, autoMigrate: true, databa
 const CALL_TEXT = 'CALL public.breeze_policy_predicates_converge(public.breeze_policy_predicate_canary_tables())';
 // The remaining-policies read (the routines check also names the function, without this argument).
 const REMAINING = 'breeze_policy_predicates_remaining(public.breeze_policy_predicate_canary_tables())';
+// What the session check reads on a direct connection that kept the startup parameters.
+const SESSION = {
+  ro: 'off', iso: 'read committed', pid: 7, statement_timeout: '0', client_min_messages: 'notice',
+  app: 'breeze-policy-predicates', db: 'breeze', backend_start: '1765600000123456', marker: 'on',
+};
+const TARGET = { pid: 7, backendStart: '1765600000123456', database: 'breeze', applicationName: 'breeze-policy-predicates' };
 
 type Row = Record<string, unknown>;
 
@@ -129,7 +135,7 @@ function makeFake(): Fake {
 }
 
 function defaultAnswer(text: string): Row[] {
-  if (text.includes('transaction_isolation')) return [{ ro: 'off', iso: 'read committed', pid: 7 }];
+  if (text.includes('transaction_isolation')) return [SESSION];
   if (text.includes('pg_try_advisory_lock')) return [{ locked: true }];
   if (text.includes('pg_locks')) return [{ pid: 7, holds: true }];
   if (text.includes('to_regprocedure')) return [{ converge: true, list: true, remaining: true }];
@@ -150,12 +156,14 @@ function makeLogger() {
 
 let fake: Fake;
 let logger: ReturnType<typeof makeLogger>;
-let terminate: ReturnType<typeof vi.fn<(url: string, pid: number) => Promise<void>>>;
+let terminate: ReturnType<typeof vi.fn<NonNullable<PolicyPredicatePassOptions['terminate']>>>;
+let report: ReturnType<typeof vi.fn<NonNullable<PolicyPredicatePassOptions['report']>>>;
 
 beforeEach(() => {
   fake = makeFake();
   logger = makeLogger();
   terminate = vi.fn(async () => {});
+  report = vi.fn();
 });
 
 afterEach(() => {
@@ -164,7 +172,7 @@ afterEach(() => {
 
 function start(overrides: Partial<PolicyPredicatePassOptions> = {}) {
   return startPolicyPredicatePass({
-    role: 'all', config: ON, connect: fake.connect, terminate, logger, ...overrides,
+    role: 'all', config: ON, connect: fake.connect, terminate, report, logger, ...overrides,
   });
 }
 const run = (overrides: Partial<PolicyPredicatePassOptions> = {}) => start(overrides).done;
@@ -174,7 +182,7 @@ async function runWithEnv(env: Record<string, string>) {
   vi.stubEnv('AUTO_MIGRATE', '');
   vi.stubEnv('DATABASE_URL', URL);
   for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
-  return startPolicyPredicatePass({ role: 'all', connect: makeFake().connect, terminate, logger: makeLogger() }).done;
+  return startPolicyPredicatePass({ role: 'all', connect: makeFake().connect, terminate, report, logger: makeLogger() }).done;
 }
 
 describe('startPolicyPredicatePass: before connecting', () => {
@@ -230,14 +238,14 @@ describe('startPolicyPredicatePass: session checks', () => {
   });
 
   it('not read committed: no lock, no CALL', async () => {
-    fake.answer('transaction_isolation', [{ ro: 'off', iso: 'repeatable read', pid: 7 }]);
+    fake.answer('transaction_isolation', [{ ...SESSION, iso: 'repeatable read' }]);
     expect(await run()).toEqual({ status: 'not_read_committed', isolation: 'repeatable read' });
     expect(fake.texts.some((t) => t.includes('advisory_lock'))).toBe(false);
     expect(fake.calls).toEqual([]);
   });
 
   it('read-only database: no lock, no CALL', async () => {
-    fake.answer('transaction_isolation', [{ ro: 'on', iso: 'read committed', pid: 7 }]);
+    fake.answer('transaction_isolation', [{ ...SESSION, ro: 'on' }]);
     expect((await run()).status).toBe('read_only');
     expect(fake.texts.some((t) => t.includes('advisory_lock'))).toBe(false);
     expect(fake.calls).toEqual([]);
@@ -256,6 +264,39 @@ describe('startPolicyPredicatePass: session checks', () => {
     expect(fake.unlocks).toBe(1);
   });
 
+  it.each([
+    ['statement_timeout', '30s'],
+    ['client_min_messages', 'warning'],
+    ['marker', null],
+  ] as const)('a session where %s is not what the startup packet sent: no lock, no CALL', async (name, value) => {
+    // A pooler that accepts but ignores startup parameters, or a DATABASE_URL that overrides them.
+    fake.answer('transaction_isolation', [{ ...SESSION, [name]: value }]);
+    expect((await run()).status).toBe('not_session_affine');
+    expect(fake.texts.some((t) => t.includes('advisory_lock'))).toBe(false);
+    expect(fake.calls).toEqual([]);
+    expect(fake.ended).toBe(1);
+    expect(logger.lines).toEqual([
+      expect.stringMatching(new RegExp(`^\\[policy-predicates\\] not_session_affine \\{.*"${name}":${JSON.stringify(value)}`)),
+    ]);
+  });
+
+  it('a pooler that refuses the startup parameters: not session-affine, no lock, nothing reported', async () => {
+    // PgBouncer in transaction mode answers the startup packet with this FATAL.
+    fake.queryRejects('transaction_isolation', { code: '08P01', message: 'unsupported startup parameter: statement_timeout' });
+    expect(await run()).toEqual({ status: 'not_session_affine' });
+    expect(fake.texts.some((t) => t.includes('advisory_lock'))).toBe(false);
+    expect(fake.ended).toBe(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(logger.lines).toEqual([expect.stringMatching(
+      /^\[policy-predicates\] not_session_affine \{.*"sqlstate":"08P01","message":"unsupported startup parameter: statement_timeout"/)]);
+  });
+
+  it('another 08P01 at the session check is a failure, not a pooler', async () => {
+    fake.queryRejects('transaction_isolation', { code: '08P01', message: 'invalid frontend message type 0' });
+    expect(await run()).toMatchObject({ status: 'failed', stage: 'session', sqlstate: '08P01' });
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
   it('routines missing because migrations are behind: one warn line, no CALL', async () => {
     fake.answer('to_regprocedure', [{ converge: true, list: false, remaining: true }]);
     expect(await run()).toEqual({ status: 'routines_missing', missing: ['public.breeze_policy_predicate_canary_tables()'] });
@@ -272,18 +313,28 @@ describe('startPolicyPredicatePass: session checks', () => {
 });
 
 describe('startPolicyPredicatePass: the CALL', () => {
-  it('sends exactly the canary CALL, after statement_timeout 0, and never a NULL list', async () => {
+  it('sends exactly the canary CALL, never a SET, and never a NULL list', async () => {
     await run();
     expect(fake.calls).toEqual([CALL_TEXT]);
-    expect(fake.texts.indexOf('SET statement_timeout = 0')).toBeGreaterThanOrEqual(0);
-    expect(fake.texts.indexOf('SET statement_timeout = 0')).toBeLessThan(fake.texts.indexOf(CALL_TEXT));
+    // Session settings travel in the startup packet only: nothing session-level is set by statement.
+    expect(fake.texts.filter((t) => /^\s*(SET|RESET)\b/i.test(t) || /set_config\(/i.test(t))).toEqual([]);
     expect(fake.texts.join('\n')).not.toMatch(/converge\(\s*NULL/i);
+  });
+
+  it('the session check reads the settings, the backend start and the database', async () => {
+    await run();
+    const session = fake.texts.find((t) => t.includes('transaction_isolation'))!;
+    for (const part of ["current_setting('statement_timeout')", "current_setting('client_min_messages')",
+      "current_setting('application_name')", 'current_database()', 'backend_start',
+      "current_setting('breeze_policy_pass.session', true)"]) {
+      expect(session).toContain(part);
+    }
   });
 
   it('the session checks run in order: session, lock, affinity, routines, list, CALL, remaining, unlock', async () => {
     await run();
     const order = ['transaction_isolation', 'pg_try_advisory_lock', 'pg_locks', 'to_regprocedure', 'cardinality',
-      'SET statement_timeout = 0', 'SET client_min_messages = notice', CALL_TEXT, REMAINING, 'pg_advisory_unlock'];
+      CALL_TEXT, REMAINING, 'pg_advisory_unlock'];
     const at = order.map((m) => fake.texts.findIndex((t) => t.includes(m)));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -391,8 +442,9 @@ describe('startPolicyPredicatePass: never rejects', () => {
     const setups: Array<(f: Fake) => void> = [
       () => {},
       (f) => f.answer('pg_try_advisory_lock', [{ locked: false }]),
-      (f) => f.answer('transaction_isolation', [{ ro: 'off', iso: 'serializable', pid: 7 }]),
-      (f) => f.answer('transaction_isolation', [{ ro: 'on', iso: 'read committed', pid: 7 }]),
+      (f) => f.answer('transaction_isolation', [{ ...SESSION, iso: 'serializable' }]),
+      (f) => f.answer('transaction_isolation', [{ ...SESSION, ro: 'on' }]),
+      (f) => f.answer('transaction_isolation', [{ ...SESSION, statement_timeout: '5s' }]),
       (f) => f.answer('pg_locks', [{ pid: 9, holds: true }]),
       (f) => f.answer('to_regprocedure', [{ converge: false, list: true, remaining: true }]),
       (f) => f.answer('cardinality', [{ n: 0 }]),
@@ -422,7 +474,7 @@ describe('startPolicyPredicatePass: watchdog and stop', () => {
     fake.callHangs();
     const o = await run({ watchdogMs: 20, stopWaitMs: 20 });
     expect(fake.cancels).toBe(1);
-    expect(terminate).toHaveBeenCalledWith(URL, 7);
+    expect(terminate).toHaveBeenCalledWith(URL, TARGET);
     expect(o.status).toBe('failed');
     expect(fake.ended).toBeGreaterThan(0);
   });
@@ -461,7 +513,7 @@ describe('startPolicyPredicatePass: watchdog and stop', () => {
     await fake.callStarted;
     await h.stop();
     expect(fake.cancels).toBe(1);
-    expect(terminate).toHaveBeenCalledWith(URL, 7);
+    expect(terminate).toHaveBeenCalledWith(URL, TARGET);
     expect(fake.ended).toBeGreaterThan(0);
     expect((await h.done).status).toBe('failed');
   });
@@ -490,7 +542,8 @@ describe('startPolicyPredicatePass: watchdog and stop', () => {
   });
 
   it('stop() just before the CALL is sent: no CALL', async () => {
-    const hang = fake.queryHangs('SET client_min_messages');
+    // The list read is the last statement before the CALL.
+    const hang = fake.queryHangs('cardinality');
     const h = start({ stopWaitMs: 1_000 });
     await hang.reached;
     const stopped = h.stop();
@@ -527,5 +580,57 @@ describe('startPolicyPredicatePass: watchdog and stop', () => {
     await h.stop();
     expect(fake.cancels).toBe(0);
     expect(terminate).not.toHaveBeenCalled();
+  });
+});
+
+describe('startPolicyPredicatePass: error tracker', () => {
+  it('a failed pass reports once, with its stage and SQLSTATE only', async () => {
+    fake.callRejects({ code: '57014', message: 'canceling statement due to user request on public.devices' });
+    expect(await run()).toMatchObject({ status: 'failed', stage: 'call' });
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report.mock.calls[0]![0]).toStrictEqual({ stage: 'call', sqlstate: '57014' });
+  });
+
+  it('a failure before connecting reports with a null SQLSTATE', async () => {
+    await run({ connect: () => { throw new Error('getaddrinfo ENOTFOUND db.internal.example'); } });
+    expect(report.mock.calls).toEqual([[{ stage: 'connect', sqlstate: null }]]);
+  });
+
+  it('a pass terminated by stop() reports once', async () => {
+    fake.callHangs();
+    const h = start({ stopWaitMs: 20 });
+    await fake.callStarted;
+    await Promise.all([h.stop(), h.stop()]);
+    expect((await h.done).status).toBe('failed');
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('every outcome other than failed reports nothing', async () => {
+    const setups: Array<(f: Fake) => void> = [
+      () => {},
+      (f) => f.answer('pg_try_advisory_lock', [{ locked: false }]),
+      (f) => f.answer('transaction_isolation', [{ ...SESSION, iso: 'serializable' }]),
+      (f) => f.answer('transaction_isolation', [{ ...SESSION, ro: 'on' }]),
+      (f) => f.answer('transaction_isolation', [{ ...SESSION, statement_timeout: '5s' }]),
+      (f) => f.answer('pg_locks', [{ pid: 9, holds: true }]),
+      (f) => f.answer('to_regprocedure', [{ converge: false, list: true, remaining: true }]),
+      (f) => f.answer('cardinality', [{ n: 0 }]),
+    ];
+    for (const setup of setups) {
+      fake = makeFake();
+      setup(fake);
+      expect((await run()).status).not.toBe('failed');
+    }
+    for (const config of [{ enabled: false }, { autoMigrate: false }, { databaseUrl: undefined }]) {
+      await run({ config: { ...ON, ...config } });
+    }
+    await run({ role: 'worker' });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('a throwing reporter never rejects done', async () => {
+    fake.callRejects({ code: 'XX000', message: 'boom' });
+    const o = await run({ report: () => { throw new Error('tracker down'); } });
+    expect(o).toMatchObject({ status: 'failed', stage: 'call', sqlstate: 'XX000' });
   });
 });

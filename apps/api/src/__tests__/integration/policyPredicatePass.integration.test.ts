@@ -239,17 +239,23 @@ describe('start-up policy pass', () => {
   }, 120_000);
 
   describe('the terminate step of stop()', () => {
+    interface Identity { pid: number; backend_start: string; db: string; app: string }
+
     // A session that answers the pass's checks like a real one but whose CALL
     // never settles and ignores cancel, so stop() reaches the real terminate
-    // step, aimed at the pid this session reports.
-    function stuckConnection(reportedPid: number) {
+    // step, aimed at the backend identity this session reports.
+    function stuckConnection(reported: Identity) {
       return () => {
         let fail: (e: unknown) => void = () => {};
         return {
           query: async (text: string) => {
-            if (text.includes('transaction_isolation')) return [{ ro: 'off', iso: 'read committed', pid: reportedPid }] as never;
+            if (text.includes('transaction_isolation')) {
+              return [{
+                ro: 'off', iso: 'read committed', statement_timeout: '0', client_min_messages: 'notice', ...reported,
+              }] as never;
+            }
             if (text.includes('pg_try_advisory_lock')) return [{ locked: true }] as never;
-            if (text.includes('pg_locks')) return [{ pid: reportedPid, holds: true }] as never;
+            if (text.includes('pg_locks')) return [{ pid: reported.pid, holds: true }] as never;
             if (text.includes('to_regprocedure')) return [{ converge: true, list: true, remaining: true }] as never;
             if (text.includes('cardinality')) return [{ n: 1 }] as never;
             return [] as never;
@@ -262,57 +268,167 @@ describe('start-up policy pass', () => {
 
     async function sleeper(applicationName: string) {
       const c = postgres(scratch.url, { max: 1, onnotice: () => {}, connection: { application_name: applicationName } });
-      const [row] = await c<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      const [row] = await c<Identity[]>`
+        SELECT pid, datname AS db, application_name AS app,
+               (EXTRACT(epoch FROM backend_start) * 1000000)::bigint::text AS backend_start
+          FROM pg_stat_activity WHERE pid = pg_backend_pid()`;
+      const identity = { ...row! };
       const sleeping = c`SELECT pg_sleep(60)`.catch(() => {});
       await waitFor(async () => {
         const rows = await scratch.owner<{ n: number }[]>`
-          SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ${row!.pid} AND wait_event = 'PgSleep'`;
+          SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ${identity.pid} AND wait_event = 'PgSleep'`;
         return rows[0]!.n === 1;
       }, 5_000);
       return {
-        pid: row!.pid,
+        identity,
         async alive() {
-          const rows = await scratch.owner<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ${row!.pid}`;
+          const rows = await scratch.owner<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = ${identity.pid}`;
           return rows[0]!.n === 1;
         },
         async close() {
-          await scratch.owner`SELECT pg_terminate_backend(${row!.pid})`;
+          await scratch.owner`SELECT pg_terminate_backend(${identity.pid})`;
           await sleeping;
           await c.end({ timeout: 1 }).catch(() => {});
         },
       };
     }
 
-    async function stopStuckPass(pid: number) {
+    async function stopStuckPass(reported: Identity) {
       const h = startPolicyPredicatePass({
         role: 'all', config: { enabled: true, autoMigrate: true, databaseUrl: scratch.url },
-        logger: makeLogger(), stopWaitMs: 50, connect: stuckConnection(pid),
+        logger: makeLogger(), report: () => {}, stopWaitMs: 50, connect: stuckConnection(reported),
       });
       await new Promise((r) => setTimeout(r, 100));
       await h.stop();
       expect((await h.done).status).toBe('failed');
     }
 
-    it('terminates the pass backend it recorded', async () => {
-      const s = await sleeper(APP_NAME);
+    it('terminates the pass backend it recorded, whatever its application name', async () => {
+      // A DATABASE_URL ending in ?application_name=breeze names the pass backend "breeze".
+      const s = await sleeper('breeze');
       try {
-        await stopStuckPass(s.pid);
+        await stopStuckPass(s.identity);
         expect(await waitFor(async () => !(await s.alive()), 5_000)).toBe(true);
       } finally {
         await s.close().catch(() => {});
       }
     });
 
-    it('never terminates a backend with another application name', async () => {
-      const s = await sleeper('breeze-policy-predicates-bystander');
+    it('never terminates a bystander with the same application name', async () => {
+      const pass = await sleeper(APP_NAME);
+      const bystander = await sleeper(APP_NAME);
       try {
-        await stopStuckPass(s.pid);
+        await stopStuckPass(pass.identity);
+        expect(await waitFor(async () => !(await pass.alive()), 5_000)).toBe(true);
+        expect(await bystander.alive()).toBe(true);
+      } finally {
+        await pass.close().catch(() => {});
+        await bystander.close();
+      }
+    });
+
+    it('never terminates a backend that only shares the recorded pid', async () => {
+      // The recorded backend is gone and its pid was reused: same pid and database, another start time.
+      const s = await sleeper(APP_NAME);
+      try {
+        await stopStuckPass({ ...s.identity, backend_start: String(BigInt(s.identity.backend_start) - 1n) });
         expect(await s.alive()).toBe(true);
       } finally {
         await s.close();
       }
     });
   });
+
+  describe('session settings sent at connect', () => {
+    function withQuery(params: Record<string, string>): string {
+      const u = new URL(scratch.url);
+      for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+      return u.toString();
+    }
+
+    it('a DATABASE_URL that names the application: the pass still runs', async () => {
+      await perRowCanary();
+      const o = await startPolicyPredicatePass({
+        role: 'all', config: { enabled: true, autoMigrate: true, databaseUrl: withQuery({ application_name: 'breeze' }) },
+        logger: makeLogger(),
+      }).done;
+      expect(o).toMatchObject({ status: 'completed', remainingTables: 0, remainingPolicies: 0 });
+    });
+
+    it('a DATABASE_URL that overrides statement_timeout: skipped before the lock, nothing converted', async () => {
+      await perRowCanary();
+      const before = await remainingIn(scratch.owner, listed);
+      const logger = makeLogger();
+      const o = await startPolicyPredicatePass({
+        role: 'all', config: { enabled: true, autoMigrate: true, databaseUrl: withQuery({ statement_timeout: '5000' }) },
+        logger, report: () => { throw new Error('not a failure'); },
+      }).done;
+      expect(o).toEqual({ status: 'not_session_affine' });
+      expect(logger.lines).toEqual([
+        expect.stringMatching(/^\[policy-predicates\] not_session_affine \{.*"statement_timeout":"5s"/),
+      ]);
+      expect(await remainingIn(scratch.owner, listed)).toBe(before);
+      expect(await advisoryLockFree()).toBe(true);
+      expect(await run()).toMatchObject({ status: 'completed', remainingTables: 0 });
+    });
+  });
+
+  it('a pass backend terminated inside a statement: the pass fails there and opens no new session', async () => {
+    await perRowCanary();
+    const before = await remainingIn(scratch.owner, listed);
+    const MARKER = 'ppx-sleep-marker';
+    // While a marker session is open, the list read sleeps, so the test can
+    // terminate the pass backend in the middle of it (FATAL, then the socket closes).
+    await scratch.owner.unsafe(`
+      ALTER FUNCTION public.breeze_policy_predicate_canary_tables() RENAME TO ppx_canary_tables_inner;
+      CREATE FUNCTION public.breeze_policy_predicate_canary_tables() RETURNS regclass[] LANGUAGE plpgsql AS $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity WHERE application_name = '${MARKER}') THEN
+          PERFORM pg_catalog.pg_sleep(30);
+        END IF;
+        RETURN public.ppx_canary_tables_inner();
+      END $$;`);
+    const marker = postgres(scratch.url, { max: 1, onnotice: () => {}, connection: { application_name: MARKER } });
+    // Sessions opened to this database, as the cumulative statistics count them.
+    const sessions = async () => {
+      const [row] = await scratch.owner<{ n: string }[]>`
+        SELECT sessions::text AS n FROM pg_catalog.pg_stat_database WHERE datname = current_database()`;
+      return Number(row!.n);
+    };
+    try {
+      await marker`SELECT 1`;
+      await scratch.owner`SELECT 1`;
+      const sessionsBefore = await sessions();
+      const logger = makeLogger();
+      const { handle } = start(logger);
+      let pid = 0;
+      expect(await waitFor(async () => {
+        const rows = await scratch.owner<{ pid: number }[]>`
+          SELECT pid FROM pg_catalog.pg_stat_activity WHERE application_name = ${APP_NAME} AND wait_event = 'PgSleep'`;
+        pid = rows[0]?.pid ?? 0;
+        return pid > 0;
+      }, 30_000)).toBe(true);
+      await scratch.owner`SELECT pg_terminate_backend(${pid})`;
+      await marker.end({ timeout: 1 });
+      const o = await handle.done;
+      expect(o).toMatchObject({ status: 'failed', stage: 'list' });
+      expect(logger.lines).toEqual([expect.stringMatching(/^\[policy-predicates\] failed \{"stage":"list"/)]);
+      // No CALL ran on any session, and the driver opened no second session
+      // (it reconnects silently for a statement sent after a close).
+      expect(await remainingIn(scratch.owner, listed)).toBe(before);
+      expect(await waitFor(async () => (await backendsNamed(APP_NAME)).length === 0, 5_000)).toBe(true);
+      // Statistics of exited backends are flushed at exit; give them time.
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(await sessions()).toBe(sessionsBefore + 1);
+    } finally {
+      await marker.end({ timeout: 1 }).catch(() => {});
+      await scratch.owner.unsafe(`
+        DROP FUNCTION IF EXISTS public.breeze_policy_predicate_canary_tables();
+        ALTER FUNCTION public.ppx_canary_tables_inner() RENAME TO breeze_policy_predicate_canary_tables;`);
+    }
+    expect(await advisoryLockFree()).toBe(true);
+    expect(await run()).toMatchObject({ status: 'completed', remainingTables: 0 });
+  }, 120_000);
 
   it('a partition attached with one-argument policies between runs is converted by the next run', async () => {
     const name = 'metric_rollups_pppass_fixture';
