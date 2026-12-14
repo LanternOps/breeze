@@ -62,7 +62,7 @@ func (s *store) rootHash() [32]byte {
 	for _, root := range s.LiveRoots {
 		root = filepath.Clean(root)
 		write(len(root))
-		io.WriteString(h, root)
+		_, _ = io.WriteString(h, root) // hash.Hash.Write never returns an error.
 	}
 	return [32]byte(h.Sum(nil))
 }

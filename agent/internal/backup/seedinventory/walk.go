@@ -128,7 +128,7 @@ func (s *store) list(root int, rel string) error {
 	if err != nil {
 		return s.skipEntry(root, rel, "open", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	for {
 		entries, readErr := s.readDir(f, 512)
 		for _, d := range entries {

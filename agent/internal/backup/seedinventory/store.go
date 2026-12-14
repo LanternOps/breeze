@@ -149,7 +149,11 @@ func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
 		if e != nil {
 			return e
 		}
-		defer f.Close()
+		defer func() {
+			if closeErr := f.Close(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
+		}()
 		*dst = stream{f, sha256.New(), s.checkSpace}
 	}
 	if err := s.restore(); err != nil {

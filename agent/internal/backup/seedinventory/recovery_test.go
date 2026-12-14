@@ -97,9 +97,10 @@ func TestReserve(t *testing.T) {
 	for _, at := range []string{"queue", "cursor", "segment", "skipped"} {
 		t.Run(at, func(t *testing.T) {
 			o := fixture(t)
-			if at == "segment" {
+			switch at {
+			case "segment":
 				put(t, o.Roots[0], "x", "")
-			} else if at == "skipped" {
+			case "skipped":
 				o.Roots[0] += "/missing"
 			}
 			calls := 0
