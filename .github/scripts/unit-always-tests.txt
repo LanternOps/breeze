@@ -282,6 +282,7 @@ apps/api/src/db/bareMetalRecoveryInFlightIndex.test.ts
 apps/api/src/db/baselineConsistency.test.ts
 apps/api/src/db/clientAiTemplatesPermissionMigration.test.ts
 apps/api/src/db/contractSkippedBillingPeriodsMigration.test.ts
+apps/api/src/db/dbCursorUsage.test.ts
 apps/api/src/db/dbPoolHealthWiring.test.ts
 apps/api/src/db/devicesRecoverAgentPermissionMigration.test.ts
 apps/api/src/db/drizzleAutoPreparePatch.test.ts
@@ -351,6 +352,7 @@ apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.t
 apps/api/src/db/seed.test.ts
 apps/api/src/db/siteLocationColumnsMigration.test.ts
 apps/api/src/db/ssoRedirectUriModeDefault.migration.test.ts
+apps/api/src/db/tenantContextRestore.test.ts
 apps/api/src/db/ticketCommentsSourceDraftUqMigration.test.ts
 apps/api/src/db/ticketReplyIntent.migration.test.ts
 apps/api/src/db/ticketTypeMigration.test.ts
@@ -409,6 +411,7 @@ apps/api/src/middleware/sameOriginFrame.test.ts
 apps/api/src/middleware/trustCrossOrigin.test.ts
 apps/api/src/middleware/userRateBudget.test.ts
 apps/api/src/oauth/revocationCallsites.test.ts
+apps/api/src/policyPredicatePassWiring.test.ts
 apps/api/src/routes/admin/sendingDomains.test.ts
 apps/api/src/routes/agentWs.enqueueContract.test.ts
 apps/api/src/routes/agentWs.rejectionFrame.test.ts

@@ -89,6 +89,25 @@ describe('technician presence on an Assist ticket', () => {
     }
   });
 
+  it('names the live technician on the ticket detail, with self only for the holder (#13986)', async () => {
+    const env = await setupTestEnvironment({ userOptions: { name: 'Pat' } });
+    const secondToken = await secondTechnicianToken(env);
+    const { ticketId } = await openRequest(env.partner.id, env.organization.id, env.site.id);
+    const detail = async (token: string) => {
+      const response = await app.request(`/api/v1/tickets/${ticketId}`, { headers: { Authorization: `Bearer ${token}` } });
+      expect(response.status).toBe(200);
+      return (await response.json() as { data: { assist: { live: unknown } } }).data.assist;
+    };
+    expect((await detail(env.token)).live).toBeNull();
+    expect((await presence(env.token, ticketId, 'PUT')).status).toBe(200);
+    expect((await detail(env.token)).live).toEqual({ name: 'Pat', self: true });
+    const seenByOther = await detail(secondToken);
+    expect(seenByOther.live).toEqual({ name: 'Pat', self: false });
+    expect(JSON.stringify(seenByOther)).not.toContain(env.user.id);
+    expect((await presence(env.token, ticketId, 'DELETE')).status).toBe(204);
+    expect((await detail(secondToken)).live).toBeNull();
+  });
+
   it('requires a live request on an open ticket to join and accepts leave for each writable ticket', async () => {
     const env = await setupTestEnvironment();
     const head = await openRequest(env.partner.id, env.organization.id, env.site.id);

@@ -3,6 +3,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, tickets as ticketsTable } from '../../db/schema';
 import { loadTicketRequestFamilies, type TicketFamilyScope, type TicketKey } from '../../services/assistRequests/family';
+import { readAssistPresenceHolder } from '../../services/assistRequests/presence';
 import { startedBy } from '../../services/assistRequests/startedBy';
 import { requestHeadFrom } from '../../services/assistRequests/foldChain';
 
@@ -16,6 +17,32 @@ export interface TicketAssistBlock {
   deviceHostname: string | null;
   contactHint: string | null;
   hasConversation: boolean;
+}
+
+export interface TicketAssistLive {
+  name: string;
+  self: boolean;
+}
+
+/** The ticket detail's assist block; list rows carry `TicketAssistBlock` without `live`. */
+export type TicketAssistDetailBlock = TicketAssistBlock & { live: TicketAssistLive | null };
+
+
+/**
+ * Who is live on the ticket, for the ticket detail only (one Redis read).
+ * Redis only. Run outside any withDbTransaction callback and outside any
+ * Promise.all with database queries. A store failure is logged and yields null.
+ * Only the holder's display name and whether it is the caller leave the server.
+ */
+export async function loadAssistLive(ticketId: string, userId: string): Promise<TicketAssistLive | null> {
+  const holder = await readAssistPresenceHolder(ticketId, (err) => {
+    console.warn('[tickets] live presence read failed', {
+      ticketId,
+      kind: err instanceof Error ? err.name : typeof err,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+  return holder ? { name: holder.name, self: holder.userId === userId } : null;
 }
 
 /** Where the conversation of a continued or merged request carries on. */

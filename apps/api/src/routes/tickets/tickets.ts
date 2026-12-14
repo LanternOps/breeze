@@ -35,7 +35,7 @@ import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/tick
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
 import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
-import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
+import { loadAssistBlocks, loadAssistLive, loadContinuedAs, wantsPersonCondition, type TicketAssistDetailBlock } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -594,6 +594,7 @@ ticketsRoutes.get(
     // #13240 W05: present only for a ticket with an Assist request row.
     // continuedAs names the live ticket only when this caller can open it.
     const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
+    const live = assistRow ? await loadAssistLive(ticket.id, auth.user.id) : null;
     const continuedAs = assistRow?.folded
       ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
       : null;
@@ -674,7 +675,7 @@ ticketsRoutes.get(
 
     // #8973 W4: non-null only when the ticket carries a calendar revision.
     const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
-    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow?.block ?? null, continuedAs, comments, alertLinks } });
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow ? ({ ...assistRow.block, live } satisfies TicketAssistDetailBlock) : null, continuedAs, comments, alertLinks } });
   }
 );
 
