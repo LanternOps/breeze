@@ -180,7 +180,35 @@ const REFERENCING_GROUPS = 'Device groups whose rules refer to this group are ev
  * description, when sent, follows it.
  */
 export function describeGroupSaveImpact(action: 'create' | 'update', input: Record<string, unknown>): string {
-  return `${describeGroupSaveMembership(action, input)}${descriptionClause(action, input.description)}`;
+  return `${describeGroupSaveMembership(action, input)}${reviewClause(action, input)}${descriptionClause(action, input.description)}`;
+}
+
+/** What a person approves when the assistant confirms that a save moves groups into review (#13824 A5). */
+export const ENTER_REVIEW_TEXT = 'Jobs on this group will run on 0 devices until a person admits members';
+
+/**
+ * The groups an update's `confirmReviewChange` moves into review: the saved
+ * group, then each group whose rule refers to it, by id. The save refuses
+ * any review change it would make that is not confirmed here at the group's
+ * current revision, so no group moves into review unnamed. The input schema
+ * refuses a confirmation of leaving review.
+ */
+function reviewClause(action: 'create' | 'update', input: Record<string, unknown>): string {
+  if (action !== 'update' || !Array.isArray(input.confirmReviewChange)) return '';
+  const entering = (input.confirmReviewChange as Array<{ groupId?: unknown; direction?: unknown }>)
+    .filter((change) => change.direction === 'enter' && present(change.groupId))
+    .map((change) => change.groupId as string);
+  const savedId = present(input.groupId) ? input.groupId.toLowerCase() : null;
+  const saved = entering.some((id) => id.toLowerCase() === savedId);
+  const others = [...new Set(entering.filter((id) => id.toLowerCase() !== savedId))];
+  const parts: string[] = [];
+  if (saved) parts.push(` This update moves the group into review. ${ENTER_REVIEW_TEXT}.`);
+  if (others.length > 0) {
+    const one = others.length === 1;
+    parts.push(` It also moves ${others.length} device ${one ? 'group whose rule refers' : 'groups whose rules refer'} to this group into review `
+      + `(${others.map((id) => quoted(id)).join(', ')}): jobs on ${one ? 'it' : 'them'} will run on 0 devices until a person admits members.`);
+  }
+  return parts.join('');
 }
 
 function descriptionClause(action: 'create' | 'update', description: unknown): string {

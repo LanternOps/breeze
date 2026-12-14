@@ -4725,6 +4725,7 @@
           "membership_log": "Grup üyeliği geçmişi",
           "preview": "Grup üyeliğini önizle",
           "remove_devices": "Bir gruptan cihaz kaldır",
+          "review_state": "İncelenen grubun inceleme durumu",
           "update": "Bir cihaz grubunu güncelle"
         },
         "manage_hyperv_checkpoints": {

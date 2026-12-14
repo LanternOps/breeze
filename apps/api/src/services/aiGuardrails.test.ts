@@ -159,6 +159,7 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       ['manage_groups', 'get'],
       ['manage_groups', 'preview'],
       ['manage_groups', 'membership_log'],
+      ['manage_groups', 'review_state'],
       ['manage_maintenance_windows', 'list'],
       ['manage_maintenance_windows', 'get'],
       ['manage_maintenance_windows', 'active_now'],
