@@ -280,7 +280,7 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'agent_health_observations', 'agent_logs', 'ai_screenshots', 'ai_sessions', 'alerts', 'asset_checkouts', 'asset_physical_placements',
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
-  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
+  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_seed_series', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
   'backup_snapshot_retirements', 'backup_snapshots', 'backup_storage_session_uploads', 'backup_storage_sessions', 'backup_tree_checkpoints',
   'backup_verifications', 'bare_metal_recoveries',
   'brain_device_context', 'browser_extensions', 'browser_policy_violations',
@@ -462,6 +462,7 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // breeze_device_moved_backup_tree_checkpoints deletes it once the devices UPDATE's database cascade has
   // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
   'backup_tree_checkpoints',
+  'backup_seed_series', // The config stays with the source org.
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {

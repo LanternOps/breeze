@@ -16,6 +16,7 @@ import {
   foreignKey,
   primaryKey,
   customType,
+  type PgTableExtraConfig,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
@@ -86,6 +87,7 @@ export const backupStatusEnum = pgEnum('backup_status', [
   // failures under the #3000 partial threshold. `completed` means every file
   // was read. Added by 2026-11-02-100900-backup-status-completed-with-errors.sql.
   'completed_with_errors',
+  'checkpointed',
 ]);
 
 /**
@@ -129,6 +131,9 @@ export const RESTORABLE_BACKUP_JOB_STATUSES = ['completed', 'completed_with_erro
  * render them as degraded, never green.
  */
 export const DEGRADED_BACKUP_JOB_STATUSES = ['completed_with_errors', 'partial'] as const;
+
+// A terminal slice. Its snapshot needs separate promotion and indexing.
+export const SEED_CHECKPOINT_JOB_STATUSES = ['checkpointed'] as const;
 
 /**
  * Marker the stale-backup-job reaper (jobs/staleCommandReaper.ts) stamps into a
@@ -295,6 +300,11 @@ export const backupJobs = pgTable(
     // dispatch doesn't depend on the (mutable) settings row. NULL = legacy
     // job; dispatch falls back to reading the feature link's settings.
     backupMode: backupModeEnum('backup_mode'),
+    seedSeriesId: uuid('seed_series_id'),
+    seedOrdinal: integer('seed_ordinal'),
+    seedSliceKind: text('seed_slice_kind'),
+    seedBaseEpoch: integer('seed_base_epoch'),
+    seedResult: jsonb('seed_result'),
     modeTargets: jsonb('mode_targets'),
     // timestamptz to match last_progress_at below: the stale reaper COALESCEs
     // started_at with last_progress_at, which is only correct when both carry
@@ -373,6 +383,14 @@ export const backupJobs = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => ({
+    seedSliceKindChk: check('backup_jobs_seed_slice_kind_chk', sql`${table.seedSliceKind} IN ('seed', 'reconcile')`),
+    seedSeriesIdx: index('backup_jobs_seed_series_idx').on(table.seedSeriesId)
+      .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    seedSeriesFk: foreignKey({
+      name: 'backup_jobs_seed_series_org_fk',
+      columns: [table.seedSeriesId, table.orgId],
+      foreignColumns: [backupSeedSeries.id, backupSeedSeries.orgId],
+    }).onDelete('set null'),
     orgIdIdx: index('backup_jobs_org_id_idx').on(table.orgId),
     configIdIdx: index('backup_jobs_config_id_idx').on(table.configId),
     policyIdIdx: index('backup_jobs_policy_id_idx').on(table.policyId),
@@ -513,6 +531,14 @@ export const backupSnapshots = pgTable(
       .references(() => devices.id),
     configId: uuid('config_id').references(() => backupConfigs.id),
     snapshotId: varchar('snapshot_id', { length: BACKUP_SNAPSHOT_ID_MAX_LENGTH }).notNull(),
+    seedSeriesId: uuid('seed_series_id'),
+    seedOrdinal: integer('seed_ordinal'),
+    coverageKind: text('coverage_kind'),
+    captureStartedAt: timestamp('capture_started_at', { withTimezone: true }),
+    captureEndedAt: timestamp('capture_ended_at', { withTimezone: true }),
+    cutoffAt: timestamp('cutoff_at', { withTimezone: true }),
+    seedPromotedAt: timestamp('seed_promoted_at', { withTimezone: true }),
+    seedDroppedAt: timestamp('seed_dropped_at', { withTimezone: true }),
     label: varchar('label', { length: 200 }),
     location: text('location'),
     timestamp: timestamp('timestamp').defaultNow().notNull(),
@@ -588,6 +614,16 @@ export const backupSnapshots = pgTable(
     fileIndexCheckpointId: uuid('file_index_checkpoint_id'),
   },
   (table) => ({
+    idOrgUq: uniqueIndex('backup_snapshots_id_org_uq').on(table.id, table.orgId),
+    coverageKindChk: check('backup_snapshots_coverage_kind_chk',
+      sql`${table.coverageKind} IN ('seed_checkpoint', 'selection_complete')`),
+    seedSeriesIdx: index('backup_snapshots_seed_series_idx').on(table.seedSeriesId)
+      .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    seedSeriesFk: foreignKey({
+      name: 'backup_snapshots_seed_series_org_fk',
+      columns: [table.seedSeriesId, table.orgId],
+      foreignColumns: [backupSeedSeries.id, backupSeedSeries.orgId],
+    }).onDelete('set null'),
     orgIdIdx: index('backup_snapshots_org_id_idx').on(table.orgId),
     jobIdIdx: index('backup_snapshots_job_id_idx').on(table.jobId),
     deviceIdIdx: index('backup_snapshots_device_id_idx').on(table.deviceId),
@@ -632,6 +668,88 @@ export const backupSnapshots = pgTable(
       columns: [table.fileIndexCheckpointId, table.orgId, table.deviceId],
       foreignColumns: [backupTreeCheckpoints.id, backupTreeCheckpoints.orgId, backupTreeCheckpoints.deviceId],
     }).onDelete('restrict'),
+  })
+);
+
+// Per-device operational state. The migration supplies FK deferral, column-list
+// SET NULL and NULLS NOT DISTINCT on the partial selection index.
+export const backupSeedSeries = pgTable(
+  'backup_seed_series',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => organizations.id),
+    deviceId: uuid('device_id').notNull(),
+    configId: uuid('config_id').notNull(),
+    featureLinkId: uuid('feature_link_id').references(() => configPolicyFeatureLinks.id, { onDelete: 'cascade' }),
+    backupMode: backupModeEnum('backup_mode'),
+    storageIdentity: text('storage_identity').notNull(),
+    layoutFingerprint: text('layout_fingerprint').notNull(),
+    filterFingerprint: text('filter_fingerprint').notNull(),
+    phase: text('phase').notNull(),
+    hold: text('hold'),
+    holdReason: text('hold_reason'),
+    epoch: integer('epoch').notNull().default(0),
+    baseSnapshotDbId: uuid('base_snapshot_db_id'),
+    pendingSnapshotDbId: uuid('pending_snapshot_db_id'),
+    nextOrdinal: integer('next_ordinal').notNull().default(1),
+    consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+    reconcileAttempts: integer('reconcile_attempts').notNull().default(0),
+    reconcileRemainingBytes: bigint('reconcile_remaining_bytes', { mode: 'number' }),
+    windowSecondsSinceAdvance: integer('window_seconds_since_advance').notNull().default(0),
+    filesInventoried: bigint('files_inventoried', { mode: 'number' }),
+    bytesInventoried: bigint('bytes_inventoried', { mode: 'number' }),
+    filesCovered: bigint('files_covered', { mode: 'number' }),
+    bytesCovered: bigint('bytes_covered', { mode: 'number' }),
+    outstandingFiles: bigint('outstanding_files', { mode: 'number' }),
+    unknownSubtrees: bigint('unknown_subtrees', { mode: 'number' }),
+    liveRoots: bigint('live_roots', { mode: 'number' }),
+    inventoryComplete: boolean('inventory_complete').notNull().default(false),
+    restartedFromBytes: bigint('restarted_from_bytes', { mode: 'number' }),
+    closeReason: text('close_reason'),
+    lastAdvanceAt: timestamp('last_advance_at', { withTimezone: true }),
+    nextEligibleAt: timestamp('next_eligible_at', { withTimezone: true }),
+    pendingSince: timestamp('pending_since', { withTimezone: true }),
+    stalledSince: timestamp('stalled_since', { withTimezone: true }),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    protectedAt: timestamp('protected_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table): PgTableExtraConfig => ({
+    idOrgUq: unique('backup_seed_series_id_org_uq').on(table.id, table.orgId),
+    openUq: uniqueIndex('backup_seed_series_open_uq')
+      .on(table.orgId, table.deviceId, table.configId, table.featureLinkId, table.backupMode)
+      .where(sql`${table.closedAt} IS NULL`),
+    deviceIdx: index('backup_seed_series_device_idx').on(table.deviceId),
+    configIdx: index('backup_seed_series_config_idx').on(table.configId),
+    featureLinkIdx: index('backup_seed_series_feature_link_idx').on(table.featureLinkId),
+    baseIdx: index('backup_seed_series_base_idx').on(table.baseSnapshotDbId),
+    pendingIdx: index('backup_seed_series_pending_idx').on(table.pendingSnapshotDbId),
+    phaseChk: check('backup_seed_series_phase_chk',
+      sql`${table.phase} IN ('inventorying', 'seeding', 'reconciling', 'protected', 'superseded')`),
+    holdChk: check('backup_seed_series_hold_chk',
+      sql`${table.hold} IN ('paused', 'waiting_for_window', 'stalled', 'helper_downgraded', 'unsupported_destination')`),
+    deviceOrgFk: foreignKey({
+      name: 'backup_seed_series_device_org_fk',
+      columns: [table.deviceId, table.orgId],
+      foreignColumns: [devices.id, devices.orgId],
+    }).onDelete('cascade'),
+    configOrgFk: foreignKey({
+      name: 'backup_seed_series_config_org_fk',
+      columns: [table.configId, table.orgId],
+      foreignColumns: [backupConfigs.id, backupConfigs.orgId],
+    }).onDelete('cascade'),
+    baseSnapshotFk: foreignKey({
+      name: 'backup_seed_series_base_snapshot_org_fk',
+      columns: [table.baseSnapshotDbId, table.orgId],
+      foreignColumns: [backupSnapshots.id, backupSnapshots.orgId],
+    }).onDelete('set null'),
+    pendingSnapshotFk: foreignKey({
+      name: 'backup_seed_series_pending_snapshot_org_fk',
+      columns: [table.pendingSnapshotDbId, table.orgId],
+      foreignColumns: [backupSnapshots.id, backupSnapshots.orgId],
+    }).onDelete('set null'),
   })
 );
 
