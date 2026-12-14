@@ -21,6 +21,7 @@ import {
   logStorageFailure,
   resolveMintKeyRoot,
   urlExpiresIn,
+  validateCompletedParts,
   writeDeleteDecision,
   type ResumeTargetView,
 } from './backupStorageWriteSessions';
@@ -160,7 +161,7 @@ describe('buildWriteEnvelope', () => {
       deadline: '2026-11-09T12:00:00Z',
       deadlineIn: 86400,
       snapshotId: ID,
-      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume'],
+      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'],
       maxBatch: 100,
       partSizeBytes: 64 * 1024 * 1024,
       conditionalWrites: true,
@@ -457,3 +458,16 @@ describe('logStorageFailure', () => {
   });
 });
 
+
+describe('digest completion parts', () => {
+  const first = { partNumber: 1, etag: 'a', sha256: Buffer.alloc(32).toString('base64') };
+  it('retains each checksum for storage', () => {
+    expect(validateCompletedParts([first])).toEqual([first]);
+  });
+  it('refuses gaps, partial evidence, malformed digests and multipart MD5', () => {
+    for (const parts of [[{ ...first, partNumber: 2 }], [first, { partNumber: 2, etag: 'b' }],
+      [{ ...first, sha256: 'bad' }], [{ partNumber: 1, etag: 'a', md5: Buffer.alloc(16).toString('base64') }]]) {
+      expect(validateCompletedParts(parts)).toBeNull();
+    }
+  });
+});

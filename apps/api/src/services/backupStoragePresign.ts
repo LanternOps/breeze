@@ -13,13 +13,14 @@
  * runs here with the destination's own credential, after the write session
  * has authorized the exact key.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  HeadObjectCommand,
   ListMultipartUploadsCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -117,7 +118,8 @@ function client(cfg: StorageProviderConfig) {
  * The client used for presigning device uploads. The SDK otherwise computes a
  * body checksum while signing — of the EMPTY body a presign request carries —
  * and signs it into the URL, so the store would refuse every real upload.
- * The device sends the body; only the size is signed.
+ * The device sends the body; only the size is signed by default. An explicit
+ * digest comes from the device, never the SDK.
  */
 function presignClient(cfg: StorageProviderConfig) {
   return buildS3StorageClient(cfg, { requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED' });
@@ -142,18 +144,25 @@ async function presign(
   return { url, headers: { ...headers }, expiresAt: new Date(Date.now() + expiresIn * 1000) };
 }
 
+export type PutDigest = { sha256: string; md5?: never } | { md5: string; sha256?: never } | { sha256?: never; md5?: never };
+export type CompletedPart = { partNumber: number; etag: string; sha256?: string };
+
 export async function presignPutObject(
   cfg: StorageProviderConfig,
   key: string,
   size: number,
   sse: WriteSse,
-  opts: { expiresInSeconds: number; ifNoneMatch: boolean },
+  opts: { expiresInSeconds: number; ifNoneMatch: boolean } & PutDigest,
 ): Promise<PresignedWrite> {
   assertSize(size, MAX_SINGLE_PUT_BYTES);
   const { bucket } = client(cfg);
   const headers: Record<string, string> = { 'content-length': String(size), ...sseHeaders(sse) };
   if (opts.ifNoneMatch) headers['if-none-match'] = '*';
+  if (opts.sha256) headers['x-amz-checksum-sha256'] = opts.sha256;
+  if (opts.md5) headers['content-md5'] = opts.md5;
   const command = new PutObjectCommand({
+    ...(opts.sha256 ? { ChecksumSHA256: opts.sha256 } : {}),
+    ...(opts.md5 ? { ContentMD5: opts.md5 } : {}),
     Bucket: bucket,
     Key: key,
     ContentLength: size,
@@ -170,6 +179,7 @@ export async function presignUploadPart(
   partNumber: number,
   size: number,
   expiresInSeconds: number,
+  sha256?: string,
 ): Promise<PresignedWrite> {
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) {
     throw new Error(`part number ${partNumber} is outside the allowed range`);
@@ -181,9 +191,12 @@ export async function presignUploadPart(
     Key: key,
     UploadId: uploadId,
     PartNumber: partNumber,
+    ...(sha256 ? { ChecksumSHA256: sha256 } : {}),
     ContentLength: size,
   });
-  return presign(cfg, command, { 'content-length': String(size) }, expiresInSeconds);
+  const headers: Record<string, string> = { 'content-length': String(size) };
+  if (sha256) headers['x-amz-checksum-sha256'] = sha256;
+  return presign(cfg, command, headers, expiresInSeconds);
 }
 
 /** Server-side encryption as storage reported it for a new object or upload (null: not reported). */
@@ -214,9 +227,13 @@ export async function createMultipartUpload(
   cfg: StorageProviderConfig,
   key: string,
   sse: WriteSse,
+  checksumAlgorithm?: 'SHA256',
 ): Promise<{ uploadId: string; encryption: ConfirmedSse }> {
   const { bucket, client: s3 } = client(cfg);
-  const out = await s3.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ...sseInput(sse) }), bounded());
+  const out = await s3.send(new CreateMultipartUploadCommand({
+    Bucket: bucket, Key: key, ...sseInput(sse),
+    ...(checksumAlgorithm ? { ChecksumAlgorithm: checksumAlgorithm } : {}),
+  }), bounded());
   if (!out.UploadId) throw new Error('storage did not return a multipart upload id');
   const uploadId = out.UploadId;
   let encryption = confirmedSseOf(out);
@@ -230,6 +247,7 @@ export async function createMultipartUpload(
         UploadId: uploadId,
         PartNumber: MAX_PARTS,
         ContentLength: 0,
+        ...(checksumAlgorithm ? { ChecksumSHA256: createHash('sha256').digest('base64') } : {}),
         Body: new Uint8Array(0),
       }), bounded());
       encryption = confirmedSseOf(part);
@@ -245,7 +263,7 @@ export async function completeMultipartUpload(
   cfg: StorageProviderConfig,
   key: string,
   uploadId: string,
-  parts: Array<{ partNumber: number; etag: string }>,
+  parts: CompletedPart[],
   opts: { ifNoneMatch: boolean },
 ): Promise<void> {
   const { bucket, client: s3 } = client(cfg);
@@ -255,7 +273,12 @@ export async function completeMultipartUpload(
       Bucket: bucket,
       Key: key,
       UploadId: uploadId,
-      MultipartUpload: { Parts: ordered.map((p) => ({ PartNumber: p.partNumber, ETag: p.etag })) },
+      MultipartUpload: {
+        Parts: ordered.map((p) => ({
+          PartNumber: p.partNumber, ETag: p.etag,
+          ...(p.sha256 ? { ChecksumSHA256: p.sha256 } : {}),
+        })),
+      },
       ...(opts.ifNoneMatch ? { IfNoneMatch: '*' } : {}),
     }), bounded(MULTIPART_COMPLETE_TIMEOUT_MS));
   } catch (err) {
@@ -273,6 +296,26 @@ export async function abortMultipartUpload(cfg: StorageProviderConfig, key: stri
     if (errorName(err) === 'NoSuchUpload' || httpStatusOf(err) === 404) return;
     throw err;
   }
+}
+
+export type HeadMetadata = { size: number; etag: string | null; sha256: string | null };
+
+/** Reuse one client across the batch. Preserve the provider's ETag and composite suffix verbatim. */
+export function createHeadReader(cfg: StorageProviderConfig) {
+  const { bucket, client: s3 } = client(cfg);
+  return async (key: string): Promise<HeadMetadata | null> => {
+    try {
+      const out = await s3.send(new HeadObjectCommand({
+        Bucket: bucket, Key: key, ChecksumMode: 'ENABLED',
+      }), bounded());
+      const size = out.ContentLength;
+      if (size === undefined || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid HEAD content length');
+      return { size, etag: out.ETag ?? null, sha256: out.ChecksumSHA256 ?? null };
+    } catch (err) {
+      if (httpStatusOf(err) === 404) return null;
+      throw err;
+    }
+  };
 }
 
 export async function listMultipartUploads(

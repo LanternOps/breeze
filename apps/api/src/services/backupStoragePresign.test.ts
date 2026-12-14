@@ -29,6 +29,7 @@ import {
   completeMultipartUpload,
   createMultipartUpload,
   deleteKeys,
+  createHeadReader,
   listKeysUnderPrefix,
   listMultipartUploads,
   presignPutObject,
@@ -315,5 +316,53 @@ describe('probeConditionalWrites', () => {
     await expect(probeConditionalWrites(CFG)).resolves.toEqual({ supported: false, reason: 'probe_write_failed' });
     holder.send.mockResolvedValueOnce({}).mockRejectedValueOnce(httpError(500, 'InternalError')).mockResolvedValue({});
     await expect(probeConditionalWrites(CFG)).resolves.toEqual({ supported: false, reason: 'unexpected_response' });
+  });
+});
+
+describe('digest-bound writes', () => {
+  const sha256 = Buffer.alloc(32, 1).toString('base64');
+  const md5 = Buffer.alloc(16, 2).toString('base64');
+
+  it.each([['sha256', sha256, 'x-amz-checksum-sha256'], ['md5', md5, 'content-md5']])(
+    'signs %s as a header alongside size, encryption and create-only', async (field, value, name) => {
+      const out = await presignPutObject(CFG, KEY, 10, { mode: 's3-sse-s3' }, {
+        expiresInSeconds: 60, ifNoneMatch: true, [field]: value,
+      });
+      expect(out.headers[name]).toBe(value);
+      expect(signedHeaders(out.url)).toEqual(expect.arrayContaining([
+        name, 'content-length', 'if-none-match', 'x-amz-server-side-encryption',
+      ]));
+      expect(checksumParams(out.url)).toEqual([]);
+    });
+
+  it('signs the exact part checksum as a header', async () => {
+    const out = await presignUploadPart(CFG, KEY, 'u', 1, 10, 60, sha256);
+    expect(out.headers['x-amz-checksum-sha256']).toBe(sha256);
+    expect(signedHeaders(out.url)).toContain('x-amz-checksum-sha256');
+    expect(checksumParams(out.url)).toEqual([]);
+  });
+
+  it('requests SHA256 on create, checksums the SSE probe and submits part checksums at completion', async () => {
+    holder.send.mockResolvedValueOnce({ UploadId: 'u' }).mockResolvedValueOnce({ ServerSideEncryption: 'AES256' });
+    await createMultipartUpload(CFG, KEY, { mode: 's3-sse-s3' }, 'SHA256');
+    await completeMultipartUpload(CFG, KEY, 'u', [{ partNumber: 1, etag: 'a', sha256 }], { ifNoneMatch: true });
+    expect(holder.send.mock.calls[0]![0].input.ChecksumAlgorithm).toBe('SHA256');
+    expect(holder.send.mock.calls[1]![0].input.ChecksumSHA256).toBe('47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
+    expect(holder.send.mock.calls[2]![0].input.MultipartUpload.Parts).toEqual([{ PartNumber: 1, ETag: 'a', ChecksumSHA256: sha256 }]);
+  });
+
+  it('requests checksum metadata only and preserves composite suffixes and quotes', async () => {
+    holder.send.mockResolvedValueOnce({ ContentLength: 42, ETag: '"e"', ChecksumSHA256: sha256 + '-2', Metadata: { private: 'x' } });
+    expect(await createHeadReader(CFG)(KEY)).toEqual({ size: 42, etag: '"e"', sha256: sha256 + '-2' });
+    expect(holder.send.mock.calls[0]![0].constructor.name).toBe('HeadObjectCommand');
+    expect(holder.send.mock.calls[0]![0].input).toEqual({ Bucket: 'tenant-bucket', Key: KEY, ChecksumMode: 'ENABLED' });
+    holder.send.mockResolvedValueOnce({ ContentLength: 0 });
+    expect(await createHeadReader(CFG)(KEY)).toEqual({ size: 0, etag: null, sha256: null });
+  });
+
+  it('distinguishes a miss from a provider refusal', async () => {
+    holder.send.mockRejectedValueOnce(httpError(404, 'NotFound')).mockRejectedValueOnce(httpError(403, 'AccessDenied'));
+    expect(await createHeadReader(CFG)(KEY)).toBeNull();
+    await expect(createHeadReader(CFG)(KEY)).rejects.toThrow('AccessDenied');
   });
 });

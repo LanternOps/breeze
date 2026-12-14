@@ -25,6 +25,8 @@ import {
   createWriteSessionMultipart,
   deleteWriteSessionKeys,
   ensureWriteSessionLive,
+  headWriteSessionObjects,
+  isStorageDigest,
   listWriteSessionPrefix,
   resolveWriteSessionObjects,
   resumeWriteSession,
@@ -51,12 +53,13 @@ import {
  *                               (snapshotId: the id the helper's journal names; the server decides whether
  *                               this session may continue it, including an earlier job's unfinished id —
  *                               see resumeWriteSession; 409 not_resumable | previous_writer_active + Retry-After)
- *   POST …/multipart:create     {"key"}  → {"uploadId", "appliedEncryption"}
+ *   POST …/multipart:create     {"key", "checksumAlgorithm"?: "SHA256"}  → {"uploadId", "appliedEncryption"}
  *                               appliedEncryption: null (none requested, none confirmed) or
  *                               {"algorithm": <confirmed by storage> | null, "kmsKeyId"?: <confirmed key>,
  *                                "requested": {"algorithm", "kmsKeyId"?} | null, "matches": boolean}
- *   POST …/multipart:complete   {"key", "uploadId", "parts": [{"partNumber", "etag"}]}
+ *   POST …/multipart:complete   {"key", "uploadId", "parts": [{"partNumber", "etag", "sha256"?}]}
  *   POST …/multipart:abort      {"key", "uploadId"}
+ *   POST …/objects:head         {"keys": [...]} → {"objects": [{"key", "size", "etag", "sha256"}], "denied": [...]}
  *   POST …/objects:list         {"prefix", "continuationToken"?}
  *   POST …/objects:delete       {"keys": [...]}
  * An operation of the other scope is refused with 403 scope_mismatch.
@@ -149,6 +152,7 @@ const WRITE_OPS: Record<string, StorageSessionOp> = {
   'multipart:create': 'multipart_create',
   'multipart:complete': 'multipart_complete',
   'multipart:abort': 'multipart_abort',
+  'objects:head': 'resolve', // Metadata resolution issues no URL.
   'objects:list': 'list',
   'objects:delete': 'delete',
 };
@@ -158,16 +162,20 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** Write resolve requests from a body, or null when the body is malformed. */
-function parseWriteRequests(body: unknown): WriteResolveRequest[] | null {
+function parseWriteRequests(body: unknown): WriteResolveRequest[] | null | 'invalid_digest' {
   if (!isRecord(body)) return null;
   const requests = body.requests;
   if (!Array.isArray(requests) || requests.length < 1 || requests.length > STORAGE_SESSION_MAX_BATCH) return null;
   const out: WriteResolveRequest[] = [];
   for (const r of requests) {
     if (!isRecord(r) || typeof r.key !== 'string') return null;
+    const { sha256, md5 } = r;
+    if (sha256 !== undefined && (!isStorageDigest(sha256, 32) || r.method === 'GET')) return 'invalid_digest';
+    if (md5 !== undefined && (!isStorageDigest(md5, 16) || r.method !== 'PUT' || sha256 !== undefined)) return 'invalid_digest';
     if (r.method === 'GET') out.push({ method: 'GET', key: r.key });
-    else if (r.method === 'PUT' && typeof r.size === 'number') out.push({ method: 'PUT', key: r.key, size: r.size });
-    else if (
+    else if (r.method === 'PUT' && typeof r.size === 'number') {
+      out.push({ method: 'PUT', key: r.key, size: r.size, ...(sha256 ? { sha256 } : md5 ? { md5 } : {}) });
+    } else if (
       r.method === 'UPLOAD_PART'
       && typeof r.size === 'number'
       && typeof r.partNumber === 'number'
@@ -175,7 +183,7 @@ function parseWriteRequests(body: unknown): WriteResolveRequest[] | null {
       && r.uploadId.length > 0
       && r.uploadId.length <= 1024
     ) {
-      out.push({ method: 'UPLOAD_PART', key: r.key, uploadId: r.uploadId, partNumber: r.partNumber, size: r.size });
+      out.push({ method: 'UPLOAD_PART', key: r.key, uploadId: r.uploadId, partNumber: r.partNumber, size: r.size, ...(sha256 ? { sha256 } : {}) });
     } else return null;
   }
   return out;
@@ -269,6 +277,7 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
       }
       if (op === 'objects:resolve') {
         const requests = parseWriteRequests(body);
+        if (requests === 'invalid_digest') return { done: failure(c, { status: 400, code: requests }) };
         if (!requests) {
           return { done: c.json({ error: `Body must be {"requests": [1..${STORAGE_SESSION_MAX_BATCH} write requests]}` }, 400) };
         }
@@ -288,6 +297,13 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
     if (op === 'snapshot:resume') {
       const result = await resumeWriteSession(session, b.snapshotId, run);
       if (result.status !== 200) return failure(c, result as WriteFailure);
+      return c.json(result.body, 200);
+    }
+    if (op === 'objects:head') {
+      const headKeys = parseKeys(body);
+      if (!headKeys) return failure(c, { status: 400, code: 'invalid_keys' });
+      const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run);
+      if (result.status !== 200) return failure(c, result);
       return c.json(result.body, 200);
     }
     if (op === 'objects:list') {
@@ -313,7 +329,10 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
     // Multipart lifecycle.
     if (typeof b.key !== 'string') return c.json({ error: 'key is required' }, 400);
     if (op === 'multipart:create') {
-      const result = await createWriteSessionMultipart(session, b.key, run);
+      if (b.checksumAlgorithm !== undefined && b.checksumAlgorithm !== 'SHA256') {
+        return failure(c, { status: 400, code: 'invalid_digest' });
+      }
+      const result = await createWriteSessionMultipart(session, b.key, run, undefined, b.checksumAlgorithm);
       if (result.status !== 200) return failure(c, result);
       return c.json(result.body, 200);
     }
@@ -326,6 +345,9 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
       return c.json(result.body, 200);
     }
     const parts = validateCompletedParts(b.parts);
+    if (!parts && Array.isArray(b.parts) && b.parts.some((p) => isRecord(p) && ('sha256' in p || 'md5' in p))) {
+      return failure(c, { status: 400, code: 'invalid_digest' });
+    }
     if (!parts) return c.json({ error: 'parts must be 1..10000 distinct {partNumber, etag}' }, 400);
     const result = await completeWriteSessionMultipart(session, b.key, b.uploadId, parts, run);
     if (result.status !== 200) return failure(c, result);
