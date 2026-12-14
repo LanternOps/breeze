@@ -687,8 +687,8 @@ describe('migration filename conventions', () => {
 
   it('the migration that gives new partitions statement-context policies is transactional and follows the predicate migration', () => {
     const dir = path.join(__dirname, '../../migrations');
-    const predicate = '2027-02-17-150000-org-access-statement-predicate.sql';
-    const canary = '2027-02-17-150100-policy-predicate-canary-functions.sql';
+    const predicate = '2027-02-18-130000-org-access-statement-predicate.sql';
+    const canary = '2027-02-18-130100-policy-predicate-canary-functions.sql';
     expect(hasNoTransactionDirective(readFileSync(path.join(dir, canary), 'utf8'))).toBe(false);
     const sorted = readdirSync(dir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
     expect(sorted.indexOf(canary)).toBeGreaterThan(sorted.indexOf(predicate));
@@ -1732,7 +1732,7 @@ describe('Assist attachment migration', () => {
 describe('org-access statement-predicate migration', () => {
   it('the org-access statement-predicate migration applies in one transaction', () => {
     const content = readFileSync(
-      path.join(MIGRATIONS_DIR, '2027-02-17-150000-org-access-statement-predicate.sql'),
+      path.join(MIGRATIONS_DIR, '2027-02-18-130000-org-access-statement-predicate.sql'),
       'utf8',
     );
     expect(hasNoTransactionDirective(content)).toBe(false);
