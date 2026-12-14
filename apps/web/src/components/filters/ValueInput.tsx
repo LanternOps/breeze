@@ -406,13 +406,12 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
 // among the options (deleted, or of another organization) (#13448).
 function enumLabel(value: string, labels: Record<string, string> | undefined, t: (key: string) => string): string {
   if (!labels) return formatEnumValue(value, t);
-  return labels[value] ?? t('filters.value.unknownGroup');
+  return Object.hasOwn(labels, value) ? labels[value] : t('filters.value.unknownGroup');
 }
 
 function formatEnumValue(value: string, t: (key: string) => string): string {
-  const overrideKey = ENUM_VALUE_OVERRIDE_KEYS[value];
-  if (overrideKey) {
-    return t(/* i18n-dynamic */ overrideKey);
+  if (Object.hasOwn(ENUM_VALUE_OVERRIDE_KEYS, value)) {
+    return t(/* i18n-dynamic */ ENUM_VALUE_OVERRIDE_KEYS[value]);
   }
   // Convert snake_case or camelCase to Title Case
   return value

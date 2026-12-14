@@ -75,5 +75,18 @@ describe('ValueInput', () => {
 
       expect(screen.getByText('Unknown group')).toBeInTheDocument();
     });
+
+    it.each(['constructor', '__proto__', 'toString'])('an inherited key %j is an Unknown group, not a crash', (value) => {
+      render(<ValueInput field={groupField} operator="in" value={[value]} onChange={vi.fn()} />);
+
+      expect(screen.getByRole('checkbox', { name: 'Unknown group' })).toBeInTheDocument();
+    });
   });
+
+  it.each([['constructor', 'Constructor'], ['__proto__', 'Proto'], ['toString', 'To String']])(
+    'an unlabelled enum value %j is title-cased, not looked up as an override', (value, label) => {
+      render(<ValueInput field={statusField} operator="equals" value={value} onChange={vi.fn()} />);
+
+      expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
+    });
 });
