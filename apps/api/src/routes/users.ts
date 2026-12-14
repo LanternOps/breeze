@@ -690,6 +690,7 @@ userRoutes.get('/me/ticket-push-preferences', async (c) => {
   const rows = await db
     .select({
       assignedEnabled: ticketPushPreferences.assignedEnabled,
+      repliesEnabled: ticketPushPreferences.repliesEnabled,
       slaScope: ticketPushPreferences.slaScope,
     })
     .from(ticketPushPreferences)
@@ -705,10 +706,11 @@ userRoutes.patch(
   async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const set: { assignedEnabled?: boolean; slaScope?: 'off' | 'owned' | 'any'; updatedAt: Date } = {
+    const set: { assignedEnabled?: boolean; repliesEnabled?: boolean; slaScope?: 'off' | 'owned' | 'any'; updatedAt: Date } = {
       updatedAt: new Date(),
     };
     if (body.assignedEnabled !== undefined) set.assignedEnabled = body.assignedEnabled;
+    if (body.repliesEnabled !== undefined) set.repliesEnabled = body.repliesEnabled;
     if (body.slaScope !== undefined) set.slaScope = body.slaScope;
 
     const [row] = await db
@@ -717,6 +719,7 @@ userRoutes.patch(
       .onConflictDoUpdate({ target: ticketPushPreferences.userId, set })
       .returning({
         assignedEnabled: ticketPushPreferences.assignedEnabled,
+        repliesEnabled: ticketPushPreferences.repliesEnabled,
         slaScope: ticketPushPreferences.slaScope,
       });
 

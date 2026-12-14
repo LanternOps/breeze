@@ -469,7 +469,8 @@ const registerDeviceSchema = z.object({
 
 const registerPushTokenSchema = z.object({
   token: z.string().min(1),
-  platform: z.enum(['ios', 'android'])
+  platform: z.enum(['ios', 'android']),
+  appVersion: z.string().max(50).optional()
 });
 
 const unregisterPushTokenSchema = z.object({
@@ -532,7 +533,7 @@ mobileRoutes.post(
   zValidator('json', registerPushTokenSchema),
   async (c) => {
     const auth = c.get('auth');
-    const { token, platform } = c.req.valid('json');
+    const { token, platform, appVersion } = c.req.valid('json');
     const now = new Date();
 
     // #2913: key the row on the phone's per-install id (the value the
@@ -574,6 +575,7 @@ mobileRoutes.post(
     }
 
     const tokenFields = {
+      ...(appVersion !== undefined ? { appVersion } : {}),
       fcmToken: platform === 'android' ? token : null,
       apnsToken: platform === 'ios' ? token : null,
       notificationsEnabled: true,

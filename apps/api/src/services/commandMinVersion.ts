@@ -15,7 +15,6 @@
  */
 import {
   ENDPOINT_CHAT_MIN_AGENT_VERSION,
-  agentSupportsEndpointChat,
   ENDPOINT_MESSAGE_RETRACT_MIN_AGENT_VERSION,
   ENDPOINT_MESSAGING_MIN_AGENT_VERSION,
   agentSupportsEndpointMessageRetract,
@@ -57,11 +56,6 @@ export function agentSupportsMessaging(agentVersion: string | null | undefined):
 /** Fails closed, like agentSupportsMessaging. */
 export function agentSupportsRetract(agentVersion: string | null | undefined): boolean {
   return agentSupportsEndpointMessageRetract(agentVersion);
-}
-
-/** Fails closed, like agentSupportsMessaging. Gates every chat command (#8743). */
-export function agentSupportsChat(agentVersion: string | null | undefined): boolean {
-  return agentSupportsEndpointChat(agentVersion);
 }
 
 /**

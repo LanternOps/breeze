@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * The real openEndpointChat / sendEndpointChatMessage with only the edges
  * faked (DB device read, chat store, caller-scoped reads, injected deps).
  * Pins how the sender identity from brandingSnapshot reaches the dispatched
- * payload and the open outcome (#10190 W04, decision 2).
+ * payload and how retirement precedes branding on open (#10190 W04, decision 2).
  */
 const CONV = '11111111-1111-4111-8111-111111111111';
 const DEV = '22222222-2222-4222-8222-222222222222';
@@ -30,7 +30,6 @@ vi.mock('../../db', () => ({
   },
   runOutsideDbContext: (fn: () => unknown) => fn(),
 }));
-vi.mock('../commandMinVersion', () => ({ agentSupportsChat: () => true }));
 vi.mock('./chatStore', () => ({
   attachOpenCommand: vi.fn(async () => {}),
   closeLiveConversation: vi.fn(),
@@ -67,7 +66,6 @@ function deps(over: Partial<ChatDeps> = {}): Partial<ChatDeps> & { dispatch: Ret
     dispatch,
     chatSettings: async () => ({ enabled: true, allowUserReply: true }),
     branding: async () => genericBrand,
-    openLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     messageLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     now: () => now,
     ...over,
@@ -94,27 +92,38 @@ describe('endpoint chat sender identity (#10190 W04)', () => {
     expect(defaultChatDeps.branding).toBe(resolveMessageBranding);
   });
 
-  it('open under the generic sender: the outcome says so and the chat_open payload carries the generic name', async () => {
+  it('refuses new chats before generic sender dispatch', async () => {
     const d = deps();
     const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
-    expect(outcome).toMatchObject({ ok: true, status: 202, replay: false, senderIdentity: 'generic' });
-    expect(d.dispatch).toHaveBeenCalledTimes(1);
-    const [, type, payload] = d.dispatch.mock.calls[0]!;
-    expect(type).toBe('chat_open');
-    expect(payload.branding).toEqual({ companyName: GENERIC, displayName: GENERIC, accent: '#112233' });
+    expect(outcome).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
+    expect(h.insertOpening).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(markOpenFailed).not.toHaveBeenCalled();
   });
 
-  it('open under the partner name says partner', async () => {
+  it('refuses new chats under the partner name', async () => {
     const d = deps({ branding: async () => partnerBrand });
     const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
-    expect(outcome).toMatchObject({ ok: true, senderIdentity: 'partner' });
-    expect(d.dispatch.mock.calls[0]![2].branding.companyName).toBe('Example IT');
+    expect(outcome).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
+    expect(h.insertOpening).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(markOpenFailed).not.toHaveBeenCalled();
   });
 
-  it('no partner at all still fails closed: 503, nothing dispatched', async () => {
+  it('refuses new chats before resolving a missing partner', async () => {
     const d = deps({ branding: async () => null });
     const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
-    expect(outcome).toMatchObject({ ok: false, status: 503, body: { error: 'unavailable' } });
+    expect(outcome).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
+    expect(h.insertOpening).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(markOpenFailed).not.toHaveBeenCalled();
+  });
+
+  it('replays the original open before retirement without dispatching again', async () => {
+    h.findConversation.mockResolvedValue({ conversation: conversationRow, openedByName: 'Sam' });
+    const d = deps();
+    const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' });
+    expect(outcome).toMatchObject({ ok: true, status: 200, replay: true, conversation: { id: CONV } });
     expect(d.dispatch).not.toHaveBeenCalled();
   });
 
@@ -135,11 +144,13 @@ describe('endpoint chat when the device\'s organization or partner is not active
     refusal: 'tenant_inactive',
   };
 
-  it('open answers 409 queue_failed with code TENANT_INACTIVE and records queue_failed on the rows', async () => {
+  it('refuses new chats before tenant eligibility dispatch', async () => {
     const d = deps({ dispatch: vi.fn(async () => refused) as never });
     const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
-    expect(outcome).toMatchObject({ ok: false, status: 409, body: { error: 'queue_failed', code: 'TENANT_INACTIVE', conversation: { id: CONV } } });
-    expect(markOpenFailed).toHaveBeenCalledWith(CONV, MSG, 'queue_failed');
+    expect(outcome).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
+    expect(h.insertOpening).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(markOpenFailed).not.toHaveBeenCalled();
   });
 
   it('message answers 409 queue_failed with code TENANT_INACTIVE and records queue_failed on the message', async () => {
@@ -177,10 +188,12 @@ describe('endpoint chat when the device\'s organization or partner is not active
     expect(h.insertTech).not.toHaveBeenCalled();
   });
 
-  it('any other queue failure carries no code', async () => {
+  it('refuses new chats before any other queue failure', async () => {
     const d = deps({ dispatch: vi.fn(async () => ({ error: 'Failed to create command' })) as never });
     const outcome = await openEndpointChat(caller(d), { conversationId: CONV, deviceId: DEV, body: 'hi' } as never);
-    expect(outcome).toMatchObject({ ok: false, status: 409, body: { error: 'queue_failed' } });
-    expect((outcome as { body: Record<string, unknown> }).body).not.toHaveProperty('code');
+    expect(outcome).toEqual({ ok: false, status: 409, body: { error: 'chat_retired' } });
+    expect(h.insertOpening).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+    expect(markOpenFailed).not.toHaveBeenCalled();
   });
 });

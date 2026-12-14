@@ -7,11 +7,12 @@ import { sqlUuidArray } from '../../db/sqlValues';
 import { emitTicketEvent, type TicketEventInput } from '../ticketEvents';
 import { isMergedTombstone } from '../ticketMerge/errors';
 import { owned, lockOwnedRequest, lookupTicket, movedRequest } from './ownedTicket';
-import { changeTicketStatus, TicketServiceError, type PendingTicketCreateAudit, writeTicketCommentedOutbox } from '../ticketService';
+import { changeTicketStatus, TicketServiceError, type PendingTicketCreateAudit, writeRequesterRepliedOutbox, writeTicketCommentedOutbox } from '../ticketService';
 import { assistDeviceBinding, ownedRequestConditions, readAssistDeviceBinding, type RequestDevice, type RequestPrincipal } from './access';
 import { insertAssistRequest, lockRequestNonce } from './create';
 import { assistDisplayName, assistTicketActor } from './displayName';
 import { getOwnedRequestSummary } from './list';
+import { readAssistPresenceHolder } from './presence';
 
 export async function readAssistRequest(device: RequestDevice, principal: RequestPrincipal, id: string, through: string,
   inHelper: <T>(fn: () => Promise<T>) => Promise<T> = fn => fn()) {
@@ -76,7 +77,7 @@ async function insertReplyComment(
 }
 
 async function writeReply(
-  device: RequestDevice, principal: RequestPrincipal, id: string, ticketId: string, input: AssistReply,
+  device: RequestDevice, principal: RequestPrincipal, id: string, ticketId: string, input: AssistReply, liveUserId: string | null,
 ): Promise<ReplyResult | { continuationId: string | null } | null> {
   if (!await readAssistDeviceBinding(device, true)) return null;
   const locked = await lockOwnedRequest(device, principal, id, ticketId);
@@ -106,15 +107,21 @@ async function writeReply(
         }, ticket.id);
         await db.update(assistRequests).set({ foldedIntoRequestId: continuation.request.id }).where(owned(device, principal, id));
         let request = continuation.request;
+        let commentId: string | null = null;
         let event: TicketEventInput | undefined;
         if (input.attachmentIds.length) {
           const posted = await insertReplyComment(row, { id: continuation.ticketId, partnerId: ticket.partnerId },
             principal, { ...input, body: '' });
+          commentId = posted.comment.id;
           event = posted.event;
           const summary = await getOwnedRequestSummary(device, principal, request.id);
           if (!summary) throw new Error('Created Assist continuation is missing');
           request = summary;
         }
+        await writeRequesterRepliedOutbox({
+          orgId: row.orgId, ticketId: continuation.ticketId, commentId,
+          previousTicketId: ticket.id, channel: 'assist', liveUserId,
+        });
         return { status: 201 as const, body: { request }, audit: continuation.audit, event };
       });
     } catch (error) {
@@ -128,7 +135,14 @@ async function writeReply(
 
   let posted: Awaited<ReturnType<typeof insertReplyComment>>;
   try {
-    posted = await withDbTransaction(() => insertReplyComment(row, ticket, principal, input));
+    posted = await withDbTransaction(async () => {
+      const reply = await insertReplyComment(row, ticket, principal, input);
+      await writeRequesterRepliedOutbox({
+        orgId: row.orgId, ticketId: ticket.id, commentId: reply.comment.id,
+        previousTicketId: null, channel: 'assist', liveUserId,
+      });
+      return reply;
+    });
   } catch (error) {
     if (!isPgUniqueViolation(error, 'ticket_comments_client_nonce_uq')) throw error;
     const replay = await existing();
@@ -159,9 +173,11 @@ export async function replyToAssistRequest(device: RequestDevice, principal: Req
   inHelper: <T>(fn: () => Promise<T>) => Promise<T> = fn => fn()) {
   const ticketId = await inHelper(() => lookupTicket(device, principal, id));
   if (!ticketId) return null;
+  const holder = await readAssistPresenceHolder(ticketId);
+  const liveUserId = holder?.userId ?? null;
   let result: Awaited<ReturnType<typeof writeReply>>;
   try {
-    result = await runOutsideDbContext(() => withSystemDbAccessContext(() => writeReply(device, principal, id, ticketId, input)));
+    result = await runOutsideDbContext(() => withSystemDbAccessContext(() => writeReply(device, principal, id, ticketId, input, liveUserId)));
   } catch (error) {
     if (error instanceof AttachmentsUnavailable) return { status: 400 as const, body: { code: 'attachments_unavailable' as const } };
     throw error;

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { semverCompare } from '../utils/semverCompare';
 import { endpointMessageBodyIssues } from './endpointMessage';
 
+export const ENDPOINT_CHAT_RETIRED_CODE = 'chat_retired';
+
 /**
  * Endpoint live chat (#8292, W03 of #8740). A technician opens an ad-hoc chat
  * with the person at a Windows device (Assist helper, console session only);
