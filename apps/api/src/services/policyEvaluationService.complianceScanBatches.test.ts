@@ -190,12 +190,49 @@ describe('scanAndEvaluateConfigPolicyComplianceInBatches (#13957)', () => {
         { fingerprint: ['config-policy-compliance-device', '40001'] },
       );
       expect(errorSpy).toHaveBeenCalledWith(
-        '[ConfigPolicyCompliance] A batch of 2 device(s) rolled back; none of its results were kept:',
+        '[ConfigPolicyCompliance] A batch of 2 device(s) failed; none of its results were handed on:',
         expect.objectContaining({ message: 'could not serialize access' }),
       );
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('a batch that fails while claiming its devices counts them failed, is reported as a claim failure, and the next batches still run', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const lockError = Object.assign(new Error('lock query failed'), { code: '57014' });
+    let claims = 0;
+    executeMock.mockImplementation(async (query: SQL) => {
+      if (++claims === 2) throw lockError;
+      return lockedRows(query);
+    });
+    evaluationOrder = [DEVICE_IDS[0]!, DEVICE_IDS[1]!, DEVICE_IDS[4]!];
+    try {
+      const result = await scanAndEvaluateConfigPolicyComplianceInBatches({ batchSize: 2 });
+
+      expect(result).toMatchObject({ devicesEvaluated: 5, devicesFailed: 2, devicesSkipped: 0 });
+      expect(evaluatedDevices()).toEqual([DEVICE_IDS[0], DEVICE_IDS[1], DEVICE_IDS[4]]);
+      expect(captureExceptionMock).toHaveBeenCalledWith(
+        lockError,
+        undefined,
+        { job: 'config-policy-compliance-scan', stage: 'claim' },
+        { fingerprint: ['config-policy-compliance-device', '57014'] },
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['NaN', Number.NaN, 2],
+    ['0', 0, 6],
+    ['1.9', 1.9, 6],
+  ])('a batch size of %s still evaluates every device', async (_label, batchSize, transactions) => {
+    const result = await scanAndEvaluateConfigPolicyComplianceInBatches({ batchSize });
+
+    expect(result).toMatchObject({ devicesEvaluated: 5, devicesSkipped: 0 });
+    expect(evaluatedDevices()).toEqual(DEVICE_IDS);
+    expect(tx.opened).toBe(transactions);
   });
 
   it('fails the scan when every batch fails', async () => {

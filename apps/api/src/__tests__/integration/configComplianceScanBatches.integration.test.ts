@@ -18,6 +18,8 @@
  *  3. Two overlapping scans evaluate each due check once, not twice.
  *  4. A device another scan evaluated after this scan read the due set is
  *     skipped, not evaluated again.
+ *  5. Under `enforce`, each failing device gets one remediation run per scan,
+ *     enqueued only once the run row has committed (#7347), as before.
  */
 import './setup';
 
@@ -30,6 +32,19 @@ const txLog = vi.hoisted(() => ({
   recording: false,
   countRows: null as null | (() => Promise<number>),
   transactions: [] as Array<{ label: string | undefined; ms: number; rowsCommitted: number }>,
+}));
+
+/** Every remediation enqueue, and whether its run row was committed by then. */
+const enqueued = vi.hoisted(() => ({
+  calls: [] as Array<{ runId: string; deviceId: string; committed: boolean }>,
+  isCommitted: null as null | ((runId: string) => Promise<boolean>),
+}));
+
+vi.mock('../../jobs/automationWorker', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../jobs/automationWorker')>()),
+  enqueueAutomationRun: async (runId: string, deviceIds: string[]) => {
+    enqueued.calls.push({ runId, deviceId: deviceIds[0]!, committed: await enqueued.isCommitted!(runId) });
+  },
 }));
 
 vi.mock('../../db', async (importOriginal) => {
@@ -54,12 +69,14 @@ vi.mock('../../db', async (importOriginal) => {
 
 import { db, withSystemDbAccessContext } from '../../db';
 import {
+  automations,
   configPolicyAssignments,
   configPolicyComplianceRules,
   configPolicyFeatureLinks,
   configurationPolicies,
   deviceSoftware,
   devices,
+  scripts,
 } from '../../db/schema';
 import { __processConfigPolicyComplianceScan } from '../../jobs/policyEvaluationWorker';
 import {
@@ -77,7 +94,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 // Bypasses RLS and never goes through the wrapped context helper, so counting
 // and blocking from here neither shows up in txLog nor needs a tenant scope.
-const adminSql = postgres(process.env.DATABASE_URL ?? '', { max: 3, onnotice: () => {} });
+const adminSql = postgres(process.env.DATABASE_URL ?? '', { max: 5, onnotice: () => {} });
 
 type SeenEvent = { type: string; deviceId: string; ruleId: string; status: string };
 const seen: SeenEvent[] = [];
@@ -105,6 +122,11 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  enqueued.calls.length = 0;
+  enqueued.isCommitted = async (runId) => {
+    const [row] = await adminSql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_runs WHERE id = ${runId}`;
+    return row!.n === 1;
+  };
   seen.length = 0;
   onEvaluated = null;
   txLog.recording = false;
@@ -115,16 +137,24 @@ beforeEach(() => {
   };
 });
 
-const REQUIRED = {
+type RuleItem = {
+  name: string;
+  rules: Array<Record<string, unknown>>;
+  enforcementLevel: 'monitor' | 'warn' | 'enforce';
+  checkIntervalMinutes: number;
+  remediationScriptId?: string;
+};
+
+const REQUIRED: RuleItem = {
   name: 'Keep Contoso Agent installed',
   rules: [{ type: 'required_software', softwareName: 'Contoso Agent', versionOperator: 'any' }],
-  enforcementLevel: 'warn' as const,
+  enforcementLevel: 'warn',
   checkIntervalMinutes: 60,
 };
-const PROHIBITED = {
+const PROHIBITED: RuleItem = {
   name: 'No Fabrikam Toolbar',
   rules: [{ type: 'prohibited_software', softwareName: 'Fabrikam Toolbar' }],
-  enforcementLevel: 'monitor' as const,
+  enforcementLevel: 'monitor',
   checkIntervalMinutes: 60,
 };
 
@@ -153,7 +183,7 @@ async function seedDevices(orgId: string, siteId: string, count: number) {
 }
 
 /** An org-owned policy carrying `items`, assigned at `level` to `targetId`. */
-async function seedPolicy(orgId: string, items: Array<typeof REQUIRED | typeof PROHIBITED>, level: 'organization' | 'site', targetId: string) {
+async function seedPolicy(orgId: string, items: RuleItem[], level: 'organization' | 'site', targetId: string) {
   return withSystemDbAccessContext(async () => {
     const [policy] = await db
       .insert(configurationPolicies)
@@ -279,27 +309,33 @@ describe('the scheduled compliance scan evaluates in bounded transactions (#1395
     // due set and reached their first write (or finished without one), so the
     // second scan's read cannot see anything the first one wrote.
     const settled: Array<Awaited<ReturnType<typeof __processConfigPolicyComplianceScan>>> = [];
+    const failed: unknown[] = [];
     let first!: Promise<unknown>;
     let second!: Promise<unknown>;
     await adminSql.begin(async (tx) => {
       await tx`LOCK TABLE automation_policy_compliance IN SHARE ROW EXCLUSIVE MODE`;
-      first = __processConfigPolicyComplianceScan().then((r) => settled.push(r));
-      second = __processConfigPolicyComplianceScan().then((r) => settled.push(r));
+      first = __processConfigPolicyComplianceScan().then((r) => settled.push(r), (e: unknown) => failed.push(e));
+      second = __processConfigPolicyComplianceScan().then((r) => settled.push(r), (e: unknown) => failed.push(e));
       const deadline = Date.now() + 20_000;
       for (;;) {
         const [row] = await adminSql<Array<{ n: number }>>`
           SELECT count(*)::int AS n FROM pg_stat_activity
-           WHERE wait_event_type = 'Lock' AND query ILIKE '%automation_policy_compliance%'`;
+           WHERE datname = current_database() AND pid <> pg_backend_pid()
+             AND wait_event_type = 'Lock' AND query ILIKE '%automation_policy_compliance%'`;
+        if (failed.length > 0) break;
         if (row!.n + settled.length >= 2) break;
         if (Date.now() > deadline) throw new Error(`scans never reached their first write (waiting=${row!.n}, settled=${settled.length})`);
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     });
     await Promise.all([first, second]);
+    expect(failed).toEqual([]);
 
     const evaluated = seen.filter((e) => e.type === 'policy.evaluated');
     expect(evaluated.map((e) => e.deviceId).sort()).toEqual([...deviceIds].sort());
     expect(settled.reduce((n, r) => n + r.devicesEvaluated, 0)).toBe(fleet);
+    // They did overlap: one scan left the devices the other held.
+    expect(settled.reduce((n, r) => n + r.devicesSkipped, 0)).toBe(fleet);
     expect(await txLog.countRows!()).toBe(fleet);
   });
 
@@ -325,6 +361,47 @@ describe('the scheduled compliance scan evaluates in bounded transactions (#1395
     expect(outer).toMatchObject({ devicesEvaluated: 1, devicesSkipped: 1, devicesFailed: 0 });
     const evaluated = seen.filter((e) => e.type === 'policy.evaluated');
     expect(evaluated.map((e) => e.deviceId).sort()).toEqual([...deviceIds].sort());
+  });
+
+  runDb('enforce: one remediation run per failing device per scan, each enqueued after it committed', async () => {
+    const fleet = CONFIG_COMPLIANCE_SCAN_BATCH_SIZE + 3;
+    const { orgId, siteId } = await seedOrg();
+    const deviceIds = (await seedDevices(orgId, siteId, fleet)).map((d) => d.id);
+    const scriptId = await withSystemDbAccessContext(async () => {
+      const [script] = await db
+        .insert(scripts)
+        .values({ orgId, name: `csb fix ${randomUUID()}`, osTypes: ['windows'], language: 'powershell', content: 'Write-Output ok' })
+        .returning({ id: scripts.id });
+      await db.insert(automations).values({
+        orgId,
+        name: `csb remediation ${randomUUID()}`,
+        trigger: { type: 'manual' },
+        actions: [{ type: 'run_script', scriptId: script!.id }],
+        enabled: true,
+      });
+      return script!.id;
+    });
+    await seedPolicy(orgId, [{ ...REQUIRED, enforcementLevel: 'enforce', remediationScriptId: scriptId }], 'organization', orgId);
+
+    const runsPerDevice = async () => {
+      const rows = await adminSql<Array<{ device_id: string; n: number }>>`
+        SELECT target_device_ids[1]::text AS device_id, count(*)::int AS n FROM automation_runs GROUP BY 1`;
+      return Object.fromEntries(rows.map((r) => [r.device_id, r.n]));
+    };
+
+    // The one-transaction scan the worker ran before #13957.
+    const single = await withSystemDbAccessContext(() => scanAndEvaluateConfigPolicyCompliance({ deferEnqueue: true }));
+    await single.afterCommit?.();
+    expect(await runsPerDevice()).toEqual(Object.fromEntries(deviceIds.map((id) => [id, 1])));
+    expect(enqueued.calls).toHaveLength(fleet);
+
+    await makeEverythingDue();
+    enqueued.calls.length = 0;
+    await __processConfigPolicyComplianceScan();
+
+    expect(await runsPerDevice()).toEqual(Object.fromEntries(deviceIds.map((id) => [id, 2])));
+    expect(enqueued.calls.map((c) => c.deviceId).sort()).toEqual([...deviceIds].sort());
+    expect(enqueued.calls.every((c) => c.committed)).toBe(true);
   });
 
   runDb('a scan with nothing due opens only the planning transaction', async () => {
