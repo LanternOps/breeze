@@ -1,0 +1,427 @@
+import { create } from 'zustand';
+import { z } from 'zod';
+import type { TicketDetail } from '../components/tickets/ticketConfig';
+import { permanentAttachmentRejection } from '../components/tickets/ticketAttachmentErrors';
+import { getOrgScope } from '../hooks/useOrgScope';
+import { createAssistLiveSession, joinAssistLive, type AssistLiveEnd } from '../lib/assistLiveSession';
+import { loginPathWithNext } from '../lib/authNext';
+import { i18n } from '../lib/i18n';
+import { navigateTo } from '../lib/navigation';
+import { runAction } from '../lib/runAction';
+import { fetchWithAuth, useAuthStore } from './auth';
+import { claimDock, releaseDock, useDockStore } from './dockStore';
+import { registerLogoutHook } from './logoutHooks';
+import { useOrgStore } from './orgStore';
+
+const ticketKey = z.string().regex(/^[a-zA-Z0-9_-]+$/).refine(id => !Object.hasOwn(Object.prototype, id));
+const carriedSchema = z.object({
+  ticketId: ticketKey, orgId: z.string().min(1), number: z.string(), subject: z.string(),
+  deviceId: z.string().nullable(), deviceHostname: z.string().nullable(), osAccount: z.string().nullable(),
+});
+export type CarriedTicket = z.infer<typeof carriedSchema>;
+export type SessionLive = {
+  ticketId: string | null;
+  claimId: string | null;
+  phase: 'idle' | 'joining' | 'live' | 'held' | 'elsewhere' | 'ended';
+  holderName: string | null;
+  tookOverFrom: string | null;
+  end: AssistLiveEnd | null;
+  elsewhere: { id: string; number: string } | null;
+};
+export type PendingAttachment = {
+  key: string; ticketId: string; name: string; size: number;
+  status: 'uploading' | 'done' | 'error'; id?: string; error?: string;
+};
+export type PendingSend = {
+  key: string; ticketId: string; content: string; isPublic: boolean;
+  attachmentIds: string[]; status: 'sending' | 'error'; error?: string;
+};
+
+type Session = {
+  carried: CarriedTicket | null;
+  pageTicketId: string | null;
+  attachments: Record<string, PendingAttachment[]>;
+  pendingSends: Record<string, PendingSend[]>;
+  scrollAnchor: Record<string, string | null>;
+  live: SessionLive;
+  /**
+   * The ticket this tab holds a live claim on, or null. `live` describes the
+   * last join attempt (a refused join on another ticket shows its prompt
+   * there) while this claim keeps running, so views read "joined" from here.
+   */
+  claimed: string | null;
+  thread: { ticket: TicketDetail | null; loading: boolean; error: string | null; notice: string | null };
+  unread: number;
+  carry(ticket: CarriedTicket, opts?: { open?: boolean; joinLive?: boolean }): void;
+  putAway(): Promise<void>;
+  join(ticketId: string, opts?: { takeover?: boolean; switchTicket?: boolean }): Promise<void>;
+  leave(): Promise<void>;
+  send(ticketId: string, content: string, isPublic: boolean): Promise<void>;
+  upload(ticketId: string, file: File): Promise<void>;
+  refresh(): Promise<void>;
+  registerPage(ticketId: string, reload: () => void): () => void;
+};
+
+const idle: SessionLive = {
+  ticketId: null, claimId: null, phase: 'idle', holderName: null, tookOverFrom: null, end: null, elsewhere: null,
+};
+const emptyThread = { ticket: null, loading: false, error: null, notice: null };
+const attachAgain = 'tickets:ticketReply.attachAgain';
+const storageKey = 'breeze.ticketSession.v1';
+const storedSession = z.object({
+  userId: z.string().nullable(),
+  carried: carriedSchema.nullable(),
+  attachments: z.array(z.object({
+    key: z.string(), ticketId: ticketKey, name: z.string(), size: z.number().nonnegative(),
+    status: z.literal('done'), id: z.string().min(1),
+  })),
+  interrupted: z.array(ticketKey),
+});
+
+function initialState(restore: boolean) {
+  const attachments: Session['attachments'] = {};
+  const base = {
+    carried: null, pageTicketId: null, attachments, pendingSends: {}, scrollAnchor: {},
+    live: idle, claimed: null, thread: emptyThread, unread: 0,
+  };
+  if (restore) {
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (!raw) return base;
+      const saved = storedSession.parse(JSON.parse(raw));
+      if (saved.userId !== (useAuthStore.getState().user?.id ?? null)) {
+        sessionStorage.removeItem(storageKey);
+        return base;
+      }
+      for (const item of saved.attachments) (attachments[item.ticketId] ??= []).push(item);
+      const notice = saved.carried && saved.interrupted.includes(saved.carried.ticketId) ? attachAgain : null;
+      return { ...base, carried: saved.carried, thread: { ...emptyThread, notice } };
+    } catch { /* Storage may be disabled or invalid. */ }
+  }
+  return base;
+}
+
+function mirror({ carried, attachments, thread }: Session) {
+  try {
+    const items = Object.values(attachments).flat();
+    if (!carried && !items.length) return sessionStorage.removeItem(storageKey);
+    // Only ticket ids survive for unfinished files. Never persist File objects or send contents.
+    const interrupted = new Set(items.filter(a => a.status !== 'done').map(a => a.ticketId));
+    if (carried && thread.notice === attachAgain) interrupted.add(carried.ticketId);
+    sessionStorage.setItem(storageKey, JSON.stringify({
+      userId: useAuthStore.getState().user?.id ?? null,
+      carried: carried && carriedSchema.parse(carried),
+      attachments: items.filter(a => a.status === 'done'),
+      interrupted: [...interrupted],
+    }));
+  } catch { /* In-memory state still works when storage is unavailable. */ }
+}
+
+const files = new Map<string, File>();
+const onUnauthorized = () => void navigateTo(loginPathWithNext(), { replace: true });
+const message = (err: unknown) => err instanceof Error ? err.message : String(err);
+let page: { ticketId: string; reload: () => void } | undefined;
+let seen: Set<string> | undefined;
+let reading: { source: CarriedTicket | NonNullable<typeof page>; promise: Promise<void> } | undefined;
+let generation = 0;
+let liveRevision = 0;
+// A rapid leave/rejoin can reuse the same in-flight PUT. Only its last caller owns the answer.
+const joinOwners = new WeakMap<ReturnType<typeof joinAssistLive>, number>();
+// A refused join on another ticket changes the prompt but leaves the old claim running.
+let active: { ticketId: string; claimId: string; session: ReturnType<typeof createAssistLiveSession> } | undefined;
+
+function setActive(next: typeof active) {
+  active = next;
+  if (useTicketSessionStore.getState().claimed !== (next?.ticketId ?? null)) {
+    useTicketSessionStore.setState({ claimed: next?.ticketId ?? null });
+  }
+}
+
+/** The heartbeat's 3 s refresh reads the ticket that is live, wherever it is shown. */
+function refreshLive(ticketId: string): Promise<void> | void {
+  if (page?.ticketId === ticketId) return reloadPage(page.reload);
+  if (useTicketSessionStore.getState().carried?.ticketId === ticketId) return useTicketSessionStore.getState().refresh();
+}
+
+function releaseClaim(ticketId: string, claimId: string, keepalive = false) {
+  const url = `/tickets/${ticketId}/assist-presence?claim=${encodeURIComponent(claimId)}`;
+  // runaction-exempt: automatic claim cleanup is best effort and the server also expires it.
+  void fetchWithAuth(url, { method: 'DELETE', ...(keepalive ? { keepalive: true } : {}) }).catch(() => undefined);
+}
+
+function stopLive(keepalive = false) {
+  liveRevision++;
+  const old = active;
+  setActive(undefined);
+  if (!old) return;
+  old.session.dispose();
+  releaseClaim(old.ticketId, old.claimId, keepalive);
+}
+
+function terminalReason(ticket: TicketDetail): AssistLiveEnd | null {
+  if (ticket.mergedIntoTicketId) return 'ticket_merged';
+  if (ticket.continuedAs?.ticketId) return 'ticket_continued';
+  return ticket.status === 'closed' ? 'ticket_closed' : null;
+}
+
+export const useTicketSessionStore = create<Session>((set, get) => ({
+  ...initialState(true),
+
+  carry(ticket, opts) {
+    const same = get().carried?.ticketId === ticket.ticketId;
+    if (!same) {
+      seen = undefined;
+      set({ carried: { ...ticket }, thread: emptyThread, unread: 0 });
+    }
+    if (opts?.open) claimDock('ticketReply');
+    if (opts?.joinLive) void get().join(ticket.ticketId);
+    if (same) return;
+    void get().refresh();
+  },
+
+  async putAway() {
+    const { carried, live } = get();
+    if (active || live.phase === 'joining') await get().leave();
+    if (get().carried !== carried) return;
+    seen = undefined;
+    set({ carried: null, thread: emptyThread, unread: 0 });
+    releaseDock('ticketReply');
+  },
+
+  async join(ticketId, opts) {
+    const { live } = get();
+    if (live.ticketId === ticketId && (live.phase === 'joining' || live.phase === 'live')) return;
+    const revision = ++liveRevision;
+    const owner = generation;
+    const next = { ...idle, ticketId };
+    set({ live: { ...next, phase: 'joining' } });
+    const request = joinAssistLive(ticketId, opts);
+    joinOwners.set(request, revision);
+    const result = await request;
+    if (joinOwners.get(request) !== revision) return;
+    if (revision !== liveRevision) {
+      if (result.ok) releaseClaim(ticketId, result.claimId, owner !== generation);
+      return;
+    }
+    if (result.ok) {
+      // The server has confirmed the switch and released the old claim.
+      active?.session.dispose();
+      const { claimId, holderName, tookOverFrom } = result;
+      const session = createAssistLiveSession({
+        ticketId, claimId,
+        onRefresh: () => refreshLive(ticketId),
+        onEnd(end, name) {
+          if (active?.session !== session) return;
+          setActive(undefined);
+          set({ live: { ...next, phase: 'ended', end, holderName: name ?? null } });
+        },
+      });
+      setActive({ ticketId, claimId, session });
+      set({ live: { ...next, phase: 'live', claimId, holderName, tookOverFrom } });
+    } else if (result.code === 'presence_held') {
+      set({ live: { ...next, phase: 'held', holderName: result.holderName } });
+    } else if (result.code === 'live_elsewhere') {
+      set({ live: { ...next, phase: 'elsewhere', elsewhere: result.ticket } });
+    } else {
+      set({ live: { ...next, phase: 'ended', end: result.code === 'error' ? 'connection' : result.code } });
+    }
+  },
+
+  async leave() {
+    const revision = ++liveRevision;
+    const old = active;
+    setActive(undefined);
+    if (old) await old.session.leave();
+    if (revision === liveRevision) set({ live: idle });
+  },
+
+  registerPage(ticketId, reload) {
+    const registration = { ticketId, reload };
+    page = registration;
+    set({ pageTicketId: ticketId });
+    return () => {
+      if (page !== registration) return;
+      page = undefined;
+      set({ pageTicketId: null });
+    };
+  },
+
+  async refresh() {
+    const { carried } = get();
+    const registered = page?.ticketId === (carried?.ticketId ?? active?.ticketId) ? page : undefined;
+    const source = registered ?? carried;
+    if (!source) return;
+    if (reading) {
+      if (reading.source === source) return reading.promise;
+      await reading.promise;
+      if (carried !== get().carried) return;
+      return get().refresh();
+    }
+    const promise = ('reload' in source ? reloadPage(source.reload) : loadThread(source)).finally(() => {
+      if (reading?.promise === promise) reading = undefined;
+    });
+    reading = { source, promise };
+    return promise;
+  },
+
+  async send(ticketId, content, isPublic) {
+    const owner = generation;
+    const key = crypto.randomUUID();
+    const attachmentIds = (get().attachments[ticketId] ?? []).flatMap(a => a.status === 'done' && a.id ? [a.id] : []);
+    const payload = { content, isPublic, attachmentIds };
+    const pending: PendingSend = { key, ticketId, ...payload, status: 'sending' };
+    const sends = () => get().pendingSends[ticketId] ?? [];
+    // A new send supersedes the earlier failed ones: their text is still in the box.
+    set({ pendingSends: { ...get().pendingSends, [ticketId]: [...sends().filter(s => s.status === 'sending'), pending] } });
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify(payload) }),
+        errorFallback: i18n.t('tickets:ticketWorkbench.toast.replyFailed'),
+        onUnauthorized,
+      });
+    } catch (err) {
+      if (generation === owner) {
+        const failed: PendingSend = { ...pending, status: 'error', error: message(err) };
+        set({ pendingSends: { ...get().pendingSends, [ticketId]: sends().map(s => s.key === key ? failed : s) } });
+      }
+      throw err;
+    }
+    if (generation !== owner) return;
+    // Only what was sent leaves; a failed chip stays so the composer can say it was not sent.
+    const sent = (get().attachments[ticketId] ?? []).filter(a => a.id !== undefined && attachmentIds.includes(a.id));
+    for (const item of sent) files.delete(item.key);
+    set({
+      pendingSends: { ...get().pendingSends, [ticketId]: sends().filter(s => s.key !== key) },
+      attachments: { ...get().attachments, [ticketId]: (get().attachments[ticketId] ?? []).filter(a => !sent.includes(a)) },
+    });
+    // Reconcile after any older read, without delaying the composer after a successful POST.
+    const reconcile = () => {
+      if (owner !== generation) return;
+      if (page?.ticketId === ticketId && get().carried?.ticketId !== ticketId) void reloadPage(page.reload);
+      else void get().refresh();
+    };
+    if (reading) void reading.promise.then(reconcile);
+    else reconcile();
+  },
+
+  async upload(ticketId, file) {
+    const items = () => get().attachments[ticketId] ?? [];
+    const retry = items().find(a => a.status === 'error' && files.get(a.key) === file);
+    const key = retry?.key ?? crypto.randomUUID();
+    const pending: PendingAttachment = { key, ticketId, name: file.name, size: file.size, status: 'uploading' };
+    files.set(key, file);
+    function update(item: PendingAttachment) {
+      if (!files.has(key)) return;
+      const next = items().map(a => a.key === key ? item : a);
+      set({ attachments: { ...get().attachments, [ticketId]: next } });
+    }
+    if (retry) update(pending);
+    else set({ attachments: { ...get().attachments, [ticketId]: [...items(), pending] } });
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const result = await runAction<{ data?: { id?: string } }>({
+        request: () => fetchWithAuth(`/tickets/${ticketId}/attachments`, { method: 'POST', body: form }),
+        errorFallback: i18n.t('tickets:ticketWorkbench.toast.attachmentFailed'),
+        suppressErrorToast: (status, code) => permanentAttachmentRejection(status, code) !== null,
+        onUnauthorized,
+      });
+      const id = result?.data?.id;
+      if (!id) throw new Error('upload returned no attachment id');
+      update({ ...pending, status: 'done', id });
+      files.delete(key);
+    } catch (err) {
+      update({ ...pending, status: 'error', error: message(err) });
+      throw err;
+    }
+  },
+}));
+
+const { getState, setState } = useTicketSessionStore;
+
+async function reloadPage(reload: () => void) {
+  try { await reload(); } catch { /* The registered page owns its read error. */ }
+}
+
+async function loadThread(carried: CarriedTicket) {
+  const { ticketId } = carried;
+  setState({ thread: { ...getState().thread, loading: true } });
+  try {
+    const response = await fetchWithAuth(`/tickets/${ticketId}`);
+    if (getState().carried !== carried) return;
+    if (response.status === 403 || response.status === 404) {
+      setState({ thread: { ...getState().thread, loading: false, ticket: null, error: 'no_permission' } });
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const ticket: TicketDetail = (await response.json()).data;
+    if (getState().carried !== carried) return;
+    const first = !seen;
+    seen ??= new Set();
+    let added = 0;
+    for (const comment of ticket.comments ?? []) {
+      if (comment.commentType !== 'comment' || !comment.isPublic || seen.has(comment.id)) continue;
+      seen.add(comment.id);
+      if (!first) added++;
+    }
+    const end = terminalReason(ticket);
+    const { live } = getState();
+    if (end && (active?.ticketId === ticketId || (live.phase === 'joining' && live.ticketId === ticketId))) {
+      // A terminal ticket cancels its own pending join, never the claim on a different ticket.
+      if (active?.ticketId === ticketId) stopLive();
+      else liveRevision++;
+      setState({ live: { ...idle, ticketId, phase: 'ended', end } });
+    }
+    const showing = useDockStore.getState().active === 'ticketReply' && !page;
+    setState({
+      thread: { ...getState().thread, ticket, loading: false, error: null },
+      unread: showing ? 0 : getState().unread + added,
+    });
+  } catch {
+    if (getState().carried === carried) setState({ thread: { ...getState().thread, loading: false, error: 'load' } });
+  }
+}
+
+function reset(restore = false) {
+  generation++;
+  page = undefined;
+  seen = undefined;
+  reading = undefined;
+  files.clear();
+  setState(initialState(restore));
+  releaseDock('ticketReply');
+}
+
+function signOut() {
+  stopLive(true);
+  reset();
+}
+
+function checkScope() {
+  const { carried, putAway } = getState();
+  const scope = getOrgScope();
+  if (!carried || scope.scope !== 'org' || scope.orgId === carried.orgId) return;
+  stopLive();
+  setState({ live: idle });
+  void putAway();
+}
+
+useTicketSessionStore.subscribe((next, prev) => {
+  if (next.carried !== prev.carried || next.attachments !== prev.attachments) mirror(next);
+});
+useDockStore.subscribe(({ active }) => {
+  if (active === 'ticketReply' && getState().unread) setState({ unread: 0 });
+});
+useOrgStore.subscribe(checkScope);
+checkScope();
+registerLogoutHook(signOut);
+useAuthStore.subscribe((next, prev) => {
+  if (prev.user?.id !== next.user?.id) signOut();
+});
+
+export function resetTicketSessionStoreForTests({ restore = false } = {}) {
+  liveRevision++;
+  active?.session.dispose();
+  active = undefined;
+  reset(restore);
+}

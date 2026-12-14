@@ -1,4 +1,7 @@
 {
+  "ticketReply": {
+    "attachAgain": "Some files didn’t finish uploading. Attach them again before sending."
+  },
   "source": {
     "portal": "Portal",
     "email": "Email",
