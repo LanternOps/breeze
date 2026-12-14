@@ -331,6 +331,8 @@ A person can admit, dismiss or remove devices from the review list, return a dis
 
 An admitted device keeps running when a rule change stops matching it. It is shown as **Removal proposed** until a person removes it.
 
+**Partner-wide groups.** A partner-wide reviewed group is reviewed by the partner, for every organization at once. Its review list shows the devices of each organization the partner user can access, with each device's organization, and the counts cover the same organizations. Only a partner user with access to **all** organizations (or a system user) can admit, dismiss, remove, undismiss or keep; a partner user with access to selected organizations can read the list but gets `403` on a decision. Users who sign in to one organization get `403` on both. One request can decide devices of several organizations: each organization gets its own audit row. A device that is not in one of the partner's organizations answers `not_member`, as an unknown id does.
+
 ### Execution summary
 
 The group list, a group read and a group save answer carry `execution`:

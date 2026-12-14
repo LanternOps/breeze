@@ -16,6 +16,8 @@ const SITE_GROUP = 'a0000000-0000-4000-8000-000000000003';
 const SITE_A = 'e1000000-0000-4000-8000-000000000001';
 const SITE_B = 'e2000000-0000-4000-8000-000000000002';
 const DEVICE = 'd0000000-0000-4000-8000-000000000001';
+const OTHER_PARTNER = '44444444-4444-4444-8444-444444444444';
+const OTHER_PARTNER_GROUP = 'a0000000-0000-4000-8000-000000000004';
 
 const h = vi.hoisted(() => ({
   twoFactor: false,
@@ -32,8 +34,14 @@ vi.mock('./auth/schemas', async (importOriginal) => {
 
 
 vi.mock('../services/deviceGroupReadAccess', () => ({
-  canReadGroup: vi.fn(async (group: { orgId: string | null }, auth: { accessibleOrgIds?: string[] }) =>
-    group.orgId === null || (auth.accessibleOrgIds ?? []).includes(group.orgId)),
+  // As the real checks read: a partner group in a partner session of its
+  // partner; an organization user also sees (lists) its partner's groups.
+  canReadGroup: vi.fn(async (group: { orgId: string | null; partnerId: string | null }, auth: { scope: string; partnerId: string | null; accessibleOrgIds?: string[] }) =>
+    group.orgId === null
+      ? auth.scope === 'partner' && group.partnerId === auth.partnerId
+      : (auth.accessibleOrgIds ?? []).includes(group.orgId)),
+  canListGroupMembers: vi.fn(async (group: { orgId: string | null; partnerId: string | null }, auth: { scope: string; partnerId: string | null }) =>
+    group.orgId === null && group.partnerId === auth.partnerId),
 }));
 
 vi.mock('../services/groupAdmissions', () => ({
@@ -66,13 +74,17 @@ const ALL_PERMS = [
   { resource: 'devices', action: 'execute' },
 ];
 
-function app(opts: { principal?: Principal; mfa?: boolean; perms?: typeof ALL_PERMS; allowedSiteIds?: string[] | null } = {}) {
+type Session = { scope: 'partner'; partnerOrgAccess: 'all' | 'selected' } | { scope: 'organization' };
+
+function app(opts: { principal?: Principal; mfa?: boolean; perms?: typeof ALL_PERMS; allowedSiteIds?: string[] | null; session?: Session } = {}) {
   const a = new Hono();
+  const session = opts.session ?? { scope: 'partner', partnerOrgAccess: 'all' };
   a.use('*', async (c, next) => {
     c.set('auth' as never, {
-      scope: 'partner',
+      scope: session.scope,
       partnerId: PARTNER,
-      orgId: null,
+      partnerOrgAccess: session.scope === 'partner' ? session.partnerOrgAccess : null,
+      orgId: session.scope === 'organization' ? ORG : null,
       accessibleOrgIds: [ORG],
       principal: opts.principal ?? { kind: 'user_session' },
       user: { id: 'u0000000-0000-4000-8000-000000000001', email: 'admin@example.test' },
@@ -102,6 +114,7 @@ beforeEach(() => {
     [PARTNER_GROUP, { id: PARTNER_GROUP, orgId: null, partnerId: PARTNER, siteId: null, name: 'p', type: 'dynamic', filterConditions: {}, filterRevision: 1 }],
     [SITE_GROUP, { id: SITE_GROUP, orgId: ORG, partnerId: null, siteId: SITE_A, name: 's', type: 'dynamic', filterConditions: {}, filterRevision: 1 }],
     ['other-org', { id: 'b0000000-0000-4000-8000-000000000001', orgId: OTHER_ORG, partnerId: null, siteId: null, name: 'o', type: 'dynamic', filterConditions: {}, filterRevision: 1 }],
+    ['other-partner', { id: OTHER_PARTNER_GROUP, orgId: null, partnerId: OTHER_PARTNER, siteId: null, name: 'q', type: 'dynamic', filterConditions: {}, filterRevision: 1 }],
   ]);
   h.readGroup.mockReset().mockImplementation(async (id: string) => [...groups.values()].find((g) => g.id === id) ?? null);
 });
@@ -195,10 +208,40 @@ describe('POST /groups/:id/admissions', () => {
     expect(h.decide.mock.calls[0]![2]).toMatchObject({ allowedSiteIds: [SITE_A] });
   });
 
-  it('a partner-wide group is read-only here until partner-wide review ships', async () => {
-    const res = await post(app(), body(), PARTNER_GROUP);
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_READ_ONLY' });
+});
+
+describe('partner-wide groups', () => {
+  it('a partner operator with access to every organization decides; the decision gets the partner group', async () => {
+    const res = await post(app(), body({ groupRevision: 1 }), PARTNER_GROUP);
+    expect(res.status).toBe(200);
+    const [group] = h.decide.mock.calls[0]!;
+    expect(group).toEqual({ id: PARTNER_GROUP, orgId: null, partnerId: PARTNER, siteId: null, name: 'p', type: 'dynamic', filterConditions: {} });
+  });
+
+  it('a partner user with selected-org access gets 403 on a decision; no decision', async () => {
+    const res = await post(app({ session: { scope: 'partner', partnerOrgAccess: 'selected' } }), body(), PARTNER_GROUP);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: expect.stringContaining('full partner org access') });
+    expect(h.decide).not.toHaveBeenCalled();
+  });
+
+  it('a partner user with selected-org access reads the review list', async () => {
+    const res = await app({ session: { scope: 'partner', partnerOrgAccess: 'selected' } }).request(`/groups/${PARTNER_GROUP}/admissions`);
+    expect(res.status).toBe(200);
+    expect(h.list.mock.calls[0]![0]).toMatchObject({ id: PARTNER_GROUP, orgId: null, partnerId: PARTNER });
+  });
+
+  it('an organization user gets 403 on its partner\'s group, for a decision and for the review list', async () => {
+    const org = app({ session: { scope: 'organization' } });
+    expect((await post(org, body(), PARTNER_GROUP)).status).toBe(403);
+    expect((await org.request(`/groups/${PARTNER_GROUP}/admissions`)).status).toBe(403);
+    expect(h.decide).not.toHaveBeenCalled();
+    expect(h.list).not.toHaveBeenCalled();
+  });
+
+  it('404 for another partner\'s group', async () => {
+    expect((await post(app(), body(), OTHER_PARTNER_GROUP)).status).toBe(404);
+    expect((await app({ session: { scope: 'organization' } }).request(`/groups/${OTHER_PARTNER_GROUP}/admissions`)).status).toBe(404);
     expect(h.decide).not.toHaveBeenCalled();
   });
 });
