@@ -398,7 +398,7 @@ export function DeviceFilterToolbar({
   };
 
   return (
-    <div data-testid="device-filter-toolbar" className="flex flex-col gap-2">
+    <div data-testid="device-filter-toolbar" className="flex min-w-0 flex-col gap-2">
       {/* Unified filter bar — one surface holding the live device search, the
           quick-preset chips, and the "+ Add filter" picker. The bar itself owns
           the border + focus ring; everything inside is borderless/chip-light so

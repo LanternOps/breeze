@@ -151,6 +151,8 @@ export interface DeviceListViewProps {
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
   defaultColumns?: readonly string[];
+  /** The list is, or stops being, a permission denial (the page drops its own actions meanwhile). */
+  onAccessDenied?: (denied: boolean) => void;
   testId?: string;
 }
 
@@ -258,6 +260,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     gridCard,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
+    onAccessDenied,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -629,14 +632,20 @@ export function DeviceListView(props: DeviceListViewProps) {
           onChange={(next) => api.setClass(next)}
         />
       )}
-      <DeviceFilterToolbar
-        value={api.filter}
-        onChange={api.setFilter}
-        listFilters={{ search: api.search }}
-        onListFiltersChange={(next) => api.setSearch(next.search)}
-        hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
-        {...toolbarOptions}
-      />
+      {/* A shrinkable flex item (min-w-0): the filter bar's own minimum is the sum of
+          its quick chips, which would push it past the list's edge (#14049). The basis
+          fits the search box and the bar's controls; with less room on the row it wraps
+          to a line of its own, and the chip strip scrolls. */}
+      <div className="min-w-0 grow basis-xl" data-testid={`${testId}-filters`}>
+        <DeviceFilterToolbar
+          value={api.filter}
+          onChange={api.setFilter}
+          listFilters={{ search: api.search }}
+          onListFiltersChange={(next) => api.setSearch(next.search)}
+          hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
+          {...toolbarOptions}
+        />
+      </div>
       {preset && (
         <a
           href={openInDevicesHref(preset.filter, api.filter, api.search)}
@@ -685,6 +694,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       presetChip={preset ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
       onMatchingPreflight={onMatchingPreflight}
+      onForbiddenChange={onAccessDenied}
       liveRow={liveRow}
       renderBody={
         gridCard

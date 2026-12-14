@@ -243,13 +243,24 @@ describe('ObjectList: loading, states and paging', () => {
     expect(screen.getByText('Add your first fruit')).toBeInTheDocument();
   });
 
-  it('a 403 draws AccessDenied', async () => {
+  it('a 403 draws AccessDenied alone: no toolbar, chips or Columns, and tells the page (#14049)', async () => {
     const { source, calls } = serverSource();
-    renderList({ source });
+    const onForbiddenChange = vi.fn();
+    renderList({
+      source,
+      onForbiddenChange,
+      toolbar: <button type="button">Filters</button>,
+      presetChip: { label: 'Ripe only' },
+    });
+    expect(onForbiddenChange).not.toHaveBeenCalledWith(true);
     await act(async () => {
       calls[0]!.reject({ kind: 'forbidden', message: 'No access' } satisfies ListLoadError);
     });
     expect(screen.getByTestId('fruit-list-state-forbidden')).toHaveTextContent('No access');
+    expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
+    expect(screen.queryByTestId('fruit-list-preset')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-columns-trigger')).toBeNull();
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
   });
 
   it('an error shows the server message and Retry reloads; the toolbar stays', async () => {

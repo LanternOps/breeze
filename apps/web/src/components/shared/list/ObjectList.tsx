@@ -74,6 +74,11 @@ export interface ObjectListProps<Row, Q = unknown> {
   liveRow?(row: Row): Row;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
+  /**
+   * The list's state became, or stopped being, a permission denial. The list
+   * then draws only the denial; the page may drop its own actions too.
+   */
+  onForbiddenChange?(forbidden: boolean): void;
   testId: string;
 }
 
@@ -119,6 +124,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onMatchingPreflight,
     renderBody,
     liveRow,
+    onForbiddenChange,
     testId,
   } = props;
   const { t } = useTranslation('common');
@@ -325,6 +331,18 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
+  // A permission denial is drawn alone (as the pages draw AccessDenied): no
+  // filters, Columns or bulk actions for a list the user cannot read.
+  const forbidden = view?.kind === 'forbidden';
+  const onForbiddenChangeRef = useRef(onForbiddenChange);
+  onForbiddenChangeRef.current = onForbiddenChange;
+  const reportedForbidden = useRef(false);
+  useEffect(() => {
+    if (reportedForbidden.current === forbidden) return;
+    reportedForbidden.current = forbidden;
+    onForbiddenChangeRef.current?.(forbidden);
+  }, [forbidden]);
+
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
@@ -374,30 +392,32 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         {selection.announcement}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
-        {presetChip && (
-          <span
-            className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
-            title={t('list.preset.locked')}
-            data-testid={`${testId}-preset`}
-          >
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            {presetChip.label}
-            <span className="sr-only">{t('list.preset.locked')}</span>
-          </span>
-        )}
-        <div className="ml-auto">
-          <ColumnChooser
-            items={chooserItems}
-            visibleIds={visibleSet}
-            onToggle={prefs.toggleColumn}
-            onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
-            onReset={resetColumns}
-            testId={`${testId}-columns`}
-          />
+      {!forbidden && (
+        <div className="flex flex-wrap items-center gap-2">
+          {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
+          {presetChip && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
+              title={t('list.preset.locked')}
+              data-testid={`${testId}-preset`}
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {presetChip.label}
+              <span className="sr-only">{t('list.preset.locked')}</span>
+            </span>
+          )}
+          <div className="ml-auto">
+            <ColumnChooser
+              items={chooserItems}
+              visibleIds={visibleSet}
+              onToggle={prefs.toggleColumn}
+              onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
+              onReset={resetColumns}
+              testId={`${testId}-columns`}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {offerMatching && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
@@ -413,7 +433,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </p>
       )}
 
-      {selection.selectedCount > 0 && (
+      {selection.selectedCount > 0 && !forbidden && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}

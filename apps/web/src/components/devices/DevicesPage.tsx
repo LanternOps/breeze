@@ -350,6 +350,9 @@ export default function DevicesPage() {
   listV2ModeRef.current = listV2Mode;
   // Bumped to make the new list read again (header Refresh, after an action).
   const [listV2RefreshKey, setListV2RefreshKey] = useState(0);
+  // The new list answered with a permission denial: the header drops its
+  // actions, as the old list's AccessDenied page has none (#14049).
+  const [listV2Denied, setListV2Denied] = useState(false);
   // Ids the server resolved for the last confirmed "all matching" action of the
   // new list: those devices may be on pages the list never showed, so they
   // count as listed for this page's handlers (canActOnDevices).
@@ -2772,47 +2775,49 @@ export default function DevicesPage() {
             {t('devicesPage.subtitle')}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            data-testid="devices-page-refresh"
-            onClick={() => { void handleManualRefresh(); }}
-            disabled={refreshing}
-            aria-busy={refreshing ? 'true' : 'false'}
-            title={t('devicesPage.refresh')}
-            aria-label={t('devicesPage.refresh')}
-            className="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted disabled:cursor-default disabled:opacity-60"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
-            data-testid="devices-page-import-rmm"
-            onClick={() => {
-              window.location.hash = 'import-definitions';
-              setShowRmmImport(true);
-            }}
-            title={t('devicesPage.importFromRmm')}
-            aria-label={t('devicesPage.importFromRmm')}
-            className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
-          >
-            {/* #9037: at phone width the full label wrapped to four lines. */}
-            <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
-            <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
-            <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
-          </button>
-          <AddAssetMenu
-            variant="primary"
-            menuAlignment="right"
-            testIdPrefix="devices-page-add-menu"
-            onInstallAgent={() => setShowAddDevice(true)}
-            onAddManualAsset={() => setShowAddManualAsset(true)}
-            onAddNetworkAsset={() => {
-              window.location.hash = 'add-network-asset';
-              setShowAddNetworkAsset(true);
-            }}
-          />
-        </div>
+        {!listV2Denied && (
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="devices-page-refresh"
+              onClick={() => { void handleManualRefresh(); }}
+              disabled={refreshing}
+              aria-busy={refreshing ? 'true' : 'false'}
+              title={t('devicesPage.refresh')}
+              aria-label={t('devicesPage.refresh')}
+              className="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted disabled:cursor-default disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              data-testid="devices-page-import-rmm"
+              onClick={() => {
+                window.location.hash = 'import-definitions';
+                setShowRmmImport(true);
+              }}
+              title={t('devicesPage.importFromRmm')}
+              aria-label={t('devicesPage.importFromRmm')}
+              className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
+            >
+              {/* #9037: at phone width the full label wrapped to four lines. */}
+              <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
+              <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
+              <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
+            </button>
+            <AddAssetMenu
+              variant="primary"
+              menuAlignment="right"
+              testIdPrefix="devices-page-add-menu"
+              onInstallAgent={() => setShowAddDevice(true)}
+              onAddManualAsset={() => setShowAddManualAsset(true)}
+              onAddNetworkAsset={() => {
+                window.location.hash = 'add-network-asset';
+                setShowAddNetworkAsset(true);
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {listIsEmpty || listV2Mode ? null : filtersV2 ? (
@@ -2950,6 +2955,7 @@ export default function DevicesPage() {
           toolbarEnd={viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
           refreshKey={listV2RefreshKey}
+          onAccessDenied={setListV2Denied}
           gridCard={
             viewMode === 'grid'
               ? (row: DeviceRow) => (
