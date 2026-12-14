@@ -250,6 +250,26 @@
       "it-IT": "Qualcuno ha risposto",
       "pt-BR": "Alguém respondeu",
       "tr-TR": "Bir kişi yanıt verdi"
+    },
+    "notify.requestStarted.title": {
+      "en": "IT sent you a message",
+      "de-DE": "Ihre IT-Abteilung hat Ihnen eine Nachricht gesendet",
+      "es-419": "El equipo de TI le envió un mensaje",
+      "fr-FR": "Le service informatique vous a envoyé un message",
+      "fr-CA": "Le service des TI vous a envoyé un message",
+      "it-IT": "Il team IT ti ha inviato un messaggio",
+      "pt-BR": "A equipe de TI enviou uma mensagem para você",
+      "tr-TR": "BT ekibi size bir mesaj gönderdi"
+    },
+    "notify.requestStarted.body": {
+      "en": "Open it to read and reply.",
+      "de-DE": "Öffnen Sie die Nachricht, um sie zu lesen und zu beantworten.",
+      "es-419": "Abra el mensaje para leerlo y responder.",
+      "fr-FR": "Ouvrez le message pour le lire et y répondre.",
+      "fr-CA": "Ouvrez le message pour le lire et y répondre.",
+      "it-IT": "Apri il messaggio per leggerlo e rispondere.",
+      "pt-BR": "Abra a mensagem para ler e responder.",
+      "tr-TR": "Okumak ve yanıtlamak için mesajı açın."
     }
   }
 }
