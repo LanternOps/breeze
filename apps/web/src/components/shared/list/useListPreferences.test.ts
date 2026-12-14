@@ -84,7 +84,9 @@ describe('useListPreferences', () => {
     stored('u1', entry([['ghost', true], ['status', true], ['status', false], ['name', false]], 500));
     const { result } = renderHook(() => useListPreferences(ARGS));
     const ids = result.current.preferences.columns.map((c) => c.id);
-    expect(ids).not.toContain('ghost');
+    // An unknown column keeps its stored choice (it may be registered later) but is never shown.
+    expect(ids).toContain('ghost');
+    expect(result.current.visibleColumnIds).not.toContain('ghost');
     expect(ids.filter((i) => i === 'status')).toHaveLength(1);
     // new registry columns are appended: os visible (default), site hidden
     expect(result.current.preferences.columns.find((c) => c.id === 'os')?.visible).toBe(true);
@@ -92,6 +94,35 @@ describe('useListPreferences', () => {
     // locked forced visible
     expect(result.current.visibleColumnIds).toContain('name');
     expect(result.current.preferences.pageSize).toBe(200);
+  });
+
+  describe('columns registered after the first render (custom fields, #14049)', () => {
+    const LATE = { ...ARGS, columnIds: [...ARGS.columnIds, 'custom.tier'] };
+    const local = () => JSON.parse(localStorage.getItem(listPreferencesStorageKey('u1', 'devices'))!) as ListPreferences;
+
+    it('one toggle shows a column that arrived after the first render, and saves it visible', () => {
+      const { result, rerender } = renderHook((args) => useListPreferences(args), { initialProps: ARGS });
+      rerender(LATE);
+      act(() => result.current.toggleColumn('custom.tier'));
+      expect(result.current.visibleColumnIds).toContain('custom.tier');
+      expect(local().columns).toContainEqual({ id: 'custom.tier', visible: true });
+    });
+
+    it('a stored choice for a column that arrives later is applied when it arrives', () => {
+      stored('u1', entry([['name', true], ['custom.tier', true], ['status', true]]));
+      const { result, rerender } = renderHook((args) => useListPreferences(args), { initialProps: ARGS });
+      expect(result.current.visibleColumnIds).not.toContain('custom.tier');
+      rerender(LATE);
+      expect(result.current.visibleColumnIds).toEqual(['name', 'custom.tier', 'status', 'os']);
+    });
+
+    it('a stored choice for a column not known at a write survives that write', () => {
+      stored('u1', entry([['name', true], ['custom.tier', true], ['status', true]]));
+      const { result } = renderHook(() => useListPreferences(ARGS));
+      act(() => result.current.toggleColumn('site'));
+      expect(local().columns).toContainEqual({ id: 'custom.tier', visible: true });
+      expect(result.current.visibleColumnIds).not.toContain('custom.tier');
+    });
   });
 
   it('an unusable page size reads as the default', () => {
@@ -198,7 +229,7 @@ describe('useListPreferences', () => {
     expect(result.current.visibleColumnIds).toEqual(['os', 'status', 'name']);
   });
 
-  it('resetColumns restores defaults but keeps page size and sort', () => {
+  it('resetColumns restores default columns and drops the saved sort, keeping the page size', () => {
     const { result } = renderHook(() => useListPreferences(ARGS));
     act(() => result.current.toggleColumn('site'));
     act(() => result.current.setPageSize(100));
@@ -206,7 +237,7 @@ describe('useListPreferences', () => {
     act(() => result.current.resetColumns());
     expect(result.current.visibleColumnIds).toEqual(['name', 'status', 'os']);
     expect(result.current.preferences.pageSize).toBe(100);
-    expect(result.current.preferences.sort).toEqual({ key: 'os', dir: 'asc' });
+    expect(result.current.preferences.sort).toBeUndefined();
   });
 
   it('without a user it stays in memory only', async () => {

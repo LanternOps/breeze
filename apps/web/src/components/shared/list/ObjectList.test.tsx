@@ -645,3 +645,86 @@ describe('ObjectList: action contract members', () => {
     expect(screen.queryByTestId('fruit-list-cards-card-actions-f0')).toBeNull();
   });
 });
+
+describe('ObjectList: a sort the server refuses (#14049)', () => {
+  const PREFS_KEY = 'breeze.list.u1.fruit';
+  const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
+  const refused: ListLoadError = { kind: 'invalid', message: 'Sort key kind is not valid', refused: 'sort' };
+  const storeSort = (sort: { key: string; dir: 'asc' | 'desc' }) =>
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort }),
+    );
+
+  it('saves a clicked sort only once its page has loaded', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls[1]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    expect(savedSort()).toBeUndefined();
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'asc' });
+  });
+
+  it('never saves a clicked sort the server refuses, and shows the list in its default order', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    await act(async () => {
+      calls[1]!.reject(refused);
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query.sort).toBeNull();
+    expect(window.location.hash).not.toContain('sort=');
+    await settle(calls[2]!, { rows: fruits(3), total: 3 });
+    expect(table()).toBeInTheDocument();
+    expect(savedSort()).toBeUndefined();
+  });
+
+  it('a saved sort the server refuses falls back to the default order once and is cleared', async () => {
+    storeSort({ key: 'kind', dir: 'desc' });
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    expect(savedSort()).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(table()).toBeInTheDocument();
+  });
+
+  it('a sort in the URL the server refuses falls back once; a refusal without a sort shows the error, no loop', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    await act(async () => {
+      calls[1]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+  });
+
+  it('Columns → Reset to defaults clears a saved sort', async () => {
+    storeSort({ key: 'kind', dir: 'desc' });
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(savedSort()).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
+    expect(calls.at(-1)!.query.sort).toBeNull();
+  });
+});

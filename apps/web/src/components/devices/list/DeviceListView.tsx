@@ -178,13 +178,16 @@ export function withClassSort(query: DeviceListQuery): DeviceListQuery {
   return rest;
 }
 
-/** Columns the class cannot sort by lose their sort control and say why. */
+/**
+ * Columns the class cannot sort by lose their sort control and say why. The
+ * test is the shared list of keys each class accepts, which the API's sort
+ * maps are typed by (agents: every key but the asset-only columns).
+ */
 function columnsForClass(
   columns: ListColumn<DeviceRow>[],
   cls: DeviceListClass,
   reason: string,
 ): ListColumn<DeviceRow>[] {
-  if (cls === 'agent') return columns;
   return columns.map((col) =>
     col.sortKey && !deviceListSortKeyAllowed(cls, col.sortKey)
       ? { ...col, sortKey: undefined, sortDisabledReason: reason }

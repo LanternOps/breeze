@@ -84,6 +84,10 @@ function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: strin
   return new Set((permissions ?? []).map((p) => `${p.resource}:${p.action}`));
 }
 
+function sameSort(a: ListSort | null, b: ListSort | null): boolean {
+  return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
+}
+
 /** Wildcard-aware, as `lib/permissions.ts`: `*:*`, `devices:*` and `*:execute` each grant `devices:execute`. */
 function permits(grants: ReadonlySet<string>, permission: string): boolean {
   const [resource, action] = permission.split(':');
@@ -244,14 +248,50 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
+  // A chosen sort is saved to the preferences only once a page has loaded with
+  // it, so a sort the server refuses never becomes this user's default.
+  // `undefined`: nothing waiting; `null`: the natural order is waiting.
+  const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
     update({ sort: next });
-    prefs.setSort(next);
+    sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
     update({ sort: next });
-    prefs.setSort(next);
+    sortToSave.current = next;
+  };
+  const shownSort = data.shownState?.sort;
+  useEffect(() => {
+    const waiting = sortToSave.current;
+    if (waiting === undefined || data.loading || data.error || data.shownState === null) return;
+    if (!sameSort(shownSort ?? null, waiting)) return;
+    sortToSave.current = undefined;
+    prefs.setSort(waiting);
+    // `prefs.setSort` is stable; the shown state's sort and the load flags decide.
+  }, [shownSort, data.loading, data.error, data.shownState]);
+
+  // A sort the server refuses (from the URL, the saved preferences or a click)
+  // falls back to the default order, once per refused sort: the URL loses it,
+  // a saved copy is cleared, and the list loads again. A refusal of the query
+  // without a sort is shown as the error.
+  const refusedSorts = useRef(new Set<string>());
+  const savedSort = prefs.preferences.sort ?? null;
+  useIsomorphicLayoutEffect(() => {
+    if (data.error?.refused !== 'sort' || sort === null) return;
+    const id = `${sort.key}.${sort.dir}`;
+    if (refusedSorts.current.has(id)) return;
+    refusedSorts.current.add(id);
+    console.warn(`[list] the server refused the sort "${id}" for "${listId}"; showing the default order`);
+    sortToSave.current = undefined;
+    if (savedSort && sameSort(savedSort, sort)) prefs.setSort(null);
+    update({ sort: null });
+  }, [data.error, sort, savedSort, listId, update]);
+
+  const resetColumns = () => {
+    prefs.resetColumns();
+    sortToSave.current = undefined;
+    if (hash.sort !== null) update({ sort: null });
   };
   const setPageSize = (size: ListPageSize) => {
     update({ pageSize: size, page: 1 });
@@ -353,7 +393,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
             visibleIds={visibleSet}
             onToggle={prefs.toggleColumn}
             onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
-            onReset={prefs.resetColumns}
+            onReset={resetColumns}
             testId={`${testId}-columns`}
           />
         </div>

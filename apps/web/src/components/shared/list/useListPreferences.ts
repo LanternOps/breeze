@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LIST_PAGE_SIZES, listPreferencesSchema, type ListPageSize } from '@breeze/shared';
 import { saveListPreferences } from '../../../lib/listPreferences';
 import { useAuthStore, type UserPreferences } from '../../../stores/auth';
@@ -7,6 +7,8 @@ import type { ListPreferences } from './types';
 const WRITE_DEBOUNCE_MS = 500;
 const DEFAULT_PAGE_SIZE: ListPageSize = 50;
 const MAX_PAGE_SIZE: ListPageSize = 200;
+/** `listPreferencesSchema`'s cap on stored column entries. */
+const MAX_STORED_COLUMNS = 120;
 
 export function listPreferencesStorageKey(userId: string, listId: string): string {
   return `breeze.list.${userId}.${listId}`;
@@ -29,6 +31,7 @@ export interface ListPreferencesApi {
   toggleColumn(id: string): void;
   /** Swaps with the previous or next visible column; `movable`, when given, limits that to the columns the table draws. */
   moveColumn(id: string, direction: -1 | 1, movable?: ReadonlySet<string>): void;
+  /** Default columns, and no saved sort. */
   resetColumns(): void;
   setPageSize(size: ListPageSize): void;
   setSort(sort: { key: string; dir: 'asc' | 'desc' } | null): void;
@@ -59,7 +62,15 @@ function buildDefaults(args: UseListPreferencesArgs): ListPreferences {
   };
 }
 
-/** Lenient read of whatever was stored; anything unusable yields the defaults. */
+/**
+ * Lenient read of whatever was stored; anything unusable yields the defaults.
+ *
+ * An entry for a column the list does not know right now is kept, in place,
+ * but never shown: a list's columns can arrive after its first render or
+ * depend on the organization (custom-field columns), and the user's choice
+ * for such a column must survive until it is known again (#14049). Unknown
+ * entries are dropped from the end when the stored list would pass its cap.
+ */
 function normalize(raw: unknown, args: UseListPreferencesArgs): ListPreferences {
   const defaults = buildDefaults(args);
   if (!isRecord(raw) || !Array.isArray(raw.columns)) return defaults;
@@ -71,12 +82,15 @@ function normalize(raw: unknown, args: UseListPreferencesArgs): ListPreferences 
   const columns: ListPreferences['columns'] = [];
   for (const item of raw.columns) {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.visible !== 'boolean') continue;
-    if (!known.has(item.id) || seen.has(item.id)) continue;
+    if (seen.has(item.id)) continue;
     seen.add(item.id);
     columns.push({ id: item.id, visible: item.visible || locked.has(item.id) });
   }
   for (const id of args.columnIds) {
     if (!seen.has(id)) columns.push({ id, visible: defaultVisible.has(id) || locked.has(id) });
+  }
+  for (let i = columns.length - 1; i >= 0 && columns.length > MAX_STORED_COLUMNS; i -= 1) {
+    if (!known.has(columns[i]!.id)) columns.splice(i, 1);
   }
 
   let pageSize = defaults.pageSize;
@@ -161,7 +175,9 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
 
   const commit = useCallback(
     (update: (prev: ListPreferences) => ListPreferences) => {
-      const next = normalize(update(latest.current), argsRef.current);
+      // Read against the columns known now, so a column registered since the
+      // last write is there to change (a custom field that loaded after mount).
+      const next = normalize(update(normalize(latest.current, argsRef.current)), argsRef.current);
       latest.current = next;
       setPreferences(next);
       const uid = userIdRef.current;
@@ -201,8 +217,12 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     [commit],
   );
 
+  // "Reset to defaults" also drops a saved sort: the list's own order is a default too.
   const resetColumns = useCallback(() => {
-    commit((p) => ({ ...p, columns: buildDefaults(argsRef.current).columns }));
+    commit((p) => {
+      const { sort: _drop, ...rest } = p;
+      return { ...rest, columns: buildDefaults(argsRef.current).columns };
+    });
   }, [commit]);
 
   const setPageSize = useCallback(
@@ -219,9 +239,15 @@ export function useListPreferences(args: UseListPreferencesArgs): ListPreference
     [commit],
   );
 
+  // The stored entry read against the columns known now: a column registered
+  // after the first render takes its stored choice, or its default.
+  const columnKey = args.columnIds.join('\u0000');
+  const effective = useMemo(() => normalize(preferences, argsRef.current), [preferences, columnKey]);
+  const known = useMemo(() => new Set(argsRef.current.columnIds), [columnKey]);
+
   return {
-    preferences,
-    visibleColumnIds: preferences.columns.filter((c) => c.visible).map((c) => c.id),
+    preferences: effective,
+    visibleColumnIds: effective.columns.filter((c) => c.visible && known.has(c.id)).map((c) => c.id),
     toggleColumn,
     moveColumn,
     resetColumns,

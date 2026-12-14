@@ -85,7 +85,8 @@ export interface FakeServer {
  */
 export function serveDeviceList(
   fetchMock: Mock,
-  pageFor: (q: DeviceListQuery) => ServedPage,
+  /** A Response is sent as it is (a refusal). */
+  pageFor: (q: DeviceListQuery) => ServedPage | Response,
   other: (url: string, body: unknown) => Response | undefined | Promise<Response | undefined> = () => undefined,
 ): FakeServer {
   const server: FakeServer = { queries: [], calls: [] };
@@ -94,7 +95,9 @@ export function serveDeviceList(
     if (url === '/devices/query') {
       const query = body as DeviceListQuery;
       server.queries.push(query);
-      const { rows, total, classCounts } = pageFor(query);
+      const served = pageFor(query);
+      if (served instanceof Response) return served;
+      const { rows, total, classCounts } = served;
       return json({
         data: rows,
         pagination: { page: query.page, pageSize: query.pageSize, total },
