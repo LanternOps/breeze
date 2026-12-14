@@ -1,6 +1,6 @@
 /**
  * #4176 W02 on REAL RLS (the portal's own breeze_app context, through the
- * mounted portal routes): a customer's portal reply raises the same two
+ * mounted portal routes): a customer's portal reply raises the same three
  * signals an emailed reply raises.
  *
  *  1. The `ticket.commented` outbox row, inserted under the portal request's
@@ -11,6 +11,7 @@
  *     requester their own words (pinned against the real worker in
  *     ticketEventsContract.test.ts). It is a BullMQ enqueue, not part of the
  *     transaction; here it is mocked and observed.
+ *  3. The internal ticket.requester_replied row follows the comment row.
  *
  * Two edges are mocked: `emitTicketEvent` (the BullMQ enqueue; observed, not
  * sent) and `createAndEnqueueAgentRun` (observes triage admission without
@@ -174,7 +175,7 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
     expect(await outboxRowsFor(s.ticketId)).toEqual([]);
   }, T);
 
-  runDb('writes one ticket.commented outbox row and emits the inbound event', async () => {
+  runDb('writes ticket.commented then ticket.requester_replied and emits the inbound event', async () => {
     const s = await seed();
     const res = await postComment(s, s.ticketId, 'Still broken after the restart');
     expect(res.status).toBe(201);
@@ -185,6 +186,11 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
       ticket_id: s.ticketId,
       event_type: 'ticket.commented',
       payload: { commentId: comment.id, isPublic: true, originPrincipalKind: 'user', originPrincipalId: null },
+    }, {
+      org_id: s.org.id,
+      ticket_id: s.ticketId,
+      event_type: 'ticket.requester_replied',
+      payload: { commentId: comment.id, previousTicketId: null, channel: 'portal', liveUserId: null },
     }]);
     // The origin the outbox row names is the stored row's, not an assumption.
     expect(await all(sql`

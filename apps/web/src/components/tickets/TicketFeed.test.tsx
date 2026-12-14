@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import TicketFeed from './TicketFeed';
+import { parseQueueHash } from './ticketsPageHash';
 import type { TicketComment } from './ticketConfig';
 
 let seq = 0;
@@ -595,4 +597,176 @@ describe('TicketFeed compact thread', () => {
     rerender(<TicketFeed compact ticketId="t2" comments={comments} />);
     expect(shown()).toHaveLength(20);
   });
+});
+
+// jsdom has no layout. The thread starts 100px down the screen, is 400px tall
+// and 3000px deep; message n sits 300 + n * 100px into it. The app frame
+// around it hides overflow, as DashboardLayout's root does.
+const THREAD_TOP = 100;
+const THREAD_HEIGHT = 400;
+const THREAD_DEPTH = 3000;
+const ROW_HEIGHT = 80;
+
+function inThread(node: ReactNode) {
+  return (
+    <div data-testid="app-frame" style={{ overflow: 'hidden', overflowY: 'hidden' }}>
+      <div data-testid="thread" style={{ overflowY: 'auto' }}>{node}</div>
+    </div>
+  );
+}
+
+function installThreadGeometry() {
+  let thread: HTMLElement | null = null;
+  let scrollTop = 0;
+  const rowOffset = (el: Element) => {
+    const rows = [...(thread?.querySelectorAll('[data-testid^="ticket-comment-"]') ?? [])]
+      .filter(r => /^ticket-comment-[^-]+$/.test(r.getAttribute('data-testid') ?? '') || r === el);
+    return 300 + rows.indexOf(el) * 100;
+  };
+  const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const at = (top: number, height: number) =>
+      ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    if (this === thread) return at(THREAD_TOP, THREAD_HEIGHT);
+    if (thread?.contains(this) && this.dataset.testid?.startsWith('ticket-comment-')) {
+      return at(THREAD_TOP + rowOffset(this) - scrollTop, ROW_HEIGHT);
+    }
+    return at(0, 0);
+  });
+  // jsdom lays nothing out; every element counts as rendered here.
+  const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  });
+  return {
+    attach(el: HTMLElement, frame: HTMLElement) {
+      thread = el;
+      const sets: number[] = [];
+      const frameSets: number[] = [];
+      Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => THREAD_HEIGHT });
+      Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => THREAD_DEPTH });
+      Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => { sets.push(v); scrollTop = v; } });
+      Object.defineProperty(frame, 'clientHeight', { configurable: true, get: () => 900 });
+      Object.defineProperty(frame, 'scrollHeight', { configurable: true, get: () => 1200 });
+      Object.defineProperty(frame, 'scrollTop', { configurable: true, get: () => 0, set: (v: number) => { frameSets.push(v); } });
+      return { el, sets, frameSets };
+    },
+    /** Where the thread must land to center `row`, whatever it shows now. */
+    centeredFor(row: Element) {
+      return Math.min(THREAD_DEPTH - THREAD_HEIGHT, Math.max(0, rowOffset(row) - (THREAD_HEIGHT - ROW_HEIGHT) / 2));
+    },
+    restore: () => { spy.mockRestore(); rects.mockRestore(); },
+  };
+}
+
+describe.each([false, true])('conversation metadata (compact=%s)', compact => {
+  it('shows the channel as muted text with the time only for external channels', () => {
+    const channels = ['email', 'assist', 'portal', 'console', null, undefined] as const;
+    render(<TicketFeed compact={compact} comments={channels.map((channel, i) =>
+      makeComment({ id: String(i), channel, authorName: 'Dana', createdAt: '2026-06-01T10:38:00' })
+    )} />);
+    for (const [i, label] of ['Email', 'Breeze Assist', 'Portal'].entries()) {
+      const header = screen.getByTestId(`ticket-comment-${i}`).firstElementChild!;
+      expect(header).toHaveTextContent('Dana');
+      expect(header.querySelector('[title]')).toHaveTextContent(new RegExp(`^${label} · .*10:38`));
+      expect(header).toHaveClass('text-muted-foreground');
+      expect(header.querySelector('[title]')?.className).not.toContain('text-');
+    }
+    for (const i of [3, 4, 5]) expect(screen.getByTestId(`ticket-comment-${i}`)).not.toHaveTextContent('·');
+  });
+
+  it('centers and briefly marks a hash target once when it arrives, including older messages', () => {
+    vi.useFakeTimers();
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const geometry = installThreadGeometry();
+    try {
+      const comments = Array.from({ length: 21 }, (_, i) => makeComment({ id: String(i) }));
+      const focusCommentId = parseQueueHash('T-1&comment=older').comment;
+      const feed = (id: string | null) => inThread(<TicketFeed compact={compact} comments={[...comments]} focusCommentId={id} />);
+      const { rerender } = render(feed(null));
+      const thread = geometry.attach(screen.getByTestId('thread'), screen.getByTestId('app-frame'));
+      rerender(feed(focusCommentId));
+      expect(thread.sets).toHaveLength(0);
+      comments.unshift(makeComment({ id: 'older' }));
+      rerender(feed(focusCommentId));
+      const target = screen.getByTestId('ticket-comment-older');
+      expect(thread.sets).toEqual([geometry.centeredFor(target)]);
+      expect(target).toHaveAttribute('data-focused', 'true');
+      act(() => vi.advanceTimersByTime(3000));
+      rerender(feed(focusCommentId));
+      expect(target).not.toHaveAttribute('data-focused');
+      expect(thread.sets).toHaveLength(1);
+      rerender(feed('20'));
+      const second = screen.getByTestId('ticket-comment-20');
+      expect(second).toHaveAttribute('data-focused', 'true');
+      expect(thread.sets).toHaveLength(2);
+      expect(thread.sets[1]).toBe(geometry.centeredFor(second));
+
+      thread.sets.length = 0;
+      rerender(feed('19'));
+      comments.push(makeComment({ id: 'new' }));
+      rerender(feed('19'));
+      expect(thread.sets).toHaveLength(1);
+      rerender(feed(null));
+      rerender(feed('19'));
+      expect(thread.sets).toHaveLength(2);
+      expect(thread.frameSets).toHaveLength(0);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      geometry.restore();
+      HTMLElement.prototype.scrollIntoView = original;
+      vi.useRealTimers();
+    }
+  });
+
+  it('brings a linked message into view inside the thread only, never by scrollIntoView (#14036)', () => {
+    // scrollIntoView also scrolls overflow-hidden ancestors: the app frame
+    // (DashboardLayout's h-screen overflow-hidden root) moved by 152px.
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const geometry = installThreadGeometry();
+    try {
+      const comments = Array.from({ length: 12 }, (_, i) => makeComment({ id: `m${i}` }));
+      const feed = (id: string | null) => inThread(<TicketFeed compact={compact} comments={comments} focusCommentId={id} />);
+      const { rerender } = render(feed(null));
+      const thread = geometry.attach(screen.getByTestId('thread'), screen.getByTestId('app-frame'));
+
+      rerender(feed('m9'));
+      const target = screen.getByTestId('ticket-comment-m9');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(thread.sets).toEqual([geometry.centeredFor(target)]);
+      expect(thread.el.scrollTop).toBeGreaterThan(0);
+      expect(thread.frameSets).toHaveLength(0);
+      const top = target.getBoundingClientRect().top - thread.el.getBoundingClientRect().top;
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top + ROW_HEIGHT).toBeLessThanOrEqual(THREAD_HEIGHT);
+      expect(target).toHaveAttribute('data-focused', 'true');
+
+      // A second link on the same open ticket moves to the new message.
+      rerender(feed('m2'));
+      expect(thread.sets).toEqual([geometry.centeredFor(target), geometry.centeredFor(screen.getByTestId('ticket-comment-m2'))]);
+      expect(screen.getByTestId('ticket-comment-m2')).toHaveAttribute('data-focused', 'true');
+    } finally {
+      geometry.restore();
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+});
+
+it('uses explicit roles for attribution and protects customer words from edits', () => {
+  const roles = ['requester', 'participant', 'technician', 'ai_assistant', 'system'] as const;
+  const comments = roles.map((authorRole, i) =>
+    makeComment({ id: authorRole, authorRole, authorType: i < 3 ? 'user' : 'assist' })
+  );
+  comments.push(makeComment({ id: 'assist-tech', authorRole: 'technician', authorType: 'assist' }));
+  render(<TicketFeed comments={comments} canManageComment={() => true} onEditComment={vi.fn()} />);
+  for (const role of roles.slice(0, 2)) expect(screen.queryByTestId(`ticket-comment-edit-${role}`)).toBeNull();
+  // Only the requester is tagged Requester; another person at the customer is named, not tagged.
+  expect(screen.getByTestId('ticket-comment-requester-requester')).toBeInTheDocument();
+  expect(screen.queryByTestId('ticket-comment-requester-participant')).toBeNull();
+  for (const role of roles.slice(2)) expect(screen.queryByTestId(`ticket-comment-requester-${role}`)).toBeNull();
+  expect(screen.queryByTestId('ticket-comment-requester-assist-tech')).toBeNull();
+  expect(screen.getByTestId('ticket-comment-edit-technician')).toBeInTheDocument();
+  expect(screen.queryByTestId('ticket-comment-edit-ai_assistant')).toBeNull();
 });

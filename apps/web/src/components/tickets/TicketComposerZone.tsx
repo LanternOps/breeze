@@ -9,6 +9,7 @@ import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
 import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import MaturityBadge from '@/components/shared/MaturityBadge';
+import { hashFor } from './ticketsPageHash';
 import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
@@ -90,7 +91,7 @@ export default function TicketComposerZone({
   const elsewhere = live?.elsewhere || live?.elsewhereUnknown;
   const presence = ticket.assist?.live;
   const holder = live?.heldBy ?? live?.takenBy ?? (presence && !presence.self ? presence.name : null);
-  const continueHere = presence?.self || live?.error === 'presence_moved';
+  const continueHere = live?.selfElsewhere || live?.error === 'presence_moved';
 
   function liveAction(state: AssistLive) {
     if (state.joined) return { label: t('ticketWorkbench.assistLive.leave'), run: state.leave };
@@ -393,7 +394,14 @@ export default function TicketComposerZone({
                   ) : live.error ? (
                     t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)
                   ) : live.elsewhere ? (
-                    t('ticketWorkbench.assistLive.elsewhere', { number: live.elsewhere.number })
+                    <>
+                      {t('ticketWorkbench.assistLive.elsewhereLink')}{' '}
+                      <a
+                        href={'/tickets' + hashFor({ selection: live.elsewhere.number })}
+                        className="font-medium text-primary-ink hover:underline"
+                        data-testid="ticket-assist-live-elsewhere-link"
+                      >{live.elsewhere.number}</a>.
+                    </>
                   ) : live.elsewhereUnknown ? (
                     t('ticketWorkbench.assistLive.elsewhereUnknown')
                   ) : holder ? (
@@ -456,8 +464,10 @@ export default function TicketComposerZone({
             key={ticket.id}
             draftKey={ticket.id}
             hidden={formOpen}
-            requesterName={ticket.submitterName}
+            // On a Breeze Assist ticket the reply goes to the OS account: name it as the live line does.
+            requesterName={ticket.assist ? liveRequester : ticket.submitterName}
             requesterEmail={ticket.submitterEmail ?? null}
+            replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
             onSend={onSend}
             onUploadAttachment={onUploadAttachment}
             templates={templates}

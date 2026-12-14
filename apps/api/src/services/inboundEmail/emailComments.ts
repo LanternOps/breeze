@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets } from '../../db/schema';
 import { noteAssistStaffActivity } from '../assistRequests/activity';
-import { announceCustomerComment } from '../ticketService';
+import { announceCustomerComment, writeRequesterRepliedOutbox } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
 
@@ -42,6 +42,8 @@ export interface EmailCommentInput {
    * a second outbox row would announce the carrier note as a reply.
    */
   emitEvent?: boolean;
+  /** Only inbound replies opt in. Linking an existing email does not announce a new reply. */
+  announceRequesterReply?: boolean;
 }
 
 // Shared email-authored comment semantics. Inserted directly (NOT via addTicketComment,
@@ -103,6 +105,12 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
     originPrincipalKind: comment.originPrincipalKind,
     originPrincipalId: comment.originPrincipalId,
   });
+  if (input.announceRequesterReply) {
+    await writeRequesterRepliedOutbox({
+      orgId: ticket.orgId, ticketId, commentId: comment.id,
+      previousTicketId: null, channel: 'email', liveUserId: null,
+    });
+  }
 
   return { commentId: comment.id };
 }

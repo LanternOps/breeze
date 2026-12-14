@@ -243,6 +243,89 @@ describe('TicketWorkbench Join live', () => {
     expect(useTicketSessionStore.getState().claimed).toBeNull();
   });
 
+  async function joinAndSeeOwnPresence() {
+    grantWrite();
+    const view = render(<TicketWorkbench ticketId={detail.id} />);
+    await screen.findByTestId('ticket-workbench');
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    // While joined, the 3 s reads see this user's own presence on the ticket.
+    detail = { ...detail, assist: { ...assist, live: { name: 'Test Agent', self: true } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Leave live');
+    return view;
+  }
+  const leaveLive = async () => {
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  };
+  const onRequest = (hook: (url: string, method: string) => Response | undefined) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => hook(String(input), init?.method ?? 'GET') ?? base(input, init));
+  };
+
+  it('after Leave live, offers Join live from the read after the release (#14036)', async () => {
+    await joinAndSeeOwnPresence();
+    onRequest((url, method) => {
+      if (url.includes('/assist-presence') && method === 'DELETE') detail = { ...detail, assist: { ...assist, live: null } };
+      return undefined;
+    });
+    const readsBefore = gets(`/tickets/${detail.id}`);
+    await leaveLive();
+    expect(useTicketSessionStore.getState().claimed).toBeNull();
+    expect(gets(`/tickets/${detail.id}`)).toBe(readsBefore + 1);
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
+  it('keeps Join live when the read after the release fails: the old presence still names the claim left (#14036)', async () => {
+    await joinAndSeeOwnPresence();
+    onRequest((url, method) => {
+      if (url === `/tickets/${detail.id}` && method === 'GET') return makeJsonResponse({ error: 'boom' }, false, 500);
+      return undefined;
+    });
+    await leaveLive();
+    expect(useTicketSessionStore.getState().claimed).toBeNull();
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
+  it('when the release fails, a later read that still shows this user live offers Continue live here (#14036)', async () => {
+    const { rerender } = await joinAndSeeOwnPresence();
+    onRequest((url, method) => {
+      if (url.includes('/assist-presence') && method === 'DELETE') return makeJsonResponse({ error: 'unavailable' }, false, 503);
+      return undefined;
+    });
+    await leaveLive();
+    // The same answer as before the leave: the claim is still this client's own.
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+    // A fresh read (here, after another reply) that still says this user is live.
+    detail = { ...detail, comments: [comment('c-9', 'Any news?')] };
+    rerender(<TicketWorkbench ticketId={detail.id} refreshToken={1} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(await screen.findByTestId('ticket-comment-c-9')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Continue live here');
+  });
+
+  it('never shows "Continue live here" for the claim being left while the release is in flight (#14036)', async () => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    detail = { ...detail, assist: { ...assist, live: { name: 'Test Agent', self: true } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+
+    let release: () => void = () => {};
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/assist-presence') && init?.method === 'DELETE') {
+        await new Promise<void>((resolve) => { release = resolve; });
+        detail = { ...detail, assist: { ...assist, live: null } };
+      }
+      return base(input, init);
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
   it('uploads and sends once through the session with the completed attachment', async () => {
     grantWrite();
     await renderWorkbench();

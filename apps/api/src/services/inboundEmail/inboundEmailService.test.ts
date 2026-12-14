@@ -265,6 +265,7 @@ vi.mock('./resolveOrg', () => ({
   loadPartnerInboundPolicy: loadPolicyMock
 }));
 
+const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceErrorMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   assignTicketMock: vi.fn(),
   announceCustomerCommentMock: vi.fn(),
@@ -288,6 +289,7 @@ vi.mock('../ticketService', () => ({
   // ticket.commented outbox row through it (payload pinned in
   // ticketEventsContract.test.ts).
   announceCustomerComment: announceCustomerCommentMock,
+  writeRequesterRepliedOutbox: replyMock,
 }));
 
 const { emitMock } = vi.hoisted(() => ({ emitMock: vi.fn() }));
@@ -413,6 +415,7 @@ beforeEach(() => {
   assignTicketMock.mockResolvedValue({});
   emitMock.mockReset();
   announceCustomerCommentMock.mockReset();
+  replyMock.mockReset();
   maybeSendAutoresponseMock.mockReset();
   captureExceptionMock.mockReset();
   captureMessageMock.mockReset();
@@ -1416,6 +1419,7 @@ describe('processInboundEmail', () => {
     expect(changeStatusMock).not.toHaveBeenCalled();
     expect(createTicketMock).not.toHaveBeenCalled();
 
+    expect(replyMock).not.toHaveBeenCalled();
     // Routed to quarantine for human review.
     const log = inboundOf();
     expect(log).toHaveLength(1);
@@ -2387,6 +2391,7 @@ describe('processInboundEmail — inbound attachments (#6688)', () => {
       id: 'att-1', ticketId: 't-created', orgId: 'o-1', commentId: 'c-1', originalFilename: 'report.pdf',
     })]]);
     expect(n.attachments[0]!.persisted).toBe(true);
+    expect(replyMock).not.toHaveBeenCalled();
     // ticket.created already notifies; the attachment carrier comment must not add a ticket.commented.
     expect(emitMock).not.toHaveBeenCalled();
     expect(announceCustomerCommentMock).not.toHaveBeenCalled();
@@ -3040,6 +3045,19 @@ describe('reply sender contact stamp (#4176 W05)', () => {
     await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
 
     expect(commentRows()).toEqual([expect.objectContaining({ channel: 'email', authorRole })]);
+    expect(replyMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      ticketId: 't-1', orgId: 'o-1', channel: 'email', liveUserId: null,
+    }));
+  });
+
+  it('stores a reply from active partner staff as technician without a requester notification', async () => {
+    replyFixture();
+    state.selectRows['users'] = [{ orgAccess: 'all', orgIds: null }];
+    await processInboundEmail(email({ inReplyTo: '<msg-1@tickets.example.com>' }));
+
+    expect(commentRows()).toEqual([expect.objectContaining({ channel: 'email', authorRole: 'technician' })]);
+    expect(announceCustomerCommentMock).toHaveBeenCalledOnce();
+    expect(replyMock).not.toHaveBeenCalled();
   });
 
   it('a verified reply from a known contact stamps sender_contact_id from the ticket\'s org', async () => {

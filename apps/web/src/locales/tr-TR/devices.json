@@ -527,31 +527,19 @@
       "leaveHint": "Makine aracıyı çalıştırmaya devam eder ancak yönetilemez.",
       "confirm": "Çıkar"
     },
-    "runScript": "Komut Dosyasını Çalıştır",
     "runScriptQueuedLabel": "Çevrimiçi olunca komut dosyasını çalıştır",
     "runScriptQueuedHint": "{{reason}}. Komut dosyası kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
     "remoteTools": "Uzaktan Araçlar",
     "reRunAgentInventoryCollectorsSo": "Envanteri şimdi topla",
     "refresh": "Yenile",
-    "reboot": "Yeniden başlat",
     "forceRebootNow": "Şimdi zorla yeniden başlat",
     "forceRebootHint": "Hemen yeniden başlatır ve çalışan uygulamaları kapatır. Kaydedilmemiş çalışmalar kaybolur.",
     "forceRebootAgentUpgradeRequired": "Ajan güncellemesi gerekli: zorla yeniden başlatma için ajan {{version}} veya üstü gerekir",
     "forceRebootQueued": "{{hostname}} için zorla yeniden başlatma sıraya alındı. Cihazda başka bir şey çalışmadığı anda çalışır.",
-    "wake": "Uyan",
-    "rebootToSafeMode": "Güvenli Modda Yeniden Başlat",
-    "deploySoftware": "Yazılımı Dağıtın",
     "clearSessions": "Oturumları Temizle",
-    "changeSite": "Siteyi Değiştir",
     "moveOrg": "Kuruluşa taşı",
-    "exitMaintenance": "Bakımdan Çık",
-    "enterMaintenance": "Bakıma Girin",
-    "decommission": "Çıkar",
-    "restore": "Geri Yükle",
-    "permanentlyDelete": "Kalıcı Olarak Sil",
     "sendAWakeOnLanPacket": "Cihazın LAN'ındaki çevrimiçi eş aracı aracılığıyla LAN'da Uyandırma paketi gönderin",
     "power": "Güç",
-    "shutdown": "Kapatma",
     "editDetails": "Ayrıntıları düzenle",
     "installHomebrew": "Homebrew'u yükle",
     "restartAgent": "Ajanı yeniden başlat",
@@ -5761,6 +5749,11 @@
     "live": {
       "changed": "Liste değişti.",
       "refresh": "Yenile"
+    },
+    "deploy": {
+      "handoffFailed": "Seçim Yazılım sayfasına aktarılamadı. Daha az cihaz seçin veya yeniden deneyin.",
+      "selectionGone": "Cihaz seçimi artık kullanılamıyor. Cihazları Cihazlar sayfasında yeniden seçin.",
+      "unavailable": "Hesabınız yazılım dağıtamaz."
     }
   }
 }

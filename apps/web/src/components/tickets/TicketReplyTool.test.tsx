@@ -56,7 +56,7 @@ it('shows linked context, compact public thread and composer, and opens the tick
   expect(screen.queryByText('Private note')).toBeNull();
   expect(screen.queryByTestId('ticket-workbench-description-edit-btn')).toBeNull();
   expect(screen.queryByTestId('ticket-composer-tab-internal')).toBeNull();
-  expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('alex@example.com');
+  expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to Alex · via Breeze Assist');
   expect(screen.getByText('via Breeze Assist')).toBeVisible();
   const input = screen.getByTestId('ticket-composer-input');
   input.focus();

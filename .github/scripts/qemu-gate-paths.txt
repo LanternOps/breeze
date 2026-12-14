@@ -33,6 +33,7 @@ agent/internal/backup/mssql/
 agent/internal/backup/objectkey/
 agent/internal/backup/providers/
 agent/internal/backup/rebuild/
+agent/internal/backup/seedinventory/
 agent/internal/backup/storagesession/
 agent/internal/backup/systemstate/
 agent/internal/backup/vss/

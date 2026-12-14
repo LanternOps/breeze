@@ -26,7 +26,7 @@ import {
 } from './helpers';
 import { portalTicketOwnership } from './ticketOwnership';
 import { portalTicketReadAccess } from './ticketReadAccess';
-import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment } from '../../services/ticketService';
+import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment, writeRequesterRepliedOutbox } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
 import { customerTicketNumber, editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
 import type { TicketAttachmentMeta } from '@breeze/shared';
@@ -640,6 +640,10 @@ ticketRoutes.post(
       commentId: comment.id,
       originPrincipalKind: 'user',
       originPrincipalId: null,
+    });
+    await writeRequesterRepliedOutbox({
+      orgId: locked.orgId, ticketId: ticket.id, commentId: comment.id,
+      previousTicketId: null, channel: 'portal', liveUserId: null,
     });
 
     writePortalAudit(c, {

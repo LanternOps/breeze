@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { z } from 'zod';
 import { getTicketComposerDraft, setTicketComposerDraftOwner } from '../lib/ticketComposerDrafts';
-import { ticketDisplayNumber, type TicketDetail } from '../components/tickets/ticketConfig';
+import { ticketDisplayNumber, type TicketComment, type TicketDetail } from '../components/tickets/ticketConfig';
 import { permanentAttachmentRejection } from '../components/tickets/ticketAttachmentErrors';
 import { getOrgScope } from '../hooks/useOrgScope';
 import { createAssistLiveSession, joinAssistLive, type AssistLiveEnd } from '../lib/assistLiveSession';
@@ -13,6 +13,7 @@ import { fetchWithAuth, useAuthStore } from './auth';
 import { claimDock, registerDockTool, releaseDock, useDockStore } from './dockStore';
 import { registerLogoutHook } from './logoutHooks';
 import { useOrgStore } from './orgStore';
+import { announceNotificationsChanged } from '@/lib/notificationsChanged';
 
 const ticketKey = z.string().regex(/^[a-zA-Z0-9_-]+$/).refine(id => !Object.hasOwn(Object.prototype, id));
 const carriedSchema = z.object({
@@ -75,6 +76,8 @@ type Session = {
   claimed: string | null;
   thread: { ticket: TicketDetail | null; loading: boolean; error: string | null; notice: string | null };
   unread: number;
+  repliesRead: { ticketId: string; at: number } | null;
+  noteThreadShown(ticketId: string, ticket: TicketDetail): void;
   carry(ticket: CarriedTicket, opts?: { open?: boolean; joinLive?: boolean }): void;
   putAway(): Promise<void>;
   join(ticketId: string, opts?: { takeover?: boolean; switchTicket?: boolean }): Promise<void>;
@@ -109,7 +112,7 @@ function initialState(restore: boolean) {
   const attachments: Session['attachments'] = {};
   const base = {
     carried: null, pageTicketId: null, attachments, pendingSends: {}, scrollAnchor: {},
-    live: idle, claimed: null, thread: emptyThread, unread: 0,
+    live: idle, claimed: null, thread: emptyThread, unread: 0, repliesRead: null,
   };
   if (restore) {
     try {
@@ -156,7 +159,8 @@ const localKey = () => `${Date.now().toString(36)}-${(localKeys++).toString(36)}
 const files = new Map<string, File>();
 const onUnauthorized = () => void navigateTo(loginPathWithNext(), { replace: true });
 const message = (err: unknown) => err instanceof Error ? err.message : String(err);
-let page: { ticketId: string; reload: () => void } | undefined;
+const markedReplies = new Map<string, string>();
+let page: { ticketId: string; ticket?: TicketDetail; reload: () => void } | undefined;
 let seen: Set<string> | undefined;
 let reading: { source: CarriedTicket | NonNullable<typeof page>; promise: Promise<void> } | undefined;
 let generation = 0;
@@ -198,6 +202,34 @@ function terminalReason(ticket: TicketDetail): AssistLiveEnd | null {
   if (ticket.mergedIntoTicketId) return 'ticket_merged';
   if (ticket.continuedAs?.ticketId) return 'ticket_continued';
   return ticket.status === 'closed' ? 'ticket_closed' : null;
+}
+
+const documentVisible = () => typeof document !== 'undefined' && document.visibilityState === 'visible';
+
+export function isCustomerReply(comment: TicketComment): boolean {
+  if (!comment.isPublic || comment.deleted || comment.commentType !== 'comment') return false;
+  if (comment.authorRole != null) return comment.authorRole === 'requester' || comment.authorRole === 'participant';
+  return !comment.userId && (!!comment.portalUserId || comment.authorType === 'email'
+    || comment.authorType === 'portal' || comment.authorType === 'assist');
+}
+
+async function markRepliesRead(ticketId: string, replyId: string) {
+  const owner = generation;
+  const current = () => owner === generation && markedReplies.get(ticketId) === replyId;
+  try {
+    // runaction-exempt: marking read is a side effect of viewing, not a user mutation; it must not toast
+    const response = await fetchWithAuth(`/tickets/${ticketId}/reply-notifications/read`, { method: 'POST' });
+    if (!response.ok) throw new Error();
+    const { marked } = await response.json().catch(() => ({})) as { marked?: unknown };
+    // The bell keeps its own copy of these rows; it refetches instead of waiting for its poll.
+    if (typeof marked === 'number' && marked > 0) announceNotificationsChanged();
+    if (current()) setState({
+      repliesRead: { ticketId, at: Date.now() },
+      ...(getState().carried?.ticketId === ticketId ? { unread: 0 } : {}),
+    });
+  } catch {
+    if (current()) markedReplies.delete(ticketId);
+  }
 }
 
 // Created empty, restored just below: zustand gives React getInitialState() as
@@ -301,6 +333,21 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       page = undefined;
       set({ pageTicketId: null });
     };
+  },
+
+  noteThreadShown(ticketId, ticket) {
+    if (ticket.id !== ticketId) return;
+    if (page?.ticketId === ticketId) page.ticket = ticket;
+    if (!documentVisible()) return;
+    let newest: TicketComment | undefined;
+    for (const comment of ticket.comments ?? []) {
+      if (isCustomerReply(comment) && (!newest || Date.parse(comment.createdAt) >= Date.parse(newest.createdAt))) {
+        newest = comment;
+      }
+    }
+    if (!newest || markedReplies.get(ticketId) === newest.id) return;
+    markedReplies.set(ticketId, newest.id);
+    void markRepliesRead(ticketId, newest.id);
   },
 
   async refresh() {
@@ -446,11 +493,12 @@ async function loadThread(carried: CarriedTicket) {
     }
     const end = terminalReason(ticket);
     if (end) getState().endLive(ticketId, end);
-    const showing = useDockStore.getState().active === 'ticketReply' && !page;
+    const showing = useDockStore.getState().active === 'ticketReply' && page?.ticketId !== ticketId;
     setState({
       thread: { ...getState().thread, ticket, loading: false, error: null },
-      unread: showing ? 0 : getState().unread + added,
+      unread: showing && documentVisible() ? 0 : getState().unread + added,
     });
+    if (showing) getState().noteThreadShown(ticketId, ticket);
   } catch {
     if (getState().carried === carried) setState({ thread: { ...getState().thread, loading: false, error: 'load' } });
   }
@@ -458,6 +506,7 @@ async function loadThread(carried: CarriedTicket) {
 
 function reset(restore = false) {
   generation++;
+  markedReplies.clear();
   page = undefined;
   seen = undefined;
   reading = undefined;
@@ -483,9 +532,21 @@ function checkScope() {
 useTicketSessionStore.subscribe((next, prev) => {
   if (next.carried !== prev.carried || next.attachments !== prev.attachments) mirror(next);
 });
-useDockStore.subscribe(({ active }) => {
-  if (active === 'ticketReply' && getState().unread) setState({ unread: 0 });
-});
+function noteDockShown() {
+  const { carried, thread, noteThreadShown, unread } = getState();
+  if (!carried || carried.ticketId === page?.ticketId || useDockStore.getState().active !== 'ticketReply') return;
+  if (unread && documentVisible()) setState({ unread: 0 });
+  if (thread.ticket) noteThreadShown(carried.ticketId, thread.ticket);
+}
+
+useDockStore.subscribe(noteDockShown);
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (page?.ticket) getState().noteThreadShown(page.ticketId, page.ticket);
+    noteDockShown();
+  });
+}
 useOrgStore.subscribe(checkScope);
 checkScope();
 registerLogoutHook(signOut);

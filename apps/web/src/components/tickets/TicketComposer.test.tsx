@@ -41,7 +41,8 @@ describe('TicketComposer', () => {
       expect(screen.queryByTestId('canned-picker-button')).toBeNull();
       expect(screen.queryByTestId('ticket-composer-log-time')).toBeNull();
       expect(screen.queryByText('Ask AI')).toBeNull();
-      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('pat@example.com');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to Pat · via email');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveAttribute('title', 'pat@example.com');
       expect(screen.getByTestId('ticket-composer-attach')).toBeEnabled();
       fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hi' } });
       expect(getTicketComposerDraft(draftKey)).toEqual({ content: 'Hi', mode: 'reply' });
@@ -206,17 +207,37 @@ describe('TicketComposer', () => {
   });
 
   describe('recipient line', () => {
+    it.each([false, true])('names the Assist recipient in plain text (compact=%s)', compact => {
+      render(<TicketComposer compact={compact} replyChannel="assist" requesterName="Dana" requesterEmail="d@example.com" onSend={onSend} />);
+      const line = screen.getByTestId('ticket-composer-recipient');
+      expect(line.tagName).toBe('P');
+      expect(line.childElementCount).toBe(0);
+      expect(line).toHaveAttribute('data-recipient', 'assist');
+      expect(line).toHaveTextContent('Reply to Dana · via Breeze Assist');
+      if (!compact) {
+        fireEvent.click(screen.getByTestId('ticket-composer-tab-internal'));
+        expect(screen.queryByTestId('ticket-composer-recipient')).toBeNull();
+      }
+    });
+
+    it('uses the requester fallback for unnamed Assist replies without an email', () => {
+      render(<TicketComposer replyChannel="assist" requesterName={null} onSend={onSend} />);
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to requester · via Breeze Assist');
+    });
+
     it('in public mode, says who the reply emails, above Send', () => {
       render(<TicketComposer requesterName="Pat Smith" requesterEmail="pat@example.com" onSend={onSend} />);
       const line = screen.getByTestId('ticket-composer-recipient');
-      expect(line).toHaveTextContent('Emails Pat Smith <pat@example.com>');
+      expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+      expect(line).toHaveAttribute('title', 'pat@example.com');
+      expect(line).toHaveAttribute('data-recipient', 'email');
       // Reads before the Send button in DOM (and so in reading) order.
       expect(line.compareDocumentPosition(screen.getByTestId('ticket-composer-send')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('names the address alone when the requester has no name', () => {
       render(<TicketComposer requesterName={null} requesterEmail="pat@example.com" onSend={onSend} />);
-      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Emails pat@example.com');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to pat@example.com · via email');
     });
 
     it('says plainly that nobody is emailed when there is no requester email on file', () => {
