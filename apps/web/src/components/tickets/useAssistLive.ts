@@ -7,29 +7,26 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import type { TicketDetail } from './ticketConfig';
 
-/** The console renews its presence this often while joined (#13240 W08). */
-export const ASSIST_LIVE_HEARTBEAT_MS = 20_000;
-/** The ticket feed is reloaded this often while joined and the page is visible. */
-export const ASSIST_LIVE_FEED_MS = 3_000;
-/** The presence key's lifetime when an answer does not say (`expiresInMs`). */
-export const ASSIST_LIVE_TTL_MS = 45_000;
-/** A page hidden this long stops being live: nobody is watching the thread. */
-export const ASSIST_LIVE_HIDDEN_MS = 25_000;
-/** A heartbeat gives up after this long and counts as failed. */
-export const ASSIST_LIVE_HEARTBEAT_TIMEOUT_MS = 10_000;
+import {
+  ASSIST_LIVE_HEARTBEAT_MS,
+  ASSIST_LIVE_FEED_MS,
+  ASSIST_LIVE_TTL_MS,
+  ASSIST_LIVE_HIDDEN_MS,
+  ASSIST_LIVE_HEARTBEAT_TIMEOUT_MS,
+  type AssistLiveEnd,
+} from '../../lib/assistLiveSession';
+
+export {
+  ASSIST_LIVE_HEARTBEAT_MS,
+  ASSIST_LIVE_FEED_MS,
+  ASSIST_LIVE_TTL_MS,
+  ASSIST_LIVE_HIDDEN_MS,
+  ASSIST_LIVE_HEARTBEAT_TIMEOUT_MS,
+  type AssistLiveEnd,
+} from '../../lib/assistLiveSession';
+
 /** A retry must land this long before the key expires. */
 const DEADLINE_MARGIN_MS = 5_000;
-
-/** Why the joined state ended without the technician choosing to leave. */
-export type AssistLiveEnd =
-  | 'not_found'
-  | 'forbidden'
-  | 'not_assist_ticket'
-  | 'ticket_closed'
-  | 'presence_taken'
-  | 'unavailable'
-  | 'connection'
-  | 'away';
 
 export type AssistLiveTicket = Pick<TicketDetail, 'id' | 'status' | 'assist'>;
 

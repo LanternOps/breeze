@@ -171,6 +171,7 @@
     }
   },
   "ticketFeed": {
+    "showEarlier": "Show earlier",
     "aiReplyBadge": "AI assistant",
     "aiReplyApprovedBy": "approved by {{name}}",
     "empty": "No activity yet.",

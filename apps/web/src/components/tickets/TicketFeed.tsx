@@ -99,16 +99,7 @@ function SystemRun({ items }: { items: TicketComment[] }) {
   );
 }
 
-export default function TicketFeed({
-  ticketId,
-  comments,
-  onEditComment,
-  onDeleteComment,
-  onDeleteAttachment,
-  canManageComment,
-  mergedFromNumbers,
-  embedded = false,
-}: {
+interface FeedProps {
   /** W08 #3902 — needed to build the authenticated attachment content URL.
    *  Optional so existing callers keep compiling; attachments simply do not
    *  render without it. */
@@ -130,7 +121,55 @@ export default function TicketFeed({
   mergedFromNumbers?: Record<string, string>;
   /** Inside the focus conversation, which already pads the thread. */
   embedded?: boolean;
-}) {
+  compact?: boolean;
+}
+
+export default function TicketFeed(props: FeedProps) {
+  return props.compact ? <CompactFeed key={props.ticketId} {...props} /> : <FeedRows {...props} />;
+}
+
+const COMPACT_BATCH = 20;
+
+function CompactFeed({ ticketId, comments, mergedFromNumbers, embedded }: FeedProps) {
+  const { t } = useTranslation('tickets');
+  const [limit, setLimit] = useState(COMPACT_BATCH);
+  const messages = useMemo(() => comments.filter(
+    c => c.isPublic && c.commentType === 'comment' && !isSystemAuthored(c)
+  ), [comments]);
+
+  // Share the row renderer without forwarding any mutation handlers.
+  return (
+    <>
+      {messages.length > limit && (
+        <button
+          type="button"
+          className="w-full rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          data-testid="ticket-feed-show-earlier"
+          onClick={() => setLimit(current => current + COMPACT_BATCH)}
+        >
+          {t('ticketFeed.showEarlier')}
+        </button>
+      )}
+      <FeedRows
+        ticketId={ticketId}
+        comments={messages.slice(-limit)}
+        mergedFromNumbers={mergedFromNumbers}
+        embedded={embedded}
+      />
+    </>
+  );
+}
+
+function FeedRows({
+  ticketId,
+  comments,
+  onEditComment,
+  onDeleteComment,
+  onDeleteAttachment,
+  canManageComment,
+  mergedFromNumbers,
+  embedded = false,
+}: FeedProps) {
   const { t } = useTranslation('tickets');
   const blocks = useMemo(() => groupFeed(comments), [comments]);
   const [editingId, setEditingId] = useState<string | null>(null);
