@@ -497,6 +497,21 @@ export async function writeTicketCommentedOutbox(input: {
   });
 }
 
+/** Internal reply signal. Write on the ambient transaction with the message, using only ids and the channel. */
+export async function writeRequesterRepliedOutbox(input: {
+  orgId: string;
+  ticketId: string;
+  commentId: string | null;
+  previousTicketId: string | null;
+  channel: 'assist' | 'email' | 'portal';
+  liveUserId: string | null;
+}): Promise<void> {
+  const { orgId, ticketId, commentId, previousTicketId, channel, liveUserId } = input;
+  await writeTicketOutbox(orgId, ticketId, 'ticket.requester_replied', {
+    commentId, previousTicketId, channel, liveUserId,
+  });
+}
+
 /**
  * The two signals a customer-authored public comment raises (#4176 W02): the
  * queue event marked inbound, which the notify worker never echoes back to the
