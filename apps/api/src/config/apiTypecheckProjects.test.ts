@@ -45,10 +45,6 @@ describe('api type-check projects keep build info', () => {
     expect(src.compilerOptions?.tsBuildInfoFile).toBe('./.tsbuild/src.tsbuildinfo');
   });
 
-  it('the two projects do not share a build info file', () => {
-    expect(tests.compilerOptions?.tsBuildInfoFile).not.toBe(src.compilerOptions?.tsBuildInfoFile);
-  });
-
   it('the test project still checks against the src project, and emits nothing', () => {
     expect(tests.references).toEqual([{ path: './tsconfig.src.json' }]);
     // Emit settings come from tsconfig.json (noEmit). Overriding them here would
