@@ -41,12 +41,12 @@ type Options struct {
 	Done                                      func(snapshotPath string) bool
 	Progress                                  func(Progress)
 
-	segmentSize int
-	reparseDir  func(os.FileInfo) bool
-	readDir     func(*os.File, int) ([]os.DirEntry, error)
-	info        func(os.DirEntry) (os.FileInfo, error)
-	identify    func(string, os.FileInfo) (uint64, [16]byte, error)
-	free        func(string) (uint64, uint64, error)
+	segmentSize  int
+	directoryTag func(*os.File, os.FileInfo) (uint32, error)
+	readDir      func(*os.File, int) ([]os.DirEntry, error)
+	info         func(os.DirEntry) (os.FileInfo, error)
+	identify     func(string, os.FileInfo) (uint64, [16]byte, error)
+	free         func(string) (uint64, uint64, error)
 }
 
 // StateFiles lists every path the owner must check with LstatRegularOrMissing
@@ -141,8 +141,8 @@ func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
 	if o.info == nil {
 		o.info = os.DirEntry.Info
 	}
-	if o.reparseDir == nil {
-		o.reparseDir = reparse
+	if o.directoryTag == nil {
+		o.directoryTag = directoryTag
 	}
 	if o.identify == nil {
 		o.identify = identity
@@ -204,7 +204,7 @@ func (s *store) report() {
 	}
 }
 
-const formatVersion = 3 // queue includes directory identities
+const formatVersion = 4 // resume checks root volumes and scopes directory identities to a run
 
 // The cursor commits prefixes of all append-only files together. Uncommitted
 // tails (including spill runs from a half-listed directory) are discarded.
@@ -215,6 +215,7 @@ type cursor struct {
 	SkipHash                []byte
 	Layout, Filter          string
 	Next, QueueEnd, DataEnd int64
+	RunStart                int64 // first byte appended to the directory queue by this walk
 	QueueHash, DataHash     []byte
 	Runs                    []run
 	Progress

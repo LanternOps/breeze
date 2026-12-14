@@ -275,3 +275,15 @@ func TestSkipCap(t *testing.T) {
 		t.Fatal(err, s.cursor)
 	}
 }
+
+func TestExtendedRootPath(t *testing.T) {
+	const shadow = `\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy7\`
+	for root, want := range map[string]string{
+		shadow: shadow, `C:\`: `\\?\C:\`, `\\?\C:\`: `\\?\C:\`,
+		`\\server\share\`: `\\?\UNC\server\share\`,
+	} {
+		if got := extendedPath(root); got != want {
+			t.Errorf("%q = %q, want %q", root, got, want)
+		}
+	}
+}

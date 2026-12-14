@@ -166,3 +166,16 @@ func TestCollectInventoryRunExclusionsInvalidateCache(t *testing.T) {
 		t.Fatalf("inventory after policy change: %v, %v", paths, err)
 	}
 }
+
+func TestCollectInventoryRootNormalization(t *testing.T) {
+	const shadow = `\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy12`
+	for _, tc := range []struct{ input, want string }{
+		{`C:\`, `C:\`}, {shadow, shadow + `\`}, {shadow + `\`, shadow + `\`},
+		{`\\?\C:\`, `\\?\C:\`}, {`\\server\share\`, `\\server\share\`},
+		{"/", string(filepath.Separator)}, {"/normal/./dir/", filepath.FromSlash("/normal/dir")},
+	} {
+		if got := cleanBackupRoot(tc.input); got != tc.want {
+			t.Errorf("root %q = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}

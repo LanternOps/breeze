@@ -16,6 +16,17 @@ func TestCollectInventoryMatchesRunSelection(t *testing.T) {
 	for _, name := range []string{"keep", "cache.tmp", "pagefile.sys", "offline"} {
 		createTempFile(t, root, name, "data")
 	}
+	createTempFile(t, root, "Notes.", "data")
+	version := filepath.Join(root, "v1 ")
+	if err := os.Mkdir(version, 0700); err != nil {
+		t.Fatal(err)
+	}
+	createTempFile(t, version, "draft", "data")
+	out := t.TempDir()
+	createTempFile(t, out, "secret", "data")
+	if err := os.Symlink(out, filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
 	trash := filepath.Join(root, "$RECYCLE.BIN")
 	if err := os.Mkdir(trash, 0o700); err != nil {
 		t.Fatal(err)
@@ -38,8 +49,8 @@ func TestCollectInventoryMatchesRunSelection(t *testing.T) {
 		name              string
 		config, run, want []string
 	}{
-		{"dispatched", nil, []string{"*.tmp", "/pagefile.sys", "$RECYCLE.BIN/**"}, []string{"path_0/keep"}},
-		{"empty override", []string{"*"}, []string{}, []string{"path_0/$RECYCLE.BIN/discard", "path_0/cache.tmp", "path_0/keep", "path_0/pagefile.sys"}},
+		{"dispatched", nil, []string{"*.tmp", "/pagefile.sys", "$RECYCLE.BIN/**"}, []string{"path_0/Notes.", "path_0/keep", "path_0/linked", "path_0/v1 /draft"}},
+		{"empty override", []string{"*"}, []string{}, []string{"path_0/$RECYCLE.BIN/discard", "path_0/Notes.", "path_0/cache.tmp", "path_0/keep", "path_0/linked", "path_0/pagefile.sys", "path_0/v1 /draft"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := NewBackupManager(BackupConfig{Paths: []string{root}, Excludes: tc.config})
@@ -49,7 +60,7 @@ func TestCollectInventoryMatchesRunSelection(t *testing.T) {
 			}
 			var selected, got []string
 			for _, f := range files {
-				if f.kind != KindDir && f.kind != KindSymlink {
+				if f.kind != KindDir {
 					selected = append(selected, f.snapshotPath)
 				}
 			}

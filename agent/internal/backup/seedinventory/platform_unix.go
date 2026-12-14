@@ -23,6 +23,8 @@ func isFull(err error) bool { return errors.Is(err, syscall.ENOSPC) || errors.Is
 
 func reparse(fi os.FileInfo) bool { return fi.Mode()&os.ModeSymlink != 0 }
 
+func directoryTag(*os.File, os.FileInfo) (uint32, error) { return 0, nil }
+
 func identity(_ string, fi os.FileInfo) (uint64, [16]byte, error) {
 	st := fi.Sys().(*syscall.Stat_t)
 	var id [16]byte
@@ -41,7 +43,7 @@ func openedDirectoryID(_ *os.File, fi os.FileInfo) (directoryID, error) {
 
 func openDirectory(root, rel string) (*os.File, error) {
 	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-	fd, err := unix.Open(filepath.Clean(root), flags, 0)
+	fd, err := unix.Open(root, flags, 0)
 	if err != nil {
 		return nil, err
 	}

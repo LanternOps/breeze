@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -88,7 +89,7 @@ func openRelativeDirectory(parent *os.File, rel string, access uint32) (*os.File
 }
 
 func openRootDirectory(root string, access uint32) (*os.File, error) {
-	p, err := windows.UTF16PtrFromString(extendedPath(filepath.Clean(root)))
+	p, err := windows.UTF16PtrFromString(extendedPath(root))
 	if err != nil {
 		return nil, err
 	}
@@ -99,15 +100,14 @@ func openRootDirectory(root string, access uint32) (*os.File, error) {
 	return os.NewFile(uintptr(h), root), nil
 }
 
-func verifiedDirectoryID(f *os.File) (directoryID, error) {
-	fi, err := f.Stat()
-	if err != nil {
-		return directoryID{}, err
+func directoryTag(f *os.File, fi os.FileInfo) (uint32, error) {
+	if !reparse(fi) {
+		return 0, nil
 	}
-	if !fi.IsDir() || reparse(fi) {
-		return directoryID{}, errors.New("unsafe directory")
-	}
-	return openedDirectoryID(f, fi)
+	defer runtime.KeepAlive(f)
+	var info struct{ Attributes, Tag uint32 }
+	err := windows.GetFileInformationByHandleEx(windows.Handle(f.Fd()), windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return info.Tag, err
 }
 
 func observedDirectory(parent *os.File, path string, _ os.FileInfo) (directoryID, error) {
@@ -137,11 +137,21 @@ func openDirectory(root, rel string) (*os.File, error) {
 	if err != nil || rel == "" {
 		return base, err
 	}
-	defer base.Close()
-	if _, err := verifiedDirectoryID(base); err != nil {
-		return nil, err
+	// Open one component at a time so cloud directories can be ancestors
+	// without allowing NT to resolve any intermediate name surrogate.
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		if _, err := verifiedDirectoryID(base); err != nil {
+			_ = base.Close()
+			return nil, err
+		}
+		next, err := openRelativeDirectory(base, part, access)
+		_ = base.Close()
+		if err != nil {
+			return nil, err
+		}
+		base = next
 	}
-	return openRelativeDirectory(base, rel, access)
+	return base, nil
 }
 
 // Windows ReadDir supplies metadata directly from the directory handle.

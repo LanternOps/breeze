@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -54,9 +55,6 @@ func (s *store) enqueueRoot(root int, path string) error {
 }
 
 func (s *store) queueDir(root int, rel, path string, fi os.FileInfo, parent *os.File) error {
-	if s.reparseDir(fi) {
-		return s.skipEntry(root, rel, "directory", errors.New("reparse point"))
-	}
 	if strings.Count(rel, string(filepath.Separator)) >= maxDirectoryDepth {
 		return s.skipEntry(root, rel, "directory", errors.New("depth limit exceeded"))
 	}
@@ -67,8 +65,8 @@ func (s *store) queueDir(root int, rel, path string, fi os.FileInfo, parent *os.
 	return s.enqueue(queuedDirectory{root: root, rel: rel, id: id})
 }
 
-// Resolve relative names against the current shadow copy, but only list
-// the same directory observed when its parent was enumerated.
+// Relative names resolve against the current shadow copy. The identity
+// guards the gap between enqueue and listing within this walk.
 func (s *store) enqueue(q queuedDirectory) error {
 	b := make([]byte, queueHeader+len(q.rel))
 	order.PutUint32(b, uint32(q.root))
@@ -84,11 +82,79 @@ func (s *store) enqueue(q queuedDirectory) error {
 	return err
 }
 
+// Roots form a contiguous queue prefix, including those already listed.
+// Check all of them before resuming so a new volume invalidates even the
+// files committed before the checkpoint. Never compare a nested mount's
+// volume with its parent.
+func (s *store) rootVolumeChanged(pending map[int]directoryID) (bool, error) {
+	for pos := int64(0); pos < s.QueueEnd; {
+		if err := s.ctx.Err(); err != nil {
+			return false, err
+		}
+		q, next, err := s.directory(pos)
+		if err != nil {
+			return false, err
+		}
+		if q.rel != "" {
+			break
+		}
+		pos = next
+		if q.fileRoot {
+			continue
+		}
+		f, err := openDirectory(s.Roots[q.root], "")
+		if err != nil {
+			continue // listing records inaccessible paths
+		}
+		id, err := verifiedDirectoryID(f)
+		_ = f.Close()
+		if err != nil {
+			continue
+		}
+		if id.volume != q.id.volume {
+			return true, nil
+		}
+		if next > s.Next {
+			pending[q.root] = id
+		}
+	}
+	return false, nil
+}
+
+// Match WalkDir's Windows IsReparseTagNameSurrogate rule. Query the
+// listing handle itself, never a pathname that may have been replaced.
+func checkDirectory(f *os.File, fi os.FileInfo, tag func(*os.File, os.FileInfo) (uint32, error)) error {
+	if !fi.IsDir() {
+		return errors.New("unsafe directory")
+	}
+	t, err := tag(f, fi)
+	if err != nil {
+		return err
+	}
+	if t&0x20000000 != 0 {
+		return errors.New("directory name surrogate")
+	}
+	return nil
+}
+
 func (s *store) walk() error {
 	if s.EnterWalk != nil {
 		release := s.EnterWalk()
 		defer release()
 	}
+	pendingRoots := make(map[int]directoryID)
+	changed, err := s.rootVolumeChanged(pendingRoots)
+	if err != nil {
+		return err
+	}
+	if changed {
+		if err := s.reset(); err != nil {
+			return err
+		}
+	}
+	// The queue is append-only. Earlier bytes belong to previous runs,
+	// even when a checkpoint was committed during this walk.
+	s.RunStart = s.QueueEnd
 	// Observe the roots under the same placeholder and privilege scope as the walk.
 	if s.QueueEnd == 0 {
 		for i, root := range s.Roots {
@@ -110,7 +176,12 @@ func (s *store) walk() error {
 		if err != nil {
 			return err
 		}
-		if err := s.list(q); err != nil {
+		checkID := s.Next >= s.RunStart
+		if !checkID && q.rel == "" {
+			// The volume check re-observed pending roots in this run.
+			q.id, checkID = pendingRoots[q.root]
+		}
+		if err := s.list(q, checkID); err != nil {
 			return err
 		}
 		s.Next = next
@@ -148,11 +219,11 @@ func (s *store) excluded(path string) bool {
 
 func directChild(parent, child, name string) bool {
 	parent = filepath.Clean(parent)
-	return filepath.IsLocal(name) && name == strings.TrimRight(name, ". ") &&
+	return filepath.IsLocal(name) && (runtime.GOOS != "windows" || name == strings.TrimRight(name, ". ")) &&
 		child != parent && filepath.Dir(child) == parent && filepath.Base(child) == name
 }
 
-func (s *store) list(q queuedDirectory) error {
+func (s *store) list(q queuedDirectory, checkID bool) error {
 	root, rel := q.root, q.rel
 	path := s.Roots[root]
 	if rel != "" {
@@ -180,14 +251,14 @@ func (s *store) list(q queuedDirectory) error {
 	if err != nil {
 		return s.skipEntry(root, rel, "stat", err)
 	}
-	if !fi.IsDir() || s.reparseDir(fi) {
-		return s.skipEntry(root, rel, "directory", errors.New("unsafe directory"))
+	if err := checkDirectory(f, fi, s.directoryTag); err != nil {
+		return s.skipEntry(root, rel, "directory", err)
 	}
 	id, err := openedDirectoryID(f, fi)
 	if err != nil {
 		return s.skipEntry(root, rel, "directory identity", err)
 	}
-	if id != q.id {
+	if checkID && id != q.id {
 		return s.skipEntry(root, rel, "directory", errors.New("identity changed"))
 	}
 	if s.Skip != nil && s.Skip(path, fi) {
@@ -251,4 +322,15 @@ func (s *store) entry(root int, rel, path string, info os.FileInfo, parent *os.F
 		return s.skipEntry(root, rel, "identity", err)
 	}
 	return s.add(Record{Path: fmt.Sprintf("path_%d/%s", root, slash), Size: info.Size(), Mtime: inventoryMtime(info.ModTime()), Volume: volume, FileID: id})
+}
+
+func verifiedDirectoryID(f *os.File) (directoryID, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return directoryID{}, err
+	}
+	if err := checkDirectory(f, fi, directoryTag); err != nil {
+		return directoryID{}, err
+	}
+	return openedDirectoryID(f, fi)
 }
