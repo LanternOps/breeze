@@ -65,7 +65,7 @@ import {
   type DeviceListField,
 } from './rows';
 import { orgAndSiteConditions, type DeviceListAuth, type DeviceListPermissions } from './scope';
-import { agentSortExpression, sortDirection, STATUS_RANK } from './sort';
+import { agentSortExpression, natural, naturalName, sortDirection, STATUS_RANK } from './sort';
 
 export type AssetClass = Exclude<DeviceRowClass, 'agent'>;
 
@@ -214,22 +214,23 @@ const UNION_SORT_TYPES: Partial<Record<DeviceListSortKey, SortType | null>> = {
   lanIp: 'text',
 };
 
-const blankless = (expr: SQL): SQL => sql`lower(nullif(btrim(${expr}), ''))`;
-const tagsText = (expr: SQL): SQL => sql`lower(nullif(array_to_string(${expr}, ', '), ''))`;
+// Text sort values order naturally, as the agent branch's do (`sort.ts`).
+const blankless = (expr: SQL): SQL => natural(sql`nullif(btrim(${expr}), '')`);
+const tagsText = (expr: SQL): SQL => natural(sql`nullif(array_to_string(${expr}, ', '), '')`);
 
 function networkSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   const da = discoveredAssets;
   return {
     // The name the row shows: label, hostname, URL, IP.
-    hostname: sql`lower(coalesce(nullif(btrim(${da.label}), ''), nullif(btrim(${da.hostname}), ''), nullif(btrim(${da.url}), ''), host(${da.ipAddress})))`,
+    hostname: naturalName(sql`coalesce(nullif(btrim(${da.label}), ''), nullif(btrim(${da.hostname}), ''), nullif(btrim(${da.url}), ''), host(${da.ipAddress}))`),
     class: null,
-    organization: sql`lower(${organizations.name})`,
-    site: sql`lower(${sites.name})`,
+    organization: natural(sql`${organizations.name}`),
+    site: natural(sql`${sites.name}`),
     status: sql`NULL::int`,
     lastSeen: sql`${da.lastSeenAt}`,
-    lanIp: sql`host(${da.ipAddress})`,
-    type: sql`${da.assetType}::text`,
-    source: sql`${da.source}::text`,
+    lanIp: natural(sql`host(${da.ipAddress})`),
+    type: natural(sql`${da.assetType}::text`),
+    source: natural(sql`${da.source}::text`),
     enrolled: sql`${da.firstSeenAt}`,
     tags: tagsText(sql`${da.tags}`),
   };
@@ -238,14 +239,14 @@ function networkSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
 function manualSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   const ma = manualAssets;
   return {
-    hostname: sql`lower(${ma.name})`,
+    hostname: naturalName(sql`${ma.name}`),
     class: null,
-    organization: sql`lower(${organizations.name})`,
-    site: sql`lower(${sites.name})`,
+    organization: natural(sql`${organizations.name}`),
+    site: natural(sql`${sites.name}`),
     status: sql`${STATUS_RANK.unknown}::int`,
     lastSeen: sql`NULL::timestamptz`,
     lanIp: sql`NULL::text`,
-    type: sql`${ma.assetType}::text`,
+    type: natural(sql`${ma.assetType}::text`),
     enrolled: sql`${ma.createdAt}`,
     tags: tagsText(sql`${ma.tags}`),
     serial: blankless(sql`${ma.serialNumber}`),
