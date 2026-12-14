@@ -181,12 +181,15 @@ export type LoginResult =
 export class ApiError extends Error {
   code?: string;
   statusCode?: number;
+  body?: Record<string, unknown>;
 
-  constructor(params: { message: string; code?: string; statusCode?: number }) {
+  constructor(params: { message: string; code?: string; statusCode?: number; body?: Record<string, unknown> }) {
     super(params.message);
     this.name = 'ApiError';
     this.code = params.code;
     this.statusCode = params.statusCode;
+    // Keep response details out of serialized errors and log metadata.
+    if (params.body) Object.defineProperty(this, 'body', { value: params.body, enumerable: false });
   }
 }
 
@@ -568,6 +571,7 @@ async function requestWithPrefix<T>(
             message: REFRESH_UNAVAILABLE_MESSAGE,
             code: REFRESH_UNAVAILABLE_CODE,
             statusCode: 503,
+            body,
           });
         }
       }
@@ -592,7 +596,7 @@ async function requestWithPrefix<T>(
         assertCurrentSession(capturedGeneration);
       }
 
-      throw new ApiError({ message, code, statusCode: response.status });
+      throw new ApiError({ message, code, statusCode: response.status, body });
     }
 
     const text = await response.text();

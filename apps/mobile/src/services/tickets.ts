@@ -56,6 +56,8 @@ export type { TicketCommentType } from './ticketCommentTypes';
 export { SYSTEM_COMMENT_TYPES } from './ticketCommentTypes';
 
 export interface TicketComment {
+  channel?: 'assist' | 'email' | 'portal' | 'console' | null;
+  authorRole?: 'requester' | 'participant' | 'technician' | 'ai_assistant' | 'system' | null;
   id: string;
   content: string;
   isPublic: boolean;
@@ -85,6 +87,11 @@ export interface TicketComment {
 }
 
 export interface TicketDetail extends TicketSummary {
+  assist?: {
+    entryPoint: 'form' | 'chat' | 'technician';
+    startedBy: { name: string } | null;
+    live?: { name: string; self: boolean } | null;
+  };
   description: string | null;
   comments: TicketComment[];
   /**
