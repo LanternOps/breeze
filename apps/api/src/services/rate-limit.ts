@@ -128,7 +128,7 @@ export interface RateLimiterOptions {
 // replies, then the five errors (false where there is none). ZADD goes out in
 // chunks of 500 pairs to stay inside Lua's unpack limit; one chunk failing
 // ends ZADD with that error, as one ZADD command would have failed whole.
-const SLIDING_WINDOW_CHARGE_SCRIPT = `
+export const SLIDING_WINDOW_CHARGE_SCRIPT = `
 local key = KEYS[1]
 local out = {}
 local function record(i, reply)

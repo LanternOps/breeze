@@ -613,6 +613,43 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   [WS_PONG_KEY]: { transactions: 1, statements: 4 },
 };
 
+/**
+ * #13889 (W06 of #13883): Redis commands and round trips per request, in the
+ * same window and on the same steady-state request as the DB budget above
+ * (redisRoundTripRecorder.ts says how they are counted). Pinned exactly, for
+ * the same reason. Agent auth is 7 round trips on every HTTP route: the
+ * credential-lookup source charge, the per-(agent, source) bucket, the
+ * per-agent bucket, the org device-count read, the per-org bucket, the tenant
+ * state read and the source refund. Each bucket was a seven-frame MULTI/EXEC
+ * on main (31 commands for agent auth) and is one EVAL now. The heartbeat
+ * adds the two telemetry key writes and, on the policy-cache miss this test
+ * measures, a read and a write per cached resolver.
+ */
+const HOT_ROUTE_REDIS_BUDGETS: Record<string, { commands: number; roundTrips: number }> = {
+  [AUTH_ONLY_SELF_MANAGED]: { commands: 7, roundTrips: 7 },
+  [AUTH_ONLY_WRAPPED]: { commands: 7, roundTrips: 7 },
+  'POST /agents/:id/heartbeat': { commands: 22, roundTrips: 22 },
+  'GET /agents/:id/unifi-collectors': { commands: 7, roundTrips: 7 },
+  'POST /agents/:id/process-sample': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/security/status': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/sessions': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/software': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/disks': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/network': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/connections': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/registry-state': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/config-state': { commands: 7, roundTrips: 7 },
+  'PUT /agents/:id/management/posture': { commands: 7, roundTrips: 7 },
+  // Plus the route's own settings cache read and write, its per-device
+  // limiter (one EVAL) and the device-then-org ingest quota (two MULTIs).
+  'PUT /agents/:id/eventlogs': { commands: 22, roundTrips: 12 },
+  [COMMAND_RESULT_KEY]: { commands: 7, roundTrips: 7 },
+  // WS frames skip HTTP agent auth. The pong refreshes the presence lease (one
+  // EVAL); the command result touches no Redis key.
+  [WS_COMMAND_RESULT_KEY]: { commands: 0, roundTrips: 0 },
+  [WS_PONG_KEY]: { commands: 1, roundTrips: 1 },
+};
+
 function expectWithinBudget(key: string, measured: Measurement): void {
   const budget = HOT_ROUTE_BUDGETS[key];
   const seen = JSON.stringify({ status: measured.status, transactions: measured.transactions, statements: measured.statements });
@@ -621,6 +658,15 @@ function expectWithinBudget(key: string, measured: Measurement): void {
   // the pin) or a handler that silently stopped doing its DB work.
   expect(measured.transactions, `'${key}' transactions — measured ${seen}; pinned ${JSON.stringify(budget)}`).toBe(budget!.transactions);
   expect(measured.statements, `'${key}' statements — measured ${seen}; pinned ${JSON.stringify(budget)}`).toBe(budget!.statements);
+  const redisBudget = HOT_ROUTE_REDIS_BUDGETS[key];
+  const redisSeen = JSON.stringify({
+    commands: measured.redis?.commands,
+    roundTrips: measured.redis?.roundTrips,
+    trips: measured.redis?.trips.map((t) => `[${t.commands.join(' ')}] ${t.caller}`),
+  });
+  expect(redisBudget, `no Redis budget pinned for '${key}' — measured ${redisSeen}`).toBeDefined();
+  expect(measured.redis?.commands, `'${key}' Redis commands — measured ${redisSeen}`).toBe(redisBudget!.commands);
+  expect(measured.redis?.roundTrips, `'${key}' Redis round trips — measured ${redisSeen}`).toBe(redisBudget!.roundTrips);
 }
 
 /**
@@ -1271,6 +1317,7 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
   it('W0d: the budget table pins exactly the simulator routes and the auth-only cases', () => {
     const expected = [...HOT_ROUTES.map((r) => r.key), ...W0D_EXTRA_KEYS, AUTH_ONLY_SELF_MANAGED, AUTH_ONLY_WRAPPED].sort();
     expect(Object.keys(HOT_ROUTE_BUDGETS).sort()).toEqual(expected);
+    expect(Object.keys(HOT_ROUTE_REDIS_BUDGETS).sort()).toEqual(expected);
   });
 
   runDb('W0d: agentAuthMiddleware alone stays inside its budget on both route classes', async () => {
