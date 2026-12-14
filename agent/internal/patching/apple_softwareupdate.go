@@ -15,6 +15,11 @@ import (
 	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
+// swVersTimeout bounds `sw_vers -productVersion`, which answers at once.
+// It lives here, not in command_limits.go, because this file is its only
+// user and builds only on darwin.
+const swVersTimeout = 10 * time.Second
+
 // AppleSoftwareUpdateProvider integrates with macOS softwareupdate.
 type AppleSoftwareUpdateProvider struct{}
 

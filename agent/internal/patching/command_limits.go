@@ -17,8 +17,6 @@ const (
 	patchScanTimeout   = 2 * time.Minute
 	patchListTimeout   = 2 * time.Minute
 	patchMutateTimeout = 30 * time.Minute
-	// swVersTimeout bounds `sw_vers -productVersion`, which answers at once.
-	swVersTimeout = 10 * time.Second
 	// yumSecurityLookupTimeout bounds the best-effort `updateinfo list
 	// --security` lookup that follows check-update in a dnf/yum scan.
 	yumSecurityLookupTimeout = 45 * time.Second
