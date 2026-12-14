@@ -147,7 +147,7 @@ function Reply({ carried }: { carried: CarriedTicket }) {
             <>
               {notice && <p role="status" className="px-4 py-2 text-xs">{t(/* i18n-dynamic */ notice)}</p>}
               <TicketComposer
-                compact draftKey={id} requesterName={ticket.submitterName} requesterEmail={ticket.submitterEmail}
+                compact draftKey={id} requesterName={ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName} requesterEmail={ticket.submitterEmail}
                 replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
                 onSend={(content, isPublic) => send(id, content, isPublic)}
                 onUploadAttachment={file => upload(id, file)}

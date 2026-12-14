@@ -280,7 +280,7 @@ function FeedRows({
             >
               <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
-                {isCustomerSide(b.item) && b.item.authorName && (
+                {isCustomerSide(b.item) && b.item.authorRole !== 'participant' && b.item.authorName && (
                   // Same tag as message 1 (the description): who is speaking.
                   <span data-testid={`ticket-comment-requester-${b.item.id}`}>{t('ticketFeed.requester')}</span>
                 )}

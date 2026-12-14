@@ -464,7 +464,8 @@ export default function TicketComposerZone({
             key={ticket.id}
             draftKey={ticket.id}
             hidden={formOpen}
-            requesterName={ticket.submitterName}
+            // On a Breeze Assist ticket the reply goes to the OS account: name it as the live line does.
+            requesterName={ticket.assist ? liveRequester : ticket.submitterName}
             requesterEmail={ticket.submitterEmail ?? null}
             replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
             onSend={onSend}

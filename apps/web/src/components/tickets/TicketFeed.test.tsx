@@ -661,10 +661,10 @@ it('uses explicit roles for attribution and protects customer words from edits',
   );
   comments.push(makeComment({ id: 'assist-tech', authorRole: 'technician', authorType: 'assist' }));
   render(<TicketFeed comments={comments} canManageComment={() => true} onEditComment={vi.fn()} />);
-  for (const role of roles.slice(0, 2)) {
-    expect(screen.getByTestId(`ticket-comment-requester-${role}`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`ticket-comment-edit-${role}`)).toBeNull();
-  }
+  for (const role of roles.slice(0, 2)) expect(screen.queryByTestId(`ticket-comment-edit-${role}`)).toBeNull();
+  // Only the requester is tagged Requester; another person at the customer is named, not tagged.
+  expect(screen.getByTestId('ticket-comment-requester-requester')).toBeInTheDocument();
+  expect(screen.queryByTestId('ticket-comment-requester-participant')).toBeNull();
   for (const role of roles.slice(2)) expect(screen.queryByTestId(`ticket-comment-requester-${role}`)).toBeNull();
   expect(screen.queryByTestId('ticket-comment-requester-assist-tech')).toBeNull();
   expect(screen.getByTestId('ticket-comment-edit-technician')).toBeInTheDocument();

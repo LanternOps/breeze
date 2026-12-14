@@ -305,7 +305,7 @@ describe('TicketComposerZone Join live', () => {
   it('keeps the typed reply when another technician takes over', ({ onTestFinished }) => {
     onTestFinished(() => clearTicketComposerDrafts());
     const { rerender } = renderLiveZone(liveState({ joined: true }));
-    expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to Pat (form) · via Breeze Assist');
+    expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to Pat Doe · via Breeze Assist');
     fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'Still composing' } });
     rerender(liveZone(liveState({ error: 'presence_taken', takenBy: 'Alex' })));
     expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('Alex joined live. You are no longer live.');
