@@ -88,7 +88,12 @@ export interface AssistRequestsUnread {
   open: number;
   revision?: string;
   /** Up to 200 unread requests, newest staff activity first. Sequences are decimal 64-bit integers. */
-  unread: Array<{ id: string; activitySeq: string }>;
+  unread: Array<{
+    id: string;
+    activitySeq: string;
+    /** Set when a technician started the request and the person has never read it. */
+    started?: true;
+  }>;
 }
 
 export interface AssistRequestSummary {

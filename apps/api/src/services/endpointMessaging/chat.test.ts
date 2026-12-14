@@ -51,7 +51,7 @@ vi.mock('./chatReads', () => ({
 
 import { defaultChatDeps, openEndpointChat, sendEndpointChatMessage, type ChatDeps } from './chat';
 import { resolveMessageBranding } from './brandingSnapshot';
-import { markOpenFailed, setMessageError } from './chatStore';
+import { closeLiveConversation, markOpenFailed, setMessageError } from './chatStore';
 
 const now = new Date('2026-10-27T12:00:00Z');
 const conversationRow = { id: CONV, orgId: ORG, deviceId: DEV, status: 'opening', allowUserReply: true, openedBy: 'u1' };
@@ -79,12 +79,52 @@ const caller = (d: Partial<ChatDeps>) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.device = { id: DEV, orgId: ORG, siteId: 'site-1', osType: 'windows', agentVersion: '999.0.0', status: 'online' };
+  h.device = { id: DEV, orgId: ORG, siteId: 'site-1', osType: 'windows', agentVersion: '0.132.9', status: 'online' };
   h.siteAllowed = true;
   h.findConversation.mockResolvedValue(null);
   h.insertOpening.mockResolvedValue({ kind: 'created', conversation: conversationRow, message: messageRow });
   h.findTech.mockResolvedValue(undefined);
   h.insertTech.mockResolvedValue({ kind: 'created', message: messageRow });
+});
+
+describe('endpoint chat agent upgrades', () => {
+  beforeEach(() => {
+    h.findConversation.mockResolvedValue({ conversation: { ...conversationRow, status: 'open' }, openedByName: 'Sam' });
+  });
+
+  it('a message to a retired agent closes the chat', async () => {
+    h.device = { ...h.device, agentVersion: '0.133.0' };
+    vi.mocked(closeLiveConversation).mockResolvedValueOnce({ ...conversationRow, status: 'closed' } as never);
+    const messageLimit = vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0 }));
+    const d = deps({ messageLimit });
+    const result = await sendEndpointChatMessage(caller(d), CONV, { messageId: MSG, body: 'hi' });
+    expect(result).toMatchObject({
+      ok: false, status: 409, body: { error: 'agent_unsupported', conversation: { id: CONV, status: 'closed' } },
+    });
+    expect(closeLiveConversation).toHaveBeenCalledWith({ conversationId: CONV, reason: 'agent', closedBy: 'u1' });
+    expect(messageLimit).not.toHaveBeenCalled();
+    expect(h.insertTech).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('still sends to a device on 0.132.x', async () => {
+    const d = deps();
+    const result = await sendEndpointChatMessage(caller(d), CONV, { messageId: MSG, body: 'hi' });
+    expect(result).toMatchObject({ ok: true, status: 201 });
+    expect(h.insertTech).toHaveBeenCalledTimes(1);
+    expect(d.dispatch.mock.calls[0]?.slice(0, 2)).toEqual([DEV, 'chat_message']);
+    expect(closeLiveConversation).not.toHaveBeenCalled();
+  });
+
+  it('answers device_not_found if the device is no longer visible', async () => {
+    h.device = null;
+    const d = deps();
+    const result = await sendEndpointChatMessage(caller(d), CONV, { messageId: MSG, body: 'hi' });
+    expect(result).toMatchObject({ ok: false, status: 404, body: { error: 'device_not_found' } });
+    expect(closeLiveConversation).not.toHaveBeenCalled();
+    expect(h.insertTech).not.toHaveBeenCalled();
+    expect(d.dispatch).not.toHaveBeenCalled();
+  });
 });
 
 describe('endpoint chat sender identity (#10190 W04)', () => {
