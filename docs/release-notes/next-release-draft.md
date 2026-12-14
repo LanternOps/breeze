@@ -63,7 +63,17 @@ Lab checks owed before the next tag:
 
 - [ ] **After deploy: serve TURN over TLS on port 443 on the hosted relays** (#11838, #13281), then test a remote desktop session from a network that blocks outbound UDP.
 
+- [ ] **Check the agent version for chat retirement** (#13963). Verify that `ENDPOINT_CHAT_RETIRED_AGENT_VERSION` in `packages/shared/src/validators/endpointChat.ts` matches the tag being cut (currently `0.133.0`). If it differs, change the constant in a source commit before tagging the release candidate.
+- [ ] **Check the phone build before store upload** (#13963). Verify that `REQUESTER_REPLY_PUSH_MIN_APP_VERSION` in `packages/shared/src/utils/mobilePushReasons.ts` matches the store version in `apps/mobile/app.json` (both currently `1.0.8`). Run the checklist in PR #13994 on a device.
+- [ ] **Record the Breeze Assist and agent lab results** (#13963, W09). Include Windows 11, macOS, Linux desktop and the upgrade-in-place checks in the release sweep document.
+- [ ] **Ship all three chat changes together** (#13963). Any release that includes the server refusal of new ticket-less chats (#13995), the console's **Start chat** action (#14000) or the Breeze Assist and agent changes (#13990) must include all three.
+- [ ] **Later releases only** (#13963). One release after this one, remove the presence path for tabs left open across the deploy (requests without `client` or a claim). Once the 13-month record retention period has emptied the chat tables, delete the chat routes, tables, validators and the API's chat command lists.
+
 ## Self-Hosting / Upgrade Notes (fold into the release body)
+
+- **Start chat replaces the device Chat tab** (#13963, #13990, #13995, #14000). The server refuses new ticket-less chats. This release's Breeze Assist and agent drop the separate Windows chat window. The policy editor no longer shows **Allow replies**. Breeze ignores stored values for that setting on requests. [Send message](/features/endpoint-messaging/) remains one-way.
+
+- **Breeze Assist keeps ended sign-in records for 31 days, up from 7** (#13963, #13984). This covers the 30-day window for selecting an OS account in **Start chat**. No new environment variables are required for this feature.
 
 - **New env var `DB_POLICY_STATEMENT_CONTEXT_DISABLED`** (default unset = on). At each start, after the API is serving, a short pass rewrites the row-security policies of the device, device metric, audit log, event log, SNMP metric, software inventory and metric rollup tables so they evaluate the caller's tenant context once per statement. Log lines start with `[policy-predicates]`. With `AUTO_MIGRATE=false`, run the `CALL` in the upgrade notes once after migrating.
 
@@ -251,6 +261,9 @@ Lab checks owed before the next tag:
 
 ## Features / API
 
+- **Start chat and Ticket reply** (#13963). Choose [Start chat](/features/endpoint-messaging/#start-chat) on a device in the console or [phone app](/features/mobile/). Select an OS account and **Send and join** to create a [Breeze Assist request](/features/breeze-assist-for-end-users/) and a ticket assigned to you. **Ticket reply** shares the dock with Breeze AI and Help. Each technician can be live on one ticket at a time. Use **Take over live** to take over from a colleague or **Continue live here** to move between clients. [Ticket threads](/features/ticketing/) show author roles, including in the [portal](/features/portal/). [Reply notifications](/features/notifications/) reach the bell, console and eligible phones. Filter tickets by **Unread replies** or **Waiting for technician**.
+  The [API](/reference/api/#start-chat) adds `GET /devices/:id/assist-recipients` and `POST /devices/:id/assist-requests`, and new ticket-less chat attempts return 409 `chat_retired`. Ticket detail includes `assist.live`, presence supports per-client claims, takeover and switching, comments include `channel` and `authorRole`, and ticket lists accept `unreadReplies=true` and `waitingForTechnician=true`.
+
 - **Preview features per partner** (#13604; see [Beta and preview features](/deploy/beta-and-preview-features/)). **Administration → Preview features** lets a platform administrator switch a preview feature on for one partner, with a written reason and multi-factor authentication, and without a restart. Four features can be switched on this way: Device comparison, Session recording link, Asset circuits and Display picker (viewer). The partner sees them in a read-only **Preview features** list under **Settings → Plan & features**. Switching one off deletes nothing. Other preview features still need `BREEZE_PREVIEW_FEATURES`.
 
 - **Breeze Assist ticket source** (#13417). Partner API ticket reads and `ticket.created` webhooks can return `assist` in the `source` field. Integrations that validate ticket sources should accept the new value. Ticket routing rules can match it as **Breeze Assist**.
@@ -404,6 +417,12 @@ Breeze Assist becomes a first-class app for the people at managed computers. End
 - Per-link icons for custom tray links, diagnostic snapshots attached to requests, and a desktop shortcut for Assist.
 
 ## Migrations
+
+- **Start chat and Ticket reply** (#13963, #13984, #13995). Four migrations, none of which rewrites a large table.
+  - `2027-02-18-100000-ticket-comment-channel-author-role.sql` adds nullable `channel` and `author_role` columns to `ticket_comments` with two `NOT VALID` checks.
+  - `2027-02-18-100010-ticket-comment-channel-author-role-validate.sql` scans `ticket_comments` to validate both checks separately from the column changes.
+  - `2027-02-18-100100-assist-requests-technician-entry-point.sql` recreates the `assist_requests` entry point check to allow `technician`.
+  - `2027-02-18-150000-ticket-requester-replied.sql` recreates the `ticket_outbox` event check as `NOT VALID` to allow `ticket.requester_replied`, validates it and adds `ticket_push_preferences.replies_enabled boolean NOT NULL DEFAULT true` with a constant default.
 
 - `2027-02-16-210000-webhook-deliveries-generation-backfill.sql`: one `UPDATE` on `webhook_deliveries` rows with no `webhook_generation` that are `pending`, `scheduled` or `retrying`: closed as superseded when their webhook was edited after they were recorded, otherwise pinned to the webhook's current generation (see Upgrade Notes). Rows in a final state are not touched. Writes under system scope, logs both counts as a `WARNING`, and a second run changes nothing.
 
