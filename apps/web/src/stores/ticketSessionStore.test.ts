@@ -377,4 +377,12 @@ describe('ticket session races and read failures', () => {
     expect(request).toHaveBeenCalledWith('/tickets/t1/comments', expect.objectContaining({ method: 'POST' }));
     vi.unstubAllGlobals();
   });
+
+  it('a change of signed-in user empties the composer drafts', () => {
+    setTicketComposerDraft('t1', { mode: 'internal', content: 'private' });
+    expect(getTicketComposerDraft('t1')).toBeDefined();
+    useAuthStore.setState({ user: { id: 'u2' } as NonNullable<ReturnType<typeof useAuthStore.getState>['user']> });
+    expect(getTicketComposerDraft('t1')).toBeUndefined();
+    expect(sessionStorage.getItem('breeze.ticketComposerDrafts.v2')).toBeNull();
+  });
 });

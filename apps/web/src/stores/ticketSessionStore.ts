@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { z } from 'zod';
-import { getTicketComposerDraft } from '../lib/ticketComposerDrafts';
+import { getTicketComposerDraft, setTicketComposerDraftOwner } from '../lib/ticketComposerDrafts';
 import { ticketDisplayNumber, type TicketDetail } from '../components/tickets/ticketConfig';
 import { permanentAttachmentRejection } from '../components/tickets/ticketAttachmentErrors';
 import { getOrgScope } from '../hooks/useOrgScope';
@@ -489,7 +489,11 @@ useDockStore.subscribe(({ active }) => {
 useOrgStore.subscribe(checkScope);
 checkScope();
 registerLogoutHook(signOut);
+// The composer drafts' sessionStorage mirror belongs to one user (it imports
+// nothing from auth.ts, so the user is reported from here).
+setTicketComposerDraftOwner(useAuthStore.getState().user?.id ?? null);
 useAuthStore.subscribe((next, prev) => {
+  if (prev.user?.id !== next.user?.id) setTicketComposerDraftOwner(next.user?.id ?? null);
   if (prev.user?.id !== next.user?.id) signOut();
 });
 
