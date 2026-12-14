@@ -3,6 +3,8 @@ package seedinventory
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -42,6 +44,10 @@ func identity(path string, _ os.FileInfo) (volume uint64, id [16]byte, err error
 		return 0, id, err
 	}
 	defer windows.CloseHandle(h)
+	return handleIdentity(h)
+}
+
+func handleIdentity(h windows.Handle) (volume uint64, id [16]byte, err error) {
 	var full struct {
 		Volume uint64
 		ID     [16]byte
@@ -59,3 +65,84 @@ func identity(path string, _ os.FileInfo) (volume uint64, id [16]byte, err error
 	order.PutUint64(id[:], uint64(info.FileIndexHigh)<<32|uint64(info.FileIndexLow))
 	return uint64(info.VolumeSerialNumber), id, nil
 }
+
+// Use the listing handle as the NT root. OBJ_DONT_REPARSE refuses
+// intermediate junctions, FILE_OPEN_REPARSE_POINT opens the leaf itself.
+func openRelativeDirectory(parent *os.File, rel string, access uint32) (*os.File, error) {
+	name, err := windows.NewNTUnicodeString(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.KeepAlive(parent)
+	oa := windows.OBJECT_ATTRIBUTES{RootDirectory: windows.Handle(parent.Fd()), ObjectName: name, Attributes: windows.OBJ_DONT_REPARSE}
+	oa.Length = uint32(unsafe.Sizeof(oa))
+	var h windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&h, access|windows.SYNCHRONIZE, &oa, &status, nil, windows.FILE_ATTRIBUTE_NORMAL,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN,
+		windows.FILE_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), filepath.Join(parent.Name(), rel)), nil
+}
+
+func openRootDirectory(root string, access uint32) (*os.File, error) {
+	p, err := windows.UTF16PtrFromString(extendedPath(filepath.Clean(root)))
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), root), nil
+}
+
+func verifiedDirectoryID(f *os.File) (directoryID, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return directoryID{}, err
+	}
+	if !fi.IsDir() || reparse(fi) {
+		return directoryID{}, errors.New("unsafe directory")
+	}
+	return openedDirectoryID(f, fi)
+}
+
+func observedDirectory(parent *os.File, path string, _ os.FileInfo) (directoryID, error) {
+	var f *os.File
+	var err error
+	if parent == nil {
+		f, err = openRootDirectory(path, windows.FILE_READ_ATTRIBUTES)
+	} else {
+		f, err = openRelativeDirectory(parent, filepath.Base(path), windows.FILE_READ_ATTRIBUTES)
+	}
+	if err != nil {
+		return directoryID{}, err
+	}
+	defer f.Close()
+	return verifiedDirectoryID(f)
+}
+
+func openedDirectoryID(f *os.File, _ os.FileInfo) (directoryID, error) {
+	defer runtime.KeepAlive(f)
+	volume, file, err := handleIdentity(windows.Handle(f.Fd()))
+	return directoryID{volume, file}, err
+}
+
+func openDirectory(root, rel string) (*os.File, error) {
+	const access = windows.FILE_READ_ATTRIBUTES | windows.FILE_LIST_DIRECTORY
+	base, err := openRootDirectory(root, access)
+	if err != nil || rel == "" {
+		return base, err
+	}
+	defer base.Close()
+	if _, err := verifiedDirectoryID(base); err != nil {
+		return nil, err
+	}
+	return openRelativeDirectory(base, rel, access)
+}
+
+// Windows ReadDir supplies metadata directly from the directory handle.
+func verifyEntry(*os.File, string, os.FileInfo) error { return nil }

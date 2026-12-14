@@ -3,6 +3,7 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -455,6 +456,14 @@ func (m *BackupManager) RunBackupWithExcludes(excludes []string) (*BackupJob, er
 	return m.RunBackupContext(context.Background(), excludes)
 }
 
+// A non-nil policy replaces the configured defaults, even when empty.
+func (m *BackupManager) runExcludes(excludes []string) []string {
+	if excludes == nil {
+		return m.config.Excludes
+	}
+	return excludes
+}
+
 // RunBackupContext is identical to RunBackupWithExcludes except the run's
 // internal context is derived from the caller-supplied ctx (via
 // context.WithCancel) instead of context.Background(). This lets an external
@@ -469,9 +478,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		return nil, err
 	}
 	defer release()
-	if excludes == nil {
-		excludes = m.config.Excludes
-	}
+	excludes = m.runExcludes(excludes)
 	if m.config.Provider == nil {
 		return nil, errors.New("backup provider is required")
 	}
@@ -1834,6 +1841,7 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 type inventoryRequest struct {
 	ctx                      context.Context
 	stateDir, layout, filter string
+	excludes                 []string
 	shadows                  map[string]string
 	done                     func(string) bool
 	progress                 func(seedinventory.Progress)
@@ -1863,30 +1871,27 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		dirs = append(dirs, journal)
 	}
 	shadows, _ := rewritePathsForVSS(dirs, req.shadows, noStagingIdx)
+	excludes := m.runExcludes(req.excludes)
+	// Bind resumed selections to the effective policy even when the caller's
+	// filter fingerprint is unchanged. Leave a missing fingerprint invalid.
+	filter := req.filter
+	if filter != "" {
+		filter = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q %q", filter, excludes))))
+	}
 	return seedinventory.Run(req.ctx, seedinventory.Options{
-		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: req.filter,
-		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(m.config.Excludes).matches,
-		Done: req.done, Progress: req.progress,
-		EnterWalk: func() func() {
-			restore := exposePlaceholdersForWalk()
-			if !m.config.CaptureSecurityDescriptors {
-				return restore
-			}
-			releasePrivileges := enableCaptureSDPrivileges()
-			return func() { releasePrivileges(); restore() }
-		},
+		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
+		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
-				return false
+				return false // recorded as a link by both walks
 			}
-			if _, skip := notStoredLocally(path, info); skip {
-				return true
+			if info.IsDir() {
+				_, skip := notStoredLocally(path, info)
+				return skip
 			}
-			if info.IsDir() || info.Mode().IsRegular() {
-				return false
-			}
-			sp, ok := skippedReparsePointFor(path, info)
-			return !ok || !captureAsDataFile(&sp)
+			_, skip := skipBackupDataFile(path, info)
+			return skip
 		},
 	}, req.visit)
 }
@@ -2005,6 +2010,36 @@ func (m *BackupManager) collectBackupFilesFromPaths(ctx context.Context, paths [
 	return files, err
 }
 
+// Both walks expose placeholders on the walking thread before classifying
+// entries, so an unhydrated file cannot look like ordinary local data.
+func (m *BackupManager) enterBackupWalk() func() {
+	restore := exposePlaceholdersForWalk()
+	if !m.config.CaptureSecurityDescriptors {
+		return restore
+	}
+	releasePrivileges := enableCaptureSDPrivileges()
+	return func() { releasePrivileges(); restore() }
+}
+
+// skipBackupDataFile handles non-directory entries after link handling.
+// Mount points and junctions are never data files, while
+// local WOF and cloud files may be read through their filter (#7326).
+// A skipped Unix special file has no reparse kind to report.
+func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, bool) {
+	if sp, skip := notStoredLocally(path, info); skip {
+		return sp, true
+	}
+	if info.Mode().IsRegular() {
+		return skippedReparsePoint{}, false
+	}
+	sp, classified := skippedReparsePointFor(path, info)
+	if !classified {
+		return skippedReparsePoint{}, true
+	}
+	skip := !captureAsDataFile(&sp)
+	return sp, skip
+}
+
 // collectBackupFilesWithSkips is collectBackupFilesFromPaths plus a record of
 // every reparse point the walk skipped (#7051): junctions, volume mount points
 // and other reparse points Go reports as os.ModeIrregular. Those are neither
@@ -2014,17 +2049,8 @@ func (m *BackupManager) collectBackupFilesFromPaths(ctx context.Context, paths [
 // placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
 	skips := newReparseSkips()
-	// Placeholders must look like placeholders to this walk, or an
-	// unhydrated OneDrive file reads as a plain file and the upload
-	// downloads it (#7326). Scoped to this goroutine's locked OS thread.
-	releasePlaceholders := exposePlaceholdersForWalk()
-	defer releasePlaceholders()
-	if m.config.CaptureSecurityDescriptors {
-		// Scoped to this walk: SeBackupPrivilege/SeSecurityPrivilege are
-		// disabled again on return, never left enabled process-wide.
-		release := enableCaptureSDPrivileges()
-		defer release()
-	}
+	release := m.enterBackupWalk()
+	defer release()
 	var files []backupFile
 	var errs []error
 	seen := make(map[string]struct{})
@@ -2046,19 +2072,13 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 
 		rootLabel := fmt.Sprintf("path_%d", idx)
 		if !info.IsDir() {
-			// Same placeholder policy as the walk below (#7326).
-			if sp, skip := notStoredLocally(cleanRoot, info); skip {
-				skips.addNotLocal(sp)
-				continue
-			}
-			if !info.Mode().IsRegular() {
-				sp, ok := skippedReparsePointFor(cleanRoot, info)
-				if !ok || !captureAsDataFile(&sp) {
-					if ok {
-						skips.add(sp)
-					}
-					continue
+			if sp, skip := skipBackupDataFile(cleanRoot, info); skip {
+				if sp.kind == reparseKindNotLocal {
+					skips.addNotLocal(sp)
+				} else if sp.kind != "" {
+					skips.add(sp)
 				}
+				continue
 			}
 			relPath := filepath.Base(cleanRoot)
 			if excl.matches(relPath) || isWithinAnyDir(cleanRoot, journalDirs) {
@@ -2209,49 +2229,21 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				})
 				return nil
 			}
-			// A file whose data is not on this machine (an unhydrated cloud
-			// placeholder, #7326) is skipped and reported before anything
-			// opens it: reading it would download it. Like a skipped
-			// reparse point it does not count as its parent's child.
-			if sp, skip := notStoredLocally(path, info); skip {
+			if sp, skip := skipBackupDataFile(path, info); skip {
+				// A skipped entry cannot make its parent non-empty. Junctions
+				// have their own manifest array ignored by older readers, so
+				// preserve their parent directory entry as well (#7325).
 				childCount[filepath.Dir(path)]--
-				skips.addNotLocal(sp)
-				return nil
-			}
-			if !info.Mode().IsRegular() {
-				// A WOF-compressed file, or a cloud file whose data is
-				// local, is a data file Go reports as ModeIrregular (#7326).
-				// Once it opens through its filter it is read like any other
-				// file, so it leaves this block and is captured below as a
-				// regular file.
-				sp, classified := skippedReparsePointFor(path, info)
-				if !classified || !captureAsDataFile(&sp) {
-					// Neither a directory, a regular file nor a symlink: on
-					// Windows that includes junctions and volume mount
-					// points, which Go reports as ModeIrregular and WalkDir
-					// therefore never descends into. Not captured, but
-					// recorded so the run's Warning names it (#7051). Either
-					// way the entry is not in the backup, so it must not
-					// count as a child: a directory whose only child was
-					// skipped is empty and needs its own entry to be
-					// recreated on restore.
-					//
-					// A junction with a drive-path target is captured as a
-					// link instead (#7325, junction.go). It still does not
-					// count as a child: junctions sit in their own manifest
-					// array that older readers ignore, so its parent keeps
-					// the KindDir entry it had before and an older restore
-					// recreates exactly what it did before.
-					childCount[filepath.Dir(path)]--
-					if classified {
-						if j, captured := capturedJunction(&sp, info); captured {
-							skips.junctions = append(skips.junctions, j)
-						} else {
-							skips.add(sp)
-						}
+				if sp.kind == reparseKindNotLocal {
+					skips.addNotLocal(sp)
+				} else if sp.kind != "" {
+					if j, captured := capturedJunction(&sp, info); captured {
+						skips.junctions = append(skips.junctions, j)
+					} else {
+						skips.add(sp)
 					}
-					return nil
 				}
+				return nil
 			}
 			seen[snapshotPath] = struct{}{}
 			files = append(files, backupFile{

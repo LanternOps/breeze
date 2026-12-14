@@ -42,6 +42,7 @@ type Options struct {
 	Progress                                  func(Progress)
 
 	segmentSize int
+	reparseDir  func(os.FileInfo) bool
 	readDir     func(*os.File, int) ([]os.DirEntry, error)
 	info        func(os.DirEntry) (os.FileInfo, error)
 	identify    func(string, os.FileInfo) (uint64, [16]byte, error)
@@ -140,6 +141,9 @@ func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
 	if o.info == nil {
 		o.info = os.DirEntry.Info
 	}
+	if o.reparseDir == nil {
+		o.reparseDir = reparse
+	}
 	if o.identify == nil {
 		o.identify = identity
 	}
@@ -200,7 +204,7 @@ func (s *store) report() {
 	}
 }
 
-const formatVersion = 2 // 128-bit file IDs
+const formatVersion = 3 // queue includes directory identities
 
 // The cursor commits prefixes of all append-only files together. Uncommitted
 // tails (including spill runs from a half-listed directory) are discarded.

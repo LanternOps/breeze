@@ -144,3 +144,25 @@ func TestCollectInventoryRemoval(t *testing.T) {
 		t.Fatalf("symlink target changed: %q, %v", data, err)
 	}
 }
+
+func TestCollectInventoryRunExclusionsInvalidateCache(t *testing.T) {
+	root := t.TempDir()
+	createTempFile(t, root, "pagefile.sys", "data")
+	m := NewBackupManager(BackupConfig{Paths: []string{root}})
+	var paths []string
+	req := &inventoryRequest{
+		ctx: t.Context(), stateDir: filepath.Join(t.TempDir(), "state"), layout: "L", filter: "F",
+		visit: func(r seedinventory.Record) error {
+			paths = append(paths, r.Path)
+			return nil
+		},
+	}
+	if err := m.collectInventory(req); err != nil || len(paths) != 1 {
+		t.Fatalf("initial inventory: %v, %v", paths, err)
+	}
+	paths = nil
+	req.excludes = []string{"/pagefile.sys"}
+	if err := m.collectInventory(req); err != nil || len(paths) != 0 {
+		t.Fatalf("inventory after policy change: %v, %v", paths, err)
+	}
+}

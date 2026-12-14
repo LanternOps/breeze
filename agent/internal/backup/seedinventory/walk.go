@@ -7,7 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+const maxDirectoryDepth = 256
 
 const maxSkipBytes = 16 << 20
 
@@ -21,8 +24,7 @@ func (s *store) skipEntry(root int, rel, op string, err error) error {
 	if rel != "" {
 		rel = "/" + filepath.ToSlash(rel)
 	}
-	var pe *os.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*os.PathError](err); ok {
 		err = pe.Err
 	}
 	b, e := json.Marshal(struct{ Path, Reason string }{fmt.Sprintf("path_%d%s", root, rel), op + ": " + err.Error()})
@@ -37,13 +39,46 @@ func (s *store) skipEntry(root int, rel, op string, err error) error {
 	return e
 }
 
-// Queue entries use a root ordinal and relative path so a resumed walk
-// resolves unfinished directories against this slice's shadow copy.
-func (s *store) enqueue(root int, rel string) error {
-	b := make([]byte, 8+len(rel))
-	order.PutUint32(b, uint32(root))
-	order.PutUint32(b[4:], uint32(len(rel)))
-	copy(b[8:], rel)
+func (s *store) enqueueRoot(root int, path string) error {
+	if s.excluded(path) {
+		return nil
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return s.skipEntry(root, "", "stat", err)
+	}
+	if !fi.IsDir() {
+		return s.enqueue(queuedDirectory{root: root, fileRoot: true})
+	}
+	return s.queueDir(root, "", path, fi, nil)
+}
+
+func (s *store) queueDir(root int, rel, path string, fi os.FileInfo, parent *os.File) error {
+	if s.reparseDir(fi) {
+		return s.skipEntry(root, rel, "directory", errors.New("reparse point"))
+	}
+	if strings.Count(rel, string(filepath.Separator)) >= maxDirectoryDepth {
+		return s.skipEntry(root, rel, "directory", errors.New("depth limit exceeded"))
+	}
+	id, err := observedDirectory(parent, path, fi)
+	if err != nil {
+		return s.skipEntry(root, rel, "directory identity", err)
+	}
+	return s.enqueue(queuedDirectory{root: root, rel: rel, id: id})
+}
+
+// Resolve relative names against the current shadow copy, but only list
+// the same directory observed when its parent was enumerated.
+func (s *store) enqueue(q queuedDirectory) error {
+	b := make([]byte, queueHeader+len(q.rel))
+	order.PutUint32(b, uint32(q.root))
+	order.PutUint32(b[4:], uint32(len(q.rel)))
+	order.PutUint64(b[8:], q.id.volume)
+	copy(b[16:32], q.id.file[:])
+	if q.fileRoot {
+		b[32] = 1
+	}
+	copy(b[queueHeader:], q.rel)
 	n, err := s.queue.Write(b)
 	s.QueueEnd += int64(n)
 	return err
@@ -54,17 +89,28 @@ func (s *store) walk() error {
 		release := s.EnterWalk()
 		defer release()
 	}
+	// Observe the roots under the same placeholder and privilege scope as the walk.
+	if s.QueueEnd == 0 {
+		for i, root := range s.Roots {
+			if root == "" {
+				return errors.New("empty inventory root")
+			}
+			if err := s.enqueueRoot(i, root); err != nil {
+				return err
+			}
+		}
+	}
 	first := s.Next == 0
 	committed := s.DataEnd
 	for dirs := 1; s.Next < s.QueueEnd; dirs++ {
 		if err := s.ctx.Err(); err != nil {
 			return err
 		}
-		root, rel, next, err := s.directory(s.Next)
+		q, next, err := s.directory(s.Next)
 		if err != nil {
 			return err
 		}
-		if err := s.list(root, rel); err != nil {
+		if err := s.list(q); err != nil {
 			return err
 		}
 		s.Next = next
@@ -100,7 +146,14 @@ func (s *store) excluded(path string) bool {
 	return false
 }
 
-func (s *store) list(root int, rel string) error {
+func directChild(parent, child, name string) bool {
+	parent = filepath.Clean(parent)
+	return filepath.IsLocal(name) && name == strings.TrimRight(name, ". ") &&
+		child != parent && filepath.Dir(child) == parent && filepath.Base(child) == name
+}
+
+func (s *store) list(q queuedDirectory) error {
+	root, rel := q.root, q.rel
 	path := s.Roots[root]
 	if rel != "" {
 		path = filepath.Join(path, rel)
@@ -108,45 +161,71 @@ func (s *store) list(root int, rel string) error {
 	if s.excluded(path) {
 		return nil
 	}
-	fi, err := os.Lstat(path)
-	if err != nil {
-		if rel != "" && errors.Is(err, os.ErrNotExist) {
-			return nil
+	if q.fileRoot {
+		fi, err := os.Lstat(path)
+		if err != nil {
+			return s.skipEntry(root, rel, "stat", err)
 		}
-		return s.skipEntry(root, rel, "stat", err)
-	}
-	if !fi.IsDir() {
-		if rel != "" {
-			return nil
+		if fi.IsDir() {
+			return s.skipEntry(root, rel, "stat", errors.New("file became directory"))
 		}
-		return s.entry(root, filepath.Base(path), path, fi)
+		return s.entry(root, filepath.Base(path), path, fi, nil)
 	}
-	if s.Skip != nil && s.Skip(path, fi) {
-		return nil
-	}
-	f, err := os.Open(path)
+	f, err := openDirectory(s.Roots[root], rel)
 	if err != nil {
 		return s.skipEntry(root, rel, "open", err)
 	}
 	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return s.skipEntry(root, rel, "stat", err)
+	}
+	if !fi.IsDir() || s.reparseDir(fi) {
+		return s.skipEntry(root, rel, "directory", errors.New("unsafe directory"))
+	}
+	id, err := openedDirectoryID(f, fi)
+	if err != nil {
+		return s.skipEntry(root, rel, "directory identity", err)
+	}
+	if id != q.id {
+		return s.skipEntry(root, rel, "directory", errors.New("identity changed"))
+	}
+	if s.Skip != nil && s.Skip(path, fi) {
+		return nil
+	}
 	for {
 		entries, readErr := s.readDir(f, 512)
 		for _, d := range entries {
 			if err := s.ctx.Err(); err != nil {
 				return err
 			}
-			child := filepath.Join(path, d.Name())
+			name := d.Name()
+			child := filepath.Join(path, name)
+			// Win32 drops trailing dots and spaces even when Clean preserves them.
+			if !directChild(path, child, name) {
+				label := name
+				if rel != "" {
+					label = rel + string(filepath.Separator) + name
+				}
+				if e := s.skipEntry(root, label, "name", errors.New("unsafe child component")); e != nil {
+					return e
+				}
+				continue
+			}
 			if s.excluded(child) {
 				continue
 			}
 			info, err := s.info(d)
+			if err == nil {
+				err = verifyEntry(f, name, info)
+			}
 			if err != nil {
 				if e := s.skipEntry(root, filepath.Join(rel, d.Name()), "info", err); e != nil {
 					return e
 				}
 				continue
 			}
-			if err := s.entry(root, filepath.Join(rel, d.Name()), child, info); err != nil {
+			if err := s.entry(root, filepath.Join(rel, d.Name()), child, info, f); err != nil {
 				return err
 			}
 		}
@@ -159,13 +238,13 @@ func (s *store) list(root int, rel string) error {
 	}
 }
 
-func (s *store) entry(root int, rel, path string, info os.FileInfo) error {
+func (s *store) entry(root int, rel, path string, info os.FileInfo, parent *os.File) error {
 	slash := filepath.ToSlash(rel)
 	if s.Exclude != nil && s.Exclude(slash) || s.Skip != nil && s.Skip(path, info) {
 		return nil
 	}
 	if info.IsDir() {
-		return s.enqueue(root, rel)
+		return s.queueDir(root, rel, path, info, parent)
 	}
 	volume, id, err := s.identify(path, info)
 	if err != nil {

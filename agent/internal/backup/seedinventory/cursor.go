@@ -82,26 +82,45 @@ func (s *store) validCursor() bool {
 	return count == s.SeedFilesInventoried && uint64(count) <= uint64(^uint(0)>>1)
 }
 
-func (s *store) directory(pos int64) (int, string, int64, error) {
-	var b [8]byte
-	if s.QueueEnd-pos < 8 {
-		return 0, "", 0, errTorn
+type directoryID struct {
+	volume uint64
+	file   [16]byte
+}
+
+type queuedDirectory struct {
+	root     int
+	rel      string
+	id       directoryID
+	fileRoot bool
+}
+
+const queueHeader = 33 // root, path length, volume, file ID, file-root flag
+
+func (s *store) directory(pos int64) (queuedDirectory, int64, error) {
+	var q queuedDirectory
+	var b [queueHeader]byte
+	if s.QueueEnd-pos < queueHeader {
+		return q, 0, errTorn
 	}
 	if _, err := s.queue.ReadAt(b[:], pos); err != nil {
-		return 0, "", 0, err
+		return q, 0, err
 	}
 	root, n := order.Uint32(b[:]), order.Uint32(b[4:])
-	if uint64(root) >= uint64(len(s.Roots)) || n > maxPathBytes || int64(n) > s.QueueEnd-pos-8 {
-		return 0, "", 0, errTorn
+	pos += queueHeader
+	if uint64(root) >= uint64(len(s.Roots)) || n > maxPathBytes || int64(n) > s.QueueEnd-pos || b[32] > 1 || (b[32] == 1 && n != 0) {
+		return q, 0, errTorn
 	}
 	rel := make([]byte, n)
-	if _, err := s.queue.ReadAt(rel, pos+8); err != nil {
-		return 0, "", 0, err
+	if _, err := s.queue.ReadAt(rel, pos); err != nil {
+		return q, 0, err
 	}
-	if n != 0 && !filepath.IsLocal(string(rel)) {
-		return 0, "", 0, errTorn
+	q.root, q.rel, q.fileRoot = int(root), string(rel), b[32] == 1
+	q.id.volume = order.Uint64(b[8:])
+	copy(q.id.file[:], b[16:32])
+	if n != 0 && (!filepath.IsLocal(q.rel) || filepath.Clean(q.rel) != q.rel || q.rel == ".") {
+		return q, 0, errTorn
 	}
-	return int(root), string(rel), pos + 8 + int64(n), nil
+	return q, pos + int64(n), nil
 }
 
 func (s *store) validateRecords() error {
@@ -109,7 +128,7 @@ func (s *store) validateRecords() error {
 		if err := s.ctx.Err(); err != nil {
 			return err
 		}
-		_, _, next, err := s.directory(pos)
+		_, next, err := s.directory(pos)
 		if err != nil {
 			return err
 		}
@@ -142,14 +161,7 @@ func (s *store) reset() error {
 			return err
 		}
 	}
-	for i, root := range s.Roots {
-		if root == "" {
-			return errors.New("empty inventory root")
-		}
-		if err := s.enqueue(i, ""); err != nil {
-			return err
-		}
-	}
+
 	return nil
 }
 
