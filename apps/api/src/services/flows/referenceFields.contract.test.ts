@@ -337,6 +337,7 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "manage_dr_plan.orgId",
         "manage_dr_plan.planId",
         "manage_fleet_findings.findingId",
+        "manage_groups.cursor",
         "manage_groups.groupId",
         "manage_groups.orgId",
         "manage_groups.siteId",

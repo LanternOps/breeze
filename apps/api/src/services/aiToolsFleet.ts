@@ -1966,7 +1966,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceIds'],
     definition: {
       name: 'manage_groups',
-      description: 'Manage device groups: list groups, get details with members, preview dynamic filter results, view membership audit log, read a reviewed group\'s review list (review_state), create/update/delete groups, add/remove devices. Actions: list, get, preview, membership_log, review_state, create, update, delete, add_devices, remove_devices.',
+      description: 'Manage device groups: list, get with members, preview a dynamic filter, membership log, a reviewed group\'s review list (review_state), create/update/delete, add/remove devices. Actions: list, get, preview, membership_log, review_state, create, update, delete, add_devices, remove_devices.',
       input_schema: {
         type: 'object' as const,
         properties: {
