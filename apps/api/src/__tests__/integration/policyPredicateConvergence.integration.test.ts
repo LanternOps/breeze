@@ -1612,10 +1612,16 @@ describe('converge procedure', () => {
     });
 
     afterAll(async () => {
-      // Leave both tables, and their ledger rows, as they were when this block began.
-      await call(REAL, { form: startedConverted ? 'per_statement' : 'per_row', budget: '1 minute' });
-      await restoreLedger();
-      expect(await remaining(REAL)).toBe(startedConverted ? 0 : 8);
+      // Leave both tables, and their ledger rows, as they were when this block
+      // began. Independent steps: one failing step must not skip the others.
+      const errors: unknown[] = [];
+      const step = async (fn: () => Promise<unknown>) => {
+        try { await fn(); } catch (err) { errors.push(err); }
+      };
+      await step(() => call(REAL, { form: startedConverted ? 'per_statement' : 'per_row', budget: '1 minute' }));
+      await step(() => restoreLedger());
+      await step(async () => expect(await remaining(REAL)).toBe(startedConverted ? 0 : 8));
+      expect(errors).toEqual([]);
     });
 
     it('are listed, and the procedure converts their policies to the exact statement-context text', async () => {

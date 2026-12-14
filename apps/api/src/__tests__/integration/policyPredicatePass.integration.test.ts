@@ -216,6 +216,13 @@ describe('start-up policy pass', () => {
 
     expect(await run()).toMatchObject({ status: 'completed', converted: 1, remainingTables: 0, remainingPolicies: 0 });
     expect(await remainingIn(scratch.owner, ['public.organizations'])).toBe(0);
+    const after = await scratch.owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      return tx<{ state: string; last_sqlstate: string | null; hashed: boolean }[]>`
+        SELECT state, last_sqlstate, installed_hash IS NOT NULL AS hashed FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = 'organizations' ORDER BY policy_name`;
+    });
+    expect(after).toEqual(Array(4).fill({ state: 'per_statement', last_sqlstate: null, hashed: true }));
   }, 120_000);
 
   it('a reader on every listed table: returns within the budget and converts nothing', async () => {

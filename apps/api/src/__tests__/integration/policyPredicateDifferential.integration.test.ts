@@ -284,8 +284,8 @@ const DEVICES: Target = {
 // (a row trigger refuses anything else), so every role has its own
 // definition per tenant, and a moved row takes the destination's "moved"
 // definition and device.
-type ValueRole = Role | 'moved';
-const VALUE_ROLES: ValueRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved'];
+type ValueRole = Role | 'moved' | 'multi';
+const VALUE_ROLES: ValueRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved', 'multi'];
 const valueDef = (k: Tenant, r: ValueRole) => fixedId(8, TENANT_OFFSET[k] + VALUE_ROLES.indexOf(r) + 1);
 const valueKey = (r: ValueRole) => `ppd_${r}`;
 const valueRow = (t: Tenants, id: string, k: Tenant, r: ValueRole, text: string) =>
@@ -309,6 +309,21 @@ const CUSTOM_FIELD_VALUES: Target = {
   moveSet: (t, to) =>
     `org_id = ${u(t.org[to])}, device_id = ${u(t.device[to])}, definition_id = ${u(valueDef(to, 'moved'))}, field_key = '${valueKey('moved')}'`,
   inPlaceSet: `value_text = 'updated'`,
+  // Statements over several rows: each row's checks run after the earlier
+  // rows' triggers, which elect system scope and restore the caller's.
+  extra: (t) => [
+    {
+      name: 'multi-row insert into A and B', kind: 'insert',
+      sql: `INSERT INTO public.device_custom_field_values ${VALUE_COLS} VALUES `
+        + `${valueRow(t, fixedId(7, 31), 'A', 'multi', 'multi A')}, ${valueRow(t, fixedId(7, 32), 'B', 'multi', 'multi B')} `
+        + 'RETURNING id, device_id, org_id, definition_id, field_key, value_text',
+    },
+    {
+      name: 'multi-row update of every visible row', kind: 'update',
+      sql: `WITH u AS (UPDATE public.device_custom_field_values SET value_text = value_text || ' again' `
+        + 'RETURNING id, device_id, org_id, definition_id, field_key, value_text) SELECT * FROM u ORDER BY id',
+    },
+  ],
 };
 
 // The real organizations table: its tenant column is its own id, so each
@@ -346,6 +361,17 @@ const ORGANIZATIONS: Target = {
         sql: `${orgInsert(t, t.org[k], k, `again ${k}`)} ON CONFLICT (id) DO NOTHING RETURNING ${ORG_COLS}`,
       })),
       { name: 'insert a new organization', kind: 'insert', sql: `${orgInsert(t, NEW_ORG, 'A', 'new')} RETURNING ${ORG_COLS}` },
+      {
+        name: 'multi-row insert of A and B', kind: 'insert',
+        sql: `INSERT INTO public.organizations (id, partner_id, name, slug, currency_code) VALUES `
+          + `(${u(t.org.A)}, ${u(t.partner1)}, 'ppd multi A', 'ppd-multi-a', 'USD'), `
+          + `(${u(t.org.B)}, ${u(t.partner2)}, 'ppd multi B', 'ppd-multi-b', 'USD') `
+          + `ON CONFLICT (id) DO NOTHING RETURNING ${ORG_COLS}`,
+      },
+      {
+        name: 'multi-row update of every visible row', kind: 'update',
+        sql: `WITH u AS (UPDATE public.organizations SET name = name || ' again' RETURNING ${ORG_COLS}) SELECT * FROM u ORDER BY id`,
+      },
       ...tenants3.map((k): Step => ({
         name: `update ${k} row in place`, kind: 'update',
         sql: `UPDATE public.organizations SET name = name || ' updated' WHERE id = ${u(t.org[k])} RETURNING ${ORG_COLS}`,
@@ -773,6 +799,10 @@ describe('org-access policy forms on two tenants', () => {
   it('organizations: each caller reads, inserts, updates, re-keys and deletes exactly its own rows', async () => {
     const outcomes = async (ctx: ContextName) => {
       const run = await runScript(ctx, { convert: false });
+      // Every 42501 here is row security's refusal, not a trigger's.
+      for (const x of run.steps.filter((y) => y.target === ORGANIZATIONS.table && y.sqlstate === '42501')) {
+        expect(x.message, x.step).toMatch(/row-level security policy/);
+      }
       return {
         seen: tenantsSeen(run, ORGANIZATIONS),
         steps: Object.fromEntries(run.steps.filter((x) => x.target === ORGANIZATIONS.table && isWrite(x))
@@ -783,6 +813,7 @@ describe('org-access policy forms on two tenants', () => {
       seen: ['A'],
       steps: {
         'insert A': 0, 'insert B': '42501', 'insert C': '42501', 'insert a new organization': '42501',
+        'multi-row insert of A and B': '42501', 'multi-row update of every visible row': 1,
         'update A row in place': 1, 'update B row in place': 0, 'update C row in place': 0,
         'move A row to a new id': '42501', 'move B row to a new id': 0, 'move A row to B': '42501',
         'delete A row': '23503', 'delete B row': 0,
@@ -792,6 +823,7 @@ describe('org-access policy forms on two tenants', () => {
       seen: ['A', 'B'],
       steps: {
         'insert A': 0, 'insert B': 0, 'insert C': '42501', 'insert a new organization': '42501',
+        'multi-row insert of A and B': 0, 'multi-row update of every visible row': 2,
         'update A row in place': 1, 'update B row in place': 1, 'update C row in place': 0,
         'move A row to a new id': '42501', 'move B row to a new id': '42501', 'move A row to B': '23505',
         'delete A row': '23503', 'delete B row': '23503',
@@ -801,6 +833,7 @@ describe('org-access policy forms on two tenants', () => {
       seen: ['A', 'B', 'C'],
       steps: {
         'insert A': 0, 'insert B': 0, 'insert C': 0, 'insert a new organization': 1,
+        'multi-row insert of A and B': 0, 'multi-row update of every visible row': 4,
         'update A row in place': 1, 'update B row in place': 1, 'update C row in place': 1,
         'move A row to a new id': '23503', 'move B row to a new id': '23503', 'move A row to B': '23505',
         'delete A row': '23503', 'delete B row': '23503',
@@ -863,7 +896,12 @@ describe('org-access policy forms on two tenants', () => {
       expect(tenantsSeen(run, target), target.table).toEqual(target === DEVICES ? ['A', 'B', 'C'] : ['A', 'B']);
     }
     const generic = new Set(GENERIC_TARGETS.map((x) => x.table));
-    for (const s of run.steps.filter((x) => isWrite(x) && generic.has(x.target))) {
+    const multi = (x: StepOutcome) => x.step.startsWith('multi-row ');
+    for (const s of run.steps.filter((x) => isWrite(x) && multi(x) && generic.has(x.target))) {
+      expect(s.sqlstate, `${s.target} ${s.step}`).toBeNull();
+      expect(s.rowCount, `${s.target} ${s.step}`).toBeGreaterThan(1);
+    }
+    for (const s of run.steps.filter((x) => isWrite(x) && !multi(x) && generic.has(x.target))) {
       expect({ sqlstate: s.sqlstate, rowCount: s.rowCount }, `${s.target} ${s.step}`).toEqual({ sqlstate: null, rowCount: 1 });
     }
   });
