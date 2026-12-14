@@ -509,14 +509,19 @@ export function DeviceListView(props: DeviceListViewProps) {
     setReloadKey((k) => k + 1);
   };
 
+  // One export at a time: a second click while one downloads does nothing.
+  const [exporting, setExporting] = useState(false);
   const runExport = async (rowIds: string[] | undefined) => {
-    if (!shownPage) return;
+    if (!shownPage || exporting) return;
+    setExporting(true);
     const columns = exportColumns(visibleColumns.current);
     try {
       await downloadDeviceListCsv({ query: shownPage.query, columns, ...(rowIds ? { rowIds } : {}) });
     } catch (err) {
       console.error('[devices] the CSV export failed', err);
       showToast({ type: 'error', message: err instanceof Error && err.message ? err.message : t('deviceListV2.export.failed') });
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -553,7 +558,9 @@ export function DeviceListView(props: DeviceListViewProps) {
     const matchingBlocked =
       total === null
         ? t('deviceListV2.export.totalUnknown')
-        : total > DEVICE_LIST_EXPORT_MAX_ROWS
+        : total === 0
+          ? t('deviceListV2.export.nothing')
+          : total > DEVICE_LIST_EXPORT_MAX_ROWS
           ? t('deviceListV2.export.tooMany', { max: formatNumber(DEVICE_LIST_EXPORT_MAX_ROWS) })
           : null;
     return [
@@ -615,7 +622,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       {shownPage && (
         <ActionMenu
           label={t('deviceListV2.export.label')}
-          items={exportItems(api)}
+          items={exportItems(api).map((item) => (exporting ? { ...item, disabled: true } : item))}
           testId={`${testId}-export`}
           triggerClassName="inline-flex h-9 items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted"
           trigger={

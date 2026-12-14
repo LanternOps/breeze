@@ -5739,7 +5739,8 @@
       "matching": "Tutti i corrispondenti ({{formatted}})",
       "tooMany": "Un'esportazione contiene al massimo {{max}} righe. Restringi il filtro.",
       "totalUnknown": "Il numero di righe corrispondenti non è ancora noto.",
-      "failed": "Esportazione non riuscita. Riprova."
+      "failed": "Esportazione non riuscita. Riprova.",
+      "nothing": "Nulla corrisponde al filtro."
     },
     "live": {
       "changed": "L'elenco è cambiato.",

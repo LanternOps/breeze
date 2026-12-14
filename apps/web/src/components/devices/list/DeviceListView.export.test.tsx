@@ -146,6 +146,35 @@ describe('DeviceListView: CSV export', () => {
   });
 });
 
+describe('DeviceListView: CSV export guards', () => {
+  it('with nothing matching, the all-matching item is disabled', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [], total: 0 }));
+    renderView({ emptyState: <p>empty</p> });
+    await screen.findByText('empty');
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    const item = await screen.findByTestId(`${LIST}-export-matching`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    expect(server.calls.filter((c) => c.url === '/devices/query/export')).toHaveLength(0);
+  });
+
+  it('a second export while one downloads sends nothing', async () => {
+    let release: (r: Response) => void = () => {};
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }), (url) =>
+      url === '/devices/query/export' ? new Promise<Response>((r) => (release = r)) : undefined,
+    );
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(server.calls.filter((c) => c.url === '/devices/query/export')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    expect(server.calls.filter((c) => c.url === '/devices/query/export')).toHaveLength(1);
+    release(csv());
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe('DeviceListView: CSV export of an all-matching selection', () => {
   async function selectAllMatching() {
     await screen.findByTestId(`${LIST}-table`);

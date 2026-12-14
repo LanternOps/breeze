@@ -5739,7 +5739,8 @@
       "matching": "Todos los coincidentes ({{formatted}})",
       "tooMany": "Una exportación admite hasta {{max}} filas. Acote el filtro.",
       "totalUnknown": "Todavía no se conoce el número de filas coincidentes.",
-      "failed": "La exportación falló. Inténtelo de nuevo."
+      "failed": "La exportación falló. Inténtelo de nuevo.",
+      "nothing": "Nada coincide con el filtro."
     },
     "live": {
       "changed": "La lista cambió.",

@@ -5739,7 +5739,8 @@
       "matching": "Alle passenden ({{formatted}})",
       "tooMany": "Ein Export umfasst höchstens {{max}} Zeilen. Engen Sie den Filter ein.",
       "totalUnknown": "Die Anzahl passender Zeilen ist noch nicht bekannt.",
-      "failed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut."
+      "failed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "nothing": "Nichts entspricht dem Filter."
     },
     "live": {
       "changed": "Die Liste hat sich geändert.",

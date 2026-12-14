@@ -5739,7 +5739,8 @@
       "matching": "Eşleşenlerin tümü ({{formatted}})",
       "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
       "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
-      "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin."
+      "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
+      "nothing": "Filtreyle eşleşen bir şey yok."
     },
     "live": {
       "changed": "Liste değişti.",
