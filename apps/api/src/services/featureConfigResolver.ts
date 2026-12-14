@@ -1228,9 +1228,9 @@ async function keepExecutionGroupRows<T extends { assignmentLevel: string; assig
     .filter((row) => row.assignmentLevel === 'device_group')
     .map((row) => row.assignmentTargetId.toLowerCase()))];
   if (groupTargets.length === 0) return rows;
-  const { executionGroupIds } = await executionGroupsForDevice(deviceId, {
-    scope: options.scope, candidateGroupIds: groupTargets, ...(options.scan ? { scan: options.scan } : {}),
-  });
+  const { executionGroupIds } = options.scope === 'device'
+    ? await executionGroupsForDevice(deviceId, { scope: 'device', candidateGroupIds: groupTargets })
+    : await executionGroupsForDevice(deviceId, { scope: 'group', candidateGroupIds: groupTargets, ...(options.scan ? { scan: options.scan } : {}) });
   const runs = new Set(executionGroupIds.map((id) => id.toLowerCase()));
   return rows.filter((row) => row.assignmentLevel !== 'device_group' || runs.has(row.assignmentTargetId.toLowerCase()));
 }
