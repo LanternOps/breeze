@@ -11,7 +11,7 @@ import {
 } from '@breeze/shared';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { referencedGroupId } from '../deviceGroupMenuData';
-import { fetchAllAdmissions, type AllAdmissions } from './admissionApi';
+import { fetchAllAdmissions, fetchReviewGroupOrgId, type AllAdmissions } from './admissionApi';
 
 export const EMPTY_ADMISSION_COUNTS: GroupAdmissionCounts = {
   admitted: 0, proposed: 0, removalProposed: 0, dismissed: 0, pinnedUnmatched: 0,
@@ -52,12 +52,16 @@ interface Loaded {
 
 export function useReviewList(
   advancedFilter: FilterConditionGroup | null | undefined,
-  groups: ReadonlyArray<{ id: string; name: string }> | undefined,
+  groups: ReadonlyArray<{ id: string; name: string; orgId?: string | null }> | undefined,
 ): ReviewList {
   const groupId = referencedGroupId(advancedFilter ?? null);
-  const { verdictFor } = useGroupExecutionVerdicts(groupId ? [groupId] : []);
+  const group = groupId ? groups?.find(g => g.id === groupId) : undefined;
+  const orgId = group?.orgId;
+  // The API allows partner operators to review partner groups. This list
+  // supports only organization groups, regardless of the viewer's role.
+  const { verdictFor } = useGroupExecutionVerdicts(groupId && orgId !== null ? [groupId] : []);
   const execution = groupId ? verdictFor(groupId)?.execution : undefined;
-  const reviewed = execution?.source === 'admissions';
+  const reviewed = orgId !== null && execution?.source === 'admissions';
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [tick, setTick] = useState(0);
   const generation = useRef(0);
@@ -66,7 +70,16 @@ export function useReviewList(
     generation.current += 1;
     const mine = generation.current;
     if (!groupId || !reviewed) return;
-    fetchAllAdmissions(groupId)
+    const read = async () => {
+      if (orgId === undefined) {
+        const owner = await fetchReviewGroupOrgId(groupId);
+        if (owner === null || mine !== generation.current) return null;
+        // Once ownership is known, show the normal review loading state.
+        setLoaded(prev => prev?.groupId === groupId ? prev : { groupId, data: null, error: null, done: false });
+      }
+      return fetchAllAdmissions(groupId);
+    };
+    read()
       .then((data) => { if (mine === generation.current) setLoaded({ groupId, data, error: null, done: true }); })
       .catch((err: unknown) => {
         if (mine !== generation.current) return;
@@ -78,7 +91,7 @@ export function useReviewList(
         }));
       });
     return () => { generation.current += 1; };
-  }, [groupId, reviewed, tick]);
+  }, [groupId, orgId, reviewed, tick]);
 
   const reload = useCallback(() => {
     setLoaded((prev) => (prev ? { ...prev, done: false, error: null } : prev));
@@ -87,7 +100,8 @@ export function useReviewList(
 
   const mine = loaded && loaded.groupId === groupId ? loaded : null;
   // A reviewed group whose list answers "no review list here" is not active.
-  const active = reviewed && !(mine?.done && mine.data === null && mine.error === null);
+  const pendingOwner = reviewed && orgId === undefined && !mine;
+  const active = reviewed && !pendingOwner && !(mine?.done && mine.data === null && mine.error === null);
   const data = active ? mine?.data ?? null : null;
 
   const { byId, idsByState } = useMemo(() => {
@@ -104,8 +118,8 @@ export function useReviewList(
     active,
     groupId: active ? groupId : null,
     groupChosen: groupId !== null,
-    verdictKnown: execution !== undefined,
-    groupName: (groupId && groups?.find((g) => g.id === groupId)?.name) || '',
+    verdictKnown: orgId === null || (execution !== undefined && !pendingOwner),
+    groupName: group?.name ?? '',
     fields: execution?.fields ?? [],
     byId,
     idsByState,

@@ -3,8 +3,8 @@
 //
 //  - `GET /groups/:id/admissions?state=&cursor=&limit=`: one page of devices by
 //    admission state, the counts of every state, and the group revision.
-//    A group that is not reviewed answers 409 GROUP_NOT_REVIEWED and a
-//    partner-wide group 400 PARTNER_GROUP_READ_ONLY (both null here).
+//    A group that is not reviewed answers 409 GROUP_NOT_REVIEWED.
+//    Older APIs also answer 400 PARTNER_GROUP_READ_ONLY for partner groups.
 //  - `POST /groups/:id/admissions`: admit, dismiss, remove, undismiss or keep
 //    up to 1,000 devices at the revision the person saw. Each device is
 //    answered per id. A stale revision answers 409 GROUP_REVISION_CHANGED and
@@ -45,7 +45,22 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
   return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
 }
 
-/** One page of the review list, or null when the group has none here (not reviewed, or partner-wide). Throws on any other failure. */
+/** The Devices page normally loads only organization groups. For a group
+ * selected from the wider menu or a direct link, read just that group's owner.
+ * Even the redacted detail for an organization viewer carries orgId: null. */
+export async function fetchReviewGroupOrgId(groupId: string): Promise<string | null> {
+  const response = await fetchWithAuth(`/device-groups/${encodeURIComponent(groupId)}`);
+  const body = await readJson(response);
+  const group = body?.data;
+  if (response.ok && group && typeof group === 'object'
+    && 'id' in group && typeof group.id === 'string' && group.id.toLowerCase() === groupId.toLowerCase()
+    && 'orgId' in group && (group.orgId === null || (typeof group.orgId === 'string' && group.orgId))) {
+    return group.orgId;
+  }
+  throw new Error(typeof body?.error === 'string' ? body.error : `Could not load the group (${response.status})`);
+}
+
+/** One page of the review list, or null when the group has none here. Throws on any other failure. */
 export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQuery = {}): Promise<GroupAdmissionPage | null> {
   const params = new URLSearchParams();
   if (query.state) params.set('state', query.state);
@@ -54,8 +69,7 @@ export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQu
   const qs = params.toString();
   const response = await fetchWithAuth(`/groups/${encodeURIComponent(groupId)}/admissions${qs ? `?${qs}` : ''}`);
   const body = await readJson(response);
-  // No review list here: the group is not reviewed, or it is partner-wide
-  // (the admission routes answer those read-only).
+  // Keep the older API's explicit refusal distinct from access errors.
   if ((response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED')
     || (response.status === 400 && body?.code === 'PARTNER_GROUP_READ_ONLY')) return null;
   if (!response.ok || !body || !Array.isArray(body.data) || typeof body.groupRevision !== 'number') {

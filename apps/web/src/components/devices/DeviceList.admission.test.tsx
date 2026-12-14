@@ -61,6 +61,7 @@ const REVIEW = {
 const OTHER_GROUP = '33333333-3333-4333-8333-333333333333';
 let source: 'admissions' | 'members' = 'admissions';
 let admissionsAnswer: () => Promise<Response> = async () => json(200, REVIEW);
+let groupAnswer: () => Promise<Response>;
 function stubFetch() {
   h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/groups/execution-verdicts') {
@@ -69,19 +70,22 @@ function stubFetch() {
         ? { source: 'admissions', fields: ['hostname'], memberCount: 1, admitted: 1, proposed: 1, removalProposed: 1 }
         : { source: 'members', memberCount: 1 } })) });
     }
+    if (url === `/device-groups/${GROUP}`) return groupAnswer();
     if (url.startsWith(`/groups/${GROUP}/admissions`)) return admissionsAnswer();
     return json(404, {});
   });
 }
 const admissionCalls = () => h.fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/admissions'));
 
-const listElement = (advancedFilter: FilterConditionGroup | null) => (
+const listElement = (advancedFilter: FilterConditionGroup | null, scope: 'organization' | 'partner' | 'missing' = 'organization') => (
   <DeviceList
     devices={devices}
     pageSize={50}
     advancedFilter={advancedFilter}
     serverFilterIds={advancedFilter ? new Set([id(1)]) : null}
-    groups={[{ id: GROUP, name: 'Finance laptops', type: 'dynamic', deviceCount: 1 }]}
+    groups={scope === 'missing' ? [] : [{
+      id: GROUP, orgId: scope === 'partner' ? null : 'org-1', name: 'Finance laptops', type: 'dynamic', deviceCount: 1,
+    }]}
   />
 );
 const renderList = (advancedFilter: FilterConditionGroup | null = groupReference(GROUP)) => render(listElement(advancedFilter));
@@ -92,6 +96,7 @@ beforeEach(() => {
   h.granted.clear();
   h.fetchWithAuth.mockReset();
   source = 'admissions';
+  groupAnswer = async () => json(200, { data: { id: GROUP, orgId: null, ownerScope: 'partner' } });
   admissionsAnswer = async () => json(200, REVIEW);
   window.history.replaceState(null, '', '/devices');
   stubFetch();
@@ -184,7 +189,7 @@ describe('DeviceList review list of a reviewed group', () => {
     expect(h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/groups'))).toHaveLength(0);
     expect(screen.queryByTestId('admission-filter-all')).toBeNull();
   });
-  it('shows a partner-wide group as its plain members, with no review list', async () => {
+  it('supports the read-only response from an older API', async () => {
     admissionsAnswer = async () => json(400, { error: 'read-only', code: 'PARTNER_GROUP_READ_ONLY' });
     renderList();
     await waitFor(() => expect(admissionCalls()).toHaveLength(1));
@@ -192,6 +197,66 @@ describe('DeviceList review list of a reviewed group', () => {
     expect(screen.queryByTestId('admission-review-bar')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
     expect(screen.getByText('admitted-box')).toBeTruthy();
+  });
+
+  it.each(['partner', 'missing'] as const)('shows only members for a partner group (list owner: %s)', async scope => {
+    h.granted.add('devices:write');
+    h.granted.add('devices:execute');
+    window.history.replaceState(null, '', '/devices#admission=proposed');
+    render(listElement(groupReference(GROUP), scope));
+    await waitFor(() => expect(window.location.hash).not.toContain('admission='));
+    const details = h.fetchWithAuth.mock.calls.filter(([url]) => url === `/device-groups/${GROUP}`);
+    expect(details).toHaveLength(scope === 'partner' ? 0 : 1);
+    expect(admissionCalls()).toHaveLength(0);
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
+    expect(screen.getByText('admitted-box')).toBeTruthy();
+    expect(screen.queryByText('proposed-box')).toBeNull();
+  });
+
+  it('does not start a review if the selected group changes while its owner loads', async () => {
+    let answer!: (response: Response) => void;
+    groupAnswer = () => new Promise<Response>(resolve => { answer = resolve; });
+    const view = render(listElement(groupReference(GROUP), 'missing'));
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+    view.rerender(listElement(groupReference(OTHER_GROUP)));
+    await act(async () => { answer(json(200, { data: { id: GROUP, orgId: 'org-1' } })); });
+    expect(admissionCalls()).toHaveLength(0);
+  });
+
+  it('keeps a deep-linked admission filter while the missing organization group loads', async () => {
+    groupAnswer = async () => json(200, { data: { id: GROUP, orgId: 'org-1' } });
+    let answer!: (response: Response) => void;
+    admissionsAnswer = () => new Promise<Response>(resolve => { answer = resolve; });
+    window.history.replaceState(null, '', '/devices#admission=proposed');
+    render(listElement(groupReference(GROUP), 'missing'));
+    expect(await screen.findByTestId('admission-review-pending')).toBeTruthy();
+    await act(async () => { answer(json(200, REVIEW)); });
+    expect(await screen.findByTestId(`admission-cell-${id(2)}`)).toBeTruthy();
+    expect(window.location.hash).toContain('admission=proposed');
+    expect(admissionCalls()).toHaveLength(1);
+  });
+
+  it('shows a permission error when the group detail request is denied', async () => {
+    groupAnswer = async () => json(403, { error: 'Site access denied' });
+    render(listElement(groupReference(GROUP), 'missing'));
+    expect(await screen.findByTestId('admission-review-error')).toHaveTextContent('Site access denied');
+    expect(admissionCalls()).toHaveLength(0);
+  });
+
+  it('does not infer an owner from a group detail with no orgId', async () => {
+    groupAnswer = async () => json(200, { data: { id: GROUP } });
+    render(listElement(groupReference(GROUP), 'missing'));
+    expect(await screen.findByTestId('admission-review-error')).toBeTruthy();
+    expect(admissionCalls()).toHaveLength(0);
+  });
+
+  it('shows a permission error from a known organization group’s admissions request', async () => {
+    admissionsAnswer = async () => json(403, { error: 'Permission denied' });
+    renderList();
+    expect(await screen.findByTestId('admission-review-error')).toHaveTextContent('Permission denied');
+    expect(h.fetchWithAuth.mock.calls.some(([url]) => url === `/device-groups/${GROUP}`)).toBe(false);
   });
 
   it('drops an admission filter in the hash when the chosen group is not reviewed', async () => {

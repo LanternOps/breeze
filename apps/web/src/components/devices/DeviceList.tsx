@@ -587,11 +587,11 @@ type DeviceListProps = {
   devices: Device[];
   orgs?: { id: string; name: string }[];
   sites?: { id: string; name: string }[];
-  // Still accepted by callers but unused: the device-group filter lives in the
-  // chip bar, and group creation lives on the Device Groups page (#9865).
+  // The review list uses the selected group's name and owner when available.
   groups?: {
     id: string;
     name: string;
+    orgId?: string | null;
     type: "static" | "dynamic";
     deviceCount: number;
   }[];
