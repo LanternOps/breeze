@@ -57,6 +57,20 @@ describe('aiStore at logout', () => {
     expect(useDockStore.getState().active).toBeNull();
   });
 
+  it('forgets both tab sessions and the picked tab before the next sign-in', () => {
+    useAiStore.setState({ panelTab: 'wisp', wispTabResume: { grantId: 'grant', sessionId: 'wisp-session' } });
+    expect(useAiStore.getState().plainTabSessionId).toBe(SESSION);
+    runLogoutHooks();
+    expect(useAiStore.getState()).toMatchObject({
+      panelTab: 'session', plainTabSessionId: null, wispTabResume: null,
+    });
+    localStorage.removeItem('breeze-ai-chat');
+    useAiStore.getState().open();
+    expect(JSON.parse(localStorage.getItem('breeze-ai-chat')!).state).toMatchObject({
+      panelTab: 'session', sessionId: null, plainTabSessionId: null,
+    });
+  });
+
   it('leaves nothing for persist to write back once storage is cleared', () => {
     runLogoutHooks();
     localStorage.removeItem('breeze-ai-chat'); // what evictLocalAuthState does next

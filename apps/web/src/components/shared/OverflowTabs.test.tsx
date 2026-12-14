@@ -105,6 +105,16 @@ describe('OverflowTabs', () => {
       expect(onTabChange).toHaveBeenCalledWith('c');
     });
 
+    it('blocks both visible and overflow selections while a switch is pending', () => {
+      const onTabChange = vi.fn();
+      render(<OverflowTabs tabs={tabs} activeTab="a" onTabChange={onTabChange} testIdPrefix="t-" disabled />);
+      fireEvent.click(screen.getByTestId('t-a'));
+      fireEvent.click(screen.getByText('More'));
+      expect(screen.getByTestId('t-c')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId('t-c'));
+      expect(onTabChange).not.toHaveBeenCalled();
+    });
+
     // #reviewFix10a: with the active tab collapsed into "More", none of the
     // visible tabs used to get tabIndex 0 — a keyboard user tabbing to the
     // tablist landed nowhere reachable at all.
