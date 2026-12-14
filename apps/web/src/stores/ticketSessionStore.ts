@@ -10,7 +10,7 @@ import { i18n } from '../lib/i18n';
 import { navigateTo } from '../lib/navigation';
 import { runAction } from '../lib/runAction';
 import { fetchWithAuth, useAuthStore } from './auth';
-import { claimDock, releaseDock, useDockStore } from './dockStore';
+import { claimDock, registerDockTool, releaseDock, useDockStore } from './dockStore';
 import { registerLogoutHook } from './logoutHooks';
 import { useOrgStore } from './orgStore';
 
@@ -477,3 +477,5 @@ export function resetTicketSessionStoreForTests({ restore = false } = {}) {
   active = undefined;
   reset(restore);
 }
+
+registerDockTool('ticketReply', { close: () => releaseDock('ticketReply') });

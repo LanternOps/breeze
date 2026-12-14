@@ -48,6 +48,18 @@ vi.mock('../../stores/featuresStore', () => {
 
 vi.mock('../../stores/aiStore', () => ({ useAiStore: () => ({ isOpen: false, toggle: vi.fn() }) }));
 vi.mock('../../stores/helpStore', () => ({ useHelpStore: () => ({ isOpen: false, toggle: vi.fn() }) }));
+const reply = vi.hoisted(() => ({
+  carried: null as { ticketId: string } | null, claimed: null as string | null,
+  pageTicketId: null as string | null, unread: 0,
+}));
+const dock = vi.hoisted(() => ({ active: null as string | null, claim: vi.fn(), release: vi.fn() }));
+vi.mock('../../stores/ticketSessionStore', () => ({
+  useTicketSessionStore: (select: (state: typeof reply) => unknown) => select(reply),
+}));
+vi.mock('../../stores/dockStore', () => ({
+  useDockStore: (select: (state: typeof dock) => unknown) => select(dock),
+  claimDock: dock.claim, releaseDock: dock.release,
+}));
 const uiState = vi.hoisted(() => ({ isMobileMenuOpen: false, toggleMobileMenu: vi.fn() }));
 vi.mock('../../stores/uiStore', () => ({ useUiStore: () => uiState }));
 vi.mock('./OrgSwitcher', () => ({ default: () => null }));
@@ -83,6 +95,10 @@ describe('Header terminal logout UX', () => {
   let originalLocation: Location;
 
   beforeEach(() => {
+    Object.assign(reply, { carried: null, claimed: null, pageTicketId: null, unread: 0 });
+    dock.active = null;
+    dock.claim.mockReset();
+    dock.release.mockReset();
     authState.apiLogout.mockReset();
     authState.apiPrepare.mockReset();
     authState.localLogout.mockReset();
@@ -113,6 +129,44 @@ describe('Header terminal logout UX', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+  });
+
+  it('toggles a carried reply, giving live priority over unread', () => {
+    const { rerender } = render(<Header />);
+    expect(screen.queryByTestId('ticket-reply-toggle')).toBeNull();
+    reply.carried = { ticketId: 't1' };
+    rerender(<Header />);
+    const toggle = screen.getByTestId('ticket-reply-toggle');
+    expect(toggle).toHaveAccessibleName('layout.header.ticketReply');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('ticket-reply-unread-dot')).toBeNull();
+    fireEvent.click(toggle);
+    expect(dock.claim).toHaveBeenCalledWith('ticketReply');
+    dock.active = 'ticketReply';
+    reply.unread = 2;
+    reply.claimed = 't2';
+    rerender(<Header />);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('ticket-reply-unread-dot')).toHaveClass('bg-primary');
+    expect(screen.queryByTestId('ticket-reply-live-dot')).toBeNull();
+    reply.claimed = 't1';
+    rerender(<Header />);
+    expect(screen.getByTestId('ticket-reply-live-dot')).toHaveClass('bg-success');
+    expect(screen.queryByTestId('ticket-reply-unread-dot')).toBeNull();
+    fireEvent.click(toggle);
+    expect(dock.release).toHaveBeenCalledWith('ticketReply');
+    authState.isAuthenticated = false;
+    rerender(<Header />);
+    expect(screen.queryByTestId('ticket-reply-toggle')).toBeNull();
+  });
+
+  it('opens the carried ticket from a different ticket page', () => {
+    reply.carried = { ticketId: 't1' };
+    reply.pageTicketId = 't2';
+    render(<Header />);
+    fireEvent.click(screen.getByTestId('ticket-reply-toggle'));
+    expect(navigationState.navigate).toHaveBeenCalledWith('/tickets/t1');
+    expect(dock.claim).not.toHaveBeenCalled();
   });
 
   function signOut() {

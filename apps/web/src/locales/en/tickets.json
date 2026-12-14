@@ -1,5 +1,21 @@
 {
   "ticketReply": {
+    "osAccount": "OS account",
+    "closeLive": "Leave live and close Ticket reply?",
+    "live": "Live",
+    "notifyHolder": "They will be told.",
+    "stillLive": "You are still live on <ticket/>.",
+    "otherTicket": "another ticket",
+    "leaveThere": "Leave live there",
+    "newTicket": "the new ticket",
+    "closed": "This ticket is closed.",
+    "merged": "This ticket was merged.",
+    "continued": "This conversation continued on another ticket.",
+    "noPermission": "You no longer have access to this ticket.",
+    "putAway": "Put away",
+    "loadFailed": "Couldn't load this ticket.",
+    "viaAssist": "via Breeze Assist",
+    "open": "Open ticket",
     "attachAgain": "Some files didn’t finish uploading. Attach them again before sending."
   },
   "source": {
