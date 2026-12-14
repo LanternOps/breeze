@@ -251,7 +251,7 @@ describe('start-up policy pass', () => {
           query: async (text: string) => {
             if (text.includes('transaction_isolation')) {
               return [{
-                ro: 'off', iso: 'read committed', statement_timeout: '0', client_min_messages: 'notice', ...reported,
+                ro: 'off', iso: 'read committed', statement_timeout: '0', client_min_messages: 'notice', marker: 'on', ...reported,
               }] as never;
             }
             if (text.includes('pg_try_advisory_lock')) return [{ locked: true }] as never;
@@ -411,7 +411,9 @@ describe('start-up policy pass', () => {
       await scratch.owner`SELECT pg_terminate_backend(${pid})`;
       await marker.end({ timeout: 1 });
       const o = await handle.done;
-      expect(o).toMatchObject({ status: 'failed', stage: 'list' });
+      // postgres.js rejects the statement when the socket closes after the
+      // FATAL, so the outcome carries the driver's code, not the server's 57P01.
+      expect(o).toMatchObject({ status: 'failed', stage: 'list', sqlstate: null, message: expect.stringMatching(/CONNECTION_CLOSED/) });
       expect(logger.lines).toEqual([expect.stringMatching(/^\[policy-predicates\] failed \{"stage":"list"/)]);
       // No CALL ran on any session, and the driver opened no second session
       // (it reconnects silently for a statement sent after a close).
