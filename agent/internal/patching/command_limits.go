@@ -14,14 +14,17 @@ import (
 )
 
 const (
-	patchScanTimeout      = 2 * time.Minute
-	patchListTimeout      = 2 * time.Minute
-	patchMutateTimeout    = 30 * time.Minute
-	patchScannerLimit     = 1024 * 1024
-	patchOutputLimit      = 16 * 1024
-	patchFieldLimit       = 256
-	patchDescriptionLimit = 1024
-	patchResultItemLimit  = 5000
+	patchScanTimeout   = 2 * time.Minute
+	patchListTimeout   = 2 * time.Minute
+	patchMutateTimeout = 30 * time.Minute
+	// yumSecurityLookupTimeout bounds the best-effort `updateinfo list
+	// --security` lookup that follows check-update in a dnf/yum scan.
+	yumSecurityLookupTimeout = 45 * time.Second
+	patchScannerLimit        = 1024 * 1024
+	patchOutputLimit         = 16 * 1024
+	patchFieldLimit          = 256
+	patchDescriptionLimit    = 1024
+	patchResultItemLimit     = 5000
 )
 
 var validAptPkgName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._:@~-]{0,127}$`)
@@ -94,6 +97,16 @@ func truncatePatchOutput(output []byte) string {
 	return strings.TrimSpace(text[:patchOutputLimit]) + "... [truncated]"
 }
 
+// tailPatchOutput keeps the END of output, where apt and dpkg print the error
+// that ended the run.
+func tailPatchOutput(output []byte) string {
+	text := strings.TrimSpace(string(output))
+	if len(text) <= patchOutputLimit {
+		return text
+	}
+	return "[truncated] ..." + strings.TrimSpace(text[len(text)-patchOutputLimit:])
+}
+
 func truncatePatchField(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) <= patchFieldLimit {
@@ -110,8 +123,13 @@ func truncatePatchDescription(value string) string {
 	return strings.TrimSpace(value[:patchDescriptionLimit]) + "... [truncated]"
 }
 
+// validateAptPackageName rejects anything apt-get could read as other than a
+// literal package name: a leading "-" is an option, and a trailing "-" is apt's
+// "remove this package" modifier even inside `install` (so "libc6-" would
+// remove libc6). A trailing "+" is left alone: real names end in it (g++), and
+// apt matches an existing literal name before reading the modifier.
 func validateAptPackageName(name string) error {
-	if !validAptPkgName.MatchString(name) || strings.HasPrefix(name, "-") {
+	if !validAptPkgName.MatchString(name) || strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-") {
 		return fmt.Errorf("invalid package name: %q", name)
 	}
 	return nil

@@ -85,6 +85,16 @@ describe('classifyOne', () => {
     expect(await svc.classifyOne(ORG, 'a.md', 'text', [])).toBeNull();
   });
 
+  it('truncates over-long people and strings instead of rejecting the result', async () => {
+    const people = Array.from({ length: 15 }, (_, i) => ({ name: `P${i}`, kind: 'person' }));
+    const svc = createEnrichmentService(db, {
+      invoke: fakeInvoke(JSON.stringify({ ...JSON.parse(GOOD), docType: 'x'.repeat(200), people })),
+    });
+    const r = await svc.classifyOne(ORG, 'a.md', 'text', []);
+    expect(r?.people).toHaveLength(12);
+    expect(r?.docType).toHaveLength(120);
+  });
+
   it('fails soft (null) when invoke throws a plain (non-ExtensionAiError) error', async () => {
     const invoke: EnrichmentInvoke = vi.fn(async () => { throw new Error('boom'); });
     const svc = createEnrichmentService(db, { invoke });
@@ -325,5 +335,19 @@ describe('run', () => {
     const result = await svc.run(ORG, 8);
     expect(result.processed).toBe(1);
     expect(result.errors).toHaveLength(0);
+  });
+
+  it.each([
+    ['not json at all', 'no_json'],
+    ['{ "a": }', 'parse'],
+    [JSON.stringify({ docType: 'x', confidence: 'very sure', people: [] }), 'schema:'],
+  ])('records the failure class and logs without document text (%s)', async (reply, reason) => {
+    const db = fakeDb([{ id: 'f1', rel_path: 'a.md', extracted_text: 'SECRET body' }]);
+    const log = vi.fn();
+    const result = await createEnrichmentService(db, { invoke: fakeInvoke(reply), log }).run(ORG, 8);
+
+    expect(result.errors[0].error).toContain(`llm classification failed: ${reason}`);
+    expect(log).toHaveBeenCalledWith('warn', expect.any(String), expect.objectContaining({ orgId: ORG, fileIndexId: 'f1' }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain('SECRET');
   });
 });

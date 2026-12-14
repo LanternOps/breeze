@@ -166,18 +166,14 @@ vi.mock('./ScriptPickerModal', () => ({
       </button>
     ) : null,
 }));
-// A spy, not a bare stub: the modal renders null either way, so the ONLY way a
-// test can observe whether runDeviceAction's `settings` branch ran is whether
-// this component was invoked at all (#4014).
-vi.mock('./DeviceSettingsModal', () => ({ default: vi.fn(() => null) }));
 vi.mock('./AddDeviceModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
 }));
 vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: ({ createGroupHref }: { createGroupHref?: string }) => (
-    <div data-testid="device-filter-toolbar-stub" data-create-group-href={createGroupHref ?? ''} />
+  DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
+    <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
   ),
 }));
 vi.mock('../shared/ProgressBar', () => ({ default: () => null }));
@@ -217,9 +213,9 @@ vi.mock('./DeviceCard', () => ({
       />
       <button
         type="button"
-        aria-label="card settings"
-        data-testid={`card-settings-${device.id}`}
-        onClick={() => onAction?.('settings', device)}
+        aria-label="card edit details"
+        data-testid={`card-edit-details-${device.id}`}
+        onClick={() => onAction?.('edit-details', device)}
       />
     </div>
   ),
@@ -260,7 +256,7 @@ vi.mock('./DeviceList', () => ({
           clear filters
         </button>
       )}
-      {['maintenance-on', 'maintenance-off', 'decommission', 'reboot', 'run-script', 'link-vm-host', 'wake', 'deploy-software', 'compare', 'restore', 'permanent-delete'].map(action => (
+      {['maintenance-on', 'maintenance-off', 'decommission', 'reboot', 'run-script', 'link-vm-host', 'link-multiboot', 'wake', 'deploy-software', 'compare', 'restore', 'permanent-delete'].map(action => (
         <button
           key={action}
           type="button"
@@ -480,17 +476,14 @@ describe('DevicesPage — optional warranty loading', () => {
   });
 });
 
-describe('DevicesPage — Add filter "New group…" shortcut (#9865)', () => {
-  // The page's own create modal made empty static groups with no org owner;
-  // the shortcut now links to the Device Groups page, which opens its create
-  // dialog on `#create` (DeviceGroupsPage CREATE_HASH).
-  it('links the toolbar shortcut to the Device Groups create flow', async () => {
+describe('DevicesPage — Save as group list state (#13184 W3b)', () => {
+  // New group and Save as group open the shared group dialog inside the
+  // toolbar; the page hands it the device class so the dialog can say the
+  // class is not saved with the group.
+  it('passes the list device class to the toolbar', async () => {
     render(<DevicesPage />);
 
-    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute(
-      'data-create-group-href',
-      '/devices/groups#create',
-    );
+    expect(await screen.findByTestId('device-filter-toolbar-stub')).toHaveAttribute('data-device-class', 'all');
   });
 });
 
@@ -879,6 +872,32 @@ describe('DevicesPage — multi-select run script keeps its target devices', () 
     const toastTypes = vi.mocked(showToast).mock.calls.map(([toast]) => toast.type);
     expect(toastTypes).toContain('error');
     expect(toastTypes).not.toContain('success');
+  });
+
+  // #12887 review: the partial-success toast was a hardcoded English string.
+  it('toasts the translated partial-admission copy when some targets are refused', async () => {
+    const { executeScript } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'queued',
+      targets: [
+        { requestedDeviceId: DEV_1, admission: 'admitted', executionId: 'execution-1' },
+        { requestedDeviceId: DEV_2, admission: 'admitted', executionId: 'execution-2' },
+        { requestedDeviceId: DEV_3, admission: 'denied', reasonCode: 'site_access_denied' },
+      ],
+    } as never);
+
+    await renderAgentFleet();
+    fireEvent.click(screen.getByTestId('bulk-run-script'));
+    fireEvent.click(await screen.findByTestId('pick-script'));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^2 of 3 devices queued; 1 not admitted \(.+\)\.$/) }),
+    ));
+    const warning = vi.mocked(showToast).mock.calls.find(([toast]) => toast.type === 'warning')![0];
+    expect(warning.message).not.toContain('site_access_denied');
   });
 });
 
@@ -1485,6 +1504,151 @@ describe('DevicesPage — vm_host bulk link chain (#2308)', () => {
     });
     // Modal stays open — the user can pick again or cancel.
     expect(screen.getByTestId('vm-host-modal')).toBeInTheDocument();
+  });
+});
+
+// -----------------------------------------------------------------------------
+// #13493: a selection holding devices of ONE existing link group plus unlinked
+// devices extends that group (PATCH addDeviceIds) instead of a create that the
+// API answers with 409 "already part of a link group".
+// -----------------------------------------------------------------------------
+describe('DevicesPage — add to an existing link group (#13493)', () => {
+  function linkPatchCalls() {
+    return vi.mocked(fetchWithAuth).mock.calls.filter(
+      ([url, init]) => String(url).startsWith('/devices/link-groups/') && init?.method === 'PATCH',
+    );
+  }
+
+  it('link-vm-host with an existing host + unlinked VMs PATCHes addDeviceIds and opens no host picker', async () => {
+    const { linkDevicesVmHost } = await import('../../services/deviceActions');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-vm', linkGroupRole: 'host' },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    const fetchCountBefore = vi.mocked(fetchAllDevices).mock.calls.length;
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    // Success refetches the fleet so the new guest nests under its host.
+    await waitFor(() => expect(vi.mocked(fetchAllDevices).mock.calls.length).toBeGreaterThan(fetchCountBefore));
+    const [url, init] = linkPatchCalls()[0]!;
+    expect(url).toBe('/devices/link-groups/g-vm');
+    expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_2, DEV_3] });
+    expect(linkDevicesVmHost).not.toHaveBeenCalled();
+    // The host is fixed by the group — no picker offering a contradicting choice.
+    expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-multiboot with an existing profile + an unlinked device PATCHes addDeviceIds', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => expect(linkPatchCalls()).toHaveLength(1));
+    const [url, init] = linkPatchCalls()[0]!;
+    expect(url).toBe('/devices/link-groups/g-mb');
+    expect(JSON.parse(String(init!.body))).toEqual({ addDeviceIds: [DEV_3] });
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
+  });
+
+  it('link-multiboot on a fresh selection still creates the group', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    vi.mocked(linkDevicesMultiboot).mockResolvedValue({ id: 'g-new' } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => expect(linkDevicesMultiboot).toHaveBeenCalledWith([DEV_1, DEV_2, DEV_3]));
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('a selection spanning two groups errors by device NAME and sends nothing', async () => {
+    const { linkDevicesVmHost } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-1', linkGroupRole: 'host' },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-2', linkGroupRole: 'host' },
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/host-alpha.*host-beta/) }),
+      );
+    });
+    const message = vi.mocked(showToast).mock.calls.at(-1)![0].message;
+    expect(message).not.toContain(DEV_1);
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesVmHost).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('vm-host-modal')).toBeNull();
+  });
+
+  it('link-vm-host onto a multiboot group is refused with the multi-boot message, by name', async () => {
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        rawDevice(DEV_2, 'host-beta'),
+        rawDevice(DEV_3, 'host-gamma'),
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-vm-host'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringMatching(/multi-boot profiles: host-alpha/) }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+  });
+
+  it('link-multiboot over devices all in the group already says there is nothing to add', async () => {
+    const { linkDevicesMultiboot } = await import('../../services/deviceActions');
+    const { showToast } = await import('../shared/Toast');
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [
+        { ...rawDevice(DEV_1, 'host-alpha'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_2, 'host-beta'), linkGroupId: 'g-mb', linkGroupRole: null },
+        { ...rawDevice(DEV_3, 'host-gamma'), linkGroupId: 'g-mb', linkGroupRole: null },
+      ],
+    } as never);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    fireEvent.click(screen.getByTestId('bulk-link-multiboot'));
+
+    await waitFor(() => {
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: expect.stringContaining('already in this link group') }),
+      );
+    });
+    expect(linkPatchCalls()).toHaveLength(0);
+    expect(linkDevicesMultiboot).not.toHaveBeenCalled();
   });
 });
 
@@ -2460,7 +2624,7 @@ describe('DevicesPage — decommission from the row/grid kebab is confirm-gated 
 
 // #4014: the SINGLE-device funnel had no network guard. `handleBulkAction` has
 // dropped network rows since #1322, but `handleDeviceAction` — the shared entry
-// point behind the list kebab, the grid card and DeviceSettingsModal — took any
+// point behind the list kebab and the grid card — took any
 // device it was handed. The real DeviceCard (stubbed in this file) had no
 // deviceClass branch at all, so the grid kebab offered Terminal / Run Script /
 // Reboot / Settings / Remove for a network-discovered asset, whose id is
@@ -2568,22 +2732,27 @@ describe('DevicesPage — single-device actions refuse network rows (#4014)', ()
     expect(screen.queryByTestId('pick-script')).toBeNull();
   });
 
-  it('refuses settings — the device settings modal never opens on an asset id', async () => {
-    const settingsModal = await import('./DeviceSettingsModal');
-    const settingsSpy = vi.mocked(settingsModal.default);
-
+  it('refuses edit-details — never opens a device page for an asset id', async () => {
     render(<DevicesPage />);
     fireEvent.click(await screen.findByLabelText('Grid view'));
-    fireEvent.click(await screen.findByTestId(`card-settings-${NET_1}`));
+    fireEvent.click(await screen.findByTestId(`card-edit-details-${NET_1}`));
 
     await waitFor(async () => {
       expect(await toastMessages()).toContainEqual(
         expect.stringMatching(/applies to agent devices only/i)
       );
     });
-    // DeviceSettingsModal is only rendered once settingsDevice is set, which
-    // only runDeviceAction's `settings` branch does.
-    expect(settingsSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(navigateTo)).not.toHaveBeenCalledWith(expect.stringContaining('#details'));
+  });
+
+  it('edit-details opens the device on its Details tab, the one place its record is edited', async () => {
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      data: [{ ...rawDevice(DEV_1, 'host-alpha'), status: 'online' }],
+    } as never);
+    render(<DevicesPage />);
+    fireEvent.click(await screen.findByLabelText('Grid view'));
+    fireEvent.click(await screen.findByTestId(`card-edit-details-${DEV_1}`));
+    await waitFor(() => expect(vi.mocked(navigateTo)).toHaveBeenCalledWith(`/devices/${DEV_1}#details`));
   });
 
   it('still runs the action for an agent row (the guard is not a blanket block)', async () => {

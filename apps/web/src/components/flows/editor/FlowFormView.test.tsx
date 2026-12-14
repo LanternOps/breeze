@@ -12,6 +12,7 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
 
 import { FlowFormView } from './FlowFormView';
+import { resetFlowLookups } from '../flowLookups';
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -42,6 +43,7 @@ const base: FlowFormValues = {
 };
 
 beforeEach(() => {
+  resetFlowLookups();
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) =>
     url.startsWith('/scripts')
@@ -68,11 +70,11 @@ describe('FlowFormView', () => {
       trigger: { type: 'schedule', cron: '30 3 * * 1', timezone: 'UTC' },
       target: { kind: 'target', target: { type: 'groups', groupIds: ['44444444-4444-4444-8444-444444444444'] } },
       actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'skip' }],
-      onFailure: { mode: 'notify', channelIds: [CHANNEL] },
+      onFailure: { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' },
     };
     expect(last).toEqual(expected);
     const doc = compileFlowForm(last);
-    expect(doc.steps.map((s) => s.id)).toEqual(['a0_run_script', 'a0_failed', 'a0_failnotice_0']);
+    expect(doc.steps.map((s) => s.id)).toEqual(['a0_run_script', 'a0_failsummary_0']);
     expect(doc.steps[0].input).toMatchObject({ scriptId: SCRIPT, whenOffline: 'skip', target: expected.target.kind === 'target' ? expected.target.target : null });
   });
 
@@ -109,6 +111,11 @@ describe('FlowFormView', () => {
     await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
+  });
+
+  it('requests the script list with built-in scripts included', async () => {
+    render(<Harness initial={base} onValues={() => {}} />);
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => /^\/scripts\?.*includeSystem=true/.test(u))).toBe(true));
   });
 
   it('read-only renders every field disabled', () => {

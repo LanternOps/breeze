@@ -106,13 +106,18 @@ describe('summarizeRemediationTargets (#3616)', () => {
 
 describe('implicitRemediationConditions', () => {
   it('returns null (no devices) for an empty site allowlist, never an unrestricted set', () => {
-    expect(implicitRemediationConditions('p', undefined, [])).toBeNull();
+    expect(implicitRemediationConditions('p', undefined, [], ['c'])).toBeNull();
   });
 
   it('adds the tenant filter and the site ceiling when given', () => {
     const orgCondition = { fake: 'org' } as never;
-    expect(implicitRemediationConditions('p', undefined, null)).toHaveLength(2);
-    expect(implicitRemediationConditions('p', orgCondition, null)).toHaveLength(3);
-    expect(implicitRemediationConditions('p', orgCondition, ['d'])).toHaveLength(4);
+    expect(implicitRemediationConditions('p', undefined, null, ['c'])).toHaveLength(3);
+    expect(implicitRemediationConditions('p', orgCondition, null, ['c'])).toHaveLength(4);
+    expect(implicitRemediationConditions('p', orgCondition, ['d'], ['c'])).toHaveLength(5);
+  });
+
+  it('returns null when the policy covers no device, whatever the caller may reach', () => {
+    expect(implicitRemediationConditions('p', undefined, null, [])).toBeNull();
+    expect(implicitRemediationConditions('p', undefined, ['d'], [])).toBeNull();
   });
 });

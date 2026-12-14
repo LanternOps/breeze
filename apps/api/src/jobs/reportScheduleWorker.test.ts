@@ -1333,6 +1333,25 @@ describe('processRunScheduledReport', () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  it('after a recipient change re-stamps the report, the run is judged against the new execution user', async () => {
+    const EDITOR = '99999999-9999-4999-8999-999999999999';
+    const restamped = { ...report, executionScopeUserId: EDITOR, executionScopeCapturedAt: new Date('2026-07-26T12:00:00.000Z') };
+    selectMock.mockReturnValueOnce(selectChain([restamped]));
+    scopeState.liveResult = { ok: false, reason: 'permission_removed' };
+    const failedInsert = insertChain([{ id: RUN_ID }]);
+    insertMock.mockReturnValueOnce(failedInsert);
+
+    await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+
+    expect(resolveLiveReportAuthorityMock).toHaveBeenCalledWith(EDITOR, ORG_ID, 'export');
+    expect(resolveLiveReportAuthorityMock).not.toHaveBeenCalledWith(report.executionScopeUserId, ORG_ID, 'export');
+    expect(failedInsert.values).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', requestedByUserId: EDITOR }),
+    );
+    expect(generateReportMock).not.toHaveBeenCalled();
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it('records a suspended tenant as a permanent scope_tenant_inactive failure, not a retry (#6699)', async () => {
     selectMock.mockReturnValueOnce(selectChain([report]));
     scopeState.liveResult = { ok: false, reason: 'tenant_inactive' };
@@ -1603,6 +1622,35 @@ describe('processRunScheduledReport', () => {
     }
     expect(updates[1]!.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }));
     expect(captureExceptionMock).toHaveBeenCalledWith(smtpDown);
+  });
+
+  // #12249: a held send is a deliberate drop with one structured log line, not
+  // an error-tracking event per hold.
+  it('logs a held send as dropped and does not report it to error tracking', async () => {
+    selectMock.mockReturnValueOnce(
+      selectChain([{ ...report, format: 'csv', config: { emailRecipients: ['a@b.co'] } }]),
+    );
+    selectMock.mockReturnValueOnce(selectChain([])); // scheduled contact recipients
+    selectMock.mockReturnValueOnce(
+      selectChain([{ orgSettings: {}, partnerTimezone: 'UTC', partnerSettings: {} }]),
+    );
+    insertMock.mockReturnValueOnce(insertChain([{ id: RUN_ID }]));
+    const updates = [updateChain(), updateChain()];
+    updateMock.mockReturnValueOnce(updates[0]).mockReturnValueOnce(updates[1]);
+    generateReportMock.mockResolvedValueOnce({ rows: [{ hostname: 'PC-1' }], rowCount: 1 });
+    sendEmailMock.mockRejectedValueOnce(Object.assign(new Error('held'), {
+      name: 'EmailSendHeldError', reason: 'over_cap', partnerId: 'p1', purpose: 'report.delivery', retryAt: new Date(Date.now() + 3_600_000),
+    }));
+    captureExceptionMock.mockClear();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+      expect(warn).toHaveBeenCalledWith('[email] held send dropped', expect.objectContaining({ site: 'reportScheduleWorker', reason: 'over_cap' }));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(updates[1]!.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }));
+    expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
   it('warns when an attachment exceeds 5MB and sends link-only', async () => {

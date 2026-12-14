@@ -67,6 +67,24 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
     };
   }, [deviceId, orgId]);
 
+  // After a request, re-read the endpoints quietly (no loading flash) so each
+  // button's availability reflects the new in-flight row (#12789).
+  useEffect(() => {
+    if (actionTick === 0) return;
+    let cancelled = false;
+    fetchEdrEndpoints({ deviceId, state: "linked" })
+      .then((rows) => {
+        if (!cancelled) setEndpoints(rows);
+      })
+      .catch((err) => {
+        // Keep the previous list; dispatch still refuses a duplicate (409).
+        console.warn("[DeviceEdrGenericSection] endpoint refresh failed", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [actionTick, deviceId]);
+
   if (loading || allDenied) return null;
   if (!failed && endpoints.length === 0 && detections.length === 0) return null;
 
@@ -136,14 +154,27 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
                 {e.tenantName && <span className="text-xs text-muted-foreground">{e.tenantName}</span>}
               </div>
               <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                {/* #12825: health / online are as of the last details read; past the server's
+                    freshness bound they are not verified, never shown as healthy or online. */}
                 <div className="flex gap-2">
                   <dt className="text-muted-foreground">{t("deviceEdrGenericSection.fields.health")}</dt>
-                  <dd>{t(/* i18n-dynamic */ `deviceEdrGenericSection.health.${e.health}`)}</dd>
+                  <dd>
+                    <span data-testid={`device-edr-health-${e.id}`}>
+                      {e.stateStale
+                        ? t("deviceEdrGenericSection.healthStale")
+                        : t(/* i18n-dynamic */ `deviceEdrGenericSection.health.${e.health}`)}
+                    </span>
+                    {e.vendorDetailSyncedAt && !Number.isNaN(new Date(e.vendorDetailSyncedAt).getTime()) && (
+                      <span data-testid={`device-edr-state-as-of-${e.id}`} className="ml-2 text-xs text-muted-foreground">
+                        {t("deviceEdrGenericSection.stateAsOf", { time: fmt(e.vendorDetailSyncedAt, timezone) })}
+                      </span>
+                    )}
+                  </dd>
                 </div>
                 <div className="flex gap-2">
                   <dt className="text-muted-foreground">{t("deviceEdrGenericSection.fields.status")}</dt>
-                  <dd>
-                    {e.online === null
+                  <dd data-testid={`device-edr-status-${e.id}`}>
+                    {e.online === null || e.stateStale
                       ? t("deviceEdrGenericSection.online.unknown")
                       : e.online
                         ? t("deviceEdrGenericSection.online.online")
@@ -160,7 +191,12 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
                 </div>
                 <div className="flex gap-2">
                   <dt className="text-muted-foreground">{t("deviceEdrGenericSection.fields.lastSeen")}</dt>
-                  <dd>{fmt(e.lastSeenAt, timezone)}</dd>
+                  {/* Null means the provider gave no usable time, not "never seen" (#12821). */}
+                  <dd data-testid={`device-edr-last-seen-${e.id}`}>
+                    {e.lastSeenAt && !Number.isNaN(new Date(e.lastSeenAt).getTime())
+                      ? fmt(e.lastSeenAt, timezone)
+                      : t("deviceEdrGenericSection.lastSeenUnknown")}
+                  </dd>
                 </div>
               </dl>
               <EdrActionButtons

@@ -2,11 +2,17 @@
 title: Disaster Recovery Plans
 description: Build disaster recovery plans with ordered recovery groups, RTO and RPO targets, test and live execution types, and execution history tracking.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 14
   label: "Disaster Recovery"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="dr_plans" />
 
 Disaster Recovery (DR) plans let you define how to bring your systems back online after a major incident. You organize devices into ordered recovery groups, set overall RTO/RPO targets, and rehearse the plan before you need it.
 
@@ -49,8 +55,6 @@ Every recovery group has one step type, which determines how its devices are res
 
 | Step type | What it does |
 |---|---|
-| VM restore from backup | Restores the snapshot as a new Hyper-V virtual machine. |
-| VM instant boot | Boots a VM directly from backup storage while data migrates to the host in the background. |
 | Hyper-V restore | Restores a Hyper-V export/backup back onto a Hyper-V host. |
 | SQL Server restore | Restores a SQL Server backup chain. |
 | Bare-metal recover (boot media) | Boots the device from [Breeze recovery media](/backup/bare-metal-recovery/#recover-from-breeze-recovery-media) and enters a recovery code. |

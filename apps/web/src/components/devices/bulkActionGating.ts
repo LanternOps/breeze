@@ -49,7 +49,8 @@ import type { DeviceStatus } from './DeviceList';
  * Can this device still accept a QUEUED agent command?
  *
  * The single source of truth for that question — used by the DeviceList row menu,
- * the grid card (DeviceCard) AND the bulk bar (DevicesPage). Keeping one named
+ * the grid card (DeviceCard), the bulk bar (DevicesPage) AND the device page
+ * action bar (DeviceActions, Run Script only — #13116). Keeping one named
  * predicate is the point: the false "must be online" premise spread precisely
  * because the check was re-derived by hand in each new surface (DeviceActions →
  * row menu → bulk bar).
@@ -198,11 +199,11 @@ function oneOrgAgentSelectionBlock<T extends MoveSiteCandidate>(
 }
 
 /**
- * Per-request cap of POST /device-groups/:id/devices/remove. MIRRORS
- * `BULK_GROUP_MEMBERSHIP_CAP` in apps/api/src/routes/groups.ts — change both
- * together. Applied to the bulk ADD too (POST /device-groups/:id/devices has no
- * cap of its own), so the two items behave alike; above it they are disabled
- * with a reason, never chunked.
+ * Per-request cap of the device group membership routes (add, remove, create
+ * with devices). EQUALS `BULK_GROUP_MEMBERSHIP_CAP` in @breeze/shared (a
+ * literal here because this module keeps no runtime imports; the parity test
+ * in bulkActionGating.groupMembership.test.ts holds them together). The
+ * device-list bulk items are disabled above it with a reason, never chunked.
  */
 export const BULK_GROUP_MEMBERSHIP_CAP = 500;
 
@@ -300,7 +301,9 @@ export const notOnlineTitleKeys: Record<Exclude<DeviceStatus, 'online'>, string>
  *
  * NOTE: DeviceActions.tsx (the device detail page) still carries an equivalent
  * private `unavailableTitle` switch — a third copy, not yet consolidated, and not
- * exhaustiveness-checked the way `notOnlineTitleKeys` is.
+ * exhaustiveness-checked the way `notOnlineTitleKeys` is. (Its Run Script gate
+ * uses `notQueueableTitle` from here since #13116; `unavailableTitle` still drives
+ * its live-session and power/refresh gates.)
  */
 export function notOnlineTitle(
   status: DeviceStatus,

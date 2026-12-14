@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   revokeViewerSessionMock,
@@ -97,6 +97,15 @@ vi.mock('../services/partnerTrust', () => ({
   })),
 }));
 
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['asset_circuits', 'remote_multi_monitor'] as const),
+  };
+});
+
 vi.mock('../services/jwt', () => ({
   createViewerAccessToken: vi.fn(async () => 'mock-access-token-xyz'),
   verifyViewerAccessToken: vi.fn()
@@ -192,6 +201,8 @@ import {
   getViewerAccessTokenExpirySeconds,
 } from '../services/remoteSessionAuth';
 import { createViewerAccessToken, verifyViewerAccessToken } from '../services/jwt';
+import { partnerFeaturePreviews } from '../db/schema/partnerFeaturePreviews';
+import { __resetPartnerFeaturePreviewCacheForTests } from '../services/partnerFeaturePreviews';
 import { evaluateCapability, partnerIdForDevice, unresolvedPartnerDecision } from '../services/partnerTrust';
 import {
   isViewerJtiRevoked,
@@ -380,9 +391,14 @@ function liveDesktopAccess(userId: string, email = 'test@example.com') {
 describe('desktopWs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks keeps queued once-values; a select chain a case queued but never used must
+    // not reach the next case (the connect exchange reads preview grants).
+    vi.mocked(db.select).mockReset();
     partnerTrustModeMock.mockReturnValue('off');
+    partnerIdForDeviceMock.mockResolvedValue(null);
     authorizeLiveRemoteSessionAccessMock.mockImplementation(async ({ userId }) => liveDesktopAccess(userId));
     __resetDesktopWsForTest();
+    __resetPartnerFeaturePreviewCacheForTests();
   });
 
   // ==========================================
@@ -565,6 +581,108 @@ describe('desktopWs', () => {
       expect(body.expiresInSeconds).toBe(900);
     });
 
+    describe('previewFeatures on the exchange response', () => {
+      const exchange = async (code: string) => {
+        const userId = 'user-preview';
+        vi.mocked(consumeDesktopConnectCode).mockResolvedValue({
+          sessionId: SESSION_ID,
+          userId,
+          email: 'test@example.com',
+          expiresAt: Date.now() + 60_000,
+        });
+        vi.mocked(createViewerAccessToken).mockResolvedValue('mock-access-token-xyz');
+        vi.mocked(getViewerAccessTokenExpirySeconds).mockReturnValue(900);
+        return buildApp().request('/connect/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: SESSION_ID, code }),
+        });
+      };
+
+      // Preview grants per partner, as the partner_feature_previews table would hold them.
+      let grantsByPartner: Record<string, string[]>;
+
+      beforeEach(() => {
+        grantsByPartner = {};
+        vi.mocked(db.select).mockImplementation((() => ({
+          from: (table: unknown) => {
+            if (table !== partnerFeaturePreviews) throw new Error('unexpected table read');
+            return {
+              where: async () => {
+                const partnerId = await partnerIdForDeviceMock.mock.results.at(-1)?.value;
+                return (grantsByPartner[partnerId as string] ?? []).map((featureKey) => ({
+                  featureKey,
+                  reason: 'Trying the display picker',
+                  enabledBy: null,
+                  enabledAt: new Date('2026-12-08T00:00:00Z'),
+                }));
+              },
+            };
+          },
+        })) as any);
+      });
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      it("lists remote_multi_monitor when the device's partner has the grant and the server does not", async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        partnerIdForDeviceMock.mockResolvedValue('partner-a');
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual(['remote_multi_monitor']);
+        expect(partnerIdForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
+      });
+
+      it('omits it for a device of a partner without the grant', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        partnerIdForDeviceMock.mockResolvedValue('partner-b');
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual([]);
+        expect(partnerIdForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
+      });
+
+      it("falls back to the server list when the device's partner cannot be read", async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'device_compare');
+        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        partnerIdForDeviceMock.mockRejectedValue(new Error('database unavailable'));
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual(['device_compare']);
+        expect(partnerIdForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
+      });
+
+      it('returns an empty list when nothing is previewed', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual([]);
+      });
+
+      it('lists the previewed hidden features when the server previews them', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor');
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual(['remote_multi_monitor']);
+      });
+
+      it('leaves error responses without the field', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor');
+        vi.mocked(consumeDesktopConnectCode).mockResolvedValue(null);
+        const res = await buildApp().request('/connect/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: SESSION_ID, code: 'bad-code' }),
+        });
+        expect(res.status).toBe(401);
+        expect(await res.json()).not.toHaveProperty('previewFeatures');
+      });
+    });
+
     it('does not mint a viewer bearer after the code owner loses site access', async () => {
       const userId = 'user-site-revoked';
       vi.mocked(consumeDesktopConnectCode).mockResolvedValue({
@@ -642,13 +760,8 @@ describe('desktopWs', () => {
         email: 'test@example.com',
         expiresAt: Date.now() + 60_000,
       });
-      vi.mocked(db.select).mockReturnValueOnce(mockSelectChain([{
-        id: SESSION_ID,
-        userId,
-        type: 'desktop',
-        status: 'pending',
-        deviceId: DEVICE_ID,
-      }]));
+      // The session comes from the live authorization; the only database read is the preview grants.
+      vi.mocked(db.select).mockImplementation((() => ({ from: () => ({ where: async () => [] }) })) as any);
 
       const res = await buildApp().request('/connect/exchange', {
         method: 'POST',
@@ -660,7 +773,7 @@ describe('desktopWs', () => {
       expect(createViewerAccessToken).toHaveBeenCalledOnce();
     });
 
-    it('does not resolve a partner when trust mode is off', async () => {
+    it('does not run the trust check when trust mode is off', async () => {
       const userId = 'user-mode-off';
       vi.mocked(consumeDesktopConnectCode).mockResolvedValue({
         sessionId: SESSION_ID,
@@ -683,7 +796,9 @@ describe('desktopWs', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(partnerIdForDevice).not.toHaveBeenCalled();
+      // The device's partner is read once, for its preview features.
+      expect(evaluateCapability).not.toHaveBeenCalled();
+      expect(unresolvedPartnerDecision).not.toHaveBeenCalled();
     });
 
     it('returns 403 TRUST_RESTRICTED without issuing a token when the device partner cannot be resolved under enforce', async () => {
@@ -829,6 +944,84 @@ describe('desktopWs', () => {
         body: JSON.stringify({ sessionId: '', code: '' })
       });
       expect(res3.status).toBe(400);
+    });
+
+    describe('exchangeOrigin attribution and caching (#9557 W4)', () => {
+      const DASHBOARD_ORIGIN = 'https://breeze.example.com';
+
+      function primeCode(userId: string) {
+        vi.mocked(consumeDesktopConnectCode).mockResolvedValue({
+          sessionId: SESSION_ID,
+          userId,
+          email: 'test@example.com',
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+
+      function exchange(headers: Record<string, string> = {}) {
+        return buildApp().request('/connect/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ sessionId: SESSION_ID, code: 'any-code' }),
+        });
+      }
+
+      beforeEach(() => {
+        vi.stubEnv('PUBLIC_APP_URL', DASHBOARD_ORIGIN);
+        vi.stubEnv('DASHBOARD_URL', '');
+      });
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      it.each([
+        ['the dashboard origin', DASHBOARD_ORIGIN, 'browser'],
+        ['the Tauri macOS/Linux origin', 'tauri://localhost', 'viewer'],
+        ['the Tauri Windows origin', 'http://tauri.localhost', 'viewer'],
+        ['no Origin header', undefined, 'unknown'],
+        ['the opaque origin "null"', 'null', 'unknown'],
+        ['a foreign origin', 'https://evil.example.net', 'unknown'],
+      ] as const)('mints the viewer token labelled for %s, and the exchange succeeds either way', async (_label, origin, expected) => {
+        primeCode('user-origin');
+
+        const res = await exchange(origin ? { Origin: origin } : {});
+
+        expect(res.status).toBe(200);
+        expect(createViewerAccessToken).toHaveBeenCalledWith(expect.objectContaining({
+          sub: 'user-origin',
+          sessionId: SESSION_ID,
+          exchangeOrigin: expected,
+        }));
+      });
+
+      it('marks a successful exchange no-store', async () => {
+        primeCode('user-nostore');
+
+        const res = await exchange({ Origin: DASHBOARD_ORIGIN });
+
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Cache-Control')).toBe('no-store');
+      });
+
+      it('marks a rejected code no-store', async () => {
+        vi.mocked(consumeDesktopConnectCode).mockResolvedValue(null);
+
+        const res = await exchange();
+
+        expect(res.status).toBe(401);
+        expect(res.headers.get('Cache-Control')).toBe('no-store');
+      });
+
+      it('marks a live-authorization denial no-store', async () => {
+        primeCode('user-denied');
+        authorizeLiveRemoteSessionAccessMock.mockResolvedValueOnce({ ok: false, status: 403, reason: 'site_denied' });
+
+        const res = await exchange();
+
+        expect(res.status).toBe(403);
+        expect(res.headers.get('Cache-Control')).toBe('no-store');
+      });
     });
   });
 

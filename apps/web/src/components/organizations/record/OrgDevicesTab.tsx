@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import DeviceList, { type Device, type DeviceStatus } from '@/components/devices/DeviceList';
+import { DeviceListView } from '@/components/devices/list/DeviceListView';
+import { ORG_DEVICES_LIST_ID } from '@/components/devices/list/legacyStorage';
+import { useDeviceListPreview } from '@/components/devices/list/useDeviceListPreview';
+import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { ORG_TAB_COLUMN_PRESET, readColumnVisibility } from '@/components/devices/columnVisibility';
 import { navigateTo } from '@/lib/navigation';
 import { fetchAllPages } from '@/lib/fetchAllPages';
@@ -51,7 +55,7 @@ const STATUS_OPTIONS: DeviceStatus[] = [
  * `nextCursor` says rows were left behind, and the notice hands off to the
  * fleet page in this org's workspace, which walks every page.
  */
-export default function OrgDevicesTab({ orgId, orgName, orgFetch }: OrgDevicesTabProps) {
+function LegacyOrgDevicesTab({ orgId, orgName, orgFetch }: OrgDevicesTabProps) {
   const { t } = useTranslation('organizations');
   const { can } = usePermissions();
   // Same gate as the fleet page's "Install agent": the enrol flow mints an
@@ -320,4 +324,76 @@ export default function OrgDevicesTab({ orgId, orgName, orgFetch }: OrgDevicesTa
       )}
     </div>
   );
+}
+
+/**
+ * Leaving the record for the fleet page works in the ambient org, so switch to
+ * this one first — or, when the workspace already is this org, just go.
+ */
+function useSwitchToOrg(orgId: string, orgName: string) {
+  const { t } = useTranslation('organizations');
+  return (destination: string) => {
+    if (useOrgStore.getState().currentOrgId === orgId) {
+      void navigateTo(destination);
+      return;
+    }
+    void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName }), destination);
+  };
+}
+
+/** The tab on the shared device list: it reads its own rows, pinned to this org. */
+function PreviewOrgDevicesTab({ orgId, orgName }: Pick<OrgDevicesTabProps, 'orgId' | 'orgName'>) {
+  const { t } = useTranslation('organizations');
+  const { can } = usePermissions();
+  const canAddDevice = can('organizations', 'write');
+  const switchTo = useSwitchToOrg(orgId, orgName);
+  return (
+    <div data-testid="org-devices-tab" className="space-y-4">
+      <DeviceListView
+        listId={ORG_DEVICES_LIST_ID}
+        hashPrefix="devices"
+        context={{ scope: 'org', orgId }}
+        defaultColumns={ORG_TAB_COLUMN_PRESET.defaultVisible}
+        handlers={{}}
+        messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+        testId="org-devices-list-v2"
+        emptyState={
+          <div
+            data-testid="org-devices-empty"
+            className="flex flex-col items-start gap-3 p-6 text-sm"
+          >
+            <p className="text-muted-foreground">{t('orgRecord.devices.noneEnrolled', { orgName })}</p>
+            {canAddDevice && (
+              <button
+                type="button"
+                data-testid="org-devices-add"
+                onClick={() => switchTo('/devices#add-device')}
+                className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                {t('orgRecord.devices.addDevice')}
+              </button>
+            )}
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * The organization record's Devices tab: the shared device list when the
+ * `device_list_v2` preview is on, otherwise the list above. Nothing is read
+ * until the preview answer is known.
+ */
+export default function OrgDevicesTab(props: OrgDevicesTabProps) {
+  const preview = useDeviceListPreview();
+  if (!preview.settled) {
+    return (
+      <div data-testid="org-devices-loading" className="flex items-center justify-center py-12">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+  if (preview.available) return <PreviewOrgDevicesTab orgId={props.orgId} orgName={props.orgName} />;
+  return <LegacyOrgDevicesTab {...props} />;
 }

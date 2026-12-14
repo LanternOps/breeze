@@ -33,6 +33,15 @@ const {
 // #8973 W4: moved tickets re-resolve their business calendar; the real read
 // runs in businessCalendarDeviceMove.integration.test.ts. The tx stub here
 // does not model that select, so the helper is a no-op in this suite.
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../../services/businessCalendars/reresolve', () => ({
   reresolveMovedTicketCalendars: vi.fn(async () => 0),
   calendarPatchForOrgMove: vi.fn(async () => ({})),
@@ -805,6 +814,8 @@ describe('POST /devices/:id/move-org', () => {
         'security_agent_device_status',
         'device_oem_update_status',
         'device_oem_policy_side',
+        'device_volume_usage_daily',
+        'device_volumes',
         'device_wake_attempts',
         'device_wake_status',
       ]);
@@ -1569,6 +1580,31 @@ describe('POST /devices/:id/move-org', () => {
         expect(row.details).not.toHaveProperty('alertChildRewrite');
       }
     });
+
+    it('#12491: names the removed config policy assignments on the source row and only counts them on the target row', async () => {
+      const removed = [{ assignmentId: 'a1', policyId: 'p1', policyName: 'Source org policy' }];
+      executeResultFor = (text) => (text.startsWith('DELETE FROM config_policy_assignments') ? removed : null);
+      await moveDevice();
+
+      const auditRows = vi.mocked(writeRouteAudit).mock.calls.map((call) => call[1] as any);
+      const sourceRow = auditRows.find((row) => row.orgId === SOURCE_ORG);
+      const targetRow = auditRows.find((row) => row.orgId === TARGET_ORG);
+      expect(sourceRow.details.removedConfigPolicyAssignments).toEqual(removed);
+      expect(sourceRow.details).not.toHaveProperty('removedConfigPolicyAssignmentCount');
+      expect(targetRow.details.removedConfigPolicyAssignmentCount).toBe(1);
+      expect(targetRow.details).not.toHaveProperty('removedConfigPolicyAssignments');
+    });
+
+    it('#12491: omits the removed-assignments field when the move removed none', async () => {
+      await moveDevice();
+
+      const auditRows = vi.mocked(writeRouteAudit).mock.calls.map((call) => call[1] as any);
+      expect(auditRows).toHaveLength(2);
+      for (const row of auditRows) {
+        expect(row.details).not.toHaveProperty('removedConfigPolicyAssignments');
+        expect(row.details).not.toHaveProperty('removedConfigPolicyAssignmentCount');
+      }
+    });
   });
 
   describe('PAM ownership move guard', () => {
@@ -1609,7 +1645,7 @@ describe('POST /devices/:id/move-org', () => {
       // ordering asserted below — assert it explicitly rather than folding it
       // into the positional slice.
       expect(statements[0]).toBe(
-        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
+        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
       );
       // #7900 W02 — the source org's ticket_links advisory lock, SHARED, is
       // the second statement: before any row lock (services/ticketLinkLock.ts).
@@ -1717,6 +1753,10 @@ describe('POST /devices/:id/move-org', () => {
       const discoveryPinDetach = collapseStmt(statements[15]!);
       expect(discoveryPinDetach).toContain('UPDATE discovery_profiles SET pinned_device_id = NULL');
       expect(discoveryPinDetach).toMatch(/AND org_id =/);
+      // Device first, then the discovered assets linking it
+      // (services/deviceAssetLockOrder.ts): nothing locks an asset before the
+      // device row.
+      expect(statements.slice(0, 16).some((s) => s.includes('discovered_assets'))).toBe(false);
       expect(statements[16]).toBe('SELECT devices FOR update');
       expect(collapseStmt(statements[17]!)).toContain('SELECT requester_binding_id, target_binding_id FROM caller_verifications');
       expect(collapseStmt(statements[18]!)).toContain('UPDATE caller_verifications');
@@ -1747,7 +1787,27 @@ describe('POST /devices/:id/move-org', () => {
       expect(collapseStmt(statements[24]!)).toContain(`WHERE alert_id IN (SELECT id FROM alerts WHERE device_id = ${DEVICE_ID}::uuid AND topology_site_id IS NULL)`);
       expect(collapseStmt(statements[24]!)).toContain('partner_id IS DISTINCT FROM');
       expect(collapseStmt(statements[25]!)).toContain('WITH moving_mappings AS MATERIALIZED');
-      expect(statements[26]).toBe('UPDATE devices');
+      // #12491: device-level assignments of policies that cannot own a device
+      // in the target org go immediately before the flip, because
+      // config_policy_assignments_target_owner_fk checks at the end of it.
+      const policyAssignmentDelete = collapseStmt(statements[26]!);
+      expect(policyAssignmentDelete).toContain('DELETE FROM config_policy_assignments a USING configuration_policies p');
+      expect(policyAssignmentDelete).toContain(`AND a.level = 'device' AND a.target_id = ${DEVICE_ID}::uuid`);
+      expect(policyAssignmentDelete).toContain(`p.org_id <> ${TARGET_ORG}::uuid`);
+      expect(policyAssignmentDelete).toContain(
+        `OR p.org_id IS NULL AND p.partner_id IS DISTINCT FROM (SELECT partner_id FROM organizations WHERE id = ${TARGET_ORG}::uuid)`,
+      );
+      expect(statements[27]).toBe('UPDATE devices');
+      // The source org's asset links to the device are cleared after the flip,
+      // in ONE statement that locks the linked assets in ascending id and reads
+      // the asset table by the link column once.
+      const assetStatements = statements.map(collapseStmt).filter((s) => s.includes('discovered_assets'));
+      expect(assetStatements).toHaveLength(1);
+      const linkClear = assetStatements[0]!;
+      expect(statements.map(collapseStmt).indexOf(linkClear)).toBeGreaterThan(27);
+      expect(linkClear).toMatch(
+        /^WITH linked AS MATERIALIZED \( SELECT id FROM discovered_assets WHERE linked_device_id = \S+ AND org_id <> \S+ ORDER BY id FOR UPDATE \) UPDATE discovered_assets SET linked_device_id = NULL, link_source = NULL, updated_at = now\(\) FROM linked WHERE discovered_assets\.id = linked\.id$/,
+      );
       expect(pamGuardMock).toHaveBeenCalledWith(expect.anything(), {
         deviceId: DEVICE_ID,
         sourceOrgId: SOURCE_ORG,
@@ -1785,7 +1845,7 @@ describe('POST /devices/:id/move-org', () => {
       expect(response.status).toBe(200);
       expect(statements.shift()).toContain('FROM device_network_isolations');
       expect(statements[0]).toBe(
-        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
+        'SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED',
       );
       expect(statements.some((s) => /SET CONSTRAINTS ALL/i.test(s))).toBe(false);
     });
@@ -1999,6 +2059,7 @@ describe('POST /devices/:id/move-org', () => {
       const timeEntriesIdx = idx('UPDATE time_entries ');
       const partsIdx = idx('UPDATE ticket_parts ');
       const linksIdx = idx('UPDATE ticket_alert_links ');
+      const requestsIdx = idx('UPDATE assist_requests ');
       const attachmentsIdx = idx('UPDATE ticket_attachments ');
 
       // Every index must be found first: findIndex returns -1 for a missing
@@ -2007,6 +2068,7 @@ describe('POST /devices/:id/move-org', () => {
       expect(timeEntriesIdx, 'the time_entries rewrite went missing').toBeGreaterThanOrEqual(0);
       expect(partsIdx, 'the ticket_parts rewrite went missing').toBeGreaterThanOrEqual(0);
       expect(linksIdx, 'the ticket_alert_links rewrite went missing').toBeGreaterThanOrEqual(0);
+      expect(requestsIdx).toBeGreaterThanOrEqual(0);
       expect(attachmentsIdx, 'the ticket_attachments rewrite went missing').toBeGreaterThanOrEqual(0);
 
       // Pairwise, matching the idiom already used for the tickets/time_entries
@@ -2014,7 +2076,8 @@ describe('POST /devices/:id/move-org', () => {
       // ticket_attachments, the same order moveTicketOrg uses (#4657).
       expect(timeEntriesIdx, 'time_entries must precede ticket_parts').toBeLessThan(partsIdx);
       expect(partsIdx, 'ticket_parts must precede ticket_alert_links (#4657)').toBeLessThan(linksIdx);
-      expect(linksIdx, 'ticket_alert_links must precede ticket_attachments').toBeLessThan(attachmentsIdx);
+      expect(linksIdx).toBeLessThan(requestsIdx);
+      expect(requestsIdx).toBeLessThan(attachmentsIdx);
     });
 
     it('409s with code + details when the guard blocks — no Sentry capture, no failed-move audit, no WS disconnect', async () => {
@@ -2546,6 +2609,69 @@ describe('POST /devices/:id/move-org', () => {
       expect(res.status).toBe(503);
       expect(validateStepUpGrant).not.toHaveBeenCalled();
       expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The move transaction ends in a detected deadlock on its first `n`
+     * attempts: the engine runs (and consumes the grant), then the attempt is
+     * rolled back with SQLSTATE 40P01, as Postgres does to a deadlock victim.
+     */
+    function deadlockFirstAttempts(n: number) {
+      let attempts = 0;
+      const attempt = async (...args: Parameters<typeof db.transaction>) => {
+        attempts += 1;
+        // A fresh transaction recorder per attempt (it replaces the mock), as
+        // each real attempt is a new savepoint.
+        rigTransactionSuccess();
+        const fresh = vi.mocked(db.transaction).getMockImplementation()! as (...a: unknown[]) => Promise<unknown>;
+        vi.mocked(db.transaction).mockImplementation(attempt as never);
+        const result = await fresh(...args);
+        if (attempts <= n) throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+        return result;
+      };
+      vi.mocked(db.transaction).mockImplementation(attempt as never);
+      return () => attempts;
+    }
+
+    it('retries a move that lost a deadlock and commits it, consuming the grant once', async () => {
+      rigMove();
+      const attempts = deadlockFirstAttempts(1);
+      const res = await move();
+      expect(res.status).toBe(200);
+      expect(attempts()).toBe(2);
+      // The actor is re-checked in every attempt; the single-use grant is spent once.
+      expect(lockActorAssurance).toHaveBeenCalledTimes(2);
+      expect(consumeStepUpGrant).toHaveBeenCalledTimes(1);
+      // Post-commit work and audit run once, for the attempt that committed.
+      expect(schedulePeripheralPolicyDeviceMock).toHaveBeenCalledTimes(1);
+      expect(requestDeviceGroupReevaluationAfterCommitMock).toHaveBeenCalledTimes(1);
+      const actions = vi.mocked(writeRouteAudit).mock.calls.map((c) => c[1].action);
+      expect(actions.sort()).toEqual(['device.move_org.source', 'device.move_org.target']);
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+    });
+
+    it('answers the busy conflict, not a 500, when every attempt loses a deadlock', async () => {
+      rigMove();
+      const attempts = deadlockFirstAttempts(Number.POSITIVE_INFINITY);
+      const res = await move();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'Device is busy: another operation is currently modifying it. Try again in a moment.',
+      });
+      expect(attempts()).toBe(3);
+      expect(consumeStepUpGrant).toHaveBeenCalledTimes(1);
+      expect(schedulePeripheralPolicyDeviceMock).not.toHaveBeenCalled();
+      expect(disconnectAgent).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+      expect(vi.mocked(writeRouteAudit).mock.calls.map((c) => c[1].action)).toEqual([]);
+    });
+
+    it('does not retry a move that failed for another reason', async () => {
+      rigMove();
+      rigTransactionSuccess(undefined, Object.assign(new Error('other check'), { code: '23514', constraint_name: 'some_other_constraint' }));
+      const res = await move();
+      expect(res.status).toBe(500);
+      expect(vi.mocked(db.transaction)).toHaveBeenCalledTimes(1);
     });
 
     it('moves with a valid grant: locks the actor, consumes with the exact binding BEFORE the org locks, and audits stepUp: grant', async () => {

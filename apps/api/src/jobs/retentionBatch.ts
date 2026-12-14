@@ -41,12 +41,15 @@
  * A new retention target ships counting, not deleting (#4342): its
  * `<NAME>_RETENTION_ENFORCE` flag defaults to false, so the job publishes how
  * many rows it WOULD remove and an operator reads that before turning deletion
- * on. `countEligibleRows` is that count. It is capped at `cap + 1` rows
+ * on. Four operational-telemetry targets have since moved to enforce by
+ * default (`RETENTION_ENFORCE_BY_DEFAULT_FLAGS` in `config/validate.ts`,
+ * pinned by `retentionEnforceDefaults.test.ts`). `countEligibleRows` is that count. It is capped at `cap + 1` rows
  * (`SELECT count(*) FROM (SELECT 1 … LIMIT cap + 1)`), so a multi-year backlog
  * never turns a nightly report into a full-table count; the caller passes the
  * same `batchSize * maxBatches` an enforce run could remove, so "capped" means
  * "one enforce run would not drain this". `retentionEnforceFromEnv`
- * reads the flag, and only an explicit `true`/`1` enforces.
+ * reads the flag: unset or empty takes the code default, `true`/`1` enforces,
+ * `false`/`0` reports, and anything else reports with a warning.
  *
  * The row cap bounds how many rows match, not how long finding them takes: a
  * predicate with no supporting index can visit far more rows than it returns.
@@ -138,6 +141,47 @@ export function resolveRetentionDays(
     );
   }
   return Math.min(maxDays, Math.max(1, chosen));
+}
+
+/**
+ * The longest window a cutoff is computed for: 1,000 years.
+ *
+ * Not a policy cap. No row the product holds is older than this, so a cutoff
+ * this far back deletes exactly the rows a longer window would (none). It
+ * exists because a cutoff must stay a valid date: past about 100 million days
+ * `new Date(...)` is invalid and `toISOString()` throws, and Postgres rejects
+ * years before 4713 BC. A sweeper whose job may lengthen its window passes
+ * `Math.max(serverDays, REPRESENTABLE_RETENTION_DAYS)` as the cap.
+ */
+export const REPRESENTABLE_RETENTION_DAYS = 365_000;
+
+/**
+ * The retention window a sweeper uses for one queued job.
+ *
+ * The window belongs to the server (its env knob or code default, already
+ * resolved into `serverDays`), not to the job: the scheduler enqueues the
+ * server value, and a job that asks for a SHORTER window, or for zero, a
+ * negative or a non-numeric value, gets the server window. A job may ask for
+ * a LONGER window (keeping more is always safe), capped at `maxDays`.
+ */
+export function jobRetentionDays(requested: unknown, serverDays: number, maxDays: number): number {
+  // A numeric string reads as resolveRetentionDays reads it, so a job that
+  // passed one keeps the window it had before this helper existed.
+  const value = typeof requested === 'string' ? Number.parseInt(requested, 10) : requested;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return serverDays;
+  const days = Math.trunc(value);
+  return days > serverDays ? Math.min(days, maxDays) : serverDays;
+}
+
+/**
+ * A batch bound (`batchSize` or `maxBatches`) for one queued job: the server
+ * value, or a smaller positive integer the job asks for. A job can make a run
+ * smaller, never larger.
+ */
+export function jobBatchBound(requested: unknown, serverValue: number): number {
+  if (typeof requested !== 'number' || !Number.isFinite(requested)) return serverValue;
+  const value = Math.trunc(requested);
+  return value >= 1 ? Math.min(value, serverValue) : serverValue;
 }
 
 /**
@@ -505,6 +549,22 @@ export function warnOnRetentionBacklog(
     // Never let the reporter take down the sweep that just succeeded.
     console.warn(`${logPrefix} Failed to report retention backlog to Sentry:`, err);
   }
+}
+
+/**
+ * Position of the next run in a bounded follow-up chain, or `null` when the
+ * chain has reached `maxFollowUps` and the remainder waits for the next
+ * scheduled run.
+ *
+ * A sweeper that reports `hasMore` may queue one follow-up of itself; each
+ * follow-up carries only its position (`followUp`), and the scheduled run is
+ * position 0. Anything that is not a non-negative integer counts as 0, so a
+ * malformed payload starts a fresh, bounded chain rather than an endless one.
+ */
+export function nextRetentionFollowUp(raw: unknown, maxFollowUps: number): number | null {
+  const position = typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : 0;
+  if (position >= maxFollowUps) return null;
+  return position + 1;
 }
 
 /** Test-only: the capture throttle is module state and must not leak across tests. */

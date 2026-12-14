@@ -22,6 +22,11 @@ import {
   settleDesktopStreamStart,
 } from './desktopWs';
 import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
+import {
+  noteTunnelAgentDisconnected,
+  noteTunnelAgentReconnected,
+  releaseTunnelRelayState,
+} from './tunnelRelayState';
 import type { DiscoveredHostResult, DeviceAdjacency } from '../jobs/discoveryWorker';
 import { verifiedNetworkSchema, type VerifiedNetwork } from '@breeze/shared';
 import { lockSitesForNetworkGate } from '../services/learnedNetworks/siteLock';
@@ -34,7 +39,7 @@ import { enqueueMonitorCheckResult, recordMonitorCheckResult, type MonitorCheckR
 import { transitionDeviceOffline } from '../jobs/offlineDetector';
 import { getRedis, isRedisAvailable } from '../services/redis';
 import { isIP } from 'node:net';
-import { processDeviceIPHistoryUpdate } from '../services/deviceIpHistory';
+import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../services/deviceIpHistory';
 import { processBackupVerificationResult } from './backup/verificationService';
 import { applyBackupCommandResultToJob } from '../services/backupResultPersistence';
 import {
@@ -55,6 +60,7 @@ import { applyCommandProgress } from '../services/commandProgress';
 import { backupCommandResultSchema } from './backup/resultSchemas';
 import { describeZodIssues } from '../lib/zodIssues';
 import { matchRoleScopedAgentTokenHash, suspendAgentToken, type AgentCredentialRole } from '../middleware/agentAuth';
+import { PARKED_DEVICE_REFUSAL, PARKED_REFUSAL_HEADER } from '../middleware/agentAuthParked';
 import { AGENT_TOKEN_SUSPEND_REASON } from '../services/agentTokenSuspension';
 import {
   enforceAgentCertificateBinding,
@@ -66,6 +72,7 @@ import {
   checkDeviceTenantState,
   checkDeviceTokenSuspension,
 } from '../middleware/deviceCredentialLifecycle';
+import { agentTenantStateFromRow, isTenantStateActive } from '../services/tenantStatus';
 import { agentAuthNegativeCache, type AgentAuthTerminalRejection } from '../middleware/agentAuthNegativeCache';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { isParkedDeliverableCommandType } from '../services/unassignedPool/deliveryEligibility';
@@ -115,6 +122,7 @@ import {
   reconcileSoftwareInstallResult,
 } from '../services/softwareDeploymentResult';
 import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
+import { BoundedTtlMap } from '../utils/boundedTtlMap';
 import {
   commandResultSchema as baseCommandResultSchema,
   commandResultResultByteLength,
@@ -140,6 +148,7 @@ import {
   type CommandCallerIncarnation,
 } from '../services/commandIncarnation';
 import { updateOwnDeviceRow, type OwnDeviceRowIdentity } from '../services/agentOwnDeviceRow';
+import { previousDeviceStatus, requestStatusTransitionReevaluation } from '../jobs/deviceGroupJobs';
 import { recordAgentCredentialUse } from '../services/agentCredentialUse';
 import { markCommandResultProcessingFailed } from '../services/commandResultProcessingFailure';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../services/commandTypes';
@@ -160,6 +169,13 @@ import { partnerTrustMode } from '../config/partnerTrustMode';
 import type { PartnerTrustState } from '../db/schema/orgs';
 import type { AgentEvictCloseCode } from '../services/agentCommandRelayEvict';
 import {
+  databaseTimeUpperBound,
+  type DatabaseClockReading,
+  type OneShotBinding,
+  type OneShotNotSentReason,
+  type OneShotWriteOutcome,
+} from '../services/agentCommandOneShot';
+import {
   evaluateCapability,
   isLifecycleCommand,
   loadTrustState,
@@ -172,6 +188,7 @@ import {
   type DesktopIceCandidateRelayFrame,
 } from '../services/remoteDesktopIceTrickle';
 import { beginAgentUpdateStatusWrite, finishAgentUpdateStatusWrite } from '../services/agentUpdateStatusCoalescer';
+import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { recordAgentWsCredentialClose, recordAgentWsCredentialRecheck } from '../services/agentWsCredentialMetrics';
@@ -188,6 +205,12 @@ export const AGENT_WS_CAPABILITIES = [
   // advertised. Literal for the same reason as above; the agentWs test pins it
   // to DESKTOP_ICE_TRICKLE_CAPABILITY.
   'desktop_ice_trickle',
+  // #12796: desktopCommandResultSchema declares result.consentRenderer, so an
+  // agent may put it on a consent result. That object is .strict(): an API
+  // without the field drops the whole result, which is why agents send it only
+  // when this is advertised. Pinned to consentRendererCapability in
+  // agent/internal/heartbeat/consent_gate.go.
+  'consent_renderer',
 ] as const;
 
 declare module 'hono' {
@@ -476,7 +499,11 @@ function initializeAgentCredentialSubscription(): Promise<void> {
   const redis = getRedis();
   if (!redis || typeof redis.duplicate !== 'function') return Promise.resolve();
 
-  const subscriber = redis.duplicate({ connectionName: 'breeze:agent-ws:credential-revocation' });
+  // Allow resubscription to wait for Redis recovery beyond the request deadline.
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-ws:credential-revocation',
+    commandTimeout: undefined,
+  });
   agentCredentialSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === AGENT_CREDENTIAL_REVOKED_CHANNEL) {
@@ -596,7 +623,11 @@ function initializePartnerTrustSubscription(): Promise<void> {
   const redis = getRedis();
   if (!redis || typeof redis.duplicate !== 'function') return Promise.resolve();
 
-  const subscriber = redis.duplicate({ connectionName: 'breeze:agent-ws:partner-trust' });
+  // Allow resubscription to wait for Redis recovery beyond the request deadline.
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-ws:partner-trust',
+    commandTimeout: undefined,
+  });
   partnerTrustSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === PARTNER_TRUST_CHANGED_CHANNEL) {
@@ -1085,7 +1116,7 @@ type AgentDbContext = {
 
 type AgentTokenValidation =
   | { ok: true; ctx: AgentDbContext }
-  | { ok: false; reason: 'unauthorized' | 're_enrollment_required' };
+  | { ok: false; reason: 'unauthorized' | 're_enrollment_required' | 'pending_assignment' };
 
 // Finding #8: WS command-result ingest has no Hono request context. The
 // header-less shim returns undefined for all client-IP/user-agent headers, so
@@ -1100,7 +1131,8 @@ const WS_AUDIT_REQUEST = requestLikeFromSnapshot({});
  *
  * - `denied`: a definitive negative — a missing row when a token hash was
  *   supplied, a contained/decommissioned status, a suspended token, a holding
- *   org, or a hash that no longer matches the agent role. An admin reset or
+ *   org, a tenant that is no longer active (the upgrade's tenant rule, read in
+ *   this same query), or a hash that no longer matches the agent role. An admin reset or
  *   in-place re-enrollment therefore takes effect through the cluster
  *   revocation signal or the socket's database-validation lease.
  * - `unknown`: the question could not be answered (query error,
@@ -1156,6 +1188,14 @@ export async function isAgentDeviceStillAuthorized(
             pendingTokenExpiresAt: devices.pendingTokenExpiresAt,
             // The device's org type, for the holding-org refusal below.
             orgType: sql<string | null>`(SELECT o.type FROM organizations o WHERE o.id = ${devices.orgId})`,
+            // The tenant's status, for the rule the connection upgrade applies
+            // (below). NULL when the organization or partner row is missing.
+            // The outer column is nested in sql`` so it keeps its table
+            // qualifier in this single-table selection.
+            orgStatus: sql<string | null>`(SELECT o.status::text FROM organizations o WHERE o.id = ${sql`${devices.orgId}`})`,
+            orgDeletedAt: sql<string | null>`(SELECT o.deleted_at FROM organizations o WHERE o.id = ${sql`${devices.orgId}`})`,
+            partnerStatus: sql<string | null>`(SELECT p.status::text FROM organizations o JOIN partners p ON p.id = o.partner_id WHERE o.id = ${sql`${devices.orgId}`})`,
+            partnerDeletedAt: sql<string | null>`(SELECT p.deleted_at FROM organizations o JOIN partners p ON p.id = o.partner_id WHERE o.id = ${sql`${devices.orgId}`})`,
           })
           .from(devices)
           .where(eq(devices.agentId, agentId))
@@ -1182,6 +1222,12 @@ export async function isAgentDeviceStillAuthorized(
       });
       if (!match || match.role !== 'agent') return 'denied';
     }
+    // A socket stays open only while its tenant is active by the same rule
+    // the upgrade applies (validateAgentToken → checkDeviceTenantState):
+    // organization active or trial, not soft-deleted, under an active
+    // partner. A tenant that left active is a denial (4001), checked before
+    // the identity comparison.
+    if (!agentTenantStillActive(row)) return 'denied';
     if (identity && !agentSocketIdentityMatches(row, identity)) return 'identity_changed';
     return 'authorized';
   } catch (err) {
@@ -1214,6 +1260,22 @@ export function agentSocketIdentityMatches(
     && row.siteId === identity.siteId
     && row.partnerId === identity.partnerId
   );
+}
+
+/**
+ * The tenant half of the lease re-check. All four tenant columns must be
+ * present on the row: a row that lacks any of them is refused, never passed.
+ * A subquery that finds no row answers NULL, which the rule also refuses.
+ */
+function agentTenantStillActive(row: {
+  orgStatus?: string | null;
+  orgDeletedAt?: Date | string | null;
+  partnerStatus?: string | null;
+  partnerDeletedAt?: Date | string | null;
+}): boolean {
+  const { orgStatus, orgDeletedAt, partnerStatus, partnerDeletedAt } = row;
+  if ([orgStatus, orgDeletedAt, partnerStatus, partnerDeletedAt].some((v) => v === undefined)) return false;
+  return isTenantStateActive(agentTenantStateFromRow({ orgStatus, orgDeletedAt, partnerStatus, partnerDeletedAt }));
 }
 
 // Per-agent (one socket per agent) timestamp of the last "could not verify"
@@ -1422,9 +1484,17 @@ export async function validateAgentToken(
   // a draining tenant is refused above), so the upgrade is refused here — one
   // closed door instead of gating every push primitive on an open socket. The
   // agent keeps its REST heartbeat, which carries everything it may receive.
+  //
+  // #8318 D-1a: refused with its own reason, rendered as the REST parked
+  // refusal (403 device_pending_assignment), so the agent can tell "waiting
+  // for assignment" from a credential failure and wait for assignment
+  // instead of redialing every minute. It reveals nothing new: every gate
+  // before this one (token, status, tenant) has passed, so the caller holds
+  // this device's valid credential, and the REST middleware already answers
+  // it with the same body. Not cached: an assignment admits the next dial.
   if (isUnassignedPoolOrgType(device.organizationType)) {
     console.warn('[agentWs] agent_ws_refused_pending_assignment', { agentId, deviceId: device.id });
-    return { ok: false, reason: 'unauthorized' };
+    return { ok: false, reason: 'pending_assignment' };
   }
 
   // Security remediation Wave 5, Task 6 — shared certificate/device binding
@@ -1490,7 +1560,7 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
     // #8318 §6.4: id + agent_id as the socket authenticated them, so a socket
     // of a superseded install matches 0 rows (updateOwnDeviceRow).
     // A savepoint, so this catch survives: every caller holds a context (#11225).
-    await withDbTransaction(() => updateOwnDeviceRow(
+    const [written] = await withDbTransaction(() => updateOwnDeviceRow(
       db,
       agent,
       {
@@ -1498,8 +1568,21 @@ async function updateDeviceStatus(agent: OwnDeviceRowIdentity, status: 'online' 
         lastSeenAt: new Date(),
         updatedAt: new Date()
       },
-      { where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]) },
+      {
+        where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+        returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+      },
     ));
+    // Groups whose rule uses `status`, after the caller's transaction commits;
+    // nothing when the device already had this status.
+    if (written) {
+      requestStatusTransitionReevaluation({
+        deviceId: agent.deviceId,
+        orgId: written.orgId,
+        from: written.previousStatus,
+        to: status,
+      });
+    }
   } catch (error) {
     console.error(`Failed to update device status for ${agent.agentId}:`, error);
   }
@@ -1571,16 +1654,18 @@ export async function processOrphanedCommandResult(
     const snmpDeviceId = expectation.targetId;
     try {
       if (result.status !== 'completed' || snmpData?.success === false) {
-        await recordSnmpPollFailure(snmpDeviceId, authenticatedDeviceId, result.error || 'SNMP poll failed');
+        await recordSnmpPollFailure(snmpDeviceId, authenticatedDeviceId, result.error || 'SNMP poll failed', result.commandId);
         return;
       }
       if (!snmpData?.deviceId || !Array.isArray(snmpData.metrics)) return;
       console.log(`[AgentWs] Processing SNMP poll result for device ${snmpDeviceId} from agent ${agentId}`);
       if (isRedisAvailable() || snmpData.metrics.length === 0) {
         const { snmpDevices } = await import('../db/schema');
+        // Only while this poll is the one pending for the device: a late
+        // result of an earlier poll does not touch a newer poll's status.
         await db.update(snmpDevices)
           .set({ lastError: null, lastErrorAt: null })
-          .where(eq(snmpDevices.id, snmpDeviceId));
+          .where(and(eq(snmpDevices.id, snmpDeviceId), eq(snmpDevices.pendingPollId, result.commandId)));
         if (snmpData.metrics.length === 0) return;
         // Exit the held org-scoped transaction context for the Redis
         // round-trips (#1105) — see the note on the monitor-result branch.
@@ -1602,7 +1687,7 @@ export async function processOrphanedCommandResult(
             lastError: null,
             lastErrorAt: null
           })
-          .where(eq(snmpDevices.id, snmpData.deviceId));
+          .where(and(eq(snmpDevices.id, snmpDeviceId), eq(snmpDevices.pendingPollId, result.commandId)));
       }
     } catch (err) {
       console.error(`[AgentWs] Failed to process SNMP poll results for ${agentId}:`, err);
@@ -1826,6 +1911,7 @@ export async function processOrphanedCommandResult(
           );
           return;
         }
+        releaseTunnelRelayState(tunnelId);
         await revokeViewerSession(tunnelId);
         console.warn(`[AgentWs] Tunnel ${tunnelId} open failed: ${result.error || result.stderr}`);
       } catch (err) {
@@ -1842,7 +1928,7 @@ export async function processOrphanedCommandResult(
         if (updated) {
           // Register ownership so agent binary frames are accepted
           // and early data can be buffered before the browser connects.
-          registerTunnelOwnership(tunnelId, agentId);
+          registerTunnelOwnership(tunnelId, agentId, updated.deviceId);
         } else {
           console.warn(
             `[AgentWs] Rejected tunnel ${tunnelId} open success from agent ${agentId}: ` +
@@ -1877,6 +1963,7 @@ export async function processOrphanedCommandResult(
         );
         return;
       }
+      releaseTunnelRelayState(tunnelId);
       await revokeViewerSession(tunnelId);
       console.log(`[AgentWs] Tunnel ${tunnelId} closed by agent${result.error ? ': ' + result.error : ''}`);
     } catch (err) {
@@ -3088,6 +3175,110 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     return runWithAgentOrgDbAccess(label, agentDb.orgId, agentDb.partnerId, fn);
   };
 
+  // `heartbeat` frames for this socket. The socket library does not await
+  // onMessage, so frames overlap; each write takes this device's row lock in
+  // an org transaction, so at most one runs and at most the newest one waits.
+  const heartbeatFrames = createLatestFrameRunner<{
+    message: z.infer<typeof heartbeatMessageSchema>;
+    ws: WSContext;
+  }>(async ({ message: heartbeatMessage, ws }) => {
+    // Finding #3 (defense-in-depth): the heartbeat's command-claim
+    // path used to re-verify containment on the device row it
+    // fetched. The claim is gone (#2407), but keep the sever so a
+    // socket that outlived a containment change (decommission,
+    // quarantine, token/tenant suspension) still drops on the next
+    // heartbeat instead of staying online. An indeterminate
+    // re-check (DB unavailable) proceeds: it is not a denial.
+    if (
+      agentDb.credentialTokenHash === undefined
+      && (await isAgentLifecycleDenied(agentId, 'heartbeat'))
+    ) {
+      console.warn(
+        `[AgentWs] Severing heartbeat socket for ${agentId}: device contained (decommissioned/quarantined/suspended).`
+      );
+      recordAgentWsCredentialClose('denied');
+      disconnectAgent(agentId, 4001, AGENT_CREDENTIAL_DENIED_CLOSE_REASON);
+      return;
+    }
+
+    // Daily new address-row budget: read before the org transaction and
+    // charged after it (services/deviceIpHistory.ts).
+    const ipHistoryNewRowsAllowed = (heartbeatMessage.ipHistoryUpdate?.changedIPs?.length ?? 0) > 0
+      ? await checkIpHistoryNewRowBudget(agentDb.deviceId)
+      : false;
+    let ipHistoryInsertedRows = 0;
+
+    // Update last seen timestamp
+    await runWithAgentDbAccess('agentWs.heartbeat', async () => {
+      await updateDeviceStatus(agentDb, 'online');
+      if (heartbeatMessage.ipHistoryUpdate) {
+        if (heartbeatMessage.ipHistoryUpdate.deviceId && heartbeatMessage.ipHistoryUpdate.deviceId !== agentDb.deviceId) {
+          console.warn(`[AgentWs] rejecting mismatched ipHistoryUpdate.deviceId from ${agentId}: sent=${heartbeatMessage.ipHistoryUpdate.deviceId} expected=${agentDb.deviceId}`);
+        } else {
+          try {
+            const ipResult = await processDeviceIPHistoryUpdate(
+              agentDb.deviceId,
+              agentDb.orgId,
+              heartbeatMessage.ipHistoryUpdate,
+              { newRowsAllowed: ipHistoryNewRowsAllowed },
+            );
+            ipHistoryInsertedRows = ipResult.insertedRows;
+          } catch (err) {
+            const errorCode = (err as Record<string, unknown>)?.code ?? 'UNKNOWN';
+            console.error(`[AgentWs] failed to process ip history (device=${agentDb.deviceId}, org=${agentDb.orgId}, dbError=${errorCode}):`, err);
+          }
+        }
+      }
+    });
+
+    await recordIpHistoryNewRows(agentDb.deviceId, ipHistoryInsertedRows);
+
+    // Pending commands are deliberately NOT claimed here (#2407).
+    // No shipped agent sends WS heartbeats (the agent heartbeats
+    // over HTTP), and the agent's readPump skips ID-less frames —
+    // heartbeat_ack included — so any commands embedded here would
+    // be silently dropped while their rows sat falsely marked
+    // 'sent'. `commands` stays in the ack, always empty, for
+    // wire-shape stability with the REST heartbeat response.
+
+    // Match the REST heartbeat: ship the active deployment trust
+    // keyset on every ack so WS-connected agents (re-)pin the same
+    // way REST-polling agents do. runOutsideDbContext is required
+    // because the WS handler runs inside a tenant-scoped DB
+    // context; the inner withSystemDbAccessContext in
+    // getActiveTrustKeyset would otherwise be short-circuited and
+    // RLS would return zero rows. Wrapped in try/catch so a
+    // transient trust-keyset failure never breaks the ack (#644).
+    //
+    // On failure we emit `manifestTrustKeys: []` to mirror the REST
+    // heartbeat handler in routes/agents/heartbeat.ts. The agent
+    // gates pin updates on `len(ManifestTrustKeys) > 0` (see
+    // agent/internal/heartbeat/heartbeat.go:2174), so empty and
+    // omission are equivalent on the wire — emitting `[]` keeps the
+    // two heartbeat paths byte-for-byte consistent and avoids
+    // wire-shape divergence between WS and REST.
+    let manifestTrustKeys: unknown[] = [];
+    try {
+      manifestTrustKeys = await runOutsideDbContext(() =>
+        getActiveTrustKeyset(),
+      );
+    } catch (err) {
+      console.error(
+        `[AgentWs] Failed to load manifest trust keyset for agentId=${agentId}:`,
+        err,
+      );
+      captureException(err);
+      manifestTrustKeys = [];
+    }
+
+    ws.send(JSON.stringify({
+      type: 'heartbeat_ack',
+      timestamp: Date.now(),
+      commands: [],
+      manifestTrustKeys,
+    }));
+  });
+
   // The delivery epoch this handler set owns, stamped when its socket is
   // installed. Zero until then, which never matches a live epoch.
   let socketEpoch = 0;
@@ -3311,6 +3502,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       });
       socketEpoch = installAgentSocketEpoch(agentId);
       void setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken });
+      // Tunnels survive a socket reconnect; a later drop starts a new grace.
+      noteTunnelAgentReconnected(agentId);
       console.log(`Agent ${agentId} connected via WebSocket. Active connections: ${activeConnections.size}`);
 
       // Update device status under tenant DB context. Pending commands are
@@ -3853,8 +4046,20 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
                         }
                       : {}),
                   },
-                  { where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]) },
+                  {
+                    where: notInArray(devices.status, [...TERMINAL_DEVICE_STATUSES]),
+                    returning: { orgId: devices.orgId, previousStatus: previousDeviceStatus() },
+                  },
                 );
+                if (flipped[0]) {
+                  // Groups whose rule uses `status`, after this transaction commits.
+                  requestStatusTransitionReevaluation({
+                    deviceId: agentDb.deviceId,
+                    orgId: flipped[0].orgId,
+                    from: flipped[0].previousStatus,
+                    to: 'updating',
+                  });
+                }
                 // Only a write that matched the row counts: a terminal-status
                 // row, or one a reattach / re-enroll handed to another
                 // install after this socket authenticated, recorded nothing,
@@ -4638,92 +4843,12 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
 
           case 'heartbeat':
             {
-              const heartbeatMessage = parsed.data as z.infer<typeof heartbeatMessageSchema>;
-
-              // Finding #3 (defense-in-depth): the heartbeat's command-claim
-              // path used to re-verify containment on the device row it
-              // fetched. The claim is gone (#2407), but keep the sever so a
-              // socket that outlived a containment change (decommission,
-              // quarantine, token/tenant suspension) still drops on the next
-              // heartbeat instead of staying online. An indeterminate
-              // re-check (DB unavailable) proceeds: it is not a denial.
-              if (
-                agentDb.credentialTokenHash === undefined
-                && (await isAgentLifecycleDenied(agentId, 'heartbeat'))
-              ) {
-                console.warn(
-                  `[AgentWs] Severing heartbeat socket for ${agentId}: device contained (decommissioned/quarantined/suspended).`
-                );
-                recordAgentWsCredentialClose('denied');
-                disconnectAgent(agentId, 4001, AGENT_CREDENTIAL_DENIED_CLOSE_REASON);
-                break;
-              }
-
-            // Update last seen timestamp
-              await runWithAgentDbAccess('agentWs.heartbeat', async () => {
-                await updateDeviceStatus(agentDb, 'online');
-                if (heartbeatMessage.ipHistoryUpdate) {
-                  if (heartbeatMessage.ipHistoryUpdate.deviceId && heartbeatMessage.ipHistoryUpdate.deviceId !== authenticatedAgent.deviceId) {
-                    console.warn(`[AgentWs] rejecting mismatched ipHistoryUpdate.deviceId from ${agentId}: sent=${heartbeatMessage.ipHistoryUpdate.deviceId} expected=${authenticatedAgent.deviceId}`);
-                  } else {
-                    try {
-                      await processDeviceIPHistoryUpdate(
-                        authenticatedAgent.deviceId,
-                        authenticatedAgent.orgId,
-                        heartbeatMessage.ipHistoryUpdate
-                      );
-                    } catch (err) {
-                      const errorCode = (err as Record<string, unknown>)?.code ?? 'UNKNOWN';
-                      console.error(`[AgentWs] failed to process ip history (device=${authenticatedAgent.deviceId}, org=${authenticatedAgent.orgId}, dbError=${errorCode}):`, err);
-                    }
-                  }
-                }
+              // One heartbeat write per socket at a time; frames that arrive
+              // meanwhile collapse into the newest (latestFrameRunner.ts).
+              await heartbeatFrames.submit({
+                message: parsed.data as z.infer<typeof heartbeatMessageSchema>,
+                ws,
               });
-
-              // Pending commands are deliberately NOT claimed here (#2407).
-              // No shipped agent sends WS heartbeats (the agent heartbeats
-              // over HTTP), and the agent's readPump skips ID-less frames —
-              // heartbeat_ack included — so any commands embedded here would
-              // be silently dropped while their rows sat falsely marked
-              // 'sent'. `commands` stays in the ack, always empty, for
-              // wire-shape stability with the REST heartbeat response.
-
-              // Match the REST heartbeat: ship the active deployment trust
-              // keyset on every ack so WS-connected agents (re-)pin the same
-              // way REST-polling agents do. runOutsideDbContext is required
-              // because the WS handler runs inside a tenant-scoped DB
-              // context; the inner withSystemDbAccessContext in
-              // getActiveTrustKeyset would otherwise be short-circuited and
-              // RLS would return zero rows. Wrapped in try/catch so a
-              // transient trust-keyset failure never breaks the ack (#644).
-              //
-              // On failure we emit `manifestTrustKeys: []` to mirror the REST
-              // heartbeat handler in routes/agents/heartbeat.ts. The agent
-              // gates pin updates on `len(ManifestTrustKeys) > 0` (see
-              // agent/internal/heartbeat/heartbeat.go:2174), so empty and
-              // omission are equivalent on the wire — emitting `[]` keeps the
-              // two heartbeat paths byte-for-byte consistent and avoids
-              // wire-shape divergence between WS and REST.
-              let manifestTrustKeys: unknown[] = [];
-              try {
-                manifestTrustKeys = await runOutsideDbContext(() =>
-                  getActiveTrustKeyset(),
-                );
-              } catch (err) {
-                console.error(
-                  `[AgentWs] Failed to load manifest trust keyset for agentId=${agentId}:`,
-                  err,
-                );
-                captureException(err);
-                manifestTrustKeys = [];
-              }
-
-              ws.send(JSON.stringify({
-                type: 'heartbeat_ack',
-                timestamp: Date.now(),
-                commands: [],
-                manifestTrustKeys,
-              }));
               break;
             }
 
@@ -4739,6 +4864,10 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     },
 
 onClose: async (_event: unknown, ws: WSContext) => {
+      // A heartbeat frame still waiting behind a running one must not mark
+      // the device online after this close marks it offline.
+      heartbeatFrames.close();
+
       // Clean up ping interval — but ONLY this ws's own ping state (Finding #4).
       // A superseded orphan closing must not clear the live (newer) socket's
       // ping state, so gate the delete on connection identity, mirroring the
@@ -4764,6 +4893,9 @@ onClose: async (_event: unknown, ws: WSContext) => {
           agentSocketEpochs.delete(agentId);
         }
         void clearAgentPresence(agentId, connectionToken);
+        // Tunnels not yet attached by a browser are released if the agent
+        // does not reconnect within the grace (routes/tunnelRelayState.ts).
+        noteTunnelAgentDisconnected(agentId);
         console.log(`Agent ${agentId} disconnected. Active connections: ${activeConnections.size}`);
 
         // Update device status to offline (but preserve 'updating' — let
@@ -4846,6 +4978,7 @@ if (activeConnections.get(agentId)?.ws === ws) {
           agentSocketEpochs.delete(agentId);
         }
         void clearAgentPresence(agentId, connectionToken);
+        noteTunnelAgentDisconnected(agentId);
       }
       // W08 / #9520: same admission gate as onClose.
       const releaseOfflineWrite = agentDb ? beginOfflineTransition('error') : null;
@@ -4965,7 +5098,8 @@ function inMemoryWsRateLimited(agentId: string): boolean {
   return false;
 }
 
-// Periodic cleanup of stale in-memory entries (only used when Redis is degraded)
+// Periodic cleanup of stale in-memory entries (only used when Redis is degraded).
+// Unref'd: a script that imports the route tree exits once its own work is done.
 setInterval(() => {
   const cutoff = Date.now() - WS_RATE_WINDOW_MS * 2;
   for (const [agentId, timestamps] of wsConnTimestamps) {
@@ -4973,21 +5107,86 @@ setInterval(() => {
       wsConnTimestamps.delete(agentId);
     }
   }
-}, 120_000);
+}, 120_000).unref();
 
 // H4: One-time deprecation warning per agent for missing Bearer header.
-// Long-lived agent WS reconnects often, so debounce per agent.
-const missingBearerWarnedAt = new Map<string, number>();
+// Long-lived agent WS reconnects often, so debounce per agent. The id comes
+// straight from the URL before any credential check, so the debounce state is
+// a fixed-size map with a time to live, and an id that does not look like an
+// agent id is never used as a key or written to the log.
 const MISSING_BEARER_WARN_DEBOUNCE_MS = 60 * 60 * 1000; // 1h
-function warnAgentMissingBearer(agentId: string) {
+export const MISSING_BEARER_WARN_MAX_TRACKED = 512;
+const MISSING_BEARER_WELL_FORMED_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MISSING_BEARER_MALFORMED_KEY = '\u0000malformed';
+const missingBearerWarnedAt = new BoundedTtlMap<string, true>({
+  maxEntries: MISSING_BEARER_WARN_MAX_TRACKED,
+  ttlMs: MISSING_BEARER_WARN_DEBOUNCE_MS,
+});
+// The map cap bounds memory but not log volume: a stream of distinct ids
+// evicts old entries and each new id would earn a line. So the lines written
+// per debounce period are capped at the same number, and the excess is
+// reported as one count line when the period ends (a timer, so the count does
+// not wait for a later warning). The cap is process-wide: once a period's
+// lines are spent, warnings about every agent appear only in that count, and
+// a suppressed id stays debounced for its full time to live.
+let missingBearerPeriodStartedAt = 0;
+let missingBearerLinesThisPeriod = 0;
+let missingBearerSuppressedThisPeriod = 0;
+let missingBearerCountTimer: ReturnType<typeof setTimeout> | null = null;
+function writeMissingBearerSuppressedCount(): void {
+  if (missingBearerCountTimer) {
+    clearTimeout(missingBearerCountTimer);
+    missingBearerCountTimer = null;
+  }
+  if (missingBearerSuppressedThisPeriod > 0) {
+    console.warn(
+      `[AgentWs] DEPRECATION: suppressed ${missingBearerSuppressedThisPeriod} further missing-Bearer warnings ` +
+      `in the last period (limit ${MISSING_BEARER_WARN_MAX_TRACKED} lines per hour).`
+    );
+  }
+  missingBearerSuppressedThisPeriod = 0;
+}
+function takeMissingBearerLineBudget(): boolean {
   const now = Date.now();
-  const last = missingBearerWarnedAt.get(agentId) ?? 0;
-  if (now - last < MISSING_BEARER_WARN_DEBOUNCE_MS) return;
-  missingBearerWarnedAt.set(agentId, now);
+  if (now - missingBearerPeriodStartedAt >= MISSING_BEARER_WARN_DEBOUNCE_MS) {
+    writeMissingBearerSuppressedCount();
+    missingBearerPeriodStartedAt = now;
+    missingBearerLinesThisPeriod = 0;
+  }
+  if (missingBearerLinesThisPeriod >= MISSING_BEARER_WARN_MAX_TRACKED) {
+    missingBearerSuppressedThisPeriod += 1;
+    if (!missingBearerCountTimer) {
+      const periodEndsIn = Math.max(0, missingBearerPeriodStartedAt + MISSING_BEARER_WARN_DEBOUNCE_MS - now);
+      missingBearerCountTimer = setTimeout(writeMissingBearerSuppressedCount, periodEndsIn);
+      missingBearerCountTimer.unref?.();
+    }
+    return false;
+  }
+  missingBearerLinesThisPeriod += 1;
+  return true;
+}
+function warnAgentMissingBearer(agentId: string) {
+  const wellFormed = MISSING_BEARER_WELL_FORMED_ID.test(agentId);
+  const key = wellFormed ? agentId : MISSING_BEARER_MALFORMED_KEY;
+  if (missingBearerWarnedAt.has(key)) return;
+  missingBearerWarnedAt.set(key, true);
+  if (!takeMissingBearerLineBudget()) return;
+  const who = wellFormed ? `agent ${agentId}` : 'an agent with a malformed id';
   console.warn(
-    `[AgentWs] DEPRECATION: agent ${agentId} attempted WS connection without Authorization: Bearer header. ` +
+    `[AgentWs] DEPRECATION: ${who} attempted WS connection without Authorization: Bearer header. ` +
     `Query-param token is no longer accepted. Update agent to send Bearer header (Go client already does as of v0.x).`
   );
+}
+export function __missingBearerWarnStateSizeForTests(): number {
+  return missingBearerWarnedAt.size;
+}
+export function __resetMissingBearerWarnStateForTests(): void {
+  if (missingBearerCountTimer) clearTimeout(missingBearerCountTimer);
+  missingBearerCountTimer = null;
+  missingBearerWarnedAt.clear();
+  missingBearerPeriodStartedAt = 0;
+  missingBearerLinesThisPeriod = 0;
+  missingBearerSuppressedThisPeriod = 0;
 }
 
 // H5: Strict Zod schemas for fast-path command_result messages. We reject
@@ -5146,8 +5345,8 @@ export const desktopCommandResultSchema = z.object({
     consentProtocol: z.number().int().min(1).max(2).optional(),
     // #10190 W06: which renderer asked (Breeze Assist, the native helper, or
     // the Linux daemon-drawn fallback), carried into the consent audit row.
-    // Accepted ahead of any agent that sends it: `result` is `.strict()`, so
-    // an agent may send it only once every API it talks to declares it. A
+    // `result` is `.strict()`, so agents send it only to an API that
+    // advertises the `consent_renderer` capability (AGENT_WS_CAPABILITIES). A
     // bounded token, NOT an enum: an unknown (future) renderer must never drop
     // the whole consent result; consentMarkerAuditDetails maps it to 'unknown'.
     consentRenderer: z.string().max(32).regex(/^[a-z0-9_]+$/).optional(),
@@ -5496,6 +5695,17 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
         if (result.reason === 're_enrollment_required') {
           return c.json({ error: 'Re-enrollment required', code: ERROR_CODES.RE_ENROLLMENT_REQUIRED }, 401);
         }
+        // #8318 D-1a: 403, not 401. The Go agent's WS client treats every
+        // non-101 answer alike (a refused dial, backed off; no auth monitor
+        // reads it), so the status changes nothing for an older agent, while
+        // the refusal lets a current one suspend its redials until assignment.
+        // On a real upgrade @hono/node-ws drops the body and keeps only the
+        // allow-listed headers, so the header is what reaches the agent; the
+        // body is for clients that see the response itself.
+        if (result.reason === 'pending_assignment') {
+          c.header(PARKED_REFUSAL_HEADER, PARKED_DEVICE_REFUSAL.error);
+          return c.json(PARKED_DEVICE_REFUSAL, 403);
+        }
         return c.json({ error: 'Unauthorized' }, 401);
       }
 
@@ -5566,15 +5776,27 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
     return false;
   }
 
+  if (commandSendRefusal(conn, command) !== null) return false;
+
+  return writeCommandFrame(agentId, conn, command);
+}
+
+/**
+ * The parked and partner-trust gates of a command write, shared by
+ * {@link sendCommandToAgent} and {@link sendCommandToAgentOnce} so the two can
+ * never drift. `null` admits the write. In shadow trust mode an untrusted
+ * connection is admitted and a capability evaluation is fired, as before.
+ */
+function commandSendRefusal(conn: ActiveAgentConnection, command: AgentCommand): 'parked' | 'untrusted' | null {
   // A device parked in a holding org receives lifecycle removal only. Checked
   // before trust: no trust state makes other work deliverable to it.
   if (conn.parked && !isParkedDeliverableCommandType(command.type)) {
-    return false;
+    return 'parked';
   }
 
   const mode = partnerTrustMode();
   if (mode !== 'off' && conn.trustState !== 'trusted' && !isLifecycleCommand(command.type)) {
-    if (mode === 'enforce') return false;
+    if (mode === 'enforce') return 'untrusted';
     if (conn.partnerId) {
       void evaluateCapability('device_execute', {
         partnerId: conn.partnerId,
@@ -5583,7 +5805,15 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
       });
     }
   }
+  return null;
+}
 
+/**
+ * Write one command frame to `conn`. `false` when `ws.send` (or the
+ * expectation record after it) threw: the socket is evicted, and the frame
+ * may have been partly written.
+ */
+function writeCommandFrame(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): boolean {
   try {
     const json = JSON.stringify(command);
     // Send command directly - agent expects {id, type, payload} at top level
@@ -5595,6 +5825,58 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
     evictAgentSocket(agentId);
     return false;
   }
+}
+
+/**
+ * The one-shot guarded write (#12956 W03b, D6, B20). Only
+ * services/agentCommandRelay.ts's `dispatchClaimedCommandOnce` and the
+ * `relay-send-once` consumer call it (oneShotDelivery.contract.test.ts).
+ *
+ * Every check runs synchronously, against the live connection record,
+ * immediately before the write, with nothing awaited in between (the model is
+ * {@link disconnectAgentConnection}): the connection exists, it is the bound
+ * one (`connectionToken`), the bound deadline has not passed by database
+ * time, it passes the same parked and trust gates as
+ * {@link sendCommandToAgent}, and, stricter than those gates in every
+ * partner-trust mode, its trust state is `trusted`. A failed check is
+ * `not_sent` and nothing is written. The binding is never replaced: no
+ * fallback to another connection or to `sendCommandToAgent`. (The callers
+ * read the presence lease before this, only to refuse a binding whose lease
+ * has moved: services/agentCommandOneShotGuard.ts.)
+ *
+ * A throw from `ws.send` is `could_not_confirm` (a partial write may have
+ * happened), with the same eviction `sendCommandToAgent` applies.
+ *
+ * The deadline is database time. `clock` is one reading of the database clock
+ * the caller took before calling; the check bounds database time NOW by that
+ * reading plus the local monotonic time elapsed since the read was issued
+ * (`databaseTimeUpperBound`), so this process's wall clock never decides it.
+ *
+ * Unlike `sendCommandToAgent`, a `stop_desktop` does not cut the desktop relay
+ * here: no one-shot sender sends one.
+ */
+export function sendCommandToAgentOnce(
+  binding: OneShotBinding,
+  command: AgentCommand,
+  clock: DatabaseClockReading,
+): OneShotWriteOutcome {
+  assertSocketLocalDispatchAllowed('sendCommandToAgentOnce');
+  const notSent = (reason: OneShotNotSentReason): OneShotWriteOutcome => ({ outcome: 'not_sent', reason });
+  const conn = activeConnections.get(binding.agentId);
+  if (!conn) return notSent('no_connection');
+  if (conn.connectionToken !== binding.connectionToken) return notSent('token_mismatch');
+  if (!(databaseTimeUpperBound(clock) < binding.deadlineAt)) return notSent('deadline_passed');
+  // Stricter than the shared gate, in every partner-trust mode: an unattended
+  // action is written only to a socket whose trust state is `trusted`. A
+  // healthy agent's socket is: mode off opens every socket `trusted`, and
+  // shadow and enforce carry the partner's state. Checked before the shared
+  // gate, so a refused one-shot fires no shadow-mode capability evaluation.
+  if (conn.trustState !== 'trusted') return notSent('untrusted');
+  const refusal = commandSendRefusal(conn, command);
+  if (refusal !== null) return notSent(refusal);
+  return writeCommandFrame(binding.agentId, conn, command)
+    ? { outcome: 'written' }
+    : { outcome: 'could_not_confirm', reason: 'write_threw' };
 }
 
 /**

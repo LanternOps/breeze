@@ -5,12 +5,12 @@
  * removed to inherit. Default rows cannot be reordered; their channels may be
  * emptied to mean inbox only). One body, two callers.
  */
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { escalationPolicies, notificationRoutingRules } from '../../db/schema';
+import { escalationPolicies, notificationChannels, notificationRoutingRules, organizations } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../siteCeilingAccess';
-import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../partnerWideAccess';
+import { canManagePartnerWidePolicies, canReadPartnerWideRows, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../partnerWideAccess';
 import { partnerIdForOrg, type DbExecutor } from './railOwnership';
 
 export const DEFAULT_ROW_NAME = 'Everything else';
@@ -60,10 +60,86 @@ export async function escalationPolicyCompatible(
   return policy.orgId === null && policy.partnerId === owner.partnerId;
 }
 
+export const CHANNELS_NOT_AVAILABLE_MESSAGE = 'Notification channels are not available to this rule owner';
+
+export type ChannelWriteAuth = Pick<AuthContext, 'scope' | 'canAccessOrg'> & { partnerId?: string | null };
+
+/**
+ * Which notification channels a routing rule or escalation step may name
+ * (#2130 dual ownership). Delivery only ever sends to a channel of the alert's
+ * org or a partner-wide channel of that org's partner, so a stored foreign id
+ * never sends; this refuses it at write, as escalationPolicyCompatible does
+ * for the policy id.
+ *
+ * A channel is writable when it exists and:
+ *  - the writer can see it the way the channel list shows it: an org channel
+ *    of an org the writer can access, or a partner-wide channel only for the
+ *    owning partner's own scope (or system) — an org-scope writer does not
+ *    see its partner's partner-wide channels; and
+ *  - the rule owner can use it: an org-owned rule takes its org's channels or
+ *    its partner's partner-wide ones; a partner-wide rule takes that partner's
+ *    partner-wide channels or a channel of one of that partner's orgs.
+ *
+ * `keep` lists ids the row already holds: they stay valid on an edit, so an
+ * org writer can save a rule that carries a channel an MSP technician set.
+ */
+export async function assertChannelsWritable(
+  channelIds: readonly string[],
+  owner: RoutingOwner,
+  auth: ChannelWriteAuth,
+  options: { keep?: readonly string[] } = {},
+  executor: DbExecutor = db,
+): Promise<void> {
+  const keep = new Set(options.keep ?? []);
+  const ids = [...new Set(channelIds)].filter((id) => !keep.has(id));
+  if (ids.length === 0) return;
+
+  const rows = await executor
+    .select({ id: notificationChannels.id, orgId: notificationChannels.orgId, partnerId: notificationChannels.partnerId })
+    .from(notificationChannels)
+    .where(inArray(notificationChannels.id, ids));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  if (ids.some((id) => !byId.has(id))) throw new DeliveryWriteError(400, CHANNELS_NOT_AVAILABLE_MESSAGE);
+
+  const orgIds = [...new Set([
+    ...(owner.orgId ? [owner.orgId] : []),
+    ...rows.flatMap((row) => (row.orgId ? [row.orgId] : [])),
+  ])];
+  const orgRows = orgIds.length > 0
+    ? await executor.select({ id: organizations.id, partnerId: organizations.partnerId })
+      .from(organizations)
+      .where(inArray(organizations.id, orgIds))
+    : [];
+  const partnerOf = new Map(orgRows.map((row) => [row.id, row.partnerId ?? null]));
+  const ownerPartnerId = owner.orgId !== null ? partnerOf.get(owner.orgId) ?? null : owner.partnerId;
+
+  for (const id of ids) {
+    const channel = byId.get(id)!;
+    const visible = channel.orgId !== null
+      ? auth.canAccessOrg(channel.orgId)
+      : canReadPartnerWideRows({ scope: auth.scope, partnerId: auth.partnerId ?? null }, channel.partnerId);
+    const usable = owner.orgId !== null
+      ? channel.orgId === owner.orgId
+        || (channel.orgId === null && ownerPartnerId !== null && channel.partnerId === ownerPartnerId)
+      : channel.orgId === null
+        ? channel.partnerId === owner.partnerId
+        : partnerOf.get(channel.orgId) === owner.partnerId;
+    if (!visible || !usable) throw new DeliveryWriteError(400, CHANNELS_NOT_AVAILABLE_MESSAGE);
+  }
+}
+
+/** Channel ids an escalation policy's stored steps already hold. */
+export function storedStepChannelIds(storedSteps: unknown): string[] {
+  if (!Array.isArray(storedSteps)) return [];
+  return storedSteps.flatMap((step) => (Array.isArray(step?.channelIds)
+    ? step.channelIds.filter((id: unknown): id is string => typeof id === 'string')
+    : []));
+}
+
 export async function upsertDefaultRow(
   owner: RoutingOwner,
   data: { channelIds: string[]; escalationPolicyId: string | null },
-  auth: Pick<AuthContext, 'scope' | 'allowedSiteIds' | 'allowedDeviceIds'> & Partial<Pick<AuthContext, 'partnerId' | 'partnerOrgAccess' | 'canAccessOrg'>>,
+  auth: Pick<AuthContext, 'scope' | 'allowedSiteIds' | 'allowedDeviceIds' | 'canAccessOrg'> & Partial<Pick<AuthContext, 'partnerId' | 'partnerOrgAccess'>>,
   executor: DbExecutor = db
 ) {
   if (!canMutateOrgWideGovernance(auth)) {
@@ -77,6 +153,8 @@ export async function upsertDefaultRow(
     : and(isNull(notificationRoutingRules.orgId), eq(notificationRoutingRules.partnerId, owner.partnerId!), eq(notificationRoutingRules.isDefault, true));
   const [existing] = await executor.select().from(notificationRoutingRules).where(axis).limit(1);
   const channelIds = [...new Set(data.channelIds)];
+  // Both doors (the route and the manage_delivery tool) write through here.
+  await assertChannelsWritable(channelIds, owner, auth, { keep: existing?.channelIds ?? [] }, executor);
   if (existing) {
     const [row] = await executor
       .update(notificationRoutingRules)
@@ -100,4 +178,55 @@ export async function upsertDefaultRow(
     })
     .returning();
   return row!;
+}
+
+type ChannelRemovalAuth = Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'orgCondition'>;
+
+/**
+ * The routing rules a channel delete by this caller rewrites: the same set the
+ * routing routes would let it edit (#12002). Row-level security alone is not
+ * that boundary: a partner-wide rule can name an org-owned channel, and a
+ * caller without the partner-wide capability must not rewrite it.
+ */
+function writableRulesUsingChannel(channelId: string, auth: ChannelRemovalAuth) {
+  const orgOwned = and(isNotNull(notificationRoutingRules.orgId), auth.orgCondition(notificationRoutingRules.orgId));
+  const partnerWide = !canManagePartnerWidePolicies(auth) ? undefined
+    // System scope edits any partner's rules through the routing routes and usually has no partnerId.
+    : auth.scope === 'system' ? isNull(notificationRoutingRules.orgId)
+    : auth.partnerId ? and(isNull(notificationRoutingRules.orgId), eq(notificationRoutingRules.partnerId, auth.partnerId))
+    : undefined;
+  return and(sql`jsonb_exists(${notificationRoutingRules.channelIds}, ${channelId}::text)`, or(orgOwned, partnerWide));
+}
+
+export async function removeChannelFromWritableRoutingRules(
+  executor: DbExecutor,
+  channelId: string,
+  auth: ChannelRemovalAuth,
+): Promise<string[]> {
+  const rules = await executor
+    .update(notificationRoutingRules)
+    .set({ channelIds: sql`${notificationRoutingRules.channelIds} - ${channelId}::text`, updatedAt: new Date() })
+    .where(writableRulesUsingChannel(channelId, auth))
+    .returning({ id: notificationRoutingRules.id });
+  return rules.map((rule) => rule.id);
+}
+
+type AffectedRule = { id: string; name: string; isDefault: boolean };
+
+/** What removeChannelFromWritableRoutingRules would change, for the delete dialog. */
+export async function previewChannelRemovalFromRoutingRules(
+  executor: DbExecutor,
+  channelId: string,
+  auth: ChannelRemovalAuth,
+): Promise<{ emptied: AffectedRule[]; reduced: AffectedRule[] }> {
+  const rules = await executor
+    .select({ id: notificationRoutingRules.id, name: notificationRoutingRules.name, isDefault: notificationRoutingRules.isDefault, channelIds: notificationRoutingRules.channelIds })
+    .from(notificationRoutingRules)
+    .where(writableRulesUsingChannel(channelId, auth));
+  const emptied: AffectedRule[] = [];
+  const reduced: AffectedRule[] = [];
+  for (const { channelIds, ...rule } of rules) {
+    (channelIds.every((id) => id === channelId) ? emptied : reduced).push(rule);
+  }
+  return { emptied, reduced };
 }

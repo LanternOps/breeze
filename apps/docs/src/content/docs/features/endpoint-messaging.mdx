@@ -1,29 +1,30 @@
 ---
-title: Endpoint messaging and live chat
-description: Send a message card to the person at a device, or open a live chat with them, from the Breeze console.
+title: Endpoint messaging and Start chat
+description: Send a one-way message card or start a Breeze Assist request from a device menu.
 ---
 
-Technicians can reach the person signed in at a device in two ways:
+import BetaNote from '../../../components/BetaNote.astro';
 
-- **Message**: a card on the user's screen, optionally with an **Acknowledge** button. Use it for notices such as planned maintenance.
-- **Live chat**: a chat window the technician opens from the device page. The user can reply.
+<BetaNote feature="endpoint_messages" detail="Message cards need a Windows console session with Breeze Assist running." />
+
+Choose how to reach someone at a device.
+
+- **Send message** displays a one-way card, optionally with an **Acknowledge** button. Use it for notices such as planned maintenance.
+- **Start chat** creates a ticket assigned to you. The person reads and replies in a Breeze Assist request. Use it when you need an answer.
 
 Neither one grants remote access.
 
 ## Requirements
 
-- **Windows device, console session.** The user must be signed in at the console with Breeze Assist running. A user in a Remote Desktop session, or a disconnected session, does not get a card or a chat window.
-- **Agent 0.128.0 or later.** Older agents are refused with "agent unsupported".
-- **Endpoint messaging switched on in policy.** See below.
-- **Permissions.** `endpoint_messages:send` to send, chat, retract and resend; `endpoint_messages:read` to see history. Org Admin, Org Technician and Partner Technician have both.
+Turn on **Endpoint messaging** in the device's policy for either action. You need `endpoint_messages:send` to send, retract or resend and `endpoint_messages:read` to see history. Org Admin, Org Technician and Partner Technician have both.
 
-macOS and Linux devices show "No chat on this device" on the Chat tab.
+- **Send message** needs agent 0.128.0 or later. To see the card, the user must be signed in at the Windows console with Breeze Assist running. A user in a Remote Desktop session or a disconnected session does not get a card.
+- **Start chat** requires `endpoint_messages:send` and `tickets:write`, agent 0.132.0 or later and [requests in Breeze Assist](/agents/helper/#what-requests-need). Choose an OS account that used Breeze Assist on this device in the last 30 days. The person can be signed out when you send.
 
 ## Remote Desktop session hosts
 
-Breeze Assist runs only in the console session, so on a Remote Desktop session host the people working in RDP sessions are not reached the way a workstation user is:
+On a Windows Remote Desktop session host, delivery of a one-way message depends on the session.
 
-- **Live chat** goes to the user at the server's console, if there is one. It never opens in an RDP session. With nobody at the console it fails with "Chat needs Breeze Assist on a Windows console session."
 - **Messages** show as a card to the console user only. With the default helper mode on session hosts (on-demand), RDP users get nothing, and a message sent when nobody is at the console fails with "no helper".
 - With `helper_lifecycle_mode: always-on` set in the agent configuration, RDP users get the message as a Windows notification instead of a card. There is no Acknowledge button on a notification.
 
@@ -33,10 +34,10 @@ The status shown for a session host is the console user's status, not every user
 
 1. Open a configuration policy and go to the **Breeze Assist** tab.
 2. Switch on **Endpoint messaging**.
-3. Leave **Allow replies from the user** on if users should be able to answer in a chat. With it off, chats are one-way.
+3. For **Start chat**, make sure **Requests in Assist** is on.
 4. Assign the policy to the devices.
 
-A device picks the setting up at its next check-in, usually within a minute. A chat started before then fails with "Chat needs Breeze Assist on a Windows console session."
+A device picks the setting up at its next check-in, usually within a minute. The policy editor no longer shows **Allow replies from the user**. Breeze ignores any stored value for that setting when you start a request.
 
 ## Send a message
 
@@ -48,27 +49,29 @@ Use **Send message** from the Devices list (bulk action), an organization header
 
 Links in a card are shown as text. Clicking one does not open a browser.
 
-## Start a live chat
+## Start chat
 
-1. Open the device and go to the **Chat** tab.
-2. Type the first message and choose **Start chat**. A chat window opens on the user's screen with your company name and your name.
-3. Replies appear in the Chat tab within a few seconds.
-4. Choose **End chat** when you are done. The user's window shows "This chat has ended."
+1. Open the device's action menu and choose **Start chat**.
+2. Under **Who**, choose the OS account. Accounts marked **Signed in now** appear first. If only one account qualifies, it is already selected.
+3. Check **Open requests**. If the conversation already has a ticket, choose **Open ticket** to continue there.
+4. For a new request, enter a **Message** of 1 to 10,000 characters. The first line fills in **Subject**, which you can edit up to 120 characters.
+5. Choose **Send and join**. The console shows the ticket number and opens **Ticket reply** in the dock to [join live](/features/ticketing/#join-live). You stay on the same page.
 
-Limits:
+When Breeze Assist is in the background, the person sees **IT sent you a message**. Clicking it opens the [request](/features/breeze-assist-for-end-users/#when-your-it-team-starts-a-request). If the device is offline, the person can read the request when it reconnects.
 
-- One open chat per device.
-- Only a technician can start a chat. The user cannot start one from the tray.
-- A chat with no activity for 30 minutes ends automatically.
-- Messages are limited to 2,000 characters.
+If no account qualifies, choose **Create ticket** or **Send message** instead. If the account list changes while you write, choose again. Your draft stays in the dialog.
 
-After the first message, later technician messages do not raise the window again. If the user closed it, the Breeze Assist tray menu shows **Open chat** with an unread count.
+## Earlier chats
+
+The device **Chat** tab is gone. Breeze refuses new chats without a ticket, and Breeze Assist and the agent from 0.133.0 no longer provide a separate Windows chat window.
+
+Old chat links lead to the device's **Tickets** tab. With `endpoint_messages:read`, you see **Earlier chats** there while transcripts still have text. Ended chats are read-only. If a chat is still open on an older agent that supports it, a technician with send permission can finish it there.
 
 ## Retention and audit
 
-- Sends, retractions, chat opens and chat closes are written to the audit log. Message text is never written there.
-- Message and chat text is deleted after 90 days. History rows are deleted after 13 months.
+- Sends, retractions and chat closes are written to the audit log. Message text is never written there.
+- For one-way messages and earlier chats, text is deleted after 90 days and history rows after 13 months.
 
 ## Hiding the feature
 
-The **Send message** entry points and the **Chat** tab are shown by default. To hide them in a web image you build yourself, set `PUBLIC_ENABLE_ENDPOINT_MESSAGING=false` at build time.
+The **Send message** and **Start chat** entry points and **Earlier chats** are shown by default for users with the required permissions. To hide them in a web image you build yourself, set `PUBLIC_ENABLE_ENDPOINT_MESSAGING=false` at build time.

@@ -122,6 +122,9 @@ vi.mock('../services/commandQueue', () => ({
 // #5128 W3: the executor now enqueues through the single dispatch seam. Mocked
 // at the module boundary so the test does not drag in the agent websocket
 // transport (and, through it, the entire schema surface).
+vi.mock('../services/patchInstallRedelivery', () => ({
+  findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
+}));
 vi.mock('../services/dispatchDeviceCommand', () => ({
   dispatchDeviceCommand: vi.fn(),
 }));
@@ -167,8 +170,8 @@ function createWhereSelectChain(rows: any[] = []) {
 }
 
 const APPROVED = [
-  { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: true },
-  { patchId: 'patch-2', externalId: 'KB5000002', requiresReboot: false },
+  { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: true, category: 'definitions' },
+  { patchId: 'patch-2', externalId: 'KB5000002', requiresReboot: false, category: null },
 ];
 
 const BLOCK = {
@@ -278,13 +281,16 @@ describe('install_patches restore-point stamping (#4756)', () => {
     expect(linkRestorePointCommand).toHaveBeenCalledWith(BLOCK, 'cmd-77');
   });
 
-  it('carries each patch category only when a block is stamped', async () => {
+  it('carries each patch category only when a block is stamped, as this device classified it', async () => {
     primeDeviceExecution();
     vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
     queuedOk();
     await runPrepared();
-    expect(patchSelectFields).toHaveProperty('category');
-    expect(lastPayload().patches[0]).toHaveProperty('category', 'Security Updates');
+    // The category the eligibility check read for this device, never the
+    // shared catalog row's.
+    expect(patchSelectFields).not.toHaveProperty('category');
+    expect(lastPayload().patches[0]).toHaveProperty('category', 'definitions');
+    expect(lastPayload().patches[1]).toHaveProperty('category', null);
   });
 
   it('leaves the payload byte-identical (no key, no category) when no block is returned', async () => {

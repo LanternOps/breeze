@@ -8,6 +8,10 @@ const dbMock = vi.hoisted(() => ({
   executed: [] as unknown[],
   events: [] as Array<'execute' | 'query'>,
   queryError: undefined as Error | undefined,
+  /** Rejects the nth `execute` (1-based) of the next call. */
+  executeError: undefined as { at: number; error: Error } | undefined,
+  /** What every `execute` resolves to; the prior limit read when unset. */
+  executeRows: undefined as unknown[] | undefined,
   wheres: [] as unknown[],
 }));
 vi.mock('../db', () => {
@@ -31,7 +35,8 @@ vi.mock('../db', () => {
     execute: async (q: unknown) => {
       dbMock.executed.push(q);
       dbMock.events.push('execute');
-      return [{ value: '2s' }];
+      if (dbMock.executeError?.at === dbMock.executed.length) throw dbMock.executeError.error;
+      return dbMock.executeRows ?? [{ prior_ms: '2000' }];
     },
     select: () => {
       dbMock.events.push('query');
@@ -48,6 +53,7 @@ import {
   getFieldDefinition,
   escapeLikePattern,
   evaluateFilter,
+  evaluateFilterInOrgs,
   evaluateFilterWithPreview,
   deviceMatchesFilter,
   FilterQueryTimeoutError,
@@ -723,6 +729,8 @@ describe('filterEngine bounds filter-query execution time (#1044 ReDoS)', () => 
     dbMock.executed.length = 0;
     dbMock.events.length = 0;
     dbMock.queryError = undefined;
+    dbMock.executeError = undefined;
+    dbMock.executeRows = undefined;
   });
 
   const matchesFilter: FilterConditionGroup = {
@@ -732,7 +740,7 @@ describe('filterEngine bounds filter-query execution time (#1044 ReDoS)', () => 
 
   const expectTimeoutWrappedQuery = () => {
     const executions = renderedExecutions();
-    expect(executions[0]?.sql).toMatch(/current_setting\('statement_timeout'/i);
+    expect(executions[0]?.sql).toMatch(/from pg_catalog\.pg_settings where name = 'statement_timeout'/i);
     expect(executions[1]?.sql).toMatch(/set_config\('statement_timeout'/i);
     expect(executions[1]?.params).toEqual(['500ms']);
 
@@ -740,9 +748,36 @@ describe('filterEngine bounds filter-query execution time (#1044 ReDoS)', () => 
     const restoreIndex = dbMock.events.lastIndexOf('execute');
     expect(firstQueryIndex).toBeGreaterThan(1);
     expect(restoreIndex).toBeGreaterThan(firstQueryIndex);
-    expect(executions.at(-1)?.sql).toMatch(/set_config\('statement_timeout'/i);
-    expect(executions.at(-1)?.params).toEqual(['2s']);
+    // #12715: one statement, no parameters and no function call. postgres.js
+    // sends an unprepared statement with parameters as Parse/Describe/Flush,
+    // then waits for the reply before Bind/Execute, and the server's statement
+    // timer runs across that wait. Without parameters it is one
+    // simple-protocol Query message.
+    expect(executions.at(-1)?.sql).toBe('SET LOCAL statement_timeout = 2000');
+    expect(executions.at(-1)?.params).toEqual([]);
   };
+
+  it('restores a prior limit of 0 (none) as 0', async () => {
+    dbMock.executeRows = [{ prior_ms: '0' }];
+
+    await evaluateFilter(matchesFilter, { orgId: 'org-1' });
+
+    const last = renderedExecutions().at(-1);
+    expect(last?.sql).toBe('SET LOCAL statement_timeout = 0');
+    expect(last?.params).toEqual([]);
+  });
+
+  it.each([
+    ['no row', []],
+    ['a value that is not whole milliseconds', [{ prior_ms: '2s' }]],
+    ['a negative value', [{ prior_ms: '-1' }]],
+  ])('reads nothing when the limit to restore is unreadable (%s)', async (_name, rows) => {
+    dbMock.executeRows = rows;
+
+    await expect(evaluateFilter(matchesFilter, { orgId: 'org-1' })).rejects.toThrow(/statement_timeout/);
+
+    expect(dbMock.events).toEqual(['execute']);
+  });
 
   it('evaluateFilterWithPreview sets a statement_timeout before querying', async () => {
     await evaluateFilterWithPreview(matchesFilter, { orgId: 'org-1', previewLimit: 5 });
@@ -754,17 +789,49 @@ describe('filterEngine bounds filter-query execution time (#1044 ReDoS)', () => 
     expectTimeoutWrappedQuery();
   });
 
+  it('evaluateFilterInOrgs sets a statement_timeout before its one query', async () => {
+    await evaluateFilterInOrgs(matchesFilter, { orgIds: ['org-1', 'org-2'] });
+    expectTimeoutWrappedQuery();
+    expect(dbMock.events.filter((e) => e === 'query')).toHaveLength(1);
+  });
+
+  it('evaluateFilterInOrgs with no orgs matches nothing and never queries', async () => {
+    await expect(evaluateFilterInOrgs(matchesFilter, { orgIds: [] })).resolves.toMatchObject({ deviceIds: [], totalCount: 0 });
+    expect(dbMock.events).toHaveLength(0);
+  });
+
   it('deviceMatchesFilter sets a statement_timeout before querying', async () => {
     await deviceMatchesFilter('device-1', matchesFilter);
     expectTimeoutWrappedQuery();
   });
 
-  it('restores the captured statement_timeout after a query error', async () => {
+  // #12656. A throw rolls `tx` back, and that reverts the limit (held
+  // against real Postgres in aiToolsFleetDeviceStatsFilter.integration.test.ts).
+  // A restore statement there could itself fail and replace the real error.
+  it('sends nothing more after a query error, so the error is the one reported', async () => {
     dbMock.queryError = new Error('query failed');
+    dbMock.executeError = { at: 3, error: new Error('restore failed') };
 
     await expect(evaluateFilter(matchesFilter, { orgId: 'org-1' })).rejects.toThrow('query failed');
 
-    expectTimeoutWrappedQuery();
+    expect(dbMock.events.at(-1)).toBe('query');
+  });
+
+  it('a cancelled restore is a timeout, keeping the cause', async () => {
+    const canceled = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+    dbMock.executeError = { at: 3, error: canceled };
+
+    const thrown = await evaluateFilter(matchesFilter, { orgId: 'org-1' }).then(() => undefined, (error: unknown) => error);
+
+    expect(thrown).toBeInstanceOf(FilterQueryTimeoutError);
+    expect((thrown as Error).cause).toBe(canceled);
+  });
+
+  it('a restore that fails for any other reason keeps its own error', async () => {
+    const fault = Object.assign(new Error('connection lost'), { code: '08006' });
+    dbMock.executeError = { at: 3, error: fault };
+
+    await expect(evaluateFilter(matchesFilter, { orgId: 'org-1' })).rejects.toBe(fault);
   });
 
   /**
@@ -789,8 +856,6 @@ describe('filterEngine bounds filter-query execution time (#1044 ReDoS)', () => 
     // the outer error before the cause, and would mislabel the pg_code tag.
     expect((thrown as { code?: unknown }).code).toBeUndefined();
     expect((thrown as Error).cause).toBe(canceled);
-    // The timeout must still be restored on the way out.
-    expectTimeoutWrappedQuery();
   });
 
   it('leaves any other SQLSTATE untranslated so it keeps its existing 500 path', async () => {

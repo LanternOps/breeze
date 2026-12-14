@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavigationContainer, DefaultTheme as NavDefaultTheme } from '@react-navigation/native';
-import { Alert, Platform, Pressable, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Platform, Pressable, Text, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppSelector, useAppDispatch, store } from '../store';
 import {
@@ -14,6 +15,16 @@ import {
 } from '../store/authSlice';
 import { getStoredToken, getStoredUser } from '../services/auth';
 import { getCurrentUser, onDeviceBlocked } from '../services/api';
+import {
+  createSessionRevalidator,
+  type RevalidationState,
+} from '../services/sessionRevalidation';
+import {
+  createBannerAnnouncer,
+  isReconnectBannerVisible,
+  wireRevalidatorLifecycle,
+} from '../services/sessionLifecycle';
+import { subscribeRefreshed } from '../services/tokenRefresh';
 import { resetTruncationTracking } from '../services/truncationReporting';
 import { spacing, type } from '../theme';
 import { identify as analyticsIdentify, reset as analyticsReset } from '../lib/analytics';
@@ -46,6 +57,18 @@ export function RootNavigator() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
   const blockedHandledRef = useRef(false);
+  // Cold-start revalidation (#13507): its state drives the "can't reach your
+  // server" banner; the ref lets the banner's Retry reach the running instance.
+  const [revalidation, setRevalidation] = useState<RevalidationState>({ status: 'ok' });
+  const revalidatorRef = useRef<ReturnType<typeof createSessionRevalidator> | null>(null);
+  // Removes the revalidator's AppState and refreshed-token listeners.
+  const revalidatorLifecycleRef = useRef<(() => void) | null>(null);
+  const stopRevalidator = useCallback(() => {
+    revalidatorRef.current?.stop();
+    revalidatorRef.current = null;
+    revalidatorLifecycleRef.current?.();
+    revalidatorLifecycleRef.current = null;
+  }, []);
 
   useEffect(() => {
     // Single global listener: any API call that comes back with the
@@ -173,24 +196,46 @@ export function RootNavigator() {
     /**
      * Re-validate a restored session against the server. Deliberately NOT
      * awaited by `checkAuth` — see the comment there.
+     *
+     * A refusal (401/403: the refresh itself was refused) signs out. A refresh
+     * that gave no verdict (it answered 503 or 429, or nothing arrived) keeps
+     * the stored credentials and retries with capped backoff, then waits for
+     * the banner's Retry (#13507). Other failures leave the cached
+     * credentials in place; the user can still operate offline-friendly
+     * surfaces (approvals via push, cached state).
      */
-    async function revalidate(storedToken: string) {
-      try {
-        const fresh = await getCurrentUser();
+    function revalidate(storedToken: string) {
+      stopRevalidator();
+      // Screen readers hear the banner once when it appears, not every retry.
+      const announceBanner = createBannerAnnouncer(
+        (message) => AccessibilityInfo.announceForAccessibility(message),
+        "Can't reach your server. You're still signed in.",
+      );
+      const revalidator = createSessionRevalidator({
+        fetchUser: getCurrentUser,
         // Refresh the cached user with whatever the server returned
         // (name / email / role may have changed since last login).
-        dispatch(setCredentials({ token: storedToken, user: fresh }));
-      } catch (err) {
-        const status = (err as { statusCode?: number } | null)?.statusCode;
-        if (status === 401 || status === 403) {
-          // The synchronous logout action advances generation and enqueues the
-          // complete secure wipe before publishing signed-out Redux state.
-          dispatch(logout());
-        }
-        // Other failures (network down, 5xx) intentionally leave the
-        // cached credentials in place; the user can still operate
-        // offline-friendly surfaces (approvals via push, cached state).
-      }
+        onUser: (fresh) => dispatch(setCredentials({ token: storedToken, user: fresh })),
+        // The synchronous logout action advances generation and enqueues the
+        // complete secure wipe before publishing signed-out Redux state.
+        onRefused: () => dispatch(logout()),
+        onState: (next) => {
+          announceBanner(next);
+          // A check between retries keeps the banner up instead of flashing it.
+          setRevalidation((prev) =>
+            next.status === 'checking' && isReconnectBannerVisible(prev) ? prev : next,
+          );
+        },
+      });
+      revalidatorRef.current = revalidator;
+      // The banner follows reality: back in the foreground it tries at once,
+      // and any refresh that mints a token clears it.
+      revalidatorLifecycleRef.current = wireRevalidatorLifecycle({
+        revalidator,
+        addAppStateListener: (handler) => AppState.addEventListener('change', handler),
+        subscribeRefreshed,
+      });
+      revalidator.start();
     }
 
     async function checkAuth() {
@@ -225,7 +270,15 @@ export function RootNavigator() {
     }
 
     checkAuth();
-  }, [dispatch]);
+    return stopRevalidator;
+  }, [dispatch, stopRevalidator]);
+
+  // Signed out (by any path): stop retrying and drop the banner.
+  useEffect(() => {
+    if (token) return;
+    stopRevalidator();
+    setRevalidation({ status: 'ok' });
+  }, [token, stopRevalidator]);
 
   // Boot gate: local storage reads only, so this clears in milliseconds.
   // `auth.isLoading` is deliberately NOT part of it — it is also true during an
@@ -340,6 +393,13 @@ export function RootNavigator() {
   }
 
   return (
+    <View style={{ flex: 1 }}>
+    {token && (revalidation.status === 'retrying' || revalidation.status === 'paused') ? (
+      <ReconnectBanner
+        state={revalidation}
+        onRetry={() => revalidatorRef.current?.retryNow()}
+      />
+    ) : null}
     <NavigationContainer theme={navigationTheme} ref={navigationRef} onReady={flushPendingNavigation}>
       {/* Mandatory MFA enrollment outranks everything, ticket taps included:
           PushTapRouter is not mounted in that branch, so a buffered tap waits
@@ -368,5 +428,71 @@ export function RootNavigator() {
         <AuthNavigator />
       )}
     </NavigationContainer>
+    </View>
+  );
+}
+
+/**
+ * Shown while cold-start revalidation cannot reach a verdict (#13507). The
+ * session is kept, so the copy says the person is still signed in.
+ */
+function ReconnectBanner({
+  state,
+  onRetry,
+}: {
+  state: Extract<RevalidationState, { status: 'retrying' | 'paused' }>;
+  onRetry: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (state.status !== 'retrying') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [state]);
+  const seconds = state.status === 'retrying'
+    ? Math.max(0, Math.ceil((state.nextAttemptAt - now) / 1000))
+    : null;
+
+  return (
+    <View
+      testID="session-reconnect-banner"
+      style={{
+        paddingTop: insets.top + spacing[2],
+        paddingBottom: spacing[3],
+        paddingHorizontal: spacing[4],
+        backgroundColor: palette.dark.bg1,
+        borderBottomWidth: 1,
+        borderBottomColor: palette.dark.border,
+        flexDirection: 'row',
+        alignItems: 'center',
+      }}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={[type.bodyMd, { color: palette.dark.textHi }]}>
+          Can't reach your server
+        </Text>
+        <Text style={[type.bodyMd, { color: palette.dark.textMd, marginTop: spacing[1] }]}>
+          {seconds !== null
+            ? `You're still signed in. Trying again in ${seconds}s…`
+            : "You're still signed in. Tap Retry to try again."}
+        </Text>
+      </View>
+      <Pressable
+        testID="session-reconnect-retry"
+        accessibilityRole="button"
+        onPress={onRetry}
+        style={({ pressed }) => ({
+          marginLeft: spacing[3],
+          paddingHorizontal: spacing[4],
+          paddingVertical: spacing[2],
+          borderRadius: 10,
+          backgroundColor: pressed ? palette.brand.deep : palette.brand.base,
+        })}
+      >
+        <Text style={[type.bodyMd, { color: '#fff' }]}>Retry</Text>
+      </Pressable>
+    </View>
   );
 }

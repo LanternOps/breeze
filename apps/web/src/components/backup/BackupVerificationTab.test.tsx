@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
@@ -76,6 +76,16 @@ describe('BackupVerificationTab', () => {
     await screen.findByText('88');
     await screen.findByText('Passed');
     await screen.findByText('42');
+  });
+
+  it('labels the Test restore action Beta and leaves the Integrity check unlabeled', async () => {
+    render(<BackupVerificationTab deviceId={deviceId} />);
+
+    await screen.findByText('88');
+    const testRestore = screen.getByRole('button', { name: /Test restore/i });
+    expect(within(testRestore).getByTestId('maturity-badge-backup_test_restore')).toBeTruthy();
+    const integrity = screen.getByRole('button', { name: /Integrity check/i });
+    expect(within(integrity).queryByTestId('maturity-badge-backup_test_restore')).toBeNull();
   });
 
   it('shows the API risk sentence, not the humanized risk code', async () => {
@@ -226,6 +236,15 @@ describe('BackupVerificationTab', () => {
     await screen.findByText('Device is offline. Verification requires a connected agent.');
     expect(screen.getByRole('button', { name: /integrity check/i }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: /test restore/i }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('does not call an updating device offline (#13805)', async () => {
+    render(<BackupVerificationTab deviceId={deviceId} deviceStatus="updating" />);
+
+    await screen.findByText("Verification starts only when the device's status is Online. Try again when it is.");
+    expect(screen.queryByText(/Device is offline/)).toBeNull();
+    // The API refuses verification for any status but online, so the actions stay disabled.
+    expect(screen.getByRole('button', { name: /integrity check/i }).hasAttribute('disabled')).toBe(true);
   });
 
   it('shows an explicit dispatch failure message and keeps retry actions available', async () => {

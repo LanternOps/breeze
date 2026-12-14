@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { LifecycleSchedule } from './LifecycleSchedule';
 import { buildReplacementSchedule } from '@breeze/shared';
@@ -19,6 +19,17 @@ const LAW_SRV = row({ name: 'LAW-SRV', deviceKind: 'server', manufacturer: 'Dell
 const MACBOOK_AIR = row({ name: 'MacBook-Air.local', manufacturer: 'Apple Inc.', os: 'macOS 26.3.1' });
 
 describe('LifecycleSchedule', () => {
+  // The buckets are relative to today: LAW-SRV (replace by 2026-11-30) is a
+  // "Q4 2026" row only while that date is still ahead. Pin the clock so the
+  // expectations below do not change with the calendar.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-15T12:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('renders a group per schedule bucket, including Now and a quarter label', () => {
     const rows = [SAM4, LAW_SRV, MACBOOK_AIR];
     const groups = buildReplacementSchedule(rows);

@@ -51,7 +51,13 @@ vi.mock('../services/actionIntents/metrics', () => ({
   recordActionIntentMetric: vi.fn(),
 }));
 
-import { reapExpiredIntents, reapStaleExecutingIntents } from './intentExpiryReaper';
+import {
+  reapExpiredIntents,
+  reapStaleExecutingIntents,
+  reapStaleExecutingWispIntents,
+  runIntentExpiryReaperPass,
+  WispStaleReapError,
+} from './intentExpiryReaper';
 import { writeAuditEvent } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
 import { recordActionIntentEvent, recordActionIntentMetric } from '../services/actionIntents/metrics';
@@ -276,6 +282,12 @@ describe('intentExpiryReaper.reapExpiredIntents', () => {
       );
       expect(query).not.toMatch(/status\s*=\s*'approved'\s+AND\s+approval_expires_at/);
     });
+
+    it('leaves an approved authorisation Wisp\'s policy decided to the withdrawal pass (#12956 W03b)', async () => {
+      expect(await builtSql()).toMatch(
+        /AND NOT \(\s*trigger_kind\s+IS NOT DISTINCT FROM 'wisp_assessment'\s+AND\s+decided_via\s+IS NOT DISTINCT FROM 'policy'\s*\)/,
+      );
+    });
   });
 });
 
@@ -425,5 +437,71 @@ describe('intentExpiryReaper — flow run wake (#5219)', () => {
     executeMock.mockResolvedValueOnce({ rows: [] });
     await reapStaleExecutingIntents();
     expect(scheduleFlowRunWakeMock).not.toHaveBeenCalled();
+  });
+});
+
+// #12956 W02: the Wisp stale-executing sweep runs one transaction per operation.
+// A failure in one group (or one row whose key cannot be computed) is reported
+// and the rest of the pass goes on; the pass then fails visibly.
+const { canonicalPolicyKeyMock } = vi.hoisted(() => ({ canonicalPolicyKeyMock: vi.fn() }));
+vi.mock('../services/actionIntents/canonicalPolicyKey', () => ({ canonicalPolicyKey: canonicalPolicyKeyMock }));
+// The unattended delivery module (lazily imported by the Wisp passes) is not
+// under test here; its report call is a no-op.
+vi.mock('../services/wisp/unattendedDelivery', () => ({
+  reportWispAttemptNow: vi.fn(async () => undefined),
+  withdrawWispAttempt: vi.fn(async () => false),
+  completeBoundWispAttempt: vi.fn(async () => false),
+}));
+
+describe('intentExpiryReaper — Wisp stale-executing failures', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    insertMock.mockImplementation(() => ({ values: vi.fn(async () => undefined) }));
+  });
+
+  it('a row whose operation key cannot be computed is skipped and reported; the other groups are reaped', async () => {
+    canonicalPolicyKeyMock.mockImplementation(() => { throw new Error('unresolvable sub-operation'); });
+    executeMock.mockImplementation(async (q: unknown) => {
+      const text = sqlText(q);
+      // The late-failure pass reads nothing to revoke here.
+      if (text.includes('promoted_at')) return { rows: [] };
+      if (text.includes('wisp_op_key')) {
+        return { rows: [
+          { id: 'intent-unkeyable', org_id: 'org-a', wisp_op_key: null, action_name: 'manage_services', arguments: {} },
+          { id: 'intent-keyed', org_id: 'org-b', wisp_op_key: 'manage_services:restart', action_name: 'manage_services', arguments: {} },
+        ] };
+      }
+      if (text.includes('pg_try_advisory_xact_lock')) return { rows: [{ locked: true }] };
+      if (text.includes('execution_lost') && text.includes('indeterminate')) {
+        return { rows: [{ id: 'intent-keyed', org_id: 'org-b', action_name: 'manage_services', argument_digest: 'd', source: 'ai_agent', decided_at: new Date(), task_id: null, requesting_flow_run_id: null }] };
+      }
+      return { rows: [] };
+    });
+
+    const outcome = await reapStaleExecutingWispIntents().then((reaped) => ({ reaped }), (error: unknown) => ({ error }));
+
+    expect(outcome).toEqual({ error: expect.any(WispStaleReapError) });
+    const error = (outcome as { error: WispStaleReapError }).error;
+    expect(error.reaped).toBe(1);
+    expect(error.failures.map((f) => ({ lockKey: f.lockKey, intentIds: f.intentIds })))
+      .toEqual([{ lockKey: null, intentIds: ['intent-unkeyable'] }]);
+    expect(captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('intent-unkeyable') }),
+      undefined,
+      { org_id: 'org-a' },
+      { fingerprint: ['intent-expiry-reaper', 'wisp-stale-unkeyable'] },
+    );
+  });
+
+  it('the pass still redacts expired secrets when the Wisp sweep throws, then fails', async () => {
+    executeMock.mockImplementation(async (q: unknown) => {
+      if (sqlText(q).includes('wisp_op_key')) throw new Error('wisp candidate read failed');
+      return { rows: [] };
+    });
+
+    await expect(runIntentExpiryReaperPass()).rejects.toThrow('wisp candidate read failed');
+
+    const statements = executeMock.mock.calls.map(([q]) => sqlText(q));
+    expect(statements.some((t) => t.includes('temporaryPasswordEnc')), 'the redaction ran').toBe(true);
   });
 });

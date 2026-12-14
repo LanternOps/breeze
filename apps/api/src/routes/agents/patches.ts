@@ -5,13 +5,14 @@ import { zValidator } from '../../lib/validation';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, type Database } from '../../db';
 import { devices, patches, devicePatches, patchSeverityEnum } from '../../db/schema';
-import { enqueueWingetReleaseTest } from '../../jobs/wingetReleaseTestWorker';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { envInt } from '../../utils/envInt';
 import { enrichFromCatalog } from '../../services/thirdPartyEnrichment';
 import { submitInstalledPatchesSchema, submitPatchesSchema, submitPendingPatchesSchema } from './schemas';
 import { inferPatchOsType, parseDate, sanitizeDate } from './helpers';
 import { admitPatchBatch, mergeRejectionReasons, type AdmittedPatch, type PatchAdmission } from './patchIngestIdentity';
+import { catalogRowKey, loadExistingCatalogRows, sortByCatalogKey, writeCatalogRow, type CatalogRowRef } from './patchCatalogWrites';
+import { NewCatalogRowAllowance } from './patchCatalogAllowance';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { compareBuilds } from '../../services/versionCompare';
 
@@ -19,6 +20,7 @@ type PendingPatchData = z.infer<typeof submitPendingPatchesSchema>['patches'][nu
 type InstalledPatchData = z.infer<typeof submitInstalledPatchesSchema>['installed'][number];
 type PatchIngestDevice = { id: string; orgId: string; osType: string | null };
 type PatchIngestExecutor = Pick<Database, 'insert' | 'update' | 'select'>;
+type PatchSource = (typeof patches.$inferInsert)['source'];
 /**
  * A refused row means the sweep can no longer be trusted for this submission:
  * the sweep tombstones every pending row for the covered sources on the
@@ -30,6 +32,14 @@ type PatchIngestExecutor = Pick<Database, 'insert' | 'update' | 'select'>;
  */
 function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
+}
+
+function logDeferred(agentId: string, allowance: NewCatalogRowAllowance): void {
+  if (allowance.deferred === 0) return;
+  console.warn(
+    `[PATCHES] Agent ${agentId}: ${allowance.deferred} new catalog entr${allowance.deferred === 1 ? 'y' : 'ies'} ` +
+    'over the device allowance; deferred to the next scan',
+  );
 }
 
 function logRejections(agentId: string, kind: string, admission: PatchAdmission<unknown>): void {
@@ -46,10 +56,14 @@ function logRejections(agentId: string, kind: string, admission: PatchAdmission<
  * same row, and every tenant's UI, `patch_approvals` and patch jobs read it.
  * The two upserts below therefore classify each column:
  *
- * - **Volatile / operational** (`description`, `requires_reboot`, `os_types`):
- *   these genuinely change between scans and keep refreshing. They are only
- *   hardened against *null downgrades* — a scan that omits a field must not
- *   blank a value an earlier scan established.
+ * - **Per device** (`description`, `requires_reboot`): what the update says
+ *   about itself and whether it needs a restart are this device's report, and
+ *   devices in different tenants disagree. They are stored on the device's own
+ *   `device_patches` row (`reported_description`, `reported_requires_reboot`)
+ *   and never written to the shared row, which no curated source supplies for
+ *   these columns. See services/patchReportedAttributes.ts.
+ * - **Volatile / operational** (`os_types`): refreshes between scans, only
+ *   ever gaining the device's OS.
  * - **Identity-bearing** (`title`, `vendor`, `package_id`, `version`): these say
  *   *what the row is*. `package_id` is forwarded for package managers whose
  *   external identity is already provider-qualified. For KB-bearing Microsoft
@@ -269,19 +283,54 @@ async function markPendingDevicePatchesMissing(
     .where(and(...conditions));
 }
 
+/**
+ * Pre-read the batch's catalog rows and admit its new keys against the
+ * device's allowance (patchCatalogAllowance.ts). Returns the existing rows and
+ * a test for whether an entry may be written: an existing row always may, a
+ * new one only when admitted. Keys are admitted in catalog key order, so a
+ * retry admits the same prefix and a long list makes progress every scan.
+ */
+async function planCatalogBatch<T extends { data: { source: PatchSource }; identity: { externalId: string } }>(
+  executor: PatchIngestExecutor,
+  ordered: readonly T[],
+  allowance: NewCatalogRowAllowance,
+): Promise<{ existing: Map<string, CatalogRowRef>; mayWrite: (key: string) => boolean }> {
+  const existing = await loadExistingCatalogRows(
+    executor,
+    ordered.map(({ data, identity }) => ({ source: data.source, externalId: identity.externalId })),
+  );
+  const newKeys = ordered
+    .map(({ data, identity }) => catalogRowKey({ source: data.source, externalId: identity.externalId }))
+    .filter((key) => !existing.has(key));
+  const admittedNew = await allowance.admit(newKeys);
+  return { existing, mayWrite: (key) => existing.has(key) || admittedNew.has(key) };
+}
+
 async function upsertPendingPatches(
   executor: PatchIngestExecutor,
   device: PatchIngestDevice,
   admitted: AdmittedPatch<PendingPatchData>[],
+  allowance: NewCatalogRowAllowance,
 ): Promise<number> {
   let processed = 0;
-  for (const { data: patchData, identity } of admitted) {
+  // Sorted: every report takes catalog row locks in one order (see patchCatalogWrites.ts).
+  const ordered = sortByCatalogKey(admitted);
+  const { existing: existingCatalogRows, mayWrite } = await planCatalogBatch(executor, ordered, allowance);
+  for (const { data: patchData, identity } of ordered) {
+    const catalogKey = catalogRowKey({ source: patchData.source, externalId: identity.externalId });
+    // Over the device's new-row allowance: sent again on the next scan.
+    if (!mayWrite(catalogKey)) continue;
     const { externalId, packageId, title, version, vendor, category, description } = identity;
     const inferredOsType = inferPatchOsType(patchData.source, device.osType);
     const derivedVendor = deriveVendor(packageId, vendor);
     const enriched = await enrichFromCatalog({
       source: patchData.source,
-      packageId: packageId,
+      // The curated entry is looked up by the row's key, never by the
+      // device's package id: the key is the same for every tenant that
+      // reports this row, while a package id is one device's claim and must
+      // not choose the catalog entry (title, vendor, severity, category) the
+      // shared row carries. An honest agent's package id equals the key.
+      packageId: externalId,
       title: title,
       vendor: derivedVendor,
       severity: patchData.severity ?? null,
@@ -316,75 +365,61 @@ async function upsertPendingPatches(
     const reportedCategory = category ?? null;
     const reportedUpdateType = narrowReportedUpdateType(patchData.reportedUpdateType);
     const reportedUpdateOwner = reportedUpdateType ? narrowReportedUpdateOwner(patchData.reportedUpdateOwner) : null;
+    // This device's own report; NULL when this scan did not carry it.
+    const reportedRequiresReboot = patchData.requiresRestart ?? null;
+    const reportedDescription = description ?? null;
+    const reportedReleaseDate = sanitizeDate(patchData.releaseDate);
 
-    const [patch] = await executor
-      .insert(patches)
-      .values({
+    const patch = await writeCatalogRow(
+      executor,
+      existingCatalogRows.get(catalogKey),
+      {
         source: patchData.source,
         externalId: externalId,
+        // NOT NULL, so a new row needs a label: the curated name, else this
+        // first report's title. Readers prefer each device's own title on a
+        // row the catalog does not describe (patchReportedAttributes.ts).
         title: enriched.title,
-        description: description,
+        // `description`, `requires_reboot`, `release_date`, `package_id` and
+        // `version` stay unset on the shared row: they are per device, below.
+        // `vendor` comes only from the curated catalog.
         severity: trustedSeverity ?? 'unknown',
         category: trustedCategory,
-        releaseDate: sanitizeDate(patchData.releaseDate),
-        requiresReboot: patchData.requiresRestart || false,
         downloadSizeMb: toDownloadSizeMb(patchData.size),
-        vendor: enriched.vendor,
-        packageId: packageId,
-        version: version,
+        vendor: curated ? enriched.vendor : null,
+        curatedCatalogId: enriched.matchedCatalogId,
         ...(inferredOsType ? { osTypes: [inferredOsType] } : {})
-      })
-      .onConflictDoUpdate({
-        target: [patches.source, patches.externalId],
-        set: {
-          // Identity: curated catalog values may rewrite, raw agent strings may not.
-          title: curated ? enriched.title : sql`${patches.title}`,
-          vendor: curated
-            ? (enriched.vendor ?? sql`${patches.vendor}`)
-            : fillIfNull(patches.vendor, enriched.vendor),
-          packageId: fillIfNull(patches.packageId, packageId),
-          // Volatile: refresh, but never blank out what an earlier scan set.
-          description: updateIfReported(patches.description, description),
-          // Classification: only a curated catalog match may touch these at
-          // all, and even then only fill an unset value — never raise, lower
-          // or originate one from an uncurated (agent-only) report.
-          severity: curated ? fillUnsetSeverity(patches.severity, trustedSeverity) : sql`${patches.severity}`,
-          category: curated ? fillIfNull(patches.category, trustedCategory) : sql`${patches.category}`,
-          requiresReboot: updateIfReported(patches.requiresReboot, patchData.requiresRestart),
-          // Agent scan data may only fill the shared column, never rewrite it;
-          // the per-device value lives on device_patches.available_version.
-          version: fillIfNull(patches.version, version),
-          ...(inferredOsType
-            ? {
-                osTypes: sql`CASE
-                  WHEN ${inferredOsType} = ANY(COALESCE(${patches.osTypes}, ARRAY[]::text[]))
-                  THEN COALESCE(${patches.osTypes}, ARRAY[]::text[])
-                  ELSE COALESCE(${patches.osTypes}, ARRAY[]::text[]) || ARRAY[${inferredOsType}]::text[]
-                END`
-              }
-            : {}),
-          updatedAt: new Date()
-        }
-      })
-      .returning();
+      },
+      {
+        // Identity: curated catalog values may rewrite, raw agent strings may not.
+        title: curated ? enriched.title : sql`${patches.title}`,
+        vendor: curated ? (enriched.vendor ?? sql`${patches.vendor}`) : sql`${patches.vendor}`,
+        curatedCatalogId: curated ? enriched.matchedCatalogId : sql`${patches.curatedCatalogId}`,
+        // Classification: only a curated catalog match may touch these at
+        // all, and even then only fill an unset value — never raise, lower
+        // or originate one from an uncurated (agent-only) report.
+        severity: curated ? fillUnsetSeverity(patches.severity, trustedSeverity) : sql`${patches.severity}`,
+        category: curated ? fillIfNull(patches.category, trustedCategory) : sql`${patches.category}`,
+        ...(inferredOsType
+          ? {
+              osTypes: sql`CASE
+                WHEN ${inferredOsType} = ANY(COALESCE(${patches.osTypes}, ARRAY[]::text[]))
+                THEN COALESCE(${patches.osTypes}, ARRAY[]::text[])
+                ELSE COALESCE(${patches.osTypes}, ARRAY[]::text[]) || ARRAY[${inferredOsType}]::text[]
+              END`
+            }
+          : {}),
+        updatedAt: new Date()
+      },
+    );
 
     if (!patch) {
+      console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; pending row skipped`);
       continue;
     }
-
-    if (
-      enriched.matchedCatalogId &&
-      version &&
-      process.env.ENABLE_AI_PATCH_TESTING === '1'
-    ) {
-      // Fire-and-forget - don't block the patch submit on test queueing.
-      enqueueWingetReleaseTest({
-        catalogId: enriched.matchedCatalogId,
-        version: version,
-      }).catch((err) => {
-        console.error('[ReleaseTest] enqueue failed', err);
-      });
-    }
+    // A repeat of this key later in the batch updates the known row (no
+    // upsert lock) and reads this write's version.
+    existingCatalogRows.set(catalogKey, patch);
 
     await executor
       .insert(devicePatches)
@@ -400,6 +435,12 @@ async function upsertPendingPatches(
         reportedCategory: reportedCategory,
         reportedUpdateType: reportedUpdateType,
         reportedUpdateOwner: reportedUpdateOwner,
+        reportedRequiresReboot: reportedRequiresReboot,
+        reportedDescription: reportedDescription,
+        reportedTitle: title,
+        reportedVendor: derivedVendor,
+        reportedPackageId: packageId,
+        reportedReleaseDate: reportedReleaseDate,
         lastCheckedAt: new Date()
       })
       .onConflictDoUpdate({
@@ -435,6 +476,14 @@ async function upsertPendingPatches(
           reportedUpdateOwner: patchData.reportedUpdateType === undefined
             ? sql`${devicePatches.reportedUpdateOwner}`
             : reportedUpdateOwner,
+          // Refresh when this scan carried a value; keep the stored one when
+          // it did not.
+          reportedRequiresReboot: updateIfReported(devicePatches.reportedRequiresReboot, reportedRequiresReboot),
+          reportedDescription: updateIfReported(devicePatches.reportedDescription, reportedDescription),
+          reportedTitle: title,
+          reportedVendor: updateIfReported(devicePatches.reportedVendor, derivedVendor),
+          reportedPackageId: updateIfReported(devicePatches.reportedPackageId, packageId),
+          reportedReleaseDate: updateIfReported(devicePatches.reportedReleaseDate, reportedReleaseDate),
           lastCheckedAt: new Date(),
           updatedAt: new Date()
         }
@@ -448,16 +497,20 @@ async function upsertInstalledPatches(
   executor: PatchIngestExecutor,
   device: PatchIngestDevice,
   admitted: AdmittedPatch<InstalledPatchData>[],
+  allowance: NewCatalogRowAllowance,
 ): Promise<number> {
   let processed = 0;
-  for (const { data: patchData, identity } of admitted) {
-    // Linux package-manager inventories are owned by software_inventory. They
-    // are not installed patch/update records and must not be allowed to flip
-    // actionable Linux update rows from pending to installed.
-    if (patchData.source === 'linux') {
-      continue;
-    }
-
+  // Linux package-manager inventories are owned by software_inventory. They
+  // are not installed patch/update records and must not be allowed to flip
+  // actionable Linux update rows from pending to installed.
+  const installedRecords = admitted.filter(({ data }) => data.source !== 'linux');
+  // Sorted: every report takes catalog row locks in one order (see patchCatalogWrites.ts).
+  const ordered = sortByCatalogKey(installedRecords);
+  const { existing: existingCatalogRows, mayWrite } = await planCatalogBatch(executor, ordered, allowance);
+  for (const { data: patchData, identity } of ordered) {
+    const catalogKey = catalogRowKey({ source: patchData.source, externalId: identity.externalId });
+    // Over the device's new-row allowance: sent again on the next scan.
+    if (!mayWrite(catalogKey)) continue;
     const { externalId, packageId, title, version, vendor, category } = identity;
     const inferredOsType = inferPatchOsType(patchData.source, device.osType);
     const derivedVendor = deriveVendor(packageId, vendor);
@@ -468,7 +521,8 @@ async function upsertInstalledPatches(
     // carries a `severity`, so that column stays 'unknown'/untouched as before.
     const enriched = await enrichFromCatalog({
       source: patchData.source,
-      packageId: packageId,
+      // By the row's key, as in upsertPendingPatches.
+      packageId: externalId,
       title: title,
       vendor: derivedVendor,
       severity: null,
@@ -481,50 +535,54 @@ async function upsertInstalledPatches(
     // signal, so reportedSeverity is left untouched by this path.
     const reportedCategory = category ?? null;
 
-    const [patch] = await executor
-      .insert(patches)
-      .values({
+    const patch = await writeCatalogRow(
+      executor,
+      existingCatalogRows.get(catalogKey),
+      {
         source: patchData.source,
         externalId: externalId,
-        title: title,
+        title: curated ? enriched.title : title,
         severity: 'unknown',
         category: trustedCategory,
-        vendor: derivedVendor,
-        packageId: packageId,
-        version: version,
+        vendor: curated ? enriched.vendor : null,
+        curatedCatalogId: enriched.matchedCatalogId,
         ...(inferredOsType ? { osTypes: [inferredOsType] } : {})
-      })
-      .onConflictDoUpdate({
-        target: [patches.source, patches.externalId],
-        set: {
-          // Installed inventory is the lowest-authority writer on this shared
-          // row: it carries no catalog enrichment beyond the classification
-          // check above, and its `version` is the *installed* version rather
-          // than the available one. It may only fill columns that are still
-          // unset — never rewrite them. `title` is NOT NULL, so it is simply
-          // never updated from this path. `category` may only fill from a
-          // curated catalog match, never from the raw agent-reported value.
-          category: curated ? fillIfNull(patches.category, trustedCategory) : sql`${patches.category}`,
-          vendor: fillIfNull(patches.vendor, derivedVendor),
-          packageId: fillIfNull(patches.packageId, packageId),
-          version: fillIfNull(patches.version, version),
-          ...(inferredOsType
-            ? {
-                osTypes: sql`CASE
-                  WHEN ${inferredOsType} = ANY(COALESCE(${patches.osTypes}, ARRAY[]::text[]))
-                  THEN COALESCE(${patches.osTypes}, ARRAY[]::text[])
-                  ELSE COALESCE(${patches.osTypes}, ARRAY[]::text[]) || ARRAY[${inferredOsType}]::text[]
-                END`
-              }
-            : {}),
-          updatedAt: new Date()
-        }
-      })
-      .returning();
+      },
+      {
+        // Installed inventory is the lowest-authority writer on this shared
+        // row: it carries no catalog enrichment beyond the classification
+        // check above, and its `version` is the *installed* version rather
+        // than the available one. It may only fill columns that are still
+        // unset — never rewrite them — except the identity a curated match
+        // supplies: readers trust the shared title and vendor of a curated
+        // row, so a row this report marks curated takes the curated title
+        // and vendor, as on the pending path. `category` may only fill from
+        // a curated catalog match, never from the raw agent-reported value.
+        category: curated ? fillIfNull(patches.category, trustedCategory) : sql`${patches.category}`,
+        // Title, vendor, package id and version as this device reported them
+        // are per device (device_patches); only a curated match rewrites the
+        // shared title and vendor and marks the row.
+        title: curated ? enriched.title : sql`${patches.title}`,
+        vendor: curated ? (enriched.vendor ?? sql`${patches.vendor}`) : sql`${patches.vendor}`,
+        curatedCatalogId: curated ? enriched.matchedCatalogId : sql`${patches.curatedCatalogId}`,
+        ...(inferredOsType
+          ? {
+              osTypes: sql`CASE
+                WHEN ${inferredOsType} = ANY(COALESCE(${patches.osTypes}, ARRAY[]::text[]))
+                THEN COALESCE(${patches.osTypes}, ARRAY[]::text[])
+                ELSE COALESCE(${patches.osTypes}, ARRAY[]::text[]) || ARRAY[${inferredOsType}]::text[]
+              END`
+            }
+          : {}),
+        updatedAt: new Date()
+      },
+    );
 
     if (!patch) {
+      console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; installed row skipped`);
       continue;
     }
+    existingCatalogRows.set(catalogKey, patch);
 
     const installedAt = parseDate(patchData.installedAt);
     // A Date bound inside a raw sql`` fragment bypasses drizzle's column
@@ -582,7 +640,7 @@ async function upsertInstalledPatches(
       .from(devicePatches)
       .where(and(eq(devicePatches.deviceId, device.id), eq(devicePatches.patchId, patch.id)))
       .limit(1);
-    const targetVersion = existingDevicePatch?.availableVersion ?? patch.version;
+    const targetVersion = existingDevicePatch?.availableVersion ?? patch.version ?? null;
     const installedMeetsTarget =
       version !== null && targetVersion !== null && compareBuilds(version, targetVersion) >= 0;
 
@@ -596,6 +654,9 @@ async function upsertInstalledPatches(
         installedAt: installedAt,
         installedVersion: version,
         reportedCategory: reportedCategory,
+        reportedTitle: title,
+        reportedVendor: derivedVendor,
+        reportedPackageId: packageId,
         lastCheckedAt: new Date()
       })
       .onConflictDoUpdate({
@@ -609,6 +670,11 @@ async function upsertInstalledPatches(
             : sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${keepStoredInstalledAt} ELSE ${installedAtParam} END`,
           installedVersion: version,
           reportedCategory: updateIfReported(devicePatches.reportedCategory, reportedCategory),
+          // A pending row keeps the identity its pending scan reported; an
+          // installed one takes this report's.
+          reportedTitle: sql`CASE WHEN ${devicePatches.status} = 'pending' THEN ${devicePatches.reportedTitle} ELSE ${title}::varchar END`,
+          reportedVendor: updateIfReported(devicePatches.reportedVendor, derivedVendor),
+          reportedPackageId: updateIfReported(devicePatches.reportedPackageId, packageId),
           lastCheckedAt: new Date(),
           updatedAt: new Date()
         }
@@ -682,6 +748,7 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
   }
 
   let pendingCount = 0;
+  const allowance = new NewCatalogRowAllowance(device.id);
   await db.transaction(async (tx) => {
     if (!sweepIsSafe(pending)) {
       console.warn(`[PATCHES] Agent ${agentId} pending scan had refused rows — skipping tombstone sweep this cycle`);
@@ -709,8 +776,9 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
     } else if (sources.length > 0) {
       await markPendingDevicePatchesMissing(tx, device.id, sources, sweepUserScope);
     }
-    pendingCount = await upsertPendingPatches(tx, device, pending.admitted);
+    pendingCount = await upsertPendingPatches(tx, device, pending.admitted, allowance);
   });
+  logDeferred(agentId, allowance);
 
   await pruneStaleTombstones(db, device.id, device.orgId);
 
@@ -725,13 +793,14 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
       pendingCount,
       rejectedCount: pending.rejected,
       rejectedReasons: pending.reasons,
+      deferredCount: allowance.deferred,
       source: data.source ?? null,
       full: data.full,
       coveredSources: data.coveredSources ?? null,
     },
   });
 
-  return c.json({ success: true, pending: pendingCount, rejected: pending.rejected });
+  return c.json({ success: true, pending: pendingCount, rejected: pending.rejected, deferred: allowance.deferred });
 });
 
 patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPatchesSchema), async (c) => {
@@ -749,9 +818,11 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
   logRejections(agentId, 'installed inventory', installed);
 
   let installedCount = 0;
+  const allowance = new NewCatalogRowAllowance(device.id);
   await db.transaction(async (tx) => {
-    installedCount = await upsertInstalledPatches(tx, device, installed.admitted);
+    installedCount = await upsertInstalledPatches(tx, device, installed.admitted, allowance);
   });
+  logDeferred(agentId, allowance);
 
   writeAuditEvent(c, {
     orgId: agent?.orgId ?? device.orgId,
@@ -764,15 +835,17 @@ patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPa
       installedCount,
       rejectedCount: installed.rejected,
       rejectedReasons: installed.reasons,
-      ignoredLinuxPackageCount: installed.admitted.length - installedCount,
+      deferredCount: allowance.deferred,
+      ignoredLinuxPackageCount: installed.admitted.length - installedCount - allowance.deferred,
     },
   });
 
   return c.json({
     success: true,
     installed: installedCount,
-    ignored: installed.admitted.length - installedCount,
+    ignored: installed.admitted.length - installedCount - allowance.deferred,
     rejected: installed.rejected,
+    deferred: allowance.deferred,
   });
 });
 
@@ -793,6 +866,8 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
   logRejections(agentId, 'combined scan', pending);
   logRejections(agentId, 'combined scan (installed)', installed);
   const rejectedCount = pending.rejected + installed.rejected;
+  const allowance = new NewCatalogRowAllowance(device.id);
+  let installedDeferred = 0;
 
   let pendingCount = 0;
   let installedCount = 0;
@@ -807,9 +882,15 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
     } else {
       console.warn(`[PATCHES] Agent ${agentId} combined scan had refused rows — skipping tombstone sweep this cycle`);
     }
-    pendingCount = await upsertPendingPatches(tx, device, pending.admitted);
-    installedCount = await upsertInstalledPatches(tx, device, installed.admitted);
+    // Each batch writes catalog rows in key order, but the two batches run one
+    // after the other, so the order is not global across this request. Current
+    // agents send the two lists as separate requests (/pending, /installed).
+    pendingCount = await upsertPendingPatches(tx, device, pending.admitted, allowance);
+    const pendingDeferred = allowance.deferred;
+    installedCount = await upsertInstalledPatches(tx, device, installed.admitted, allowance);
+    installedDeferred = allowance.deferred - pendingDeferred;
   });
+  logDeferred(agentId, allowance);
 
   // Prune stale tombstones after the scan commits. Outside the txn on purpose:
   // it reads the just-committed state, and a crash before it runs is harmless
@@ -828,7 +909,8 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
       installedCount,
       rejectedCount,
       rejectedReasons: mergeRejectionReasons(pending.reasons, installed.reasons),
-      ignoredLinuxPackageCount: installed.admitted.length - installedCount,
+      deferredCount: allowance.deferred,
+      ignoredLinuxPackageCount: installed.admitted.length - installedCount - installedDeferred,
     },
   });
 
@@ -836,7 +918,8 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
     success: true,
     pending: pendingCount,
     installed: installedCount,
-    ignored: installed.admitted.length - installedCount,
-    rejected: rejectedCount
+    ignored: installed.admitted.length - installedCount - installedDeferred,
+    rejected: rejectedCount,
+    deferred: allowance.deferred,
   });
 });

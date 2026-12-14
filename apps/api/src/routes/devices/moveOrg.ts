@@ -39,11 +39,12 @@ import {
   PAM_MOVE_OPEN_ACTUATION_CONSTRAINT,
   PamDeviceMoveBlockedError,
 } from '../../services/pamDeviceMoveGuard';
-import { pgErrorNode } from '../../utils/pgErrors';
+import { isTransientLockError, pgErrorNode, retryOnTransientLockError } from '../../utils/pgErrors';
 import { invalidateDevicePolicyCaches } from '../../services/devicePolicyCache';
 import { checkPoolMembershipTransition } from '../../services/unassignedPool/orgType';
 import { TicketServiceError } from '../../services/ticketService';
 import { scheduleTicketLinkRemovalNotes } from '../../services/ticketLinkMoveNotes';
+import { auditEndedAdmissions } from '../../services/deviceGroupAdmissionEnd';
 import {
   DevicePoolMembershipRefusedError,
   moveDeviceOrgInTransaction,
@@ -54,6 +55,8 @@ import {
 } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 
 const STEP_UP_REQUIRED_BODY = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' } as const;
+/** Attempts at a move transaction that keeps losing lock races (first try included). */
+export const MOVE_ORG_LOCK_ATTEMPTS = 3;
 
 export const moveOrgRoutes = new Hono();
 
@@ -246,8 +249,18 @@ moveOrgRoutes.post(
     // route keeps its pre-checks, the step-up validation above, HTTP mapping,
     // post-commit side effects and audit.
     let moved: MoveDeviceOrgResult | undefined;
+    // One grant per move, however many attempts it takes (see the engine's
+    // `stepUp.consumption`).
+    const grantConsumption = { consumed: false };
     try {
-      await db.transaction(async (tx) => {
+      // A move that loses a lock race (deadlock 40P01, serialization failure
+      // 40001, lock_timeout 55P03) rolled back whole: its savepoint undoes
+      // every write, and nothing outside the transaction has run yet (the
+      // post-commit work and audit below run once, after the loop). It is
+      // re-run up to MOVE_ORG_LOCK_ATTEMPTS times in all, immediately: Postgres
+      // has already waited deadlock_timeout before choosing a victim, and the
+      // winner commits right after.
+      await retryOnTransientLockError('devices.moveOrg', () => db.transaction(async (tx) => {
         // Keep the engine's actor/org/device lock order. The existing W1a
         // BEFORE org_id trigger fences a racing isolation under the device lock.
         await assertNoUnresolvedIsolation(tx, { deviceId }, 'move_device_org', { lockDevices: false });
@@ -260,11 +273,20 @@ moveOrgRoutes.post(
           deviceLinkGroupId: device.linkGroupId ?? null,
           acceptCurrencyMismatch,
           actor: { userId: auth.user.id, allowedSiteIds: auth.allowedSiteIds },
-          stepUp: grantBinding ? { grantId: stepUpGrant!, binding: grantBinding, auth } : null,
+          stepUp: grantBinding
+            ? { grantId: stepUpGrant!, binding: grantBinding, auth, consumption: grantConsumption }
+            : null,
           via: 'generic_move',
         });
-      });
+      }), { attempts: MOVE_ORG_LOCK_ATTEMPTS });
     } catch (err) {
+      // Every attempt lost a lock race: nothing was applied. Same answer as a
+      // permanent delete that cannot get the device row.
+      if (isTransientLockError(err)) {
+        return c.json({
+          error: 'Device is busy: another operation is currently modifying it. Try again in a moment.',
+        }, 409);
+      }
       const pgNode = pgErrorNode(err);
       if (err instanceof NetworkIsolationUnresolvedError
         // eslint-disable-next-line breeze/no-direct-sqlstate -- Driver node unwrapped by the existing cause-chain mapper.
@@ -360,12 +382,14 @@ moveOrgRoutes.post(
       return c.json({ error: 'Failed to move device between organizations' }, 500);
     }
 
-    const { updated, linkGroupDissolved, currencyGuard, alertChildRewrite, customFieldRehome } = moved!;
+    const { updated, linkGroupDissolved, currencyGuard, alertChildRewrite, customFieldRehome, removedConfigPolicyAssignments } = moved!;
 
     // #7900 W02: notes on tickets that lost a link to one of this device's
     // tickets. Registered here, once the move is final, and run only after
     // the request transaction commits (never inside the move: see moveTicketOrg).
     scheduleTicketLinkRemovalNotes(moved!.removedTicketLinks);
+    // #13824: the group admissions the move ended, audited the same way.
+    auditEndedAdmissions(moved!.endedAdmissions, 'device_org_move');
 
     // #8257: drop the device's cached heartbeat policy config once the move
     // has committed. The entries are org-bound, so this is belt and braces —
@@ -437,6 +461,10 @@ moveOrgRoutes.post(
         ? { customFieldValues: customFieldRehome }
         : {}),
     } as const;
+    // #12491: device-level config policy assignments the move removed. The
+    // policies belong to the source org, so their names stay in its feed; the
+    // target org gets only a count.
+    const removedCount = removedConfigPolicyAssignments.length;
 
     writeRouteAudit(c, {
       orgId: sourceOrgId,
@@ -444,7 +472,7 @@ moveOrgRoutes.post(
       resourceType: 'device',
       resourceId: deviceId,
       resourceName: updated?.hostname ?? device.hostname,
-      details: auditDetails,
+      details: removedCount > 0 ? { ...auditDetails, removedConfigPolicyAssignments } : auditDetails,
     });
     writeRouteAudit(c, {
       orgId: targetOrgId,
@@ -452,7 +480,7 @@ moveOrgRoutes.post(
       resourceType: 'device',
       resourceId: deviceId,
       resourceName: updated?.hostname ?? device.hostname,
-      details: auditDetails,
+      details: removedCount > 0 ? { ...auditDetails, removedConfigPolicyAssignmentCount: removedCount } : auditDetails,
     });
 
     return c.json({

@@ -11,7 +11,7 @@ import { join, relative, resolve } from 'path';
 import { MCP_COVERAGE } from '../services/mcpCoverage';
 import { aiTools } from '../services/aiToolNames';
 import '../services/aiTools';
-import { getAllRegisteredToolNames } from '../services/aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from '../services/aiTools';
 
 const ROUTES_DIR = resolve(__dirname, '../routes');
 const ROUTE_REGISTRATION = /\.(get|post|put|patch|delete)\(\s*['"`]/;
@@ -33,7 +33,7 @@ const FROZEN_GAPS: ReadonlySet<string> = new Set([
 
 describe('MCP_COVERAGE (route module → tool surface)', () => {
   const modules = walk(ROUTES_DIR);
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
 
   it('enumerates a realistic number of route modules', () => { expect(modules.length).toBeGreaterThan(120); });
 

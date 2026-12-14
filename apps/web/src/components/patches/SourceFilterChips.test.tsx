@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -23,6 +23,18 @@ describe('SourceFilterChips', () => {
     expect(screen.getByTestId('patches-count-all').textContent).toContain('10');
     expect(screen.getByTestId('patches-count-microsoft').textContent).toContain('3');
     expect(screen.getByTestId('patches-count-third_party').textContent).toContain('4');
+  });
+
+  it('labels only the Apple and Linux chips Beta', () => {
+    render(<SourceFilterChips counts={{}} value="all" onChange={() => {}} />);
+
+    expect(within(screen.getByTestId('patches-filter-apple')).getByTestId('maturity-badge-patching_macos')).toBeTruthy();
+    expect(within(screen.getByTestId('patches-filter-linux')).getByTestId('maturity-badge-patching_linux')).toBeTruthy();
+    for (const source of ['all', 'microsoft', 'third_party']) {
+      expect(
+        screen.getByTestId(`patches-filter-${source}`).querySelector('[data-testid^="maturity-badge-"]'),
+      ).toBeNull();
+    }
   });
 
   it('fires onChange with the clicked source', () => {

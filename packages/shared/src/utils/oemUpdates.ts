@@ -52,6 +52,19 @@ export function agentSupportsOemRebootHold(agentVersion: string | null | undefin
 export const OEM_LANES = ['dell', 'surface', 'hp', 'lenovo'] as const;
 export type OemLane = (typeof OEM_LANES)[number];
 
+/**
+ * Lanes whose vendor tool cannot honour a policy's blocked update IDs (#12265). Dell: DCU's
+ * `-localblockedswb` is valid only on `/configure`, and blocking a release that way makes DCU
+ * offer a different package for the same component, so the agent refuses any Dell run that
+ * carries a blocked ID (`blocked_ids_unsupported`). The policy validator rejects a blocklist for
+ * these lanes, and the scheduler sends no run for one already stored.
+ */
+export const OEM_LANES_WITHOUT_BLOCKED_UPDATE_IDS: readonly OemLane[] = Object.freeze(['dell']);
+
+export function oemLaneHonoursBlockedUpdateIds(lane: OemLane): boolean {
+  return !OEM_LANES_WITHOUT_BLOCKED_UPDATE_IDS.includes(lane);
+}
+
 /** What a device shows for vendor updates, in the order the fleet tab lists them. */
 export const OEM_DISPLAY_STATES = [
   'up_to_date',
@@ -84,6 +97,42 @@ export const OEM_OUTCOMES = [
 export type OemOutcome = (typeof OEM_OUTCOMES)[number];
 
 /**
+ * `errorCode`s an agent reports, with outcome `tool_unavailable`, when the vendor tool is not
+ * configured the way the lane requires, so the agent neither installs nor starts it (#12267:
+ * Dell Command | Update must be in manual-updates mode, or two schedulers update firmware on one
+ * machine). Agent: dell_schedule.go.
+ *
+ * They ride on `errorCode` rather than a new outcome because the result's outcome enum and its
+ * object are strict: an older API would reject an unknown outcome or field from a newer agent,
+ * while `errorCode` is any identifier. An older agent never sends them.
+ *
+ * - `vendor_schedule_not_manual`: the tool's own schedule is not manual updates (absent, which is
+ *   the automatic default, `Auto`, `Daily`, `Weekly`, `Monthly`, or a value it cannot read as one).
+ * - `vendor_schedule_policy_not_manual`: a policy value for the tool sets something else.
+ * - `vendor_schedule_unreadable`: the registry could not be read.
+ * - `vendor_schedule_policy_unknown`: one of the tool's policy roots (the default one, or the Dell
+ *   Client Device Manager one) exists, but no `ScheduleMode` of exactly `ManualUpdates` was found
+ *   where the agent looks under it. The policy layout is undocumented, so the agent refuses rather
+ *   than risk running beside a second scheduler.
+ * - `vendor_tool_not_installed`: the tool is not installed. The agent does not install it, because a
+ *   fresh install schedules its own updates.
+ *
+ * The order is compared by an agent-side parity test: append, never reorder.
+ */
+export const OEM_TOOL_CONFIG_ERROR_CODES = [
+  'vendor_schedule_not_manual',
+  'vendor_schedule_policy_not_manual',
+  'vendor_schedule_unreadable',
+  'vendor_schedule_policy_unknown',
+  'vendor_tool_not_installed',
+] as const;
+export type OemToolConfigErrorCode = (typeof OEM_TOOL_CONFIG_ERROR_CODES)[number];
+
+export function isOemToolConfigErrorCode(code: string | null | undefined): code is OemToolConfigErrorCode {
+  return typeof code === 'string' && (OEM_TOOL_CONFIG_ERROR_CODES as readonly string[]).includes(code);
+}
+
+/**
  * Why the dispatch seam refused a run. Shared so the console's copy for each one is
  * checked against this list. All of them are 409s except `device_not_found` (404) and
  * `trust_denied` (403).
@@ -97,6 +146,8 @@ export const OEM_DISPATCH_REFUSALS = [
   'not_supported',
   'ephemeral',
   'parked',
+  /** The device's organization or partner is not active. */
+  'tenant_inactive',
   'offline',
   'run_in_flight',
   'no_open_categories',
@@ -141,6 +192,7 @@ export const OEM_OBSERVE_REFUSALS = [
   'not_canary',
   'ephemeral',
   'parked',
+  'tenant_inactive',
   'decommissioned',
   'not_applicable',
   'kill_switch',

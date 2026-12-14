@@ -13,8 +13,22 @@ vi.mock('../../stores/orgStore', () => ({
     selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockAllOrgs }),
 }));
 
+// #12951: the Stop control is offered only to a viewer with `ai_agents:write`.
+let mockCanWriteAgents = true;
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({
+    permissions: [],
+    can: (resource: string, action: string) => resource === 'ai_agents' && action === 'write' && mockCanWriteAgents,
+  }),
+}));
+vi.mock('../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/Toast')>()),
+  showToast: vi.fn(),
+}));
+
 import RunsListPage from './RunsListPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -86,6 +100,8 @@ function mockEndpoints(opts: {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  mockCanWriteAgents = true;
+  vi.mocked(showToast).mockReset();
   mockCurrentOrgId = 'org-1';
   mockAllOrgs = false;
   localStorage.clear();
@@ -1072,5 +1088,134 @@ describe('RunsListPage report header links (#10135)', () => {
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     expect(screen.queryByTestId('runs-link-fix-memory')).toBeNull();
     expect(screen.queryByTestId('runs-link-fleet-design')).toBeNull();
+  });
+});
+
+// #12951 — a person can stop a queued or running run from the list.
+describe('RunsListPage stop control', () => {
+  const CANCEL_URL = '/ai/agents/runs/run-1/cancel';
+
+  function mockStop(opts: { initial: Record<string, unknown>; afterStop: Record<string, unknown>; cancel: Response }) {
+    let stopped = false;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === CANCEL_URL) {
+        stopped = true;
+        return Promise.resolve(opts.cancel);
+      }
+      if (url.startsWith('/ai/agents/runs')) {
+        return Promise.resolve(json({ data: [stopped ? opts.afterStop : opts.initial, RUN_2], nextCursor: null }));
+      }
+      if (url.startsWith('/ai/agents')) return Promise.resolve(json({ data: [{ id: 'a1', name: 'Triage', kind: 'triage' }] }));
+      return Promise.resolve(json({ data: [] }));
+    });
+  }
+
+  const listGets = () => fetchMock.mock.calls.filter(([url]) => url.startsWith('/ai/agents/runs?'));
+
+  it.each(['queued', 'running', 'awaiting_approval'] as const)('offers Stop on a %s row and card', async (status) => {
+    mockEndpoints({ runs: [{ ...RUN_1, status, finishedAt: null }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    expect(screen.getByTestId('runs-list-row-stop-run-1')).toHaveTextContent('Stop');
+    expect(screen.getByTestId('runs-list-card-stop-run-1')).toHaveTextContent('Stop');
+  });
+
+  it.each(['completed', 'failed', 'cancelled'] as const)('offers no Stop on a %s row', async (status) => {
+    mockEndpoints({ runs: [{ ...RUN_1, status }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    expect(screen.queryByTestId('runs-list-row-stop-run-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('runs-list-card-stop-run-1')).not.toBeInTheDocument();
+  });
+
+  it('offers no Stop to a viewer without ai_agents:write', async () => {
+    mockCanWriteAgents = false;
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'running', finishedAt: null }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    expect(screen.queryByTestId('runs-list-row-stop-run-1')).not.toBeInTheDocument();
+  });
+
+  it('asks first without opening the run, then POSTs the cancel and re-reads the list', async () => {
+    mockStop({
+      initial: { ...RUN_1, status: 'running', finishedAt: null },
+      afterStop: { ...RUN_1, status: 'cancelled' },
+      cancel: json({ data: { runId: 'run-1', status: 'cancelled', previousStatus: 'running' } }),
+    });
+    const realLocation = window.location;
+    const assign = vi.fn();
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, assign } });
+    try {
+      render(<RunsListPage />);
+      await waitFor(() => expect(screen.getByTestId('runs-list-row-stop-run-1')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByTestId('runs-list-row-stop-run-1'));
+      // The row's click-anywhere navigation must not fire, and nothing is sent yet.
+      expect(assign).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls.some(([url]) => url === CANCEL_URL)).toBe(false);
+      expect(await screen.findByTestId('run-stop-dialog')).toHaveTextContent('next step');
+      const getsBefore = listGets().length;
+
+      fireEvent.click(screen.getByTestId('run-stop-confirm'));
+
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === CANCEL_URL)).toBe(true));
+      expect(fetchMock.mock.calls.find(([url]) => url === CANCEL_URL)?.[1]?.method).toBe('POST');
+      await waitFor(() => expect(listGets().length).toBeGreaterThan(getsBefore));
+      await waitFor(() => expect(screen.queryByTestId('runs-list-row-stop-run-1')).not.toBeInTheDocument());
+      expect(screen.getByTestId('runs-list-row-run-1')).toHaveTextContent('Cancelled');
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    }
+  });
+
+  it('mentions the approver for an awaiting_approval run', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'awaiting_approval', finishedAt: null }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-card-stop-run-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('runs-list-card-stop-run-1'));
+    expect(await screen.findByTestId('run-stop-dialog')).toHaveTextContent('approver');
+  });
+
+  it('re-reads the list without an error toast when the run had already finished (409 run_not_live)', async () => {
+    mockStop({
+      initial: { ...RUN_1, status: 'queued', finishedAt: null },
+      afterStop: { ...RUN_1, status: 'completed' },
+      cancel: json({ error: 'Run is not live', code: 'run_not_live', status: 'completed' }, false, 409),
+    });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-stop-run-1')).toBeInTheDocument());
+    const getsBefore = listGets().length;
+    fireEvent.click(screen.getByTestId('runs-list-row-stop-run-1'));
+    fireEvent.click(await screen.findByTestId('run-stop-confirm'));
+
+    await waitFor(() => expect(listGets().length).toBeGreaterThan(getsBefore));
+    await waitFor(() => expect(screen.queryByTestId('runs-list-row-stop-run-1')).not.toBeInTheDocument());
+    expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(false);
+  });
+
+  // #13285 — a run that failed before the model answered reviewed nothing.
+  it.each([
+    ['failed', null],
+    ['failed', 'no_action' as const], // a row stored before the API fix
+    ['cancelled', 'no_action' as const],
+  ])('a %s run with stored verdict %s never reads "No action needed"', async (status, verdict) => {
+    mockEndpoints({
+      runs: [{ ...RUN_1, status: status as 'failed', runVerdict: verdict as 'no_action' | null, findingsToReview: 0 }],
+    });
+    render(<RunsListPage />);
+
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    const row = screen.getByTestId('runs-list-row-run-1');
+    expect(within(row).queryByText('No action needed')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Pending')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('runs-list-verdict-run-1')).getByText('No verdict')).toBeInTheDocument();
+  });
+
+  it('still shows "No action needed" for a COMPLETED run (the branch the fix must not touch)', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'completed' as const, runVerdict: 'no_action' as const }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    expect(within(screen.getByTestId('runs-list-verdict-run-1')).getByText('No action needed')).toBeInTheDocument();
   });
 });

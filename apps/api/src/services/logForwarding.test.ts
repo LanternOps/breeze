@@ -9,6 +9,7 @@ vi.mock('../db', () => ({
 vi.mock('../db/schema', () => ({
   organizations: { id: 'organizations.id', settings: 'organizations.settings', partnerId: 'organizations.partner_id' },
   partners: { id: 'partners.id', settings: 'partners.settings' },
+  devices: { id: 'devices.id', orgId: 'devices.org_id' },
 }));
 vi.mock('drizzle-orm', () => ({ eq: vi.fn((column, value) => ({ column, value })) }));
 vi.mock('./secretCrypto', () => ({ decryptForColumn: vi.fn((_t: string, _c: string, v: unknown) => v) }));
@@ -21,8 +22,9 @@ vi.mock('./urlSafety', async (importOriginal) => {
   return { ...actual, safeFetch: vi.fn() };
 });
 
-import { bulkIndexEvents, getOrgForwardingConfig, bulkIndexToEndpoint, resolveForwardingDestination } from './logForwarding';
-import { safeFetch, SsrfBlockedError } from './urlSafety';
+import * as logForwarding from './logForwarding';
+import { bulkIndexEvents, getOrgForwardingConfig, bulkIndexToEndpoint, resolveForwardingDestination, LOG_FORWARDING_MAX_RESPONSE_BYTES } from './logForwarding';
+import { safeFetch, SsrfBlockedError, ResponseTooLargeError } from './urlSafety';
 import { captureException } from './sentry';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
@@ -62,6 +64,41 @@ describe('bulkIndexToEndpoint', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('caps the receiver reply size passed to safeFetch', async () => {
+    safeFetchMock.mockResolvedValue(okBulkResponse());
+
+    await bulkIndexToEndpoint(baseConfig, [event]);
+
+    const [, init] = safeFetchMock.mock.calls[0]!;
+    expect(LOG_FORWARDING_MAX_RESPONSE_BYTES).toBe(8 * 1024 * 1024);
+    expect((init as { maxBytes?: number }).maxBytes).toBe(8 * 1024 * 1024);
+  });
+
+  it('treats an oversize receiver reply as terminal: no throw (no retry), whole batch counted as errors', async () => {
+    safeFetchMock.mockRejectedValue(new ResponseTooLargeError(8 * 1024 * 1024));
+
+    const result = await bulkIndexToEndpoint(baseConfig, [event, event]);
+
+    expect(result).toEqual({ indexed: 0, errors: 2 });
+  });
+
+  it('reports a dropped oversize-reply batch to the error tracker, like the other terminal drops (#12823)', async () => {
+    const tooLarge = new ResponseTooLargeError(8 * 1024 * 1024);
+    safeFetchMock.mockRejectedValue(tooLarge);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await bulkIndexToEndpoint(baseConfig, [event], 'org-1');
+
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+      expect(captureExceptionMock).toHaveBeenCalledWith(tooLarge);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('dropping batch'));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('org=org-1'));
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('POSTs idempotent NDJSON to the /_bulk endpoint via safeFetch', async () => {
@@ -147,6 +184,26 @@ describe('bulkIndexToEndpoint', () => {
     expect(captureExceptionMock).toHaveBeenCalled();
   });
 
+  it('reads only the start of a refusal body, however long the receiver keeps sending', async () => {
+    let pulled = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(64 * 1024));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 200) { controller.close(); return; }
+        controller.enqueue(chunk);
+      },
+    });
+    const refusal = new Response(body, { status: 400 });
+    const textSpy = vi.spyOn(refusal, 'text');
+    safeFetchMock.mockResolvedValue(refusal);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await bulkIndexToEndpoint(baseConfig, [event])).toEqual({ indexed: 0, errors: 1 });
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(pulled).toBeLessThan(4);
+  });
+
   it('throws on a 429 so the worker retries with backoff', async () => {
     safeFetchMock.mockResolvedValue({ ok: false, status: 429, text: async () => 'too many requests' } as Response);
 
@@ -186,6 +243,26 @@ describe('bulkIndexToEndpoint', () => {
     const result = await bulkIndexToEndpoint(baseConfig, [event, event]);
 
     expect(result).toEqual({ indexed: 2, errors: 0 });
+  });
+
+  it('throws (so the worker retries) when reading a success reply fails part-way', async () => {
+    safeFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new Error('response closed before the body was complete');
+      },
+    } as unknown as Response);
+
+    await expect(bulkIndexToEndpoint(baseConfig, [event])).rejects.toThrow(/closed before the body was complete/);
+  });
+
+  it('asks safeFetch for a live body so a refusal is not buffered whole', async () => {
+    safeFetchMock.mockResolvedValue(okBulkResponse());
+
+    await bulkIndexToEndpoint(baseConfig, [event]);
+
+    expect(safeFetchMock.mock.calls[0]![1]).toMatchObject({ streamResponse: true, maxBytes: LOG_FORWARDING_MAX_RESPONSE_BYTES });
   });
 
   it('counts terminal per-item errors and drops them (no retry)', async () => {
@@ -382,6 +459,46 @@ describe('organization forwarding destination resolution', () => {
     ]);
     expect(runOutsideDbContext).toHaveBeenCalledOnce();
     expect(withSystemDbAccessContext).toHaveBeenCalledOnce();
+  });
+
+  describe('a device-bound forwarding read', () => {
+    const deviceId = '00000000-0000-4000-8000-0000000000d1';
+    const otherOrgId = '00000000-0000-4000-8000-000000000009';
+    function primeWithDevice(deviceOrgId: string | null) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn((table: { id: string }) => ({
+          where: (condition: unknown) => {
+            where(table.id, condition);
+            return { limit: vi.fn(async () => table.id === 'devices.id'
+              ? (deviceOrgId ? [{ orgId: deviceOrgId }] : [])
+              : table.id === 'organizations.id'
+                ? [{ settings: { logForwarding: { ...baseConfig } }, partnerId }]
+                : [{ settings: {} }]) };
+          },
+        })),
+      } as never);
+    }
+    const read = (org: string, device: string) =>
+      (logForwarding as unknown as { getDeviceForwardingConfig: (o: string, d: string) => Promise<unknown> })
+        .getDeviceForwardingConfig(org, device);
+
+    it('returns nothing for a device of another org, without reading either org', async () => {
+      primeWithDevice(otherOrgId);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      expect(await read(orgId, deviceId)).toBeNull();
+      expect(where.mock.calls.map(([table]) => table)).toEqual(['devices.id']);
+    });
+
+    it('returns nothing for a device that no longer exists', async () => {
+      primeWithDevice(null);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      expect(await read(orgId, deviceId)).toBeNull();
+    });
+
+    it("returns the org's destination for a device of that org", async () => {
+      primeWithDevice(orgId);
+      expect(await read(orgId, deviceId)).toMatchObject({ elasticsearchUrl: baseConfig.elasticsearchUrl });
+    });
   });
 
   it('does not elevate or deliver if the org is absent or hidden by RLS', async () => {

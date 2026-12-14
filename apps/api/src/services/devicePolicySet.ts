@@ -5,8 +5,11 @@
  * Before this, each of ten heartbeat resolvers ran its own assignment query
  * (ten statements per beat). The set is a SUPERSET of every one of them:
  * ownership = the device's org OR its partner's partner-wide policies (raw
- * partner), targets = device / site / org / its groups / its partner (raw),
- * NO role/OS predicate. Each resolver then applies ITS OWN rules in TypeScript
+ * partner), targets = device / site / org / its stored and admitted groups /
+ * its partner (raw), NO role/OS predicate. `applicableCandidates` matches a
+ * group assignment on the stored groups (the protective resolvers' rule); the
+ * execution-gated resolvers select theirs through
+ * `executionGatedAssignments.ts`. Each resolver then applies ITS OWN rules in TypeScript
  * (`applicableCandidates` with its `ApplicabilityRule`, plus whatever filtering
  * and ranking it already did) and must produce exactly what its own SQL did —
  * the parity suite proves that per resolver against real Postgres.
@@ -171,8 +174,11 @@ export function policySetQuery(hierarchy: DeviceHierarchy, executor: DbExecutor 
     and(eq(configPolicyAssignments.level, 'site'), eq(configPolicyAssignments.targetId, hierarchy.siteId))!,
     and(eq(configPolicyAssignments.level, 'organization'), eq(configPolicyAssignments.targetId, hierarchy.orgId))!,
   ];
-  if (hierarchy.groupIds.length > 0) {
-    targets.push(and(eq(configPolicyAssignments.level, 'device_group'), inArray(configPolicyAssignments.targetId, [...hierarchy.groupIds]))!);
+  // Stored groups, and the groups a person admitted the device to: the
+  // execution-gated resolvers' candidates (`executionGatedAssignments.ts`).
+  const groupIds = [...new Set([...hierarchy.groupIds, ...(hierarchy.admittedGroupIds ?? [])])];
+  if (groupIds.length > 0) {
+    targets.push(and(eq(configPolicyAssignments.level, 'device_group'), inArray(configPolicyAssignments.targetId, groupIds))!);
   }
   if (partnerId) {
     targets.push(and(eq(configPolicyAssignments.level, 'partner'), eq(configPolicyAssignments.targetId, partnerId))!);

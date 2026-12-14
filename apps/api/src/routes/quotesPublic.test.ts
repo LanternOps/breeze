@@ -62,6 +62,7 @@ import { routeReferrerPolicyWins } from '../middleware/routeReferrerPolicy';
 import { securityMiddleware } from '../middleware/security';
 import { resolveQuoteLinkOrgGate, PUBLIC_LINK_ORG_UNAVAILABLE } from '../services/publicLinkOrgGate';
 import { db } from '../db';
+import { quoteBlocks } from '../db/schema/quotes';
 import { verifyQuoteAcceptToken, isQuoteAcceptJtiRevoked, revokeQuoteAcceptJti } from '../services/quoteAcceptToken';
 import { markQuoteViewed } from '../services/quoteLifecycle';
 
@@ -340,6 +341,44 @@ describe('quotesPublic GET /:token', () => {
 // #2875: the public decline/accept mutations consume the durable response
 // capability (2026-08-06-c columns) and honor it as a replay backstop that
 // holds even when the Redis jti-revocation marker has been lost.
+// #13926: a link scanner that sends HEAD must not mark the proposal viewed.
+// Hono runs the GET handler for HEAD.
+describe('quotesPublic HEAD /:token', () => {
+  const sentQuote = {
+    id: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, status: 'sent',
+    quoteNumber: 'Q-1', currencyCode: 'USD', taxRate: null,
+    depositType: 'none', depositPercent: null,
+  };
+  const queueView = () => {
+    dbResults.push([sentQuote], [], [], [{ name: 'Lantern IT' }], []);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbResults.length = 0;
+    vi.mocked(verifyQuoteAcceptToken).mockResolvedValue({
+      quoteId: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, jti: 'jti-1',
+    } as never);
+    vi.mocked(isQuoteAcceptJtiRevoked).mockResolvedValue(false);
+    vi.mocked(markQuoteViewed).mockResolvedValue(undefined);
+  });
+
+  it('answers like GET, without a body and without stamping the view', async () => {
+    queueView();
+    const head = await app().request(`/quotes/public/${TOKEN}`, { method: 'HEAD' });
+    expect(markQuoteViewed).not.toHaveBeenCalled();
+    expect(await head.text()).toBe('');
+
+    queueView();
+    const get = await app().request(`/quotes/public/${TOKEN}`);
+    expect(head.status).toBe(200);
+    expect(head.status).toBe(get.status);
+    expect([...head.headers]).toEqual([...get.headers]);
+    expect(markQuoteViewed).toHaveBeenCalledTimes(1);
+    expect(markQuoteViewed).toHaveBeenCalledWith(QUOTE_ID, ORG_ID);
+  });
+});
+
 describe('quotesPublic POST /:token/decline + durable response capability', () => {
   const JTI = 'jti-1';
   beforeEach(() => {
@@ -454,6 +493,7 @@ describe('quotesPublic POST /:token/decline + durable response capability', () =
   });
 
   it('replayed accept 401s off the durable columns when the Redis marker is gone (service backstop through the route)', async () => {
+    dbResults.push([{ id: QUOTE_ID }]); // organization bound (accept route)
     dbResults.push([]); // quoteBlocks pre-fetch (accept route) — no contract blocks
     dbResults.push([{
       id: QUOTE_ID, orgId: ORG_ID, partnerId: PARTNER_ID, status: 'converted',
@@ -471,6 +511,37 @@ describe('quotesPublic POST /:token/decline + durable response capability', () =
     expect(body.code).toBe('RESPONSE_CONSUMED');
     // The lost Redis marker is re-armed so repeat replays die at the resolve() gate.
     expect(revokeQuoteAcceptJti).toHaveBeenCalledWith(JTI);
+  });
+
+  it('accept refuses a quote outside the link\'s organizations before reading its contract blocks', async () => {
+    dbResults.push([]); // the quote is in none of the organizations the merge walk resolved
+
+    const res = await app().request(`/quotes/public/${TOKEN}/accept`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ signerName: 'Jane' }),
+    });
+    expect(res.status).toBe(404);
+    expect((await res.json()).code).toBe('QUOTE_NOT_FOUND');
+    const fromCalls = (db as unknown as { from: { mock: { calls: unknown[][] } } }).from.mock.calls.map(([table]) => table);
+    expect(fromCalls).not.toContain(quoteBlocks);
+    expect(revokeQuoteAcceptJti).not.toHaveBeenCalled();
+  });
+
+  it('accept locks the quote only inside the organizations the merge walk resolved', async () => {
+    dbResults.push([{ id: QUOTE_ID }]); // organization bound: in bound when read
+    dbResults.push([]); // quoteBlocks pre-fetch
+    dbResults.push([]); // acceptQuote's SELECT ... FOR UPDATE: not in those organizations by then
+
+    const res = await app().request(`/quotes/public/${TOKEN}/accept`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ signerName: 'Jane' }),
+    });
+    expect(res.status).toBe(404);
+    const dialect = new PgDialect();
+    const wheres = (db as unknown as { where: { mock: { calls: unknown[][] } } }).where.mock.calls
+      .map(([arg]) => dialect.sqlToQuery(arg as SQL));
+    // Both the route's bound and acceptQuote's locked read carry the org filter.
+    expect(wheres.filter((q) => /"quotes"\."org_id" in/i.test(q.sql) && q.params.includes(ORG_ID))).toHaveLength(2);
   });
 });
 

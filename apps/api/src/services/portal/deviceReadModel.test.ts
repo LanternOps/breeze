@@ -1,4 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// #12726: every integration behind these fixtures' agent rows is connected.
+// The disconnected case runs on real Postgres in
+// edrCoverageDisconnectedIntegration.integration.test.ts.
+vi.mock('../securityIntegrationDisconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../securityIntegrationDisconnect')>()),
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: readonly string[]) => new Set(ids)),
+  activeIntegrationIdsByVendor: vi.fn(async (ids: { sentinelone?: readonly string[]; huntress?: readonly string[] }) => ({
+    sentinelone: new Set(ids.sentinelone ?? []),
+    huntress: new Set(ids.huntress ?? []),
+  })),
+  activeIntegrationIdsOfReadableAgents: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+  activeAgentIntegrationIdsForOrg: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+}));
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
@@ -51,6 +71,12 @@ describe('deviceReadModel', () => {
     state.leftJoins.length = 0;
     state.wheres.length = 0;
     state.orderBys.length = 0;
+  });
+
+  it('labels an open seed independently of lastBackupAt', async () => {
+    state.rows.push([{ count: 1 }], [{ id: 'd-1', hostname: 'Laptop', seeding: true, lastBackupAt: null }]);
+    const result = await enrichedDevicesForOrg(ORG_ID, { page: 1, limit: 50, timezone: 'America/Denver' });
+    expect(result.data[0]).toMatchObject({ seeding: true, lastBackupAt: null });
   });
 
   it('formats raw-SQL timestamps that postgres-js returns as strings', async () => {

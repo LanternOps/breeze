@@ -12,6 +12,8 @@ import { db } from '../../db';
 import { aiAgents, type AiAgentRow } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { createAuditLog } from '../auditService';
+import { agentWasSwitchedOff } from './agentSwitchOff';
+import { scheduleStopRunsOfSwitchedOffAgent } from './runStop';
 import { captureException } from '../sentry';
 import { getEventBus } from '../eventBus';
 import { type RejectedAuthorizationKey, validateAuthorizationKeys } from '../actionIntents/policyDecidable';
@@ -924,6 +926,7 @@ export async function updateAgent(
       await ensureDefaultPatchScheduleSafely(row);
     }
     await recordAgentMutation(row, auth, 'updated');
+    stopRunsIfSwitchedOff(existing, row, auth);
     return row;
   });
 }
@@ -952,5 +955,21 @@ export async function disableAgent(auth: AuthContext, id: string): Promise<AiAge
   // so soft-disable must also stop the wiring from generating queue traffic.
   await setManagedAutomationEnabled(row.id, false);
   await recordAgentMutation(row, auth, 'disabled');
+  stopRunsIfSwitchedOff(existing, row, auth);
   return row;
+}
+
+/**
+ * #12951 — switching an agent off (enabled → false, mode → 'off', or
+ * archiving it) stops its queued and running runs the way a person's Stop
+ * does, once this write commits (`scheduleStopRunsOfSwitchedOffAgent`), with
+ * this person named in each run's audit entry. Parked `awaiting_approval` runs
+ * and their pending approval steps are left alone.
+ */
+function stopRunsIfSwitchedOff(before: AiAgentRow, after: AiAgentRow, auth: AuthContext): void {
+  if (!agentWasSwitchedOff(before, after)) return;
+  scheduleStopRunsOfSwitchedOffAgent(
+    { id: after.id, orgId: after.orgId, partnerId: after.partnerId, kind: after.kind },
+    { userId: auth.user.id, email: auth.user.email },
+  );
 }

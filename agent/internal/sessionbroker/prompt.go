@@ -76,6 +76,7 @@ func promptKindAllowedForRole(role ipc.HelperRole, kind string) bool {
 }
 
 type promptGrant struct {
+	identityVersion int
 	protocol        int
 	kinds           []string // granted "<kind>@<n>", deduped, advertised order
 	scopes          []string
@@ -91,7 +92,7 @@ func promptGrantFromAuth(role ipc.HelperRole, authReq ipc.AuthRequest) promptGra
 	if authReq.PromptProtocolVersion < 1 {
 		return promptGrant{}
 	}
-	g := promptGrant{protocol: authReq.PromptProtocolVersion}
+	g := promptGrant{protocol: authReq.PromptProtocolVersion, identityVersion: authReq.PromptIdentityProtocolVersion}
 	if g.protocol > ipc.PromptProtocolVersion {
 		g.protocol = ipc.PromptProtocolVersion
 	}
@@ -151,6 +152,7 @@ func (s *Session) ApplyPromptAuthForTest(role ipc.HelperRole, authReq ipc.AuthRe
 }
 
 func applyPromptGrant(s *Session, g promptGrant) {
+	s.promptIdentityVersion = g.identityVersion
 	s.promptProtocol = g.protocol
 	s.promptKinds = g.kinds
 	s.rendererVersion = g.rendererVersion
@@ -272,6 +274,17 @@ func (b *Broker) SendPrompt(sessionKey, msgType, kind string, payload any) error
 		if !s.HasPromptScope() {
 			return ErrPromptScopeMissing
 		}
+		branding, ok := payload.(ipc.PromptBrandingSync)
+		if !ok {
+			return fmt.Errorf("%w: expected branding sync", ErrPromptBadMessage)
+		}
+		if s.promptIdentityVersion < 3 {
+			branding.TrayIcon = nil
+		}
+		if s.promptIdentityVersion < 2 {
+			branding.Support = nil
+		}
+		payload = branding
 	case ipc.TypePromptShow, ipc.TypePromptUpdate, ipc.TypePromptClose:
 		if !s.promptKindGranted(kind) {
 			return ErrPromptScopeMissing

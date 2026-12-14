@@ -15,8 +15,7 @@ import {
   searchInventoryNames,
 } from '../services/softwareInventoryPolicy';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const softwareInventoryRoutes = new Hono();
 const requireSoftwareInventoryRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -80,8 +79,11 @@ async function resolveInventoryWriteOrg(c: Context, auth: AuthContext): Promise<
     return c.json({ error: orgResult.error }, orgResult.status);
   }
   const { orgId } = orgResult;
-  // canAccessOrg is true for system scope: the holding org is never a target.
-  if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+  // Neither Breeze-managed org is a target: canAccessOrg is true for the
+  // holding org under system scope, and the Quick Support org is in every
+  // partner member's accessible set.
+  const managedOrg = await managedOrgRefusal(orgId);
+  if (managedOrg) return c.json(managedOrg, 409);
   return { orgId };
 }
 

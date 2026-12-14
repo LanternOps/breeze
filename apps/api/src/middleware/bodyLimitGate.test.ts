@@ -56,6 +56,15 @@ describe('createGlobalBodyLimitMiddleware', () => {
     expect(await at.json()).toEqual({ reached: true });
   });
 
+  it('gives Assist a machine-readable size refusal at the global screenshot limit', async () => {
+    const { app } = buildApp();
+    const response = await app.request('/api/v1/helper/requests/a/attachments', {
+      method: 'POST', headers: { 'Content-Length': String(10 * MB + 1) }, body: 'x',
+    });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ code: 'too_large', error: 'Attachment too large (max 10 MiB)' });
+  });
+
   it('logs a bounded rule/size/correlation record on 413 and never the raw path', async () => {
     const { app, warnings, captures } = buildApp();
     const contentLength = MB + 1;

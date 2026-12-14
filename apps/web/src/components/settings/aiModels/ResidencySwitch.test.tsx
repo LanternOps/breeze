@@ -77,7 +77,7 @@ describe('ResidencySwitch', () => {
     render(<ResidencySwitch required={false} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByTestId('ai-residency-switch'));
     const dialog = await screen.findByTestId('ai-residency-confirm');
-    expect(within(dialog).getByTestId('ai-residency-confirm-surfaces').textContent).toMatch(/Helper/);
+    expect(within(dialog).getByTestId('ai-residency-confirm-surfaces').textContent).toMatch(/Breeze Assist/);
     expect((screen.getByTestId('ai-residency-switch') as HTMLInputElement).checked).toBe(false);
   });
 });

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { sql, type SQL } from 'drizzle-orm';
 import { updateRingRoutes } from './updateRings';
 
 const RING_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -18,6 +20,12 @@ vi.mock('./updateRingsHelpers', () => ({
   resolveRingDeviceIds: vi.fn().mockResolvedValue([]),
   resolveRingDeviceCountsWithWarnings: vi.fn().mockResolvedValue(new Map()),
   resolveRingDeviceIdsWithWarnings: vi.fn().mockResolvedValue({ deviceIds: [], warnings: [] }),
+}));
+
+// The ring patch list narrows to catalog rows the caller's own devices
+// reported; the device scope itself is covered by its own tests.
+vi.mock('../services/patchOutstandingDevices', () => ({
+  resolveOutstandingDeviceScope: vi.fn(() => []),
 }));
 
 vi.mock('../db', () => ({
@@ -117,6 +125,7 @@ vi.mock('../middleware/auth', () => ({
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { resolveRingDeviceIdsWithWarnings } from './updateRingsHelpers';
+import { resolveOutstandingDeviceScope } from '../services/patchOutstandingDevices';
 
 function makeRing(overrides: Record<string, unknown> = {}) {
   return {
@@ -326,7 +335,7 @@ describe('updateRings routes', () => {
       expect(sourceSql).toContain(orderBy);
       expect(sourceSql).toContain('"device_patches"."reported_severity" IS NOT NULL');
       // A trusted shared severity is not a device report: no provenance.
-      expect(sourceSql).toMatch(/CASE\s+WHEN NULLIF\(.*'unknown'\) IS NOT NULL THEN NULL/s);
+      expect(sourceSql).toMatch(/CASE\s+WHEN \(CASE WHEN source::text IN \('microsoft', 'apple', 'linux', 'custom'\) THEN NULL ELSE NULLIF\(severity::text, 'unknown'\) END\) IS NOT NULL THEN NULL/s);
     });
 
     it('derives os from source when osTypes is empty (#2215)', async () => {
@@ -522,9 +531,13 @@ describe('updateRings routes', () => {
       });
 
       expect(res.status).toBe(200);
-      // Only the source condition existed, and it must be dropped from the
-      // counts query → no where clause at all.
-      expect(sourceCountsWhere).toHaveBeenCalledWith(undefined);
+      // The source condition must be dropped from the counts query; only the
+      // catalog visibility condition (rows the partner's devices reported)
+      // remains.
+      expect(sourceCountsWhere).toHaveBeenCalledTimes(1);
+      const countsWhere = sourceCountsWhere.mock.calls[0]![0];
+      expect(countsWhere).toBeDefined();
+      expect(new PgDialect().sqlToQuery(countsWhere).params).not.toContain('apple');
       const body = await res.json();
       expect(body.counts).toEqual({
         microsoft: 3,
@@ -728,7 +741,11 @@ describe('updateRings routes', () => {
         expect(res.status).toBe(200);
         const projection = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown>;
         expect(projection.externalId).toBe('externalId');
-        expect(projection.version).toBe('version');
+        // The version is the ring's (or the caller's) own devices' report,
+        // falling back to the catalog (patchReportedAttributes.ts), so it is an
+        // expression rather than the bare catalog column.
+        expect(projection.version).toBeDefined();
+        expect(projection.version).not.toBe('version');
         const body = await res.json();
         expect(body.data[0].externalId).toBe('Google.Chrome');
         expect(body.data[0].version).toBe('130.0.6723.70');
@@ -754,10 +771,11 @@ describe('updateRings routes', () => {
           expect(text, key).not.toContain('device_patches');
           expect(text, key).not.toContain('"organizations"');
         }
-        // The trusted shared classification still drives the value.
+        // The trusted shared classification still drives the value; it is
+        // never read on sources each device classifies.
         const severityText = flattenWithParams(projection.severity);
-        expect(severityText).toBe(`COALESCE(NULLIF(severity::text, 'unknown'), NULL::text, 'unknown')::patch_severity`);
-        expect(flattenWithParams(projection.category)).toBe('COALESCE(category, NULL::text)');
+        expect(severityText).toBe(`COALESCE((CASE WHEN source::text IN ('microsoft', 'apple', 'linux', 'custom') THEN NULL ELSE NULLIF(severity::text, 'unknown') END), NULL::text, 'unknown')::patch_severity`);
+        expect(flattenWithParams(projection.category)).toBe("COALESCE((CASE WHEN source::text IN ('microsoft', 'apple', 'linux', 'custom') THEN NULL ELSE category END), NULL::text)");
       });
 
       it('keeps the ring-device scope (no partner fallback) when the ring has devices', async () => {
@@ -772,8 +790,96 @@ describe('updateRings routes', () => {
 
         const projection = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown>;
         const text = flattenWithParams(projection.severity);
-        expect(text).toContain('"device_patches"."device_id" IN (d1, d2)');
+        expect(text).toContain('"device_patches"."device_id" = ANY(');
+        expect(text).toContain('d1');
+        expect(text).toContain('d2');
         expect(text).not.toContain('"organizations"."partner_id"');
+      });
+
+      // Identity fields read the ring's own devices' reports first, then the
+      // caller's own devices' reports, and only then the shared catalog value,
+      // so a visible row no ring device reported still shows a label one of
+      // the caller's devices chose.
+      it('falls back from the ring devices to the caller devices before the shared identity', async () => {
+        vi.mocked(resolveRingDeviceIdsWithWarnings).mockResolvedValueOnce({ deviceIds: ['ring-device-1'], warnings: [] } as any);
+        vi.mocked(resolveOutstandingDeviceScope).mockReturnValueOnce([sql`caller_device_scope`] as any);
+        mockRingPatchesQueries([]);
+
+        const res = await app.request(`/update-rings/${RING_ID}/patches`, {
+          method: 'GET',
+          headers: { Authorization: 'Bearer token' }
+        });
+        expect(res.status).toBe(200);
+
+        const projection = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown>;
+        for (const key of ['title', 'version', 'releaseDate']) {
+          const text = flattenWithParams(projection[key]);
+          const ringAt = text.indexOf('ring-device-1');
+          const callerAt = text.indexOf('caller_device_scope');
+          expect(ringAt, key).toBeGreaterThanOrEqual(0);
+          expect(callerAt, key).toBeGreaterThan(ringAt);
+        }
+      });
+
+      // The ring's device ids are read by several correlated subqueries
+      // (severity, its source, category, and each identity/description/reboot
+      // field). Each must bind the whole set as one array parameter, so the
+      // statement's parameter count does not grow with the ring's size and a
+      // large ring stays well under PostgreSQL's 65,535 bind-parameter limit.
+      async function ringPatchListParams(deviceCount: number): Promise<unknown[]> {
+        const deviceIds = Array.from(
+          { length: deviceCount },
+          (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        );
+        vi.mocked(resolveRingDeviceIdsWithWarnings).mockResolvedValueOnce({ deviceIds, warnings: [] } as any);
+        const firstCall = vi.mocked(db.select).mock.calls.length;
+        const listWhere = vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([]) })
+          })
+        });
+        vi.mocked(db.select)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{ id: RING_ID, partnerId: PARTNER_ID }])
+              })
+            })
+          } as any)
+          .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: listWhere }) } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ groupBy: vi.fn().mockResolvedValue([]) })
+            })
+          } as any);
+
+        const res = await app.request(`/update-rings/${RING_ID}/patches?severity=critical`, {
+          method: 'GET',
+          headers: { Authorization: 'Bearer token' }
+        });
+        expect(res.status).toBe(200);
+
+        const projection = vi.mocked(db.select).mock.calls[firstCall + 1]?.[0] as Record<string, unknown>;
+        const parts = Object.values(projection).filter(
+          (v): v is SQL => typeof v === 'object' && v !== null && 'queryChunks' in v,
+        );
+        parts.push(listWhere.mock.calls[0]![0] as SQL);
+        return new PgDialect().sqlToQuery(sql.join(parts, sql`, `)).params;
+      }
+
+      it('binds the ring device ids as one array parameter per use, not one per device', async () => {
+        const small = await ringPatchListParams(3);
+        const large = await ringPatchListParams(400);
+        expect(large.length).toBe(small.length);
+        // No device id is bound as a scalar parameter of its own.
+        expect(large.filter((p) => typeof p === 'string' && p.startsWith('00000000-0000-4000-8000-'))).toEqual([]);
+        // The array parameters carry the full set.
+        const arrays = large.filter((p): p is string[] => Array.isArray(p));
+        expect(arrays.length).toBeGreaterThan(0);
+        for (const arr of arrays) expect(arr).toHaveLength(400);
       });
     });
   });

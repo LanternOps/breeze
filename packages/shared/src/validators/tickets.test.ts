@@ -320,6 +320,15 @@ describe('ticket validators', () => {
   });
 });
 
+describe('listTicketsQuerySchema wantsPerson (#13240 W07)', () => {
+  it('parses true and false like imported, and is absent by default', () => {
+    expect(listTicketsQuerySchema.parse({ wantsPerson: 'true' }).wantsPerson).toBe(true);
+    expect(listTicketsQuerySchema.parse({ wantsPerson: 'false' }).wantsPerson).toBe(false);
+    expect(listTicketsQuerySchema.parse({}).wantsPerson).toBeUndefined();
+    expect(listTicketsQuerySchema.safeParse({ wantsPerson: '1' }).success).toBe(false);
+  });
+});
+
 describe('listTicketsQuerySchema showMerged (#8972)', () => {
   it('parses showMerged true/false strings and leaves it undefined when omitted', () => {
     expect(listTicketsQuerySchema.parse({ showMerged: 'true' }).showMerged).toBe(true);
@@ -449,5 +458,23 @@ describe('ticket validators — Partner API base schemas (Wave 1)', () => {
     // Unknown keys are stripped, so an aiDraftId smuggled in is dropped rather than honoured.
     const r = machineSchema.safeParse({ status: 'resolved', aiDraftId: orgId });
     expect(r.success).toBe(false);
+  });
+});
+
+describe('W03 provenance keys are not on the staff HTTP schemas (#4176)', () => {
+  const orgId = '00000000-0000-4000-8000-000000000001';
+  it('create and update drop deviceLinkSource and requesterVerification', () => {
+    const created = createTicketSchema.parse({
+      orgId, subject: 'Printer', deviceLinkSource: 'technician', requesterVerification: 'matched_contact',
+    });
+    expect(created).not.toHaveProperty('deviceLinkSource');
+    expect(created).not.toHaveProperty('requesterVerification');
+    const updated = updateTicketSchema.parse({
+      subject: 'Printer', deviceLinkSource: 'technician', requesterVerification: 'portal_user',
+      deviceLinkConfirmedBy: orgId,
+    });
+    expect(updated).not.toHaveProperty('deviceLinkSource');
+    expect(updated).not.toHaveProperty('requesterVerification');
+    expect(updated).not.toHaveProperty('deviceLinkConfirmedBy');
   });
 });

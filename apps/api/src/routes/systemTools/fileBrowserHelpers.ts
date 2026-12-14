@@ -15,6 +15,11 @@ import {
   type CommandResult,
 } from '../../services/commandQueue';
 import { isAgentCommandErrorCode, type AgentCommandErrorCode } from '../agents/schemas';
+import {
+  TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+  TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  isTenantInactiveRefusal,
+} from '../../services/tenantWorkEligibility';
 
 // True for any agent CommandResult that should map to an HTTP error response.
 // Both 'failed' and 'timeout' must be treated as failures: previously the
@@ -63,7 +68,11 @@ export type CommandFailureKind =
   | typeof ERROR_CODES.PATH_NOT_FOUND
   | typeof ERROR_CODES.PATH_CONFLICT
   | typeof ERROR_CODES.AGENT_COMMAND_REJECTED
-  | typeof ERROR_CODES.AGENT_EXECUTION_FAILED;
+  | typeof ERROR_CODES.AGENT_EXECUTION_FAILED
+  // The server refused to create the command: the device's organization or
+  // partner is not active. Nothing was sent, so it is never unverified, and
+  // retrying does not help until the tenant is active again.
+  | typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE;
 
 export type CommandFailure = {
   kind: CommandFailureKind;
@@ -115,7 +124,7 @@ export const CLOUDFLARE_SWALLOWED_STATUSES = [502, 504] as const;
  * user can fix something they cannot.
  *
  * Every pattern below is anchored to a literal in
- * agent/internal/remote/tools/fileops.go.
+ * agent/internal/remote/tools/fileops.go or services*.go.
  */
 const REFUSAL_PATTERNS: readonly RegExp[] = [
   /^file too large:/i,
@@ -132,6 +141,11 @@ const REFUSAL_PATTERNS: readonly RegExp[] = [
   /^(path|destPath|newPath|oldPath|sourcePath|trashId) is required/i,
   // filesystem_analysis_gate.go (#8509): a second scan refused while one runs.
   /^filesystem analysis already in progress/i,
+  // services*.go (#13646): a service the agent will not start, stop or restart.
+  /^cannot stop the Breeze (agent|watchdog) service/i,
+  /cannot be started, stopped or restarted here$/i,
+  /^cannot stop \S+: launchd keeps it running \(KeepAlive\)/i,
+  /^service name (is required|must not |exceeds maximum length|contains invalid characters)/i,
 ];
 
 /** Refusals that are specifically a state conflict the user can reconcile. */
@@ -187,6 +201,7 @@ const AGENT_ERROR_CODE_KIND: Record<AgentCommandErrorCode, AgentRefusalKind> = {
   unsupported_encoding: ERROR_CODES.AGENT_COMMAND_REJECTED,
   invalid_argument: ERROR_CODES.AGENT_COMMAND_REJECTED,
   scan_in_progress: ERROR_CODES.AGENT_COMMAND_REJECTED,
+  protected_service: ERROR_CODES.AGENT_COMMAND_REJECTED,
   // Network-isolation codes (#10088) only ever ride isolate/release results,
   // never a file-browser command; they are refusals if one ever did.
   isolation_unsupported_platform: ERROR_CODES.AGENT_COMMAND_REJECTED,
@@ -200,6 +215,9 @@ const AGENT_ERROR_CODE_KIND: Record<AgentCommandErrorCode, AgentRefusalKind> = {
   isolation_stale_generation: ERROR_CODES.AGENT_COMMAND_REJECTED,
   isolation_invalid_spec: ERROR_CODES.AGENT_COMMAND_REJECTED,
   isolation_busy: ERROR_CODES.AGENT_COMMAND_REJECTED,
+  // Rides only backup verification results (#11813), never a file-browser
+  // command; a refusal if one ever did.
+  verification_queue_expired: ERROR_CODES.AGENT_COMMAND_REJECTED,
 };
 
 function failureForKind(kind: AgentRefusalKind, raw: string): CommandFailure {
@@ -226,6 +244,17 @@ export function classifyCommandFailure(
   opts: { mutating?: boolean } = {},
 ): CommandFailure {
   const raw = result.error || '';
+
+  // Decided by the refusal code the queue sets, never by the text. First,
+  // because no command was created: it cannot be a timeout or unverified.
+  if (isTenantInactiveRefusal(result)) {
+    return {
+      kind: TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+      message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      status: 409,
+      code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+    };
+  }
 
   if (raw === DEVICE_UNREACHABLE_ERROR) {
     return {

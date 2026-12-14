@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AuditResult } from '@breeze/shared';
+import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -15,11 +15,14 @@ import {
   restoreJobs,
 } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { checkProvenSecondFactor, spendProvenSecondFactor } from '../../middleware/provenSecondFactor';
 import { writeAuditEvent, writeRouteAudit } from '../../services/auditEvents';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
+import { credentialLookupSourceIdentity } from '../../services/credentialLookupSourceLimit';
 import { enqueueRecoveryMediaBuild } from '../../jobs/recoveryMediaWorker';
 import { PERMISSIONS } from '../../services/permissions';
 import { externalReferencePreflight } from '../../services/bareMetalRecoveryService';
-import { negotiateRecoveryCapabilities } from '../../services/recoveryCapabilities';
+import { negotiateRecoveryCapabilities, snapshotRequiresMembershipCapability } from '../../services/recoveryCapabilities';
 import { readSnapshotFileIndexState } from '../../services/backupSnapshotFileIndex';
 import { enqueueSnapshotFileIndexHydration } from '../../jobs/backupSnapshotFileIndexWorker';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
@@ -41,6 +44,8 @@ import {
   generateRecoveryToken,
   hashRecoveryToken,
   isValidRecoveryTokenFormat,
+  issueRecoverySessionRenewal,
+  verifyRecoverySessionRenewal,
   resolveRecoveryTokenPresentation,
   resolveServerUrl,
   resolveSnapshotProviderConfig,
@@ -61,7 +66,7 @@ import {
 } from '../../services/recoveryMediaService';
 import { getCurrentRecoverySigningKey, getRecoverySigningKey, getRecoverySigningKeys } from '../../services/recoverySigning';
 import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
-import { rateLimiter } from '../../services/rate-limit';
+import { rateLimiter, refundRateLimitEntries } from '../../services/rate-limit';
 import { getRedis } from '../../services/redis';
 import { resolveScopedOrgId } from './helpers';
 import {
@@ -86,6 +91,32 @@ const idParamSchema = z.object({ id: z.string().guid() });
 const signingKeyParamSchema = z.object({ id: z.string().min(1) });
 const BMR_AUTHENTICATE_TOKEN_LIMIT = 3;
 const BMR_AUTHENTICATE_TOKEN_WINDOW_SECONDS = 60 * 60;
+// #12566: the per-token authenticate limit is three buckets of the same size,
+// so one kind of caller cannot use up another's allowance:
+//   - first sign-ins (no renewal credential): `bmr:authenticate:token:<hash>`,
+//     charged before the token is looked up, punitive (rejections count);
+//   - renewals by a client holding the session renewal credential a previous
+//     successful sign-in returned: `bmr:authenticate-renewal:token:<hash>`,
+//     with refundOnReject so an honoured Retry-After actually works;
+//   - capability refusals on a proven-valid token (REFUND_TO_REFUSED_BUCKET):
+//     moved out of the first-sign-in bucket into
+//     `bmr:authenticate-refused:token:<hash>`, and left in it once that is full.
+// Before this, two refused browser Previews plus the helper's own first
+// sign-in used the whole hour, and the helper's 55-minute renewal (and its
+// own refused retries) were rejected until the restore aborted. A helper
+// that predates the credential renews on the first-sign-in bucket; for it,
+// moving the refused Previews out of that bucket is what keeps the renewal
+// possible. The three buckets together allow a valid token's holder up to
+// 3 first sign-ins, 3 refused ones and 3 renewals an hour; an unknown or
+// guessed token still gets only the first-sign-in bucket.
+const BMR_AUTHENTICATE_RENEWAL_TOKEN_LIMIT = BMR_AUTHENTICATE_TOKEN_LIMIT;
+const BMR_AUTHENTICATE_REFUSED_TOKEN_LIMIT = BMR_AUTHENTICATE_TOKEN_LIMIT;
+// Negotiation refusals reached only after the token row was found, was
+// neither expired, revoked nor used, matched its snapshot and passed the
+// integrity gate: the token itself is proven valid, so not counting them as
+// first sign-ins tells the caller nothing a token holder does not already
+// know. A guessed or unknown token never gets this far.
+const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required']);
 // D13: getAuthenticatedRecoveryDownloadTarget is fetched ONE OBJECT PER FILE, so
 // a legitimate bare-metal recovery of a 10,000+-file snapshot makes that many
 // requests against this per-token limit in the course of a normal restore — a
@@ -123,6 +154,14 @@ export const BMR_PROGRESS_IP_LIMIT = 10_000;
 // expireUnusedRecoveryTokens's own docblock), so skipping it when another
 // request already ran it recently is always safe.
 const BMR_EXPIRY_SWEEP_MIN_INTERVAL_SECONDS = 30;
+// Download requests from one source that have not (yet) presented a token
+// that exists. The recovery helper sends its token on every request, one file
+// at a time, and its charge is given back as soon as the token row is found,
+// so a restore holds at most a request or two of this budget; a source sending
+// no, malformed or unknown tokens is refused after 120 a minute, before the
+// token lookup. The 10,000/min backstop above still bounds proven traffic.
+// Unresolved client addresses: see chargeUnverifiedDownload.
+export const BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT = 120;
 const recoveryDownloadQuerySchema = z.object({
   token: z.string().min(1).optional(),
   path: z.string().min(1).max(4096),
@@ -339,6 +378,87 @@ async function expireTokenArtifacts(orgId: string) {
 // `runOutsideDbContext` wrap: these routes have no ambient context in
 // production, but the wrap keeps this helper safe to reuse even if that ever
 // changes.
+/**
+ * A download refused before any token row is found (no, malformed, disabled,
+ * rate-limited or unknown token): no org is known, so instead of one audit
+ * row per request it is counted per source and written once per interval
+ * (services/refusalAuditAggregator.ts), with the first path cut to the sample
+ * bound.
+ */
+function recordUnprovenDownloadRefusal(
+  c: any,
+  reason: string,
+  message: string,
+  path: string,
+  tokenSource: RecoveryDownloadTokenSource,
+): void {
+  recordAggregatedRefusal(c, {
+    action: 'bmr.recovery.download',
+    reason,
+    resourceType: 'recovery_token',
+    errorMessage: message,
+    sample: { path, tokenSource },
+  });
+}
+
+/**
+ * A sign-in refused before any token row is found (its own per-source limit,
+ * a malformed, rate-limited or unknown token): no org is known, so it is
+ * counted per source like the download refusals above.
+ */
+function recordUnprovenAuthenticateRefusal(
+  c: any,
+  reason: string,
+  message: string,
+  sample?: Record<string, string>,
+): void {
+  recordAggregatedRefusal(c, {
+    action: 'bmr.recovery.authenticate',
+    reason,
+    resourceType: 'recovery_token',
+    errorMessage: message,
+    ...(sample ? { sample } : {}),
+  });
+}
+
+/**
+ * Charge the per-source budget for download requests whose token has not been
+ * found yet (BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT). `release` gives the charge back
+ * once the token row exists. An unresolved client is charged on its socket
+ * peer, widened as the other public recovery buckets are; with no peer at all
+ * it is charged to one shared `unresolved` bucket at the same widened limit.
+ * A real restore always has a socket peer and gives its charge back once its
+ * token is found. The bucket is chosen from the trust setting and the socket
+ * peer only, never from a forwarded header the installation does not trust.
+ */
+async function chargeUnverifiedDownload(
+  c: any,
+): Promise<{ refused: Response | null; release: () => Promise<void> }> {
+  const identity = credentialLookupSourceIdentity(c);
+  const key = `bmr:download-unverified:${identity.key}`;
+  const limit = identity.widened
+    ? BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT * BMR_UNRESOLVED_IP_LIMIT_MULTIPLIER
+    : BMR_DOWNLOAD_UNVERIFIED_IP_LIMIT;
+  const redis = getRedis();
+  // Refused requests give their slot back: demand above the budget is
+  // throttled to it rather than locking the source out.
+  const check = await rateLimiter(redis, key, limit, 60, 1, { refundOnReject: true });
+  if (!check.allowed) {
+    const retryAfter = Math.max(1, Math.ceil((check.resetAt.getTime() - Date.now()) / 1000));
+    c.header('Retry-After', String(retryAfter));
+    return {
+      refused: c.json({ error: 'Rate limit exceeded. Please wait before retrying.' }, 429),
+      release: async () => undefined,
+    };
+  }
+  return {
+    refused: null,
+    release: async () => {
+      if (check.entries?.length) await refundRateLimitEntries(redis, key, check.entries);
+    },
+  };
+}
+
 export function runInRecoveryOrgContext<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() =>
     withDbAccessContext({ scope: 'organization', orgId, accessibleOrgIds: [orgId] }, fn)
@@ -414,6 +534,58 @@ export async function enforceTokenRateLimit(
   const retryAfter = Math.max(1, Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000));
   c.header('Retry-After', String(retryAfter));
   return c.json({ error: 'Rate limit exceeded. Please wait before retrying.' }, 429);
+}
+
+// #12566: the per-token authenticate charge, in the bucket the caller is
+// entitled to (see BMR_AUTHENTICATE_RENEWAL_TOKEN_LIMIT). `entries` are the
+// members the charge added, kept so a later capability refusal on a proven-
+// valid token can move it out of the first-sign-in bucket.
+async function chargeAuthenticateTokenLimit(
+  c: any,
+  tokenHash: string,
+  isRenewal: boolean
+): Promise<{ limited: Response | null; entries: string[] }> {
+  const rateCheck = isRenewal
+    ? await rateLimiter(
+        getRedis(),
+        `bmr:authenticate-renewal:token:${tokenHash}`,
+        BMR_AUTHENTICATE_RENEWAL_TOKEN_LIMIT,
+        BMR_AUTHENTICATE_TOKEN_WINDOW_SECONDS,
+        1,
+        { refundOnReject: true }
+      )
+    : await rateLimiter(
+        getRedis(),
+        `bmr:authenticate:token:${tokenHash}`,
+        BMR_AUTHENTICATE_TOKEN_LIMIT,
+        BMR_AUTHENTICATE_TOKEN_WINDOW_SECONDS
+      );
+  if (rateCheck.allowed) return { limited: null, entries: rateCheck.entries ?? [] };
+
+  const retryAfter = Math.max(1, Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000));
+  c.header('Retry-After', String(retryAfter));
+  return { limited: c.json({ error: 'Rate limit exceeded. Please wait before retrying.' }, 429), entries: [] };
+}
+
+// #12566: charge the refused-sign-in bucket first and only then give back the
+// first-sign-in slot. The first-sign-in slot is given back only when the
+// refused bucket accepted the charge; if that bucket is full, or Redis fails
+// at either step, the first-sign-in charge stays.
+async function moveRefusedSignInCharge(tokenHash: string, entries: string[]): Promise<void> {
+  if (entries.length === 0) return;
+  try {
+    const redis = getRedis();
+    const refused = await rateLimiter(
+      redis,
+      `bmr:authenticate-refused:token:${tokenHash}`,
+      BMR_AUTHENTICATE_REFUSED_TOKEN_LIMIT,
+      BMR_AUTHENTICATE_TOKEN_WINDOW_SECONDS
+    );
+    if (!refused.allowed) return;
+    await refundRateLimitEntries(redis, `bmr:authenticate:token:${tokenHash}`, entries);
+  } catch (err) {
+    console.warn('[bmr] could not move a refused sign-in out of the first-sign-in bucket:', err instanceof Error ? err.message : err);
+  }
 }
 
 function isDownloadableRecoveryTokenStatus(status: string, authenticatedAt?: Date | null): boolean {
@@ -523,12 +695,23 @@ bmrRoutes.post(
     ], 'token');
     if (!authorization.ok) return authorization.response;
 
+    // The response carries the plaintext recovery credential: a second factor
+    // the caller has proven, whatever the tenant's MFA policy. Checked once
+    // the snapshot is known to be reachable; a step-up grant is spent just
+    // before the token is created.
+    const factorRefusal = await checkProvenSecondFactor(c, {
+      operation: 'recovery_credential_mint',
+      resource: { kind: 'bmr_token', snapshotId: payload.snapshotId },
+    });
+    if (factorRefusal) return factorRefusal;
+
     const [snapshot] = await db
       .select({
         id: backupSnapshots.id,
         deviceId: backupSnapshots.deviceId,
         referencedFiles: backupJobs.referencedFiles,
         storageIdentity: backupSnapshots.storageIdentity,
+        coverageKind: backupSnapshots.coverageKind,
         bareMetalRestorable: backupSnapshots.bareMetalRestorable,
         bareMetalReasons: backupSnapshots.bareMetalReasons,
       })
@@ -539,6 +722,13 @@ bmrRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    // Even a selective recovery token grants snapshot-wide downloads.
+    // targetConfig is a client hint, not an enforced list of indexed files.
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, 'full');
+      return c.json({ error: refusal.code, reasons: [refusal.error] }, 409);
     }
 
     // #6470: this route mints a token directly, without going through
@@ -586,6 +776,9 @@ bmrRoutes.post(
     };
     const integrityCheck = await checkRestoreIntegrityRequest(c, integrityRequest);
     if (!integrityCheck.ok) return restoreIntegrityResponse(c, integrityCheck);
+
+    const notSpent = await spendProvenSecondFactor(c);
+    if (notSpent) return notSpent;
 
     const plainToken = generateRecoveryToken();
     const tokenHash = hashRecoveryToken(plainToken);
@@ -637,6 +830,8 @@ bmrRoutes.post(
       {
         ...toTokenSummary(row),
         token: plainToken,
+        // #12566: the web disables Preview when only the helper can sign in.
+        requiresRecoveryHelper: snapshotRequiresMembershipCapability(snapshot.referencedFiles),
         bootstrap: {
           version: BMR_BOOTSTRAP_VERSION,
           minHelperVersion: BMR_MIN_HELPER_VERSION,
@@ -1100,50 +1295,28 @@ bmrPublicRoutes.post(
   async (c) => {
     const rateLimited = await enforcePublicRateLimit(c, 'authenticate', 10);
     if (rateLimited) {
-      writeAuditEvent(c, {
-        orgId: null,
-        action: 'bmr.recovery.authenticate',
-        resourceType: 'recovery_token',
-        details: { reason: 'rate_limited' },
-        result: 'denied',
-        errorMessage: 'rate_limited',
-      });
+      recordUnprovenAuthenticateRefusal(c, 'rate_limited', 'rate_limited');
       return rateLimited;
     }
 
     await expireUnusedRecoveryTokens();
 
-    const { token } = c.req.valid('json');
+    const { token, sessionRenewal: presentedRenewal } = c.req.valid('json');
     if (!isValidRecoveryTokenFormat(token)) {
-      writeAuditEvent(c, {
-        orgId: null,
-        action: 'bmr.recovery.authenticate',
-        resourceType: 'recovery_token',
-        details: { reason: 'invalid_token_format' },
-        result: 'failure',
-        errorMessage: 'Invalid recovery token',
-      });
+      recordUnprovenAuthenticateRefusal(c, 'invalid_token_format', 'Invalid recovery token');
       return c.json({ error: 'Invalid recovery token' }, 401);
     }
 
     const tokenHash = hashRecoveryToken(token);
-    const tokenRateLimited = await enforceTokenRateLimit(
-      c,
-      'authenticate',
-      tokenHash,
-      BMR_AUTHENTICATE_TOKEN_LIMIT,
-      BMR_AUTHENTICATE_TOKEN_WINDOW_SECONDS
-    );
-    if (tokenRateLimited) {
-      writeAuditEvent(c, {
-        orgId: null,
-        action: 'bmr.recovery.authenticate',
-        resourceType: 'recovery_token',
-        details: { reason: 'rate_limited_token' },
-        result: 'denied',
-        errorMessage: 'rate_limited_token',
+    // A missing or wrong credential is an ordinary first sign-in: the same
+    // bucket and the same punitive counting as before #12566.
+    const isRenewal = presentedRenewal ? verifyRecoverySessionRenewal(tokenHash, presentedRenewal) : false;
+    const tokenCharge = await chargeAuthenticateTokenLimit(c, tokenHash, isRenewal);
+    if (tokenCharge.limited) {
+      recordUnprovenAuthenticateRefusal(c, 'rate_limited_token', 'rate_limited_token', {
+        sessionRenewal: String(isRenewal),
       });
-      return tokenRateLimited;
+      return tokenCharge.limited;
     }
 
     // System-scoped on purpose (D9): the caller presents an opaque bearer
@@ -1160,18 +1333,15 @@ bmrPublicRoutes.post(
     );
 
     if (!row) {
-      writeAuditEvent(c, {
-        orgId: null,
-        action: 'bmr.recovery.authenticate',
-        resourceType: 'recovery_token',
-        details: { reason: 'invalid_token' },
-        result: 'failure',
-        errorMessage: 'Invalid recovery token',
-      });
+      recordUnprovenAuthenticateRefusal(c, 'invalid_token', 'Invalid recovery token');
       return c.json({ error: 'Invalid recovery token' }, 401);
     }
 
-    return runInRecoveryOrgContext(row.orgId, async () => {
+    // Set inside the org context when a capability refusal on this proven-
+    // valid token should not count as a first sign-in; acted on after the
+    // context closes, so its Redis round-trips never hold a DB connection.
+    let refusedAfterValidToken = false;
+    const response = await runInRecoveryOrgContext(row.orgId, async () => {
       if (row.expiresAt < new Date()) {
         await db
           .update(recoveryTokens)
@@ -1243,6 +1413,20 @@ bmrPublicRoutes.post(
           errorMessage: `Token is ${row.status}`,
         });
         return c.json({ error: `Token is ${row.status}` }, 401);
+      }
+
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: row.orgId,
+          action: 'bmr.recovery.authenticate',
+          resourceType: 'recovery_token',
+          resourceId: row.id,
+          details: { snapshotId: row.snapshotId, reason: refusal.code },
+          result: 'failure',
+          errorMessage: refusal.error,
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
       }
 
       const [device] = await db
@@ -1331,6 +1515,7 @@ bmrPublicRoutes.post(
         await enqueueSnapshotFileIndexHydration(snapshot.id, 'authenticate');
       }
       if (!negotiation.ok) {
+        refusedAfterValidToken = REFUND_TO_REFUSED_BUCKET.has(negotiation.error);
         writeAuditEvent(c, {
           orgId: row.orgId,
           action: 'bmr.recovery.authenticate',
@@ -1403,6 +1588,7 @@ bmrPublicRoutes.post(
           deviceId: row.deviceId,
           restoreType: row.restoreType,
           authenticatedAt: authenticatedAt.toISOString(),
+          sessionRenewal: isRenewal,
         },
         result: 'success',
       });
@@ -1498,6 +1684,7 @@ bmrPublicRoutes.post(
         grantedCapabilities: negotiation.granted,
         fileIndex: negotiation.fileIndex,
         integrity,
+        sessionRenewal: issueRecoverySessionRenewal(tokenHash),
       });
 
       // #7081 R19: a prefixed snapshot is recoverable only through the
@@ -1525,6 +1712,11 @@ bmrPublicRoutes.post(
 
       return c.json(authenticatedPayload);
     });
+
+    if (refusedAfterValidToken && !isRenewal) {
+      await moveRefusedSignInCharge(tokenHash, tokenCharge.entries);
+    }
+    return response;
   }
 );
 
@@ -1638,40 +1830,32 @@ bmrPublicRoutes.get(
     await expireUnusedRecoveryTokensThrottled();
 
     const { token: queryToken, path } = c.req.valid('query');
-    if (queryToken?.trim() && !allowRecoveryQueryToken()) {
-      writeRecoveryDownloadAudit(c, {
-        orgId: null,
-        result: 'denied',
+
+    const unverified = await chargeUnverifiedDownload(c);
+    if (unverified.refused) {
+      recordUnprovenDownloadRefusal(
+        c,
+        'source_budget_exceeded',
+        'Rate limit exceeded',
         path,
-        tokenSource: 'query',
-        statusCode: 400,
-        reason: 'Recovery token query parameter is disabled',
-      });
+        resolveRecoveryDownloadToken(c, queryToken).source,
+      );
+      return unverified.refused;
+    }
+
+    if (queryToken?.trim() && !allowRecoveryQueryToken()) {
+      recordUnprovenDownloadRefusal(c, 'query_token_disabled', 'Recovery token query parameter is disabled', path, 'query');
       return c.json({ error: 'Recovery token query parameter is disabled. Use Authorization: Bearer or X-Recovery-Token.' }, 400);
     }
 
     const { token, source: tokenSource } = resolveRecoveryDownloadToken(c, queryToken);
     if (!token) {
-      writeRecoveryDownloadAudit(c, {
-        orgId: null,
-        result: 'denied',
-        path,
-        tokenSource,
-        statusCode: 400,
-        reason: 'Recovery token is required',
-      });
+      recordUnprovenDownloadRefusal(c, 'token_missing', 'Recovery token is required', path, tokenSource);
       return c.json({ error: 'Recovery token is required' }, 400);
     }
 
     if (!isValidRecoveryTokenFormat(token)) {
-      writeRecoveryDownloadAudit(c, {
-        orgId: null,
-        result: 'failure',
-        path,
-        tokenSource,
-        statusCode: 401,
-        reason: 'Invalid recovery token',
-      });
+      recordUnprovenDownloadRefusal(c, 'token_malformed', 'Invalid recovery token', path, tokenSource);
       return c.json({ error: 'Invalid recovery token' }, 401);
     }
 
@@ -1684,14 +1868,7 @@ bmrPublicRoutes.get(
       BMR_DOWNLOAD_TOKEN_WINDOW_SECONDS
     );
     if (tokenRateLimited) {
-      writeRecoveryDownloadAudit(c, {
-        orgId: null,
-        result: 'denied',
-        path,
-        tokenSource,
-        statusCode: 429,
-        reason: 'Rate limit exceeded',
-      });
+      recordUnprovenDownloadRefusal(c, 'token_rate_limited', 'Rate limit exceeded', path, tokenSource);
       return tokenRateLimited;
     }
 
@@ -1720,16 +1897,13 @@ bmrPublicRoutes.get(
     );
 
     if (!row) {
-      writeRecoveryDownloadAudit(c, {
-        orgId: null,
-        result: 'failure',
-        path,
-        tokenSource,
-        statusCode: 401,
-        reason: 'Invalid recovery token',
-      });
+      recordUnprovenDownloadRefusal(c, 'token_unknown', 'Invalid recovery token', path, tokenSource);
       return c.json({ error: 'Invalid recovery token' }, 401);
     }
+
+    // The token exists: give its charge back, so proven traffic never spends
+    // the unverified budget.
+    await unverified.release();
 
     return runInRecoveryOrgContext(row.orgId, async () => {
       if (!isDownloadableRecoveryTokenStatus(row.status, row.authenticatedAt)) {
@@ -1754,6 +1928,24 @@ bmrPublicRoutes.get(
       try {
         target = await getAuthenticatedRecoveryDownloadTarget(row, path);
       } catch (error) {
+        // An absent object (e.g. no system-state/ folder in a file-only
+        // snapshot) is a routine probe, not a server fault: answer 404 with a
+        // generic body so the agent does not count the step as failed (#13337).
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        const name = (error as { name?: string } | undefined)?.name;
+        if (code === 'ENOENT' || code === 'ENOTDIR' || name === 'NotFound' || name === 'NoSuchKey') {
+          writeRecoveryDownloadAudit(c, {
+            orgId: row.orgId,
+            resourceId: row.id,
+            snapshotId: row.snapshotId,
+            result: 'failure',
+            path,
+            tokenSource,
+            statusCode: 404,
+            reason: 'Recovery object not found',
+          });
+          return c.json({ error: 'Recovery object not found' }, 404);
+        }
         writeRecoveryDownloadAudit(c, {
           orgId: row.orgId,
           resourceId: row.id,

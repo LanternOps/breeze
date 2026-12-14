@@ -1,7 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import WarrantyTab from './WarrantyTab';
 import { HP_CMSL_EULA_ID } from '@breeze/shared';
+import { useFeaturesStore } from '../../../stores/featuresStore';
+
+const authState = vi.hoisted(() => ({ user: { id: 'me-1', name: 'Morgan Me', email: 'me@example.com' } as { id: string; name: string; email: string } | null }));
+const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: fetchWithAuthMock,
+  useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
+}));
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const ACCEPTOR_UUID = '3f2b1c9e-7a44-4d0e-9a51-0c8e6d2b7f10';
 
 // useFeatureLink wraps the save/remove API calls; stub it so we can assert the
 // payload the tab submits without hitting the network.
@@ -52,7 +63,10 @@ function savedSettings(): Record<string, any> {
 describe('WarrantyTab', () => {
   beforeEach(() => {
     saveMock.mockClear();
+    fetchWithAuthMock.mockReset();
     removeMock.mockClear();
+    // The device-side collection switch is a hidden feature; these cases cover it once previewed.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['hp_warranty_collection'] });
   });
 
   // #5080: `featurePolicyId` means a standalone entity id (update ring, backup
@@ -112,17 +126,68 @@ describe('WarrantyTab', () => {
     expect(screen.queryByText(/critical/i)).toBeNull();
   });
 
-  it('renders the consent explainer and, once recorded, who accepted', () => {
+  it('renders the consent explainer and, once recorded, who accepted (the signed-in user, by name)', () => {
     render(
       <WarrantyTab
         {...baseProps}
-        existingLink={link('link-1', { hpCmsl: { enabled: true, consent: CONSENT } })}
+        existingLink={link('link-1', { hpCmsl: { enabled: true, consent: { ...CONSENT, acceptedByUserId: 'me-1' } } })}
       />,
     );
 
     expect(screen.getByTestId('warranty-tab-hp-cmsl-consent')).toBeTruthy();
-    expect(screen.getByTestId('warranty-tab-hp-cmsl-acceptance').textContent).toContain('user-7');
+    expect(screen.getByTestId('warranty-tab-hp-cmsl-acceptance').textContent).toContain('Morgan Me');
     expect(screen.queryByTestId('warranty-tab-hp-cmsl-superseded')).toBeNull();
+  });
+
+  it('shows another accepter by name from the user lookup, never their UUID', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ id: ACCEPTOR_UUID, name: 'Riley Admin', email: 'riley@example.com' }),
+    });
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('link-1', { hpCmsl: { enabled: true, consent: { ...CONSENT, acceptedByUserId: ACCEPTOR_UUID } } })}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('warranty-tab-hp-cmsl-acceptance').textContent).toContain('Riley Admin'),
+    );
+    expect(screen.getByTestId('warranty-tab-hp-cmsl-acceptance').textContent).not.toMatch(UUID_RE);
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/users/${ACCEPTOR_UUID}`);
+  });
+
+  it('falls back to a neutral line, never the UUID, when the accepter cannot be looked up', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}) });
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('link-1', { hpCmsl: { enabled: true, consent: { ...CONSENT, acceptedByUserId: ACCEPTOR_UUID } } })}
+      />,
+    );
+
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    const text = screen.getByTestId('warranty-tab-hp-cmsl-acceptance').textContent ?? '';
+    expect(text).toMatch(/^Accepted on /);
+    expect(text).not.toMatch(UUID_RE);
+    expect(text).not.toContain('user-7');
+  });
+
+  it('makes no user lookup while HP collection is hidden, and still never prints the UUID', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('link-1', { hpCmsl: { enabled: true, consent: { ...CONSENT, acceptedByUserId: ACCEPTOR_UUID } } })}
+      />,
+    );
+
+    // A stored policy that already collects keeps showing its acceptance line.
+    const text = (await screen.findByTestId('warranty-tab-hp-cmsl-acceptance')).textContent ?? '';
+    expect(text).toMatch(/^Accepted on /);
+    expect(text).not.toMatch(UUID_RE);
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
 
   it('flags an acceptance recorded against superseded terms (#5511 D2)', () => {
@@ -154,8 +219,8 @@ describe('WarrantyTab', () => {
     expect(savedSettings().hpCmsl).toEqual({ enabled: false });
   });
 
-  it('Override of an inherited collecting link sends a fresh request with NO consent (#5511 D3)', () => {
-    // Override POSTs a brand-new link built from the INHERITED state, which
+  it('Change for this policy on an inherited collecting link sends a fresh request with NO consent (#5511 D3)', () => {
+    // Saving after Change for this policy POSTs a brand-new link built from the INHERITED state, which
     // carries the parent's recorded consent — the exact object the server
     // refuses with a coded 400. The new link must request collection only.
     render(
@@ -165,7 +230,9 @@ describe('WarrantyTab', () => {
         parentLink={link('link-parent', { enabled: true, warnDays: 90, criticalDays: 30, hpCmsl: { enabled: true, consent: CONSENT } })}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /override/i }));
+    fireEvent.click(screen.getByTestId('feature-tab-change-for-policy'));
+    expect(saveMock).not.toHaveBeenCalled();
+    clickSave();
 
     expect(saveMock).toHaveBeenCalled();
     const call = saveMock.mock.calls[0] as unknown as [string | null, { inlineSettings: Record<string, any> }];
@@ -195,6 +262,82 @@ describe('WarrantyTab', () => {
       />,
     );
 
+    expect(screen.queryByTestId('warranty-tab-inheritance-warning')).toBeNull();
+  });
+});
+
+describe('WarrantyTab while hp_warranty_collection is hidden', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+  });
+
+  it('shows neither the switch nor the consent text when collection is stored off', () => {
+    render(<WarrantyTab {...baseProps} existingLink={link('l1', { enabled: true, hpCmsl: { enabled: false } })} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-consent')).toBeNull();
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-no-acceptance')).toBeNull();
+  });
+
+  it('shows neither for a policy with no warranty link yet', () => {
+    render(<WarrantyTab {...baseProps} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
+  it('keeps the switch and consent text when collection is stored on, so it can be turned off', () => {
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    const toggle = screen.getByTestId('warranty-tab-hp-cmsl-toggle');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('warranty-tab-hp-cmsl-consent')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
+  it('keeps the switch visible after it is turned off but not yet saved', () => {
+    render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('warranty-tab-hp-cmsl-toggle'));
+    expect(screen.getByTestId('warranty-tab-hp-cmsl-toggle')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('still warns that overriding a collecting parent drops collection', () => {
+    render(
+      <WarrantyTab
+        {...baseProps}
+        parentLink={link('p1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('warranty-tab-hp-cmsl-toggle'));
+    expect(screen.getByTestId('warranty-tab-inheritance-warning')).toBeInTheDocument();
+  });
+
+  it('does not keep sending collection on after the collecting link is removed', async () => {
+    const { rerender } = render(
+      <WarrantyTab
+        {...baseProps}
+        existingLink={link('l1', { enabled: true, hpCmsl: { enabled: true, consent: CONSENT } })}
+      />,
+    );
+    rerender(<WarrantyTab {...baseProps} existingLink={undefined} />);
+    expect(screen.queryByTestId('warranty-tab-hp-cmsl-toggle')).toBeNull();
+    clickSave();
+    expect(savedSettings().hpCmsl).toEqual({ enabled: false });
+  });
+
+  it('does not show a warning about a parent that does not collect', () => {
+    render(<WarrantyTab {...baseProps} parentLink={link('p1', { enabled: true, hpCmsl: { enabled: false } })} />);
     expect(screen.queryByTestId('warranty-tab-inheritance-warning')).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { DeviceRole as SharedDeviceRole } from '@breeze/shared';
+import { deviceRoleLabel, type DeviceRole as SharedDeviceRole } from '@breeze/shared';
 import {
   Monitor,
   Server,
@@ -35,49 +35,39 @@ export const BILLABLE_DEVICE_ROLES = DEVICE_ROLES.filter(
 
 export type DeviceRoleSource = 'auto' | 'manual' | 'discovery';
 
-type DeviceRoleMeta = {
-  label: string;
-  icon: ComponentType<{ className?: string }>;
-};
-
-const ROLE_META: Record<DeviceRole, DeviceRoleMeta> = {
-  workstation:   { label: 'Workstation',   icon: Monitor },
-  server:        { label: 'Server',        icon: Server },
-  printer:       { label: 'Printer',       icon: Printer },
-  router:        { label: 'Router',        icon: Router },
-  switch:        { label: 'Switch',        icon: Network },
-  firewall:      { label: 'Firewall',      icon: Shield },
-  access_point:  { label: 'Access Point',  icon: Wifi },
-  phone:         { label: 'Phone',         icon: Phone },
-  iot:           { label: 'IoT',           icon: Cpu },
-  camera:        { label: 'Camera',        icon: Camera },
-  nas:           { label: 'NAS',           icon: HardDrive },
-  unknown:       { label: 'Unknown',       icon: HelpCircle },
-};
-
-// #5213 W03: 'website'/'service' are valid discovery asset types (an IP-less
-// manual asset whose identity is a URL) but are deliberately NOT billable
-// device roles — DEVICE_ROLES above governs contract_lines_device_roles_chk,
-// and a website isn't a "device" a contract line bills per-seat/per-unit.
-// DeviceList's unified Type column calls these lookups on the raw discovery
-// `assetType` for every device class, though, so a non-billable asset type
-// still needs a real label/icon instead of the raw enum literal — this is a
-// separate, additive lookup, never a change to the billing tuple itself.
-const NON_BILLABLE_ROLE_META: Record<'website' | 'service', DeviceRoleMeta> = {
-  website: { label: 'Website', icon: Globe },
-  service: { label: 'Service', icon: Cloud },
+// Labels live in `@breeze/shared` (DEVICE_ROLE_LABELS) so the server CSV
+// export writes the label the list shows. #5213 W03: 'website'/'service' are
+// valid discovery asset types (an IP-less manual asset whose identity is a URL)
+// but are deliberately NOT billable device roles — DEVICE_ROLES above governs
+// contract_lines_device_roles_chk. DeviceList's unified Type column calls these
+// lookups on the raw discovery `assetType` for every device class, so a
+// non-billable asset type still needs a real label/icon instead of the raw enum
+// literal — a separate, additive lookup, never a change to the billing tuple.
+const ROLE_ICONS: Record<DeviceRole | 'website' | 'service', ComponentType<{ className?: string }>> = {
+  workstation: Monitor,
+  server: Server,
+  printer: Printer,
+  router: Router,
+  switch: Network,
+  firewall: Shield,
+  access_point: Wifi,
+  phone: Phone,
+  iot: Cpu,
+  camera: Camera,
+  nas: HardDrive,
+  unknown: HelpCircle,
+  website: Globe,
+  service: Cloud,
 };
 
 export function getDeviceRoleLabel(role: string): string {
-  return ROLE_META[role as DeviceRole]?.label
-    ?? NON_BILLABLE_ROLE_META[role as keyof typeof NON_BILLABLE_ROLE_META]?.label
-    ?? role;
+  return deviceRoleLabel(role);
 }
 
 export function getDeviceRoleIcon(role: string): ComponentType<{ className?: string }> {
-  return ROLE_META[role as DeviceRole]?.icon
-    ?? NON_BILLABLE_ROLE_META[role as keyof typeof NON_BILLABLE_ROLE_META]?.icon
-    ?? HelpCircle;
+  return Object.prototype.hasOwnProperty.call(ROLE_ICONS, role)
+    ? ROLE_ICONS[role as keyof typeof ROLE_ICONS]
+    : HelpCircle;
 }
 
 export function getDeviceRoleSourceLabel(source: string): string {

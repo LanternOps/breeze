@@ -611,8 +611,7 @@ Covers: unauthorized access, credential compromise, data exfiltration, compromis
 
 Follow the [Secret Rotation Guide](SECRET_ROTATION.md). At minimum:
 
-- Rotate `JWT_SECRET` (invalidates all sessions)
-- Rotate `SESSION_SECRET`
+- Rotate the JWT signing key, then `JWT_SECRET` and `SESSION_SECRET`. Read the guide's warnings first: older stored values may only be readable with the last two, so follow its emergency order
 - Revoke all API keys
 - Rotate database and Redis credentials if the attacker had infrastructure access
 

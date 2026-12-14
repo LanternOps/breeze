@@ -2,11 +2,17 @@
 title: Local Vaults
 description: Mirror backup snapshots from cloud storage to a local vault on an attached disk or USB drive for fast offline recovery, with incremental sync and retention.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 9
   label: "Local Vaults"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_local_vault" />
 
 A local vault mirrors your backup snapshots from cloud storage to a disk attached to the device — an external or USB drive, or a local disk. This gives you fast, offline recovery when the cloud is unreachable or when you need to restore large datasets without waiting for a download.
 

@@ -28,6 +28,8 @@ import {
   buildBackupStorageEncryptionResponse,
 } from '../../services/backupEncryption';
 import { checkBackupProviderCapabilities, type ProviderCapabilityStatus } from '../../services/backupSnapshotStorage';
+import { httpsEndpoint } from '../../services/backupStorageSessions';
+import { backupWriteRefusalMessage } from '../../services/backupStorageWriteDelivery';
 import { PERMISSIONS } from '../../services/permissions';
 import {
   backupDestinationPrefixReasonMessage,
@@ -39,8 +41,7 @@ import { resolveScopedOrgId } from './helpers';
 import { canonicalizeS3CredentialFields, configSchema, configUpdateSchema, validateS3Details } from './schemas';
 import { assertSupportedBackupDestination, localDestinationTargetError } from '../../services/localStoreTargets';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 export const configsRoutes = new Hono();
 
 const CONFIG_DELETE_BLOCKERS: Array<[constraint: string, what: string]> = [
@@ -143,6 +144,15 @@ async function probeS3Config(rawDetails: Record<string, unknown>): Promise<void>
   // the two distinct failure modes a scheme-less value produces.
   const normalizedEndpoint = coerceS3EndpointUrl(endpoint);
 
+  // #12664: backups, restores and verifies refuse a non-HTTPS storage
+  // endpoint (insecure_endpoint). Apply the same rule here, with the message
+  // the backup path reports, so the test cannot pass on a destination every
+  // backup then fails against. Checked before the SSRF lookup and the probe:
+  // a plain-http endpoint is never contacted.
+  if (!httpsEndpoint(details)) {
+    throw new Error(backupWriteRefusalMessage('insecure_endpoint'));
+  }
+
   // SSRF: the endpoint is tenant-controlled and this is the "test connection"
   // route, i.e. the most directly triggerable outbound primitive on the backup
   // surface. Validate up front so the operator gets an actionable message
@@ -220,9 +230,11 @@ configsRoutes.post(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const payload = c.req.valid('json');
     const details: Record<string, unknown> = { ...(payload.details ?? {}) };
     if (payload.provider === 's3') {
@@ -364,6 +376,8 @@ configsRoutes.patch(
     if (!orgId) {
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const { id: configId } = c.req.valid('param');
     const payload = c.req.valid('json');

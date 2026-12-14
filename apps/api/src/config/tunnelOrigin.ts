@@ -45,6 +45,8 @@ const TEMPLATE_RE = /^(https?):\/\/\{id\}\.([a-z0-9.-]+?)(?::(\d{1,5}))?$/;
 const LABEL_RE = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 const TEMPLATE_SHAPE =
   'must be exactly https://{id}.<suffix> — lowercase, {id} as the whole leftmost label, no userinfo, path, query, fragment or port';
+/** Schemes whose origins share browser site/cookie scope with an https tunnel origin. */
+const WEB_SCHEMES = new Set(['http:', 'https:', 'ws:', 'wss:']);
 
 function isLocalhostName(host: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost');
@@ -154,6 +156,17 @@ export function parseTunnelOriginConfig(
       issues.push({ path: 'TUNNEL_ORIGIN_TEMPLATE', message: `cannot verify separation from ${source} entry "${raw}": not a parseable origin` });
       continue;
     }
+    // A custom-scheme app origin in CORS_ALLOWED_ORIGINS (`tauri://localhost`,
+    // `capacitor://localhost`, `chrome-extension://<id>`) cannot create the
+    // overlap this check guards against: browser site and cookie scoping are
+    // bound to the web schemes, so it is never same-site with an
+    // `https://<id>.<suffix>` tunnel origin. ws:/wss: share site/cookie scope
+    // with http(s), so they are still compared. Only CORS entries qualify: a
+    // single-valued app URL (PUBLIC_APP_URL, WEBAUTHN_ORIGIN, ...) with a
+    // non-web scheme is a typo and is compared as usual. The host check keeps a
+    // scheme-less typo such as `localhost:4321` (parsed as scheme `localhost:`
+    // with no host) failing closed below.
+    if (source === 'CORS_ALLOWED_ORIGINS' && !WEB_SCHEMES.has(parsed.protocol) && parsed.host !== '') continue;
     const host = parsed.hostname;
     if (!production && isLocalhostName(host)) continue;
     // An IP literal has no registrable domain and can never share one with a

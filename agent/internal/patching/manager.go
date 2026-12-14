@@ -49,6 +49,8 @@ func (m *PatchManager) Scan() ([]AvailablePatch, error) {
 // ErrScanSkipped (couldn't run, e.g. winget without a user helper session) or
 // failed with an error is NOT covered: its previously reported patches must
 // not be treated as gone just because this scan didn't include them (#2217).
+// A provider that returned *ScanDegradedError contributes the patches it found
+// but is likewise not covered, and its error is returned (#13263).
 func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 	var patches []AvailablePatch
 	covered := make([]string, 0, len(m.providers))
@@ -57,6 +59,14 @@ func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 	for _, provider := range m.providers {
 		providerPatches, err := provider.Scan()
 		if errors.Is(err, ErrScanSkipped) {
+			continue
+		}
+		var degraded *ScanDegradedError
+		if errors.As(err, &degraded) {
+			// Report what was found, but do not count the provider as
+			// covered and keep the error with the result (#13263).
+			errs = append(errs, fmt.Errorf("%s %w", provider.ID(), err))
+			patches = append(patches, m.decorateAvailable(provider.ID(), providerPatches)...)
 			continue
 		}
 		if err != nil {

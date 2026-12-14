@@ -23,7 +23,7 @@ import { writeRouteAudit, type AuthContext as AuditRouteContext } from '../audit
 import type { ContactImportSummary } from './types';
 import type { ContactRecord } from './crud';
 
-export type ContactAuditAction = 'contact.create' | 'contact.update' | 'contact.delete';
+export type ContactAuditAction = 'contact.create' | 'contact.update' | 'contact.delete' | 'contact.requester_confirmed';
 
 export interface ContactAuditInput {
   orgId: string;

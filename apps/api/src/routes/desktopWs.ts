@@ -59,6 +59,7 @@ import {
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp } from '../services/clientIp';
+import { classifyExchangeOrigin } from '../services/exchangeOrigin';
 import { isViewerJtiRevoked, isViewerSessionRevoked, revokeViewerSession } from '../services/viewerTokenRevocation';
 import { enforceExpiredDesktopReconnectHold, markDesktopViewerReconnectIntent } from '../services/desktopReconnectGrace';
 import { createAuditLogAsync } from '../services/auditService';
@@ -103,6 +104,7 @@ import {
   type RemoteWsUpgradeContext,
 } from '../services/remoteWsUpgrade';
 import { partnerTrustMode } from '../config/partnerTrustMode';
+import { previewKeysForDevice } from '../services/partnerFeaturePreviews';
 import {
   evaluateCapability,
   partnerIdForDevice,
@@ -1786,6 +1788,7 @@ export function createDesktopWsRoutes(
     '/connect/exchange',
     zValidator('json', desktopConnectExchangeSchema),
     async (c) => {
+      c.header('Cache-Control', 'no-store');
       const { sessionId, code } = c.req.valid('json');
 
       const codeRecord = await consumeDesktopConnectCode(code);
@@ -1839,12 +1842,18 @@ export function createDesktopWsRoutes(
         email: codeRecord.email,
         sessionId: session.id,
         mfaSatisfied: true,
+        exchangeOrigin: classifyExchangeOrigin(c.req.header('Origin')),
       });
       const result = {
         accessToken,
         expiresInSeconds: getViewerAccessTokenExpirySeconds(),
         hostname: live.device.hostname ?? null,
         osType: live.device.osType ?? null,
+        // Hidden features previewed for this device's partner: the server-wide list (as /config
+        // publishes it) plus the preview features switched on for that partner, whatever the session's scope.
+        // A failed lookup gives the server-wide list. The viewer reads it to decide which optional
+        // controls to show; an older API omits it, which the viewer treats as none.
+        previewFeatures: await previewKeysForDevice(session.deviceId),
       };
 
       return c.json(result);
@@ -2150,6 +2159,7 @@ export function createDesktopWsRoutes(
             sessionId,
             type: access.session.type,
             via: 'viewer_token',
+            exchangeOrigin: access.viewerToken.exchangeOrigin,
             startCommandId,
             promptMode,
             startGeneration: formatDesktopGeneration(startGeneration),

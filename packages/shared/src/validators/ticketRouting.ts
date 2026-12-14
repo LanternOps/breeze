@@ -49,7 +49,7 @@ const ruleFields = {
   enabled: z.boolean().optional(),
   position: z.number().int().min(-1_000_000).max(1_000_000).optional(),
   // Conditions
-  matchSources: z.array(ticketSourceSchema).max(6).transform(dedupe).nullable().optional(),
+  matchSources: z.array(ticketSourceSchema).max(ticketSourceSchema.options.length).transform(dedupe).nullable().optional(),
   matchPriorities: z.array(ticketPrioritySchema).max(4).transform(dedupe).nullable().optional(),
   matchCategoryId: uuid.nullable().optional(),
   matchSubjectKeywords: z.array(keywordSchema).max(ROUTING_RULE_KEYWORDS_MAX).transform(dedupe).nullable().optional(),

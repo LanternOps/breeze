@@ -689,6 +689,54 @@ describe('DevicePatchStatusTab', () => {
     expect(screen.queryByText(noteText)).toBeNull();
   });
 
+  // #12835: a failed SYSTEM machine-scope winget pass used to render as
+  // "No pending third-party updates." plus the per-user note naming the wrong
+  // cause (no interactive session). The failure reason must replace both.
+  it('shows the third-party scan failure instead of the empty state and the per-user note', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 100,
+        lastPatchScanUserScopeScanned: false,
+        lastPatchScanUserScopeSkipReason: 'machine-scope pass failed; user-context pass not attempted',
+        lastPatchScanThirdPartyFailure: 'winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)',
+        pending: [],
+        installed: []
+      }
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Pending Windows Updates');
+
+    const notice = screen.getByTestId('device-patch-third-party-scan-failed');
+    expect(notice.textContent).toBe(
+      'Third-party scan failed: winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)'
+    );
+    expect(screen.queryByText('No pending third-party updates.')).toBeNull();
+    expect(screen.queryByText(/Per-user apps were not scanned/i)).toBeNull();
+  });
+
+  it('keeps previously reported third-party rows visible under the scan failure warning', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 50,
+        lastPatchScanThirdPartyFailure: 'winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)',
+        pending: [
+          { id: 'tp-1', title: 'Mozilla Firefox', source: 'third_party', category: 'application', status: 'pending' }
+        ],
+        installed: []
+      }
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Mozilla Firefox');
+    expect(screen.getByTestId('device-patch-third-party-scan-failed').textContent).toContain('Third-party scan failed:');
+  });
+
+  it('renders no scan failure warning when the field is absent', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { compliancePercent: 100, pending: [], installed: [] } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('No pending third-party updates.');
+    expect(screen.queryByTestId('device-patch-third-party-scan-failed')).toBeNull();
+  });
+
   it('surfaces unapproved patch count when install returns 409', async () => {
     const patchData = {
       data: {
@@ -1122,6 +1170,64 @@ describe('DevicePatchStatusTab', () => {
     expect(badge.getAttribute('title')).toContain('per-user install that Breeze cannot apply yet');
     // Not a category exclusion: the fallback title must not be used.
     expect(badge.getAttribute('title')).not.toContain('category');
+  });
+
+  it('explains a third-party update held until its device reports it again (awaiting_device_report)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-1', title: 'Contoso App', source: 'third_party', category: null, status: 'pending',
+            approvalStatus: 'pending', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-1-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    // Install on the device needs only a manual approval; scheduled installs
+    // stay subject to the ring's category lists and feature-update policy
+    // while the category is unknown.
+    expect(badge.getAttribute('title')).toContain('After a manual approval, Install on this device installs it now');
+    expect(badge.getAttribute('title')).toContain(
+      "Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update"
+    );
+    // A held row is taken by the first scheduled run after the device's next
+    // scan, not by the scan itself; and the text holds for a device with no ring.
+    expect(badge.getAttribute('title')).toContain("The first scheduled run after the device's next scan includes it");
+    expect(badge.getAttribute('title')).not.toContain("the ring's");
+    expect(badge.getAttribute('title')).not.toContain('still installs it');
+  });
+
+  it('a manually approved Windows update waiting for its device explains the wait, not another ring', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-2', title: '2026-10 Cumulative Update (KB5066835)', source: 'microsoft', category: null, status: 'pending',
+            approvalStatus: 'approved', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-2-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    expect(badge.getAttribute('title')).toContain('feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update');
+    expect(badge.getAttribute('title')).not.toContain('different update ring');
   });
 
   it('falls back to the manual approval badge when the ring evaluation is unavailable (#7625)', async () => {

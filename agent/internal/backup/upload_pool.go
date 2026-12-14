@@ -28,7 +28,7 @@ var uploadConcurrency = 8
 const uploadWindowPerWorker = 4
 
 // uploadStagedBytesBudget bounds the walk-time bytes of files being uploaded
-// at once. A provider that cannot report a digest (Azure, GCS, B2) uploads a
+// at once. A provider that cannot report a digest uploads a
 // staged copy of each file, and an S3 multipart upload buffers parts, so N
 // large files at once would need N times the staging space or memory the
 // serial loop did. A new upload starts only while the total stays under the

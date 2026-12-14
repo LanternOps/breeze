@@ -5,18 +5,24 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { getTrustedClientIp } from '../services/clientIp';
 import { getSignKey } from '../services/jwt';
-import { rewriteTunnelCss, rewriteTunnelHtml } from './tunnelHttpRewrite';
+import {
+  TUNNEL_REWRITE_STATUS_HEADER,
+  noteTunnelRewriteOversize,
+  rewriteTunnelBody,
+  tunnelRewriteRefusalMessage,
+} from './tunnelHttpRewriteBody';
 import { createCorsOriginResolver } from '../services/corsOrigins';
 import { isSameOriginRequest } from '../services/requestTransport';
 import { UUID_REGEX } from '../utils/uuid';
 import { getRedis } from '../services/redis';
 import { recordTunnelHttpOutcome } from '../services/tunnelHttpMetrics';
 import {
-  CONNECTABLE_TUNNEL_STATUSES, HOP_BY_HOP, activateTunnelSessionOnExchange, HTTP_TUNNEL_COOKIE_TTL_SECONDS,
+  CONNECTABLE_TUNNEL_STATUSES, activateTunnelSessionOnExchange, HTTP_TUNNEL_COOKIE_TTL_SECONDS,
   authorizeTunnelContinuation, bumpTunnelActivity, collectForwardableHeaders, decodeUpstreamBody,
   deviceTargetOrigin, dispatchTunnelHttpRequest, loadOwnedTunnelSession, loadTunnelRow,
   runTunnelRequestGates, signTunnelCookie, upstreamHeaderValue, verifyTunnelCookie,
 } from './tunnelHttpCore';
+import { isNullBodyStatus, isPassedPathModeDeviceResponseHeader, parseDeviceSetCookie } from './tunnelDeviceResponse';
 
 // Re-exported: tunnels.ts and tunnelHttp.test.ts import these from here.
 export {
@@ -158,13 +164,18 @@ const DEVICE_COOKIE_PREFIX = 'bzdev_';
 // letting the device's own scripts/forms run, and forbid third-party framing.
 const PROXY_RESPONSE_CSP = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'";
 
-/** Rebuild a Cookie header containing only the device's own (prefixed) cookies, de-prefixed. */
+/**
+ * Rebuild a Cookie header containing only the device's own (prefixed) cookies,
+ * de-prefixed. An entry left without a name once the prefix is removed is not
+ * forwarded.
+ */
 function extractDeviceCookies(cookieHeader: string): string {
   return cookieHeader
     .split(';')
     .map((s) => s.trim())
     .filter((c) => c.startsWith(DEVICE_COOKIE_PREFIX))
     .map((c) => c.slice(DEVICE_COOKIE_PREFIX.length))
+    .filter((c) => c.indexOf('=') > 0)
     .join('; ');
 }
 
@@ -236,39 +247,67 @@ async function authenticateByPathToken(
 // ---------------------------------------------------------------------------
 
 
-/** Rewrite an upstream Location (3xx) so the browser stays inside the proxy. */
+// Stand-in origin a device Location is read against. Only the path, query
+// and fragment of the result are used.
+const DEVICE_LOCATION_BASE = 'http://device.invalid/';
+const DEVICE_LOCATION_ORIGIN = new URL(DEVICE_LOCATION_BASE).origin;
+
+/**
+ * Rewrite an upstream Location (3xx) so the browser stays inside the proxy:
+ * the result is a path under this tunnel's base path, or the base path itself.
+ *
+ * The value is read the way a browser reads it (leading spaces and control
+ * characters and every tab and line break removed, the scheme matched in any
+ * case), relative to the device's root. An http or https result keeps only
+ * its path, query and fragment; for those two schemes the parser removes
+ * every `.` and `..` segment (including `%2e` forms and `\` separators) and
+ * the path starts at `/`. Any other scheme (`javascript:`, `data:`, `foo:`,
+ * ...) can keep `..` in its path, so it sends the browser to the base path,
+ * as does a value the parser refuses. Last, the result is resolved the way
+ * the browser will resolve it and must land on the same origin under the
+ * base path; otherwise the base path is sent.
+ */
 function rewriteLocation(loc: string, basePath: string): string {
+  let u: URL;
   try {
-    const u = new URL(loc); // absolute URL → keep only path-and-after
-    return basePath + u.pathname.replace(/^\//, '') + u.search + u.hash;
+    u = new URL(loc, DEVICE_LOCATION_BASE);
   } catch {
-    // Relative URL.
-    if (loc.startsWith('/')) return basePath + loc.replace(/^\//, '');
-    return basePath + loc;
+    return basePath;
   }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return basePath;
+  const rewritten = basePath + u.pathname.replace(/^\//, '') + u.search + u.hash;
+  const followed = new URL(rewritten, DEVICE_LOCATION_BASE);
+  if (followed.origin !== DEVICE_LOCATION_ORIGIN || !followed.pathname.startsWith(basePath)) {
+    return basePath;
+  }
+  return rewritten;
 }
+
+// Attributes path mode decides for every device cookie: one Path (the proxy
+// base), no Domain (host-only), and SameSite=None; Secure.
+const PATH_MODE_OWNED_COOKIE_ATTRIBUTES: ReadonlySet<string> = new Set(['path', 'domain', 'samesite', 'secure']);
 
 /**
  * Rewrite an upstream Set-Cookie so it (a) is namespaced under the device-cookie
- * prefix and (b) scopes to the proxy base path. Namespacing keeps device cookies
- * from colliding with — or being mistaken for — Breeze app cookies, and lets the
- * forward path send ONLY device cookies to the device.
+ * prefix and (b) scopes to the proxy base path, or null to drop it. Namespacing
+ * keeps device cookies from colliding with — or being mistaken for — Breeze app
+ * cookies, and lets the forward path send ONLY device cookies to the device.
+ *
+ * Read with the parser host mode uses, so a cookie a browser would store under
+ * an empty name, or one with a control character, is dropped; every Path and
+ * Domain the device sent (any case or spacing) is removed before the proxy's
+ * own single Path is added. A device `__Host-` / `__Secure-` name becomes an
+ * ordinary prefixed name (`bzdev___Host-sid`) and goes back to the device
+ * under its own name.
  */
-function prefixAndScopeDeviceCookie(value: string, basePath: string): string {
-  // Prefix the cookie name (everything before the first '=').
-  const eq = value.indexOf('=');
-  let out = eq > 0 ? `${DEVICE_COOKIE_PREFIX}${value}` : value;
-  // Force Path onto the proxy base.
-  if (/;\s*path=/i.test(out)) {
-    out = out.replace(/;\s*path=[^;]*/i, `; Path=${basePath}`);
-  } else {
-    out = `${out}; Path=${basePath}`;
-  }
+function prefixAndScopeDeviceCookie(setCookie: string, basePath: string): string | null {
+  const cookie = parseDeviceSetCookie(setCookie);
+  if (!cookie) return null;
+  const kept = cookie.attributes.filter((a) => !PATH_MODE_OWNED_COOKIE_ATTRIBUTES.has(a.name)).map((a) => a.raw);
   // The device page runs in an opaque origin, so every request it makes is
   // cross-site: a Lax/Strict (or browser-default Lax) device session cookie
-  // would never be sent back. The path scope above keeps it to this tunnel.
-  out = out.replace(/;\s*(samesite=[^;]*|secure)(?=;|$)/gi, '');
-  return `${out}; SameSite=None; Secure`;
+  // would never be sent back. The path scope keeps it to this tunnel.
+  return [`${DEVICE_COOKIE_PREFIX}${cookie.name}=${cookie.value}`, ...kept, `Path=${basePath}`, 'SameSite=None', 'Secure'].join('; ');
 }
 
 /**
@@ -527,21 +566,12 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
 
   for (const [k, values] of Object.entries(upstream.headers ?? {})) {
     const lk = k.toLowerCase();
-    if (HOP_BY_HOP.has(lk)) continue;
-    // content-length is recomputed by the runtime. We drop the device's CSP and
-    // x-frame-options and impose our own restrictive sandbox CSP below — the
-    // device's policy must not govern content rendered on our origin.
-    if (
-      lk === 'content-length' ||
-      lk === 'content-security-policy' ||
-      lk === 'content-security-policy-report-only' ||
-      lk === 'x-frame-options' ||
-      // Origin admission and caching are decided by this route, not the device.
-      lk.startsWith('access-control-') ||
-      lk === 'cache-control'
-    ) {
-      continue;
-    }
+    // Only the headers a browser uses for this one response pass: the device
+    // page is served under the app's origin, where a header keyed to the
+    // origin or site would apply to the app. Content-length is recomputed by
+    // the runtime; CSP, caching, referrer and CORS headers are this route's
+    // own (set below and in the middleware above).
+    if (!isPassedPathModeDeviceResponseHeader(lk)) continue;
     if (lk === 'content-type') {
       contentType = values[0] ?? '';
       respHeaders.set('content-type', contentType);
@@ -552,7 +582,10 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
       continue;
     }
     if (lk === 'set-cookie') {
-      for (const v of values) respHeaders.append('set-cookie', prefixAndScopeDeviceCookie(v, basePath));
+      for (const v of values) {
+        const scoped = prefixAndScopeDeviceCookie(v, basePath);
+        if (scoped) respHeaders.append('set-cookie', scoped);
+      }
       continue;
     }
     for (const v of values) respHeaders.append(k, v);
@@ -573,6 +606,16 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
   // owner's viewer presence.
   if (refreshedCookie) respHeaders.append('set-cookie', refreshedCookie);
 
+  // 204, 205 and 304 go out with no body (a Response refuses one), and so
+  // with no content-encoding; the validators and freshness headers stay.
+  if (isNullBodyStatus(upstream.status)) {
+    respHeaders.delete('content-encoding');
+    recordTunnelHttpOutcome('path', 'proxied');
+    return new Response(null, { status: upstream.status, headers: respHeaders });
+  }
+
+  // Only this route says whether the body was rewritten.
+  respHeaders.delete(TUNNEL_REWRITE_STATUS_HEADER);
   const rewriteOptions = { basePath, targetOrigin: deviceTargetOrigin(session) };
   const isHtml = contentType.toLowerCase().includes('text/html');
   if (isHtml || contentType.toLowerCase().includes('text/css')) {
@@ -581,11 +624,21 @@ tunnelHttpRoutes.all('/:tunnelId/*', async (c) => {
       return c.text('Malformed upstream content encoding', 502);
     }
     if (decoded.decoded) {
-      body = isHtml
-        ? rewriteTunnelHtml(decoded.body.toString('utf8'), rewriteOptions)
-        : rewriteTunnelCss(decoded.body.toString('utf8'), rewriteOptions);
-      respHeaders.delete('content-encoding');
-      respHeaders.set('content-length', String(Buffer.byteLength(body)));
+      const rewrite = rewriteTunnelBody(decoded.body, isHtml ? 'html' : 'css', rewriteOptions);
+      if (rewrite.action === 'rewritten') {
+        body = rewrite.body;
+        respHeaders.delete('content-encoding');
+        respHeaders.set('content-length', String(Buffer.byteLength(body)));
+      } else {
+        // Above the rewrite size bound: the original bytes and encoding go out
+        // unchanged (passthrough), or the request is refused.
+        const status = noteTunnelRewriteOversize('path', tunnelId, rewrite);
+        if (rewrite.action === 'refuse') {
+          recordTunnelHttpOutcome('path', 'dispatch_failed');
+          return c.text(tunnelRewriteRefusalMessage(rewrite), 502, { [TUNNEL_REWRITE_STATUS_HEADER]: status });
+        }
+        respHeaders.set(TUNNEL_REWRITE_STATUS_HEADER, status);
+      }
     }
   }
 

@@ -2,11 +2,12 @@ package sim
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
 
 // ReportSchema identifies the run-report format W0c's perf workflow reads.
@@ -48,6 +49,7 @@ type ReportConfig struct {
 	WSEnabled         bool               `json:"wsEnabled"`
 	AgentVersion      string             `json:"agentVersion"`
 	OSType            string             `json:"osType"`
+	CadenceProfile    string             `json:"cadenceProfile"`
 	CadenceSeconds    map[string]float64 `json:"cadenceSeconds"`
 	CommandsPerMinute float64            `json:"commandsPerMinute"`
 	Retry             RetryReport        `json:"retry"`
@@ -147,17 +149,21 @@ func perAgentMinute(n uint64, minutes float64) float64 {
 	return float64(n) / minutes
 }
 
-// onlyNotFound is true when a route was answered and every answer was 404.
-func onlyNotFound(counts map[int]uint64) bool {
-	if counts[http.StatusNotFound] == 0 {
-		return false
-	}
+// onlyBackedOff is true when a route was answered and every answer was one the
+// agent backs off from: 404 (module not loaded), or 503/403 (see
+// workspaceindex.ConfigPollBackoff).
+func onlyBackedOff(counts map[int]uint64) bool {
+	answered := false
 	for code, c := range counts {
-		if c > 0 && code != http.StatusNotFound {
+		if c == 0 {
+			continue
+		}
+		if _, backsOff := workspaceindex.ConfigPollBackoff(code, 0); !backsOff {
 			return false
 		}
+		answered = true
 	}
-	return true
+	return answered
 }
 
 type routeSnapshot struct {
@@ -184,7 +190,7 @@ func (r *Recorder) snapshotRoutes() map[string]routeSnapshot {
 // storm is nil for a plain run.
 func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm *StormInputs) Report {
 	routes := rec.snapshotRoutes()
-	model := ExpectedPerAgentMinute(cfg.Cadence, onlyNotFound(routes[RouteCrawlConfig].statusTotal))
+	model := ExpectedPerAgentMinute(cfg.Cadence, onlyBackedOff(routes[RouteCrawlConfig].statusTotal))
 	minutes, onlineAtOpen := rec.agentMinutes(ended)
 
 	windowEnd := rec.WindowClose
@@ -201,7 +207,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		Config: ReportConfig{
 			Agents: cfg.Agents, RampPerSecond: cfg.RampPerSecond, DurationSeconds: cfg.Duration.Seconds(),
 			WarmupSeconds: cfg.Warmup.Seconds(), StartMode: cfg.StartMode, WSEnabled: cfg.WSEnabled,
-			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceSeconds: cfg.Cadence.Seconds(),
+			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceProfile: cfg.CadenceProfile, CadenceSeconds: cfg.Cadence.Seconds(),
 			CommandsPerMinute: cfg.Commander.PerMinute,
 			Retry:             RetryReport{MaxRetries: cfg.Retry.MaxRetries, InitialDelaySeconds: cfg.Retry.InitialDelay.Seconds(), MaxDelaySeconds: cfg.Retry.MaxDelay.Seconds()},
 			StormFile:         cfg.StormPath, LegacyRetryFraction: cfg.LegacyRetryFraction, PreW09Fraction: cfg.PreW09Fraction, Gates: cfg.Gates.asMap(),

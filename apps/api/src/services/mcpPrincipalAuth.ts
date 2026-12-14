@@ -11,12 +11,14 @@
  */
 import { eq, inArray, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { McpToolListMode } from '@breeze/shared';
 import type { AuthContext, PrincipalKind } from '../middleware/auth';
-import { buildOrgAccessClosures, siteAccessCheck } from '../middleware/auth';
+import { siteAccessCheck } from '../middleware/auth';
 import { resolvePartnerAccessibleOrgIds } from '../middleware/bearerTokenAuth';
 import { getUserPermissions } from './permissions';
 import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from './apiKeyAuthorization';
 import { getActiveOrgTenant } from './tenantStatus';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 import { mcpTier3IntentsEnabled } from './mcpIntentConfig';
 import { db, withSystemDbAccessContext } from '../db';
 import { apiKeys } from '../db/schema/apiKeys';
@@ -77,6 +79,12 @@ export type McpApiKeyContext = {
   // MCP auth middleware sets it explicitly, and a value that is somehow
   // missing at runtime fails CLOSED to core-only (parseStoredMcpDomains).
   mcpDomains: readonly string[] | null;
+  // #12429: the credential's stored tool list mode. `null` = follow the
+  // deployment default. REQUIRED: every MCP auth middleware sets it, and a
+  // value missing at runtime is reported (parseStoredMcpToolListMode).
+  // The release path (loadLiveMcpOriginCredential) never lists tools, so it
+  // neither reads nor carries it.
+  mcpToolListMode: McpToolListMode | null;
 };
 
 /**
@@ -114,6 +122,14 @@ export async function buildAuthFromApiKey(apiKey: {
    * `id` is the key id, `createdBy` the principal's owner, orgId null.
    */
   partnerServicePrincipalId?: string | null;
+  /**
+   * The OAuth client behind an OAuth grant (the token's client_id claim, or
+   * the grant row's client on release). An organization can block a client;
+   * the context built here leaves out every organization that blocks it, so
+   * each tool handler and each database phase of a tool call sees the same
+   * organization list. null/undefined for API keys and service principals.
+   */
+  oauthClientId?: string | null;
 }): Promise<AuthContext | null> {
   // A partner service principal is partner-scoped by construction. Anything
   // else (an org pin, or no partner) is a malformed context: deny.
@@ -125,7 +141,11 @@ export async function buildAuthFromApiKey(apiKey: {
     ? { kind: 'api_key', apiKeyId: apiKey.id, partnerServicePrincipalId: apiKey.partnerServicePrincipalId }
     : apiKey.oauthGrantId
       ? { kind: 'oauth_grant', grantId: apiKey.oauthGrantId }
-      : { kind: 'api_key', apiKeyId: apiKey.id };
+      : apiKey.principalType === 'service' && apiKey.principalId
+        // An org service-principal key: the per-tool check reads the role of
+        // its recorded creator and requires that user to be an active member.
+        ? { kind: 'api_key', apiKeyId: apiKey.id, servicePrincipalId: apiKey.principalId }
+        : { kind: 'api_key', apiKeyId: apiKey.id };
 
   const user = {
     id: apiKey.createdBy,
@@ -137,6 +157,12 @@ export async function buildAuthFromApiKey(apiKey: {
   };
 
   if (apiKey.orgId) {
+    // An organization-pinned OAuth context for an organization that blocks
+    // the client is not built (the bearer middleware refuses the token too).
+    if (apiKey.oauthClientId) {
+      const unblocked = await filterBlockedOAuthClientOrgIds([apiKey.orgId], apiKey.oauthClientId);
+      if (unblocked.length === 0) return null;
+    }
     // A key inherits the CREATING user's access, including their site-axis
     // restriction — it can never be broader than the user who minted it. Load
     // the creator's allowedSiteIds for this org so the site gate (verifyDeviceAccess)
@@ -236,10 +262,17 @@ export async function buildAuthFromApiKey(apiKey: {
   }
 
   // Resolve the concrete org allowlist so orgCondition / canAccessOrg are
-  // consistent and defense-in-depth filtering works alongside RLS.
-  const accessibleOrgIds = apiKey.partnerId
+  // consistent and defense-in-depth filtering works alongside RLS. For an
+  // OAuth client, organizations that block the client are left out here, as
+  // the bearer middleware does for the request's ambient database context:
+  // tools that open their own contexts take their organization list from
+  // this AuthContext, so this is the one place the block must apply.
+  const partnerOrgIds = apiKey.partnerId
     ? await resolvePartnerAccessibleOrgIds(apiKey.partnerId, apiKey.createdBy)
     : [];
+  const accessibleOrgIds = apiKey.oauthClientId
+    ? await filterBlockedOAuthClientOrgIds(partnerOrgIds, apiKey.oauthClientId)
+    : partnerOrgIds;
 
   const orgCondition = (orgIdColumn: PgColumn): SQL | undefined => {
     if (accessibleOrgIds.length === 0) {
@@ -383,6 +416,9 @@ async function loadLiveApiKey(
 
   const ownerTenant = await getActiveOrgTenant(key.orgId);
   if (!ownerTenant) return REVOKED;
+  // The API-key middleware refuses a key owned by an org Breeze manages; the
+  // release honours the same rule.
+  if (managedOrgRefusalForType(ownerTenant.orgType)) return REVOKED;
 
   // The middleware's re-clamp, so the scopes checked at release are the ones
   // the request path would serve today.
@@ -530,6 +566,7 @@ async function loadLiveOAuthGrant(
       createdBy: grant.accountId,
       scopes,
       oauthGrantId: grant.id,
+      oauthClientId: grant.clientId,
     },
     scopes,
     domainGrant: parseStoredMcpDomains(grant.mcpDomains),
@@ -549,16 +586,10 @@ export async function rebuildMcpOriginAuthContext(
 ): Promise<{ auth: AuthContext; credential: LiveMcpOriginCredential } | { error: McpOriginReleaseErrorCode }> {
   const credential = await loadLiveMcpOriginCredential(intent);
   if ('error' in credential) return { error: credential.error };
-  const built = await withSystemDbAccessContext(() => buildAuthFromApiKey(credential.keyInput));
-  if (!built) return REVOKED;
-  let auth = built;
-  // The bearer path removes orgs the OAuth client is blocked in from a
-  // partner-scope token's org set (bearerTokenAuth.ts); buildAuthFromApiKey
-  // does not, so apply the same filter to the rebuilt context.
-  if (credential.kind === 'oauth_grant' && auth.scope === 'partner' && auth.accessibleOrgIds) {
-    const allowed = await filterBlockedOAuthClientOrgIds(auth.accessibleOrgIds, credential.oauthClientId ?? undefined);
-    auth = { ...auth, accessibleOrgIds: allowed, ...buildOrgAccessClosures(allowed) };
-  }
+  // keyInput carries the grant's OAuth client, so the rebuilt context leaves
+  // out organizations that block the client, exactly as on the request path.
+  const auth = await withSystemDbAccessContext(() => buildAuthFromApiKey(credential.keyInput));
+  if (!auth) return REVOKED;
   return { auth, credential };
 }
 

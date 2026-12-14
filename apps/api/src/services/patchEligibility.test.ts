@@ -55,6 +55,7 @@ import {
   areAllPendingPatchesManagedByVendorLane,
   evaluatePatchInstallEligibility,
   resolveApprovedPatchesForDevice,
+  resolveDevicePatchEvaluation,
   resolveDevicePatchEvaluationConfig,
   resolvePatchInstallEligibility,
 } from './patchEligibility';
@@ -76,12 +77,14 @@ type Row = {
   scope: string | null;
   reportedUpdateType?: string | null;
   reportedUpdateOwner?: string | null;
+  // Whether `title` is this device's own report (or the curated catalog's).
+  titleReported?: boolean;
 };
 const row = (o: Partial<Row>): Row => ({
   devicePatchId: `dp-${o.patchId ?? P1}`, patchId: P1, externalId: 'KB1', title: 'A patch',
   category: 'security', severity: 'critical', releaseDate: '2020-01-01', requiresReboot: false,
   source: 'microsoft', packageId: null, version: null, firstSeenAt: null, status: 'pending',
-  supersededBy: null, scope: null, reportedUpdateOwner: 'dell', ...o,
+  supersededBy: null, scope: null, reportedUpdateOwner: 'dell', titleReported: true, ...o,
 });
 type Approval = { patchId: string; status: string; ringId: string | null; updatedAt?: Date };
 
@@ -409,6 +412,22 @@ describe('evaluatePatchInstallEligibility — the decision, with a reason for ev
     expect(res.eligible.map((e) => e.patchId)).toEqual([P3]);
   });
 
+  it('a ring category list holds a manually approved row with no category of its own until its device reports one', async () => {
+    const approval = [{ patchId: P1, status: 'approved', ringId: RING }];
+    for (const lists of [{ excludeCategories: ['drivers'] }, { categories: ['security'] }]) {
+      vi.mocked(db.select).mockReset();
+      mockEvaluatorReads([row({ patchId: P1, category: null })], approval);
+      const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig(lists) });
+      expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_category' }]);
+      expect(res.eligible).toEqual([]);
+
+      vi.mocked(db.select).mockReset();
+      mockEvaluatorReads([row({ patchId: P1, category: 'security' })], approval);
+      const reported = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig(lists) });
+      expect(reported.eligible.map((e) => e.patchId)).toEqual([P1]);
+    }
+  });
+
   // #8184 W01 dual read: ring app rules and policy app rules both apply; the
   // stricter verdict wins, and either overrides a manual approval.
   it('a RING app rule denies a manually approved patch (policy has no rules)', async () => {
@@ -657,6 +676,57 @@ describe('resolveApprovedPatchesForDevice — golden-fixture parity with the pre
   });
 });
 
+// An AI-initiated install job (manage_patches install) names its patches in
+// patch_jobs.patches.patchIds. The executor's entry point must judge ONLY
+// those, under every gate, and never widen to the rest of the device.
+describe('resolveApprovedPatchesForDevice — a requested patch list', () => {
+  const bothApproved = [
+    { patchId: P1, status: 'approved', ringId: null },
+    { patchId: P2, status: 'approved', ringId: null },
+  ];
+
+  it('returns only the requested patch when another is approved and outstanding too', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], bothApproved);
+    const approved = await resolveApprovedPatchesForDevice(DEV, ORG, ringConfig(), { patchIds: [P1], excludeSuperseded: true });
+    expect(approved.map((p) => p.patchId)).toEqual([P1]);
+  });
+
+  it('the list reaches the evaluator: the outstanding read is keyed on the requested ids', async () => {
+    mockEvaluatorReads([row({ patchId: P1 })], bothApproved);
+    await resolveApprovedPatchesForDevice(DEV, ORG, ringConfig(), { patchIds: [P1], excludeSuperseded: true });
+    const pendingChain = vi.mocked(db.select).mock.results[1]!.value as { where: ReturnType<typeof vi.fn> };
+    const condition = JSON.stringify(pendingChain.where.mock.calls[0]![0]);
+    expect(condition).toContain(P1);
+    expect(condition).not.toContain(P2);
+  });
+
+  it('a requested patch that is not approved is not returned', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], [{ patchId: P2, status: 'approved', ringId: null }]);
+    const approved = await resolveApprovedPatchesForDevice(DEV, ORG, ringConfig({ ringId: null, ringPartnerId: null }), {
+      patchIds: [P1], excludeSuperseded: true,
+    });
+    expect(approved).toEqual([]);
+  });
+
+  it('a requested superseded patch is excluded when asked to (the AI path verdict)', async () => {
+    mockEvaluatorReads([row({ patchId: P1, supersededBy: 'KB-newer' })], [{ patchId: P1, status: 'approved', ringId: null }]);
+    const approved = await resolveApprovedPatchesForDevice(DEV, ORG, ringConfig(), { patchIds: [P1], excludeSuperseded: true });
+    expect(approved).toEqual([]);
+  });
+
+  it('an empty requested list resolves to nothing and reads nothing', async () => {
+    const approved = await resolveApprovedPatchesForDevice(DEV, ORG, ringConfig(), { patchIds: [], excludeSuperseded: true });
+    expect(approved).toEqual([]);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('without a list the outstanding read stays status-keyed (every outstanding patch, unchanged)', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], bothApproved);
+    const approved = await resolveApprovedPatchesForDevice(DEV, ORG, ringConfig());
+    expect(approved.map((p) => p.patchId)).toEqual([P1, P2]);
+  });
+});
+
 describe('resolvePatchInstallEligibility — the live composition', () => {
   function mockDevice(found: boolean) {
     vi.mocked(db.select).mockReturnValueOnce(chain('limit', found ? [{ id: DEV, orgId: ORG }] : []) as never);
@@ -703,6 +773,36 @@ describe('resolvePatchInstallEligibility — the live composition', () => {
     expect(res.eligible.map((e) => e.patchId)).toEqual([P3]);
     expect(res.eligible[0]!.approvalReason).toBe('category_rule');
     expect(loadPolicyLocalPatchConfig).toHaveBeenCalledWith('cp-1');
+  });
+
+  // The live path stripped a rule's autoApproveUnrated exactly as the job
+  // snapshot did; the Patches tab and the AI plan must agree with the job.
+  it.each([
+    ['true', { autoApproveUnrated: true }, [P1, P2]],
+    ['false', { autoApproveUnrated: false }, []],
+    ['absent', {}, []],
+    ['malformed', { autoApproveUnrated: 'true' }, []],
+  ])('category rule autoApproveUnrated %s decides unrated patches (#12626)', async (_label, flag, expected) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockDevice(true);
+    vi.mocked(resolvePatchConfigPolicyForDevice).mockResolvedValue({ configPolicyId: 'cp-1' } as never);
+    vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(policyLocal({
+      ring: {
+        classification: 'valid_ring', valid: true, ringId: RING, ringName: 'Ring A',
+        categoryRules: [{ category: 'driver', autoApprove: true, autoApproveSeverities: ['critical'], ...flag }],
+        categories: [], excludeCategories: [], autoApprove: {},
+      },
+    }) as never);
+    mockRingRow(0);
+    mockEvaluatorReads([
+      row({ patchId: P1, category: 'driver', severity: 'unknown' }),
+      row({ patchId: P2, category: 'driver', severity: null }),
+      row({ patchId: P3, category: 'driver', severity: 'low' }),
+    ], []);
+    const res = await resolvePatchInstallEligibility({ deviceId: DEV, orgId: ORG });
+    expect(res.eligible.map((e) => e.patchId)).toEqual(expected);
+    expect(res.ineligible).toContainEqual({ patchId: P3, reason: 'awaiting_manual_approval' });
+    warn.mockRestore();
   });
 
   it('with no patch policy at all, only a manual partner-wide approval can admit a patch', async () => {
@@ -885,6 +985,47 @@ describe('resolveDevicePatchEvaluationConfig — ring app rules (#8184)', () => 
     expect(config.ringReferenceInvalid).toBe(true);
     warn.mockRestore();
   });
+
+  // A job that names its patches records `ring_unavailable` rather than "not
+  // eligible" when the device's ring is gone; the resolver says which it is.
+  it('ringUnavailable: true only for a disabled (soft-deleted) ring, false for other invalid references', async () => {
+    vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution({
+      classification: 'disabled_ring', valid: false, ringId: null, ringName: null, appRules: [],
+    })) as never);
+    const disabled = await resolveDevicePatchEvaluation(DEV);
+    expect(disabled.ringUnavailable).toBe(true);
+    expect(disabled.config.ringReferenceInvalid).toBe(true);
+
+    for (const classification of ['missing_target', 'legacy_patch_policy', 'config_policy_uuid']) {
+      vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution({
+        classification, valid: false, ringId: null, ringName: null, appRules: [],
+      })) as never);
+      const other = await resolveDevicePatchEvaluation(DEV);
+      expect(other.ringUnavailable, classification).toBe(false);
+      expect(other.config.ringReferenceInvalid, classification).toBe(true);
+    }
+  });
+
+  it('ringUnavailable: true when the ring is disabled or gone between resolution and the read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const ringRow of [[{ deferralDays: 0, partnerId: PARTNER, enabled: false }], []]) {
+      vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution()) as never);
+      vi.mocked(db.select).mockReturnValueOnce(chain('limit', ringRow) as never);
+      const res = await resolveDevicePatchEvaluation(DEV);
+      expect(res.ringUnavailable).toBe(true);
+      expect(res.config.ringReferenceInvalid).toBe(true);
+    }
+    warn.mockRestore();
+  });
+
+  it('ringUnavailable: false for a live ring and for no policy at all', async () => {
+    vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution()) as never);
+    vi.mocked(db.select).mockReturnValueOnce(chain('limit', [{ deferralDays: 0, partnerId: PARTNER, enabled: true }]) as never);
+    expect((await resolveDevicePatchEvaluation(DEV)).ringUnavailable).toBe(false);
+
+    vi.mocked(resolvePatchConfigPolicyForDevice).mockResolvedValue(null as never);
+    expect((await resolveDevicePatchEvaluation(DEV)).ringUnavailable).toBe(false);
+  });
 });
 
 // Windows feature releases follow the ring's feature-update policy
@@ -951,6 +1092,175 @@ describe('evaluatePatchInstallEligibility — Windows feature-update policy', ()
     ]));
   });
 
+  // A Windows Update row whose device has not reported a category since
+  // devices kept their own is held for its device's next report; a manual
+  // approval must not carry a release the ring blocks past this gate.
+  it('a manually approved Windows row with no category of its own and a release title is blocked until its device reports a category that is not feature', async () => {
+    const held = row({ patchId: P1, title: 'Windows 11, version 25H2', category: null, severity: 'unknown', source: 'microsoft' });
+    const approval = [{ patchId: P1, status: 'approved', ringId: RING }];
+
+    mockEvaluatorReads([held], approval);
+    let res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_feature_update_policy' }]);
+    expect(res.eligible).toEqual([]);
+
+    // A legacy snapshot with no policy means block as well.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([held], approval);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_feature_update_policy' }]);
+
+    // A pin to another release blocks it too.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([{ ...held, title: 'Windows 11, version 26H2' }], approval);
+    res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'pin', product: 'windows-11', targetVersion: '25H2' } }),
+    });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_feature_update_policy' }]);
+
+    // The device reports feature: still blocked.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([{ ...held, category: 'feature' }], approval);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_feature_update_policy' }]);
+
+    // The device reports a category that is not feature: the manual approval installs it.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([{ ...held, category: 'system' }], approval);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  it('a ring that allows feature releases lets a manually approved row with no category through', async () => {
+    mockEvaluatorReads(
+      [row({ patchId: P1, title: 'Windows 11, version 25H2', category: null, severity: 'unknown', source: 'microsoft' })],
+      [{ patchId: P1, status: 'approved', ringId: RING }],
+    );
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'allow' } }) });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  it('a manually approved row with no category and an ordinary title of its own is not treated as a feature release', async () => {
+    mockEvaluatorReads(
+      [row({ patchId: P1, title: '2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5066835)', category: null, titleReported: true })],
+      [{ patchId: P1, status: 'approved', ringId: RING }],
+    );
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  // A Windows Update row whose device has reported neither a category nor a
+  // title carries only the shared catalog title, written by the first device
+  // to report the update. That title decides nothing: under a ring that blocks
+  // or pins feature releases, scheduled installs wait for the device's next
+  // scan. The device's own Install action is a separate route (manual approval
+  // only) and is not evaluated here.
+  it('a manually approved Windows row with neither its own category nor its own title waits for its device under a ring that blocks feature releases, even when the shared title is not a release title', async () => {
+    const unknown = row({
+      patchId: P1,
+      title: '2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5066835)',
+      category: null, severity: 'unknown', source: 'microsoft', titleReported: false,
+    });
+    const approval = [{ patchId: P1, status: 'approved', ringId: RING }];
+
+    mockEvaluatorReads([unknown], approval);
+    let res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_device_report' }]);
+    expect(res.eligible).toEqual([]);
+
+    // A legacy snapshot with no policy means block as well.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([unknown], approval);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_device_report' }]);
+
+    // A pin: a shared title naming the pinned release does not let it through.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([{ ...unknown, title: 'Windows 11, version 25H2' }], approval);
+    res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'pin', product: 'windows-11', targetVersion: '25H2' } }),
+    });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_device_report' }]);
+
+    // A ring that allows feature releases lets it through.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([unknown], approval);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'allow' } }) });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  it('such a row keeps the reason it would have without the feature-update policy when nothing would schedule it', async () => {
+    const unknown = row({
+      patchId: P1, title: '2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5066835)',
+      category: null, severity: 'unknown', source: 'microsoft', titleReported: false,
+    });
+    // A decline still wins.
+    mockEvaluatorReads([unknown], [{ patchId: P1, status: 'rejected', ringId: RING }]);
+    let res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'explicitly_declined' }]);
+
+    // No ring: only a manual approval could admit it.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([unknown], []);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ ringId: null, ringPartnerId: null }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'no_ring_resolved' }]);
+  });
+
+  it('once the device reports its own category that is not feature, the row is scheduled as usual', async () => {
+    mockEvaluatorReads(
+      [row({ patchId: P1, title: '2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5066835)', category: 'security', source: 'microsoft', titleReported: false })],
+      [{ patchId: P1, status: 'approved', ringId: RING }],
+    );
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+    expect(res.ineligible).toEqual([]);
+  });
+
+  it('a manually approved Windows row with its own feature category but no title of its own waits for its device under a ring that blocks or pins feature releases, whatever the shared title says', async () => {
+    const featureNoTitle = row({
+      patchId: P1,
+      title: '2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5066835)',
+      category: 'feature', severity: 'unknown', source: 'microsoft', titleReported: false,
+    });
+    const approval = [{ patchId: P1, status: 'approved', ringId: RING }];
+
+    mockEvaluatorReads([featureNoTitle], approval);
+    let res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_device_report' }]);
+    expect(res.eligible).toEqual([]);
+
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([{ ...featureNoTitle, title: 'Windows 11, version 25H2' }], approval);
+    res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'pin', product: 'windows-11', targetVersion: '25H2' } }),
+    });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_device_report' }]);
+
+    // With a release title of its own, that title decides as before.
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([{ ...featureNoTitle, title: 'Windows 11, version 25H2', titleReported: true }], approval);
+    res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_feature_update_policy' }]);
+  });
+
+  it('a row with no category and a release title of its own is still treated as a feature release', async () => {
+    mockEvaluatorReads(
+      [row({ patchId: P1, title: 'Windows 11, version 25H2', category: null, severity: 'unknown', source: 'microsoft', titleReported: true })],
+      [{ patchId: P1, status: 'approved', ringId: RING }],
+    );
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'blocked_by_feature_update_policy' }]);
+  });
+
+  it('a row from another source with neither its own category nor its own title is not held by the feature-update policy', async () => {
+    mockEvaluatorReads(
+      [row({ patchId: P1, title: 'macOS Sequoia 15.8', category: null, severity: 'unknown', source: 'apple', titleReported: false })],
+      [{ patchId: P1, status: 'approved', ringId: RING }],
+    );
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ featureUpdates: { mode: 'block' } }) });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
   it('a cumulative update that names the release is not a feature update and is untouched by block', async () => {
     mockEvaluatorReads(
       [row({ patchId: P1, title: '2026-10 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5066835)', category: 'security' })],
@@ -962,6 +1272,59 @@ describe('evaluatePatchInstallEligibility — Windows feature-update policy', ()
     expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
   });
 
+  it('allow + an auto-approving Feature Updates rule still installs a Windows feature release unattended', async () => {
+    mockEvaluatorReads([feature(P1, 'Windows 11, version 26H2')], []);
+    const res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG,
+      config: ringConfig({ featureUpdates: { mode: 'allow' }, categoryRules: [{ category: 'feature', autoApprove: true }] }),
+    });
+    expect(res.eligible).toEqual([expect.objectContaining({ patchId: P1, approvalReason: 'category_rule' })]);
+  });
+});
+
+// #13529: the feature-update policy above governs Windows only. A macOS
+// major upgrade (Apple source; the device reports category `feature`, which
+// reaches the evaluator through the effective-category COALESCE) is never
+// auto-approved, whatever the ring's rules say. A manual approval installs it.
+describe('evaluatePatchInstallEligibility — macOS major upgrades need manual approval (#13529)', () => {
+  const macUpgrade = (patchId: string) =>
+    row({ patchId, title: 'macOS Tahoe 26', category: 'feature', severity: 'important', source: 'apple', externalId: 'macOS Tahoe 26-26.0' });
+  const permissive = (o: Partial<ApprovalEvaluationConfig> = {}) => ringConfig({
+    featureUpdates: { mode: 'allow' },
+    categoryRules: [{ category: 'feature', autoApprove: true }],
+    autoApprove: { enabled: true, severities: ['critical', 'important', 'moderate', 'low'], autoApproveUnrated: true },
+    ...o,
+  });
+
+  it('an auto-approving Feature Updates rule and ring auto-approve leave it awaiting manual approval', async () => {
+    mockEvaluatorReads([macUpgrade(P1)], []);
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: permissive() });
+    expect(res.eligible).toEqual([]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_manual_approval' }]);
+  });
+
+  it('ring-level auto-approve alone leaves it awaiting manual approval', async () => {
+    mockEvaluatorReads([macUpgrade(P1)], []);
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: permissive({ categoryRules: [] }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'awaiting_manual_approval' }]);
+  });
+
+  it('a manual approval installs it, and the Windows block policy does not touch it', async () => {
+    mockEvaluatorReads([macUpgrade(P1)], [{ patchId: P1, status: 'approved', ringId: RING }]);
+    const res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG, config: permissive({ featureUpdates: { mode: 'block' } }),
+    });
+    expect(res.eligible).toEqual([expect.objectContaining({ patchId: P1, approvalReason: 'manual' })]);
+  });
+
+  it('a macOS point update is unchanged: ring auto-approve still installs it', async () => {
+    mockEvaluatorReads([row({ patchId: P1, title: 'macOS Sequoia 15.7.2', category: 'system', severity: 'important', source: 'apple' })], []);
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: permissive({ categoryRules: [] }) });
+    expect(res.eligible).toEqual([expect.objectContaining({ patchId: P1, approvalReason: 'ring_auto_approve' })]);
+  });
+});
+
+describe('evaluatePatchInstallEligibility — Windows feature-update policy resolution', () => {
   it('the live resolver carries the ring policy, and an invalid or missing ring resolves to block', async () => {
     const ringResolution = (o: Record<string, unknown> = {}) => ({
       classification: 'valid_ring', valid: true, ringId: RING, ringName: 'Ring A',
@@ -999,7 +1362,7 @@ describe('evaluatePatchInstallEligibility — Windows feature-update policy', ()
 
 // #9369: a decline (status='rejected') is a terminal deny — ring auto-approve must not override it.
 describe('evaluatePatchInstallEligibility — explicit decline is terminal (#9369)', () => {
-  const unrated = (id = P1) => row({ patchId: id, category: null, severity: null, source: 'linux', releaseDate: null });
+  const unrated = (id = P1) => row({ patchId: id, category: 'application', severity: null, source: 'linux', releaseDate: null });
   const autoUnrated = { enabled: true, severities: ['critical'], autoApproveUnrated: true };
   const T1 = new Date('2026-10-01T00:00:00Z');
   const T2 = new Date('2026-10-02T00:00:00Z');

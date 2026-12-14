@@ -14,7 +14,10 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import StorageKeyRevocationCard from "./StorageKeyRevocationCard";
+import { useFeatureReadOnly } from "./featureEditing";
 import BackupDestinationSection, {
   emptyConfigForm,
   capabilitySummary,
@@ -30,7 +33,12 @@ import type {
 import { createOsPresets, createExclusionGroups } from "./backupTabPresets";
 import type { BackupOsPreset } from "./backupTabPresets";
 import { ToggleRow, FieldError, PathList } from "./backupTabPrimitives";
-import { deriveS3RegionFromEndpoint } from "@breeze/shared";
+import {
+  deriveS3RegionFromEndpoint,
+  hypervStagingDirSchema,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
+} from "@breeze/shared";
+import HypervMethodFields from "./HypervMethodFields";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
@@ -547,6 +555,29 @@ type PolicyBackupProfile = {
   isActive: boolean;
 };
 
+// The Hyper-V staging location travels top-level on the link's inline
+// settings (#13128). The API stores it inside `targets` and lifts it out on
+// read; a `targets.stagingDir` is still read here in case an older read
+// shape slips through, and stripped so it is never sent back inside targets.
+function storedStagingDir(
+  inline: Record<string, unknown> | null | undefined,
+): string {
+  if (typeof inline?.stagingDir === "string") return inline.stagingDir;
+  const legacy = (inline?.targets as Record<string, unknown> | undefined)
+    ?.stagingDir;
+  return typeof legacy === "string" ? legacy : "";
+}
+
+function targetsWithoutStagingDir(
+  targets: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!targets) return {};
+  if (!("stagingDir" in targets)) return targets;
+  const rest = { ...targets };
+  delete rest.stagingDir;
+  return rest;
+}
+
 function profileSourceChips(
   selections: Record<string, unknown> | null | undefined,
 ): string[] {
@@ -579,7 +610,6 @@ export default function BackupTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
   orgId,
 }: FeatureTabProps) {
@@ -591,7 +621,9 @@ export default function BackupTab({
   const osPresets = createOsPresets();
   const exclusionGroups = createExclusionGroups();
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const readOnly = useFeatureReadOnly();
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const meta = FEATURE_META.backup;
   // Partner-wide ("all organizations") policy: destinations are per-org, so
@@ -681,9 +713,18 @@ export default function BackupTab({
     ((effectiveLink?.inlineSettings as Record<string, unknown>)
       ?.backupMode as string) ?? "file",
   );
-  const [targets, setTargets] = useState<Record<string, unknown>>(
-    ((effectiveLink?.inlineSettings as Record<string, unknown>)
-      ?.targets as Record<string, unknown>) ?? {},
+  const [targets, setTargets] = useState<Record<string, unknown>>(() =>
+    targetsWithoutStagingDir(
+      (effectiveLink?.inlineSettings as Record<string, unknown> | null)
+        ?.targets as Record<string, unknown> | undefined,
+    ),
+  );
+  // Hyper-V staging location: its own state, not part of `targets`, because
+  // it is sent top-level and applies to profile-linked links too.
+  const [stagingDir, setStagingDir] = useState<string>(() =>
+    storedStagingDir(
+      effectiveLink?.inlineSettings as Record<string, unknown> | null,
+    ),
   );
   // Set while a type switch would discard edited mode-specific targets
   const [pendingMode, setPendingMode] = useState<string | null>(null);
@@ -782,7 +823,12 @@ export default function BackupTab({
       setSettings(next);
       if (hasAdvancedValues(next)) setAdvancedOpen(true);
       if (stored.backupMode) setBackupMode(stored.backupMode as string);
-      if (stored.targets) setTargets(stored.targets as Record<string, unknown>);
+      if (stored.targets) {
+        setTargets(
+          targetsWithoutStagingDir(stored.targets as Record<string, unknown>),
+        );
+      }
+      setStagingDir(storedStagingDir(stored));
     }
   }, [existingLink, parentLink]);
 
@@ -1177,6 +1223,45 @@ export default function BackupTab({
     return configs.find((c) => c.isDefault);
   };
 
+  // The staging location applies only where Hyper-V is backed up: the custom
+  // Hyper-V type, or a linked profile that includes Hyper-V.
+  const selectedProfile = profiles.find((p) => p.id === selectedProfileId);
+  // null while the selected profile is not known yet (list still loading).
+  const profileBacksUpHyperv = selectedProfile
+    ? (
+        selectedProfile.selections as
+          | Record<string, { enabled?: unknown } | undefined>
+          | null
+          | undefined
+      )?.hyperv?.enabled === true
+    : null;
+  const stagingDirVisible =
+    sourceMode === "profile"
+      ? profileBacksUpHyperv === true
+      : backupMode === "hyperv";
+  // Whether a save carries the field. A profile that is not known yet keeps
+  // the stored value instead of clearing it behind the operator's back.
+  const stagingDirApplies =
+    sourceMode === "profile"
+      ? (profileBacksUpHyperv ?? stagingDir.trim() !== "")
+      : backupMode === "hyperv";
+
+  // `null` = invalid (field error shown, nothing saved). Otherwise the fields
+  // to spread into inlineSettings; omitting `stagingDir` clears it.
+  const stagingDirForSave = (): { stagingDir?: string } | null => {
+    if (!stagingDirApplies) return {};
+    const parsed = hypervStagingDirSchema.safeParse(stagingDir);
+    if (!parsed.success) {
+      setFieldErrors({
+        stagingDir: i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocationInvalid",
+        ),
+      });
+      return null;
+    }
+    return parsed.data ? { stagingDir: parsed.data } : {};
+  };
+
   const handleSave = async (options?: {
     downgradeInvalidProvider?: boolean;
   }) => {
@@ -1208,6 +1293,8 @@ export default function BackupTab({
         });
         return;
       }
+      const stagingFields = stagingDirForSave();
+      if (!stagingFields) return;
       const destination = await resolveDestinationForSave();
       if (!destination) return;
       const selected = destinationConfigForCapabilities(destination.destinationConfigId);
@@ -1236,6 +1323,7 @@ export default function BackupTab({
           ...(destination.destinationConfigId
             ? { destinationConfigId: destination.destinationConfigId }
             : {}),
+          ...stagingFields,
         },
       });
       if (result) {
@@ -1267,6 +1355,8 @@ export default function BackupTab({
         return;
       }
     }
+    const stagingFields = stagingDirForSave();
+    if (!stagingFields) return;
     const destination = await resolveDestinationForSave();
     if (!destination) return;
     const selected = destinationConfigForCapabilities(destination.destinationConfigId);
@@ -1297,6 +1387,7 @@ export default function BackupTab({
         ...(destination.destinationConfigId
           ? { destinationConfigId: destination.destinationConfigId }
           : {}),
+        ...stagingFields,
       },
     });
     if (result) {
@@ -1313,30 +1404,6 @@ export default function BackupTab({
     if (ok) onLinkChanged(null, "backup");
   };
 
-  const handleOverride = async () => {
-    clearError();
-    const full = buildInlineSettings(settings, backupMode, targets);
-    const explicitDestination =
-      selectedConfigId && selectedConfigId !== ORG_DEFAULT_DESTINATION
-        ? selectedConfigId
-        : null;
-    const result = await save(null, {
-      featureType: "backup",
-      featurePolicyId: sourceMode === "profile" ? selectedProfileId : null,
-      inlineSettings:
-        sourceMode === "profile"
-          ? {
-              schedule: full.schedule,
-              retention: full.retention,
-              ...(explicitDestination ? { destinationConfigId: explicitDestination } : {}),
-            }
-          : {
-              ...full,
-              ...(explicitDestination ? { destinationConfigId: explicitDestination } : {}),
-            },
-    });
-    if (result) onLinkChanged(result, "backup");
-  };
 
   const handleRevert = async () => {
     if (!existingLink) return;
@@ -1416,6 +1483,49 @@ export default function BackupTab({
     ? profiles.filter((profile) => profile.partnerId)
     : profiles;
 
+  const stagingDirField = (
+    <div>
+      <label
+        htmlFor="backup-hyperv-staging-dir"
+        className="text-sm font-medium text-foreground"
+      >
+        {i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocation",
+        )}
+      </label>
+      <input
+        id="backup-hyperv-staging-dir"
+        data-testid="backup-hyperv-staging-dir"
+        value={stagingDir}
+        maxLength={HYPERV_STAGING_DIR_MAX_LENGTH}
+        onChange={(e) => {
+          setStagingDir(e.target.value);
+          clearFieldError("stagingDir");
+        }}
+        placeholder={i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocationPlaceholder",
+        )}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={fieldErrors.stagingDir ? true : undefined}
+        aria-describedby="backup-hyperv-staging-dir-help"
+        className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+      />
+      <FieldError
+        message={fieldErrors.stagingDir}
+        testId="backup-hyperv-staging-dir-error"
+      />
+      <p
+        id="backup-hyperv-staging-dir-help"
+        className="mt-1 chart-legend-xs text-muted-foreground"
+      >
+        {i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocationHelp",
+        )}
+      </p>
+    </div>
+  );
+
   const showPresetCards = backupMode === "file" && settings.paths.length === 0;
   const remainingPresets = osPresets.filter((p) =>
     p.paths.some((x) => !settings.paths.includes(x)),
@@ -1431,14 +1541,9 @@ export default function BackupTab({
       saveDisabled={destinationPrefixInvalid}
       error={combinedError}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
       <div className="space-y-6">
         {/* ════════════════════════════════════════════════════════════════════
@@ -1598,6 +1703,11 @@ export default function BackupTab({
                     ))}
                   </div>
                   <FieldError message={fieldErrors.profile} />
+                  {stagingDirVisible && (
+                    <div className="rounded-md border bg-muted/30 p-4">
+                      {stagingDirField}
+                    </div>
+                  )}
                   <a
                     href="/backup#profiles"
                     className="inline-block text-xs text-primary hover:underline"
@@ -1679,31 +1789,11 @@ export default function BackupTab({
                   "policies:configurationPolicies.featureTabs.backupTab.backupsAreStoredInTheConfiguredStorage",
                 )}
               </p>
-              <div>
-                <label className="text-sm font-medium text-foreground">
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.backupTab.consistencyType",
-                  )}
-                </label>
-                <select
-                  value={(targets.consistencyType as string) ?? "application"}
-                  onChange={(e) =>
-                    setTargets({ ...targets, consistencyType: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="application">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.applicationConsistentVSS",
-                    )}
-                  </option>
-                  <option value="crash">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.crashConsistent",
-                    )}
-                  </option>
-                </select>
-              </div>
+              <HypervMethodFields
+                orgId={typeof orgId === "string" ? orgId : null}
+                targets={targets}
+                setTargets={setTargets}
+              />
               <div>
                 <label className="text-sm font-medium text-foreground">
                   {i18n.t(
@@ -1736,6 +1826,7 @@ export default function BackupTab({
                   )}
                 </p>
               </div>
+              {stagingDirField}
             </div>
           )}
 
@@ -2060,6 +2151,7 @@ export default function BackupTab({
               <button
                 type="button"
                 onClick={() => void fetchConfigs()}
+                data-feature-dirty-ignore
                 className="mt-2 text-xs text-primary hover:underline"
               >
                 {i18n.t(
@@ -2328,7 +2420,8 @@ export default function BackupTab({
                 aria-hidden
               />
             </button>
-            {advancedOpen && (
+            {/* A read-only viewer's toggle is disabled (fieldset), so show it open (#12469). */}
+            {(advancedOpen || readOnly) && (
               <div className="space-y-5 border-t px-4 py-4">
                 <div>
                   <h4 className="text-xs font-medium">
@@ -2520,7 +2613,7 @@ export default function BackupTab({
             "policies:configurationPolicies.featureTabs.backupTab.snapshotProtection",
           )}
           subtitle={i18n.t(
-            "policies:configurationPolicies.featureTabs.backupTab.theseSettingsStampFutureSnapshotsAtCreation",
+            "policies:configurationPolicies.featureTabs.backupTab.legalHoldCoversExistingAndFutureSnapshots",
           )}
         >
           {invalidSavedProviderMode && (
@@ -2533,10 +2626,12 @@ export default function BackupTab({
               <p className="mt-1 text-xs text-amber-900/80">
                 {capabilitySummary(selectedConfig)}
               </p>
+              {!readOnly && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={handleTestConnection}
+                  data-feature-dirty-ignore
                   disabled={!selectedConfigId || testStatus === "testing"}
                   className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50"
                 >
@@ -2557,6 +2652,7 @@ export default function BackupTab({
                   )}
                 </button>
               </div>
+              )}
             </div>
           )}
 
@@ -2565,7 +2661,7 @@ export default function BackupTab({
               "policies:configurationPolicies.featureTabs.backupTab.legalHold",
             )}
             description={i18n.t(
-              "policies:configurationPolicies.featureTabs.backupTab.preventRetentionCleanupFromDeletingFutureSnapshots",
+              "policies:configurationPolicies.featureTabs.backupTab.preventRetentionCleanupFromDeletingDeviceSnapshots",
             )}
             checked={settings.legalHoldEnabled}
             onChange={(checked) => {
@@ -2584,7 +2680,7 @@ export default function BackupTab({
                 value={settings.legalHoldReason}
                 onChange={(e) => update("legalHoldReason", e.target.value)}
                 placeholder={i18n.t(
-                  "policies:configurationPolicies.featureTabs.backupTab.reasonForPreservingFutureSnapshots",
+                  "policies:configurationPolicies.featureTabs.backupTab.legalHoldReasonPlaceholder",
                 )}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />

@@ -400,6 +400,58 @@ describe('reconcileTelemetry', () => {
     }
   });
 
+  // #7271: the agent reads PoE from a device-detail window that rotates across
+  // polls, so a device without poePorts was not visited this poll. Under that
+  // window its stored PoE is kept; without it (older agent, topology off) the
+  // legacy "absent = null" rule holds.
+  describe('poePorts', () => {
+    const ports = [{ port_idx: 3, up: true, link_speed_mbps: 100, poe_standard: '802.3bt', poe_type: 4, poe_enabled: true, poe_state: 'UP' }];
+    const run = async (device: Record<string, unknown>, poeDetailWindow?: boolean) => {
+      const { db, writes } = scriptedDb({ collector: CLOUD_COLLECTOR, mappings: [] });
+      await reconcileTelemetry(db, {
+        collectorId: 'c1', polledAt: '2026-06-29T00:00:00Z', firmwareOk: true,
+        devices: [{ unifiDeviceId: 'd1', mac: 'aa:bb:cc:dd:ee:ff', name: 'sw1', raw: {}, ...device }],
+        clients: [], ...(poeDetailWindow === undefined ? {} : { poeDetailWindow }),
+      });
+      return writes.inserts.find((w) => w.table === unifiDeviceTelemetry)!;
+    };
+
+    const polledAt = new Date('2026-06-29T00:00:00Z');
+
+    it('writes the reported ports and stamps poeObservedAt with the poll time', async () => {
+      const insert = await run({ poePorts: ports }, true);
+      expect(insert.values.poePorts).toEqual(ports);
+      expect(insert.conflict.set.poePorts).toEqual(ports);
+      expect(insert.values.poeObservedAt).toEqual(polledAt);
+      expect(insert.conflict.set.poeObservedAt).toEqual(polledAt);
+    });
+
+    it('writes an observed empty list (device read, no PoE port)', async () => {
+      const insert = await run({ poePorts: [] }, true);
+      expect(insert.values.poePorts).toEqual([]);
+      expect(insert.conflict.set.poePorts).toEqual([]);
+      expect(insert.conflict.set.poeObservedAt).toEqual(polledAt);
+    });
+
+    it('keeps the stored ports and their poeObservedAt when the device was not read this poll', async () => {
+      const insert = await run({}, true);
+      expect(insert.values.poePorts).toBeNull();
+      expect(insert.values.poeObservedAt).toBeNull();
+      expect(insert.conflict.set).not.toHaveProperty('poePorts');
+      expect(insert.conflict.set).not.toHaveProperty('poeObservedAt');
+    });
+
+    it('nulls absent ports and poeObservedAt when the poll had no detail window', async () => {
+      for (const flag of [false, undefined]) {
+        const insert = await run({}, flag);
+        expect(insert.values.poePorts).toBeNull();
+        expect(insert.conflict.set.poePorts).toBeNull();
+        expect(insert.values.poeObservedAt).toBeNull();
+        expect(insert.conflict.set.poeObservedAt).toBeNull();
+      }
+    });
+  });
+
   it('reconciles device ip+mac into discovered_assets and stamps discoveredAssetId on the telemetry row', async () => {
     const { db, writes } = scriptedDb({
       collector: CLOUD_COLLECTOR,

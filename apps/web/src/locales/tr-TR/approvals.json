@@ -1,6 +1,6 @@
 {
-  "title": "Onaylar",
-  "description": "Kararınızı bekleyen yüksek etkili işlemleri inceleyin.",
+  "title": "Eylem Onayları",
+  "description": "Kararınızı bekleyen yapay zeka işlemlerini ve diğer yüksek etkili talepleri inceleyin.",
   "loading": "Onaylar yükleniyor…",
   "loadError": "Onaylar yüklenemedi. Yeniden deneyin.",
   "retry": "Yeniden dene",
@@ -16,7 +16,21 @@
     "declineAll": "Tümünü reddet ({{count}})",
     "groupTitle": "{{count}} benzer istek · {{tool}}",
     "moreHostnames": "+{{count}} daha",
-    "denyConfirmSummary": "Bu, {{org}} için {{count}} isteği reddeder."
+    "denyConfirmSummary": "Bu, {{org}} için {{count}} isteği reddeder.",
+    "crossOrg": {
+      "summary_one": "{{orgCount}} kuruluşta {{count}} {{tool}} isteği",
+      "summary_other": "{{orgCount}} kuruluşta {{count}} {{tool}} isteği",
+      "reviewHint": "Tek bir doğrulama aşağıda listelenen tüm istekler için karar verir. Karar vermeden önce her kuruluşu kontrol edin.",
+      "review": "İncele",
+      "hideReview": "Gizle",
+      "orgRequestCount_one": "{{count}} istek",
+      "orgRequestCount_other": "{{count}} istek",
+      "unknownDevice": "Bilinmeyen cihaz",
+      "changed": "Bu liste değişti; yeniden inceleyin",
+      "reReview": "Yeniden incele",
+      "denyConfirmSummary_one": "Bu, {{orgCount}} kuruluştaki {{count}} isteği reddeder.",
+      "denyConfirmSummary_other": "Bu, {{orgCount}} kuruluştaki {{count}} isteği reddeder."
+    }
   },
   "filters": {
     "orgLabel": "Kuruluş",
@@ -68,15 +82,45 @@
     "noApproverDevice": "Profilinizde bir onay cihazı kaydedip yeniden deneyin.",
     "notSoleApprover": "Bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
     "siteCeiling": "Bu onay, organizasyon genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, bu isteğe başka bir yetkili onaylayıcı karar vermelidir.",
+    "siteAccessDenied": "Erişiminiz bu isteğin sitesini kapsamıyor, bu nedenle başka bir onaylayıcı karar vermelidir.",
+    "selfApprovalForbidden": "Bu isteği siz oluşturdunuz, bu nedenle başka bir onaylayıcı onaylamalıdır.",
+    "mfaRequired": "Bu isteği onaylamak için ikinci faktör gerekir: çok faktörlü kimlik doğrulamayla açılmış bir oturum veya kimlik doğrulayıcı uygulamanızdaki bir kod. Kodu aşağıya girip yeniden onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
+    "mfaNoAuthenticator": "Bu isteği onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Oturumu kapatıp ikinci faktörünüzle yeniden oturum açın veya profilinizde bir kimlik doğrulayıcı uygulaması kurup ondan alacağınız kodla yeniden onaylayın.",
+    "codeRejected": "Bu kod kabul edilmedi. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
+    "codeThrottled": "Çok fazla kod denendi. Birkaç dakika bekleyip yeniden deneyin.",
+    "codeUnavailable": "Kodlar şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
+    "codeNotPermitted": "Kuruluşunuz bunun için kimlik doğrulayıcı kodlarına izin vermiyor. Oturumu kapatın, ikinci faktörünüzle yeniden oturum açın, ardından onaylayın.",
+    "reauthRequired": "Bu kritik bir istektir. Kimliğinizi şifrenizle veya kimlik doğrulayıcı uygulamanızdaki bir kodla doğrulayın, ardından yeniden onaylayın.",
+    "reauthElsewhere": "Bu kritik bir istektir. Onay sayfasından onaylayın; orada şifrenizi veya kimlik doğrulayıcı uygulamanızdaki bir kodu doğrulayabilirsiniz.",
+    "passwordRejected": "Bu şifre kabul edilmedi. Kontrol edip yeniden deneyin.",
+    "passwordThrottled": "Çok fazla şifre denendi. Birkaç dakika bekleyip yeniden deneyin.",
+    "passwordUnavailable": "Şifreniz şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
+    "batchMfaRequired": "Bu istekleri birlikte onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Her isteği kimlik doğrulayıcı uygulamanızdaki bir kodla ayrı ayrı onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
     "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "verificationFailed": "Doğrulama iptal edildi veya başarısız oldu. Yeniden deneyin.",
     "alreadyDecided": "Bu isteğe zaten karar verildi.",
     "expired": "Bu istek, karar verilmeden önce sona erdi.",
+    "targetRemoved": "Bu onayın ait olduğu cihaz, oturum veya istek kaldırıldı.",
     "decisionFailed": "Karar gönderilemedi. Yeniden deneyin.",
     "batchStepUp": "Bu toplu işlem için daha güçlü bir oturum açma gerekiyor. İstekleri tek tek onaylayın.",
     "batchNotHomogeneous": "Bu isteklere artık birlikte karar verilemez.",
     "batchTooLarge": "Bu toplu işlemde birlikte karar verilemeyecek kadar çok istek var. Bunları daha küçük gruplar halinde onaylayın.",
+    "batchScopeNotPermitted": "Birden fazla kuruluşun isteklerine yalnızca iş ortağı düzeyinde bir onaylayan birlikte karar verebilir. Her kuruluşun isteklerine ayrı ayrı karar verin.",
     "driftedFromBatch": "Bu istek değişti ve tek başına karara bağlanmalıdır."
+  },
+  "mfaCode": {
+    "label": "Kimlik doğrulayıcı uygulamanızdaki kod",
+    "hint": "Her kod yalnızca bir kez geçerlidir ve yalnızca bu onay için doğrulanır.",
+    "spent": "Girdiğiniz kod kullanıldı. Yeniden onaylamak için kimlik doğrulayıcı uygulamanızdaki sonraki kodu girin."
+  },
+  "reauth": {
+    "passwordLabel": "Kritik bir isteği onaylamak için şifreniz",
+    "codeLabel": "Kritik bir isteği onaylamak için kimlik doğrulayıcı uygulamanızdaki kod",
+    "usePassword": "Bunun yerine şifrenizi kullanın",
+    "useCode": "Bunun yerine kimlik doğrulayıcı kodu kullanın",
+    "hint": "Yalnızca bu onay için doğrulanır ve kaydedilmez.",
+    "unavailable": "Kritik istekler için şifreniz veya bir kimlik doğrulayıcı uygulamasından alınan kod gerekir ve bu hesapta ikisi de yok. Profilinizde bir kimlik doğrulayıcı uygulaması kurup yeniden onaylayın.",
+    "openProfile": "Profili aç"
   },
   "registerDevice": "Cihazı kaydet",
   "alwaysAllow": {
@@ -177,5 +221,6 @@
       "expired": "Süresi doldu",
       "cancelled": "İptal edildi"
     }
-  }
+  },
+  "ticketLink": "Talep {{number}}"
 }

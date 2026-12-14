@@ -11,12 +11,14 @@ import {
   withAuthDbAccessContext,
   type AuthContext
 } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { db } from '../db';
 import { PSA_MAPPING_CREATE_STATES } from '../db/schema/integrations';
 import { devices, organizationExternalLinks, organizations, psaConnections as psaConnectionsTable, psaTicketMappings } from '../db/schema';
 import { userRateLimit } from '../middleware/userRateLimit';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
 import { captureException } from '../services/sentry';
+import { outboundFailureMessage } from '../services/outboundFailureMessage';
 import { writeRouteAudit } from '../services/auditEvents';
 import { MAX_IMPORT_ROWS, commitOrgImport, previewOrgImport } from '../services/orgImport';
 import { writeOrgImportAudits } from '../services/orgImport/audit';
@@ -52,8 +54,7 @@ import {
 } from '../services/psa/credentials';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const psaRoutes = new Hono();
 
 type PsaProvider = PsaProviderId;
@@ -594,8 +595,11 @@ psaRoutes.post(
       if (!orgId) {
         return c.json({ error: 'orgId is required for an organization-owned connection' }, 400);
       }
-      // canAccessOrg is true for system scope: the holding org is never a target.
-      if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a target: canAccessOrg is true for the
+      // holding org under system scope, and the Quick Support org is in every
+      // partner member's accessible set.
+      const managedOrg = await managedOrgRefusal(orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
       owner = { orgId, partnerId: null };
     }
 
@@ -736,6 +740,10 @@ psaRoutes.patch(
 
     if (partnerWideWriteBlocked(existing, auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+    }
+    if (existing.orgId) {
+      const managedOrg = await managedOrgRefusal(existing.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
     }
 
     const updates: Record<string, unknown> = {
@@ -974,9 +982,10 @@ psaRoutes.post(
     try {
       result = await providerClient.testConnection();
     } catch (error) {
+      console.warn('[psa] connection test failed', { connectionId: existing.id, error });
       result = {
         success: false,
-        message: error instanceof Error ? error.message : 'Connection test failed'
+        message: error instanceof Error ? outboundFailureMessage(error) : 'Connection test failed'
       };
     }
 
@@ -1043,6 +1052,8 @@ psaRoutes.post(
 
 psaRoutes.post(
   '/connections/:id/sync',
+  // Announced for removal. Per route: /psa also serves live endpoints.
+  deprecatedRoute('psa-connection-sync-endpoint'),
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   requireMfa(),
@@ -1077,8 +1088,14 @@ psaRoutes.post(
     if (partnerWideWriteBlocked(existing, auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
-
     const body = await c.req.json<{ status: string }>();
+
+    // On a Breeze-managed org a connection may still be paused (switched
+    // off), as an SSO provider may be set inactive; it may not be switched on.
+    if (existing.orgId && body.status !== 'paused') {
+      const managedOrg = await managedOrgRefusal(existing.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
+    }
 
     await db
       .update(psaConnectionsTable)

@@ -177,7 +177,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({});
     primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'stopped', timestamp: fresh() }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const row = upserted();
     expect(row.serviceWatches).toEqual([{ name: 'ctrld' }]);
@@ -194,7 +194,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({ devices: [WIN_NEW, second] });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(dbSelectMock).toHaveBeenCalledTimes(4); // policy, devices, compliance state, versions
     expect(dbSelectDistinctOnMock).toHaveBeenCalledTimes(1);
@@ -205,7 +205,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({});
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const violations = upserted().violations as SoftwarePolicyViolation[];
     expect(violations.map((v) => v.type)).toEqual(['service_unverified']);
@@ -217,7 +217,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({});
     primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'running', timestamp: fresh() }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted()).toMatchObject({ status: 'compliant', violations: [], serviceWatches: [{ name: 'ctrld' }] });
   });
@@ -226,7 +226,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({});
     primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'not_found', timestamp: fresh() }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect((upserted().violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['missing']);
     expect(scheduleInstallMock).toHaveBeenCalledTimes(1);
@@ -236,7 +236,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({ devices: [{ ...WIN_NEW, agentVersion: '0.124.9' }] });
     primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'not_found', timestamp: fresh() }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect((upserted().violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['service_unverified']);
     expect(scheduleInstallMock).not.toHaveBeenCalled();
@@ -245,7 +245,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
   it('service_watches are OS-filtered: a macOS device on a Windows-only version gets null and the plain missing', async () => {
     primePass({ devices: [{ ...WIN_NEW, osType: 'macos' }] });
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(dbSelectDistinctOnMock).not.toHaveBeenCalled();
     const row = upserted();
@@ -258,7 +258,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     primePass({ devices: [WIN_NEW, other], versions: [{ ...CTRLD_VERSION, orgId: 'org-2' }] });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted('device-1').serviceWatches).toBeNull();
     expect((upserted('device-1').violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['missing']);
@@ -271,7 +271,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
       versions: null,
     });
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(dbSelectMock).toHaveBeenCalledTimes(3);
     expect(dbSelectDistinctOnMock).not.toHaveBeenCalled();
@@ -284,7 +284,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
       versions: [{ ...CTRLD_VERSION, detectionRules: [{ type: 'file_exists', path: 'C:\\ControlD\\ctrld.exe' }] }],
     });
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(dbSelectMock).toHaveBeenCalledTimes(4);
     expect(dbSelectDistinctOnMock).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
   it.each(['blocklist', 'audit'])('a %s policy derives nothing (no extra reads, service_watches null)', async (mode) => {
     primePass({ policy: { ...POLICY, mode }, versions: null });
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(dbSelectMock).toHaveBeenCalledTimes(3);
     expect(dbSelectDistinctOnMock).not.toHaveBeenCalled();
@@ -316,7 +316,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const watches = upserted().serviceWatches as Array<{ name: string }>;
     expect(watches).toHaveLength(50);
@@ -330,7 +330,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const row = upserted();
     expect(row.installRemediationAttempts).toBeUndefined();
@@ -344,7 +344,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const row = upserted();
     expect((row.violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['service_unverified']);
@@ -357,7 +357,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted().installRemediationStatus).toBeUndefined();
   });
@@ -388,7 +388,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
       dbSelectDistinctOnMock.mockReturnValueOnce(failing());
     }
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const row = upserted();
     expect(row.serviceWatches).toBeUndefined();
@@ -404,7 +404,7 @@ describe('processCheckPolicy — service_running bridge (#6958 PR E3)', () => {
     });
     primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'running', timestamp: fresh() }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted()).toMatchObject({ installRemediationAttempts: 0, installRemediationStatus: 'completed' });
   });
@@ -476,7 +476,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     ]);
     scheduleInstallMock.mockResolvedValueOnce(['device-1']);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const violations = upserted().violations as SoftwarePolicyViolation[];
     expect(violations.map((v) => [v.type, v.rule?.catalogId])).toEqual([['missing', CONTROLD]]);
@@ -498,7 +498,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const row = upserted();
     expect(row).toMatchObject({ status: 'compliant', violations: [] });
@@ -515,7 +515,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     primeManaged({ devices: [WIN_NEW] });
     primeObservations([]);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted()).toMatchObject({ status: 'compliant', violations: [] });
     expect(result).toMatchObject({ notApplicableByReason: { var_secret: 2 } });
@@ -532,7 +532,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     primeManaged({ devices: [WIN_NEW, unready] });
     primeObservations([]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted('device-1').serviceWatches).toEqual([{ name: 'ctrld' }]);
     expect(upserted('device-2').serviceWatches).toBeNull();
@@ -543,7 +543,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
   it('a device with no applicable rule gets no service watches and no observation read (#10126)', async () => {
     primeManaged({ devices: [WIN_NEW] });
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted()).toMatchObject({ status: 'compliant', violations: [], serviceWatches: null });
     expect(dbSelectDistinctOnMock).not.toHaveBeenCalled();
@@ -562,7 +562,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     });
     primeObservations(status ? [{ deviceId: 'device-1', name: 'ctrld', status, timestamp: fresh() }] : []);
 
-    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     expect(upserted()).toMatchObject({ status: 'compliant', violations: [], serviceWatches: null });
     expect(result.violations).toBe(0);
@@ -577,7 +577,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
     });
     primeObservations([{ deviceId: 'device-1', name: 'ctrld', status: 'stopped', timestamp: fresh() }]);
 
-    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
     const row = upserted();
     expect((row.violations as SoftwarePolicyViolation[]).map((v) => [v.type, v.rule?.catalogId])).toEqual([['not_running', CONTROLD]]);
@@ -608,7 +608,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
       ]);
       scheduleInstallMock.mockResolvedValueOnce(queued ? ['device-1'] : []);
 
-      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
       const row = upserted();
       expect((row.violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(types);
@@ -627,7 +627,7 @@ describe('processCheckPolicy — managed DNS rules: applicability and the bridge
       });
       primeObservations([]);
 
-      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
 
       const row = upserted();
       expect((row.violations as SoftwarePolicyViolation[]).map((v) => v.type)).toEqual(['service_unverified', 'service_unverified']);

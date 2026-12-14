@@ -40,6 +40,11 @@ The file `monitoring/rules/breeze-rules.yml` ships with these rules:
 | `PostgresDown` | critical | Postgres exporter down for 2 minutes |
 | `PostgresConnectionPoolSaturated` | warning | Connections > 80% of max |
 | `DiskSpaceLow` | warning | Disk usage > 85% |
+| `DiskSpaceCritical` | critical | Disk usage > 95% for 5 minutes |
+
+### Database Storage Alerts
+
+The `breeze-database-storage` group alerts on database storage headroom (percent of `DB_STORAGE_LIMIT_GB` and projected days to full), on the database switching to read-only, and on disk-full write errors. These alerts work with managed PostgreSQL as well as self-hosted. See [Database Storage](/monitoring/database-storage/) for the alert list, the `DB_STORAGE_LIMIT_GB` setting and the runbook.
 
 ### Business Alerts
 
@@ -58,10 +63,12 @@ The file `monitoring/rules/breeze-rules.yml` ships with these rules:
 
 | Alert | Severity | Condition |
 |---|---|---|
-| `FailedLoginSpike` | warning | More than 50 failed logins in 5 minutes for one tenant — possible credential stuffing or brute force |
+| `FailedLoginSpike` | warning | More than 50 failed logins in 5 minutes for one tenant — possible credential stuffing or brute force. Sign-up and email-verification requests refused by their rate limit are not counted here; they are counted in `breeze_auth_rate_limited_total` (labels `route="signup"` and `route="verify_email"`), which has no alert. |
 | `EnrollmentSpike` | warning | More than 100 agent enrollments in 10 minutes for one tenant — verify it matches an expected rollout before assuming a leaked enrollment key |
 | `CommandDispatchSpike` | warning | More than 200 commands dispatched in 5 minutes for one tenant — possible compromised account fanning out commands |
 | `AuthenticatorL4BasisDenied` | warning | A sustained non-zero rate of critical-tier (L4) approval denials on a given platform-bound basis for 15 minutes — technicians on that basis are stuck unable to approve privileged-access or destructive-action requests from mobile until they update the app and re-enroll. See [Approval Security](/features/approval-security/#enrolling-an-approver-device) for the "Not attested" badge this tracks. |
+
+The `refresh_store_unavailable` reason counts session refreshes refused during a store outage. It remains visible in `breeze_failed_logins_total` and the recording rule `breeze:failed_logins:increase5m`. `FailedLoginSpike` excludes this reason from its threshold.
 
 <Aside type="tip">
   These thresholds are deliberately coarse starting points — tune them once you have real production baselines. The `tenant` label collapses to a single series unless `METRICS_INCLUDE_ORG_ID` is enabled; the alerts still fire on the aggregate either way.
@@ -74,12 +81,18 @@ Alertmanager routes infrastructure alerts by severity. Edit `monitoring/alertman
 ```yaml
 route:
   receiver: default
-  group_by: ['alertname', 'severity', 'job']
+  group_by: ['alertname', 'severity', 'job', 'region']
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
 
   routes:
+    - match:
+        alertname: Watchdog
+      receiver: watchdog
+      group_wait: 0s
+      repeat_interval: 5m
+
     - match:
         severity: critical
       receiver: critical-alerts
@@ -95,11 +108,15 @@ route:
       receiver: infrastructure-alerts
 ```
 
-When a critical alert fires, related warning alerts for the same alert name are automatically suppressed via inhibition rules.
+When a critical alert fires, related warning alerts for the same alert name are automatically suppressed via inhibition rules. The database storage and disk alerts whose two tiers have different names (`BreezeDbStorageCritical` over `BreezeDbStorageHigh`, `BreezeDbStorageFullImminent` over `BreezeDbStorageFullSoon`, `DiskSpaceCritical` over `DiskSpaceLow`) have their own inhibition rules.
 
 ## Configuring Infrastructure Notification Channels
 
-Uncomment and edit the receiver blocks in `monitoring/alertmanager.yml` to enable Slack, PagerDuty, or email for infrastructure alerts:
+<Aside type="caution">
+  **The stock config delivers no notifications.** Every receiver in the shipped `monitoring/alertmanager.yml` is empty, so alerts fire in Prometheus and appear in the Alertmanager UI (`http://localhost:9093`) but nothing is sent until you configure at least one integration. Breeze itself does not receive Alertmanager webhooks. Use an out-of-band channel, so alerts still reach you when the API or its database is down.
+</Aside>
+
+Uncomment and edit the receiver blocks in `monitoring/alertmanager.yml` to enable email, Slack, PagerDuty, or a generic webhook for infrastructure alerts. Configure at least `critical-alerts`:
 
 <Tabs>
   <TabItem label="Slack">
@@ -134,13 +151,43 @@ receivers:
         auth_password: 'password'
 ```
   </TabItem>
+  <TabItem label="Webhook">
+```yaml
+receivers:
+  - name: critical-alerts
+    webhook_configs:
+      - url: 'https://alerts.example.com/alertmanager'
+        send_resolved: true
+```
+Point this at a service you operate. The payload format is described in the [Alertmanager webhook documentation](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config).
+  </TabItem>
 </Tabs>
 
-After editing, restart Alertmanager:
+After editing, validate the file and restart Alertmanager:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml exec alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
+```
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml restart alertmanager
 ```
+
+### Check that a notification arrives
+
+Do this after configuring a receiver, and again after any change to it.
+
+1. **Watchdog.** The `Watchdog` alert (severity `none`) fires permanently and is routed to its own `watchdog` receiver, which is empty by default. Add a `webhook_configs` entry to it that points at a heartbeat or dead-man's-switch service. That service alarms when the heartbeat stops, which means the Prometheus to Alertmanager to receiver path is broken. `Watchdog` firing in the Alertmanager UI only proves Prometheus reached Alertmanager, not that delivery works.
+2. **Test alert.** Send a synthetic alert through the `critical` route and confirm it reaches your channel:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml exec alertmanager \
+  amtool alert add DeliveryTest severity=critical \
+  --annotation=summary="Test notification" \
+  --alertmanager.url=http://localhost:9093
+```
+
+Critical alerts wait about 10 seconds (`group_wait`) before sending. The test alert resolves on its own after `resolve_timeout` (5 minutes).
 
 ## Custom Infrastructure Alert Rules
 

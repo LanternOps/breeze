@@ -3,6 +3,7 @@ import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { SETTINGS_CATALOG } from './settingsCatalog';
 import { isNavGateVisible, navItemHref, type NavGateContext } from './navGates';
 import type { SettingsTranslate } from './settingsSearch';
+import { isFeatureHiddenForViewer } from './featureMaturity';
 
 /**
  * Cmd+K "Pages" and Partner Settings section results (#12210, #12216). Derived
@@ -28,25 +29,27 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/organizations': ['customers', 'clients', 'tenants', 'companies'],
   '/devices': ['computers', 'endpoints', 'machines', 'servers', 'assets', 'inventory', 'agents'],
   '/alerts': ['notifications', 'warnings', 'incidents', 'alarms'],
-  '/approvals': ['pending', 'authorize', 'elevation'],
-  '/incidents': ['threats', 'breach', 'security events'],
+  '/approvals': ['pending', 'authorize', 'elevation', 'approvals'],
+  '/incidents': ['threats', 'breach', 'security events', 'incident response', 'security incidents'],
   '/remote': ['rdp', 'remote desktop', 'terminal', 'ssh', 'screen sharing', 'connect'],
   '/scripts': ['powershell', 'bash', 'commands', 'run script'],
-  '/jobs': ['automation', 'automations', 'scheduled tasks', 'schedule', 'cron', 'tasks'],
+  '/jobs': ['automation', 'automations', 'job', 'jobs', 'scheduled tasks', 'schedule', 'cron', 'tasks'],
   '/flows': ['automation', 'workflow', 'workflows'],
   '/patches': ['updates', 'windows update', 'patching', 'hotfix', 'update rings'],
   '/vulnerabilities': ['cve', 'cves', 'exposure', 'security holes'],
   '/wisp': ['assistant', 'ai assistant'],
   '/ai/chat': ['assistant', 'chatbot', 'llm', 'ai assistant'],
   '/settings/ai-agents': ['workers', 'ai workers'],
-  '/devices/groups': ['group', 'collections', 'tags'],
+  // Saved filters and saved views became device groups (#13184).
+  '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches'],
   '/settings/sites': ['locations', 'offices', 'branches'],
-  '/devices/unassigned': ['pre-assignment', 'unclaimed'],
+  '/devices/unassigned': ['pre-assignment', 'unclaimed', 'deploy keys', 'deploy key', 'image key', 'image-key settings', 'holding area'],
   '/configuration-policies': ['policy', 'policies', 'baseline', 'gpo', 'profiles'],
   '/software': ['apps', 'applications', 'deploy', 'install', 'packages'],
   '/software-inventory': ['installed software', 'applications', 'apps'],
   '/software-policies': ['allowlist', 'blocklist', 'blacklist', 'whitelist'],
-  '/monitoring': ['snmp', 'ping', 'uptime', 'network monitor', 'switches', 'routers', 'printers'],
+  '/monitoring': ['snmp', 'ping', 'uptime', 'network monitor', 'switches', 'routers'],
+  '/monitoring/printers': ['printers', 'toner', 'ink', 'supplies', 'page counts'],
   '/discovery': ['scan', 'network scan', 'find devices'],
   '/onedrive': ['sharepoint', 'cloud files'],
   '/endpoint-messages': ['popup', 'notify users', 'message users', 'broadcast'],
@@ -59,7 +62,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/security/user-risk': ['risky users', 'identity'],
   '/sensitive-data': ['pii', 'dlp', 'data loss', 'credit card'],
   '/peripherals': ['usb', 'removable', 'devices control', 'external drives'],
-  '/ai-risk': ['shadow ai', 'chatgpt', 'llm usage'],
+  '/ai-risk': ['shadow ai', 'chatgpt', 'llm usage', 'ai risk', 'governance'],
   '/cis-hardening': ['benchmark', 'hardening', 'cis'],
   '/audit-baselines': ['compliance', 'baseline', 'drift'],
   '/backup': ['restore', 'recovery', 'snapshots', 'backups'],
@@ -87,7 +90,7 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
   modules: ['features', 'enable', 'service desk', 'products'],
   defaults: ['default settings', 'agent defaults'],
   'event-logs': ['retention', 'logs'],
-  'remote-access': ['rdp', 'remote desktop', 'consent', 'session recording'],
+  'remote-access': ['rdp', 'remote desktop', 'consent'],
   'known-guests': ['wifi', 'guest network'],
   security: ['mfa', '2fa', 'password policy', 'session timeout', 'ip allowlist'],
   'caller-verification': ['phone', 'callers', 'voice'],
@@ -103,6 +106,12 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
   'trust-center': ['trust page', 'security page', 'compliance page', 'soc 2'],
   'customer-portal': ['portal', 'registration', 'sign up', 'end users', 'self service'],
 };
+
+/**
+ * Words that name the Jobs tab itself. With Flows on the Automations entry
+ * opens `/flows`, but these must land on `/jobs` (#12498).
+ */
+const JOBS_TAB_KEYWORDS = ['job', 'jobs'] as const;
 
 const matches = (needle: string, ...parts: Array<string | undefined | readonly string[]>): boolean =>
   parts.flat().some((p) => p !== undefined && p.toLowerCase().includes(needle));
@@ -142,9 +151,13 @@ export function searchNavPages(
         ...(NAV_KEYWORDS[item.href] ?? []),
         ...(href === item.hrefWhenFlows ? NAV_KEYWORDS[href] ?? [] : []),
       ];
-      if (matches(needle, title, item.name, sectionLabel, keywords)) {
+      const jobsTab =
+        item.href === '/jobs' && href !== item.href && (JOBS_TAB_KEYWORDS as readonly string[]).includes(needle) &&
+        !matches(needle, title, item.name, sectionLabel);
+      if (jobsTab || matches(needle, title, item.name, sectionLabel, keywords)) {
+        const target = jobsTab ? item.href : href;
         seen.add(item.href);
-        hits.push({ id: href, title, description: sectionLabel ?? '', href });
+        hits.push({ id: target, title, description: sectionLabel ?? '', href: target });
       }
     }
   };
@@ -175,6 +188,7 @@ export function searchPartnerSettingsTabs(
   const hits: PaletteIndexHit[] = [];
   for (const tab of ALL_TABS) {
     if (CAPABILITY_GATED.has(tab.key)) continue;
+    if (tab.feature && isFeatureHiddenForViewer(tab.feature, ctx.previewFeatures)) continue;
     const title = translate(`settings:${tab.label}`, tab.key);
     const description = translate(`settings:${tab.description}`, '');
     const href = tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`;

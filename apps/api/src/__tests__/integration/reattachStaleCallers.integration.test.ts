@@ -49,6 +49,7 @@ import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '.
 import { DRAIN_CLAIM_TYPE_ALLOWLIST } from '../../services/drainClaimAllowlist';
 import { hashEnrollmentKey } from '../../services/enrollmentKeySecurity';
 import { getRedis } from '../../services/redis';
+import { flushAggregatedRefusals } from '../../services/refusalAuditAggregator';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -417,6 +418,9 @@ describe('own-row devices updates by a stale credential match 0 rows (#8318 §6.
     expect(await fresh.json()).toMatchObject({ recoveryMarkerAck: true });
     expect((await recoveryRow(recoveryId)).status).toBe('checked_in');
     await waitForAudit('bmr.recovery.checked_in', recoveryId, 1);
+    // The role-flip claim is counted by the refusal aggregator (one row per
+    // change); its flush writes the row, and would write the stale beat's too.
+    await flushAggregatedRefusals();
     await waitForAudit('device.role.self_reported_privileged_flip_blocked', device.deviceId, 1);
     expect(await auditCount('bmr.recovery.checked_in', recoveryId)).toBe(1);
     expect(await auditCount('device.role.self_reported_privileged_flip_blocked', device.deviceId)).toBe(1);
@@ -723,7 +727,7 @@ describe('token-authenticated re-enroll (F3) under #8318 §6.4', () => {
 
     const redis = getRedis();
     if (!redis) throw new Error('Redis is required for this integration test');
-    const subscriber = redis.duplicate({ connectionName: 'reattach-reenroll-revocation' });
+    const subscriber = redis.duplicate({ connectionName: 'reattach-reenroll-revocation', commandTimeout: undefined });
     const received = new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('revocation broadcast timed out')), 5_000);
       subscriber.on('message', (channel, message) => {
@@ -732,6 +736,8 @@ describe('token-authenticated re-enroll (F3) under #8318 §6.4', () => {
         resolve(message);
       });
     });
+    const [before] = await getTestDb().select({ enrolledAt: devices.enrolledAt, installEnrolledAt: devices.installEnrolledAt })
+      .from(devices).where(eq(devices.id, device.deviceId));
     try {
       await subscriber.subscribe('agent-credential:revoked');
       const response = await enrollApp().request('/agents/enroll', {
@@ -743,6 +749,12 @@ describe('token-authenticated re-enroll (F3) under #8318 §6.4', () => {
       const body = await response.json() as { deviceId: string; agentId: string };
       expect(body.deviceId).toBe(device.deviceId); // the same row, rewritten in place
       expect(body.agentId).not.toBe(device.agentId);
+      // #8318 wave T2: the new install's start moves (TPM evidence counts only
+      // a key proof made after it); the row's first enrollment does not.
+      const [after] = await getTestDb().select({ enrolledAt: devices.enrolledAt, installEnrolledAt: devices.installEnrolledAt })
+        .from(devices).where(eq(devices.id, device.deviceId));
+      expect(after!.installEnrolledAt!.getTime()).toBeGreaterThan(before!.installEnrolledAt!.getTime());
+      expect(after!.enrolledAt.getTime()).toBe(before!.enrolledAt.getTime());
 
       const message = JSON.parse(await received) as { agentId: string; revokedTokenHashes: string[] };
       expect(message.agentId).toBe(device.agentId);

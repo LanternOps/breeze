@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // prove the secret check end to end. DB, crypto, limiter, hint store and queue
 // are mocked.
 const m = vi.hoisted(() => ({
-  rateLimiter: vi.fn(async () => ({ allowed: true, remaining: 59, resetAt: new Date() })),
+  rateLimiter: vi.fn(async (..._a: unknown[]): Promise<Record<string, unknown>> => ({ allowed: true, remaining: 59, resetAt: new Date() })),
+  refundRateLimitEntries: vi.fn(async (..._a: unknown[]) => true),
   recordEdrHint: vi.fn(async () => true),
   enqueueEdrSync: vi.fn(async () => 'job-1'),
   decryptEdrSecret: vi.fn((): unknown => 'q9Hk3bQ0V4m2Zc8pXw7tYr1uNs6aLd5eFg0hJiKoMlP'),
@@ -20,7 +21,13 @@ const m = vi.hoisted(() => ({
   persistDetections: vi.fn(),
 }));
 
-vi.mock('../../services/rate-limit', () => ({ rateLimiter: m.rateLimiter }));
+vi.mock('../../services/rate-limit', () => ({ rateLimiter: m.rateLimiter, refundRateLimitEntries: m.refundRateLimitEntries }));
+// The caller's address comes from a test header so a test can play two sources.
+vi.mock('../../services/clientIp', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/clientIp')>()),
+  getTrustedClientIp: (c: { req: { header: (n: string) => string | undefined } }, fallback = 'unknown') =>
+    c.req.header('x-test-source') ?? fallback,
+}));
 vi.mock('../../services/redis', () => ({ getRedis: () => ({ fake: 'redis' }) }));
 vi.mock('../../services/edrProviders/credentials', () => ({ decryptEdrSecret: m.decryptEdrSecret }));
 vi.mock('../../services/edrProviders/hints', () => ({
@@ -48,7 +55,7 @@ vi.mock('../../db', () => {
 });
 
 import { withSystemDbAccessContext } from '../../db';
-import { EDR_WEBHOOK_RATE_LIMIT, edrWebhookRoutes } from './edr';
+import { EDR_WEBHOOK_RATE_LIMIT, EDR_WEBHOOK_UNVERIFIED_RATE_LIMIT, edrWebhookRoutes } from './edr';
 
 const ID = '7d2b1c4e-0a3f-4b5c-9d6e-1f2a3b4c5d6e';
 const SECRET = 'q9Hk3bQ0V4m2Zc8pXw7tYr1uNs6aLd5eFg0hJiKoMlP';
@@ -57,9 +64,10 @@ const FIXTURE = readFileSync(
 );
 const ACTIVE = { id: ID, provider: 'bitdefender', isActive: true, status: 'connected', pushEnabled: true, webhookSecretEncrypted: 'sealed' };
 
-function post(path: string, o: { auth?: string | null; body?: string } = {}) {
+function post(path: string, o: { auth?: string | null; body?: string; source?: string } = {}) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (o.auth !== null) headers.authorization = o.auth ?? SECRET;
+  if (o.source) headers['x-test-source'] = o.source;
   return edrWebhookRoutes.request(path, { method: 'POST', headers, body: o.body ?? FIXTURE });
 }
 
@@ -67,7 +75,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.row = { ...ACTIVE };
   m.depth = 0; m.recordDepths = []; m.enqueueDepths = [];
+  m.rateLimiter.mockReset();
   m.rateLimiter.mockResolvedValue({ allowed: true, remaining: 59, resetAt: new Date() });
+  m.refundRateLimitEntries.mockReset();
+  m.refundRateLimitEntries.mockResolvedValue(true);
   m.recordEdrHint.mockResolvedValue(true);
   m.enqueueEdrSync.mockResolvedValue('job-1');
   m.decryptEdrSecret.mockReturnValue(SECRET);
@@ -89,16 +100,17 @@ describe('POST /webhooks/edr/:connectionId — handler order', () => {
     expectNothingRecorded();
   });
 
-  it(`2. per-connection limit (${EDR_WEBHOOK_RATE_LIMIT}/min) is checked BEFORE any DB read -> 429`, async () => {
+  it('2. the per-source limit for calls not yet verified is checked BEFORE any DB read -> 429', async () => {
     m.rateLimiter.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date(Date.now() + 30_000) });
-    const res = await post(`/edr/${ID}`);
+    const res = await post(`/edr/${ID}`, { source: '198.51.100.7' });
     expect(res.status).toBe(429);
-    expect(m.rateLimiter).toHaveBeenCalledWith({ fake: 'redis' }, `edr-webhook:${ID}`, 60, 60);
+    expect(m.rateLimiter).toHaveBeenCalledTimes(1);
+    expect(m.rateLimiter).toHaveBeenCalledWith({ fake: 'redis' }, `edr-webhook-src:${ID}:198.51.100.7`, EDR_WEBHOOK_UNVERIFIED_RATE_LIMIT, 60);
     expect(withSystemDbAccessContext).not.toHaveBeenCalled();
     expectNothingRecorded();
   });
 
-  it('2b. the limiter key is case-normalised (one bucket per connection)', async () => {
+  it(`2b. a verified push is charged to the per-connection budget (${EDR_WEBHOOK_RATE_LIMIT}/min), case-normalised`, async () => {
     await post(`/edr/${ID.toUpperCase()}`);
     expect(m.rateLimiter).toHaveBeenCalledWith(expect.anything(), `edr-webhook:${ID}`, 60, 60);
   });
@@ -237,5 +249,71 @@ describe('POST /webhooks/edr/:connectionId — handler order', () => {
     expect((await edrWebhookRoutes.request(`/edr/${ID}`, { method: 'GET' })).status).toBe(404);
     expect((await post(`/edr/${ID}/extra`)).status).toBe(404);
     expect(m.rateLimiter).not.toHaveBeenCalled();
+  });
+});
+
+// A small in-memory sliding window, enough to play callers against each other.
+function useCountingLimiter() {
+  const buckets = new Map<string, string[]>();
+  let seq = 0;
+  m.rateLimiter.mockImplementation(async (...a: unknown[]) => {
+    const [, key, limit] = a as [unknown, string, number];
+    const entry = `e${seq++}`;
+    const list = [...(buckets.get(key) ?? []), entry];
+    buckets.set(key, list);
+    return { allowed: list.length <= limit, remaining: Math.max(0, limit - list.length), resetAt: new Date(Date.now() + 60_000), entries: [entry] };
+  });
+  m.refundRateLimitEntries.mockImplementation(async (...a: unknown[]) => {
+    const [, key, entries] = a as [unknown, string, string[]];
+    buckets.set(key, (buckets.get(key) ?? []).filter((e) => !entries.includes(e)));
+    return true;
+  });
+  return buckets;
+}
+
+describe('POST /webhooks/edr/:connectionId — budgets', () => {
+  // Written as a literal too, so the cases below count real calls even where the export is absent.
+  const UNVERIFIED_LIMIT = 60;
+  it('the unverified per-source allowance is 60 a minute', () => {
+    expect(EDR_WEBHOOK_UNVERIFIED_RATE_LIMIT).toBe(UNVERIFIED_LIMIT);
+  });
+
+  it('calls without the secret do not use up the budget of the connection they name', async () => {
+    useCountingLimiter();
+    for (let i = 0; i < EDR_WEBHOOK_RATE_LIMIT * 2; i += 1) {
+      const res = await post(`/edr/${ID}`, { auth: 'wrong', source: '203.0.113.9' });
+      expect([401, 429]).toContain(res.status);
+    }
+    const res = await post(`/edr/${ID}`, { source: '198.51.100.20' });
+    expect(res.status).toBe(202);
+    expect(m.recordEdrHint).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls without the secret are limited per source; another source is not affected', async () => {
+    useCountingLimiter();
+    const statuses: number[] = [];
+    for (let i = 0; i < UNVERIFIED_LIMIT + 1; i += 1) {
+      statuses.push((await post(`/edr/${ID}`, { auth: 'wrong', source: '203.0.113.9' })).status);
+    }
+    expect(statuses.slice(0, UNVERIFIED_LIMIT).every((s) => s === 401)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
+    expect((await post(`/edr/${ID}`, { auth: 'wrong', source: '198.51.100.20' })).status).toBe(401);
+  });
+
+  it('verified pushes share one per-connection budget across sources', async () => {
+    useCountingLimiter();
+    for (let i = 0; i < EDR_WEBHOOK_RATE_LIMIT; i += 1) {
+      expect((await post(`/edr/${ID}`, { source: '198.51.100.20' })).status).toBe(202);
+    }
+    expect((await post(`/edr/${ID}`, { source: '198.51.100.21' })).status).toBe(429);
+    expect(m.recordEdrHint).toHaveBeenCalledTimes(EDR_WEBHOOK_RATE_LIMIT);
+  });
+
+  it('verified pushes do not use up their source allowance for unverified calls', async () => {
+    useCountingLimiter();
+    for (let i = 0; i < UNVERIFIED_LIMIT; i += 1) {
+      expect((await post(`/edr/${ID}`, { source: '198.51.100.20' })).status).toBe(202);
+    }
+    expect((await post(`/edr/${ID}`, { auth: 'wrong', source: '198.51.100.20' })).status).toBe(401);
   });
 });

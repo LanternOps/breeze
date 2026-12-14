@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Drive getSession / getSessionMessages / handleApproval through the real service
+// Drive getSession / getSessionMessages / the chat decision through the real service
 // logic without a live DB. We mock drizzle's `eq`/`and` to capture the WHERE
 // predicates so we can assert the SR5-09 owner-binding, and drive JS-level
-// branches (SR5-10 owner assertion in handleApproval) via mocked query results.
+// branches (the session-owner assertion in loadSelfDecidableExecution) via mocked query results.
 
 const selectMock = vi.fn();
 const updateMock = vi.fn();
@@ -99,7 +99,8 @@ vi.mock('./aiModels/sessionModel', () => ({
   })),
 }));
 
-import { getSession, getSessionMessages, handleApproval, isIntentBackedExecution, getDecidedExecutionOutcome, waitForApproval, AI_APPROVAL_REQUEST_EXPIRED_MESSAGE, AI_APPROVAL_WAIT_ENDED_MESSAGE, AI_APPROVAL_STOPPED_AFTER_APPROVAL_MESSAGE, type ApprovalWaitDetail } from './aiAgent';
+import { metricsRegistry } from './metricsRegistry';
+import { getSession, getSessionMessages, loadSelfDecidableExecution, rejectChatToolExecution, CHAT_DECISION_REASON, isIntentBackedExecution, getDecidedExecutionOutcome, waitForApproval, AI_APPROVAL_REQUEST_EXPIRED_MESSAGE, AI_APPROVAL_WAIT_ENDED_MESSAGE, AI_APPROVAL_STOPPED_AFTER_APPROVAL_MESSAGE, type ApprovalWaitDetail } from './aiAgent';
 
 type Cond = { op: string; col?: unknown; val?: unknown; conds?: Cond[] };
 
@@ -176,13 +177,19 @@ describe('getSessionMessages (SR5-09)', () => {
   });
 });
 
-describe('handleApproval owner-binding (SR5-10)', () => {
+describe('chat decision owner-binding', () => {
   function stubExecutionThenSession(execution: unknown, session: unknown) {
     stubSelectOnce([execution]); // execution lookup
     stubSelectOnce([session]); // getSession internal (org-scoped)
   }
 
-  it('rejects approval by a non-owner and does not mutate the execution', async () => {
+  it('refuses a non-owner before any write, for an approve and a deny alike', async () => {
+    stubExecutionThenSession(
+      { id: 'exec-1', status: 'pending', sessionId: 's1' },
+      { id: 's1', orgId: 'org-1', userId: 'victim' },
+    );
+    await expect(loadSelfDecidableExecution('exec-1', auth('other-user'), 's1')).resolves.toBeNull();
+
     stubExecutionThenSession(
       { id: 'exec-1', status: 'pending', sessionId: 's1' },
       { id: 's1', orgId: 'org-1', userId: 'victim' },
@@ -190,13 +197,19 @@ describe('handleApproval owner-binding (SR5-10)', () => {
     const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
     updateMock.mockReturnValue({ set: setSpy });
 
-    const ok = await handleApproval('exec-1', true, auth('attacker'), 's1');
+    const ok = await rejectChatToolExecution('exec-1', auth('other-user'), 's1');
 
     expect(ok).toBe(false);
     expect(setSpy).not.toHaveBeenCalled();
   });
 
-  it('allows the session owner to approve and records approvedBy', async () => {
+  it('returns the execution to its session owner', async () => {
+    const execution = { id: 'exec-1', status: 'pending', sessionId: 's1' };
+    stubExecutionThenSession(execution, { id: 's1', orgId: 'org-1', userId: 'victim' });
+    await expect(loadSelfDecidableExecution('exec-1', auth('victim'), 's1')).resolves.toEqual(execution);
+  });
+
+  it('lets the session owner deny and records who decided', async () => {
     stubExecutionThenSession(
       { id: 'exec-1', status: 'pending', sessionId: 's1' },
       { id: 's1', orgId: 'org-1', userId: 'victim' },
@@ -209,11 +222,11 @@ describe('handleApproval owner-binding (SR5-10)', () => {
       return { set: setSpy };
     });
 
-    const ok = await handleApproval('exec-1', true, auth('victim'), 's1');
+    const ok = await rejectChatToolExecution('exec-1', auth('victim'), 's1');
 
     expect(ok).toBe(true);
     expect(setSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'approved', approvedBy: 'victim' }),
+      expect.objectContaining({ status: 'rejected', approvedBy: 'victim' }),
     );
     // #12084 review: the linked mobile request is locked before the CAS on
     // the execution row, the order the wait's close-out takes them.
@@ -226,8 +239,7 @@ describe('handleApproval owner-binding (SR5-10)', () => {
   it('returns false when the CAS updates zero rows (row settled/decided concurrently — #3089)', async () => {
     // The pre-check SELECT saw 'pending', but by the time the guarded UPDATE
     // ran, a settle (or the waitForApproval timeout writer) had already moved
-    // the row out of 'pending'. Reporting true here would tell the UI an
-    // action was approved that nothing will ever execute.
+    // the row out of 'pending'.
     stubExecutionThenSession(
       { id: 'exec-1', status: 'pending', sessionId: 's1' },
       { id: 's1', orgId: 'org-1', userId: 'victim' },
@@ -236,19 +248,18 @@ describe('handleApproval owner-binding (SR5-10)', () => {
     const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: returningSpy }) });
     updateMock.mockReturnValue({ set: setSpy });
 
-    const ok = await handleApproval('exec-1', true, auth('victim'), 's1');
+    const ok = await rejectChatToolExecution('exec-1', auth('victim'), 's1');
 
     expect(ok).toBe(false);
   });
 });
 
 // #3094: the Tier-2 per_step flow creates BOTH an ai_tool_executions row and a
-// mobile-bridge approval_requests row. The inline web-chat decide historically
-// flipped only the execution row, stranding the bridge row 'pending' until its
-// 5-minute TTL — which reads as an unattended-expired approval sitting next to
-// a recorded success. Pin that handleApproval now mirrors the decision onto
-// the still-pending bridge row.
-describe('handleApproval approval_requests mirror (#3094)', () => {
+// mobile-bridge approval_requests row. Pin that a chat deny mirrors the
+// decision onto the still-pending bridge row. (A chat approve is decided by the
+// decide core, which CASes the bridge row itself and mirrors onto the
+// execution: covered in chatApproveApprovalPolicy.integration.test.ts.)
+describe('chat deny approval_requests mirror (#3094)', () => {
   function stubExecutionThenSession(execution: unknown, session: unknown) {
     stubSelectOnce([execution]);
     stubSelectOnce([session]);
@@ -276,19 +287,19 @@ describe('handleApproval approval_requests mirror (#3094)', () => {
     return calls;
   }
 
-  it('marks the pending bridge row approved when the owner approves', async () => {
+  it('marks the pending bridge row denied when the owner rejects', async () => {
     stubExecutionThenSession(
       { id: 'exec-1', status: 'pending', sessionId: 's1' },
       { id: 's1', orgId: 'org-1', userId: 'victim' },
     );
     const updates = captureUpdates();
 
-    const ok = await handleApproval('exec-1', true, auth('victim'), 's1');
+    const ok = await rejectChatToolExecution('exec-1', auth('victim'), 's1');
 
     expect(ok).toBe(true);
     expect(updates).toHaveLength(2);
     const mirror = updates[1]!;
-    expect(mirror.set).toMatchObject({ status: 'approved' });
+    expect(mirror.set).toMatchObject({ status: 'denied', decisionReason: CHAT_DECISION_REASON });
     expect(mirror.set.decidedAt).toBeInstanceOf(Date);
     // Predicate must bind to this execution AND only flip a still-pending row.
     const where = mirror.where as { op: string; conds: Array<{ col: unknown; val: unknown }> };
@@ -301,17 +312,15 @@ describe('handleApproval approval_requests mirror (#3094)', () => {
     );
   });
 
-  it('marks the pending bridge row denied when the owner rejects', async () => {
+  it('a human deny counts one rejected tool call (#12421)', async () => {
+    metricsRegistry.resetMetrics();
     stubExecutionThenSession(
       { id: 'exec-1', status: 'pending', sessionId: 's1' },
       { id: 's1', orgId: 'org-1', userId: 'victim' },
     );
-    const updates = captureUpdates();
-
-    const ok = await handleApproval('exec-1', false, auth('victim'), 's1');
-
-    expect(ok).toBe(true);
-    expect(updates[1]!.set).toMatchObject({ status: 'denied' });
+    captureUpdates();
+    await expect(rejectChatToolExecution('exec-1', auth('victim'), 's1')).resolves.toBe(true);
+    expect(await rejectedCount()).toBe(1);
   });
 
   it('still reports success when the bridge mirror fails (execution row is the source of truth)', async () => {
@@ -321,7 +330,7 @@ describe('handleApproval approval_requests mirror (#3094)', () => {
     );
     let call = 0;
     updateMock.mockImplementation(() => ({
-      set: (values: Record<string, unknown>) => ({
+      set: () => ({
         where: () => {
           call += 1;
           // First update (the CAS) must succeed and report the updated row so
@@ -334,32 +343,26 @@ describe('handleApproval approval_requests mirror (#3094)', () => {
       }),
     }));
 
-    await expect(handleApproval('exec-1', true, auth('victim'), 's1')).resolves.toBe(true);
+    await expect(rejectChatToolExecution('exec-1', auth('victim'), 's1')).resolves.toBe(true);
   });
 });
 
 // CRITICAL-3 (whole-branch review): the web chat "Approve" button was a
-// silent no-op for Tier-3 durable intents — handleApproval only ever flipped
+// silent no-op for Tier-3 durable intents — the chat path only ever flipped
 // ai_tool_executions, but the intent-backed chat flow blocks on
-// action_intents.status (waitForIntentDecision), so the row flip did nothing
-// and the route still reported `{ success: true }`. These tests pin down the
-// fix: an intent-backed execution is never flipped and never reported as a
-// successful self-approval, regardless of who's asking (unlike SR5-10, this
-// is NOT an owner check — it's a hard "this endpoint never decides intents").
-describe('handleApproval intent-backed guard (CRITICAL-3)', () => {
-  it('does not flip and returns false for an intent-backed execution, even for the session owner', async () => {
+// action_intents.status (waitForIntentDecision). These tests pin down the
+// fix: an intent-backed execution is never decidable from chat, regardless of
+// who's asking (unlike the owner rule, this is NOT an owner check — it's a hard "this
+// endpoint never decides intents").
+describe('chat decision intent-backed guard (CRITICAL-3)', () => {
+  it('an intent-backed execution is not decidable from chat, even for the session owner', async () => {
     // Only the execution lookup should run — the intent-backed guard fires
     // before getSession/owner-check, so a second select() must never happen.
     stubSelectOnce([
       { id: 'exec-1', status: 'pending', sessionId: 's1', intentId: 'intent-1' },
     ]);
-    const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
-    updateMock.mockReturnValue({ set: setSpy });
 
-    const ok = await handleApproval('exec-1', true, auth('victim'), 's1');
-
-    expect(ok).toBe(false);
-    expect(setSpy).not.toHaveBeenCalled();
+    await expect(loadSelfDecidableExecution('exec-1', auth('victim'), 's1')).resolves.toBeNull();
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
@@ -370,7 +373,7 @@ describe('handleApproval intent-backed guard (CRITICAL-3)', () => {
     const setSpy = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
     updateMock.mockReturnValue({ set: setSpy });
 
-    const ok = await handleApproval('exec-1', false, auth('victim'), 's1');
+    const ok = await rejectChatToolExecution('exec-1', auth('victim'), 's1');
 
     expect(ok).toBe(false);
     expect(setSpy).not.toHaveBeenCalled();
@@ -526,6 +529,27 @@ describe('waitForApproval expiry detail (#12079)', () => {
     ]);
     // The request is locked before the execution row (#12084 review).
     expect(lockCalls).toEqual([lockedByExecution]);
+  });
+
+  it("the wait's own timeout close-out counts one rejected tool call (#12421)", async () => {
+    metricsRegistry.resetMetrics();
+    lockedRequestIds = ['req-1'];
+    recordUpdates([[{ id: 'exec-1' }]]);
+    await expect(waitForApproval('exec-1', 0, undefined, {})).resolves.toBe(false);
+    expect(await rejectedCount()).toBe(1);
+  });
+
+  it('an approval that beat the close-out counts no rejected tool call (#12421)', async () => {
+    metricsRegistry.resetMetrics();
+    vi.useFakeTimers();
+    lockedRequestIds = ['req-1'];
+    stubSelectOnce([{ status: 'pending', errorMessage: null }]);
+    recordUpdates([[]]);
+    stubSelectOnce([{ status: 'approved', errorMessage: null }]);
+    const waiting = waitForApproval('exec-1', 100, undefined, {});
+    await vi.runAllTimersAsync();
+    await expect(waiting).resolves.toBe(true);
+    expect(await rejectedCount()).toBe(0);
   });
 
   it('honours an approval that beat the timeout close-out, and leaves the mobile request alone (#12084)', async () => {
@@ -727,3 +751,11 @@ describe('waitForApproval expiry detail (#12079)', () => {
     expect(detail.expired).toBeUndefined();
   });
 });
+
+
+// #12421 W01: breeze_ai_tool_call_total{status="rejected"} on the chat approval paths.
+async function rejectedCount(): Promise<number> {
+  const metric = metricsRegistry.getSingleMetric('breeze_ai_tool_call_total');
+  const values = metric ? (await metric.get()).values : [];
+  return values.find((v) => v.labels.status === 'rejected')?.value ?? 0;
+}

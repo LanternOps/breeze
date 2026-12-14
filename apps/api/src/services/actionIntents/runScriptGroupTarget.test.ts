@@ -132,12 +132,30 @@ describe('normalizeRunScriptGroupTarget', () => {
   });
 
   it('reports the partner-group refusal as its own outcome and preserves its message', async () => {
-    const error = `Partner-wide device groups can only be targeted by partner configuration policies (${GROUP})`;
+    const error = `Partner-wide device groups cannot be used as a target here (${GROUP})`;
     mocks.resolveScriptRunTargets.mockResolvedValueOnce({
       ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error, groupIds: [GROUP],
     });
     await expect(normalizeRunScriptGroupTarget(makeAuth(), { scriptId: SCRIPT, groupId: GROUP }, ORG_A))
       .rejects.toMatchObject({ name: 'RunScriptGroupTargetError', code: 'group_target_partner_unsupported', message: error });
+  });
+
+  it('never asks the resolver for partner groups, even for a partner user with access to every organization', async () => {
+    // #13193 — only POST /scripts/:id/execute passes `partnerGroups`; the AI
+    // path keeps its approval step and its one-organization rule, so a
+    // partner group still answers group_target_partner_unsupported here.
+    const error = `Partner-wide device groups cannot be used as a target here (${GROUP})`;
+    mocks.resolveScriptRunTargets.mockResolvedValueOnce({
+      ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error, groupIds: [GROUP],
+    });
+    const partnerAdmin = makeAuth({
+      scope: 'partner', partnerId: '55555555-5555-4555-8555-555555555555', partnerOrgAccess: 'all', orgId: null,
+    } as Partial<AuthContext>);
+
+    await expect(normalizeRunScriptGroupTarget(partnerAdmin, { scriptId: SCRIPT, groupId: GROUP }, ORG_A))
+      .rejects.toMatchObject({ code: 'group_target_partner_unsupported' });
+    expect(mocks.resolveScriptRunTargets).toHaveBeenCalledTimes(1);
+    expect(mocks.resolveScriptRunTargets.mock.calls[0]![0]).not.toHaveProperty('partnerGroups');
   });
 
   it('refuses an empty group with the resolver message', async () => {
@@ -221,5 +239,30 @@ describe('normalizeRunScriptGroupTarget', () => {
     ).catch((e: unknown) => e) as RunScriptGroupTargetError;
     expect(err.code).toBe('group_target_invalid');
     expect(mocks.resolveScriptRunTargets).not.toHaveBeenCalled();
+  });
+});
+
+// The normalizer's `default:` branch maps an unmapped resolver code to
+// group_target_no_targets, which a Wisp assessment stores as a permanent
+// refusal (classifyCreateError). Every resolver failure code must therefore be
+// mapped explicitly, so a future (possibly transient) code is a reviewed
+// decision rather than a silent refusal. Codes are read from source.
+describe('every resolveScriptRunTargets failure code has an explicit case', () => {
+  it('maps each ScriptRunTargetFailureCode by name', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+    const decl = /export type ScriptRunTargetFailureCode = ([^;]+);/.exec(src('../scriptRunTargets.ts'))?.[1] ?? '';
+    const codes = new Set([...decl.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]!));
+    if (decl.includes('partnerGroupTargetRefusal')) {
+      const refusal = /function partnerGroupTargetRefusal[\s\S]*?code: '([A-Z_]+)'/.exec(src('../deviceGroupOwnership.ts'));
+      expect(refusal, 'partnerGroupTargetRefusal code not found').not.toBeNull();
+      codes.add(refusal![1]!);
+    }
+    // Any other referenced union member would be invisible to this scan.
+    expect(decl.replace(/'[A-Z_]+'|ReturnType<typeof partnerGroupTargetRefusal>\['code'\]|\|/g, '').trim()).toBe('');
+    expect(codes.size).toBeGreaterThanOrEqual(4);
+    const normalizer = src('./runScriptGroupTarget.ts');
+    const unmapped = [...codes].filter((c) => !normalizer.includes(`case '${c}':`));
+    expect(unmapped).toEqual([]);
   });
 });

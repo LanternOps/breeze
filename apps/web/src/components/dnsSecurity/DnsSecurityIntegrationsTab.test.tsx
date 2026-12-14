@@ -151,6 +151,90 @@ describe('DnsSecurityIntegrationsTab', () => {
     expect(cell).not.toHaveTextContent(/failed/);
   });
 
+  describe('last-sync cell for a failed sync (#12783)', () => {
+    const keyMessage = 'DNSFilter query logs failed: HTTP 401 Unauthorized (Not Authorized). Check that the DNSFilter API key is valid';
+    const row = (over: Record<string, unknown>) => ({
+      id: 'int-1',
+      orgId: 'org-1',
+      provider: 'dnsfilter',
+      name: 'QA DNSFilter',
+      enabled: true,
+      lastSync: null,
+      lastSyncStatus: null,
+      lastSyncError: null,
+      totalEventsProcessed: 0,
+      createdAt: '2026-05-01T00:00:00.000Z',
+      ...over,
+    });
+
+    it('never synced + error: shows a failed state with the provider message visible', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({ data: [row({ lastSyncStatus: 'error', lastSyncError: keyMessage })] }),
+      );
+      render(<DnsSecurityIntegrationsTab />);
+      await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
+
+      const cell = screen.getByTestId('dns-integration-last-sync-int-1');
+      expect(cell).toHaveClass('text-destructive');
+      expect(cell).toHaveTextContent(/failed/);
+      const err = screen.getByTestId('dns-integration-last-sync-error-int-1');
+      expect(err).toHaveTextContent(keyMessage);
+      expect(err).toHaveAttribute('title', keyMessage);
+    });
+
+    it('never synced + error with no message: still marked failed, no error line', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({ data: [row({ lastSyncStatus: 'error', lastSyncError: null })] }),
+      );
+      render(<DnsSecurityIntegrationsTab />);
+      await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
+      expect(screen.getByTestId('dns-integration-last-sync-int-1')).toHaveTextContent(/failed/);
+      expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
+    });
+
+    it('never synced + no error: keeps the plain "Never"', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [row({})] }));
+      render(<DnsSecurityIntegrationsTab />);
+      await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
+      const cell = screen.getByTestId('dns-integration-last-sync-int-1');
+      expect(cell).toHaveTextContent('Never');
+      expect(cell).not.toHaveTextContent(/failed/);
+      expect(cell).not.toHaveClass('text-destructive');
+      expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
+    });
+
+    it('healthy integration (success, stale error cleared): no failure text or error line', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({
+          data: [row({ lastSync: '2026-10-22T06:00:00.000Z', lastSyncStatus: 'success', lastSyncError: null })],
+        }),
+      );
+      render(<DnsSecurityIntegrationsTab />);
+      await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
+      const cell = screen.getByTestId('dns-integration-last-sync-int-1');
+      expect(cell).not.toHaveTextContent(/failed/);
+      expect(cell).not.toHaveClass('text-destructive');
+      expect(screen.queryByTestId('dns-integration-last-sync-error-int-1')).toBeNull();
+    });
+
+    it('synced before + error: keeps the date, marks failed, and shows the stored provider message', async () => {
+      fetchWithAuthMock.mockResolvedValueOnce(
+        makeJsonResponse({
+          data: [row({ lastSync: '2026-10-22T06:00:00.000Z', lastSyncStatus: 'error', lastSyncError: keyMessage })],
+        }),
+      );
+      render(<DnsSecurityIntegrationsTab />);
+      await waitFor(() => expect(screen.getByText('QA DNSFilter')).toBeInTheDocument());
+      const cell = screen.getByTestId('dns-integration-last-sync-int-1');
+      expect(cell).toHaveClass('text-destructive');
+      expect(cell).toHaveTextContent(/failed/);
+      expect(cell).not.toHaveTextContent('Never');
+      const err = screen.getByTestId('dns-integration-last-sync-error-int-1');
+      expect(err).toHaveTextContent(keyMessage);
+      expect(err).toHaveAttribute('title', keyMessage);
+    });
+  });
+
   it('marks a sync that could not fetch every record as incomplete, with the lost windows on hover (#10047)', async () => {
     const truncationMessage =
       '1 window held more records than the provider lets a sync page through; records past that limit ' +
@@ -224,6 +308,24 @@ describe('DnsSecurityIntegrationsTab', () => {
     expect(confirmSpy.mock.calls[0]![0]).toMatch(/removed in the background/);
     await waitFor(() => expect(screen.getByText('Deleting…')).toBeInTheDocument());
     confirmSpy.mockRestore();
+  });
+
+  // #12699 — a DNSFilter row opens Stored data with its ids; a first-version
+  // "Account ID" is shown as the organization id until it is replaced.
+  it.each([
+    [{ accountId: 'acct-abc' }, 'acct-abc', ''],
+    [{ organizationId: '1001', accountId: 'stale', policyId: '7' }, '1001', '7'],
+  ])('prefills DNSFilter ids in Stored data from %j', async (config, organizationId, policyId) => {
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({
+      data: [umbrellaRow({ provider: 'dnsfilter', name: 'DNSF', config })],
+    }));
+    render(<DnsSecurityIntegrationsTab />);
+    await waitFor(() => expect(screen.getByText('DNSF')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTitle('Stored data'));
+
+    expect(await screen.findByLabelText('DNSFilter organization ID')).toHaveValue(organizationId);
+    expect(screen.getByLabelText('DNSFilter policy ID')).toHaveValue(policyId);
   });
 
   it('shows a row being deleted as such and disables its actions', async () => {

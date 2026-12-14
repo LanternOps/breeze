@@ -212,6 +212,8 @@ describe('getDeviceOrgDenormalizedTables() coverage', () => {
       'security_agent_device_status',
       'device_oem_update_status',
       'device_oem_policy_side',
+      'device_volume_usage_daily',
+      'device_volumes',
       'device_wake_attempts',
       'device_wake_status',
     ]);
@@ -387,6 +389,20 @@ describe('device org-move disposition (#8634)', () => {
     ).toEqual([]);
   });
 
+  /**
+   * Move-delete tables whose rows COULD be restamped but must not follow the
+   * device, with the reason. Every entry deletes ephemeral rows only.
+   */
+  const MOVE_DELETE_WITHOUT_SOURCE_ORG_FK: ReadonlyMap<string, string> = new Map([
+    [
+      'helper_principal_tokens',
+      // #13240 W04 (spec §4): a per-person Assist credential is minted for one
+      // org and revoked on a device move; it lives at most an hour and the
+      // agent mints a new one in the target org.
+      'short-lived credentials bound to the source org',
+    ],
+  ]);
+
   it('only deletes tables whose rows name a source-org row through a composite (x, org_id) FK', () => {
     // A move-delete table discards the device's rows on every org move. That
     // is only justified when a restamp is unrepresentable: a composite FK that
@@ -396,6 +412,7 @@ describe('device org-move disposition (#8634)', () => {
     const unjustified = CORE_DEVICE_ORG_MOVE_DELETE_TABLES.filter((name) => {
       const table = tableByName.get(name);
       if (!table) return false; // covered by the stale-entry test above
+      if (MOVE_DELETE_WITHOUT_SOURCE_ORG_FK.has(name)) return false;
       return !getTableConfig(table).foreignKeys.some((fk) => {
         const ref = fk.reference();
         const target = getTableName(ref.foreignTable);
@@ -1624,6 +1641,69 @@ describe('device_group_memberships cross-org detach coverage (#3182)', () => {
       deviceOrgDenormalizedTables,
       'device_group_memberships stays in getDeviceOrgDenormalizedTables(): the loop UPDATE matches nothing once the detach above has run, and is retained as the backstop for any devices.org_id writer that reaches the loop without it (#3182)',
     ).toContain('device_group_memberships');
+  });
+});
+
+/**
+ * device_group_admissions follow memberships on a device org move (#13824).
+ *
+ * An admission is a person's decision about a device record in its org. A
+ * move ends it: `breeze_cascade_device_org_id()` deletes the rows next to the
+ * membership detach, inside the same merge fence and before the generic
+ * re-stamp loop, and the device-axis composite FK is INITIALLY DEFERRED for
+ * the same reason the membership one is. Static source assertions; the live
+ * behaviour is in `deviceGroupAdmissionsTenancy.integration.test.ts`.
+ */
+describe('device_group_admissions device org move coverage (#13824)', () => {
+  const migrations = () => readdirSync(MIGRATIONS_DIR)
+    .filter((name) => /^\d{4}-.*\.sql$/.test(name))
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, body: readFileSync(`${MIGRATIONS_DIR}${name}`, 'utf8') }));
+
+  it('declares the device-axis composite FK INITIALLY DEFERRED and the owner trigger deferred', () => {
+    const all = migrations().map(({ body }) => body).join('\n');
+    const fk = all.match(/CONSTRAINT device_group_admissions_device_org_fk FOREIGN KEY \(device_id, org_id\)\s+REFERENCES public\.devices \(id, org_id\)[^,;)]*/);
+    expect(fk, 'no migration declares device_group_admissions_device_org_fk').toBeTruthy();
+    expect(fk![0].replace(/\s+/g, ' ')).toContain('REFERENCES public.devices (id, org_id) DEFERRABLE INITIALLY DEFERRED');
+    const trigger = all.match(/CREATE CONSTRAINT TRIGGER device_group_admissions_group_owner_check[\s\S]*?;/);
+    expect(trigger, 'no migration creates the admission owner trigger').toBeTruthy();
+    expect(trigger![0].replace(/\s+/g, ' ')).toContain('DEFERRABLE INITIALLY DEFERRED');
+  });
+
+  it('breeze_cascade_device_org_id() deletes the admissions inside the merge fence, before the generic re-stamp loop', () => {
+    const { name, body } = newestCascadeFunctionBody();
+    const detach = body.indexOf('DELETE FROM public.device_group_admissions WHERE device_id = NEW.id');
+    const loop = body.indexOf('breeze_device_child_orgid_tables()');
+    expect(detach, `${name}: no device_group_admissions delete in the newest breeze_cascade_device_org_id()`).toBeGreaterThan(-1);
+    expect(detach, `${name}: the admissions delete must run before the generic re-stamp loop`).toBeLessThan(loop);
+    const membershipDetach = body.indexOf('DELETE FROM public.device_group_memberships WHERE device_id = NEW.id');
+    const fenceEnd = body.indexOf('END IF;', membershipDetach);
+    expect(detach, `${name}: the admissions delete belongs in the membership detach's merge fence`).toBeGreaterThan(membershipDetach);
+    expect(detach).toBeLessThan(fenceEnd);
+    const secondPass = body.indexOf('DELETE FROM public.device_group_admissions dga');
+    expect(secondPass, `${name}: no admissions second pass after the generic loop`).toBeGreaterThan(loop);
+  });
+
+  it('the move engine deletes the admissions itself, before the org flip that fires the trigger', () => {
+    const src = readFileSync(fileURLToPath(new URL('../../services/deviceOrgMove/moveDeviceOrgInTransaction.ts', import.meta.url)), 'utf8');
+    const detach = src.indexOf('await deleteDeviceAdmissions(tx, deviceId)');
+    const flip = src.indexOf('.update(devices)\n    .set({\n      orgId: targetOrgId');
+    const loop = src.indexOf('for (const table of getDeviceOrgDenormalizedTables())');
+    expect(detach, 'moveDeviceOrgInTransaction.ts: no admissions delete found').toBeGreaterThan(-1);
+    expect(flip, 'moveDeviceOrgInTransaction.ts: the org flip was not found').toBeGreaterThan(-1);
+    expect(detach, 'the admissions delete must run before the flip, or the trigger ends them without an audit row').toBeLessThan(flip);
+    expect(detach).toBeLessThan(loop);
+    // The engine runs inside its callers' savepoints and retries, so it returns
+    // the ended rows and the callers audit them once the move is final.
+    expect(src, 'moveDeviceOrgInTransaction.ts must not register the admission audit itself').not.toContain('auditEndedAdmissions(');
+    for (const caller of ['../../routes/devices/moveOrg.ts', '../../services/unassignedPool/assignParkedDevice.ts']) {
+      const body = readFileSync(fileURLToPath(new URL(caller, import.meta.url)), 'utf8');
+      expect(body, `${caller} audits the admissions the move ended`).toContain("auditEndedAdmissions(");
+    }
+  });
+
+  it('keeps device_group_admissions in the denormalized re-stamp list as a backstop', () => {
+    expect(deviceOrgDenormalizedTables).toContain('device_group_admissions');
   });
 });
 

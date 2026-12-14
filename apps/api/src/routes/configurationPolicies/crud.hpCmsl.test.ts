@@ -26,8 +26,16 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     ...original,
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: parentPolicyEnablesHpCmslCollectionMock,
+    // The parent is readable (W03a's parent read check is covered in crud.test.ts).
+    readablePolicyIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => [...ids]),
     // #11070's vendor updates door runs on the same create; crud.oemUpdates.test.ts covers it.
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsSecurityAgents: vi.fn(async () => false),
+    parentPolicyCarriesPamLink: vi.fn(async () => false),
+    // The executable-rules door runs on the same create (crud.securityAgents.test.ts covers it).
+    parentPolicyBringsExecutableRules: vi.fn(async () => false),
+    // #13622's automation door too; crud.automationExecute.test.ts covers it.
+    parentPolicyRunsDeviceActingAutomation: vi.fn(async () => false),
   };
 });
 vi.mock('../../db', () => ({
@@ -51,6 +59,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 import { crudRoutes } from './crud';
+
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';

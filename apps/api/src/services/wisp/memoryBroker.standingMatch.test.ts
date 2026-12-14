@@ -42,6 +42,7 @@ const PC01 = '00000000-0000-4000-8000-000000000001';
 const NOW = new Date('2026-11-09T12:00:00Z');
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: '00000000-0000-4000-8000-0000000000dd',
   revisionId: '00000000-0000-4000-8000-0000000000ee',
   partnerId: PARTNER,

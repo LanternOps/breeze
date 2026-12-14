@@ -87,8 +87,8 @@ vi.mock('../services/aiBudgetReservations', () => ({
   })),
 }));
 
-vi.mock('../services/aiAgent', () => ({
-  handleApproval: vi.fn(),
+vi.mock('../services/approvals/chatToolApproval', () => ({
+  decideChatToolExecution: vi.fn(),
 }));
 
 vi.mock('../services/auditEvents', () => ({
@@ -132,7 +132,8 @@ import { createScriptBuilderMcpServer } from '../services/scriptBuilderTools';
 import { db } from '../db';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { LlmUnavailableError } from '../services/llm/llmConfigResolver';
-import { handleApproval } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
+import { writeRouteAudit } from '../services/auditEvents';
 import { makeResolvedModel } from '../services/aiModels/__fixtures__/resolvedModel';
 import { turnBindingFrom } from '../services/aiModels/turnBinding';
 
@@ -739,7 +740,7 @@ describe('scriptAi routes — messages, interrupt, approve', () => {
         id: SESSION_ID,
         orgId: ORG_ID,
       } as any);
-      vi.mocked(handleApproval).mockResolvedValue(true);
+      vi.mocked(decideChatToolExecution).mockResolvedValue({ outcome: 'decided' });
 
       const res = await app.request(
         `/ai/script-builder/sessions/${SESSION_ID}/approve/${EXECUTION_ID}`,
@@ -754,7 +755,7 @@ describe('scriptAi routes — messages, interrupt, approve', () => {
       const body = await res.json();
       expect(body.success).toBe(true);
       expect(body.approved).toBe(true);
-      expect(handleApproval).toHaveBeenCalledWith(EXECUTION_ID, true, expect.any(Object), SESSION_ID);
+      expect(decideChatToolExecution).toHaveBeenCalledWith({ executionId: EXECUTION_ID, approved: true, auth: expect.any(Object), sessionId: SESSION_ID });
     });
 
     it('denies a tool execution', async () => {
@@ -762,7 +763,7 @@ describe('scriptAi routes — messages, interrupt, approve', () => {
         id: SESSION_ID,
         orgId: ORG_ID,
       } as any);
-      vi.mocked(handleApproval).mockResolvedValue(true);
+      vi.mocked(decideChatToolExecution).mockResolvedValue({ outcome: 'decided' });
 
       const res = await app.request(
         `/ai/script-builder/sessions/${SESSION_ID}/approve/${EXECUTION_ID}`,
@@ -776,7 +777,7 @@ describe('scriptAi routes — messages, interrupt, approve', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approved).toBe(false);
-      expect(handleApproval).toHaveBeenCalledWith(EXECUTION_ID, false, expect.any(Object), SESSION_ID);
+      expect(decideChatToolExecution).toHaveBeenCalledWith({ executionId: EXECUTION_ID, approved: false, auth: expect.any(Object), sessionId: SESSION_ID });
     });
 
     it('returns 404 when session not found', async () => {
@@ -794,12 +795,42 @@ describe('scriptAi routes — messages, interrupt, approve', () => {
       expect(res.status).toBe(404);
     });
 
+    // An approve refused by the approval-security policy returns the decide
+    // core's own status and body (what POST /approvals/:id/approve answers),
+    // with the approval request id the card links to. Nothing is audited as
+    // a decision.
+    it('returns the decide core refusal unchanged when the approval policy refuses the approve', async () => {
+      vi.mocked(getScriptBuilderSession).mockResolvedValue({
+        id: SESSION_ID,
+        orgId: ORG_ID,
+      } as any);
+      vi.mocked(decideChatToolExecution).mockResolvedValue({
+        outcome: 'refused',
+        httpStatus: 403,
+        body: { error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-1' },
+      });
+      vi.mocked(writeRouteAudit).mockClear();
+
+      const res = await app.request(
+        `/ai/script-builder/sessions/${SESSION_ID}/approve/${EXECUTION_ID}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ approved: true }),
+        }
+      );
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-1' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
     it('returns 404 when execution not found or already processed', async () => {
       vi.mocked(getScriptBuilderSession).mockResolvedValue({
         id: SESSION_ID,
         orgId: ORG_ID,
       } as any);
-      vi.mocked(handleApproval).mockResolvedValue(false);
+      vi.mocked(decideChatToolExecution).mockResolvedValue({ outcome: 'not_decidable' });
 
       const res = await app.request(
         `/ai/script-builder/sessions/${SESSION_ID}/approve/${EXECUTION_ID}`,

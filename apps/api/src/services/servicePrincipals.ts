@@ -1,8 +1,9 @@
 import { randomBytes, createHash } from 'crypto';
-import { and, desc, eq } from 'drizzle-orm';
-import { db } from '../db';
+import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { apiKeys, servicePrincipals } from '../db/schema';
 import { createAuditLogAsync } from './auditService';
+import { apiKeyCreatorBelongsToOrg, isApiKeyCreatorActiveMember } from './apiKeyAuthorization';
 
 /**
  * SR2-15: service-principal lifecycle service.
@@ -23,6 +24,12 @@ import { createAuditLogAsync } from './auditService';
 
 export type ServicePrincipal = typeof servicePrincipals.$inferSelect;
 export type ServicePrincipalApiKey = typeof apiKeys.$inferSelect;
+/**
+ * The moved key, without its hash (as the other key routes answer). `key` is
+ * set only when an administrator took the key over: the new secret, returned
+ * this once, as key creation and rotation do.
+ */
+export type MigratedServicePrincipalKey = Omit<ServicePrincipalApiKey, 'keyHash'> & { key?: string };
 
 export class ServicePrincipalNotFoundError extends Error {
   constructor(principalId: string) {
@@ -35,6 +42,18 @@ export class ApiKeyNotFoundError extends Error {
   constructor(keyId: string) {
     super(`API key not found: ${keyId}`);
     this.name = 'ApiKeyNotFoundError';
+  }
+}
+
+/**
+ * The caller may move the key, but it cannot be moved onto this service
+ * principal: it is revoked or expired, or already belongs to a service
+ * principal (for an administrator's takeover: to another one).
+ */
+export class ApiKeyNotMigratableError extends Error {
+  constructor() {
+    super('Only an active human API key can be moved to a service principal');
+    this.name = 'ApiKeyNotMigratableError';
   }
 }
 
@@ -137,14 +156,18 @@ export async function rotateServicePrincipalKey(
   // followed by a rotate must not come back unrestricted). Only a principal
   // that never had a key mints an unrestricted one.
   const priorKeys = await db
-    .select({ mcpDomains: apiKeys.mcpDomains, status: apiKeys.status })
+    .select({ mcpDomains: apiKeys.mcpDomains, mcpToolListMode: apiKeys.mcpToolListMode, status: apiKeys.status })
     .from(apiKeys)
     .where(eq(apiKeys.principalId, principalId))
-    .orderBy(desc(apiKeys.createdAt));
+    .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id));
   const activePrior = priorKeys.filter((k) => k.status === 'active');
   const carriedMcpDomains = narrowestMcpDomains(
     (activePrior.length > 0 ? activePrior : priorKeys.slice(0, 1)).map((k) => k.mcpDomains ?? null),
   );
+  // #12429: the tool list mode is one value with nothing to intersect, so the
+  // most recent active key's is kept exactly (else the most recent key's); a
+  // principal that never had a key mints one that inherits.
+  const carriedMcpToolListMode = (activePrior[0] ?? priorKeys[0])?.mcpToolListMode ?? null;
 
   await db
     .update(apiKeys)
@@ -162,6 +185,7 @@ export async function rotateServicePrincipalKey(
       keyPrefix,
       scopes: principal.scopes,
       mcpDomains: carriedMcpDomains,
+      mcpToolListMode: carriedMcpToolListMode,
       createdBy: actorId,
       status: 'active',
       principalType: 'service',
@@ -241,12 +265,21 @@ export async function disableServicePrincipal(
  * explicitly granted. (`authorizeServicePrincipalKey` would reject the
  * un-intersected scopes on the very next request anyway — clamping here
  * avoids leaving the key transiently broken.)
+ *
+ * When the creator moves their own key it keeps its secret and its creator.
+ * When an administrator takes over the key of a creator who has left, the
+ * key keeps its id, name and scopes but gets a new secret and the
+ * administrator as its creator (whose permissions it then acts with over
+ * MCP); the creator's copy of the old secret stops working. A key already on
+ * this principal is taken over the same way once the user recorded as its
+ * creator (an earlier adopter, or whoever rotated it) has left: its tools are
+ * refused until then (services/aiGuardrails.ts).
  */
 export async function migrateHumanKeyToServicePrincipal(
   keyId: string,
   principalId: string,
   actorId: string,
-): Promise<ServicePrincipalApiKey> {
+): Promise<MigratedServicePrincipalKey> {
   const [principal] = await db
     .select()
     .from(servicePrincipals)
@@ -267,22 +300,90 @@ export async function migrateHumanKeyToServicePrincipal(
     throw new Error('Cannot migrate an API key to a service principal in a different organization');
   }
 
+  // Who may move the key: its creator, or, once the creator no longer belongs
+  // to the key's organization, an administrator of that organization (the
+  // route requires orgs:write and an MFA session for every caller). A live
+  // colleague's key is refused exactly like a key that does not exist.
+  const keyCreatorId = existingKey.createdBy;
+  const isTakeover = keyCreatorId !== actorId;
+  if (isTakeover) {
+    const keyCreatorStillMember = await isApiKeyCreatorActiveMember({
+      createdBy: keyCreatorId,
+      orgId: existingKey.orgId,
+    });
+    if (keyCreatorStillMember) {
+      throw new ApiKeyNotFoundError(keyId);
+    }
+  }
+
+  const now = new Date();
+  const movable = { keyCreatorId, principalId: principal.id, isTakeover, now };
+  if (!isMovableKey(existingKey, movable)) {
+    throw new ApiKeyNotMigratableError();
+  }
+
   const principalScopeSet = new Set(principal.scopes ?? []);
   const clampedScopes = (existingKey.scopes ?? []).filter((scope) => principalScopeSet.has(scope));
+  const move = {
+    principalType: 'service' as const,
+    principalId: principal.id,
+    scopes: clampedScopes,
+    updatedAt: now,
+  };
 
-  const [migrated] = await db
-    .update(apiKeys)
-    .set({
-      principalType: 'service',
-      principalId: principal.id,
-      scopes: clampedScopes,
-      updatedAt: new Date(),
-    })
-    .where(eq(apiKeys.id, keyId))
-    .returning();
+  let migrated: ServicePrincipalApiKey | undefined;
+  let newSecret: string | undefined;
+  if (!isTakeover) {
+    [migrated] = await db
+      .update(apiKeys)
+      .set(move)
+      .where(guardedMoveCondition(keyId, movable))
+      .returning();
+  } else {
+    const minted = generateApiKey();
+    // The row lock, the membership re-check and the write share one
+    // transaction, so a creator who is back by the time the key is held keeps
+    // it, and of two takeovers only the first writes (the second then finds a
+    // service key). System scope: the re-check must see a user who has left,
+    // which the caller's scope may not. The caller has already read the key
+    // and the principal under its own scope; the writes are pinned to them.
+    migrated = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(async () => {
+        const [held] = await db
+          .select()
+          .from(apiKeys)
+          .where(and(eq(apiKeys.id, keyId), eq(apiKeys.orgId, principal.orgId)))
+          .limit(1)
+          .for('update');
+        if (!held || !isMovableKey(held, movable)) {
+          throw new ApiKeyNotMigratableError();
+        }
+        if (await apiKeyCreatorBelongsToOrg({ createdBy: keyCreatorId, orgId: held.orgId })) {
+          throw new ApiKeyNotFoundError(keyId);
+        }
+        const [row] = await db
+          .update(apiKeys)
+          .set({
+            ...move,
+            keyHash: minted.keyHash,
+            keyPrefix: minted.keyPrefix,
+            createdBy: actorId,
+            // A snapshot of the departed creator's sign-in state means
+            // nothing for the new creator; a minted service key has none.
+            creatorAuthEpoch: null,
+            creatorMfaEpoch: null,
+            creatorCredentialEpoch: null,
+          })
+          .where(guardedMoveCondition(keyId, movable))
+          .returning();
+        return row;
+      }),
+    );
+    newSecret = minted.fullKey;
+  }
 
   if (!migrated) {
-    throw new Error('Failed to migrate API key to service principal');
+    throw new ApiKeyNotMigratableError();
   }
 
   createAuditLogAsync({
@@ -292,13 +393,57 @@ export async function migrateHumanKeyToServicePrincipal(
     resourceType: 'api_key',
     resourceId: migrated.id,
     resourceName: migrated.name,
+    // NEVER log the raw key or its hash — prefix only.
     details: {
       principalId: principal.id,
       previousPrincipalType: existingKey.principalType,
       clampedScopes,
+      keyCreatorId,
+      // null: the caller created the key; false: taken over after the
+      // creator left the organization.
+      keyCreatorStillMember: isTakeover ? false : null,
+      secretReplaced: isTakeover,
+      ...(isTakeover ? { previousKeyPrefix: existingKey.keyPrefix, newKeyPrefix: migrated.keyPrefix } : {}),
     },
     result: 'success',
   });
 
-  return migrated;
+  const { keyHash: _keyHash, ...withoutHash } = migrated;
+  return newSecret ? { ...withoutHash, key: newSecret } : withoutHash;
+}
+
+type MoveConditions = { keyCreatorId: string; principalId: string; isTakeover: boolean; now: Date };
+
+/**
+ * Only a live key, still the creator's, may be moved: a human key, or, for an
+ * administrator's takeover, a key already on this principal.
+ */
+function isMovableKey(
+  key: Pick<ServicePrincipalApiKey, 'status' | 'expiresAt' | 'principalType' | 'principalId' | 'createdBy'>,
+  { keyCreatorId, principalId, isTakeover, now }: MoveConditions,
+): boolean {
+  const onThisPrincipal = key.principalType === 'service' && key.principalId === principalId;
+  return (
+    key.status === 'active' &&
+    (key.expiresAt === null || key.expiresAt > now) &&
+    (key.principalType === 'human' || (isTakeover && onThisPrincipal)) &&
+    key.createdBy === keyCreatorId
+  );
+}
+
+/**
+ * The same conditions again on the write, so a key revoked or expired between
+ * the read and the write is not revived onto the principal.
+ */
+function guardedMoveCondition(keyId: string, { keyCreatorId, principalId, isTakeover, now }: MoveConditions) {
+  const humanKey = eq(apiKeys.principalType, 'human');
+  return and(
+    eq(apiKeys.id, keyId),
+    eq(apiKeys.status, 'active'),
+    isTakeover
+      ? or(humanKey, and(eq(apiKeys.principalType, 'service'), eq(apiKeys.principalId, principalId)))
+      : humanKey,
+    eq(apiKeys.createdBy, keyCreatorId),
+    or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, now)),
+  );
 }

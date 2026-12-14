@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { WISP_DISPATCH_DISPOSITIONS, WISP_VERIFICATION_VERDICTS } from '@breeze/shared';
 import {
   DENY_LISTED_COLUMNS,
+  EFFECTIVE_TRIGGER_MIGRATION,
   MIGRATIONS_DIR,
   TRIGGER_FUNCTION_NAME,
   TRIGGER_MIGRATION_FILES,
+  extractTriggerGuard,
 } from '../testUtils/actionIntentsTriggerDenyList';
 
 // ---------------------------------------------------------------------------
@@ -160,6 +163,36 @@ describe('Action intents migration', () => {
     // Tier-3 flow-tool call approved, bound with tool_revision
     // 'flowpub:<publicationId>' (plan Decision 8). Immutable for the same reason.
     'invoked_flow_id',
+    // 2027-02-02-120000 (Wisp autonomy ladder W01, #12956): the level a Wisp
+    // proposal was decided at and the resolver's reason. Written once at
+    // INSERT; an editable level would let a closed Record only proposal be
+    // re-labelled as one a person was asked about, or the reverse.
+    'assessment_autonomy',
+    'assessment_autonomy_reason',
+    // 2027-02-02-130000 (Wisp autonomy ladder W02, #12956): a Wisp proposal's
+    // identity. The effect guard, derived suspension and the trust report key
+    // on it; an editable key would let an attempt leave its operation's
+    // suspension or stop holding its effect.
+    'wisp_op_key',
+    'wisp_effect_key',
+  ] as const;
+
+  // 2027-02-02-130000 (W02): written AFTER creation, each once, by its own
+  // writer — governed by action_intents_wisp_lifecycle_guard(), never by the
+  // content deny-list (a deny-listed column could not be written at all).
+  const WISP_WRITE_ONCE_COLUMNS = [
+    'wisp_dispatch',
+    'wisp_verification',
+    'wisp_verified_at',
+    'wisp_ack_at',
+    'wisp_ack_by_user_id',
+    'wisp_ack_reason',
+    // 2027-02-02-160000 (W03b): the unattended decision, the bound command and
+    // the report phase, each written after creation by system scope.
+    'wisp_unattended_reason',
+    'wisp_decision_promotion_id',
+    'wisp_command_id',
+    'wisp_reported',
   ] as const;
 
   // Deliberately MUTABLE. release_by is written by the approve fan-in
@@ -217,6 +250,12 @@ describe('Action intents migration', () => {
         DENY_LISTED_COLUMNS,
         `${lifecycleCol} must stay mutable — it is written after creation`,
       ).not.toContain(lifecycleCol);
+    }
+    for (const writeOnceCol of WISP_WRITE_ONCE_COLUMNS) {
+      expect(
+        DENY_LISTED_COLUMNS,
+        `${writeOnceCol} is write-once (action_intents_wisp_lifecycle_guard), not immutable content`,
+      ).not.toContain(writeOnceCol);
     }
   });
 
@@ -293,6 +332,149 @@ describe('Action intents migration', () => {
     );
     expect(sql).toMatch(
       /event_type TEXT NOT NULL CHECK \(event_type IN \('intent_created','intent_approved'\)\)/,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12956 W02: the Wisp lifecycle on action_intents (wave map C7, C10) — static
+// half. The behavioural half (each refusal and each allowed write on a live
+// database, as breeze_app) is
+// src/__tests__/integration/wispLifecycleColumns.integration.test.ts.
+// ---------------------------------------------------------------------------
+describe('Wisp lifecycle migrations (W02)', () => {
+  const read = (file: string) => readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+  const LIFECYCLE = '2027-02-02-130000-action-intents-wisp-lifecycle.sql';
+  const VALIDATE = '2027-02-02-130100-validate-action-intents-wisp-lifecycle-checks.sql';
+  const INDEXES = '2027-02-02-130200-action-intents-wisp-idx.sql';
+  const W01 = '2027-02-02-120000-wisp-assessment-trigger-kind.sql';
+  const lifecycle = read(LIFECYCLE);
+  const validate = read(VALIDATE);
+  const indexes = read(INDEXES);
+  /** SQL statements only: comment lines dropped, so prose never satisfies a match. */
+  const code = (source: string) =>
+    source.split('\n').filter((line) => !line.trimStart().startsWith('--')).join('\n');
+
+  const CHECKS = [
+    'action_intents_wisp_columns_origin_chk',
+    'action_intents_wisp_op_key_chk',
+    'action_intents_wisp_effect_key_chk',
+    'action_intents_wisp_dispatch_chk',
+    'action_intents_wisp_verification_chk',
+    'action_intents_wisp_ack_shape_chk',
+    'action_intents_wisp_ack_adverse_chk',
+  ] as const;
+  const COLUMNS = [
+    'wisp_op_key text',
+    'wisp_effect_key text',
+    'wisp_dispatch text',
+    'wisp_verification text',
+    'wisp_verified_at timestamptz',
+    'wisp_ack_at timestamptz',
+    'wisp_ack_by_user_id uuid',
+    'wisp_ack_reason text',
+  ] as const;
+
+  it('the lifecycle file elects system scope first, then bounds its lock waits; no inner transaction', () => {
+    const statements = code(lifecycle).split('\n').filter((line) => line.trim().length > 0);
+    expect(statements[0]).toBe("SELECT set_config('breeze.scope', 'system', true);");
+    expect(statements[1]).toBe("SET LOCAL lock_timeout = '5s';");
+    expect(code(lifecycle)).not.toMatch(/^\s*(BEGIN|COMMIT)\s*;/im);
+  });
+
+  it('adds the eight columns nullable with no default (catalog-only, no rewrite) and no FK', () => {
+    for (const column of COLUMNS) {
+      expect(lifecycle).toContain(`ADD COLUMN IF NOT EXISTS ${column},`);
+    }
+    const addLines = code(lifecycle).split('\n').filter((line) => /ADD COLUMN/i.test(line));
+    expect(addLines).toHaveLength(COLUMNS.length);
+    for (const line of addLines) {
+      expect(line).not.toMatch(/DEFAULT|NOT NULL|REFERENCES/i);
+    }
+  });
+
+  it('drops then adds each of the seven CHECKs NOT VALID; the validate file validates exactly those', () => {
+    const body = code(lifecycle);
+    for (const name of CHECKS) {
+      const drop = body.indexOf(`DROP CONSTRAINT IF EXISTS ${name},`);
+      const add = body.indexOf(`ADD CONSTRAINT ${name}\n`);
+      expect(drop, `${name} dropped first`).toBeGreaterThan(-1);
+      expect(add, `${name} added after its drop`).toBeGreaterThan(drop);
+      const nextAdd = body.indexOf('ADD CONSTRAINT', add + 1);
+      const clause = body.slice(add, nextAdd === -1 ? body.indexOf(';', add) + 1 : nextAdd);
+      expect(clause, `${name} is NOT VALID`).toMatch(/\)\s+NOT VALID[,;]/);
+    }
+    expect(body.match(/ADD CONSTRAINT/g)).toHaveLength(CHECKS.length);
+
+    // One ALTER TABLE with seven VALIDATE subcommands: Postgres checks every
+    // queued CHECK in one pass over the table (seven statements read it seven times).
+    const alters = code(validate).match(/ALTER TABLE[\s\S]*?;/g) ?? [];
+    expect(alters).toHaveLength(1);
+    const validated = [...alters[0]!.matchAll(/VALIDATE CONSTRAINT (\w+)[,;]/g)].map((m) => m[1]);
+    expect(validated).toEqual([...CHECKS]);
+    expect(alters[0]).toMatch(/^ALTER TABLE action_intents\n/);
+    expect(code(validate).split('\n').find((line) => line.trim().length > 0))
+      .toBe("SELECT set_config('breeze.scope', 'system', true);");
+    expect(code(validate)).not.toMatch(/lock_timeout/);
+  });
+
+  it('the origin and adverse CHECKs use IS NOT DISTINCT FROM, so a NULL cannot pass them', () => {
+    expect(lifecycle).toMatch(/trigger_kind IS NOT DISTINCT FROM 'wisp_assessment'\n\s+OR \(wisp_op_key IS NULL/);
+    expect(lifecycle).toMatch(/OR wisp_verification IS NOT DISTINCT FROM 'did_not_hold'\n\s+\) NOT VALID;/);
+  });
+
+  it('the disposition and verdict CHECKs mirror the shared vocabulary', () => {
+    const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
+    expect(lifecycle).toContain(`wisp_dispatch IN (${list(WISP_DISPATCH_DISPOSITIONS)})`);
+    expect(lifecycle).toContain(`wisp_verification IN (${list(WISP_VERIFICATION_VERDICTS)})`);
+  });
+
+  it('redefines the content deny-list as the newest definition verbatim plus the two key columns', () => {
+    expect(EFFECTIVE_TRIGGER_MIGRATION).toBe(LIFECYCLE);
+    expect(TRIGGER_MIGRATION_FILES[TRIGGER_MIGRATION_FILES.length - 2]).toBe(W01);
+    const added = [
+      '     OR NEW.wisp_op_key IS DISTINCT FROM OLD.wisp_op_key\n',
+      '     OR NEW.wisp_effect_key IS DISTINCT FROM OLD.wisp_effect_key\n',
+    ];
+    let guard = extractTriggerGuard(lifecycle);
+    for (const line of added) {
+      expect(guard).toContain(line);
+      guard = guard.replace(line, '');
+    }
+    expect(guard).toBe(extractTriggerGuard(read(W01)));
+  });
+
+  it('installs both lifecycle triggers idempotently, skipping non-Wisp rows before PL/pgSQL', () => {
+    const body = code(lifecycle);
+    for (const [trigger, timing] of [
+      ['action_intents_wisp_lifecycle_guard', 'BEFORE INSERT OR UPDATE ON action_intents'],
+      ['action_intents_wisp_attempt_no_delete', 'BEFORE DELETE ON action_intents'],
+    ] as const) {
+      expect(body).toContain(`CREATE OR REPLACE FUNCTION ${trigger}()`);
+      const drop = body.indexOf(`DROP TRIGGER IF EXISTS ${trigger} ON action_intents;`);
+      const create = body.indexOf(`CREATE TRIGGER ${trigger}\n  ${timing}`);
+      expect(drop).toBeGreaterThan(-1);
+      expect(create).toBeGreaterThan(drop);
+      expect(body.slice(create, body.indexOf(';', create))).toMatch(
+        /FOR EACH ROW\n\s+WHEN \((NEW|OLD)\.trigger_kind IS NOT DISTINCT FROM 'wisp_assessment'\)\n\s+EXECUTE FUNCTION/,
+      );
+    }
+  });
+
+  it('builds both indexes CONCURRENTLY outside a transaction, each with the invalid-index check, no scope line', () => {
+    expect(indexes.split('\n')[0]).toBe('-- @no-transaction');
+    expect(code(indexes)).not.toMatch(/set_config/);
+    for (const name of ['action_intents_wisp_effect_idx', 'action_intents_wisp_adverse_idx']) {
+      const create = indexes.indexOf(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${name}\n`);
+      expect(create, name).toBeGreaterThan(-1);
+      const check = indexes.indexOf(`AND c.relname = '${name}'\n       AND NOT i.indisvalid`, create);
+      expect(check, `${name} invalid-index check`).toBeGreaterThan(create);
+    }
+    expect(indexes).toContain(
+      'ON public.action_intents (org_id, scope_device_id, wisp_effect_key)\n  WHERE wisp_effect_key IS NOT NULL;',
+    );
+    expect(indexes).toContain(
+      "ON public.action_intents (org_id, wisp_op_key)\n  WHERE trigger_kind = 'wisp_assessment'\n    AND wisp_ack_at IS NULL\n    AND (status = 'failed' OR wisp_verification = 'did_not_hold');",
     );
   });
 });

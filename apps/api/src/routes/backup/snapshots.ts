@@ -20,6 +20,7 @@ import {
   snapshotProtectionReasonSchema,
 } from './schemas';
 import { attachDeviceNames } from './deviceNames';
+import { resolveRetentionBlockers, type RetentionBlockers } from '../../services/backupRetentionBlockers';
 import {
   BROWSE_DEFAULT_LIMIT,
   BROWSE_MAX_LIMIT,
@@ -39,7 +40,7 @@ import { enqueueSnapshotFileIndexHydration } from '../../jobs/backupSnapshotFile
 import { requestFileIndexHydrationAfterContext } from './fileIndexHydrationRequest';
 import { captureException } from '../../services/sentry';
 import { getRedis } from '../../services/redis';
-import { ERROR_CODES } from '@breeze/shared';
+import { ERROR_CODES, isHypervBackupKind } from '@breeze/shared';
 import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
@@ -140,8 +141,22 @@ type SnapshotProtectionState = {
   immutabilityEnforcement: string | null;
   requestedImmutabilityEnforcement: string | null;
   immutabilityFallbackReason: string | null;
-  retentionBlockedReason: 'legal_hold' | 'immutable_until' | null;
+  retentionBlockedReason: RetentionBlockedReason;
 };
+
+/**
+ * What keeps retention from removing a snapshot, first match wins:
+ *   legal_hold         the snapshot's own legal hold flag
+ *   policy_legal_hold  a legal hold in effect now for its device, set in a
+ *                      backup policy or a configuration policy (releasing the
+ *                      snapshot's own hold does not lift it)
+ *   immutable_until    its immutability window has not ended
+ *   last_restorable    retention keeps it past its expiry as its device and
+ *                      configuration's last restore point (a live restore
+ *                      point retention keeps past maxVersions is not reported:
+ *                      see snapshotsKeptPastExpiry)
+ */
+type RetentionBlockedReason = 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
 
 function computeImmutableUntilFromNow(immutableDays: number): Date {
   const immutableUntil = new Date();
@@ -191,14 +206,42 @@ function withLegalHoldSource(
 
 function computeRetentionBlockedReason(
   row: typeof backupSnapshots.$inferSelect,
-): 'legal_hold' | 'immutable_until' | null {
+  blockers?: RetentionBlockers | null,
+): RetentionBlockedReason {
   if (row.legalHold === true) {
     return 'legal_hold';
+  }
+  if (blockers?.policyHeldDeviceIds.has(row.deviceId)) {
+    return 'policy_legal_hold';
   }
   if (row.isImmutable === true && row.immutableUntil && row.immutableUntil > new Date()) {
     return 'immutable_until';
   }
+  if (blockers?.keptRestorePointIds.has(row.id)) {
+    return 'last_restorable';
+  }
   return null;
+}
+
+/**
+ * The snapshot response, with what keeps retention from removing it resolved
+ * for its device. Reads only what can still decide the reason (first match
+ * wins, see computeRetentionBlockedReason): nothing for a snapshot with its
+ * own legal hold, and the kept restore point (which loads the device's whole
+ * snapshot history) only for a snapshot past its expiry whose immutability
+ * window has ended, the only kind retention keeps as a last restore point.
+ */
+async function snapshotResponseWithBlockers(orgId: string, row: typeof backupSnapshots.$inferSelect) {
+  if (row.legalHold === true) {
+    return toSnapshotResponse(row, { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set() });
+  }
+  const now = new Date();
+  const immutableInWindow = row.isImmutable === true && row.immutableUntil != null && row.immutableUntil > now;
+  const pastExpiry = row.expiresAt != null && row.expiresAt <= now;
+  return toSnapshotResponse(
+    row,
+    await resolveRetentionBlockers(orgId, [row.deviceId], { keptRestorePoints: !immutableInWindow && pastExpiry, listedSnapshots: [row] }),
+  );
 }
 
 function toProtectionState(row: typeof backupSnapshots.$inferSelect): SnapshotProtectionState {
@@ -272,7 +315,8 @@ snapshotsRoutes.get(
       .where(and(...conditions))
       .orderBy(desc(backupSnapshots.timestamp));
 
-    return c.json({ data: await attachDeviceNames(orgId, rows.map(toSnapshotResponse)) });
+    const blockers = await resolveRetentionBlockers(orgId, [...new Set(rows.map((row) => row.deviceId))], { listedSnapshots: rows });
+    return c.json({ data: await attachDeviceNames(orgId, rows.map((row) => toSnapshotResponse(row, blockers))) });
   }
 );
 
@@ -304,7 +348,7 @@ snapshotsRoutes.get('/snapshots/:id', requirePermission(PERMISSIONS.BACKUP_READ.
     return c.json({ error: 'Snapshot not found' }, 404);
   }
 
-  return c.json(toSnapshotResponse(row));
+  return c.json(await snapshotResponseWithBlockers(orgId, row));
 });
 
 snapshotsRoutes.get('/snapshots/:id/browse', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), zValidator('query', snapshotBrowseQuerySchema), async (c) => {
@@ -571,7 +615,7 @@ snapshotsRoutes.post(
       },
     });
 
-    return c.json(toSnapshotResponse(updated));
+    return c.json(await snapshotResponseWithBlockers(orgId, updated));
   },
 );
 
@@ -627,7 +671,7 @@ async function releaseLegalHold(c: any) {
     },
   });
 
-  return c.json(toSnapshotResponse(updated));
+  return c.json(await snapshotResponseWithBlockers(orgId, updated));
 }
 
 snapshotsRoutes.post(
@@ -789,7 +833,7 @@ snapshotsRoutes.post(
       },
     });
 
-    return c.json(toSnapshotResponse(saved));
+    return c.json(await snapshotResponseWithBlockers(orgId, saved));
   },
 );
 
@@ -858,7 +902,7 @@ snapshotsRoutes.post(
       },
     });
 
-    return c.json(toSnapshotResponse(updated));
+    return c.json(await snapshotResponseWithBlockers(orgId, updated));
   },
 );
 
@@ -892,7 +936,35 @@ function toHardwareSizing(profile: unknown): SnapshotHardwareSizing | null {
   };
 }
 
-function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect) {
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The Hyper-V kind and VM identity a snapshot's metadata records (#13125
+ * W05a), lifted out for the list: restore routing and the UI choose by kind.
+ * Each field is null when absent or malformed; `vmId` only when GUID-shaped.
+ */
+function hypervSnapshotIdentity(metadata: unknown): {
+  backupKind: string | null;
+  vmName: string | null;
+  vmId: string | null;
+  vtpm: boolean | null;
+} {
+  const m = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+    ? (metadata as Record<string, unknown>)
+    : {};
+  return {
+    backupKind: typeof m.backupKind === 'string' && m.backupKind.length > 0 ? m.backupKind : null,
+    vmName: typeof m.vmName === 'string' && m.vmName.length > 0 ? m.vmName : null,
+    vmId: typeof m.vmId === 'string' && GUID_PATTERN.test(m.vmId) ? m.vmId : null,
+    vtpm: typeof m.vtpm === 'boolean' ? m.vtpm : null,
+  };
+}
+
+/**
+ * `blockers` null: what keeps the snapshot from retention could not be worked
+ * out, so `retentionBlockedReason` is left out (null would say nothing does).
+ */
+function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect, blockers?: RetentionBlockers | null) {
   return {
     id: row.id,
     deviceId: row.deviceId,
@@ -924,11 +996,12 @@ function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect) {
     immutabilityEnforcement: row.immutabilityEnforcement ?? null,
     requestedImmutabilityEnforcement: row.requestedImmutabilityEnforcement ?? null,
     immutabilityFallbackReason: row.immutabilityFallbackReason ?? null,
-    retentionBlockedReason: computeRetentionBlockedReason(row),
+    ...(blockers === null ? {} : { retentionBlockedReason: computeRetentionBlockedReason(row, blockers) }),
     // Display projection of the snapshot attestation (restores decide on the
     // attestation itself): 'attested' | 'producer_only' | 'pending' |
     // 'unattested' | 'unattested_legacy' | 'attestation_failed'. A row read
     // without the column reads as written before attestations.
     integrityStatus: row.integrityStatus ?? 'unattested_legacy',
+    ...hypervSnapshotIdentity(row.metadata),
   };
 }

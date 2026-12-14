@@ -17,12 +17,12 @@
     "dashboard": "Tableau de bord",
     "devices": "Dispositifs et actifs",
     "alerts": "Alertes",
-    "approvals": "Approbations",
+    "approvals": "Approbations d'actions",
     "pendingApprovals": "{{count}} approbations en attente",
     "pendingApprovals_one": "{{count}} approbation en attente",
     "pendingApprovals_other": "{{count}} approbations en attente",
     "tickets": "Tickets",
-    "incidents": "Incidents de sécurité",
+    "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
     "scripts": "Scénarios",
     "patches": "Correctifs",
@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Réseau",
+    "printers": "Imprimantes",
     "jobs": "Tâches",
     "flows": "Flux",
     "previewTag": "Préversion",
@@ -71,7 +72,6 @@
     "toolSources": "Sources d’outils",
     "aiAgents": "Agents IA",
     "customFields": "Champs personnalisés",
-    "savedFilters": "Filtres enregistrés",
     "moreSettings": "Plus de paramètres",
     "users": "Utilisateurs",
     "roles": "Rôles",
@@ -99,7 +99,7 @@
     "softwareInventory": "Inventaire logiciel",
     "softwarePolicies": "Politiques logicielles",
     "securityOverview": "Vue d’ensemble",
-    "aiRisk": "Risque IA",
+    "aiRisk": "Gouvernance de l'IA",
     "deviceBackup": "Sauvegarde des appareils",
     "sectionServiceDesk": "Centre de services",
     "serviceManagement": "Gestion des services",
@@ -108,6 +108,7 @@
     "securityScans": "Balayages IOC",
     "system": "Système",
     "monitorConversion": "Conversion des moniteurs",
+    "previewFeatures": "Fonctionnalités en aperçu",
     "timeSync": "Synchronisation de l’heure",
     "aiModels": "Modèles d'IA",
     "autopay": "Autopay",
@@ -115,7 +116,7 @@
     "ticketsIncidents": "Incidents",
     "ticketsServiceRequests": "Demandes de service",
     "ticketsProblems": "Problèmes",
-    "ticketsChanges": "Changements",
+    "ticketsChanges": "Demandes de changement",
     "endpointMessages": "Messagerie",
     "securityDetectionRules": "Règles de détection",
     "planAndFeatures": "Forfait et fonctionnalités",
@@ -240,10 +241,6 @@
     },
     "help": "À l’aide",
     "more": "Plus",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "Cette fonctionnalité est en accès anticipé. Les fonctionnalités peuvent changer, et certaines opérations peuvent ne pas fonctionner comme prévu. Pas recommandé pour une utilisation en production sans test."
-    },
     "mcp": {
       "connecting": "Connecter un agent IA ?",
       "title": "Adressez votre agent IA ici",
@@ -273,6 +270,12 @@
       "searchPlaceholder": "Rechercher un fuseau horaire…",
       "noResults": "Aucun fuseau horaire correspondant",
       "invalidStored": "« {{value}} » n’est pas un fuseau horaire reconnu. Choisissez-en un dans la liste — ce paramètre ne peut pas être enregistré tant que ce n’est pas fait."
+    },
+    "sortableTh": {
+      "ascending": "Croissant",
+      "descending": "Décroissant",
+      "sortBy": "Trier par {{label}}",
+      "sortByWithDirection": "Trier par {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -497,28 +500,6 @@
       "any": "N’importe quel (OR)",
       "remove": "Supprimer le groupe"
     },
-    "saved": {
-      "title": "Filtres enregistrés",
-      "edit": "Modifier le filtre",
-      "create": "Créer un filtre",
-      "new": "Nouveau filtre",
-      "nameRequired": "Le nom est requis",
-      "namePlaceholder": "par exemple, serveurs Windows",
-      "description": "Description (optionnelle)",
-      "descriptionPlaceholder": "Décrivez ce que ce filtre correspond",
-      "conditions": "Conditions",
-      "saveChanges": "Enregistrer les modifications",
-      "search": "Rechercher des filtres...",
-      "noMatches": "Aucun filtre ne correspond à votre recherche",
-      "empty": "Aucun filtre enregistré pour l’instant. Créez-en un à réutiliser entre groupes et déploiements.",
-      "createFirst": "Créez votre premier filtre",
-      "created": "Créé {{date}}",
-      "deleteConfirm": "Supprimer ce filtre ?",
-      "duplicate": "Duplique",
-      "saveFailed": "Impossible d'enregistrer le filtre",
-      "deleteFailed": "Impossible de supprimer le filtre",
-      "ownerOrgHint": "Les filtres enregistrés appartiennent à une organisation. Choisissez celle à laquelle ce filtre appartient."
-    },
     "targets": {
       "modes": {
         "all": "Tous les appareils",
@@ -534,10 +515,10 @@
       "selectedGroups": "{{count}} groupes sélectionnés",
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
-      "loadSaved": "Charger le filtre enregistré :",
-      "select": "Sélectionner",
       "dynamic": "Dynamique",
-      "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}})."
+      "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
+      "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
+      "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici."
     },
     "preview": {
       "title": "Dispositifs de correspondance",
@@ -599,6 +580,30 @@
       },
       "softwareName": "Nom du logiciel",
       "softwareVersion": "Version du logiciel"
+    },
+    "groupExecution": {
+      "skip": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe.",
+      "skipFields": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : sa règle utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "skipFieldsReferenced": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : un groupe référencé par ses règles utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "reasons": {
+        "unavailable": "Ce groupe n'a pas pu être résolu : il n'existe plus ou n'est pas visible ici.",
+        "unavailableReferenced": "Un groupe référencé par les règles de ce groupe n'a pas pu être résolu : il n'existe plus ou n'appartient pas à la même organisation. Supprimez la référence ou pointez-la vers un groupe de la même organisation.",
+        "unavailableUnnamed": "Impossible de résoudre ce groupe : ce groupe, ou un groupe référencé par ses règles, ne vous est pas accessible ici. Vérifiez les groupes référencés par ses règles.",
+        "cycle": "Les règles de ce groupe référencent des groupes en une chaîne qui revient à l'un d'eux. Supprimez l'une des références.",
+        "limit": "Les règles de ce groupe référencent, directement ou via d'autres groupes, plus de groupes d'appareils qu'une cible ne le permet. Réduisez la profondeur des références.",
+        "unexplainedMembers": "Ce groupe contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unexplainedMembersReferenced": "Un groupe référencé contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unreadableRules": "Les règles de ce groupe sont illisibles. Ouvrez le groupe et enregistrez de nouveau ses règles.",
+        "unreadableRulesReferenced": "Les règles d'un groupe référencé sont illisibles. Ouvrez ce groupe et enregistrez de nouveau ses règles."
+      },
+      "policy": {
+        "fields": "La règle de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "fieldsReferenced": "Un groupe référencé par les règles de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "skips_one": "{{features}} ignorera ce groupe.",
+        "skips_other": "{{features}} ignoreront ce groupe.",
+        "applies_one": "{{features}} s'applique toujours.",
+        "applies_other": "{{features}} s'appliquent toujours."
+      }
     }
   },
   "account": {
@@ -700,7 +705,6 @@
   "layout": {
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
-    "redirectingToLogin": "Redirection vers la connexion...",
     "scope": {
       "catalogLine": "Catalogue — identique pour toutes les organisations",
       "fleetLine": "Toutes les organisations · {{count}}",
@@ -724,7 +728,8 @@
         "switched": "Changé pour {{name}}",
         "linkedOrgUnavailable": "L’organisation liée n’est pas disponible. Votre sélection actuelle est affichée à la place."
       },
-      "fleetView": "Vue flotte · {{count}} organisations",
+      "fleetView_one": "Vue flotte · {{count}} organisation",
+      "fleetView_other": "Vue flotte · {{count}} organisations",
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",
@@ -752,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Aide et documentation",
+      "ticketReply": "Réponse au billet",
       "helpTitle": "Aide & Documentation (Cmd+Shift+H)",
       "theme": "Thème",
       "themeOptions": {
@@ -831,6 +837,9 @@
       "partnerWide": "Tout le partenaire"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Ouvrir"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} non lu",
       "ariaUnread_one": "Notifications, {{count}} non lu",
@@ -1259,11 +1268,7 @@
         "sections": {
           "basicInformation": "Informations de base",
           "connectionDetails": "Détails de la connexion",
-          "credentials": "Identifiants",
-          "syncSettings": "Synchronisation des tickets"
-        },
-        "sync": {
-          "unavailable": "La synchronisation des tickets n'est pas encore disponible. Les connexions peuvent être testées et servir à importer des entreprises comme organisations ; aucune donnée de ticket n'est échangée entre Breeze et votre PSA."
+          "credentials": "Identifiants"
         },
         "testDirtyHint": "Enregistrez d’abord — le test vérifie les identifiants stockés, et non vos modifications non enregistrées.",
         "validation": {
@@ -1351,7 +1356,7 @@
           "successTitle": "Connexion réussie",
           "testing": "Test {{name}}",
           "title": "Résultat du test de connexion",
-          "verifyHelp": "Vérifiez les identifiants et les permissions API pour cette connexion."
+          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion."
         },
         "title": "Intégrations PSA"
       },
@@ -2396,7 +2401,7 @@
         },
         "loading": "Incidents de chargement...",
         "tryAgain": "Réessayer",
-        "title": "Incidents de sécurité",
+        "title": "Réponse de sécurité",
         "description": "Incidents suivis et constats EDR dans vos organisations.",
         "filters": {
           "tracked": "Suivis",
@@ -2420,6 +2425,8 @@
           "closed": "fermé"
         },
         "viewInSource": "Vue en {{source}}",
+        "disconnectedIntegration": "Intégration déconnectée",
+        "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
         "promoteFromEdr": "Promouvoir du point de vue EDR",
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",
@@ -2524,7 +2531,8 @@
         "errors": {
           "requestFailed": "Demande échouée ({{status}})",
           "submissionFailed": "Soumission échouée ({{status}})",
-          "network": "Erreur réseau"
+          "network": "Erreur réseau",
+          "notThisBrowser": "Cette demande d'autorisation ne peut pas être terminée dans ce navigateur. Elle a été lancée dans un autre navigateur, remplacée par une demande plus récente lancée dans ce navigateur, ou la session dans laquelle elle a été lancée a pris fin ou a changé. Relancez la connexion à partir de ce navigateur."
         },
         "loading": "Demande d’autorisation de chargement...",
         "signInTitle": "Connectez-vous pour continuer",
@@ -2548,6 +2556,8 @@
         "approving": "Approuvant...",
         "approve": "Approuver",
         "deny": "Refuser",
+        "mfaNextStep": "Pour approuver, reconnectez-vous avec votre second facteur, ou configurez-en un d’abord :",
+        "mfaSetupAction": "Configurer un second facteur",
         "revokeHint": "Vous pouvez révoquer cet accès à tout moment depuis les paramètres → les applications connectées.",
         "scopeIntro": "Cela permettra à l’application de :",
         "scopes": {
@@ -2863,6 +2873,27 @@
         "admin": "Gestion administrative",
         "ai": "Agents IA"
       }
+    },
+    "mcpToolListMode": {
+      "label": "Liste d’outils MCP",
+      "inherit": "Hériter (valeur par défaut du déploiement : {{mode}})",
+      "full": "Liste complète",
+      "progressive": "Liste progressive",
+      "mixed": "Plusieurs valeurs",
+      "effective": "Affichée actuellement : {{mode}} — {{source}}",
+      "effectiveUnsaved": "Sera affichée : {{mode}} — {{source}}",
+      "sourceKey": "définie sur cette clé",
+      "sourceConnection": "définie sur cette connexion",
+      "sourceDeploymentDefault": "valeur par défaut du déploiement",
+      "hint": "La liste complète affiche tous les outils. La liste progressive affiche un petit noyau plus la recherche d’outils, pour les clients qui n’ont pas de recherche d’outils propre. Elle change ce qui est affiché, jamais ce qui est autorisé.",
+      "perKey": "Définie par clé. Les organisations ne peuvent pas la remplacer.",
+      "perConnection": "Définie par connexion. Les organisations ne peuvent pas la remplacer.",
+      "allConnections": "S’applique à toutes vos connexions actives à cette application, pour tous les partenaires.",
+      "mixedHelp": "Vos connexions à cette application ont des valeurs différentes. Choisissez-en une à appliquer à toutes.",
+      "save": "Enregistrer la liste d’outils",
+      "saving": "Enregistrement…",
+      "saved": "Liste d’outils MCP enregistrée",
+      "saveFailed": "Impossible d’enregistrer la liste d’outils MCP"
     }
   },
   "whatsNew": {
@@ -2969,5 +3000,92 @@
   },
   "inheritChoice": {
     "inherit": "Hériter — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Tout sélectionner sur cette page",
+      "selectRow": "Sélectionner {{name}}",
+      "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",
+      "selectAllMatching_one": "Sélectionner la ligne correspondante ({{formatted}})",
+      "selectAllMatching_other": "Sélectionner les {{formatted}} résultats correspondants",
+      "pageSelected": "Les {{formatted}} lignes de cette page sont sélectionnées.",
+      "pageSelected_one": "La ligne ({{formatted}}) de cette page est sélectionnée.",
+      "pageSelected_other": "Les {{formatted}} lignes de cette page sont sélectionnées.",
+      "clear": "Effacer la sélection",
+      "announceSelected": "{{formatted}} sélectionnées",
+      "announceSelected_one": "{{formatted}} sélectionnée",
+      "announceSelected_other": "{{formatted}} sélectionnées",
+      "announceAllMatching": "Tous les {{formatted}} résultats correspondants sont sélectionnés",
+      "announceCleared": "Sélection effacée, car le filtre a changé"
+    },
+    "bulk": {
+      "toolbarLabel": "Actions groupées",
+      "more": "Plus d’actions groupées",
+      "overCap": "{{action}} accepte au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "belowMin": "{{action}} nécessite au moins {{min}} lignes admissibles.",
+      "noneEligible": "{{action}} ne s’applique à aucune des lignes sélectionnées.",
+      "skipped": "{{skipped}} des {{selected}} lignes sélectionnées seront ignorées.",
+      "mixedOrg": "La sélection couvre plusieurs organisations.",
+      "unavailable": "Les actions groupées sont indisponibles tant que la liste n’est pas chargée.",
+      "counting": "Comptage des lignes admissibles…",
+      "countFailed": "Le nombre de lignes admissibles n’a pas pu être chargé. Effacez la sélection et refaites-la."
+    },
+    "row": {
+      "actionsHeader": "Actions de ligne",
+      "menuLabel": "Actions pour {{name}}"
+    },
+    "columns": {
+      "trigger": "Colonnes",
+      "title": "Colonnes",
+      "searchLabel": "Filtrer les colonnes",
+      "searchPlaceholder": "Filtrer les colonnes…",
+      "noMatches": "Aucune colonne ne correspond à « {{query}} »",
+      "shown": "Affichées, dans l’ordre",
+      "hidden": "Masquées",
+      "showColumn": "Afficher {{column}}",
+      "hideColumn": "Masquer {{column}}",
+      "alwaysShown": "Toujours affichée",
+      "moveUp": "Déplacer {{column}} vers le haut",
+      "moveDown": "Déplacer {{column}} vers le bas",
+      "reset": "Rétablir les valeurs par défaut"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "Première page",
+      "previous": "Page précédente",
+      "next": "Page suivante",
+      "last": "Dernière page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Lignes par page"
+    },
+    "states": {
+      "loading": "Chargement…",
+      "emptyTitle": "Rien ici pour l’instant",
+      "noMatchTitle": "Aucun résultat ne correspond",
+      "noMatchDescription": "Essayez un autre filtre ou une autre recherche.",
+      "clearFilters": "Effacer les filtres",
+      "errorTitle": "Impossible de charger la liste",
+      "retry": "Réessayer",
+      "timeoutTitle": "Le chargement de la liste a pris trop de temps",
+      "timeoutDescription": "Affinez le filtre ou réessayez.",
+      "orgRequiredTitle": "Choisissez une organisation",
+      "orgRequiredDescription": "Cette liste affiche une organisation à la fois. Choisissez-en une avec le sélecteur d’organisation en haut de la page."
+    },
+    "sort": {
+      "label": "Trier par",
+      "none": "Ordre par défaut",
+      "optionAsc": "{{column}}, croissant",
+      "optionDesc": "{{column}}, décroissant",
+      "refused": "La liste ne peut pas être triée ainsi ici. Elle est affichée dans son ordre par défaut."
+    },
+    "preset": {
+      "locked": "Ce filtre fait partie de la liste et ne peut pas être retiré."
+    },
+    "preferences": {
+      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
+    },
+    "actionFailed": "L’action n’a pas pu être effectuée."
   }
 }

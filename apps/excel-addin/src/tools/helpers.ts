@@ -55,12 +55,31 @@ export function addressDims(address: string): { rows: number; cols: number } {
   return { rows: p.endRow - p.startRow + 1, cols: p.endCol - p.startCol + 1 };
 }
 
-/** Explicit sheetName > sheet embedded in the address > active sheet. */
+/**
+ * sheetId > explicit sheetName > sheet embedded in the address > active sheet.
+ * `sheetId` is the worksheet's id: the approval card pins a write to the sheet
+ * resolved when the change was proposed (approval/buildPreview.ts), so a
+ * switch of the active sheet does not move the write. With a `sheetId`, a
+ * given `sheetName` must match that sheet's name, else the write is refused.
+ */
 export async function resolveSheet(
   context: Excel.RequestContext,
   sheetName: string | undefined,
   address?: string,
+  sheetId?: string,
 ): Promise<Excel.Worksheet> {
+  if (sheetId) {
+    const sheets = context.workbook.worksheets;
+    sheets.load('items/id,items/name');
+    await context.sync();
+    const pinned = sheets.items.find((s) => s.id === sheetId);
+    // A pinned write carries the name captured with the id: Excel on Mac can
+    // give a deleted sheet's id to a new sheet, so the id alone is not enough.
+    if (!pinned || (sheetName !== undefined && pinned.name !== sheetName)) {
+      throw new ToolInputError('The worksheet this change was proposed for no longer exists');
+    }
+    return pinned;
+  }
   const fromAddress = address?.includes('!') ? parseAddress(address).sheet : null;
   const name = sheetName ?? fromAddress ?? null;
   if (!name) return context.workbook.worksheets.getActiveWorksheet();

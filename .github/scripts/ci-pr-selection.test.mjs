@@ -77,6 +77,10 @@ test('floor file: every entry classifies integration=true on a PR', () => {
     assert.equal(out.code, 'true', path);
   }
 });
+test('a PR changing only the integration pair runner schedules integration-test', () => {
+  const { code, app, integration } = classifyPr(['.github/scripts/run-integration-pair.py']);
+  assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
+});
 test('floor: applied independently of the exclusion rules', () => withPolicies((dir) => {
   writeFileSync(join(dir, 'integration-floor-paths.txt'), 'apps/web/src/floor-probe.ts\n');
   assert.equal(classifyPr(['apps/web/src/floor-probe.ts'], dir).integration, 'true');
@@ -158,6 +162,8 @@ test('reader map: every row names an existing test and matches tracked docs-clas
     assert.ok(matches.length, `dead map row: ${row.test} ${row.pattern}`);
     for (const path of matches) {
       const out = cachedClassify(path);
+      // The Go pin check reads code paths too (#12687); its rows are asserted by the pin-check test below.
+      if (row.test === 'scripts/security/check-security-guards.test.mjs' && !row.pattern.startsWith('apps/docs/')) continue;
       assert.equal(out.docs, 'true', path);
       if (path !== 'apps/docs/package.json') assert.equal(out.code, 'false', path);
     }
@@ -219,7 +225,7 @@ test('classifier: mapped docs name their sorted readers; unmapped docs and code 
   assert.equal(out.code, 'false');
   assert.equal(out.docs, 'true');
   assert.equal(out.path_readers, 'true');
-  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts');
+  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
   for (const file of ['docs/guide.md', 'apps/api/src/index.ts']) {
     const other = classify([file]);
     assert.equal(other.path_readers, 'false');
@@ -326,7 +332,8 @@ test('agent area: shared and unknown inputs set it (fail open)', () => {
   assert.equal(classifyPr(['packages/shared/src/testing/topology-unifi-v1.json']).agent_code, 'true');
 });
 test('agent area: files the Go tests read set it', () => {
-  for (const path of ['apps/api/src/routes/agents/schemas.ts', 'apps/api/src/routes/agentWs.ts', 'apps/web/public/scripts/uninstall.sh',
+  for (const path of ['apps/api/src/routes/agents/schemas.ts', 'apps/api/src/services/agentCommandResultValidation.ts',
+    'apps/api/src/routes/agentWs.ts', 'apps/web/public/scripts/uninstall.sh',
     'apps/api/src/__tests__/integration/agentHotPathQueryBudget.integration.test.ts']) {
     assert.equal(classifyPr([path]).agent_code, 'true', path);
   }
@@ -392,4 +399,26 @@ test('scanner: Go reads outside agent/ are covered', () => {
     }
   }
   assert.ok(targets.size >= 4, 'Go reference scan must not be vacuous');
+});
+
+// #12687: the Go toolchain pin guard reads code paths (go.mod, Dockerfiles,
+// workflows), not only docs. A bump to any of them must run the guards test,
+// or the pin check only fires on the next scheduled run on main.
+test('reader map: every path the Go pin check reads maps to the guards test and sets path_readers', () => {
+  const guards = 'scripts/security/check-security-guards.test.mjs';
+  const src = readFileSync(join(REPO_ROOT, guards), 'utf8');
+  const block = src.match(/const PIN_FILES = \[([\s\S]*?)\n\];/u);
+  assert.ok(block, 'PIN_FILES block not found in the guards test');
+  const body = block[1].split('\n').filter((l) => !/^\s*\/\//u.test(l)).join('\n');
+  const reads = [...body.matchAll(/'([^']+)'|PIN_SCRIPT/gu)].map((m) => m[1] ?? 'scripts/security/check-go-version-pins.sh');
+  assert.ok(reads.length >= 8, 'vacuous PIN_FILES parse');
+  // A directory entry (.github/workflows) is read through its descendants.
+  const targets = reads.flatMap((p) => (p === '.github/workflows' ? ['.github/workflows/ci.yml', '.github/workflows/security.yml'] : [p]));
+  const rows = readerMap().filter((r) => r.test === guards);
+  for (const path of targets) {
+    assert.ok(rows.some((r) => bashMatches(r.pattern, [path]).length), `guards test reads ${path} but the reader map does not cover it`);
+    const out = classify([path]);
+    assert.equal(out.path_readers, 'true', path);
+    assert.match(out.reader_tests, /scripts\/security\/check-security-guards\.test\.mjs/u, path);
+  }
 });

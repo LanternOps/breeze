@@ -13,6 +13,15 @@ const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
+
+const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
+// Pass-through unless a case narrows it (the read rule itself is proven on
+// Postgres in configPolicyReadScope.integration.test.ts).
+vi.mock('../services/configPolicyReadable', () => ({ keepReadablePolicies: keepReadableMock }));
 
 // These org-only route regressions do not enter the separate OD5 read view.
 // Preserve ownership/locking helpers used by the real membership code, while
@@ -48,7 +57,8 @@ vi.mock('../services/filterEngine', () => ({
     evaluatedAt: new Date('2026-01-01')
   }),
   extractFieldsFromFilter: vi.fn().mockReturnValue(['osType']),
-  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] })
+  validateFilter: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+  FilterQueryTimeoutError: class FilterQueryTimeoutError extends Error {}
 }));
 
 vi.mock('../services/groupMembership', async () => {
@@ -78,6 +88,9 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // The create path evaluates a new dynamic group in a savepoint when a
+  // context is held; there is none here, so it runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   // groupMembership schedules peripheral reconciliation after commit (#10521 W2b);
   // there is no transaction here, so run it immediately.
   runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
@@ -140,6 +153,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -185,6 +200,7 @@ describe('groups routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    keepReadableMock.mockImplementation(async (_auth: unknown, rows: unknown[]) => [...rows]);
     vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
       c.set('auth', {
         user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -257,6 +273,78 @@ describe('groups routes', () => {
       expect(body.data.policy).toBeUndefined();
     });
 
+    it.each([
+      ['static', []],
+      ['dynamic', ['hostname']],
+    ])('a %s group returns field list %j: a static group\'s leftover list is not reported (#13373)', async (type, expected) => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type, filterFieldsUsed: ['hostname'] })]) })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.filterFieldsUsed).toEqual(expected);
+    });
+
+    it.each([
+      ['user-123', true],
+      ['user-456', false],
+    ])('createdByMe for %s reading a group user-123 created is %s (#13184 W3b)', async (userId, expected) => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          principal: { kind: 'user_session' },
+          user: { id: userId, email: 'test@example.com', name: 'Test User' },
+          scope: 'organization',
+          orgId: ORG_ID,
+          partnerId: null,
+          accessibleOrgIds: [ORG_ID],
+          canAccessOrg: (orgId: string) => orgId === ORG_ID
+        });
+        return next();
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ createdBy: 'user-123' })]) })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.createdByMe).toBe(expected);
+      expect(body.data).not.toHaveProperty('createdBy');
+    });
+
     it('should return group with assigned policy when policy assignment exists', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -294,6 +382,36 @@ describe('groups routes', () => {
       const body = await res.json();
       expect(body.data.id).toBe(GROUP_ID);
       expect(body.data.policy).toEqual({ id: 'policy-123', name: 'Standard Workstation' });
+    });
+
+    it('names the first assigned policy the caller may read, not a hidden MSP-managed one ahead of it (#12462 W03a)', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup()]) }) }),
+        } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 5 }]) }) } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue([
+                    { policyId: 'policy-hidden', policyOrgId: null, policyName: 'Birch lockdown' },
+                    { policyId: 'policy-readable', policyOrgId: null, policyName: 'MSP baseline' },
+                  ]),
+                }),
+              }),
+            }),
+          }),
+        } as any);
+      keepReadableMock.mockImplementation(async (_auth: unknown, rows: Array<{ policyId: string; policyOrgId: string | null }>, pick: (r: unknown) => { id: string; orgId: string | null }) => {
+        expect(pick(rows[0])).toEqual({ id: 'policy-hidden', orgId: null });
+        return rows.filter((r) => r.policyId !== 'policy-hidden');
+      });
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.policy).toEqual({ id: 'policy-readable', name: 'MSP baseline' });
     });
 
     it('should return 404 when group not found', async () => {
@@ -406,6 +524,33 @@ describe('groups routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 and inserts nothing when the name is only spaces', async () => {
+      const res = await app.request('/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: '   ' })
+      });
+
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed name on create', async () => {
+      const values = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([makeGroup({ name: 'Name' })])
+      });
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+      const res = await app.request('/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: '  Name  ' })
+      });
+
+      expect(res.status).toBe(201);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
     });
 
     it('should reject when org user has no orgId', async () => {
@@ -649,6 +794,10 @@ describe('groups routes', () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 3 }]) })
       } as any);
+      // readSavedGroup: the row as the evaluation stamped it.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([created]) }) })
+      } as any);
 
       let releaseEvaluation!: () => void;
       const evaluationHeld = new Promise<void>((resolve) => { releaseEvaluation = resolve; });
@@ -680,7 +829,10 @@ describe('groups routes', () => {
       expect(body.data.deviceCount).toBe(3);
     });
 
-    it('still returns 201 (and logs) when materialization fails', async () => {
+    // The group and its evaluated membership commit together: a failed
+    // evaluation fails the create (the request's savepoint undoes the row), so
+    // a group is never stored with a rule whose membership was not evaluated.
+    it('fails the create when materialization fails', async () => {
       const created = makeGroup({
         type: 'dynamic',
         filterConditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] }
@@ -690,7 +842,6 @@ describe('groups routes', () => {
       } as any);
       vi.mocked(db.select).mockReset();
       vi.mocked(evaluateGroupMembership).mockRejectedValueOnce(new Error('boom'));
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const res = await app.request('/groups', {
         method: 'POST',
@@ -702,10 +853,8 @@ describe('groups routes', () => {
         })
       });
 
-      expect(res.status).toBe(201);
-      expect(errorSpy).toHaveBeenCalled();
-      expect(String(errorSpy.mock.calls[0]?.[0])).toContain(GROUP_ID);
-      errorSpy.mockRestore();
+      expect(res.status).toBe(500);
+      expect(evaluateGroupMembership).toHaveBeenCalledWith(GROUP_ID);
     });
 
     it('should validate parent group exists and belongs to same org', async () => {
@@ -808,6 +957,10 @@ describe('groups routes', () => {
         // getDeviceCountForGroup, read after the (mocked) evaluateGroupMembership.
         vi.mocked(db.select).mockReturnValueOnce({
           from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 2 }]) })
+        } as any);
+        // readSavedGroup: the row as the evaluation stamped it.
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type: 'dynamic' })]) }) })
         } as any);
         const filterConditions = {
           operator: 'AND' as const,

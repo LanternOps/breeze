@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import {
   softwareInstallMethodRoutes,
@@ -9,6 +9,7 @@ import {
 } from './softwareInstallMethods';
 import { db } from '../db';
 import { writeRouteAudit } from '../services/auditEvents';
+import { authMiddleware } from '../middleware/auth';
 
 // Chain-friendly mock builder for Drizzle query builder patterns (mirrors the
 // `selectResult` helper in software.test.ts). A single self-referential proxy
@@ -49,7 +50,7 @@ vi.mock('../db/schema', () => ({
 }));
 
 const { permissionGate, mfaGate } = vi.hoisted(() => ({
-  permissionGate: { deny: false },
+  permissionGate: { deny: false, missing: new Set<string>() },
   mfaGate: { deny: false },
 }));
 
@@ -65,8 +66,10 @@ vi.mock('../middleware/auth', () => ({
     return next();
   }),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
-  requirePermission: vi.fn(() => async (c: any, next: any) => {
-    if (permissionGate.deny) return c.json({ error: 'Permission denied' }, 403);
+  requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
+    if (permissionGate.deny || permissionGate.missing.has(`${resource}:${action}`)) {
+      return c.json({ error: 'Permission denied' }, 403);
+    }
     return next();
   }),
   requireMfa: vi.fn(() => async (c: any, next: any) => {
@@ -439,6 +442,170 @@ describe('softwareInstallMethodRoutes', () => {
     });
   });
 
+  // Install-method writes apply the same ownership check as the package routes
+  // (authorizeCatalogItemWrite, #12675): a partner-owned package is changed
+  // only by a full-partner caller of its own partner.
+  describe('install-method writes on a partner-owned package', () => {
+    const PARTNER_ID = '33333333-3333-4333-8333-333333333333';
+    const ORG_A = '44444444-4444-4444-8444-444444444444';
+    const ORG_B = '55555555-5555-4555-8555-555555555555';
+
+    const setAuth = (auth: Record<string, unknown>) => {
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          userId: 'user-123',
+          canAccessOrg: (orgId: string) => [ORG_A, ORG_B].includes(orgId),
+          ...auth,
+        });
+        return next();
+      });
+    };
+    const setPartnerAuth = (partnerOrgAccess: 'all' | 'selected') =>
+      setAuth({
+        scope: 'partner',
+        orgId: null,
+        partnerId: PARTNER_ID,
+        partnerOrgAccess,
+        accessibleOrgIds: [ORG_A, ORG_B],
+      });
+
+    const partnerOwned = () =>
+      ownedCatalogItem({ orgId: null, partnerId: PARTNER_ID, builtinPackageKey: null });
+    const orgOwned = () => ownedCatalogItem({ orgId: ORG_A, partnerId: null, builtinPackageKey: null });
+
+    // Every write is primed to succeed, so only the ownership check can refuse.
+    const mockLookups = (item: Record<string, unknown>, withMethod: boolean) => {
+      const select = vi.mocked(db.select).mockReturnValueOnce(chainMock([item]) as any);
+      if (withMethod) select.mockReturnValueOnce(chainMock([installedMethod()]) as any);
+      vi.mocked(db.insert).mockReturnValueOnce(chainMock([installedMethod()]) as any);
+      vi.mocked(db.update).mockReturnValueOnce(chainMock([installedMethod({ packageId: 'Other.App' })]) as any);
+      vi.mocked(db.delete).mockReturnValueOnce(chainMock(undefined) as any);
+    };
+
+    const createMethod = () =>
+      app.request(`/software/catalog/${CATALOG_ID}/install-methods?orgId=${ORG_A}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ platform: 'macos', kind: 'homebrew_cask', packageId: 'some-app' }),
+      });
+    const patchMethod = () =>
+      app.request(`/software/catalog/${CATALOG_ID}/install-methods/${METHOD_ID}?orgId=${ORG_A}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ packageId: 'Other.App' }),
+      });
+    const deleteMethod = () =>
+      app.request(`/software/catalog/${CATALOG_ID}/install-methods/${METHOD_ID}?orgId=${ORG_A}`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+    // A refused request leaves the queued method lookup unconsumed; drop it so
+    // it cannot leak into the next test.
+    afterEach(() => {
+      vi.mocked(db.select).mockReset().mockImplementation(() => chainMock([]));
+      vi.mocked(db.insert).mockReset().mockImplementation(() => chainMock([]));
+      vi.mocked(db.update).mockReset().mockImplementation(() => chainMock([]));
+      vi.mocked(db.delete).mockReset().mockImplementation(() => chainMock(undefined));
+    });
+
+    const expectNoWrite = () => {
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    };
+
+    it('POST refuses a partner caller with orgAccess selected', async () => {
+      setPartnerAuth('selected');
+      mockLookups(partnerOwned(), false);
+
+      const res = await createMethod();
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/full partner org access/);
+      expectNoWrite();
+    });
+
+    it('PATCH refuses a partner caller with orgAccess selected, before the method is looked up', async () => {
+      setPartnerAuth('selected');
+      mockLookups(partnerOwned(), true);
+
+      const res = await patchMethod();
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/full partner org access/);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expectNoWrite();
+    });
+
+    it('DELETE refuses a partner caller with orgAccess selected, before the method is looked up', async () => {
+      setPartnerAuth('selected');
+      mockLookups(partnerOwned(), true);
+
+      const res = await deleteMethod();
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/full partner org access/);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expectNoWrite();
+    });
+
+    it.each([
+      ['POST', createMethod, false],
+      ['PATCH', patchMethod, true],
+      ['DELETE', deleteMethod, true],
+    ] as const)('%s refuses an organization-scoped token that carries the partnerId', async (_m, send, withMethod) => {
+      setAuth({ scope: 'organization', orgId: ORG_A, partnerId: PARTNER_ID, accessibleOrgIds: [ORG_A] });
+      mockLookups(partnerOwned(), withMethod);
+
+      const res = await send();
+
+      expect(res.status).toBe(404);
+      expectNoWrite();
+    });
+
+    it.each([
+      ['partner-owned package, full-partner caller', 'all', partnerOwned],
+      ['org-owned package, partner caller with orgAccess selected', 'selected', orgOwned],
+    ] as const)('POST still creates the method: %s', async (_label, access, item) => {
+      setPartnerAuth(access);
+      mockLookups(item(), false);
+
+      const res = await createMethod();
+
+      expect(res.status).toBe(201);
+      expect(db.insert).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['partner-owned package, full-partner caller', 'all', partnerOwned],
+      ['org-owned package, partner caller with orgAccess selected', 'selected', orgOwned],
+    ] as const)('PATCH still updates the method: %s', async (_label, access, item) => {
+      setPartnerAuth(access);
+      mockLookups(item(), true);
+
+      const res = await patchMethod();
+
+      expect(res.status).toBe(200);
+      expect(db.update).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['partner-owned package, full-partner caller', 'all', partnerOwned],
+      ['org-owned package, partner caller with orgAccess selected', 'selected', orgOwned],
+    ] as const)('DELETE still deletes the method: %s', async (_label, access, item) => {
+      setPartnerAuth(access);
+      mockLookups(item(), true);
+
+      const res = await deleteMethod();
+
+      expect(res.status).toBe(200);
+      expect(db.delete).toHaveBeenCalled();
+    });
+  });
+
   describe('POST /software/catalog/import-package', () => {
     const importedCatalogRow = () => ({
       id: CATALOG_ID,
@@ -484,6 +651,143 @@ describe('softwareInstallMethodRoutes', () => {
         expect.anything(),
         expect.objectContaining({ action: 'software.catalog.import', resourceId: CATALOG_ID }),
       );
+    });
+
+    describe('ownership axis (#12675)', () => {
+      const PARTNER_ID = '33333333-3333-4333-8333-333333333333';
+      const ORG_A = '44444444-4444-4444-8444-444444444444';
+      const ORG_B = '55555555-5555-4555-8555-555555555555';
+
+      const setAuth = (auth: Record<string, unknown>) => {
+        vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+            userId: 'user-123',
+            ...auth,
+          });
+          return next();
+        });
+      };
+      const setPartnerAuth = (partnerOrgAccess: 'all' | 'selected' | 'none') =>
+        setAuth({
+          scope: 'partner',
+          orgId: null,
+          partnerId: PARTNER_ID,
+          partnerOrgAccess,
+          accessibleOrgIds: [ORG_A, ORG_B],
+        });
+
+      /** Records what each insert of the import transaction was asked to write. */
+      const captureInserts = () => {
+        const written: unknown[] = [];
+        vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) =>
+          fn({
+            insert: () => ({
+              values: (v: any) => {
+                written.push(v);
+                return {
+                  returning: async () =>
+                    Array.isArray(v) ? v.map((m, i) => ({ id: `m-${i}`, ...m })) : [{ id: CATALOG_ID, ...v }],
+                };
+              },
+            }),
+          }),
+        );
+        return written;
+      };
+
+      const importPackage = (body: Record<string, unknown>, query = '') =>
+        app.request(`/software/catalog/import-package${query}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({ name: 'New App', methods: validMethodsPayload, ...body }),
+        });
+
+      it('writes a partner-owned row for a full-partner caller with no organization selected', async () => {
+        setPartnerAuth('all');
+        const written = captureInserts();
+
+        const res = await importPackage({ ownerScope: 'partner' });
+
+        expect(res.status).toBe(201);
+        expect(written[0]).toMatchObject({ orgId: null, partnerId: PARTNER_ID });
+        expect(written[1]).toHaveLength(2);
+        expect(writeRouteAudit).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ action: 'software.catalog.import', orgId: null, resourceId: CATALOG_ID }),
+        );
+      });
+
+      it('ownerScope partner wins over an organization selected in the header and one in the body', async () => {
+        setPartnerAuth('all');
+        const written = captureInserts();
+
+        const res = await importPackage({ ownerScope: 'partner', orgId: ORG_A }, `?orgId=${ORG_A}`);
+
+        expect(res.status).toBe(201);
+        expect(written[0]).toMatchObject({ orgId: null, partnerId: PARTNER_ID });
+      });
+
+      it.each(['selected', 'none'] as const)(
+        'refuses a partner-wide import for a partner caller with orgAccess %s',
+        async (access) => {
+          setPartnerAuth(access);
+
+          const res = await importPackage({ ownerScope: 'partner' });
+
+          expect(res.status).toBe(403);
+          expect((await res.json()).error).toMatch(/full partner org access/);
+          expect(db.transaction).not.toHaveBeenCalled();
+        },
+      );
+
+      it('refuses a partner-wide import for an org-scoped token that carries a partnerId', async () => {
+        setAuth({ scope: 'organization', orgId: ORG_A, partnerId: PARTNER_ID, accessibleOrgIds: [ORG_A] });
+
+        const res = await importPackage({ ownerScope: 'partner' });
+
+        expect(res.status).toBe(403);
+        expect((await res.json()).error).toMatch(/full partner org access/);
+        expect(db.transaction).not.toHaveBeenCalled();
+      });
+
+      it('refuses a partner-wide import for system scope, which has no partner of its own', async () => {
+        setAuth({ scope: 'system', orgId: null, partnerId: null, accessibleOrgIds: null });
+
+        const res = await importPackage({ ownerScope: 'partner' });
+
+        expect(res.status).toBe(403);
+        expect(db.transaction).not.toHaveBeenCalled();
+      });
+
+      it('writes an org-owned row when ownerScope is organization', async () => {
+        setPartnerAuth('all');
+        const written = captureInserts();
+
+        const res = await importPackage({ ownerScope: 'organization' }, `?orgId=${ORG_B}`);
+
+        expect(res.status).toBe(201);
+        expect(written[0]).toMatchObject({ orgId: ORG_B, partnerId: null });
+      });
+
+      it('still requires an organization when ownerScope is omitted in the All-organizations view', async () => {
+        setPartnerAuth('all');
+
+        const res = await importPackage({});
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toBe('orgId is required for this scope');
+        expect(db.transaction).not.toHaveBeenCalled();
+      });
+
+      it('rejects an unknown ownerScope', async () => {
+        setPartnerAuth('all');
+
+        const res = await importPackage({ ownerScope: 'site' });
+
+        expect(res.status).toBe(400);
+        expect(db.transaction).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects duplicate platform+kind pairs in the body', async () => {
@@ -545,6 +849,112 @@ describe('softwareInstallMethodRoutes', () => {
 });
 
 // Sanity-check the exported regexes directly, since Tasks 3/4 import them.
+describe('install-method writes change what armed auto-install runs', () => {
+  // The auto-install resolver takes an enabled install method before the
+  // latest version, so adding, editing or removing one needs devices:execute
+  // and is refused for a site-restricted caller, as a version change is.
+  let app: Hono;
+  const SITE = '66666666-6666-4666-8666-666666666666';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionGate.deny = false;
+    permissionGate.missing = new Set();
+    mfaGate.deny = false;
+    app = new Hono();
+    app.route('/software', softwareInstallMethodRoutes);
+  });
+
+  afterEach(() => {
+    permissionGate.missing = new Set();
+    vi.mocked(db.select).mockReset().mockImplementation(() => chainMock([]));
+    vi.mocked(db.insert).mockReset().mockImplementation(() => chainMock([]));
+    vi.mocked(db.update).mockReset().mockImplementation(() => chainMock([]));
+    vi.mocked(db.delete).mockReset().mockImplementation(() => chainMock(undefined));
+  });
+
+  const siteRestricted = () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+        userId: 'user-123',
+        scope: 'organization',
+        orgId: 'org-123',
+        partnerId: null,
+        allowedSiteIds: [SITE],
+      });
+      return next();
+    });
+  };
+  const primeWrites = () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chainMock([ownedCatalogItem()]) as any)
+      .mockReturnValueOnce(chainMock([installedMethod()]) as any);
+    vi.mocked(db.insert).mockReturnValueOnce(chainMock([installedMethod()]) as any);
+    vi.mocked(db.update).mockReturnValueOnce(chainMock([installedMethod({ enabled: false })]) as any);
+    vi.mocked(db.delete).mockReturnValueOnce(chainMock(undefined) as any);
+  };
+  const writes = {
+    POST: () => app.request(`/software/catalog/${CATALOG_ID}/install-methods`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ platform: 'windows', kind: 'winget', packageId: 'Vendor.App' }),
+    }),
+    PATCH: () => app.request(`/software/catalog/${CATALOG_ID}/install-methods/${METHOD_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ packageId: 'Other.App' }),
+    }),
+    DELETE: () => app.request(`/software/catalog/${CATALOG_ID}/install-methods/${METHOD_ID}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer token' },
+    }),
+  } as const;
+  const expectNoWrite = () => {
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  };
+
+  for (const method of ['POST', 'PATCH', 'DELETE'] as const) {
+    it(`${method} without devices:execute is refused with no write`, async () => {
+      permissionGate.missing = new Set(['devices:execute']);
+      primeWrites();
+      const res = await writes[method]();
+      expect(res.status).toBe(403);
+      expectNoWrite();
+    });
+
+    it(`${method} from a site-restricted caller is refused with no write`, async () => {
+      siteRestricted();
+      primeWrites();
+      const res = await writes[method]();
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/Site-restricted users/);
+      expectNoWrite();
+    });
+
+    it(`${method} from an unrestricted caller holding devices:execute is written`, async () => {
+      primeWrites();
+      const res = await writes[method]();
+      expect(res.status).toBe(method === 'POST' ? 201 : 200);
+      expect(writeRouteAudit).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('reading install methods still needs only devices:read', async () => {
+    permissionGate.missing = new Set(['devices:execute', 'devices:write']);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chainMock([ownedCatalogItem()]) as any)
+      .mockReturnValueOnce(chainMock([installedMethod()]) as any);
+    const res = await app.request(`/software/catalog/${CATALOG_ID}/install-methods`, {
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(200);
+  });
+});
+
 describe('exported regexes', () => {
   it('WINGET_PACKAGE_ID_RE matches typical winget ids', () => {
     expect(WINGET_PACKAGE_ID_RE.test('Microsoft.VisualStudioCode')).toBe(true);

@@ -61,6 +61,11 @@ const (
 	// this agent; the new one was refused rather than started alongside it
 	// (#8509). Transient — retry once the running scan finishes.
 	ErrCodeScanInProgress CommandErrorCode = "scan_in_progress"
+	// ErrCodeProtectedService: the agent refuses to start, stop or restart
+	// this service: the Breeze agent or watchdog, a unit that controls the
+	// device's power or boot state, or a launchd KeepAlive job it cannot
+	// unload (#13646).
+	ErrCodeProtectedService CommandErrorCode = "protected_service"
 
 	// Network-isolation containment (#10088). One code per episode failure
 	// code (ISOLATION_FAILURE_CODES in packages/shared, prefixed), so the
@@ -101,6 +106,13 @@ const (
 	// the machine-wide isolation lock). Transient — the heartbeat's desired
 	// state retries it.
 	ErrCodeIsolationBusy CommandErrorCode = "isolation_busy"
+
+	// ErrCodeVerificationQueueExpired: a backup_verify or backup_test_restore
+	// waited on the agent's verification lane until less of its budget was
+	// left than a useful run needs, so it was failed without being started
+	// (#11813). Rides only verification results; the API persists it as the
+	// verification's reasonCode.
+	ErrCodeVerificationQueueExpired CommandErrorCode = "verification_queue_expired"
 )
 
 // AllCommandErrorCodes lists every code above. It is what the cross-language
@@ -121,6 +133,7 @@ var AllCommandErrorCodes = []CommandErrorCode{
 	ErrCodeUnsupportedEncoding,
 	ErrCodeInvalidArgument,
 	ErrCodeScanInProgress,
+	ErrCodeProtectedService,
 	ErrCodeIsolationUnsupportedPlatform,
 	ErrCodeIsolationMechanismUnavailable,
 	ErrCodeIsolationApplyError,
@@ -132,4 +145,5 @@ var AllCommandErrorCodes = []CommandErrorCode{
 	ErrCodeIsolationStaleGeneration,
 	ErrCodeIsolationInvalidSpec,
 	ErrCodeIsolationBusy,
+	ErrCodeVerificationQueueExpired,
 }

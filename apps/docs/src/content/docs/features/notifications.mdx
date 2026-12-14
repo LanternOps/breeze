@@ -258,6 +258,8 @@ User IDs are deduplicated before notification records are created.
 
 ## In-App Notification Management
 
+When a person replies to a ticket, select the reply in the console bell to open the ticket at that message. The notification identifies the ticket and the sender when known. The reply text stays in the thread. See [Reply notifications](/features/ticketing/#reply-notifications) for who receives it.
+
 The `/notifications` API endpoints allow authenticated users to manage their in-app notifications.
 
 ### Listing notifications
@@ -273,7 +275,7 @@ GET /notifications?limit=50&offset=0&unreadOnly=true&type=alert
 | `limit` | number | 50 | Max notifications to return |
 | `offset` | number | 0 | Pagination offset |
 | `unreadOnly` | boolean | false | Filter to unread notifications only |
-| `type` | string | -- | Filter by type: `alert`, `device`, `script`, `automation`, `system`, `user`, `security` |
+| `type` | string | -- | Filter by type, including `alert`, `device`, `script`, `automation`, `system`, `user`, `security` and `ticket` |
 
 **Response:**
 
@@ -392,7 +394,7 @@ connections that fail without saying so:
   failed refreshes it made today.
 - **Backup destinations.** A backup destination opens one incident for its
   organization when the devices that back up to it fail for a reason Breeze can
-  tie to the destination: it refused access, the bucket or its data is missing,
+  tie to the destination: it refused access, it reached an account cap or quota, the bucket or its data is missing,
   it rejected the request time, or storage operations kept failing. Two failing
   devices open it. When only one device has a recent success or destination
   failure (the others are offline or failing for other reasons), one refusal or
@@ -488,13 +490,13 @@ Breeze also supports push notifications to registered mobile devices via Firebas
 - **Quiet hours** -- Each mobile device can configure quiet hours (start/end time with timezone) during which push notifications are suppressed
 - **Per-device delivery** -- Push notifications are sent individually to each registered mobile device for a user
 
-Push notifications subscribe to the same `alert.triggered` event bus and run in parallel with the notification dispatcher. Delivery status is tracked in the `push_notifications` table with states: `pending`, `sent`, `stubbed`, `failed`.
+Alert pushes subscribe to the same `alert.triggered` event bus and run in parallel with the notification dispatcher. Delivery status is tracked in the `push_notifications` table with states: `pending`, `sent`, `stubbed`, `failed`.
+
+For ticket replies, **A person replies** is on by default in [mobile Settings](/features/mobile/#ticket-notifications). Reply pushes require phone app 1.0.8 or later. Turning off the switch only stops the phone push.
 
 <Aside type="note">
-  APNs (iOS) delivery is live: it powers approval requests and ticket push
-  categories. Android push via FCM is functional when `FIREBASE_SERVICE_ACCOUNT`
-  is configured; ticket push categories are iOS-only today — the server logs and
-  skips FCM tokens for them.
+  APNs (iOS) powers approval requests and must be configured for ticket pushes.
+  Android push via FCM requires `FIREBASE_SERVICE_ACCOUNT`.
 </Aside>
 
 ---

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -35,6 +35,13 @@ describe('IncidentsPage feed', () => {
     await waitFor(() => expect(screen.getByText('War room')).toBeInTheDocument());
     expect(screen.getByText('Huntress')).toBeInTheDocument();
     expect(screen.getByText('Bad login', { exact: false })).toBeInTheDocument();
+  });
+
+  it('labels the page heading with the security_incidents Beta badge', async () => {
+    fetchWithAuth.mockResolvedValueOnce(feed([trackedRow]));
+    render(<IncidentsPage />);
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-security_incidents')).toBeInTheDocument();
   });
 
   it('hits /incidents/feed', async () => {
@@ -131,5 +138,22 @@ describe('IncidentsPage framework EDR sources (#8166)', () => {
     render(<IncidentsPage />);
     await waitFor(() => expect(screen.getByText('Linked')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: /View in EDR provider/ })).toBeInTheDocument();
+  });
+});
+
+describe('IncidentsPage disconnected-integration label (#12726)', () => {
+  it('labels a finding synced from a disconnected integration and keeps it listed', async () => {
+    fetchWithAuth.mockResolvedValueOnce(feed([
+      trackedRow,
+      { ...findingRow, integrationDisconnected: true },
+      { ...findingRow, sourceId: 'hunt-2', title: 'Huntress: Live finding', integrationDisconnected: false },
+    ]));
+    render(<IncidentsPage />);
+    await waitFor(() => expect(screen.getByText('Huntress: Bad login')).toBeInTheDocument());
+    expect(screen.getByText('Huntress: Live finding')).toBeInTheDocument();
+    const badges = screen.getAllByTestId('incident-feed-disconnected-badge');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveTextContent('Disconnected integration');
+    expect(badges[0]).toHaveAttribute('title', 'Synced from an integration that is no longer connected');
   });
 });

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamPage from './PamPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -73,6 +73,11 @@ describe('PamPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-stat-active')).toBeInTheDocument();
     });
+  });
+
+  it('labels the heading Beta', () => {
+    render(<PamPage />);
+    expect(within(screen.getByTestId('pam-heading')).getByTestId('maturity-badge-pam')).toBeInTheDocument();
   });
 
   it('subscribes to elevation events on mount', () => {

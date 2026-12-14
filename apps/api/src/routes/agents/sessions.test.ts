@@ -9,6 +9,8 @@ vi.mock('../../db', () => ({
     select: vi.fn(),
     transaction: vi.fn(),
   },
+  // #13612: the route opens its own short org context (passthrough here).
+  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../../db/schema', () => ({
@@ -142,7 +144,7 @@ describe('PUT /agents/:id/sessions', () => {
       body: JSON.stringify({ sessions: [], events: [{ type: 'login', username: 'alex', sessionType: 'console', principal }] }),
     });
     expect(response.status).toBe(200);
-    expect(observeSessionPrincipal).toHaveBeenCalledWith('org-1', 'host-1', 'alex', principal);
+    expect(observeSessionPrincipal).toHaveBeenCalledWith('org-1', { id: DEVICE_ID, hostname: 'host-1' }, 'alex', principal);
   });
 
   it('share-locks the device only for a report carrying OS identity (#6354 W02)', async () => {

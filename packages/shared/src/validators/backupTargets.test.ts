@@ -11,6 +11,9 @@ import {
   enabledBackupSelections,
   createBackupProfileSchema,
   updateBackupProfileSchema,
+  backupProfileLinkedInlineSettingsSchema,
+  hypervStagingDirSchema,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
 } from './backupTargets';
 
 describe('fileTargetsSchema', () => {
@@ -549,4 +552,132 @@ describe('backupScheduleSchema — runMissedBackupsOnConnect (#11013)', () => {
   it('refuses a non-boolean', () => {
     expect(backupScheduleSchema.safeParse({ ...base, runMissedBackupsOnConnect: 'no' }).success).toBe(false);
   });
+});
+
+describe('hypervStagingDirSchema (#13128)', () => {
+  const message =
+    'Staging location must be a local Windows path such as D:\\BackupStaging (no network or UNC paths, at most 260 characters)';
+
+  it('caps the length at 260', () => {
+    expect(HYPERV_STAGING_DIR_MAX_LENGTH).toBe(260);
+  });
+
+  it.each(['D:\\Staging', 'd:\\a b\\c', 'E:\\', 'D:\\' + 'a'.repeat(257)])('accepts %s', (value) => {
+    expect(hypervStagingDirSchema.parse(value)).toBe(value);
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(hypervStagingDirSchema.parse('  D:\\x  ')).toBe('D:\\x');
+  });
+
+  it.each(['', '   '])('treats %j as unset', (value) => {
+    expect(hypervStagingDirSchema.parse(value)).toBeUndefined();
+  });
+
+  it.each([
+    '\\\\server\\share',
+    '\\\\?\\D:\\x',
+    '\\\\.\\D:\\x',
+    'D:relative',
+    '/var/tmp',
+    'C:/x',
+    'D:\\a\\..\\b',
+    'D:\\a\\.\\b',
+    'D:\\a\\..',
+    'D:\\a|b',
+    'D:\\a:b',
+    'D:\\a<b',
+    'D:\\a>b',
+    'D:\\a"b',
+    'D:\\a?b',
+    'D:\\a*b',
+    'D:\\' + 'a'.repeat(258),
+    'D:\\a\nb',
+    'D:\\a\u0000b',
+    '1:\\x',
+  ])('rejects %j with the staging message', (value) => {
+    const result = hypervStagingDirSchema.safeParse(value);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toBe(message);
+  });
+
+  it('keeps stagingDir on the legacy inline settings', () => {
+    const parsed = backupInlineSettingsSchema.parse({ backupMode: 'hyperv', targets: {}, stagingDir: 'D:\\S' });
+    expect(parsed.stagingDir).toBe('D:\\S');
+  });
+
+  it('keeps stagingDir on the profile-linked inline settings', () => {
+    const parsed = backupProfileLinkedInlineSettingsSchema.parse({ stagingDir: 'D:\\S' });
+    expect(parsed.stagingDir).toBe('D:\\S');
+  });
+
+  it('parses an empty stagingDir to unset on both shapes', () => {
+    expect(backupInlineSettingsSchema.parse({ backupMode: 'hyperv', targets: {}, stagingDir: '' }).stagingDir).toBeUndefined();
+    expect(backupProfileLinkedInlineSettingsSchema.parse({ stagingDir: ' ' }).stagingDir).toBeUndefined();
+  });
+
+  it.each([
+    ['legacy', () => backupInlineSettingsSchema.safeParse({ backupMode: 'hyperv', targets: {}, stagingDir: '\\\\srv\\x' })],
+    ['profile-linked', () => backupProfileLinkedInlineSettingsSchema.safeParse({ stagingDir: '\\\\srv\\x' })],
+  ] as const)('rejects an invalid stagingDir on the %s shape at path stagingDir', (_label, run) => {
+    const result = run();
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.path[0] === 'stagingDir');
+      expect(issue?.path).toEqual(['stagingDir']);
+      expect(issue?.message).toBe(message);
+    }
+  });
+});
+
+describe('Hyper-V backup method fields (#13229)', () => {
+  it('defaults method to export and crashConsistentFallback to false on inline targets', () => {
+    const parsed = hypervTargetsSchema.parse({});
+    expect(parsed.method).toBe('export');
+    expect(parsed.crashConsistentFallback).toBe(false);
+  });
+
+  it('accepts the checkpoint method with the crash-consistent fallback', () => {
+    const parsed = hypervTargetsSchema.parse({ method: 'checkpoint', crashConsistentFallback: true });
+    expect(parsed.method).toBe('checkpoint');
+    expect(parsed.crashConsistentFallback).toBe(true);
+  });
+
+  it('rejects an unknown method at targets.method through backupInlineSettingsSchema', () => {
+    const result = backupInlineSettingsSchema.safeParse({
+      backupMode: 'hyperv',
+      targets: { method: 'snapshot' },
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.some((i) => i.path.join('.') === 'targets.method')).toBe(true);
+  });
+
+  it('rejects a non-boolean crashConsistentFallback', () => {
+    expect(hypervTargetsSchema.safeParse({ crashConsistentFallback: 'yes' }).success).toBe(false);
+  });
+
+  it('round-trips method and crashConsistentFallback on the profile hyperv selection', () => {
+    const parsed = backupProfileSelectionsSchema.parse({
+      hyperv: { enabled: true, method: 'checkpoint', crashConsistentFallback: true },
+    });
+    expect(parsed.hyperv?.method).toBe('checkpoint');
+    expect(parsed.hyperv?.crashConsistentFallback).toBe(true);
+  });
+
+  it('defaults the profile hyperv selection to export without the fallback', () => {
+    const parsed = backupProfileSelectionsSchema.parse({ hyperv: { enabled: true } });
+    expect(parsed.hyperv?.method).toBe('export');
+    expect(parsed.hyperv?.crashConsistentFallback).toBe(false);
+  });
+
+  it('rejects an unknown method on the profile hyperv selection', () => {
+    expect(
+      backupProfileSelectionsSchema.safeParse({ hyperv: { enabled: true, method: 'snapshot' } }).success,
+    ).toBe(false);
+  });
+
+  it('HYPERV_BACKUP_METHODS is exported from the validators barrel', async () => {
+    const barrel = await import('./index');
+    expect(barrel.HYPERV_BACKUP_METHODS).toEqual(['export', 'checkpoint']);
+  }, 30_000);
 });

@@ -624,10 +624,10 @@ async function seedFixture(): Promise<Fixture> {
 
     // --- duplicate-warning fodder: portal logins + external links -----------
     await db.execute(sql`
-      INSERT INTO portal_users (id, org_id, email) VALUES
-        (${f.portalDupL}::uuid,  ${f.loser}::uuid,    ${f.dupPortalEmail}),
-        (${f.portalOnlyL}::uuid, ${f.loser}::uuid,    ${`solo-${suffix}@x.test`}),
-        (${randomUUID()}::uuid,  ${f.survivor}::uuid, ${f.dupPortalEmail})`);
+      INSERT INTO portal_users (id, org_id, email, browser_access) VALUES
+        (${f.portalDupL}::uuid,  ${f.loser}::uuid,    ${f.dupPortalEmail}, 'granted'),
+        (${f.portalOnlyL}::uuid, ${f.loser}::uuid,    ${`solo-${suffix}@x.test`}, 'granted'),
+        (${randomUUID()}::uuid,  ${f.survivor}::uuid, ${f.dupPortalEmail}, 'granted')`);
     await db.execute(sql`
       INSERT INTO organization_external_links (id, org_id, partner_id, system, external_id) VALUES
         (${f.extLinkL}::uuid,   ${f.loser}::uuid,    ${f.partner}::uuid, 'psa', ${`ext-l-${suffix}`}),
@@ -1426,6 +1426,49 @@ describe('executeOrgMerge end-to-end against real Postgres', () => {
     expect(await query(sql`
       SELECT id FROM config_policy_feature_links WHERE id = ${featureLink}::uuid AND config_policy_id = ${p.deviceLevel}::uuid`))
       .toHaveLength(1);
+  }, 180_000);
+
+  // #12538 (the merge side of the org-erasure bug): a PARTNER-owned policy
+  // applied inside the loser at every org-scoped level. The partner does not change in a
+  // merge, so each owner-update re-validation must accept the moved target.
+  it('#12538: carries a partner-owned policy applied inside the loser at every org-scoped level', async () => {
+    const policyId = randomUUID();
+    const a = {
+      orgLevel: randomUUID(),
+      siteLevel: randomUUID(),
+      groupLevel: randomUUID(),
+      deviceLevel: randomUUID(),
+    };
+    await withSystemDbAccessContext(async () => {
+      await db.execute(sql`
+        INSERT INTO configuration_policies (id, org_id, partner_id, name)
+        VALUES (${policyId}::uuid, NULL, ${f.partner}::uuid, ${`PartnerWide ${f.suffix}`})`);
+      await db.execute(sql`
+        INSERT INTO config_policy_assignments (id, config_policy_id, level, target_id) VALUES
+          (${a.orgLevel}::uuid,    ${policyId}::uuid, 'organization', ${f.loser}::uuid),
+          (${a.siteLevel}::uuid,   ${policyId}::uuid, 'site',         ${f.siteL2}::uuid),
+          (${a.groupLevel}::uuid,  ${policyId}::uuid, 'device_group', ${f.groupL}::uuid),
+          (${a.deviceLevel}::uuid, ${policyId}::uuid, 'device',       ${f.deviceL}::uuid)`);
+    });
+
+    await orgMergeModule.executeOrgMerge({
+      loserOrgId: f.loser,
+      survivorOrgId: f.survivor,
+      partnerId: f.partner,
+      performedBy: f.actor,
+      performedByEmail: f.actorEmail,
+    });
+
+    const assignments = await query<{ id: string; target_id: string }>(sql`
+      SELECT id, target_id FROM config_policy_assignments
+       WHERE id IN (${sql.join(Object.values(a).map((id) => sql`${id}::uuid`), sql`, `)})`);
+    const target = (id: string) => assignments.find((row) => row.id === id)?.target_id;
+    expect(assignments).toHaveLength(Object.keys(a).length);
+    expect(target(a.orgLevel)).toBe(f.survivor);
+    expect(target(a.siteLevel)).toBe(f.siteL2);
+    expect(target(a.groupLevel)).toBe(f.groupL);
+    expect(target(a.deviceLevel)).toBe(f.deviceL);
+    expect(await orgIdOf('devices', 'id', f.deviceL)).toBe(f.survivor);
   }, 180_000);
 
   // #12490, the other half: the merge flag DEFERS the owner check to commit; it

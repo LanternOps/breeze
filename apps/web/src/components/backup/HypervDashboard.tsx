@@ -18,7 +18,8 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import HypervVMActions from './HypervVMActions';
-import AlphaBadge from '../shared/AlphaBadge';
+import MaturityBadge from '../shared/MaturityBadge';
+import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -84,6 +85,7 @@ function normalizeVmState(state?: string): VmState {
 
 export default function HypervDashboard() {
   const { t } = useTranslation('backup');
+  const instantBoot = useFeatureAvailable('backup_instant_boot');
   const [vms, setVms] = useState<HypervVm[]>([]);
   const [discoveryTargets, setDiscoveryTargets] = useState<DeviceSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -298,12 +300,15 @@ export default function HypervDashboard() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations." />
+      <MaturityBadge feature="backup_hyperv" variant="banner" disclaimer={"Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations."} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-foreground">{t('hypervDashboard.hyperVBackup')}</h2>
           <p className="text-sm text-muted-foreground">
-            {t('hypervDashboard.manageVmsCheckpointsRestoreAsVmAndInstant')} </p>
+            {instantBoot.available
+              ? t('hypervDashboard.manageVmsCheckpointsRestoreAsVmAndInstant')
+              : t('hypervDashboard.manageVmsCheckpointsAndRestoreAsVm')}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {discoveryTargets.length > 0 ? (

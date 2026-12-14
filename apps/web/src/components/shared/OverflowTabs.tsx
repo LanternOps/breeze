@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef, useLayoutEffect, type KeyboardEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { FeatureKey } from '@breeze/shared';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import MaturityBadge from './MaturityBadge';
 
 export type OverflowTab = {
   /** Override the interactive test id without changing tab or panel IDs. */
@@ -23,7 +25,14 @@ export type OverflowTab = {
   /** "Needs attention" count rendered as a badge; 0/undefined renders nothing.
    *  Hidden tabs' counts are summed onto the "More" trigger. */
   count?: number;
+  /** Feature maturity registry key: a beta feature shows the Beta tag after the
+   *  label. Hiding a hidden feature's tab stays the caller's job. */
+  feature?: FeatureKey;
 };
+
+function TabMaturityTag({ feature }: { feature?: FeatureKey }) {
+  return feature ? <MaturityBadge feature={feature} variant="tag" /> : null;
+}
 
 // "Needs attention" count. Deliberately the warning token, not `primary`:
 // primary is the selection colour on this strip (active underline, active
@@ -418,6 +427,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                 >
                   {tab.icon}
                   {tab.label}
+                  <TabMaturityTag feature={tab.feature} />
                   <CountBadge count={tab.count} testId={testIdPrefix ? `${testIdPrefix}${tab.id}-count` : undefined} />
                   {tab.dot && <span className="h-2 w-2 rounded-full bg-green-500" />}
                 </button>
@@ -444,7 +454,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               className={`${tabClass(activeInOverflow)} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
             >
               {activeInOverflow && activeOverflowTab ? (
-                <>{activeOverflowTab.icon} {activeOverflowTab.label}<CountBadge count={activeOverflowTab.count} /></>
+                <>{activeOverflowTab.icon} {activeOverflowTab.label}<TabMaturityTag feature={activeOverflowTab.feature} /><CountBadge count={activeOverflowTab.count} /></>
               ) : (
                 <>{t('shared.more')}</>
               )}
@@ -487,6 +497,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   >
                     {tab.icon}
                     {tab.label}
+                    <TabMaturityTag feature={tab.feature} />
                     <CountBadge count={tab.count} testId={testIdPrefix ? `${testIdPrefix}${tab.id}-count` : undefined} />
                     {tab.dot && <span className="h-2 w-2 rounded-full bg-green-500" />}
                   </button>
@@ -512,6 +523,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               <button type="button" tabIndex={-1} className={tabClass(activeTab === tab.id)}>
                 {tab.icon}
                 {tab.label}
+                <TabMaturityTag feature={tab.feature} />
                 <CountBadge count={tab.count} />
                 {tab.dot && <span className="h-2 w-2 rounded-full bg-green-500" />}
               </button>

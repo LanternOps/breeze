@@ -23,11 +23,26 @@ func sum(m map[string]float64) float64 {
 // crawl-config. A tick-gated stream fires on tick n or n+1 about equally
 // often (the agent reads `now` after the heartbeat returns), so its mean
 // interval is period + tick/2.
-func TestExpectedMixMatchesTheAgentCadences(t *testing.T) {
-	absent := sum(ExpectedPerAgentMinute(DefaultCadence(), true))
-	present := sum(ExpectedPerAgentMinute(DefaultCadence(), false))
+func TestExpectedMixMatchesTheLegacyAgentCadences(t *testing.T) {
+	leg, _ := CadenceForProfile(ProfileLegacy)
+	absent := sum(ExpectedPerAgentMinute(leg, true))
+	present := sum(ExpectedPerAgentMinute(leg, false))
 	if math.Abs(absent-4.2131) > 0.001 || math.Abs(present-5.2131) > 0.001 {
-		t.Fatalf("expected mix = %.4f (crawl-config absent) / %.4f (present), want 4.2131 / 5.2131", absent, present)
+		t.Fatalf("legacy expected mix = %.4f (crawl-config absent) / %.4f (present), want 4.2131 / 5.2131", absent, present)
+	}
+}
+
+// #13617: a current agent polls UniFi every 15 min when idle (1/15 per minute
+// instead of 2) and crawl-config every 300 s (0.2 instead of 1).
+func TestExpectedMixMatchesTheCurrentAgentCadences(t *testing.T) {
+	m := ExpectedPerAgentMinute(DefaultCadence(), false)
+	if math.Abs(m[RouteUnifi]-1.0/15) > 1e-9 || math.Abs(m[RouteCrawlConfig]-0.2) > 1e-9 {
+		t.Errorf("unifi = %.4f, crawl-config = %.4f, want 0.0667 / 0.2", m[RouteUnifi], m[RouteCrawlConfig])
+	}
+	absent := sum(ExpectedPerAgentMinute(DefaultCadence(), true))
+	present := sum(m)
+	if math.Abs(absent-2.2798) > 0.001 || math.Abs(present-2.4798) > 0.001 {
+		t.Fatalf("current expected mix = %.4f (crawl-config absent) / %.4f (present), want 2.2798 / 2.4798", absent, present)
 	}
 }
 
@@ -41,7 +56,12 @@ func TestBuildReportRatesAndDeviation(t *testing.T) {
 	}
 	rec.ObserveHTTP(RouteCrawlConfig, true, t0, time.Millisecond, 404, nil)
 	cfg := validConfig()
+	cfg.CadenceProfile = ProfileLegacy
+	cfg.Cadence, _ = CadenceForProfile(ProfileLegacy)
 	r := BuildReport(rec, cfg, t0.Add(10*time.Minute), 2, nil)
+	if r.Config.CadenceProfile != ProfileLegacy {
+		t.Fatalf("report cadenceProfile = %q, want legacy", r.Config.CadenceProfile)
+	}
 
 	if r.Schema != ReportSchema || r.Window.AgentMinutes != 20 {
 		t.Fatalf("schema %q agent-minutes %.2f", r.Schema, r.Window.AgentMinutes)
@@ -64,6 +84,27 @@ func TestBuildReportRatesAndDeviation(t *testing.T) {
 	}
 }
 
+// A loaded-but-disabled workspace module answers 503 and the agent backs off
+// from it, so the model must expect no crawl-config traffic then either.
+func TestBuildReportExpectsNoCrawlConfigWhenOnlyBackOffAnswers(t *testing.T) {
+	t0 := time.Now()
+	rec := NewRecorder("run-503", t0, t0, t0.Add(10*time.Minute))
+	rec.AgentOnline(0, t0)
+	rec.ObserveHTTP(RouteCrawlConfig, true, t0, time.Millisecond, 503, nil)
+	cfg := validConfig()
+	cfg.CadenceProfile = ProfileLegacy
+	cfg.Cadence, _ = CadenceForProfile(ProfileLegacy)
+	r := BuildReport(rec, cfg, t0.Add(10*time.Minute), 1, nil)
+	if math.Abs(r.Totals.ExpectedRequestsPerAgentMinute-4.2131) > 0.001 {
+		t.Fatalf("expected total %.4f, want 4.2131", r.Totals.ExpectedRequestsPerAgentMinute)
+	}
+	// The default profile is a current agent: the same run expects 2.2798.
+	r = BuildReport(rec, validConfig(), t0.Add(10*time.Minute), 1, nil)
+	if r.Config.CadenceProfile != ProfileCurrent || math.Abs(r.Totals.ExpectedRequestsPerAgentMinute-2.2798) > 0.001 {
+		t.Fatalf("default profile %q expected total %.4f, want current / 2.2798", r.Config.CadenceProfile, r.Totals.ExpectedRequestsPerAgentMinute)
+	}
+}
+
 func TestBuildReportWithNoAgentMinutesHasZeroRates(t *testing.T) {
 	t0 := time.Now()
 	rec := NewRecorder("run-2", t0, t0.Add(time.Hour), t0.Add(2*time.Hour)) // window never opened
@@ -83,5 +124,15 @@ func TestBuildReportWithNoAgentMinutesHasZeroRates(t *testing.T) {
 	var back Report
 	if err := json.Unmarshal(data, &back); err != nil || back.RunID != "run-2" {
 		t.Fatalf("round trip: %v %+v", err, back)
+	}
+}
+
+// A stream disabled with --cadence must not be expected by the model.
+func TestExpectedMixIsZeroForDisabledCurrentStreams(t *testing.T) {
+	c := DefaultCadence()
+	c.UnifiPoll, c.CrawlConfig = 0, 0
+	m := ExpectedPerAgentMinute(c, false)
+	if m[RouteUnifi] != 0 || m[RouteCrawlConfig] != 0 {
+		t.Errorf("disabled unifi/crawl-config expected %.4f / %.4f, want 0", m[RouteUnifi], m[RouteCrawlConfig])
 	}
 }

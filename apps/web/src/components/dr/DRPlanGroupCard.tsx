@@ -15,6 +15,7 @@ import {
   type DrStepType,
 } from '@breeze/shared';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import {
   REBUILD_DEFAULT_OUTPUT_DIR_LINUX,
@@ -99,6 +100,15 @@ export default function DRPlanGroupCard({
   onCanSubmitChange,
 }: DRPlanGroupCardProps) {
   const { t } = useTranslation('backup');
+  // These two step types belong to hidden features in the feature maturity registry.
+  const { available: vmRestoreAvailable } = useFeatureAvailable('backup_vm_restore_new');
+  const { available: vmInstantBootAvailable } = useFeatureAvailable('backup_instant_boot');
+  const stepTypes = DR_STEP_TYPES.filter((type) => {
+    if (type === group.stepType) return true;
+    if (type === 'vm_restore_from_backup') return vmRestoreAvailable;
+    if (type === 'vm_instant_boot') return vmInstantBootAvailable;
+    return true;
+  });
   const [deviceSearch, setDeviceSearch] = useState('');
   const [hostSearch, setHostSearch] = useState('');
   const deviceOptions = useDeviceOptions({
@@ -222,7 +232,7 @@ export default function DRPlanGroupCard({
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             >
               <option value="">{t('dRPlanGroupCard.chooseAStepType')}</option>
-              {DR_STEP_TYPES.map((type) => (
+              {stepTypes.map((type) => (
                 <option key={type} value={type}>
                   {stepTypeLabels[type]}
                 </option>

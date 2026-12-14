@@ -388,7 +388,7 @@ describe('POST /:id/override-run', () => {
 
   it('checks that floor at medium at the least: an unknown tier is never low', async () => {
     await postRun();
-    expect(m.assertApprovalAssurance).toHaveBeenCalledWith(expect.objectContaining({ riskTier: 'medium', proof: null, decision: 'approved' }));
+    expect(m.assertApprovalAssurance).toHaveBeenCalledWith(expect.objectContaining({ riskTier: 'medium', proof: null, decision: 'approved', rowOrgIds: [ORG] }));
   });
 
   it('the AI data policy on user-profile paths still refuses', async () => {
@@ -419,6 +419,40 @@ describe('POST /:id/override-run', () => {
       { deviceId: D2, ok: true, executionId: 'e2', commandId: 'c2' },
     ]);
     expect(m.transitionProposal).toHaveBeenCalledWith(expect.anything(), ID, ['approved'], 'executed', {});
+  });
+
+  it('a device whose organization or partner is not active carries code TENANT_INACTIVE and the others still run', async () => {
+    const msg = 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
+    m.loadProposalRow.mockReset();
+    m.loadProposalRow
+      .mockResolvedValueOnce(proposalRow({ targetDeviceIds: [D1, D2] }))
+      .mockResolvedValue(proposalRow({ status: 'approved', targetDeviceIds: [D1, D2] }));
+    m.deviceRows = [{ id: D1, orgId: ORG }, { id: D2, orgId: ORG }];
+    m.dispatchScriptToDevice
+      .mockResolvedValueOnce({ ok: false, code: 'tenant_inactive', error: msg })
+      .mockResolvedValueOnce({ ok: true, executionId: 'e2', commandId: 'c2' });
+
+    const res = await postRun();
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).results).toEqual([
+      { deviceId: D1, ok: false, error: msg, code: 'TENANT_INACTIVE' },
+      { deviceId: D2, ok: true, executionId: 'e2', commandId: 'c2' },
+    ]);
+  });
+
+  it('when the only device\'s organization or partner is not active: 409 no_device_dispatched with code TENANT_INACTIVE on the device', async () => {
+    m.dispatchScriptToDevice.mockResolvedValue({
+      ok: false,
+      code: 'tenant_inactive',
+      error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+    });
+    const res = await postRun();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: 'no_device_dispatched',
+      results: [{ deviceId: D1, ok: false, code: 'TENANT_INACTIVE' }],
+    });
   });
 
   it('never dispatches to a target that is not in the proposal\'s org', async () => {

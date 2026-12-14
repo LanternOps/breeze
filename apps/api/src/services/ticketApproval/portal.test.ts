@@ -83,10 +83,10 @@ describe('toPortalApprovalView', () => {
 describe('portal ticket number (customer-facing)', () => {
   // Fake db: records the select shape and resolves each column reference to a value, so the
   // test asserts which ticket column feeds the customer-visible number.
-  function fakeDb(tickets: typeof import('../../db/schema').tickets) {
+  function fakeDb(tickets: typeof import('../../db/schema').tickets, internalNumber: string | null = 'T-2026-0003') {
     const values = new Map<unknown, unknown>([
       [tickets.ticketNumber, 'KQ04YOHZ-N'],
-      [tickets.internalNumber, 'T-2026-0003'],
+      [tickets.internalNumber, internalNumber],
       [tickets.subject, 'Server migration'],
     ]);
     let shape: Record<string, unknown> = {};
@@ -98,10 +98,20 @@ describe('portal ticket number (customer-facing)', () => {
     return { select: (s: Record<string, unknown>) => { shape = s; return chain; } };
   }
 
-  it('list and detail show tickets.ticket_number, the number the portal Support pages use', async () => {
+  it('list and detail show the T-number, the number the portal Support pages use (#12865)', async () => {
     const { tickets } = await import('../../db/schema');
     const { listPortalApprovals, findPortalApproval } = await import('./portal');
     const db = fakeDb(tickets);
+    const list = await listPortalApprovals(db as never, { orgId: 'o1', email: 'approver@example.test', pendingOnly: false, now: NOW });
+    expect(list[0]!.ticketNumber).toBe('T-2026-0003');
+    const one = await findPortalApproval(db as never, { orgId: 'o1', requestId: 'r1', email: 'approver@example.test', now: NOW });
+    expect(one!.ticketNumber).toBe('T-2026-0003');
+  });
+
+  it('falls back to the 10-character code for a ticket without a T-number', async () => {
+    const { tickets } = await import('../../db/schema');
+    const { listPortalApprovals, findPortalApproval } = await import('./portal');
+    const db = fakeDb(tickets, null);
     const list = await listPortalApprovals(db as never, { orgId: 'o1', email: 'approver@example.test', pendingOnly: false, now: NOW });
     expect(list[0]!.ticketNumber).toBe('KQ04YOHZ-N');
     const one = await findPortalApproval(db as never, { orgId: 'o1', requestId: 'r1', email: 'approver@example.test', now: NOW });

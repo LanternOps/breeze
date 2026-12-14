@@ -19,18 +19,29 @@ const apiBase = "/proxy/network/integration/v1"
 
 // PoePort is an OUTBOUND-only shape: it is part of the telemetry upload body the
 // Breeze API accepts (see uploadDevice in collector.go), so these tags are the
-// Breeze ingest contract, NOT controller field names. The Integration API's
-// device LIST response carries no per-port PoE data, so nothing decodes into it
-// today; per-port PoE lives on the device DETAIL endpoint
-// (/sites/{siteId}/devices/{deviceId} → interfaces.ports[].poe), which the
-// collector does not fetch yet. Do not "align" these with the controller.
+// Breeze ingest contract, NOT controller field names. Do not "align" them with
+// the controller.
+//
+// It is filled from the device DETAIL endpoint (/sites/{siteId}/devices/{deviceId}
+// → interfaces.ports[] with a `poe` object; see parseDetail in topology.go). A
+// real controller (#7271) reports per RJ45 port poe.standard, poe.type,
+// poe.enabled and poe.state; optical ports carry no `poe` key and are not PoE
+// ports. The API reports no delivered power and no per-port traffic, so neither
+// is modelled. Every field the controller did not send is omitted on the wire
+// rather than sent as a zero value.
 type PoePort struct {
-	PortIdx       int     `json:"port_idx"`
-	Name          string  `json:"name"`
-	PoeMode       string  `json:"poe_mode"`
-	PoePowerW     float64 `json:"poe_power_w"`
-	LinkSpeedMbps int     `json:"link_speed_mbps"`
-	Up            bool    `json:"up"`
+	PortIdx int `json:"port_idx"`
+	// Up/LinkSpeedMbps are the port's link state and negotiated speed.
+	Up            *bool  `json:"up,omitempty"`
+	LinkSpeedMbps *int64 `json:"link_speed_mbps,omitempty"`
+	// PoeStandard is the controller's standard string verbatim ("802.3at", ...).
+	PoeStandard string `json:"poe_standard,omitempty"`
+	// PoeType is the controller's PoE type number; it arrives as a JSON integer
+	// or as a numeric string (the OpenAPI enum spells it "1".."4").
+	PoeType    *int  `json:"poe_type,omitempty"`
+	PoeEnabled *bool `json:"poe_enabled,omitempty"`
+	// PoeState is the controller's PoE state, upper-cased (UP, DOWN, LIMITED, ...).
+	PoeState string `json:"poe_state,omitempty"`
 }
 
 // Device decodes ONE element of GET /v1/sites/{siteId}/devices.
@@ -48,7 +59,6 @@ type PoePort struct {
 //     cpuUtilizationPct, memoryUtilizationPct and uplink.txRateBps/rxRateBps.
 //     Note txRate/rxRate are RATES, not the cumulative counters TxBytes/RxBytes
 //     model — that needs a unit decision, not just a tag.
-//   - PoePorts → the device DETAIL endpoint (interfaces.ports[].poe).
 //   - NumClients → not exposed by the Integration API at all. It could be
 //     derived by counting clients whose uplinkDeviceId is this device, but the
 //     client list is paginated and this client reads only the first page (see
@@ -68,13 +78,17 @@ type Device struct {
 	Features   json.RawMessage `json:"features"`
 	Interfaces json.RawMessage `json:"interfaces"`
 
-	UptimeSeconds int64     `json:"-"`
-	CPUPct        float64   `json:"-"`
-	MemPct        float64   `json:"-"`
-	TxBytes       int64     `json:"-"`
-	RxBytes       int64     `json:"-"`
-	NumClients    int       `json:"-"`
-	PoePorts      []PoePort `json:"-"`
+	UptimeSeconds int64   `json:"-"`
+	CPUPct        float64 `json:"-"`
+	MemPct        float64 `json:"-"`
+	TxBytes       int64   `json:"-"`
+	RxBytes       int64   `json:"-"`
+	NumClients    int     `json:"-"`
+	// PoePorts is filled from the device DETAIL endpoint, which is read in a
+	// bounded window that rotates across polls (collectDetailWindow). nil means
+	// the detail was not read this poll (outside the window, 404 or failed); a
+	// non-nil empty slice means it was read and the device has no PoE port.
+	PoePorts []PoePort `json:"-"`
 
 	// Assigned by Poll after decoding, never read off the element itself.
 	SiteID string          `json:"-"`
@@ -460,7 +474,19 @@ func (c *APIClient) PollWith(ctx context.Context, opts PollOptions) (Snapshot, e
 	// priority and statistics only use what remains (§6.5).
 	ectx, cancel := context.WithTimeout(ctx, detailPhaseTimeout)
 	defer cancel()
-	details, next, extras := c.collectDetailWindow(ectx, sites, siteDevices, deviceLists, opts)
+	details, next, extras, poe := c.collectDetailWindow(ectx, sites, siteDevices, deviceLists, opts)
+	// PoE rides the legacy device rows. snap.Devices is siteDevices flattened in
+	// site order; a device outside this poll's detail window keeps nil (not
+	// observed), so the upload omits it.
+	k := 0
+	for i := range sites {
+		for range siteDevices[i] {
+			if ports, ok := poe[detailKey{site: i, id: snap.Devices[k].ID}]; ok {
+				snap.Devices[k].PoePorts = ports
+			}
+			k++
+		}
+	}
 	snap.Resources = append(snap.Resources, details...)
 	snap.NextDetailCursor = next
 	if opts.Wifi {

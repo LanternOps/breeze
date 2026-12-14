@@ -2,7 +2,7 @@ import { clientNameFor } from './billingEmail';
 import { isCollectionProgrammingError, reportCollectionError } from './collectionErrors';
 import { db, withSystemDbAccessContext } from '../../db';
 import { assertNoHeldDbContextForStripe } from '../stripeSettle';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray } from 'drizzle-orm';
 import { SCHEDULE_CONTROL_MARKERS, type ControlMarker, RESERVING_COLLECTION_ATTEMPT_STATES } from '@breeze/shared';
 import { invoices, invoiceAutopaySchedules, invoiceCollectionAttempts, billingNoticeOutbox,
   organizations, partners, orgAutopayEnrollments, orgPaymentMethods } from '../../db/schema';
@@ -118,7 +118,7 @@ export async function requestInvoiceControl(tx: Tx, input: {
   if (input.kind === 'skip' && schedule?.state === 'skipped_by_client') return { status: 'skipped' };
   const alreadyExcluded = input.kind === 'exclude' && invoice.autopayExcluded
     && (!schedule || !isControllableSchedule(schedule.state));
-  if (!alreadyExcluded && ['void', 'paid'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
+  if (!alreadyExcluded && ['void', 'paid', 'refunded'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
   if (input.kind === 'skip' && (!schedule?.enrollmentId || !['awaiting_notice', 'scheduled', 'retry_scheduled', 'collecting', 'action_required'].includes(schedule.state))) {
     throw new InvoiceServiceError('Invoice cannot be skipped', 409, 'INVALID_STATE');
   }
@@ -203,30 +203,40 @@ async function enqueueSkippedInvoiceConfirmation(tx: Tx, invoice: typeof invoice
  * as crash recovery. Never confirm while reconciling a control. Includes client
  * attempts without a schedule, discoverable through the invoice/enrollment fence.
  */
+const PENDING_CONTROL_PAGE = 200;
 export async function reconcilePendingControls(): Promise<void> {
   assertNoHeldDbContextForStripe('reconcilePendingControls');
   const { resumeCollectionAttempt } = await import('./collectionEngine');
-  const attempts = await withSystemDbAccessContext(() => db.select().from(invoiceCollectionAttempts)
-    .where(inArray(invoiceCollectionAttempts.state, [...RESERVING_COLLECTION_ATTEMPT_STATES])), 'autopay.pendingControls');
   const errors: unknown[] = [];
-  for (const attempt of attempts) {
-    try {
-      const fenced = await withSystemDbAccessContext(async () => {
-        const [invoice] = await db.select().from(invoices).where(eq(invoices.id, attempt.invoiceId)).limit(1);
-        if (!invoice) throw new Error('Control invoice missing');
-        const [schedule] = await db.select().from(invoiceAutopaySchedules)
-          .where(eq(invoiceAutopaySchedules.invoiceId, invoice.id)).limit(1);
-        const [enrollment] = await db.select().from(orgAutopayEnrollments)
-          .where(eq(orgAutopayEnrollments.orgId, invoice.orgId)).limit(1);
-        return collectionFenced({ schedule: schedule, invoice: invoice, enrollment }) || !!pendingInvoiceControl(schedule?.stateReason ?? null);
-      }, 'autopay.controlFence');
-      if (fenced) await resumeCollectionAttempt(attempt.id, true);
-    } catch (error) {
-      // One unavailable account must not prevent another invoice's control from finishing.
-      reportCollectionError(error,{org_id:attempt.orgId,invoice_id:attempt.invoiceId,attempt_id:attempt.id,autopay_phase:'control'});
-      if(isCollectionProgrammingError(error))throw error;
-      errors.push(error);
+  // Paged by attempt id, as the collection pass pages its schedules: one bounded read at a time.
+  let cursor: string | undefined;
+  for (;;) {
+    const attempts = await withSystemDbAccessContext(() => db.select({ id: invoiceCollectionAttempts.id,
+      invoiceId: invoiceCollectionAttempts.invoiceId, orgId: invoiceCollectionAttempts.orgId }).from(invoiceCollectionAttempts)
+      .where(and(inArray(invoiceCollectionAttempts.state, [...RESERVING_COLLECTION_ATTEMPT_STATES]),
+        cursor ? gt(invoiceCollectionAttempts.id, cursor) : undefined))
+      .orderBy(asc(invoiceCollectionAttempts.id)).limit(PENDING_CONTROL_PAGE), 'autopay.pendingControls');
+    for (const attempt of attempts) {
+      try {
+        const fenced = await withSystemDbAccessContext(async () => {
+          const [invoice] = await db.select().from(invoices).where(eq(invoices.id, attempt.invoiceId)).limit(1);
+          if (!invoice) throw new Error('Control invoice missing');
+          const [schedule] = await db.select().from(invoiceAutopaySchedules)
+            .where(eq(invoiceAutopaySchedules.invoiceId, invoice.id)).limit(1);
+          const [enrollment] = await db.select().from(orgAutopayEnrollments)
+            .where(eq(orgAutopayEnrollments.orgId, invoice.orgId)).limit(1);
+          return collectionFenced({ schedule: schedule, invoice: invoice, enrollment }) || !!pendingInvoiceControl(schedule?.stateReason ?? null);
+        }, 'autopay.controlFence');
+        if (fenced) await resumeCollectionAttempt(attempt.id, true);
+      } catch (error) {
+        // One unavailable account must not prevent another invoice's control from finishing.
+        reportCollectionError(error,{org_id:attempt.orgId,invoice_id:attempt.invoiceId,attempt_id:attempt.id,autopay_phase:'control'});
+        if(isCollectionProgrammingError(error))throw error;
+        errors.push(error);
+      }
     }
+    if (attempts.length < PENDING_CONTROL_PAGE) break;
+    cursor = attempts.at(-1)!.id;
   }
   if (errors.length) throw new AggregateError(errors, 'Pending payment controls need reconciliation');
 }

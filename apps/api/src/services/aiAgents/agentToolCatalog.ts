@@ -23,6 +23,7 @@ import {
 } from '../aiGuardrails';
 import { toolActionEnum } from '../aiToolActions';
 import { isFlowToolName } from '../flows/toolNames';
+import { isToolMaturityHidden, toolMaturityGateKey } from '../aiToolEnvGates';
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidable';
 import { ACT_MANIFEST, SCRIPT_GATED_ACT_TOOLS } from './actManifest';
 
@@ -438,7 +439,6 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   generate_report: 'automations_reports',
   manage_groups: 'automations_reports',
   manage_tags: 'automations_reports',
-  manage_saved_filters: 'automations_reports',
   query_custom_fields: 'automations_reports',
   query_devices: 'automations_reports',
   get_device_details: 'automations_reports',
@@ -549,6 +549,9 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   // (raised only by the coordinator); mapped for completeness.
   launch_specialist: 'tenancy',
   wisp_specialist_request: 'tenancy',
+  // AI-run helpdesk loop W06: HUMAN_ONLY_TOOLS reply carrier, minted only by
+  // createTicketReplyIntent; mapped for completeness.
+  ticket_ai_reply: 'tickets',
   // M365 typed Graph read-query tools (aiToolsM365.ts's registerM365Tools) —
   // headless-registered and in TOOL_TIERS, distinct from the session-only
   // helpdesk M365 tools in `m365ToolTiers`. RBAC resource is `organizations`
@@ -622,7 +625,8 @@ export function listAgentReachableTools(): string[] {
     .filter((name) =>
       name in TOOL_TIERS
       && !isSessionOnly(name)
-      && !isNeverAgentTool(name))
+      && !isNeverAgentTool(name)
+      && !isToolMaturityHidden(name))
     .sort();
 }
 
@@ -637,7 +641,9 @@ export function listAgentReachableTools(): string[] {
  */
 export function listUnreachableRegisteredTools(): string[] {
   const reachable = new Set(listAgentReachableTools());
-  return [...aiTools.keys()].filter((name) => !reachable.has(name)).sort();
+  // A hidden feature's tool is neither reachable nor reported as existing: it reads as
+  // `unknown_tool`, like an unregistered name (feature maturity registry, no existence oracle).
+  return [...aiTools.keys()].filter((name) => !reachable.has(name) && !isToolMaturityHidden(name)).sort();
 }
 
 /**
@@ -700,10 +706,26 @@ export function agentToolCapability(name: string): AgentCapabilityId | undefined
   return TOOL_CAPABILITY[name];
 }
 
-let memo: AgentToolCatalogDto | null = null;
+/**
+ * A kind preset without the entries of maturity-hidden tools (`<tool>:<op>` or a bare `<tool>`):
+ * a hidden feature's tool is not offered anywhere in the served catalog (no existence oracle).
+ */
+function visiblePreset(preset: readonly string[]): string[] {
+  return preset.filter((entry) => {
+    const colon = entry.indexOf(':');
+    return !isToolMaturityHidden(colon === -1 ? entry : entry.slice(0, colon));
+  });
+}
+
+/**
+ * Memoized per `toolMaturityGateKey()` (the preview list + test index generation), like
+ * `toolSurfaceGateKey` in aiAgentSdkTools.ts, so it never outlives a BREEZE_PREVIEW_FEATURES change.
+ */
+let memo: { gateKey: string; dto: AgentToolCatalogDto } | null = null;
 
 export function buildAgentToolCatalog(): AgentToolCatalogDto {
-  if (memo) return memo;
+  const gateKey = toolMaturityGateKey();
+  if (memo?.gateKey === gateKey) return memo.dto;
   const tools: AgentToolCatalogToolDto[] = listAgentReachableTools().map((name) => {
     const actions = toolActionEnum(name);
     // W02-D2 (#6756): a human-only ACTION is never offered as a picker
@@ -728,20 +750,21 @@ export function buildAgentToolCatalog(): AgentToolCatalogDto {
       operations,
     };
   });
-  memo = {
+  const dto: AgentToolCatalogDto = {
     capabilities: AGENT_CAPABILITIES.map((c) => ({ ...c })),
     tools,
     presets: {
-      triage: [...AGENT_KIND_PRESETS.triage],
-      patch: [...AGENT_KIND_PRESETS.patch],
-      helpdesk: [...AGENT_KIND_PRESETS.helpdesk],
-      designer: [...AGENT_KIND_PRESETS.designer],
-      research: [...AGENT_KIND_PRESETS.research],
-      troubleshoot: [...AGENT_KIND_PRESETS.troubleshoot],
+      triage: visiblePreset(AGENT_KIND_PRESETS.triage),
+      patch: visiblePreset(AGENT_KIND_PRESETS.patch),
+      helpdesk: visiblePreset(AGENT_KIND_PRESETS.helpdesk),
+      designer: visiblePreset(AGENT_KIND_PRESETS.designer),
+      research: visiblePreset(AGENT_KIND_PRESETS.research),
+      troubleshoot: visiblePreset(AGENT_KIND_PRESETS.troubleshoot),
     },
     unreachableTools: listUnreachableRegisteredTools(),
   };
-  return memo;
+  memo = { gateKey, dto };
+  return dto;
 }
 
 /** Test seam: registries are static per process, but the test file order is not. */

@@ -16,10 +16,11 @@
     }
   },
   "aiRiskAiRiskDashboard": {
-    "aiRiskEngine": "Yapay Zeka Risk Motoru",
+    "aiRiskEngine": "Yapay Zeka Yönetişimi",
     "analytics": "Analitik",
     "approvals": "Onaylar",
     "denials": "Reddediliyor",
+    "discovery": "Araç keşfi",
     "proposals": "Komut Dosyası Önerileri",
     "failedToLoadData": "Veri yüklenemedi",
     "failedToLoadToolExecutions": "Araç uygulamaları yüklenemedi",
@@ -46,6 +47,39 @@
     "laneClosed": "Kapalı",
     "laneNotConfigured": "Bu kuruluş için yapılandırılmadı",
     "noData": "Bu dönemde komut dosyası önerisi yok"
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Araç keşfi",
+    "description": "Breeze AI’ın araç aramasıyla araçları nasıl bulduğu ve araç çağrılarının nasıl sonuçlandığı.",
+    "turns": "Tur",
+    "searches": "Araç aramaları",
+    "searchesPerTurn": "Tur başına arama",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Eşleşmesi olmayan aramalar",
+    "perTool": "Araca göre çağrılar",
+    "colTool": "Araç",
+    "colCalls": "Çağrı",
+    "colSchemaInvalid": "Geçersiz girdi",
+    "colSearched": "Arama ile bulundu",
+    "colAlwaysLoaded": "Her zaman yüklü",
+    "colLoadedEarlier": "Daha önce yüklendi",
+    "colUnattributed": "Atanmamış",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Bulunan ama hiç çağrılmayan",
+    "discoveredNotCalledHint": "Aramanın döndürdüğü ama Breeze AI’ın hiç çağırmadığı araçlar. Açıklama, aracın yapmadığı bir şeyi vaat ediyor olabilir.",
+    "colTimesFound": "Bulunma sayısı",
+    "topEmptyQueries": "Eşleşmesi olmayan en sık aramalar",
+    "colQuery": "Arama sorgusu",
+    "colCount": "Sayı",
+    "hintCandidates": "Arama ipucu adayları",
+    "hintCandidatesHint": "Eşleşmesi olmayan aramalardaki ve hiçbir aracın arama ipucunda yer almayan sözcükler.",
+    "colWord": "Sözcük",
+    "neverDiscovered": "Aramayla hiç bulunmayanlar ({{total}})",
+    "empty": "Bu zaman aralığında araç araması veya araç çağrısı yok.",
+    "chooseOrg": "Araç keşfi raporunu görmek için bir kuruluş seçin.",
+    "error": "Araç keşfi verileri yüklenemedi.",
+    "timeout": "Araç keşfi raporunun oluşturulması çok uzun sürdü. Yeniden deneyin veya daha kısa bir zaman aralığı seçin.",
+    "retry": "Yeniden dene"
   },
   "aiRiskApprovalHistoryFeed": {
     "all2": "Hepsi",
@@ -389,6 +423,8 @@
     "unknown": "Bilinmiyor"
   },
   "securityHuntressIncidentList": {
+    "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+    "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
     "actions": "Eylemler",
     "all": "hepsi",
     "allSeverities": "Tüm önem dereceleri",
@@ -524,6 +560,8 @@
     "thisAccessHasBeenRecordedInThe": "Bu erişim denetim takibine kaydedildi."
   },
   "securityS1ThreatList": {
+    "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+    "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
     "actions": "Eylemler",
     "active": "Aktif",
     "all": "hepsi",
@@ -963,7 +1001,7 @@
     "threat": "Tehdit",
     "total": "Toplam",
     "trojan": "Truva Atı",
-    "vulnerabilities": "Güvenlik Açıkları",
+    "vulnerabilities": "Tehditler",
     "severityFilterLabel": "Önem derecesi",
     "statusFilterLabel": "Tehdit durumu",
     "categoryFilterLabel": "Kategori"
@@ -1647,10 +1685,11 @@
         "accountIdPlaceholder": "Cloudflare kontrol panelinden 32 karakterlik hex"
       },
       "dnsfilter": {
-        "label": "DNSFilter\n__BREEZE_TOKEN_1__ hesap ayarlarınızdan ",
-        "helpText": "DNSFilter hesap ayarlarınızdan API anahtarı; hesap kimliği yalnızca çok kiracılı kapsamlar için gereklidir.",
+        "label": "DNSFilter",
+        "helpText": "DNSFilter hesap ayarlarınızdan API anahtarı. Kuruluş Kimliği isteğe bağlıdır: anahtarın kendi kuruluşunu kullanmak için boş bırakın. İlke Kimliği, Breeze'in engellenen ve izin verilen alan adlarını eklediği DNSFilter ilkesidir; DNS ilkeleri için gereklidir.",
         "apiKeyPlaceholder": "dnsfilter-api-anahtarı",
-        "accountIdPlaceholder": "tek kiracılı için boş bırakın"
+        "organizationIdPlaceholder": "anahtarın kendi kuruluşu için boş bırakın",
+        "policyIdPlaceholder": "engelleme ve izin listeleri için gerekli"
       },
       "pihole": {
         "label": "Pi-hole",
@@ -1676,8 +1715,9 @@
       "apiSecret": "API gizli",
       "apiToken": "API belirteci",
       "organizationId": "Kuruluş Kimliği",
+      "organizationIdOptional": "Kuruluş Kimliği (isteğe bağlı)",
+      "policyIdOptional": "İlke Kimliği (isteğe bağlı)",
       "accountId": "Hesap Kimliği",
-      "accountIdOptional": "Hesap Kimliği (isteğe bağlı)",
       "apiEndpoint": "API uç nokta",
       "httpBasicUsername": "HTTP Temel kullanıcı adı",
       "httpBasicPassword": "HTTP Temel şifresi",
@@ -1740,7 +1780,7 @@
   },
   "dnsSecurityDnsSecurityPage": {
     "title": "DNS Güvenlik",
-    "description": "DNS filtreleme entegrasyonları, engellenenler listesi/izin verilenler listesi politikaları ve Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, OpenDNS, Quad9 ve tehdit olayları AdGuard Home.",
+    "description": "Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole ve AdGuard Home genelinde DNS filtreleme entegrasyonları, engellenenler listesi/izin verilenler listesi politikaları ve tehdit olayları.",
     "tabs": {
       "overview": "Genel Bakış",
       "integrations": "Entegrasyonlar",
@@ -1799,7 +1839,7 @@
     "loading": "Entegrasyonlar yükleniyor…",
     "empty": {
       "title": "DNS entegrasyonu yapılandırılmadı",
-      "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen 7 sağlayıcıdan birine bağlanın."
+      "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
     },
     "table": {
       "name": "İsim",
@@ -1839,6 +1879,13 @@
       "v5": "Pi-hole v5 (eski yönetici API’si)",
       "v6": "Pi-hole v6 (oturum API’si)",
       "help": "Breeze’in bu Pi-hole ile nasıl konuştuğunu değiştirir. v6 için, kayıtlı anahtar bir v5 belirteciyse entegrasyonu uygulama parolasıyla yeniden oluşturun."
+    },
+    "dnsfilter": {
+      "organizationIdLabel": "DNSFilter kuruluş kimliği",
+      "organizationIdHelp": "Tam sayı. API anahtarının kendi kuruluşunu kullanmak için boş bırakın.",
+      "policyIdLabel": "DNSFilter ilke kimliği",
+      "policyIdHelp": "Breeze'in engelleme ve izin listelerini düzenlediği DNSFilter ilkesi. Bu entegrasyondaki DNS ilkeleri için gereklidir.",
+      "invalidId": "Tam sayı girin veya boş bırakın."
     }
   },
   "dnsSecurityDnsSecurityPoliciesTab": {
@@ -2404,6 +2451,14 @@
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
       "actions": "Eylemler"
+    },
+    "baselineState": {
+      "changed": "Bu istek yapıldıktan sonra temel yapılandırma değişti. Geçerli ayarları uygulamak için yeni bir istek gönderin.",
+      "notRecorded": "Bu istek, kapsadığı temel yapılandırma ayarlarını kaydetmiyor. Yeni bir istek gönderin."
+    },
+    "recordedSettings": {
+      "summary": "Kaydedilen ayarlar ({{count}})",
+      "target": "İşletim sistemi: {{osType}} · Profil: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2826,5 +2881,46 @@
       "deletePolicy": "{{name}} ilkesini sil",
       "togglePolicyActive": "Etkin: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "İkinci faktörünüzü onaylayın",
+    "introRecoveryKeyReveal": "Bu kurtarma anahtarını göstermek için ikinci faktörün yeniden doğrulanması gerekir.",
+    "introRecoveryCredentialMint": "Bu kurtarma kimlik bilgisini oluşturmak için ikinci faktörün yeniden doğrulanması gerekir.",
+    "ssoNote": "Breeze hesabınızdaki bir faktörü kullanın. Çoklu oturum açma ile giriş yapmak bu doğrulama yerine geçmez.",
+    "code": "Kimlik doğrulama kodu",
+    "smsCode": "SMS kodu",
+    "sendSms": "Kod gönder",
+    "smsSent": "Telefonunuza bir kod gönderildi.",
+    "smsSendFailed": "Kod gönderilemedi. Birkaç dakika sonra yeniden deneyin.",
+    "passkey": "Geçiş anahtarınızı kullanmanız istenecek.",
+    "enrollIntro": "Bu işlem hesabınızda ikinci bir faktör gerektirir ve henüz yok. Profilinizde bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın, ardından Tekrar dene'yi seçin.",
+    "noUsableFactor": "Hesabınızda bu istemin kullanabileceği bir ikinci faktör yok. Profilinizde bir kimlik doğrulama uygulaması veya geçiş anahtarı ayarlayın, ardından Tekrar dene'yi seçin.",
+    "enrollLink": "İki faktörlü kimlik doğrulamayı ayarla",
+    "enrollStillRequired": "Hesabınızda hâlâ ikinci bir faktör yok. Bir tane ayarlayın ve yeniden deneyin.",
+    "failed": "Doğrulama kabul edilmedi. Yeniden deneyin.",
+    "unavailable": "Doğrulama başlatılamadı. Yeniden deneyin.",
+    "useAnotherMethod": "Başka bir yöntem kullanın",
+    "methodPasskey": "Geçiş anahtarınızı kullanın",
+    "methodCode": "Kimlik doğrulama uygulaması kodu kullanın",
+    "methodSms": "SMS kodu kullanın"
+  },
+  "pamRemediationApproval": {
+    "device": "Cihaz",
+    "script": "Betik",
+    "action": "Eylem",
+    "runAs": "Şu hesapla çalışır",
+    "parameters": "Parametreler",
+    "variables": "Değişkenler (sürüm)",
+    "variableNotSet": "ayarlanmadı",
+    "coverage": "Onay tam olarak bunu kapsar. Sonraki her değişiklik yeni bir onay gerektirir.",
+    "values": "Betiğin aldığı değerler",
+    "sourceRuntime": "öneri",
+    "sourceTenantVariable": "kiracı değişkeni",
+    "sourceDeviceCustomField": "cihaz özel alanı",
+    "sourceBuiltin": "cihaz bilgisi",
+    "sourceTenantSecret": "gizli değer",
+    "secretHidden": "gizli",
+    "variableWithheld": "kiracı değişkeninden gelir",
+    "stale": "Bu istek artık öneriyle, betiğiyle veya okuduğu bir değerle eşleşmiyor. Onaylamak çalışmasını sağlamaz; yeni bir istek isteyin."
   }
 }

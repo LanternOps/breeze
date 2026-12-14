@@ -63,6 +63,7 @@ vi.mock('../db', () => {
   }
   return {
     runOutsideDbContext: vi.fn((fn) => fn()),
+    withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
     withDbAccessContext: vi.fn(async (_context, fn) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn) => fn()),
     db: {
@@ -117,7 +118,8 @@ vi.mock('jose', async () => {
 });
 
 import { errors, importJWK, jwtVerify, type JWK } from 'jose';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
 import { oauthGrants } from '../db/schema';
 import { isGrantRevoked, isJtiRevoked } from '../oauth/revocationCache';
@@ -663,7 +665,7 @@ describe('bearerTokenAuthMiddleware', () => {
     // fails for it — no broad partner-wide visibility. currentPartnerId is
     // retained so the read-only catalog branch (scripts/alert_templates/…)
     // still resolves the caller's own partner-owned rows.
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId,
@@ -906,6 +908,41 @@ describe('bearerTokenAuthMiddleware', () => {
     });
   });
 
+  describe('#12429: grant mcp_tool_list_mode', () => {
+    it('comes from the grant row in the same live query, per grant', async () => {
+      const contexts: unknown[] = [];
+      for (const [grantId, mode] of [['grant-a', 'progressive'], ['grant-b', 'full'], ['grant-c', null]] as const) {
+        dbState.liveUserRows = [{ id: userId, status: 'active', authEpoch: 1, grantActive: true, mcpDomains: null, mcpToolListMode: mode }];
+        const token = await mintToken({
+          sub: userId, partner_id: partnerId, org_id: orgId, scope: 'mcp:read',
+          jti: `jti-${grantId}`, grant_id: grantId, client_id: 'shared-client',
+        });
+        const c = createContext({ Authorization: `Bearer ${token}` });
+        await bearerTokenAuthMiddleware(c, vi.fn());
+        contexts.push(c.get('apiKey'));
+      }
+      expect(contexts[0]).toMatchObject({ oauthGrantId: 'grant-a', mcpToolListMode: 'progressive' });
+      expect(contexts[1]).toMatchObject({ oauthGrantId: 'grant-b', mcpToolListMode: 'full' });
+      expect(contexts[2]).toMatchObject({ oauthGrantId: 'grant-c', mcpToolListMode: null });
+      const liveSelects = vi.mocked(db.select).mock.calls
+        .map((call) => call[0] as Record<string, unknown> | undefined)
+        .filter((selection) => selection && 'authEpoch' in selection);
+      expect(liveSelects).toHaveLength(3);
+      for (const selection of liveSelects) expect(selection).toHaveProperty('mcpToolListMode');
+    });
+
+    it('assertLiveOAuthUser reports it only for a live grant, on both claim paths', async () => {
+      for (const claims of [{ sub: userId, auth_epoch: 3 }, { sub: userId }]) {
+        dbState.liveUserRows = [{ id: userId, status: 'active', authEpoch: 3, grantActive: true, mcpDomains: null, mcpToolListMode: 'progressive' }];
+        await expect(assertLiveOAuthUser(claims, new Date(), { grantId: 'g' }))
+          .resolves.toEqual(expect.objectContaining({ ok: true, grantMcpToolListMode: 'progressive' }));
+        dbState.liveUserRows = [{ id: userId, status: 'active', authEpoch: 3, grantActive: false, mcpDomains: null, mcpToolListMode: 'progressive' }];
+        await expect(assertLiveOAuthUser(claims, new Date(), { grantId: 'g' }))
+          .resolves.toEqual(expect.objectContaining({ ok: true, grantActive: false, grantMcpToolListMode: undefined }));
+      }
+    });
+  });
+
   it('rejects a bearer without a durable Grant identifier', async () => {
     const token = await mintToken({
       sub: userId,
@@ -949,7 +986,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
   it('sets partner-scope API key context when org_id is null and resolves the partner org allowlist (M-B1)', async () => {
     // Defense-in-depth: partner-scope tokens used to pass `accessibleOrgIds: null`
-    // to withDbAccessContext, which downstream auth.orgCondition() interprets
+    // to withRequestDbAccessContext, which downstream auth.orgCondition() interprets
     // as "system, no filter". This regression test pins the new behavior:
     // we resolve the actual partner→org list (via partner_users + organizations
     // under system DB context) and pass it through.
@@ -986,7 +1023,7 @@ describe('bearerTokenAuthMiddleware', () => {
       createdBy: userId,
     });
     expect(c.get('apiKeyOrgId')).toBeUndefined();
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       {
         scope: 'partner',
         orgId: null,
@@ -1033,7 +1070,7 @@ describe('bearerTokenAuthMiddleware', () => {
       partnerId,
       oauthClientId: 'client-blocked-in-one-org',
     });
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [allowedOrg],
@@ -1069,7 +1106,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     expect(c.get('apiKey')).toMatchObject({ oauthClientId: cimdClientId });
     expect(collectPredicateFacts(dbState.wherePredicates[2]).params).toContain(cimdClientId);
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'partner', accessibleOrgIds: [allowedOrg] }),
       expect.any(Function),
     );
@@ -1078,7 +1115,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
   it('passes [] (not null) for partner-scope tokens whose partner has no orgs (M-B1)', async () => {
     // Edge case: a brand-new partner with no orgs. Resolver returns []. We
-    // MUST pass [] to withDbAccessContext — passing null would be the
+    // MUST pass [] to withRequestDbAccessContext — passing null would be the
     // historical "system, no filter" shape that defeats defense-in-depth.
     dbState.rows = [
       [{ orgAccess: 'all', orgIds: null }],
@@ -1097,7 +1134,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     await bearerTokenAuthMiddleware(c, next);
 
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [],
@@ -1125,7 +1162,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     await bearerTokenAuthMiddleware(c, next);
 
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [],
@@ -1152,7 +1189,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     await bearerTokenAuthMiddleware(c, next);
 
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [],
@@ -1162,7 +1199,7 @@ describe('bearerTokenAuthMiddleware', () => {
     );
   });
 
-  it('skips the ambient withDbAccessContext wrap when the MCP tenant-tool-call flag is set (org token)', async () => {
+  it('skips the ambient withRequestDbAccessContext wrap when the MCP tenant-tool-call flag is set (org token)', async () => {
     const token = await mintToken({
       sub: userId,
       partner_id: partnerId,
@@ -1176,7 +1213,7 @@ describe('bearerTokenAuthMiddleware', () => {
     await bearerTokenAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
-    expect(withDbAccessContext).not.toHaveBeenCalled();
+    expect(withRequestDbAccessContext).not.toHaveBeenCalled();
   });
 
   it('still wraps the ambient context for an ordinary org-token request (flag unset)', async () => {
@@ -1192,7 +1229,37 @@ describe('bearerTokenAuthMiddleware', () => {
     await bearerTokenAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
-    expect(withDbAccessContext).toHaveBeenCalledTimes(1);
+    expect(withRequestDbAccessContext).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the request-long wrap', false],
+    ['the MCP self-managed tool call (no wrap)', true],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, skip) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      const token = await mintToken({
+        sub: userId,
+        partner_id: partnerId,
+        org_id: orgId,
+        jti: `org-token-budget-${skip ? 'skip' : 'wrap'}-jti`,
+      });
+      const c = createContext({ Authorization: `Bearer ${token}` });
+      if (skip) c.set(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY, true);
+      let seen: number | undefined;
+      const next = vi.fn(async () => { seen = getRequestStatementBudgetMs(); });
+
+      await bearerTokenAuthMiddleware(c, next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(withRequestDbAccessContext).toHaveBeenCalledTimes(skip ? 0 : 1);
+      expect(seen).toBe(4321);
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 });
 
@@ -1252,5 +1319,28 @@ describe('OAUTH_AUTH_EPOCH_ENFORCE_AFTER parsing', () => {
         nodeEnv: 'test',
       }),
     ).toBeNull();
+  });
+});
+
+describe('legacy mcp:write warning', () => {
+  it('warns once per client and keeps the warned-client set bounded', async () => {
+    const mod = await import('./bearerTokenAuth');
+    const count = (mod as unknown as { _legacyMcpWriteWarnedClientCountForTests: () => number })
+      ._legacyMcpWriteWarnedClientCountForTests;
+    mod._resetLegacyMcpWriteWarningsForTests();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      mod.expandOAuthScopes(['mcp:write'], 'client-a');
+      mod.expandOAuthScopes(['mcp:write'], 'client-a');
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      for (let i = 0; i < 5_000; i += 1) {
+        mod.expandOAuthScopes(['mcp:write'], `client-${i}`);
+      }
+      expect(count()).toBeLessThanOrEqual(1_000);
+    } finally {
+      warnSpy.mockRestore();
+      mod._resetLegacyMcpWriteWarningsForTests();
+    }
   });
 });

@@ -8,6 +8,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { AlertTriangle, Loader2, Plug, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import RestrictedKeyNotice from "./RestrictedKeyNotice";
 import { mapKey } from "./unifiTypes";
 import type {
   ControllerSite,
@@ -200,6 +201,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
       <p className="mb-4 text-sm text-muted-foreground">
         {t("unifiIntegration.mapEachDiscoveredUniFiSiteToABreeze")}
       </p>
+      <RestrictedKeyNotice className="mb-4" />
 
       {!hostsComplete && (
         <div

@@ -18,6 +18,7 @@ import { PATCH_OUTCOME_TOOL_NAME, PATCH_TOOL_ALLOWLIST, patchToolAllowlist } fro
 import { AI_AGENT_RUN_PROFILES, AI_AGENT_SCHEDULE_KINDS } from '@breeze/shared';
 import { outcomeToolsForProfile } from './outcomeTools';
 import { RESEARCH_TOOL_ALLOWLIST, researchToolAllowlist } from './researchProfile';
+import { ticketWorkToolAllowlist } from './ticketWorkProfile';
 
 const FORBIDDEN = [
   'services/aiGuardrails.ts',
@@ -187,6 +188,14 @@ describe('every run profile and schedule kind has an arm in its switch', () => {
     expect(researchToolAllowlist(['run_script'])).toEqual([...RESEARCH_TOOL_ALLOWLIST, 'submit_suggestions']);
     for (const profile of AI_AGENT_RUN_PROFILES) {
       if (profile !== 'remediation_research') expect(outcomeToolsForProfile(profile) as string[], profile).not.toContain('submit_suggestions');
+    }
+  });
+
+  it('ticket_work owns exactly submit_ticket_findings, and it is the last entry of the ticket_work floor (#4176 W04)', () => {
+    expect(outcomeToolsForProfile('ticket_work')).toEqual(['submit_ticket_findings']);
+    expect(ticketWorkToolAllowlist(['run_script']).at(-1)).toBe('submit_ticket_findings');
+    for (const profile of AI_AGENT_RUN_PROFILES) {
+      if (profile !== 'ticket_work') expect(outcomeToolsForProfile(profile) as string[], profile).not.toContain('submit_ticket_findings');
     }
   });
 

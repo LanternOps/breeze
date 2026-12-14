@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../../db', () => ({ db: { select: vi.fn() } }));
-vi.mock('../unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 
 import { writeRouteAudit } from '../auditEvents';
 import type { UnifiCollectorAuthority, UnifiMappingSnapshot } from '../topology/unifiAuthority';

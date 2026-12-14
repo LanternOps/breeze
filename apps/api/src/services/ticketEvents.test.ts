@@ -16,7 +16,7 @@ vi.mock('./redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
 vi.mock('./sentry', () => ({ captureException: captureExceptionMock }));
 vi.mock('../db/schema', () => ({
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 
 import { emitTicketEvent, enqueueTicketEvent } from './ticketEvents';

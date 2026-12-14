@@ -16,7 +16,7 @@ vi.mock('../../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
 }));
 
-import { AI_AGENT_KINDS, type AgentToolCatalogDto, type AiAgentDto } from '@breeze/shared';
+import { AI_AGENT_KINDS, AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentToolCatalogDto, type AiAgentDto } from '@breeze/shared';
 import AgentCreateFlow from './AgentCreateFlow';
 import { fetchWithAuth } from '../../../stores/auth';
 import { buildAgentSaveBody, draftFrom } from './agentDraft';
@@ -95,10 +95,13 @@ function mockEndpoints(overrides: {
   createStatus?: number;
   createBody?: unknown;
   ceilingStatus?: number;
+  catalogStatus?: number;
 } = {}): void {
-  const { registry = [], roles = [{ id: 'r-1', name: 'Org Admin' }], rolesStatus = 200, preview, createStatus = 201, createBody, ceilingStatus = 200 } = overrides;
+  const { registry = [], roles = [{ id: 'r-1', name: 'Org Admin' }], rolesStatus = 200, preview, createStatus = 201, createBody, ceilingStatus = 200, catalogStatus = 200 } = overrides;
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-    if (url === '/ai/agents/tool-catalog') return Promise.resolve(json({ data: CATALOG }));
+    if (url === '/ai/agents/tool-catalog') {
+      return Promise.resolve(catalogStatus === 200 ? json({ data: CATALOG }) : json({ error: 'boom' }, false, catalogStatus));
+    }
     if (url.startsWith('/flows')) return Promise.resolve(json({ flows: flowsFixture, total: flowsFixture.length }));
     if (url.startsWith('/ai/agents/ceiling')) {
       return Promise.resolve(ceilingStatus === 200 ? json({ data: null }) : json({ error: 'boom' }, false, ceilingStatus));
@@ -186,10 +189,11 @@ describe('AgentCreateFlow — header, footer and cancel', () => {
 });
 
 describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
-  it('agent picker lists a manual flow and not a schedule flow', async () => {
+  it('agent picker lists a Tier-1 manual flow, and not a schedule flow or a flow an agent cannot start (#13208)', async () => {
     flowsFixture = [
-      { id: 'f1', slug: 'restart-spooler', name: 'Restart spooler', status: 'enabled', effectiveTier: 3, triggerType: 'manual' },
-      { id: 'f2', slug: 'nightly', name: 'Nightly', status: 'enabled', effectiveTier: 3, triggerType: 'schedule' },
+      { id: 'f1', slug: 'restart-spooler', name: 'Restart spooler', status: 'enabled', effectiveTier: 1, triggerType: 'manual' },
+      { id: 'f2', slug: 'nightly', name: 'Nightly', status: 'enabled', effectiveTier: 1, triggerType: 'schedule' },
+      { id: 'f3', slug: 'wipe', name: 'Wipe', status: 'enabled', effectiveTier: 3, triggerType: 'manual' },
     ];
     mockEndpoints();
     renderFlow();
@@ -199,6 +203,7 @@ describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
     fireEvent.click(await screen.findByTestId('capability-toggle-automations_reports'));
     expect(await screen.findByTestId('operation-row-flow__restart-spooler')).toBeInTheDocument();
     expect(screen.queryByTestId('operation-row-flow__nightly')).toBeNull();
+    expect(screen.queryByTestId('operation-row-flow__wipe')).toBeNull();
   });
 });
 
@@ -279,7 +284,7 @@ describe('AgentCreateFlow — step navigation persists state', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('agent-summary-card');
 
@@ -347,7 +352,7 @@ describe('AgentCreateFlow — recipients (#5048 QA)', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
   }
 
   it('marks a role with no active members so the operator is not steered into an unreachable recipient', async () => {
@@ -378,7 +383,7 @@ describe('AgentCreateFlow — recipients (#5048 QA)', () => {
     // move never clears issues — #5064 review). The card arrives after the
     // debounced preview, so wait for its Edit link rather than assume it.
     fireEvent.click(await screen.findByTestId('agent-summary-row-approvers-edit', {}, { timeout: 2000 }));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     expect(screen.getByTestId('ai-agent-issues').textContent).toMatch(/no active members/i);
   });
 });
@@ -391,7 +396,7 @@ describe('AgentCreateFlow — forward jumps (#5064 review)', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('agent-summary-card');
 
@@ -521,7 +526,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
   }
 
   it('says roles could not be loaded rather than claiming none exist', async () => {
@@ -541,14 +546,17 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     renderFlow();
     await advanceToSafety();
 
-    fireEvent.change(screen.getByTestId('ai-agent-limit-devices'), { target: { value: '' } });
-    expect(screen.getByTestId('ai-agent-limit-devices')).toHaveValue(1); // this field's min
+    fireEvent.change(screen.getByTestId('ai-agent-limit-runs'), { target: { value: '' } });
+    expect(screen.getByTestId('ai-agent-limit-runs')).toHaveValue(1); // this field's min
+    expect(screen.queryByTestId('ai-agent-limit-devices')).toBeNull(); // #12955: no dead input
 
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
 
-    const limits = () => postBody().limits as { maxDevicesPerRun: number };
-    await waitFor(() => expect(limits().maxDevicesPerRun).toBeTypeOf('number'));
+    const limits = () => postBody().limits as { maxRunsPerHour: number; maxDevicesPerRun: number };
+    await waitFor(() => expect(limits().maxRunsPerHour).toBeTypeOf('number'));
+    expect(limits().maxRunsPerHour).toBe(1);
+    // #12955: the input is gone but the web still sends the stored value.
     expect(limits().maxDevicesPerRun).toBe(1);
   });
 
@@ -563,7 +571,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
 
     expect(screen.queryByTestId('ai-agent-policy-decide')).toBeNull();
     expect(screen.queryByTestId('ai-agent-supervised-keys-grant-only-hint')).toBeNull();
@@ -582,7 +590,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
 
     expect(await screen.findByTestId('ai-agent-scripts-ceiling-unavailable')).toBeInTheDocument();
   });
@@ -604,7 +612,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
 
     expect(screen.queryByTestId('ai-agent-policy-keys-details')).toBeNull();
     expect(screen.getByTestId('ai-agent-policy-decide')).toBeInTheDocument();
@@ -642,7 +650,7 @@ describe('AgentCreateFlow — Create posts the same body buildAgentSaveBody woul
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
 
@@ -661,7 +669,7 @@ describe('AgentCreateFlow — review step preview and onCreated', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
   }
 
@@ -752,5 +760,38 @@ describe('AgentCreateFlow — research override (W2)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/ai/agents' && (init as RequestInit | undefined)?.method === 'POST')).toBe(true));
     expect(Object.keys(postBody()).sort()).toEqual(['enabled', 'kind', 'limits', 'mode', 'name', 'orgId', 'ownerScope']);
     expect(postBody()).toMatchObject({ kind: 'research', ownerScope: 'organization', mode: 'act' });
+  });
+});
+
+// #13113 — the create flow reads a save refusal through the same mapping as
+// the edit drawer. The picker cannot build a list over the cap, so the one way
+// a create sends one is the plain-text fallback shown when the catalog fails.
+describe('AgentCreateFlow — tool permission cap (#13113)', () => {
+  it('renders the cap sentence, not the zod text, when the server refuses the list', async () => {
+    const MAX = AI_AGENT_TOOL_ALLOWLIST_MAX;
+    const zodTooBig = `Too big: expected array to have <=${MAX} items`;
+    mockEndpoints({
+      catalogStatus: 500,
+      createStatus: 400,
+      createBody: {
+        error: `toolAllowlist: ${zodTooBig}`,
+        details: { formErrors: [], fieldErrors: { toolAllowlist: [zodTooBig] } },
+      },
+    });
+    renderFlow();
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Triage bot' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    const lines = Array.from({ length: MAX + 1 }, (_, i) => `tool_${i}`).join('\n');
+    fireEvent.change(await screen.findByTestId('ai-agent-toolallowlist'), { target: { value: lines } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    await screen.findByTestId('ai-agent-limit-runs');
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
+
+    expect(await screen.findByTestId('ai-agent-issues')).toHaveTextContent(
+      `This agent can have at most ${MAX} tool permissions. You selected ${MAX + 1}. Untick capabilities this agent doesn't need.`,
+    );
+    expect((postBody().toolAllowlist as string[]).length).toBe(MAX + 1);
+    expect(screen.queryByText(/Too big/)).toBeNull();
   });
 });

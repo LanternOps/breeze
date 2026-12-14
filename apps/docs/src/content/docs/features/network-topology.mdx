@@ -4,6 +4,9 @@ description: Explore a site's measured physical and logical network, see the evi
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="topology_map" />
 
 The Network Topology Explorer builds on the per-site [Site Map](/features/discovery/#site-map). The Site Map shows a logical picture of a site. The explorer adds:
 
@@ -145,7 +148,7 @@ From UniFi controllers:
 - The device and client lists, each client's uplink device, and whether the client is wired, wireless or connected over VPN/Teleport.
 - Per-port link state and negotiated speed. This data feeds link health when **Interface health** is on.
 
-UniFi doesn't provide PoE state or per-port traffic rates, and Breeze doesn't show them. For port traffic, turn on [port measurement](#port-measurement) over SNMP.
+UniFi doesn't provide per-port traffic rates, and Breeze doesn't show them. For port traffic, turn on [port measurement](#port-measurement) over SNMP. Per-port PoE state from UniFi appears in the UniFi integration's **Deep telemetry** card, not in the topology view.
 
 ### How connections are classified
 
@@ -275,24 +278,12 @@ An active measurement shows as **Measuring**. It changes to **Blocked**, with th
 
 - the measurement expires;
 - the collector moves or is removed;
+- the device's discovered address changes, or the device loses it;
 - the credentials or the polled port's identity change;
 - your permissions change;
 - **Interface health** is turned off.
 
 Only one measurement is active per device address. Turning on a new one replaces the previous one. A blocked measurement doesn't restart by itself. To resume, turn it on again.
-
----
-
-## WAN and circuits on an asset
-
-A device's **Overview** tab and a discovered network asset's detail page have a **WAN and circuit** card. For each circuit recorded against the asset that you can see, it shows the provider, circuit ID, bandwidth, service type, administrative status (Active, Planned, Suspended or Disconnected), the sites the circuit serves, and the termination site. A circuit whose termination is on an interface that has since been retired shows **Termination needs reassociation**. If no circuit is recorded, or none is visible to you, the card says so.
-
-With `topology:read` on the asset's site, the card also lists the asset's interfaces, with a **WAN** badge on those marked as WAN. To change the WAN role:
-
-1. Find the interface in the card's **Interfaces** list.
-2. Click **Mark as WAN**, or **Clear WAN** and confirm.
-
-Changing the role needs `topology:write` on the site, `devices:write` and an MFA-verified session. Retired interfaces can't be changed, and an interface with an active circuit termination can't be cleared until the termination is moved or removed.
 
 ---
 
@@ -363,6 +354,8 @@ Select a device or connection and click **Diagnose** to run a check from an agen
 | **Routed path trace** | An ICMP traceroute toward the observed gateway, or toward the configured target. |
 
 Every check except **Reported gateway** needs **Allow checks against explicitly configured outbound targets** to be on in the site's **Configuration** panel, with targets configured there. Choose an address family (IPv4, IPv6, or both, which runs two checks) and an eligible origin, then click **Run diagnostic**. Results stream back step by step, and you can **Stop** a run in progress.
+
+Every check runs on behalf of the person who started it. Before the command goes to the agent, and again before its result is published, Breeze checks that this person is still signed in with the same access. If they were signed out or lost a permission before the command was sent, the run is cancelled and nothing reaches the agent. If that happens after it was sent, the result is kept as history but not published.
 
 ### Traceroute limits
 
@@ -498,7 +491,7 @@ These tools only work with an API key restricted to **exactly one site**. Organi
 - **UniFi uplinks are attachments, never cables.** Controllers report the uplink device's port but not the local port, so Breeze can't prove both ends. Wired clients are attachments on the reported uplink port. Wireless clients are direct associations, and VPN/Teleport clients are remote-access associations.
 - **UniFi-to-inventory matching is only as fresh as the last UniFi poll.** Controller devices are matched to Breeze devices by the agent-reported network adapter MAC addresses at the same site.
 - **Unbound endpoint nodes persist.** Neighbour devices Breeze couldn't match to inventory stay in the data after their connections are withdrawn. They're hidden with their connections, not deleted.
-- **No PoE state or per-port rates from UniFi.** For port traffic, use SNMP port measurement.
+- **No per-port rates from UniFi, and no UniFi PoE state in the topology view.** For port traffic, use SNMP port measurement. UniFi PoE state is in the UniFi **Deep telemetry** card.
 - **An interrupted collection is retried whole.** If a device's report fails to upload, nothing from that attempt is kept, and the gap appears in the coverage panel.
 - **No editors yet for manual cables, monitoring policies or templates.** Use the API or configuration templates.
 - **Observed location is only as good as the declared networks.** A site that declares nothing gets no visitors or suggestions. A site needs at least one correctly assigned device reporting each of its declared networks before that network can identify it. Proxy ARP, virtual router MACs (VRRP/HSRP), cloned router configurations and spoofing can produce misleading matches, so Breeze never calls a match verified.
@@ -527,14 +520,6 @@ All paths are under `/topology/sites/:siteId`. The Site Map endpoints are listed
 | GET | `/changes` | Recent changes (a window of up to 24 hours) |
 | POST | `/diagnostic-runs` | Start a diagnostic, including `trace_route` with `{trace: {maxHops, probesPerHop}}` |
 | GET | `/presence` | Observed location for the site: its devices not on its own networks, visitors from other sites and wrong-site suggestions. Filtered to the sites you can access; `authority: false` (presentation only) |
-
-WAN and circuit card endpoints:
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/devices/:id/circuits` | Circuits and interfaces for a device. Interfaces are returned only with `topology:read` on the site (`capabilities.interfacesVisible`); `capabilities.wanRoleWritable` reports whether the caller may change the WAN role. Up to 1,000 interfaces (`interfacesTruncated`) |
-| GET | `/discovery/assets/:id/circuits` | The same for a discovered asset |
-| PATCH | `/topology/interfaces/:id/role` | Set or clear the WAN role: `{role: 'wan' \| null}`. Requires MFA |
 
 Device endpoints used by wrong-site suggestions (under `/devices/:id`, `devices:write` and MFA):
 

@@ -17,12 +17,12 @@
     "dashboard": "Dashboard",
     "devices": "Devices & Assets",
     "alerts": "Alerts",
-    "approvals": "Approvals",
+    "approvals": "Action approvals",
     "pendingApprovals": "{{count}} pending approvals",
     "pendingApprovals_one": "{{count}} pending approval",
     "pendingApprovals_other": "{{count}} pending approvals",
     "tickets": "Tickets",
-    "incidents": "Security Incidents",
+    "incidents": "Security Response",
     "remoteAccess": "Remote Access",
     "scripts": "Scripts",
     "patches": "Patches",
@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Network",
+    "printers": "Printers",
     "jobs": "Jobs",
     "flows": "Flows",
     "previewTag": "Preview",
@@ -72,7 +73,6 @@
     "aiAgents": "AI Agents",
     "customFields": "Custom Fields",
     "variables": "Variables",
-    "savedFilters": "Saved Filters",
     "moreSettings": "More settings",
     "users": "Users",
     "roles": "Roles",
@@ -99,7 +99,7 @@
     "softwareInventory": "Software Inventory",
     "softwarePolicies": "Software Policies",
     "securityOverview": "Overview",
-    "aiRisk": "AI Risk",
+    "aiRisk": "AI governance",
     "deviceBackup": "Device Backup",
     "sectionServiceDesk": "Service Desk",
     "serviceManagement": "Service Management",
@@ -108,6 +108,7 @@
     "securityScans": "IOC Scans",
     "system": "System",
     "monitorConversion": "Monitor Conversion",
+    "previewFeatures": "Preview Features",
     "timeSync": "Time Sync",
     "aiModels": "AI Models",
     "autopay": "Autopay",
@@ -115,7 +116,7 @@
     "ticketsIncidents": "Incidents",
     "ticketsServiceRequests": "Service Requests",
     "ticketsProblems": "Problems",
-    "ticketsChanges": "Changes",
+    "ticketsChanges": "Change Requests",
     "endpointMessages": "Messages",
     "securityDetectionRules": "Detection Rules",
     "planAndFeatures": "Plan & features",
@@ -240,10 +241,6 @@
     },
     "help": "Help",
     "more": "More",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "This feature is in early access. Functionality may change, and some operations may not work as expected. Not recommended for production use without testing."
-    },
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",
@@ -273,6 +270,12 @@
       "searchPlaceholder": "Search time zones…",
       "noResults": "No matching time zones",
       "invalidStored": "“{{value}}” is not a recognized time zone. Pick one from the list — this setting cannot be saved until you do."
+    },
+    "sortableTh": {
+      "ascending": "Ascending",
+      "descending": "Descending",
+      "sortBy": "Sort by {{label}}",
+      "sortByWithDirection": "Sort by {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -497,28 +500,6 @@
       "any": "Any (OR)",
       "remove": "Remove group"
     },
-    "saved": {
-      "title": "Saved Filters",
-      "edit": "Edit Filter",
-      "create": "Create Filter",
-      "new": "New Filter",
-      "nameRequired": "Name is required",
-      "namePlaceholder": "e.g., Windows Servers",
-      "description": "Description (optional)",
-      "descriptionPlaceholder": "Describe what this filter matches",
-      "conditions": "Conditions",
-      "saveChanges": "Save Changes",
-      "search": "Search filters…",
-      "noMatches": "No filters match your search",
-      "empty": "No saved filters yet. Create one to reuse across groups and deployments.",
-      "createFirst": "Create your first filter",
-      "created": "Created {{date}}",
-      "deleteConfirm": "Delete this filter?",
-      "duplicate": "Duplicate",
-      "saveFailed": "Couldn't save the filter",
-      "deleteFailed": "Couldn't delete the filter",
-      "ownerOrgHint": "Saved filters belong to one organization. Choose which one owns this filter."
-    },
     "targets": {
       "modes": {
         "all": "All Devices",
@@ -534,10 +515,10 @@
       "selectedGroups": "{{count}} groups selected",
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
-      "loadSaved": "Load saved filter:",
-      "select": "Select",
       "dynamic": "Dynamic",
-      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}})."
+      "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
+      "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
+      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
     },
     "preview": {
       "title": "Matching Devices",
@@ -599,6 +580,30 @@
       },
       "softwareName": "Software name",
       "softwareVersion": "Software version"
+    },
+    "groupExecution": {
+      "skip": "Scripts, automations and software deployments will skip this group.",
+      "skipFields": "Scripts, automations and software deployments will skip this group: its rule uses {{fields}}, which the device reports itself.",
+      "skipFieldsReferenced": "Scripts, automations and software deployments will skip this group: a group its rules reference uses {{fields}}, which the device reports itself.",
+      "reasons": {
+        "unavailable": "This group could not be resolved: it no longer exists or is not visible here.",
+        "unavailableReferenced": "A group this group's rules reference could not be resolved: it no longer exists or is not in the same organization. Remove the reference, or point it at a group of the same organization.",
+        "unavailableUnnamed": "This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.",
+        "cycle": "This group's rules reference groups in a chain that leads back to one of them. Remove one of the references.",
+        "limit": "This group's rules reference more device groups, directly or through other groups, than a target may. Reduce how deeply groups reference each other.",
+        "unexplainedMembers": "This group holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unexplainedMembersReferenced": "A group this group's rules reference holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unreadableRules": "This group's rules cannot be read. Open the group and save its rules again.",
+        "unreadableRulesReferenced": "The rules of a group this group references cannot be read. Open that group and save its rules again."
+      },
+      "policy": {
+        "fields": "This group's rule uses {{fields}}, which the device reports itself.",
+        "fieldsReferenced": "A group this group's rules reference uses {{fields}}, which the device reports itself.",
+        "skips_one": "{{features}} will skip this group.",
+        "skips_other": "{{features}} will skip this group.",
+        "applies_one": "{{features}} still applies.",
+        "applies_other": "{{features}} still apply."
+      }
     }
   },
   "account": {
@@ -700,7 +705,6 @@
   "layout": {
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
-    "redirectingToLogin": "Redirecting to login…",
     "scope": {
       "catalogLine": "Catalog — same for every organization",
       "fleetLine": "Showing all organizations · {{count}}",
@@ -724,7 +728,8 @@
         "switched": "Switched to {{name}}",
         "linkedOrgUnavailable": "The linked organization is not available. Showing your current selection instead."
       },
-      "fleetView": "Fleet view · {{count}} organizations",
+      "fleetView_one": "Fleet view · {{count}} organization",
+      "fleetView_other": "Fleet view · {{count}} organizations",
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",
@@ -752,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Help and docs",
+      "ticketReply": "Ticket reply",
       "helpTitle": "Help & Docs (Cmd+Shift+H)",
       "theme": "Theme",
       "themeOptions": {
@@ -831,6 +837,9 @@
       "partnerWide": "Partner-wide"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Open"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} unread",
       "ariaUnread_one": "Notifications, {{count}} unread",
@@ -1259,11 +1268,7 @@
         "sections": {
           "basicInformation": "Basic Information",
           "connectionDetails": "Connection Details",
-          "credentials": "Credentials",
-          "syncSettings": "Ticket Sync"
-        },
-        "sync": {
-          "unavailable": "Ticket sync is not available yet. Connections can be tested and used to import companies as organizations; no ticket data moves between Breeze and your PSA."
+          "credentials": "Credentials"
         },
         "testDirtyHint": "Save first — Test checks the stored credentials, not your unsaved edits.",
         "validation": {
@@ -1351,7 +1356,7 @@
           "successTitle": "Connection successful",
           "testing": "Testing {{name}}",
           "title": "Connection Test Result",
-          "verifyHelp": "Verify the credentials and API permissions for this connection."
+          "verifyHelp": "Check this connection's server address, credentials and API permissions."
         },
         "title": "PSA Integrations"
       },
@@ -2396,7 +2401,7 @@
         },
         "loading": "Loading incidents...",
         "tryAgain": "Try again",
-        "title": "Security Incidents",
+        "title": "Security Response",
         "description": "Tracked incidents and EDR findings across your organizations.",
         "filters": {
           "tracked": "Tracked",
@@ -2420,6 +2425,8 @@
           "closed": "closed"
         },
         "viewInSource": "View in {{source}}",
+        "disconnectedIntegration": "Disconnected integration",
+        "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
         "promoteFromEdr": "Promote from the EDR view",
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
         "previous": "Previous",
@@ -2524,7 +2531,8 @@
         "errors": {
           "requestFailed": "Request failed ({{status}})",
           "submissionFailed": "Submission failed ({{status}})",
-          "network": "Network error"
+          "network": "Network error",
+          "notThisBrowser": "This authorization request can't be completed in this browser. It was started in another browser, was replaced by a newer request started in this browser, or the session it was started in has ended or changed. Start the connection again from this browser."
         },
         "loading": "Loading authorization request…",
         "signInTitle": "Sign in to continue",
@@ -2548,6 +2556,8 @@
         "approving": "Approving…",
         "approve": "Approve",
         "deny": "Deny",
+        "mfaNextStep": "To approve, sign in again with your second factor, or set one up first:",
+        "mfaSetupAction": "Set up a second factor",
         "revokeHint": "You can revoke this access anytime from Settings → Connected apps.",
         "scopeIntro": "This will allow the app to:",
         "scopes": {
@@ -2863,6 +2873,27 @@
         "admin": "Administration",
         "ai": "AI agents"
       }
+    },
+    "mcpToolListMode": {
+      "label": "MCP tool list",
+      "inherit": "Inherit (deployment default: {{mode}})",
+      "full": "Full",
+      "progressive": "Progressive",
+      "mixed": "Multiple values",
+      "effective": "Shown now: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Will show: {{mode}} — {{source}}",
+      "sourceKey": "set on this key",
+      "sourceConnection": "set on this connection",
+      "sourceDeploymentDefault": "deployment default",
+      "hint": "Full lists every tool. Progressive lists a small core plus tool search, for clients that have no tool search of their own. It changes what is listed, never what is allowed.",
+      "perKey": "Set per key. Organizations cannot override it.",
+      "perConnection": "Set per connection. Organizations cannot override it.",
+      "allConnections": "Applies to all of your active connections to this app, across all partners.",
+      "mixedHelp": "Your connections to this app have different values. Choose one to apply to all of them.",
+      "save": "Save tool list",
+      "saving": "Saving…",
+      "saved": "MCP tool list saved",
+      "saveFailed": "Could not save the MCP tool list"
     }
   },
   "whatsNew": {
@@ -2969,5 +3000,92 @@
   "featureLock": {
     "lockedLabel": "Locked",
     "upgrade": "See plans"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Select all on this page",
+      "selectRow": "Select {{name}}",
+      "selectAllMatching": "Select all {{formatted}} matching",
+      "selectAllMatching_one": "Select the {{formatted}} matching row",
+      "selectAllMatching_other": "Select all {{formatted}} matching",
+      "pageSelected": "All {{formatted}} on this page are selected.",
+      "pageSelected_one": "The {{formatted}} row on this page is selected.",
+      "pageSelected_other": "All {{formatted}} on this page are selected.",
+      "clear": "Clear selection",
+      "announceSelected": "{{formatted}} selected",
+      "announceSelected_one": "{{formatted}} selected",
+      "announceSelected_other": "{{formatted}} selected",
+      "announceAllMatching": "All {{formatted}} matching selected",
+      "announceCleared": "Selection cleared because the filter changed"
+    },
+    "bulk": {
+      "toolbarLabel": "Bulk actions",
+      "more": "More bulk actions",
+      "overCap": "{{action}} takes up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "belowMin": "{{action}} needs at least {{min}} eligible.",
+      "noneEligible": "{{action}} does not apply to any selected row.",
+      "skipped": "{{skipped}} of {{selected}} selected will be skipped.",
+      "mixedOrg": "The selection spans more than one organization.",
+      "unavailable": "Bulk actions are unavailable until the list loads.",
+      "counting": "Counting eligible rows…",
+      "countFailed": "The eligible count could not be loaded. Clear the selection and choose it again."
+    },
+    "row": {
+      "actionsHeader": "Row actions",
+      "menuLabel": "Actions for {{name}}"
+    },
+    "columns": {
+      "trigger": "Columns",
+      "title": "Columns",
+      "searchLabel": "Filter columns",
+      "searchPlaceholder": "Filter columns…",
+      "noMatches": "No columns match “{{query}}”",
+      "shown": "Shown, in order",
+      "hidden": "Hidden",
+      "showColumn": "Show {{column}}",
+      "hideColumn": "Hide {{column}}",
+      "alwaysShown": "Always shown",
+      "moveUp": "Move {{column}} up",
+      "moveDown": "Move {{column}} down",
+      "reset": "Reset to defaults"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Rows per page"
+    },
+    "states": {
+      "loading": "Loading…",
+      "emptyTitle": "Nothing here yet",
+      "noMatchTitle": "No results match",
+      "noMatchDescription": "Try a different filter or search.",
+      "clearFilters": "Clear filters",
+      "errorTitle": "The list could not be loaded",
+      "retry": "Retry",
+      "timeoutTitle": "The list took too long to load",
+      "timeoutDescription": "Narrow the filter or retry.",
+      "orgRequiredTitle": "Choose an organization",
+      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+    },
+    "sort": {
+      "label": "Sort by",
+      "none": "Default order",
+      "optionAsc": "{{column}}, ascending",
+      "optionDesc": "{{column}}, descending",
+      "refused": "This list can't be sorted that way here, so it is shown in its default order."
+    },
+    "preset": {
+      "locked": "This filter is part of the list and cannot be removed."
+    },
+    "preferences": {
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+    },
+    "actionFailed": "The action could not be completed."
   }
 }

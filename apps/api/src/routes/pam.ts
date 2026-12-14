@@ -24,7 +24,7 @@ import { SQL, and, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'driz
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
-import { db, runAfterDbContextExit } from '../db';
+import { db, runAfterDbContextExit, withDbTransaction } from '../db';
 import {
   authenticatorDevices,
   deviceOwnershipEpochClosures,
@@ -42,6 +42,7 @@ import {
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
+import { remediationApprovalDisplay, remediationApprovalLiveMatch } from '../services/remediationApprovalBinding';
 import { writeAuditEvent } from '../services/auditEvents';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { publishEvent, type EventType } from '../services/eventBus';
@@ -69,6 +70,7 @@ import {
   validateRuleShape,
 } from '../services/pamPolicySchemas';
 import { assertApprovalAssurance, StepUpRequiredError, ReauthRequiredError } from '../services/authenticatorAssurance';
+import { stepUpRequiredBody } from '../services/stepUpRequiredBody';
 import { generateApprovalAssertionOptions } from '../services/approverWebAuthn';
 import { requireCurrentPasswordStepUp, requireFreshMfaStepUp } from './auth/helpers';
 import {
@@ -86,7 +88,7 @@ import {
 import { enqueuePamRequestNotify } from '../services/pamRequestNotify';
 import { resolvePamTechnicianName } from '../services/pamTechnicianName';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
 /**
  * Thrown inside the respond transaction when an ai_tool_action elevation is
@@ -335,6 +337,20 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       .where(where),
   ]);
 
+  // For a remediation request that can still be decided or used: whether it
+  // still matches the live suggestion, script and variables. Sequential (a few
+  // rows at most per page); a failed check reports "unknown", never an error.
+  const matchesCurrent = new Map<string, boolean | null>();
+  for (const r of rows) {
+    if (!REMEDIATION_LIVE_CHECK_STATUSES.has(r.request.status) || !remediationApprovalDisplay(r.request.metadata)) continue;
+    try {
+      matchesCurrent.set(r.request.id, await withDbTransaction(() => remediationApprovalLiveMatch(r.request.metadata, r.request.orgId)));
+    } catch (err) {
+      console.error('[PAM] remediation approval match check failed:', err);
+      matchesCurrent.set(r.request.id, null);
+    }
+  }
+
   return c.json({
     success: true,
     requests: rows.map((r) => {
@@ -367,11 +383,21 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
         // command-line / parent-image criterion (uac_intercept captures both).
         commandLine: typeof meta.command_line === 'string' ? meta.command_line : null,
         parentImage: typeof meta.parent_image === 'string' ? meta.parent_image : null,
+        // What a remediation approval covers (device, script or built-in
+        // action, run-as account, parameters, variable versions), as recorded
+        // when approval was requested, so the approver sees it.
+        remediationApproval: remediationApprovalDisplay(meta),
+        // false: the suggestion, its script or a value it reads changed since
+        // the request was made; approving it would not let it run.
+        remediationApprovalMatchesCurrent: matchesCurrent.get(r.request.id) ?? null,
       };
     }),
     pagination: { page, limit, total: countRows[0]?.total ?? 0 },
   });
 });
+
+/** Remediation requests whose live match is shown: those that can still be decided or used. */
+const REMEDIATION_LIVE_CHECK_STATUSES: ReadonlySet<string> = new Set(['pending', 'approved', 'auto_approved']);
 
 // ============================================================
 // Elevation requests — active
@@ -663,6 +689,8 @@ pamRoutes.post(
             riskTier: elevationRiskTierToName(row.riskTier),
             proof: body.proof,
             partnerId: auth.partnerId ?? null,
+            // The elevation's org: its owning partner's policy applies too.
+            rowOrgIds: [row.orgId],
             decision: body.decision === 'approve' ? 'approved' : 'denied',
             reauthVerified,
           });
@@ -779,7 +807,7 @@ pamRoutes.post(
       if (err instanceof StepUpRequiredError) {
         // Phase 4: an enforcing policy requires a higher assurance than this
         // approve achieved. Only ever thrown for an approve — a deny is exempt.
-        return c.json({ success: false, error: 'step_up_required', requiredLevel: err.requiredLevel }, 403);
+        return c.json({ success: false, ...stepUpRequiredBody(err) }, 403);
       }
       if (err instanceof ReauthRequiredError) {
         // Critical (L4) approve with a valid signature but no fresh re-auth —
@@ -1102,9 +1130,11 @@ pamRoutes.post('/rules', requirePamManagePolicy, requireMfa(), zValidator('json'
   if (!resolvedOrg.orgId) {
     return c.json({ error: resolvedOrg.error ?? 'Organization resolution failed' }, 400);
   }
-  // canAccessOrg is true for system scope: the holding org is never a target.
-  if (await isHoldingOrg(resolvedOrg.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+  // Neither Breeze-managed org is a target: canAccessOrg is true for the
+  // holding org under system scope, and the Quick Support org is in every
+  // partner member's accessible set.
+  const managedOrg = await managedOrgRefusal(resolvedOrg.orgId);
+  if (managedOrg) return c.json(managedOrg, 409);
   // Site axis is app-layer-only for pam_rules (RLS Shape-1 org-only). A
   // site-restricted tech must not author org-wide (siteId null → '') or
   // other-site rules. Unrestricted callers (no allowedSiteIds) keep org-wide
@@ -1313,6 +1343,8 @@ pamRoutes.patch('/rules/:id', requirePamManagePolicy, requireMfa(), zValidator('
   if (!existing || !auth.canAccessOrg(existing.orgId)) {
     return c.json({ error: 'Rule not found' }, 404);
   }
+  const managedOrg = await managedOrgRefusal(existing.orgId);
+  if (managedOrg) return c.json(managedOrg, 409);
 
   // §6B re-approval of a legacy auto_approve rule quarantined by the
   // 2026-10-15-150200 migration (verdict forced to require_approval,
@@ -1439,8 +1471,10 @@ pamRoutes.get('/config', requirePamRead, async (c) => {
   if (!resolvedOrg.orgId) {
     return c.json({ error: resolvedOrg.error ?? 'Organization resolution failed' }, 400);
   }
-  // canAccessOrg is true for system scope: the holding org is never a target.
-  if (await isHoldingOrg(resolvedOrg.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+  // A read: only the holding org is refused (canAccessOrg is true for it under
+  // system scope). The Quick Support org's settings stay readable; writing
+  // them is refused below.
+  if ((await managedOrgRefusal(resolvedOrg.orgId)) === PROTECTED_ORG_ERROR) return c.json(PROTECTED_ORG_ERROR, 409);
   const [cfg] = await db
     .select()
     .from(pamOrgConfig)
@@ -1473,8 +1507,11 @@ pamRoutes.put(
     if (!resolvedOrg.orgId) {
       return c.json({ error: resolvedOrg.error ?? 'Organization resolution failed' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(resolvedOrg.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(resolvedOrg.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const [saved] = await db
       .insert(pamOrgConfig)
       .values({
@@ -1540,8 +1577,11 @@ pamRoutes.post(
     if (!resolvedOrg.orgId) {
       return c.json({ error: resolvedOrg.error ?? 'Organization resolution failed' }, 400);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(resolvedOrg.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(resolvedOrg.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const [created] = await db
       .insert(pamSignerGroups)
       .values({
@@ -1591,6 +1631,8 @@ pamRoutes.patch(
     if (!existing || !auth.canAccessOrg(existing.orgId)) {
       return c.json({ error: 'Signer group not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(existing.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const [updated] = await db
       .update(pamSignerGroups)
       .set({

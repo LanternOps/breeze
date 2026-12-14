@@ -156,7 +156,7 @@ describe('DeviceGroupsPage bulk run-script (#3429)', () => {
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'warning',
-          message: expect.stringMatching(/1 of 3.*os_incompatible.*site_access_denied/),
+          message: expect.stringMatching(/1 of 3.*not compatible with this device's operating system.*access to this device's site/),
         }),
       ),
     );
@@ -179,7 +179,7 @@ describe('DeviceGroupsPage bulk run-script (#3429)', () => {
 
     await openBulkScriptAndRun();
 
-    expect(await screen.findByText(/not queued on any device \(script_org_mismatch\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/not queued on any device \(This script belongs to a different organization than the device\)/)).toBeInTheDocument();
     expect(mockToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.getByRole('heading', { name: /run script on groups/i })).toBeInTheDocument();
   });

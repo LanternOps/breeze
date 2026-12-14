@@ -15,6 +15,9 @@ export type SsoProvider = {
   // Set for partner-wide providers used for technician login (#2183). When
   // present, the row shows a "Partner" badge.
   partnerId?: string | null;
+  // Which callback address the provider's sign-ins return to. 'shared' marks a
+  // provider created before per-provider redirect URIs that has not switched.
+  redirectUriMode?: 'shared' | 'per_provider';
 };
 
 type SsoProviderListProps = {
@@ -171,6 +174,13 @@ export default function SsoProviderList({
                             data-testid="sso-provider-partner-badge"
                           >
                             {t('ssoProviderList.partner')}</span>
+                        )}
+                        {provider.redirectUriMode === 'shared' && (
+                          <span
+                            className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            data-testid="sso-provider-shared-callback-badge"
+                          >
+                            {t('ssoCallbackAddress.sharedBadge')}</span>
                         )}
                       </div>
                     </td>

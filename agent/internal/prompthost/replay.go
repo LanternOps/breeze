@@ -21,8 +21,12 @@ func rendererServes(r RendererSession, o Owner) bool {
 //     lease; a copy on another renderer (the native fallback) is fenced first;
 //   - nothing is activated: every replay is no_activate, and all but the
 //     oldest pending decision are replayed list-only, so at most one decision
-//     surface comes back. An indicator stays an indicator (it is a pill, not
-//     a card, and never a decision).
+//     surface comes back. An informational prompt (a notice) never takes
+//     that slot from a prompt that needs an answer: one the person already
+//     saw is listed, and of those nobody has seen only the newest is
+//     restored, so a replay is never a burst of notices (#12794). An
+//     indicator stays an indicator (it is a pill, not a card, and never a
+//     decision).
 //
 // Called with mu held; finished entries are replayed by
 // replayFinishedEntries, which reads the inbox outside the lock.
@@ -33,6 +37,7 @@ func (h *Host) replay(r RendererSession, now time.Time, ob *outbox) {
 		c   Choice
 	}
 	var moves []move
+	h.reclaimSameKey(r)
 	for _, rec := range h.sortedRecords() {
 		if !rec.lingerUntil.IsZero() || rec.neverReask() {
 			continue // a NeverReask prompt stays where it was drawn
@@ -48,12 +53,23 @@ func (h *Host) replay(r RendererSession, now time.Time, ob *outbox) {
 			moves = append(moves, move{rec, pl, c})
 		}
 	}
+	// The newest notice nobody has seen (moves are oldest first).
+	newestUnseen := -1
+	for i, m := range moves {
+		if m.rec.informational() && !m.pl.seen && !m.pl.listOnly {
+			newestUnseen = i
+		}
+	}
 	restored := false
-	for _, m := range moves {
+	for i, m := range moves {
 		h.fence(m.rec, m.pl, ob)
 		switch {
 		case m.rec.show.Presentation == ipc.PromptPresentationIndicator:
-		case !restored && ipc.IsPromptDecision(m.rec.show.State, m.rec.show.Presentation) && !m.pl.listOnly:
+		case m.rec.informational():
+			if i != newestUnseen {
+				m.pl.listOnly = true
+			}
+		case !restored && m.rec.needsDecision() && !m.pl.listOnly:
 			restored = true
 		default:
 			m.pl.listOnly = true
@@ -66,6 +82,42 @@ func (h *Host) replay(r RendererSession, now time.Time, ob *outbox) {
 				s.Focus = ipc.PromptFocusNoActivate
 				ob.steps[n-1].send.payload = s
 			}
+		}
+	}
+}
+
+// reclaimSameKey releases, for the replay, every decision still waiting out
+// its disconnect grace on r's own key (#12808). Assist reconnects under the
+// same key (role, user, pid) when only its connection dropped; without this
+// the replay skipped those placements (they still named r), and each decision
+// sat invisible until the grace sent it to the native helper.
+//
+// The release bumps the lease epoch, so a click from the window of the lost
+// connection is stale, and sends no prompt_close: the new connection holds no
+// window for the old lease (Assist closes every card when a connection ends).
+// Only a placement the selector would hand back to r is released; any other
+// keeps its grace and falls back as before. NeverReask prompts never get
+// here: they were lost at the disconnect. Called with mu held.
+func (h *Host) reclaimSameKey(r RendererSession) {
+	for _, rec := range h.sortedRecords() {
+		if !rec.lingerUntil.IsZero() || rec.neverReask() {
+			continue
+		}
+		for _, pl := range rec.placements {
+			// The same filter the replay loop applies, so a released placement
+			// is always moved below and never left without renderer or grace.
+			if pl.path != PathPrompt || pl.renderer != r.Key || pl.graceUntil.IsZero() || pl.deferred != deferNone ||
+				!rendererServes(r, pl.owner) {
+				continue
+			}
+			if c := h.choose(rec, pl); c.Path != PathPrompt || c.Renderer.Key != r.Key {
+				continue
+			}
+			h.log.Info("prompt renderer reconnected within its grace; restoring", "promptId", rec.show.PromptID,
+				"kind", rec.show.Kind, "renderer", r.Key)
+			pl.epoch++
+			pl.renderer = ""
+			pl.graceUntil = time.Time{}
 		}
 	}
 }

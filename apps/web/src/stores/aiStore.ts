@@ -1,6 +1,7 @@
 import { create } from 'zustand';
+import { claimDock, registerDockTool, releaseDock } from './dockStore';
 import { persist } from 'zustand/middleware';
-import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTopologyProgressPhase, TopologyAiSelection, AiContinuationRequired, AiModelChoice, AiTurnModel, WispFirstLookState } from '@breeze/shared';
+import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTopologyProgressPhase, TopologyAiSelection, AiContinuationRequired, AiModelChoice, AiTurnModel, WispFirstLookState, AssessmentAutonomyLevel } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
 import { registerLogoutHook } from './logoutHooks';
 import { noSessionOrgId, useAiModelPickerStore } from './aiModelPickerStore';
@@ -34,8 +35,9 @@ import {
   type PendingPlan,
   type ActivePlan,
   type ChatRunState,
-  alreadyDecidedOutcome,
 } from './processStreamEvent';
+import { randomUuid } from '@/lib/randomUuid';
+import { decideChatPlan, decideChatToolExecution } from '@/lib/chatToolApproval';
 
 interface M365Connection {
   id: string;
@@ -85,6 +87,18 @@ export type WispState = {
   /** #10390: a closed session's summary is also written by the model, charged to the daily budget. */
   summaryRefine?: boolean;
   /**
+   * #12956: the grant's live assessment autonomy level (how far Wisp may act on
+   * what its background checks find). `undefined` = not read yet; the settings
+   * control then shows Ask first, the level every grant starts at.
+   */
+  assessmentAutonomy?: AssessmentAutonomyLevel;
+  /**
+   * W03b: the levels the server lets this grant's owner choose now (the grant's
+   * `assessmentAutonomySelectable`). `undefined` = an older API that sends none:
+   * the levels that need no step-up. Never read as permission for `full_auto`.
+   */
+  assessmentAutonomySelectable?: AssessmentAutonomyLevel[];
+  /**
    * #11672: the thread's last session as of the thread read. A hint for
    * `enterWispMode`, which resumes it only after checking it is still live
    * under this grant; `undefined`/null = start a session.
@@ -100,6 +114,20 @@ export type WispTalkFocusRequest = {
 };
 
 let wispTalkSequence = 0;
+
+/** What the last talk flow put in the composer, to tell it from text the user typed. */
+let lastTalkPrefill: string | null = null;
+
+/**
+ * The composer text after a talk flow. Anything the user typed stays; an
+ * earlier prefill nobody touched gives way to the new one, or a second
+ * "Talk to Wisp" / "Discuss" would pin its record and leave the old draft.
+ */
+function talkPrefill(current: string, target: WispTalkTarget): string {
+  if (current && current !== lastTalkPrefill) return current;
+  lastTalkPrefill = target.draft || i18n.t('ai:wisp.talk.draft', { label: target.label, defaultValue: 'About {{label}}: ' });
+  return lastTalkPrefill;
+}
 
 interface AiState {
   isOpen: boolean;
@@ -431,7 +459,7 @@ function resetModelPicker(): void {
 
 /**
  * The org selected in the header, or null for none (All organizations).
- * orgStore is read lazily (the way helpStore is) so this store does not pull
+ * orgStore is read lazily so this store does not pull
  * the org/auth graph in at import time.
  */
 async function readSelectedOrgId(): Promise<string | null> {
@@ -898,8 +926,10 @@ export const useAiStore = create<AiState>()(
     }
     const opening = !get().isOpen;
     if (opening) {
-      import('./helpStore').then(({ useHelpStore }) => useHelpStore.getState().close()).catch((err) => console.warn('[AiStore] Failed to close help panel:', err));
+      claimDock('ai');
       closeSidebarNotifications(get().sessionId);
+    } else {
+      releaseDock('ai');
     }
     set({ isOpen: opening });
   },
@@ -910,11 +940,14 @@ export const useAiStore = create<AiState>()(
       get().focusWispPageComposer();
       return;
     }
-    import('./helpStore').then(({ useHelpStore }) => useHelpStore.getState().close()).catch((err) => console.warn('[AiStore] Failed to close help panel:', err));
+    claimDock('ai');
     closeSidebarNotifications(get().sessionId);
     set({ isOpen: true });
   },
-  close: () => set({ isOpen: false }),
+  close: () => {
+    releaseDock('ai');
+    set({ isOpen: false });
+  },
   // A claim on the thread an open pane shows hands off to the page (a client
   // navigation to /wisp carries the pane in open, or History picks that
   // thread): a pane left open would be a dead end, and closing it makes it
@@ -932,6 +965,7 @@ export const useAiStore = create<AiState>()(
     // #9429: the page composer is where the user now looks at this
     // conversation, as opening the pane would be: drop its notifications.
     closeSidebarNotifications(get().sessionId);
+    releaseDock('ai');
     set((s) => ({ isOpen: false, wispPageComposerFocusRequest: s.wispPageComposerFocusRequest + 1 }));
   },
   clearError: () => set({ error: null, errorCode: null, errorDetail: null, retryTarget: null, errorStatus: null }),
@@ -1087,6 +1121,7 @@ export const useAiStore = create<AiState>()(
   // so the tech gets an answer without retyping the context.
   startDeviceTask: async (deviceId, ctx, initialMessage) => {
     useAiModelPickerStore.getState().clearSelection();
+    claimDock('ai');
     set({ pageContext: ctx, sessionId: null, sessionOrgId: null, messages: [], isFlagged: false, flagReason: null, transcriptPurgedAt: null, isOpen: true });
     await get().createSession({ deviceId });
     // Only send if the session was actually created — createSession leaves
@@ -1217,7 +1252,7 @@ export const useAiStore = create<AiState>()(
     const currentSessionId = get().sessionId;
     if (!currentSessionId) return;
 
-    const userMsgId = retry ? retriedBubble!.id : crypto.randomUUID();
+    const userMsgId = retry ? retriedBubble!.id : randomUuid();
     const userMsg: AiMessage = {
       id: userMsgId,
       role: 'user',
@@ -1564,29 +1599,27 @@ export const useAiStore = create<AiState>()(
     const { sessionId } = get();
     if (!sessionId) return;
 
-    try {
-      const res = await fetchWithAuth(`/ai/sessions/${sessionId}/approve/${executionId}`, {
-        method: 'POST',
-        body: JSON.stringify({ approved })
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        // #9431: decided elsewhere first — show that decision on the card.
-        const decided = alreadyDecidedOutcome(res.status, data);
-        if (decided) {
-          set((s) => (s.pendingApproval?.executionId === executionId
-            ? { pendingApproval: { ...s.pendingApproval, resolution: decided } }
-            : {}));
-          return;
-        }
-        set({ error: extractApiError(data, 'Failed to process approval. It may have timed out.') });
-        return;
-      }
+    const result = await decideChatToolExecution(
+      `/ai/sessions/${sessionId}/approve/${executionId}`,
+      approved,
+      'Failed to process approval. It may have timed out.',
+    );
+    if (result.kind === 'decided') {
       set({ pendingApproval: null });
-    } catch (err) {
-      console.error('[AI] Approval failed:', err);
-      set({ error: 'Failed to process approval' });
+      return;
     }
+    // #9431: decided elsewhere first — show that decision on the card. A
+    // policy refusal keeps the card pending and links it to Approvals. Any
+    // other failure was already toasted.
+    const patch = result.kind === 'already_decided'
+      ? { resolution: result.outcome }
+      : result.kind === 'policy_refused'
+        ? { policyRefusal: result.refusal }
+        : null;
+    if (!patch) return;
+    set((s) => (s.pendingApproval?.executionId === executionId
+      ? { pendingApproval: { ...s.pendingApproval, ...patch } }
+      : {}));
   },
 
   clearPendingApproval: () => set({ pendingApproval: null }),
@@ -1603,35 +1636,32 @@ export const useAiStore = create<AiState>()(
     const { sessionId } = get();
     if (!sessionId) return;
 
-    try {
-      const res = await fetchWithAuth(`/ai/sessions/${sessionId}/approve-plan`, {
-        method: 'POST',
-        body: JSON.stringify({ approved })
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        set({ error: extractApiError(data, 'Failed to process plan approval') });
-        return;
+    const plan = get().pendingPlan;
+    const result = await decideChatPlan(`/ai/sessions/${sessionId}/approve-plan`, approved, 'Failed to process plan approval');
+    if (result.kind === 'policy_refused') {
+      // The organization's approval policy refused the approve: the plan is
+      // still waiting, and the card links to its request on the Approvals page.
+      const current = get().pendingPlan;
+      if (current && current.planId === plan?.planId) {
+        set({ pendingPlan: { ...current, policyRefusal: result.refusal } });
       }
-      if (approved) {
-        const plan = get().pendingPlan;
-        if (plan) {
-          set({
-            pendingPlan: null,
-            activePlan: {
-              planId: plan.planId,
-              steps: plan.steps,
-              currentStepIndex: 0,
-              status: 'executing',
-            },
-          });
-        }
-      } else {
-        set({ pendingPlan: null });
+      return;
+    }
+    if (result.kind === 'failed') return;
+    if (approved) {
+      if (plan) {
+        set({
+          pendingPlan: null,
+          activePlan: {
+            planId: plan.planId,
+            steps: plan.steps,
+            currentStepIndex: 0,
+            status: 'executing',
+          },
+        });
       }
-    } catch (err) {
-      console.error('[AI] Plan approval failed:', err);
-      set({ error: 'Failed to process plan approval' });
+    } else {
+      set({ pendingPlan: null });
     }
   },
 
@@ -1931,7 +1961,7 @@ export const useAiStore = create<AiState>()(
       throw new WispTalkError('session_create_failed', error ?? 'Failed to create session', { status: errorStatus ?? undefined });
     }
     set((state) => ({
-      composerDraft: state.composerDraft || i18n.t('ai:wisp.talk.draft', { label: target.label, defaultValue: 'About {{label}}: ' }),
+      composerDraft: talkPrefill(state.composerDraft, target),
       composerFocusRequest: state.composerFocusRequest + 1,
       showHistory: false,
     }));
@@ -2024,7 +2054,7 @@ export const useAiStore = create<AiState>()(
     if (sequence !== wispTalkSequence || sessionOwnerToken !== pinOwner
         || get().sessionId !== sessionId || get().wisp?.grantId !== grant.grantId) return 'superseded';
     set((state) => ({
-      composerDraft: state.composerDraft || i18n.t('ai:wisp.talk.draft', { label: target.label, defaultValue: 'About {{label}}: ' }),
+      composerDraft: talkPrefill(state.composerDraft, target),
       composerFocusRequest: state.composerFocusRequest + 1,
       showHistory: false,
     }));
@@ -2149,6 +2179,8 @@ export const useAiStore = create<AiState>()(
   )
 );
 
+registerDockTool('ai', { close: () => useAiStore.getState().close() });
+
 // #9427: once the bound session changes (a committed rebind, a release, the
 // #5684 org-mismatch drop), the attach that followed the old one stops now —
 // its reader is cancelled instead of waiting for its next frame.
@@ -2173,4 +2205,6 @@ registerLogoutHook(() => {
   abortCurrentAttach();
   useAiModelPickerStore.getState().reset();
   useAiStore.setState(useAiStore.getInitialState(), true);
+  // The reset closes the panel without close(): let go of its dock claim too.
+  releaseDock('ai');
 });

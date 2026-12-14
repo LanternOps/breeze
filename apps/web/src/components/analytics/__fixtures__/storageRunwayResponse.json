@@ -1,0 +1,61 @@
+{
+  "data": [
+    {
+      "volumeId": "vol-1",
+      "deviceId": "dev-1",
+      "deviceName": "SRV-01",
+      "orgId": "org-1",
+      "orgName": "Org A",
+      "siteId": "site-1",
+      "siteName": "Site 1",
+      "mountPoint": "D:",
+      "totalBytes": 1979120929997,
+      "freeBytes": 13421772800,
+      "paceBytesPerDay": 5100273664,
+      "projectedFullOn": "2026-12-01",
+      "earliestFullOn": null,
+      "usesEstimatedHistory": false,
+      "computedFor": "2026-12-03"
+    },
+    {
+      "volumeId": "vol-2",
+      "deviceId": "dev-2",
+      "deviceName": "PC-07",
+      "orgId": "org-1",
+      "orgName": "Org A",
+      "siteId": "site-2",
+      "siteName": "Site 2",
+      "mountPoint": "C:",
+      "totalBytes": 255550554112,
+      "freeBytes": 9019431322,
+      "paceBytesPerDay": 214748364.8,
+      "projectedFullOn": "2027-01-14",
+      "earliestFullOn": "2027-01-02",
+      "usesEstimatedHistory": true,
+      "computedFor": "2026-12-03"
+    },
+    {
+      "volumeId": "vol-3",
+      "deviceId": "dev-3",
+      "deviceName": "NAS-01",
+      "orgId": "org-2",
+      "orgName": "Org B",
+      "siteId": "site-3",
+      "siteName": "Site 1",
+      "mountPoint": "/volume1",
+      "totalBytes": 8796093022208,
+      "freeBytes": 989560464998,
+      "paceBytesPerDay": 7516192768,
+      "projectedFullOn": "2027-04-20",
+      "earliestFullOn": "2027-03-01",
+      "usesEstimatedHistory": false,
+      "computedFor": "2026-11-28"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 25,
+    "total": 3
+  },
+  "gatheringCount": 2
+}

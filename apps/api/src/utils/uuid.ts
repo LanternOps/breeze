@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Canonical UUID (v1-v5) pattern, case-insensitive.
  *
@@ -34,3 +36,21 @@ export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a
  * this pattern.
  */
 export const PG_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * RFC 4122 version 5 (name-based, SHA-1) UUID of `name` (UTF-8) under
+ * `namespace`. Deterministic: the same inputs give the same id in every
+ * process and on every retry, which durable derived ids rely on (Wisp's
+ * specialist request ids, the unattended attempts' audit ids). Throws when
+ * `namespace` is not a hyphenated UUID.
+ */
+export function uuidV5(namespace: string, name: string): string {
+  if (!PG_UUID_REGEX.test(namespace)) throw new Error('uuidV5: the namespace must be a UUID');
+  const ns = Buffer.from(namespace.replace(/-/g, ''), 'hex');
+  const hash = createHash('sha1').update(ns).update(name, 'utf8').digest();
+  const b = Buffer.from(hash.subarray(0, 16));
+  b[6] = (b[6]! & 0x0f) | 0x50;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const hex = b.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

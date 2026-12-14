@@ -16,10 +16,11 @@
     }
   },
   "aiRiskAiRiskDashboard": {
-    "aiRiskEngine": "AI Motor de riesgos",
+    "aiRiskEngine": "Gobernanza de IA",
     "analytics": "Analítica",
     "approvals": "Aprobaciones",
     "denials": "Denegaciones",
+    "discovery": "Descubrimiento de herramientas",
     "proposals": "Propuestas de scripts",
     "failedToLoadData": "No se pudieron cargar los datos",
     "failedToLoadToolExecutions": "No se pudieron cargar las ejecuciones de herramientas",
@@ -46,6 +47,39 @@
     "laneClosed": "Cerrado",
     "laneNotConfigured": "No configurado para esta organización",
     "noData": "No hay propuestas de scripts en este período"
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Descubrimiento de herramientas",
+    "description": "Cómo Breeze AI encuentra herramientas mediante la búsqueda de herramientas y cómo terminan sus llamadas.",
+    "turns": "Turnos",
+    "searches": "Búsquedas de herramientas",
+    "searchesPerTurn": "Búsquedas por turno",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Búsquedas sin coincidencias",
+    "perTool": "Llamadas por herramienta",
+    "colTool": "Herramienta",
+    "colCalls": "Llamadas",
+    "colSchemaInvalid": "Entrada no válida",
+    "colSearched": "Encontrada por búsqueda",
+    "colAlwaysLoaded": "Siempre cargada",
+    "colLoadedEarlier": "Cargada antes",
+    "colUnattributed": "Sin atribuir",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Encontradas pero nunca llamadas",
+    "discoveredNotCalledHint": "Herramientas que devolvió la búsqueda pero que Breeze AI nunca llamó. Es posible que la descripción prometa algo que la herramienta no hace.",
+    "colTimesFound": "Veces encontrada",
+    "topEmptyQueries": "Principales búsquedas sin coincidencias",
+    "colQuery": "Consulta de búsqueda",
+    "colCount": "Cantidad",
+    "hintCandidates": "Candidatas para pistas de búsqueda",
+    "hintCandidatesHint": "Palabras de búsquedas sin coincidencias que no aparecen en la pista de búsqueda de ninguna herramienta.",
+    "colWord": "Palabra",
+    "neverDiscovered": "Nunca encontradas por búsqueda ({{total}})",
+    "empty": "No hay búsquedas ni llamadas de herramientas en este período.",
+    "chooseOrg": "Elige una organización para ver su informe de descubrimiento de herramientas.",
+    "error": "No se pudieron cargar los datos de descubrimiento de herramientas.",
+    "timeout": "El informe de descubrimiento de herramientas tardó demasiado en generarse. Vuelve a intentarlo o elige un período más corto.",
+    "retry": "Reintentar"
   },
   "aiRiskApprovalHistoryFeed": {
     "all2": "Todo",
@@ -389,6 +423,8 @@
     "unknown": "Desconocido"
   },
   "securityHuntressIncidentList": {
+    "disconnectedIntegration": "Integración desconectada",
+    "disconnectedIntegrationTooltip": "Sincronizado desde una integración que ya no está conectada",
     "actions": "Acciones",
     "all": "todo",
     "allSeverities": "Todas las gravedades",
@@ -524,6 +560,8 @@
     "thisAccessHasBeenRecordedInThe": "Este acceso ha quedado registrado en el registro de auditoría."
   },
   "securityS1ThreatList": {
+    "disconnectedIntegration": "Integración desconectada",
+    "disconnectedIntegrationTooltip": "Sincronizado desde una integración que ya no está conectada",
     "actions": "Acciones",
     "active": "Activo",
     "all": "todo",
@@ -963,7 +1001,7 @@
     "threat": "Amenaza",
     "total": "Total",
     "trojan": "troyano",
-    "vulnerabilities": "Vulnerabilidades",
+    "vulnerabilities": "Amenazas",
     "severityFilterLabel": "Gravedad",
     "statusFilterLabel": "Estado de la amenaza",
     "categoryFilterLabel": "Categoría"
@@ -1648,9 +1686,10 @@
       },
       "dnsfilter": {
         "label": "DNSFilter",
-        "helpText": "clave API desde la configuración de su cuenta DNSFilter; La cuenta ID se requiere solo para ámbitos multiinquilino.",
+        "helpText": "Clave de API de la configuración de tu cuenta de DNSFilter. El ID de la organización es opcional: déjalo vacío para usar la organización de la propia clave. El ID de la política es la política de DNSFilter a la que Breeze agrega los dominios bloqueados y permitidos; se necesita para las políticas de DNS.",
         "apiKeyPlaceholder": "dnsfilter-api-key",
-        "accountIdPlaceholder": "dejar en blanco para un solo inquilino"
+        "organizationIdPlaceholder": "déjalo vacío para usar la organización de la clave",
+        "policyIdPlaceholder": "necesario para las listas de bloqueo y permiso"
       },
       "pihole": {
         "label": "Pi-hole",
@@ -1676,8 +1715,9 @@
       "apiSecret": "API secreto",
       "apiToken": "ficha API",
       "organizationId": "Organización ID",
+      "organizationIdOptional": "ID de la organización (opcional)",
+      "policyIdOptional": "ID de la política (opcional)",
       "accountId": "Cuenta ID",
-      "accountIdOptional": "Cuenta ID (opcional)",
       "apiEndpoint": "punto final API",
       "httpBasicUsername": "HTTP Nombre de usuario básico",
       "httpBasicPassword": "HTTP Contraseña básica",
@@ -1740,7 +1780,7 @@
   },
   "dnsSecurityDnsSecurityPage": {
     "title": "DNS Seguridad",
-    "description": "Integraciones de filtrado DNS, políticas de listas de bloqueo/listas permitidas y eventos de amenazas en Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, OpenDNS, Quad9 y AdGuard Home.",
+    "description": "Integraciones de filtrado DNS, políticas de listas de bloqueo/listas permitidas y eventos de amenazas en Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole y AdGuard Home.",
     "tabs": {
       "overview": "Descripción general",
       "integrations": "Integraciones",
@@ -1799,7 +1839,7 @@
     "loading": "Cargando integraciones…",
     "empty": {
       "title": "No hay integraciones DNS configuradas",
-      "description": "Conecte uno de los 7 proveedores admitidos para comenzar a ingerir registros de consultas DNS."
+      "description": "Conecte un proveedor admitido para comenzar a ingerir registros de consultas DNS."
     },
     "table": {
       "name": "Nombre",
@@ -1839,6 +1879,13 @@
       "v5": "Pi-hole v5 (API de administración heredada)",
       "v6": "Pi-hole v6 (API de sesión)",
       "help": "Cambia cómo Breeze se comunica con este Pi-hole. Para v6, vuelve a crear la integración con una contraseña de aplicación si la clave guardada es un token de v5."
+    },
+    "dnsfilter": {
+      "organizationIdLabel": "ID de la organización de DNSFilter",
+      "organizationIdHelp": "Un número entero. Déjalo vacío para usar la organización de la propia clave de API.",
+      "policyIdLabel": "ID de la política de DNSFilter",
+      "policyIdHelp": "La política de DNSFilter cuyas listas de bloqueo y permiso edita Breeze. Necesario para las políticas de DNS de esta integración.",
+      "invalidId": "Ingresa un número entero o déjalo vacío."
     }
   },
   "dnsSecurityDnsSecurityPoliciesTab": {
@@ -2404,6 +2451,14 @@
       "created": "Creado",
       "expires": "Vence",
       "actions": "Acciones"
+    },
+    "baselineState": {
+      "changed": "La línea base cambió desde que se hizo esta solicitud. Envíe una nueva solicitud para aplicar la configuración actual.",
+      "notRecorded": "Esta solicitud no registra la configuración de línea base que cubre. Envíe una nueva solicitud."
+    },
+    "recordedSettings": {
+      "summary": "Configuración registrada ({{count}})",
+      "target": "Sistema operativo: {{osType}} · Perfil: {{profile}}"
     }
   },
   "securityScansPage": {
@@ -2826,5 +2881,46 @@
       "deletePolicy": "Eliminar la política {{name}}",
       "togglePolicyActive": "Activa: {{name}}"
     }
+  },
+  "secondFactorStepUp": {
+    "heading": "Confirma tu segundo factor",
+    "introRecoveryKeyReveal": "Para mostrar esta clave de recuperación se necesita una nueva verificación del segundo factor.",
+    "introRecoveryCredentialMint": "Para crear esta credencial de recuperación se necesita una nueva verificación del segundo factor.",
+    "ssoNote": "Usa un factor de tu cuenta de Breeze. Iniciar sesión mediante inicio de sesión único no cuenta como esta verificación.",
+    "code": "Código de autenticación",
+    "smsCode": "Código por mensaje de texto",
+    "sendSms": "Enviar código",
+    "smsSent": "Se envió un código a tu teléfono.",
+    "smsSendFailed": "No se pudo enviar el código. Vuelve a intentarlo en unos minutos.",
+    "passkey": "Se te pedirá que uses tu llave de acceso.",
+    "enrollIntro": "Esto requiere un segundo factor en tu cuenta y todavía no tienes ninguno. Configura una app de autenticación o una llave de acceso en tu perfil y luego selecciona Reintentar.",
+    "noUsableFactor": "Tu cuenta no tiene un segundo factor que esta solicitud pueda usar. Configura una app de autenticación o una llave de acceso en tu perfil y luego selecciona Reintentar.",
+    "enrollLink": "Configurar la autenticación de dos factores",
+    "enrollStillRequired": "Tu cuenta todavía no tiene un segundo factor. Configura uno y vuelve a intentarlo.",
+    "failed": "No se aceptó la verificación. Vuelve a intentarlo.",
+    "unavailable": "No se pudo iniciar la verificación. Vuelve a intentarlo.",
+    "useAnotherMethod": "Usar otro método",
+    "methodPasskey": "Usar tu llave de acceso",
+    "methodCode": "Usar un código de la aplicación de autenticación",
+    "methodSms": "Usar un código por mensaje de texto"
+  },
+  "pamRemediationApproval": {
+    "device": "Dispositivo",
+    "script": "Script a ejecutar",
+    "action": "Acción",
+    "runAs": "Se ejecuta como",
+    "parameters": "Parámetros",
+    "variables": "Variables (versión)",
+    "variableNotSet": "sin definir",
+    "coverage": "La aprobación cubre exactamente esto. Cualquier cambio posterior requiere una nueva aprobación.",
+    "values": "Valores que recibe el script",
+    "sourceRuntime": "sugerencia",
+    "sourceTenantVariable": "variable del inquilino",
+    "sourceDeviceCustomField": "campo personalizado del dispositivo",
+    "sourceBuiltin": "dato del dispositivo",
+    "sourceTenantSecret": "secreto",
+    "secretHidden": "oculto (secreto)",
+    "variableWithheld": "definido por su variable del inquilino",
+    "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
   }
 }

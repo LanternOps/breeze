@@ -3,7 +3,6 @@ import {
   Monitor,
   Cpu,
   Shield,
-  Tag,
   Info,
   ListChecks,
   Pencil,
@@ -23,6 +22,7 @@ import {
   vpnList,
   getVpnProviderLabel,
   getVpnProviderIcon,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
@@ -46,10 +46,21 @@ import { derivePromptRenderer, helperInstallIssueKey } from "./promptRenderer";
 import { formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { formatHardwareIdentityValue } from "./hardwareIdentity";
 import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
+import DeviceTagsCard from "./DeviceTagsCard";
+import PurchaseDateRow from "./PurchaseDateRow";
+import DeviceWarrantyCard from "./DeviceWarrantyCard";
+import MaturityBadge from "../shared/MaturityBadge";
+import { maturityForOs } from "@/lib/maturityForOs";
 
 type DeviceInfoTabProps = {
   deviceId: string;
+  /** A record field was saved; the page refetches the device so the header's
+   *  display name matches. The Details tab is the one place these fields are edited. */
+  onSaved?: () => void;
+  /** A warranty lookup or refresh produced a new result. */
+  onWarrantyChanged?: () => void;
 };
 
 type CustomFieldDef = {
@@ -97,6 +108,11 @@ type DeviceInfo = {
     since: string | null;
   } | null;
   /**
+   * #12729: non-null when the agent reported connecting to the server over
+   * plain http:// / ws:// to a non-loopback host.
+   */
+  plaintextServerConnection?: { observedAt: string } | null;
+  /**
    * Control-plane block notice (#8868): a network filter, captive portal or
    * untrusted TLS interceptor answered in place of the server. Derived by the
    * API; null when there is nothing to show. `locationHost` / `certIssuer`
@@ -139,6 +155,8 @@ type DeviceInfo = {
   deviceFunction?: string | null;
   deviceFunctionSource?: string | null;
   tags?: string[];
+  purchaseDate?: string | null;
+  purchaseDateSource?: "manual" | "vendor" | null;
   customFields?: Record<string, unknown>;
   tccPermissions?: TCCPermissions | null;
   desktopAccess?: DesktopAccessState | null;
@@ -291,6 +309,9 @@ function AssistStatusRow({
       case "unmanagedInstall":
         reason = t("deviceInfoTab.assistStatus.reason.unmanagedInstall");
         break;
+      case "noDesktopSession":
+        reason = t("deviceInfoTab.assistStatus.reason.noDesktopSession");
+        break;
       case "awaitingServerOffer":
         reason = t("deviceInfoTab.assistStatus.reason.awaitingServerOffer");
         break;
@@ -400,6 +421,40 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
         className="text-primary underline"
       >
         {t("deviceInfoTab.controlPlaneBlock.howToFix")}
+      </a>
+    </div>
+  );
+}
+
+const PLAINTEXT_SERVER_CONNECTION_DOCS_URL = `${DOCS_BASE_URL}/agents/installation/#configuration-file`;
+
+/**
+ * Plaintext server connection notice (#12729): the agent reported that its
+ * server_url is http:// (a plain ws:// WebSocket) to a non-loopback host.
+ * Renders nothing when the API sends null/undefined.
+ */
+function PlaintextServerConnectionNotice({
+  connection,
+}: {
+  connection: DeviceInfo["plaintextServerConnection"];
+}) {
+  const { t } = useTranslation("devices");
+  if (!connection) return null;
+  return (
+    <div
+      data-testid="plaintext-server-connection-notice"
+      role="status"
+      className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+    >
+      <p className="font-medium">{t("deviceInfoTab.plaintextServerConnection.title")}</p>
+      <p>{t("deviceInfoTab.plaintextServerConnection.message")}</p>
+      <a
+        href={PLAINTEXT_SERVER_CONNECTION_DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-primary underline"
+      >
+        {t("deviceInfoTab.plaintextServerConnection.howToFix")}
       </a>
     </div>
   );
@@ -564,45 +619,6 @@ function LogShippingRow({ logShipping }: { logShipping: DeviceInfo["logShipping"
   );
 }
 
-const hardwareIdentityPlaceholderValues = new Set([
-  "0",
-  "00000000",
-  "000000000000000",
-  "123456789",
-  "default string",
-  "none",
-  "null",
-  "n/a",
-  "na",
-  "not applicable",
-  "not available",
-  "not specified",
-  "o.e.m",
-  "oem",
-  "serial number",
-  "system manufacturer",
-  "system product name",
-  "system serial number",
-  "unknown",
-]);
-
-function formatHardwareIdentityValue(value: string | null | undefined): string {
-  const trimmed = value?.trim();
-  if (!trimmed) return "—";
-
-  const normalized = trimmed
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/\.+$/, "");
-  if (
-    hardwareIdentityPlaceholderValues.has(normalized) ||
-    normalized.includes("to be filled by")
-  ) {
-    return "—";
-  }
-  return trimmed;
-}
-
 function formatMotherboard(hw: DeviceInfo["hardware"]): string {
   const values = [
     formatHardwareIdentityValue(hw?.motherboardManufacturer),
@@ -662,10 +678,12 @@ function GpuInfoRow({ value }: { value: string | null | undefined }) {
 
 function Section({
   title,
+  badge,
   icon,
   children,
 }: {
   title: string;
+  badge?: React.ReactNode;
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -675,6 +693,7 @@ function Section({
       <div className="flex items-center gap-2 mb-4">
         {icon}
         <h2 className="text-sm font-semibold">{title}</h2>
+        {badge}
       </div>
       <dl className="divide-y">{children}</dl>
     </div>
@@ -688,10 +707,11 @@ const statusColors: Record<string, string> = {
   updating: "bg-info/15 text-info border-info/30",
 };
 
-export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
+export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: DeviceInfoTabProps) {
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
   const { t } = useTranslation(["devices", "remote"]);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
+  const desktopMaturity = maturityForOs(info?.osType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [fieldDefs, setFieldDefs] = useState<CustomFieldDef[]>([]);
@@ -776,6 +796,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
           : prev,
       );
       setEditingRole(false);
+      onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -816,6 +837,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         prev ? { ...prev, displayName: payload.displayName } : prev,
       );
       setEditingDisplayName(false);
+      onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return; // auth redirect handles UX
@@ -864,6 +886,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
           : prev,
       );
       setEditingField(null);
+      onSaved?.();
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -1215,6 +1238,30 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         </dl>
       </div>
 
+      {/* Warranty is administrative, so it lives here rather than on the
+          Hardware tab, as one section with the purchase date (the vendor
+          ship date often doubles as both). */}
+      <DeviceWarrantyCard
+        deviceId={deviceId}
+        purchaseDate={info?.purchaseDate ?? null}
+        onChanged={onWarrantyChanged}
+        purchase={
+          <PurchaseDateRow
+            deviceId={deviceId}
+            value={info?.purchaseDate ?? null}
+            source={info?.purchaseDateSource ?? null}
+            onSaved={(purchaseDate) => {
+              setInfo((prev) =>
+                prev
+                  ? { ...prev, purchaseDate, purchaseDateSource: purchaseDate ? "manual" : null }
+                  : prev,
+              );
+              onSaved?.();
+            }}
+          />
+        }
+      />
+
       <Section
         title={t("deviceInfoTab.operatingSystem")}
         icon={<Info className="h-4 w-4 text-muted-foreground" />}
@@ -1372,7 +1419,9 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
                         value={
                           vpn.active
                             ? t("deviceInfoTab.vpnConnected")
-                            : t("deviceInfoTab.vpnDisconnected")
+                            : isVpnTunnelStateUnknown(vpn)
+                              ? t("deviceInfoTab.vpnClientRunning")
+                              : t("deviceInfoTab.vpnDisconnected")
                         }
                       />
                       {vpn.interfaceName && (
@@ -1503,6 +1552,8 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
                   return t("deviceInfoTab.helperInstallIssue.crashLoop", { since });
                 case "unmanagedInstall":
                   return t("deviceInfoTab.helperInstallIssue.unmanagedInstall", { since });
+                case "noDesktopSession":
+                  return t("deviceInfoTab.helperInstallIssue.noDesktopSession", { since });
                 default:
                   return t("deviceInfoTab.helperInstallIssue.unknown", { since });
               }
@@ -1511,6 +1562,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         ) : null}
         <WatchdogInstallNotice watchdogInstall={info?.watchdogInstall} />
         <ControlPlaneBlockNotice block={info?.controlPlaneBlock} />
+        <PlaintextServerConnectionNotice connection={info?.plaintextServerConnection} />
         <LogShippingRow logShipping={info?.logShipping} />
         {info?.logsNotArriving ? (
           <div className="flex justify-between py-2">
@@ -1557,6 +1609,7 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
       {info?.osType === "macos" && info?.desktopAccess && (
         <Section
           title={t("deviceInfoTab.desktopAccess")}
+          badge={desktopMaturity ? <MaturityBadge feature={desktopMaturity} /> : null}
           icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
         >
           <InfoRow
@@ -1630,24 +1683,14 @@ export default function DeviceInfoTab({ deviceId }: DeviceInfoTabProps) {
         />
       )}
 
-      {tags.length > 0 && (
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
-          <div className="flex items-center gap-2 mb-4">
-            <Tag className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold">{t("deviceInfoTab.tags")}</h2>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="inline-flex items-center rounded-full border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
+      <DeviceTagsCard
+        deviceId={deviceId}
+        tags={tags}
+        onSaved={(next) => {
+          setInfo((prev) => (prev ? { ...prev, tags: next } : prev));
+          onSaved?.();
+        }}
+      />
 
       {applicableFields.length > 0 && (
         <div className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-2">

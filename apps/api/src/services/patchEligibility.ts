@@ -13,8 +13,10 @@
  *    `ineligible` WITH a reason.
  *  - `resolveApprovedPatchesForDevice` — the job executor's entry point
  *    (`jobs/patchJobExecutor.ts`), a thin adapter that keeps its exact
- *    `ApprovedPatch[]` shape and ordering. Superseded patches are NOT excluded
- *    here (parity with the pre-extraction evaluator; recorded as a follow-up).
+ *    `ApprovedPatch[]` shape and ordering. Without a requested patch list,
+ *    superseded patches are NOT excluded here (parity with the pre-extraction
+ *    evaluator; recorded as a follow-up). With one (an AI-initiated install
+ *    job), the caller narrows to those patches and excludes superseded ones.
  *  - `resolvePatchInstallEligibility` — the LIVE composition the AI path
  *    (`aiAgents/patchPlan.ts`) and the release-time effect digest
  *    (`actionIntents/effectDigest.ts` `manage_patches:install`) share: device
@@ -35,7 +37,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { PatchIneligibleReason } from '@breeze/shared';
-import { DEFAULT_RING_FEATURE_UPDATES, featureUpdateAllowed, isWindowsFeatureUpdateCandidate } from '@breeze/shared/validators';
+import { DEFAULT_RING_FEATURE_UPDATES, featureUpdateGate } from '@breeze/shared/validators';
 import { db } from '../db';
 import {
   devicePatches, devices, organizations, patches, patchPolicies,
@@ -47,6 +49,14 @@ import { getVendorLaneDelivery, type VendorManagedClass } from './oemUpdates/lan
 import { captureException } from './sentry';
 import { resolveLatestManualDecisions, selectManualDecisionRows } from './patchManualDecisions';
 import { EFFECTIVE_PATCH_CATEGORY_SQL, EFFECTIVE_PATCH_SEVERITY_SQL } from './patchSeverityOverlay';
+import {
+  EFFECTIVE_PATCH_PACKAGE_ID_SQL,
+  EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+  EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
+  EFFECTIVE_PATCH_TITLE_SQL,
+  PATCH_TITLE_REPORTED_SQL,
+  EFFECTIVE_PATCH_VERSION_SQL,
+} from './patchReportedAttributes';
 import {
   buildAllowedPatchSources,
   buildAppRuleMap,
@@ -171,20 +181,30 @@ export async function evaluatePatchInstallEligibility(args: {
       patchId: devicePatches.patchId,
       status: devicePatches.status,
       externalId: patches.externalId,
-      title: patches.title,
+      // THIS device's own title unless the curated catalog names the row
+      // (patchReportedAttributes.ts). The feature-update policy reads it.
+      title: EFFECTIVE_PATCH_TITLE_SQL,
+      // Whether that title is this device's own (or curated), not the shared one.
+      titleReported: PATCH_TITLE_REPORTED_SQL,
       // Effective values: the shared, trusted classification when known, else
       // THIS device's own reported severity/category (device_patches is
       // already scoped to deviceId+orgId in the WHERE below, so this can
       // never pull in another tenant's report) — see patchSeverityOverlay.ts.
       category: EFFECTIVE_PATCH_CATEGORY_SQL,
       severity: EFFECTIVE_PATCH_SEVERITY_SQL,
-      releaseDate: patches.releaseDate,
-      requiresReboot: patches.requiresReboot,
+      // THIS device's own release date: the anchor of its deferral window.
+      releaseDate: EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+      // THIS device's own report of whether the update needs a restart; the
+      // shared value only for a row it has not reported since the per-device
+      // column existed (patchReportedAttributes.ts). Feeds the patch job's
+      // per-patch reboot flag.
+      requiresReboot: EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
       source: patches.source,
-      packageId: patches.packageId,
+      // THIS device's own package id, for app-rule matching.
+      packageId: EFFECTIVE_PATCH_PACKAGE_ID_SQL,
       supersededBy: patches.supersededBy,
       // Pins use THIS device's observed version, so another tenant's agent cannot move the global version out from under a pin.
-      version: sql<string | null>`COALESCE(${devicePatches.availableVersion}, ${patches.version})`,
+      version: EFFECTIVE_PATCH_VERSION_SQL,
       // First-seen timestamp for this device+patch. Third-party (#2218) and
       // Linux (#7800) entries have no vendor releaseDate, so deferral windows
       // anchor on when we first saw the patch instead of failing closed.
@@ -260,7 +280,8 @@ export async function evaluatePatchInstallEligibility(args: {
   // previously had no approval-path consumer, so excluding a category did
   // nothing. Like source and app-rule filtering they only narrow the candidate
   // set — so, consistently with those gates, they also override an explicit
-  // manual approval (an excluded category is never installed).
+  // manual approval (an excluded category is never installed). A row whose
+  // device has not reported a category passes neither list until it does.
   const hasCategoryFilter =
     (ringConfig.categories?.length ?? 0) > 0 || (ringConfig.excludeCategories?.length ?? 0) > 0;
   const categoryFiltered = hasCategoryFilter
@@ -283,10 +304,24 @@ export async function evaluatePatchInstallEligibility(args: {
   // allow, or pin to one release. Like the source/category/app-rule gates it
   // only narrows the candidate set and therefore overrides a manual approval —
   // a blocked or off-pin release is never installed. Non-feature patches pass.
+  // A Windows Update row with no category of its own and a release title
+  // counts as a feature release here until its device reports a category. A
+  // Windows Update row with no title of its own and no category of its own
+  // (or the `feature` category) has only the shared title, which decides
+  // nothing: under block or pin it is not scheduled until its device's next
+  // scan. It stays a candidate so a
+  // decline or a missing approval keeps its own reason; one that would
+  // otherwise be scheduled is denied as awaiting_device_report below. The
+  // shared helper (featureUpdateGate) holds the rule.
   const featurePolicy = ringConfig.featureUpdates ?? DEFAULT_RING_FEATURE_UPDATES;
+  const awaitingFeatureReport = new Set<string>();
   const featureFiltered = categoryFiltered.filter((p) => {
-    if (!isWindowsFeatureUpdateCandidate(p)) return true;
-    if (featureUpdateAllowed(featurePolicy, p.title)) return true;
+    const verdict = featureUpdateGate(featurePolicy, p);
+    if (verdict === 'pass') return true;
+    if (verdict === 'awaiting_device_report') {
+      awaitingFeatureReport.add(p.patchId);
+      return true;
+    }
     const policyLabel = featurePolicy.mode === 'pin'
       ? `pin ${featurePolicy.product} ${featurePolicy.targetVersion}`
       : featurePolicy.mode;
@@ -384,7 +419,12 @@ export async function evaluatePatchInstallEligibility(args: {
   const now = new Date();
   for (const patch of finalCandidates) {
     const decision = decidePatchApproval(patch, ringConfig, manualApprovalSet, categoryRuleMap, ringAutoApprove, now, declinedSet);
-    if ('approved' in decision) {
+    if ('approved' in decision && awaitingFeatureReport.has(patch.patchId)) {
+      console.warn(
+        `[PatchApproval] device ${deviceId}: patch ${patch.patchId} has no title from this device to say which release it is; the ring feature-update policy (${featurePolicy.mode}) leaves it out until its next scan`
+      );
+      deny(patch.patchId, 'awaiting_device_report');
+    } else if ('approved' in decision) {
       eligible.push({
         patchId: patch.patchId,
         devicePatchId: patch.devicePatchId,
@@ -413,14 +453,25 @@ export async function evaluatePatchInstallEligibility(args: {
  * The job executor's entry point (`jobs/patchJobExecutor.ts`). A thin adapter
  * over `evaluatePatchInstallEligibility` that preserves the exact
  * `ApprovedPatch[]` shape and candidate ordering the executor has always
- * consumed. Superseded patches are deliberately NOT excluded on this path.
+ * consumed.
+ *
+ * Without `requested`, every outstanding patch on the device is judged and
+ * superseded patches are deliberately NOT excluded (historical behaviour of
+ * scheduled and policy-driven jobs). With `requested` (a job that names its
+ * patches: `patch_jobs.patches.patchIds`), only those patches are judged,
+ * under the same gates; an empty list resolves to nothing without a read.
  */
 export async function resolveApprovedPatchesForDevice(
   deviceId: string,
   orgId: string,
-  ringConfig: ApprovalEvaluationConfig
+  ringConfig: ApprovalEvaluationConfig,
+  requested?: { patchIds: string[]; excludeSuperseded: boolean }
 ): Promise<ApprovedPatch[]> {
-  const verdict = await evaluatePatchInstallEligibility({ deviceId, orgId, config: ringConfig });
+  // Belt and braces: an empty list means "install nothing", never "everything".
+  if (requested && requested.patchIds.length === 0) return [];
+  const verdict = await evaluatePatchInstallEligibility(requested
+    ? { deviceId, orgId, config: ringConfig, patchIds: requested.patchIds, excludeSuperseded: requested.excludeSuperseded }
+    : { deviceId, orgId, config: ringConfig });
   return verdict.eligible.map((e) => ({
     patchId: e.patchId,
     devicePatchId: e.devicePatchId,
@@ -455,11 +506,15 @@ export async function areAllPendingPatchesManagedByVendorLane(
 // Strict shape for one stored ring categoryRules entry — the same shape the
 // job executor validates its snapshot with. severityFilter is the legacy
 // stored alias for autoApproveSeverities (pre-2026-08 rows), both read-only.
-const storedCategoryRuleSchema = z.object({
+// Keep the field list in step with the executor's (#12626 drift guard in
+// jobs/patchJobExecutor.categoryRules.test.ts).
+export const storedCategoryRuleSchema = z.object({
   category: z.string().min(1),
   autoApprove: z.boolean(),
   autoApproveSeverities: z.array(z.string()).optional(),
   severityFilter: z.array(z.string()).optional(),
+  // A present non-boolean fails the parse, and coerceCategoryRules turns the rule into a deny.
+  autoApproveUnrated: z.boolean().optional(),
   deferralDaysOverride: z.number().int().min(0).nullable().optional(),
 });
 
@@ -504,24 +559,30 @@ export async function resolveDevicePatchEvaluationConfig(deviceId: string): Prom
  * `resolveDevicePatchEvaluationConfig` plus the linked ring's display name,
  * for read-only views that need to say WHICH ring decided (#7625, the device
  * Patches tab). `ringName` is null whenever `config.ringId` is.
+ *
+ * `ringUnavailable` is true when the config is `ringReferenceInvalid` because
+ * the linked ring is disabled or deleted (a delete is a soft delete), as
+ * opposed to a reference that never pointed at a usable ring. The verdict is
+ * the same either way; the job executor uses it only to record the reason.
  */
 export async function resolveDevicePatchEvaluation(
   deviceId: string
-): Promise<{ config: ApprovalEvaluationConfig; ringName: string | null }> {
+): Promise<{ config: ApprovalEvaluationConfig; ringName: string | null; ringUnavailable: boolean }> {
   // Timezone-free on purpose (#7647): the evaluator needs only the winning
   // policy, and the timezone read would open a second pooled connection.
   const resolved = await resolvePatchConfigPolicyForDevice(deviceId);
-  if (!resolved) return { config: NO_POLICY_CONFIG, ringName: null };
+  if (!resolved) return { config: NO_POLICY_CONFIG, ringName: null, ringUnavailable: false };
   const policyLocal = await loadPolicyLocalPatchConfig(resolved.configPolicyId);
-  if (!policyLocal) return { config: NO_POLICY_CONFIG, ringName: null };
+  if (!policyLocal) return { config: NO_POLICY_CONFIG, ringName: null, ringUnavailable: false };
 
   const { settings, ring } = policyLocal;
   const ringId = ring.valid ? ring.ringId : null;
   if (!ring.valid) {
-    // missing / legacy / config-policy uuid: not the `null` no-ring case.
+    // missing / legacy / config-policy uuid / disabled: not the `null` no-ring case.
     return {
       config: { ...NO_POLICY_CONFIG, sources: settings.sources, ringAppRules: [], ringReferenceInvalid: true },
       ringName: null,
+      ringUnavailable: ring.classification === 'disabled_ring',
     };
   }
   const config: ApprovalEvaluationConfig = {
@@ -571,10 +632,11 @@ export async function resolveDevicePatchEvaluation(
       return {
         config: { ...NO_POLICY_CONFIG, sources: config.sources, ringAppRules: [], ringReferenceInvalid: true },
         ringName: null,
+        ringUnavailable: true,
       };
     }
   }
-  return { config, ringName: ringId ? ring.ringName : null };
+  return { config, ringName: ringId ? ring.ringName : null, ringUnavailable: false };
 }
 
 /**

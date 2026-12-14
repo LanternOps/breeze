@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // Each gate factory returns a middleware that records the request it ran for,
@@ -124,8 +124,15 @@ const ROUTES: Array<[string, () => Response | Promise<Response>]> = [
   ['POST /deploy-keys/:id/expire-devices', () => post(`/pre-assignment/deploy-keys/${DEPLOY_KEY}/expire-devices`, {})],
 ];
 
+const originalPlatformFlag = process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+afterEach(() => {
+  if (originalPlatformFlag === undefined) delete process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+  else process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = originalPlatformFlag;
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
   gateHits.length = 0;
   enable2faState.value = true;
   authState.current = authFor();
@@ -375,6 +382,31 @@ describe('POST /pre-assignment/switch', () => {
     const res = await post('/pre-assignment/switch', { enabled: true, stepUpGrant: GRANT });
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe('STEP_UP_REQUIRED');
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('turning it ON with the platform flag off is refused before the step-up: no grant checked, nothing written', async () => {
+    process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'false';
+    const res = await post('/pre-assignment/switch', { enabled: true, stepUpGrant: GRANT });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRE_ASSIGNMENT_PLATFORM_DISABLED');
+    expect(validateStepUpGrant).not.toHaveBeenCalled();
+    expect(setDeployKeyEnrollmentSwitch).not.toHaveBeenCalled();
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('turning it OFF with the platform flag off still works (the kill switch never needs the flag)', async () => {
+    process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'false';
+    const res = await post('/pre-assignment/switch', { enabled: false });
+    expect(res.status).toBe(200);
+    expect(setDeployKeyEnrollmentSwitch).toHaveBeenCalledWith({ partnerId: PARTNER, enabled: false, stepUp: null });
+  });
+
+  it('maps the service\'s own PLATFORM_DISABLED (the flag flipped mid-request) to the same 409', async () => {
+    vi.mocked(setDeployKeyEnrollmentSwitch).mockResolvedValueOnce('PLATFORM_DISABLED');
+    const res = await post('/pre-assignment/switch', { enabled: true, stepUpGrant: GRANT });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PRE_ASSIGNMENT_PLATFORM_DISABLED');
     expect(writeAuditEvent).not.toHaveBeenCalled();
   });
 

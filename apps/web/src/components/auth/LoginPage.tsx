@@ -13,6 +13,7 @@ import {
   fetchAndApplyPreferences
 } from '../../stores/auth';
 import type { MfaChallenge, MfaMethod, Tokens, User } from '../../stores/auth';
+import { waitForPartnerPreviews } from '../../stores/featuresStore';
 import { useAvatarBlobUrl } from '../../lib/avatarBlobCache';
 import { navigateTo } from '../../lib/navigation';
 import { postLoginDestination } from '../../lib/purchaseHandoff';
@@ -20,6 +21,7 @@ import { getSafeNext } from '../../lib/authNext';
 import { getLoginContext } from '../../lib/loginContext';
 import { discoverOrgSso, type SsoDiscoveryProvider } from '../../lib/ssoDiscovery';
 import { parseMfaChallengeResponse } from '../../lib/mfaChallenge';
+import { AUTH_BINDING_BOOTSTRAP_PATH, bootstrapBrowserAuthBinding } from '../../lib/authBinding';
 // Initializes the shared i18next singleton. This page's layout has no Sidebar
 // (which is what pulls i18n in elsewhere), so without this every t() call here
 // renders its raw key.
@@ -147,13 +149,11 @@ function buildApiUrl(path: string): string {
   return `${apiHost}/api/v1${path}`;
 }
 
+// The SSO and Cloudflare Access redirects need the binding before they leave
+// the page, so unlike the password form (stores/auth.ts apiLogin) a failed
+// bootstrap stops them.
 async function bootstrapThenNavigate(url: string): Promise<void> {
-  const response = await fetch(buildApiUrl('/auth/browser-binding/bootstrap'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!response.ok) throw new Error('Authentication bootstrap failed');
+  await bootstrapBrowserAuthBinding(buildApiUrl(AUTH_BINDING_BOOTSTRAP_PATH));
   window.location.assign(url);
 }
 
@@ -214,8 +214,13 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     setWelcomeUser(user);
     login(user, tokens);
     fetchAndApplyPreferences();
+    const destination = postLoginDestination(requiresSetup, safeNext);
     try {
-      await navigateTo(postLoginDestination(requiresSetup, safeNext));
+      // #13604: the web server serves a partner's preview page only when the preview hint cookie
+      // lists it, and that cookie is written by the partner previews read. Going to the requested
+      // page, give the read a moment (bounded, never rejects) so the page does not answer 404 once.
+      if (safeNext !== '/' && destination === safeNext) await waitForPartnerPreviews();
+      await navigateTo(destination);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' }));
       setWelcomeUser(null);

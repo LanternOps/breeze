@@ -18,18 +18,11 @@ import {
   automationPolicyCompliance,
 } from '../db/schema';
 import { eq, and, desc, sql, inArray, SQL } from 'drizzle-orm';
-import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
-import { isAutomationPrincipal } from '../middleware/principalKind';
+import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { bumpApprovalGeneration } from './approvalGeneration';
-import { getUserPermissions, hasPermission, PERMISSIONS } from './permissions';
-import {
-  willChangePamGovernedExecutableRules,
-  EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE,
-  type SoftwarePolicyExecutableGovernanceStored,
-  type SoftwarePolicyExecutableGovernancePatch,
-} from './softwarePolicyExecutableRulesAuthorization';
+import { aiCallerExecutableRulesRefusal } from './softwarePolicyExecutableRulesAuthorization';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
@@ -70,51 +63,14 @@ function approverReleaseMismatch(auth: AuthContext, context: ToolExecutionContex
 
 
 
-const EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE =
-  'MFA is required to change PAM executable allow/deny rules (rules.executable[]) on a software policy.';
-
 /**
  * manage_software_policy (also served via MCP, same tool registry and
  * handler) writes softwarePolicies directly without going through
- * routes/softwarePolicies.ts, so the route's PAM-authority gate
- * (`assertMayManageExecutableRules` in softwarePolicyExecutableRulesAuthorization.ts)
- * does not run for AI/MCP callers on its own. Re-evaluate the same governance decision
- * here, against the principal BEHIND the AI/MCP session — Tier 3 "requires
- * approval" is a generic AI guardrail, not a pam.manage_policy check.
+ * routes/softwarePolicies.ts, so it re-runs the route's PAM-authority decision
+ * through the shared `aiCallerExecutableRulesRefusal`, against the principal
+ * BEHIND the AI/MCP session — Tier 3 "requires approval" is a generic AI
+ * guardrail, not a pam.manage_policy check.
  */
-async function assertAiCallerMayManageExecutableRules(
-  auth: AuthContext,
-  stored: SoftwarePolicyExecutableGovernanceStored | null,
-  patch: SoftwarePolicyExecutableGovernancePatch
-): Promise<string | null> {
-  if (!willChangePamGovernedExecutableRules(stored, patch)) return null;
-
-  // An autonomous ai_agent or flow run has no role and no pam.manage_policy grant of
-  // its own; today it also fails the lookup below because its synthetic
-  // principal id is never a row in organization_users, but that is
-  // incidental to how getUserPermissions is implemented, not a guarantee.
-  // Deny explicitly, matching requireOrgAccess / checkPermissionRequirements.
-  if (isAutomationPrincipal(auth)) return EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE;
-
-  const perms = await getUserPermissions(auth.user.id, {
-    partnerId: auth.partnerId || undefined,
-    orgId: auth.orgId || undefined,
-    scope: auth.scope,
-  });
-  if (!perms || !hasPermission(
-    perms,
-    PERMISSIONS.PAM_MANAGE_POLICY.resource,
-    PERMISSIONS.PAM_MANAGE_POLICY.action
-  )) {
-    return EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE;
-  }
-
-  if (!hasSatisfiedMfa(auth)) {
-    return EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE;
-  }
-
-  return null;
-}
 
 export function registerComplianceTools(aiTools: Map<string, AiTool>): void {
   function registerTool(tool: AiTool): void {
@@ -352,7 +308,7 @@ registerTool({
       // rules.executable[]. This tool's create schema exposes no executable
       // field today, so this is a no-op in practice — kept so create is
       // covered the moment that changes, and to mirror the route exactly.
-      const createExecRulesDenied = await assertAiCallerMayManageExecutableRules(auth, null, {
+      const createExecRulesDenied = await aiCallerExecutableRulesRefusal(auth, null, {
         mode: input.mode as string,
         executable: (rules as { executable?: readonly unknown[] }).executable,
       });
@@ -416,7 +372,10 @@ registerTool({
         );
       }
 
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1);
+      // Locked for the rest of the tool call: the PAM check below and the
+      // executable[] carried into the write both judge this exact row, so a
+      // concurrent executable-rule change waits instead of being overwritten.
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Partner-wide templates are administrable only with the partner-wide
@@ -435,10 +394,15 @@ registerTool({
       // `assertMayManageExecutableRules` requires PAM authority for.
       // Evaluated over the post-write merged state, same as the route.
       const existingRulesForGate = (existing.rules ?? {}) as { executable?: readonly unknown[] };
-      const updateExecRulesDenied = await assertAiCallerMayManageExecutableRules(
+      const updateExecRulesDenied = await aiCallerExecutableRulesRefusal(
         auth,
-        { mode: existing.mode, executable: existingRulesForGate.executable },
-        { mode: typeof input.mode === 'string' ? input.mode : undefined, executable: undefined }
+        { mode: existing.mode, executable: existingRulesForGate.executable, isActive: existing.isActive },
+        {
+          mode: typeof input.mode === 'string' ? input.mode : undefined,
+          // Untouched: a software[] replacement below keeps the stored executable[].
+          executable: undefined,
+          isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+        }
       );
       if (updateExecRulesDenied) return JSON.stringify({ error: updateExecRulesDenied });
 
@@ -487,7 +451,7 @@ registerTool({
       }
 
       if (Array.isArray(input.software) || input.allowUnknown !== undefined) {
-        const existingRules = (existing.rules ?? {}) as { software?: unknown; allowUnknown?: boolean };
+        const existingRules = (existing.rules ?? {}) as { software?: unknown; allowUnknown?: boolean; executable?: unknown[] };
         const rules = normalizeSoftwarePolicyRules({
           software: Array.isArray(input.software) ? input.software : existingRules.software,
           allowUnknown: typeof input.allowUnknown === 'boolean'
@@ -497,7 +461,12 @@ registerTool({
         if (rules.software.length === 0) {
           return JSON.stringify({ error: 'At least one software rule is required' });
         }
-        updates.rules = rules;
+        // This tool cannot express executable[] rules, so replacing the
+        // software list keeps the stored ones (and the PAM check above judged
+        // them untouched).
+        updates.rules = Array.isArray(existingRules.executable) && existingRules.executable.length > 0
+          ? { ...rules, executable: existingRules.executable as typeof rules.executable }
+          : rules;
       }
 
       // Same transaction shape as REST PATCH: the write and the PAM elevation

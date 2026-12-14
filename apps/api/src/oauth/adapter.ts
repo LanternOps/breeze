@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isCimdClientId } from './cimdHosts';
 import { errors } from 'oidc-provider';
-import type { McpGrantableDomain } from '@breeze/shared';
+import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
 import { and, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
@@ -53,6 +53,86 @@ type StoredPayload = { payload: OidcPayload; expiresAt: Date | null };
 
 const inMemory = new Map<string, Map<string, StoredPayload>>();
 
+// Bounds for the process-local store of the models that are not written to
+// Postgres (pushed authorization requests, replay-detection nonces and the
+// like). Some are written by unauthenticated requests, so the store is
+// swept of expired entries on a timer and each model is held under a cap.
+export const IN_MEMORY_MODEL_CAP = 10_000;
+const IN_MEMORY_SWEEP_INTERVAL_MS = 60_000;
+// Replay-detection entries are what refuse a replayed proof or assertion, so
+// a live one is never dropped to make room: that model is bounded by expiry
+// only (its entries live for seconds to minutes).
+const IN_MEMORY_NO_EVICTION_MODELS = new Set(['ReplayDetection']);
+let inMemorySweepTimer: ReturnType<typeof setInterval> | null = null;
+// An insert into a full model checks that model for expired entries at most
+// this often; in between, an evicting model drops its oldest entries and a
+// replay-detection model waits for the timer sweep. Keeps an insert at
+// capacity from walking every entry each time.
+const IN_MEMORY_CAPACITY_SCAN_MIN_INTERVAL_MS = 1_000;
+const lastCapacityScanAt = new Map<string, number>();
+
+/** Remove every expired in-memory entry; returns how many were removed. */
+export function sweepExpiredInMemoryEntries(now: Date = new Date()): number {
+  let removed = 0;
+  for (const store of inMemory.values()) {
+    for (const [id, stored] of store) {
+      if (stored.expiresAt && stored.expiresAt < now) {
+        store.delete(id);
+        removed += 1;
+      }
+    }
+  }
+  return removed;
+}
+
+function ensureInMemorySweep(): void {
+  if (inMemorySweepTimer) return;
+  inMemorySweepTimer = setInterval(() => {
+    sweepExpiredInMemoryEntries();
+  }, IN_MEMORY_SWEEP_INTERVAL_MS);
+  inMemorySweepTimer.unref?.();
+}
+
+function storeInMemory(model: string, id: string, entry: StoredPayload): void {
+  const modelStore = inMemory.get(model) ?? new Map<string, StoredPayload>();
+  inMemory.set(model, modelStore);
+  // Re-inserting moves the id to the newest position.
+  modelStore.delete(id);
+  if (modelStore.size >= IN_MEMORY_MODEL_CAP) {
+    const now = new Date();
+    const sinceScan = now.getTime() - (lastCapacityScanAt.get(model) ?? Number.NEGATIVE_INFINITY);
+    // A clock that stepped back (negative) also checks.
+    if (sinceScan < 0 || sinceScan >= IN_MEMORY_CAPACITY_SCAN_MIN_INTERVAL_MS) {
+      lastCapacityScanAt.set(model, now.getTime());
+      for (const [key, stored] of modelStore) {
+        if (stored.expiresAt && stored.expiresAt < now) modelStore.delete(key);
+      }
+    }
+    if (!IN_MEMORY_NO_EVICTION_MODELS.has(model)) {
+      // Still full: drop the oldest entries (Map keeps insertion order).
+      for (const key of modelStore.keys()) {
+        if (modelStore.size < IN_MEMORY_MODEL_CAP) break;
+        modelStore.delete(key);
+      }
+    }
+  }
+  modelStore.set(id, entry);
+  ensureInMemorySweep();
+}
+
+/** @internal Number of in-memory entries held for one model. */
+export function _inMemoryEntryCountForTests(model: string): number {
+  return inMemory.get(model)?.size ?? 0;
+}
+
+/** @internal Clear the in-memory store and stop its sweep timer. */
+export function _resetInMemoryStoreForTests(): void {
+  inMemory.clear();
+  lastCapacityScanAt.clear();
+  if (inMemorySweepTimer) clearInterval(inMemorySweepTimer);
+  inMemorySweepTimer = null;
+}
+
 // Breeze tenancy metadata attached to a Grant. oidc-provider's
 // Grant.IN_PAYLOAD allowlist (lib/models/grant.js) drops unknown fields on
 // save, so we can't simply set `grant.breeze = ...`; it lives in the
@@ -69,6 +149,8 @@ type GrantBreezeMeta = {
   partner_id: string;
   org_id: string | null;
   mcp_domains: McpGrantableDomain[] | null;
+  /** #12429: null = follow the deployment default. Required: no caller may forget it. */
+  mcp_tool_list_mode: McpToolListMode | null;
 };
 
 export async function setGrantBreezeMeta(
@@ -85,7 +167,12 @@ export async function setGrantBreezeMeta(
   try {
     await asSystem(async () => {
       await db.update(oauthGrants)
-        .set({ partnerId: meta.partner_id, orgId: meta.org_id, mcpDomains: meta.mcp_domains })
+        .set({
+          partnerId: meta.partner_id,
+          orgId: meta.org_id,
+          mcpDomains: meta.mcp_domains,
+          mcpToolListMode: meta.mcp_tool_list_mode,
+        })
         .where(eq(oauthGrants.id, grantId));
     });
   } catch (err) {
@@ -124,6 +211,7 @@ export async function getGrantBreezeMetaAsync(
         partnerId: oauthGrants.partnerId,
         orgId: oauthGrants.orgId,
         mcpDomains: oauthGrants.mcpDomains,
+        mcpToolListMode: oauthGrants.mcpToolListMode,
       })
         .from(oauthGrants)
         .where(eq(oauthGrants.id, grantId));
@@ -145,6 +233,7 @@ export async function getGrantBreezeMetaAsync(
     partner_id: row.partnerId,
     org_id: row.orgId,
     mcp_domains: (row.mcpDomains as McpGrantableDomain[] | null) ?? null,
+    mcp_tool_list_mode: row.mcpToolListMode ?? null,
   };
 }
 
@@ -527,7 +616,7 @@ export class BreezeOidcAdapter {
           set: { uid, accountId, payload, expiresAt: expiresAt!, lastUsedAt: new Date() },
         });
       } else if (this.model === 'Interaction') {
-        // Interaction is the short-lived (~1h) record bridging /authorize →
+        // Interaction is the short-lived (15 min) record bridging /authorize →
         // consent UI → resume. Persisted so an API restart mid-flow doesn't
         // 404 the user with "interaction expired or mismatched". The
         // interaction's session pointer (payload.session.accountId) starts
@@ -560,9 +649,7 @@ export class BreezeOidcAdapter {
           set: { payload, expiresAt: expiresAt! },
         });
       } else {
-        const modelStore = inMemory.get(this.model) ?? new Map<string, StoredPayload>();
-        modelStore.set(id, { payload, expiresAt });
-        inMemory.set(this.model, modelStore);
+        storeInMemory(this.model, id, { payload, expiresAt });
       }
     });
   }

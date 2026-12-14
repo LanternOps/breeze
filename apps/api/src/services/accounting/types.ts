@@ -5,6 +5,12 @@ export const ACCOUNTING_PROVIDER_IDS = ['quickbooks', 'xero'] as const;
 export type AccountingProviderId = typeof ACCOUNTING_PROVIDER_IDS[number];
 
 /**
+ * A company (realm) id named in a connect callback: digits only. It is placed
+ * in request paths, so anything else is refused before it reaches one.
+ */
+export const CALLBACK_REALM_ID_PATTERN = /^\d{1,32}$/;
+
+/**
  * What a provider implementation can do today (spec "Provider capabilities").
  * Enforced at EVERY layer — routes (409 capability_unavailable), producers
  * (no enqueue), workers (log + complete) and the UI (hidden). This is what lets
@@ -286,6 +292,14 @@ export interface AccountingPaymentPayload {
   pushGeneration: number;
 }
 
+export interface AccountingInvoicePushHooks {
+  /** Runs before each retried write of the same push (QuickBooks: the
+   *  DocNumber-less retry and the fresh-SyncToken retry), never before the
+   *  first. The coordinator rechecks its destination here; a throw stops the
+   *  push before the retry is sent. */
+  beforeRetry?: () => Promise<void>;
+}
+
 export interface AccountingFeeEntryHooks {
   /** Persist the send timestamp after acquiring a provider slot, immediately before HTTP. */
   beforeCreate?: () => Promise<void>;
@@ -482,6 +496,7 @@ export interface AccountingProvider {
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
     lineMappings: readonly AccountingInvoiceLineMapping[],
+    hooks?: AccountingInvoicePushHooks,
   ): Promise<InvoicePushResult>;
   voidInvoice(
     conn: AccountingConnection,

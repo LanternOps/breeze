@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
+  apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -163,7 +164,7 @@ describe('RecoveryBootstrapTab', () => {
               timestamp: '2026-03-28T10:00:00Z',
             },
             targetConfig: {
-              targetPaths: ['/mnt/recovery'],
+              targetPaths: { '/home': '/mnt/recovery/home' },
             },
           },
         });
@@ -248,6 +249,14 @@ describe('RecoveryBootstrapTab', () => {
 
       return makeJsonResponse({}, false, 404);
     });
+  });
+
+  it('labels the Recovery Bootstrap heading Beta', async () => {
+    render(<RecoveryBootstrapTab />);
+
+    await screen.findByText('Manual recovery environment');
+    const heading = screen.getByRole('heading', { level: 2, name: /Recovery Bootstrap/i });
+    expect(within(heading).getByTestId('maturity-badge-backup_bare_metal')).toBeTruthy();
   });
 
   it('creates a token, shows the exact CLI command, and previews the bootstrap bundle', async () => {
@@ -337,6 +346,56 @@ describe('RecoveryBootstrapTab', () => {
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
     expect(bodies[1]).toMatchObject({ snapshotId: 'snapshot-1', confirmUnattestedRestore: true });
     expect(bodies[0]).not.toHaveProperty('confirmUnattestedRestore');
+  });
+
+  it('confirms a second factor and then the unattested restore, minting the second-factor grant once', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let tokenPosts = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url === '/users/me') return makeJsonResponse({ mfaEnabled: true, mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return makeJsonResponse([]);
+      if (url === '/auth/mfa/step-up' && method === 'POST') return makeJsonResponse({ stepUpGrantId: 'grant-token' });
+      if (url === '/backup/bmr/tokens' && method === 'POST') {
+        tokenPosts += 1;
+        if (tokenPosts === 1) return makeJsonResponse({
+          error: 'Confirm', code: 'MFA_STEP_UP_REQUIRED',
+          stepUp: { operation: 'recovery_credential_mint', resource: { kind: 'bmr_token', snapshotId: 'snapshot-1' } },
+        }, false, 403);
+        if (tokenPosts === 2) return makeJsonResponse({
+          error: 'Confirm the restore.',
+          code: 'STEP_UP_REQUIRED',
+          stepUp: {
+            operation: 'backup_unattested_restore',
+            method: 'confirm',
+            reason: 'unattested_legacy',
+            resource: { snapshotId: 'snapshot-1', targetDeviceId: 'device-1', commandType: 'bmr_recover' },
+          },
+        }, false, 403);
+      }
+      return base(input, init);
+    });
+
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('Nightly Snapshot');
+    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+
+    fireEvent.change(await screen.findByTestId('second-factor-stepup-code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('second-factor-stepup-confirm'));
+    fireEvent.click(await screen.findByTestId('unattested-restore-stepup-confirm'));
+
+    const expectedCommand = `breeze-backup bmr-recover --token brz_rec_123 --server ${window.location.origin}`;
+    expect(await screen.findByText(expectedCommand)).toBeTruthy();
+    const bodies = fetchMock.mock.calls
+      .filter(([url, init]) => url === '/backup/bmr/tokens' && (init as RequestInit | undefined)?.method === 'POST')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]).not.toHaveProperty('secondFactorGrant');
+    expect(bodies[1]).toMatchObject({ secondFactorGrant: 'grant-token' });
+    expect(bodies[1]).not.toHaveProperty('confirmUnattestedRestore');
+    expect(bodies[2]).toMatchObject({ secondFactorGrant: 'grant-token', confirmUnattestedRestore: true });
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/auth/mfa/step-up')).toHaveLength(1);
   });
 
   it('sends a user without a second factor to set one up before creating a token, and Retry resubmits it', async () => {
@@ -711,6 +770,96 @@ describe('RecoveryBootstrapTab', () => {
         ([url]) => String(url) === '/api/v1/agents/download/recovery-iso/linux/amd64'
       );
       expect(downloadCalls.length).toBeGreaterThan(0);
+    });
+  });
+
+  // #12566: a Preview is a real sign-in with the token. Once the recovery
+  // helper holds a session, a Preview cannot help and must not be sent.
+  describe('Preview gating (#12566)', () => {
+    const authenticateCalls = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url) === '/backup/bmr/recover/authenticate');
+
+    it('does not sign in when a re-fetch shows the helper already holds a session', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (String(input) === '/backup/bmr/tokens/token-1' && method === 'GET') {
+          return makeJsonResponse({
+            id: 'token-1',
+            deviceId: 'device-1',
+            snapshotId: 'snapshot-1',
+            restoreType: 'bare_metal',
+            status: 'authenticated',
+            sessionStatus: 'authenticated',
+            authenticatedAt: '2026-03-31T10:01:00Z',
+            createdAt: '2026-03-31T10:00:00Z',
+            expiresAt: '2026-04-01T10:00:00Z',
+          });
+        }
+        return base(input, init);
+      });
+
+      render(<RecoveryBootstrapTab />);
+      await screen.findByText('Nightly Snapshot');
+      fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+      await screen.findByText(/Recovery token created/i);
+
+      // Local state still says "pending": only the re-fetch knows the helper signed in.
+      fireEvent.click(screen.getByRole('button', { name: /Preview bootstrap bundle/i }));
+
+      expect(await screen.findByText(/already has a recovery session/i)).toBeInTheDocument();
+      expect(authenticateCalls()).toHaveLength(0);
+      // Both Preview controls are now disabled.
+      for (const button of screen.getAllByRole('button', { name: /Preview/i })) {
+        expect(button).toBeDisabled();
+      }
+    });
+
+    it('disables Preview for a snapshot only the recovery helper can sign in to', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (String(input) === '/backup/bmr/tokens' && method === 'POST') {
+          const response = await base(input, init);
+          const body = await response.json();
+          return makeJsonResponse({ ...body, requiresRecoveryHelper: true }, true, 201);
+        }
+        return base(input, init);
+      });
+
+      render(<RecoveryBootstrapTab />);
+      await screen.findByText('Nightly Snapshot');
+      fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+      await screen.findByText(/Recovery token created/i);
+
+      const previewButtons = screen.getAllByRole('button', { name: /Preview/i });
+      expect(previewButtons.length).toBeGreaterThan(0);
+      for (const button of previewButtons) {
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+      }
+      expect(screen.getAllByText(/only the recovery helper can read/i).length).toBeGreaterThan(0);
+      await waitFor(() => expect(authenticateCalls()).toHaveLength(0));
+    });
+
+    it('still previews a pending token for a self-contained snapshot after re-checking it', async () => {
+      render(<RecoveryBootstrapTab />);
+      await screen.findByText('Nightly Snapshot');
+      fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+      await screen.findByText(/Recovery token created/i);
+
+      fireEvent.click(screen.getByRole('button', { name: /Preview bootstrap bundle/i }));
+
+      await waitFor(() => expect(authenticateCalls()).toHaveLength(1));
+      const refetchIndex = fetchMock.mock.calls.findIndex(
+        ([url, init]) => String(url) === '/backup/bmr/tokens/token-1' && ((init as RequestInit | undefined)?.method ?? 'GET') === 'GET'
+      );
+      const authIndex = fetchMock.mock.calls.findIndex(([url]) => String(url) === '/backup/bmr/recover/authenticate');
+      expect(refetchIndex).toBeGreaterThanOrEqual(0);
+      expect(refetchIndex).toBeLessThan(authIndex);
+      // The loaded bundle is shown; no "unavailable" note beside it.
+      expect(await screen.findByText('Bootstrap bundle')).toBeInTheDocument();
+      expect(screen.queryByTestId('preview-unavailable-reason')).toBeNull();
     });
   });
 });

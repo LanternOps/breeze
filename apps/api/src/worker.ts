@@ -100,7 +100,13 @@ loadDotenv({ quiet: true });
 import './config/normalizeClaudeConfigDir';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { sql } from 'drizzle-orm';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import {
+  AI_AGENTS_ENABLED,
+  abuseSignalsEnabled,
+  breezeRole,
+  eventDispatchMode,
+  wispActingInputsSummary,
+} from './config/env';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher } from './services/aiModels/platformModels';
 import { partnerTrustMode } from './config/partnerTrustMode';
@@ -133,13 +139,14 @@ import {
   resolveMetricsScrapeToken,
 } from './services/metricsScrapeAuth';
 import { createReadinessEvaluator, type WorkerInitPhase } from './services/readiness';
-import { runShutdownPhases } from './services/shutdownPhases';
+import { runShutdownPhases, workersShutdownPhase } from './services/shutdownPhases';
 import {
   setWorkerReadinessTransitionHandler,
   summarizeConsumerReadiness,
   workerReadinessRegistry,
 } from './services/workerReadinessRegistry';
 import { envInt } from './utils/envInt';
+import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
 
@@ -360,6 +367,8 @@ function startHealthServer(port: number): Server {
     }
     writeJson(res, 404, { error: 'not found' });
   });
+  // #13765: the proxy reaches this listener too (/metrics/worker).
+  applyHttpServerTimeouts(server);
   // Covers EADDRINUSE (and other listen-time failures) before the global
   // uncaughtException/unhandledRejection handlers are installed later in
   // bootWorker() — without this, a port conflict throws asynchronously with
@@ -438,6 +447,9 @@ export async function bootWorker(): Promise<void> {
 
   const config = validateConfig();
   console.log(`[worker] Validated config: NODE_ENV=${config.NODE_ENV}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each worker's effective acting settings are on record.
+  console.log('[worker][wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
 
   // Step 3 — slim health server FIRST, before any DB/Redis/extension work.
   const port = envInt('API_PORT', 3001);
@@ -673,6 +685,11 @@ export async function bootWorker(): Promise<void> {
   // module's header for why a boot module's import graph has to stay thin.
   logAiAgentsSubsystemState('worker', AI_AGENTS_ENABLED);
 
+  // #13913: DB_AUTO_PREPARE=on counts executions from here, after the
+  // migration-parity wait and extension boot, before any job runs. A no-op
+  // when the flag is off. Imported lazily like the db module that installs it.
+  (await import('./db/autoPrepare')).startAutoPrepareCounting();
+
   await startRegisteredWorkers('worker', {
     onResult: (name, ok, error) => {
       workerStatus[name] = ok;
@@ -780,7 +797,7 @@ export async function bootWorker(): Promise<void> {
       { name: 'drain', tasks: [boundedAuditDrainTask] },
       // 2. Every worker/consumer close — concurrent, guaranteed to fully
       //    settle before shared infrastructure goes away.
-      { name: 'workers', tasks: workerShutdownTasks },
+      workersShutdownPhase(workerShutdownTasks),
       // 3. Producer queues + dispatchers. No relay shutdown — never started here.
       {
         name: 'queues',

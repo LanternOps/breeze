@@ -44,6 +44,8 @@
     "createdInChat": "Creato in Breeze AI",
     "movedFromJob": "Spostato da un'attività",
     "movedFromJobReverted": "(riportato indietro)",
+    "shadowingNotice": "Questo flusso sta replicando l’attività {{name}}. Diventa attivo quando passi dall’attività.",
+    "shadowingLink": "Apri la finestra Sposta dell’attività",
     "edit": "Modifica",
     "delete": "Elimina bozza",
     "deleteConfirmTitle": "Eliminare questa bozza?",
@@ -184,6 +186,7 @@
     "generic": "Impossibile attivare il flusso.",
     "webhookSecretMissing": "Crea un segreto del webhook prima di attivare questo flusso.",
     "aiBudgetUnavailable": "Questa organizzazione non ha budget IA, quindi un flusso con un passaggio IA non può essere attivato.",
+    "conversionNotSwitched": "Questo flusso sta replicando un’attività, quindi diventa attivo quando passi dall’attività, non da qui.",
     "webhookSecretInvalidated": "L’attivazione di questa versione ha cancellato il segreto del webhook, perché era stato creato per una bozza precedente. Tutte le richieste vengono rifiutate finché non crei un nuovo segreto e lo consegni al mittente."
   },
   "run": {
@@ -281,7 +284,7 @@
       "ai_budget_exhausted": "Il budget IA dell'organizzazione è esaurito.",
       "ai_output_invalid": "Il risultato dell'IA non corrispondeva al formato previsto.",
       "ai_token_cap_reached": "L'esecuzione ha raggiunto il limite di token IA.",
-      "targets_over_cap": "Il passaggio puntava a più dispositivi di quanti un passaggio di flusso ne possa gestire (500).",
+      "targets_over_cap": "Il passaggio puntava a più dispositivi di quanti questa esecuzione possa gestire.",
       "targets_unresolvable": "Non è stato possibile risolvere il target di dispositivi del passaggio.",
       "alert_create_failed": "Non è stato possibile creare l'avviso.",
       "script_dispatch_failed": "Non è stato possibile inviare lo script a uno o più dispositivi."
@@ -549,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Un'attività per tutte le organizzazioni punta a gruppi",
-        "line": "I gruppi di dispositivi appartengono a una sola organizzazione, quindi un'attività per tutte le organizzazioni non può usarli come destinazione."
+        "line": "I flussi per tutte le organizzazioni non possono ancora avere come destinazione gruppi di dispositivi, quindi questa attività non può diventare un flusso."
       },
       "run_as_elevated": {
         "title": "Viene eseguita con privilegi elevati",
@@ -598,6 +601,10 @@
       "approval_each_run": {
         "title": "Approvazione a ogni esecuzione webhook",
         "line": "La preapprovazione non si applica mai alle esecuzioni webhook, quindi ogni esecuzione attende una persona."
+      },
+      "approval_not_preapprovable": {
+        "title": "Approvazione a ogni esecuzione",
+        "line": "Un passaggio di questo job non può essere preapprovato, quindi ogni esecuzione attende una persona."
       },
       "command_becomes_script": {
         "title": "Il comando diventa uno script",
@@ -832,7 +839,9 @@
       "trigger": {
         "title": "Quando viene eseguito",
         "timezone": "Fuso orario",
-        "eventDeviceHelp": "Le azioni vengono eseguite sul dispositivo che ha generato l'evento. Se un evento arriva senza dispositivo, l'esecuzione non riesce.",
+        "eventDeviceHelp": "Le azioni vengono eseguite sul dispositivo che ha generato l'evento.",
+        "eventNoDeviceNoRun": "Se un avviso arriva senza dispositivo, non viene avviata nessuna esecuzione.",
+        "eventNoDeviceFails": "Se un evento arriva senza dispositivo, l'esecuzione non riesce.",
         "filter": "Solo quando l'evento corrisponde",
         "filterHelp": "Ogni campo deve essere esattamente uguale al suo valore. Lascia vuoto per eseguire a ogni evento di questo tipo.",
         "filterKey": "Campo dell'evento",
@@ -888,8 +897,40 @@
         "continueHelp": "Le azioni successive vengono eseguite anche sui dispositivi a cui non è stato possibile inviare lo script.",
         "notify": "Notifica",
         "notifyHelp": "Invia un avviso ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviati al massimo 20 avvisi per esecuzione.",
+        "notifySummaryHelp": "Invia un avviso ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
         "noChannels": "Aggiungi un canale di notifica per usare Notifica."
       }
+    },
+    "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",
+    "shadowLine": "Questo flusso è in modalità ombra per un'attività. Va in produzione dal passaggio dell'attività, non da qui.",
+    "validation": {
+      "name": "Dai un nome al flusso (fino a 120 caratteri).",
+      "steps": "Un flusso richiede almeno un’azione, entro il limite massimo.",
+      "cron": "La pianificazione non è un'espressione cron valida. Usa cinque campi, ad esempio 0 2 * * *.",
+      "timezone": "Questo fuso orario non è riconosciuto. Usa un nome come UTC o Europe/Rome.",
+      "script": "Scegli uno script per questa azione.",
+      "channel": "Scegli un canale di notifica per questa azione.",
+      "channels": "Scegli almeno un canale di notifica.",
+      "duplicateStepId": "Due azioni hanno lo stesso id. Assegna a ogni azione un id proprio.",
+      "unknownStepReference": "Questo fa riferimento a un'azione che non esiste. Controlla l'id dell'azione.",
+      "forwardReference": "Questo usa il risultato di un'azione eseguita dopo. Sposta quell'azione prima o rimuovi il riferimento.",
+      "eventUnknown": "Il sistema non riconosce questo tipo di evento. Scegline uno dall’elenco.",
+      "toolNotFound": "Questa azione non è disponibile per questo flusso. Scegline un’altra.",
+      "channelNotOwned": "Questo canale di notifica non appartiene al proprietario di questo flusso. Scegline uno tuo.",
+      "referenceNotOwned": "Questo fa riferimento a qualcosa che non appartiene al proprietario di questo flusso.",
+      "deviceNotOwned": "Questo dispositivo non appartiene all'organizzazione di questo flusso.",
+      "resolverRequired": "Un flusso per tutte le organizzazioni richiede il campo del corpo che indica l'organizzazione cliente.",
+      "resolverNotAllowed": "Il flusso webhook di un'organizzazione viene sempre eseguito in quell'organizzazione. Rimuovi la ricerca dell'organizzazione.",
+      "documentTooLarge": "Il documento è troppo grande. Rimuovi alcune azioni o del testo.",
+      "secretInDocument": "Il documento contiene qualcosa che sembra un segreto. Rimuovilo dal documento.",
+      "event": "Scegli l'evento che avvia questo flusso.",
+      "eventFilter": "Il nome di un campo del filtro eventi non è valido. Usa lettere, numeri, punti e trattini bassi, iniziando con una lettera.",
+      "orgResolver": "La ricerca dell'organizzazione non è valida. Indica il campo del corpo come body.nome e, per un sistema esterno, il suo nome.",
+      "title": "Dai un titolo a questa azione (fino a 200 caratteri).",
+      "message": "Scrivi un messaggio per questa azione (fino a 4000 caratteri).",
+      "parameters": "Un parametro dello script non è valido. Dai un nome a ogni parametro.",
+      "target": "Scegli su quali dispositivi viene eseguito questo flusso.",
+      "inputInvalid": "Questo valore non è valido. Controlla il campo al percorso indicato."
     },
     "enableOpenFailed": "La bozza è stata salvata, ma non è stato possibile aprire la finestra di abilitazione. Apri il flusso per abilitarlo."
   }

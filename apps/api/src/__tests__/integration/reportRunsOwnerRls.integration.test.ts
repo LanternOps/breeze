@@ -26,6 +26,7 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
+import { predicateCallsOrgAccessOn } from '../../db/rlsPolicyShape';
 import { reports } from '../../db/schema';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
@@ -235,7 +236,7 @@ describe('report_runs direct dual-axis tenancy (#4247)', () => {
     }
     const owner = list.find((r) => r.policyname === 'report_runs_owner_isolation')!;
     for (const predicate of [owner.qual ?? '', owner.with_check ?? '']) {
-      expect(predicate).toContain('breeze_has_org_access(org_id)');
+      expect(predicateCallsOrgAccessOn(predicate, 'org_id')).toBe(true);
       expect(predicate).toContain('breeze_has_partner_access(partner_id)');
     }
     const history = list.find((r) => r.policyname === 'report_runs_report_history_select')!;

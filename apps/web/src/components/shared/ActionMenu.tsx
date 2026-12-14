@@ -86,15 +86,21 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
-      const menuHeight = listRef.current?.offsetHeight ?? 0;
+      // The menu's full height (scrollHeight), not the height a previous cap left it.
+      const menuHeight = listRef.current?.scrollHeight ?? 0;
       const below = rect.bottom + MENU_GAP_PX;
       // Flip above the trigger when the menu would run off the viewport bottom
       // and there is more room above than below.
       const flip = below + menuHeight > window.innerHeight && rect.top > window.innerHeight - rect.bottom;
+      // Never past the window edge: a menu taller than the room on its side is
+      // capped to that room and scrolls inside (#14049).
+      const room = Math.max(0, flip ? rect.top - 2 * MENU_GAP_PX : window.innerHeight - below - MENU_GAP_PX);
+      const height = Math.min(menuHeight, room);
       setMenuStyle({
         position: 'fixed',
-        top: flip ? Math.max(MENU_GAP_PX, rect.top - MENU_GAP_PX - menuHeight) : below,
+        top: flip ? Math.max(MENU_GAP_PX, rect.top - MENU_GAP_PX - height) : below,
         right: Math.max(0, window.innerWidth - rect.right),
+        maxHeight: room,
       });
     };
     place();
@@ -170,7 +176,7 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           aria-label={label}
           onKeyDown={handleKeyDown}
           style={menuStyle}
-          className="z-50 min-w-44 overflow-hidden rounded-md border bg-popover py-1 shadow-md"
+          className="z-50 min-w-44 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
             const body = (

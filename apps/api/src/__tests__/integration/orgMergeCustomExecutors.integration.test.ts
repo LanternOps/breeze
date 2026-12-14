@@ -191,8 +191,8 @@ describe('org merge engine SQL against real Postgres', () => {
       const clientAiToken = `ct-${suffix}`;
       await withSystemDbAccessContext(async () => {
         await db.execute(sql`
-          INSERT INTO portal_users (id, org_id, email)
-          VALUES (${portalUserId}::uuid, ${L}::uuid, ${`pu-${suffix}@x.test`})`);
+          INSERT INTO portal_users (id, org_id, email, browser_access)
+          VALUES (${portalUserId}::uuid, ${L}::uuid, ${`pu-${suffix}@x.test`}, 'granted')`);
       });
 
       portalSessions.set(portalToken, {
@@ -316,6 +316,21 @@ describe('org merge engine SQL against real Postgres', () => {
           (${L}::uuid, 'open',    ${`k1-${suffix}`}, NULL),
           (${L}::uuid, 'lapsed',  ${`k2-${suffix}`}, now() - interval '1 day'),
           (${S}::uuid, 'S open',  ${`k3-${suffix}`}, NULL)`);
+      // Installer bootstrap tokens: one live in the loser, one exhausted (a
+      // refunded slot would reopen it), one lapsed, and one live in the
+      // survivor. The first two expire.
+      for (const [hash, org, maxUsage, consumed, expires] of [
+        [`bt1-${suffix}`, L, 3, 1, sql`now() + interval '5 days'`],
+        [`bt2-${suffix}`, L, 1, 1, sql`now() + interval '5 days'`],
+        [`bt3-${suffix}`, L, 1, 0, sql`now() - interval '1 hour'`],
+        [`bt4-${suffix}`, S, 1, 0, sql`now() + interval '5 days'`],
+      ] as const) {
+        await db.execute(sql`
+          INSERT INTO installer_bootstrap_tokens
+            (token_hash, org_id, parent_enrollment_key_id, max_usage, consumed_count, created_at, expires_at)
+          SELECT ${hash}, ${org}::uuid, ek.id, ${maxUsage}, ${consumed}, now() - interval '2 days', ${expires}
+            FROM enrollment_keys ek WHERE ek.key = ${org === L ? `k1-${suffix}` : `k3-${suffix}`}`);
+      }
     });
 
     const withKeys = await previewOrgMerge(L, S, P);
@@ -325,6 +340,7 @@ describe('org merge engine SQL against real Postgres', () => {
     // and the survivor's own credentials are never touched.
     expect(keyWarnings).toContain('will REVOKE 1 live API key');
     expect(keyWarnings).toContain('will EXPIRE 1 still-valid enrollment key');
+    expect(keyWarnings).toContain('will EXPIRE 2 outstanding installer');
     // ...and the merge really is reported as moving them, not dropping them.
     expect(withKeys.tables.find((t) => t.table === 'api_keys')).toEqual({
       table: 'api_keys', policy: 'custom', loserRows: 2, wouldDrop: 0,
@@ -703,6 +719,43 @@ describe('org merge engine SQL against real Postgres', () => {
         ]);
         asserted++;
 
+        // --- installer_bootstrap_tokens (expire, do NOT transfer live) -------
+        // The loser's live token, its exhausted one (a cancelled install would
+        // refund a slot), and one minted in this very transaction (created_at
+        // = now(), so a plain `expires_at = now()` would trip the
+        // expires_at > created_at CHECK) expire; the survivor's own token is
+        // untouched.
+        for (const [hash, org, maxUsage, consumed, createdAt] of [
+          [`L live ${suffix}`, L, 2, 0, sql`now() - interval '1 day'`],
+          [`L fresh ${suffix}`, L, 1, 0, sql`now()`],
+          [`L spent ${suffix}`, L, 1, 1, sql`now() - interval '1 day'`],
+          [`S live ${suffix}`, S, 1, 0, sql`now() - interval '1 day'`],
+        ] as const) {
+          await db.execute(sql`
+            INSERT INTO installer_bootstrap_tokens
+              (token_hash, org_id, parent_enrollment_key_id, max_usage, consumed_count, created_at, expires_at)
+            SELECT ${hash}, ${org}::uuid, ek.id, ${maxUsage}, ${consumed}, ${createdAt}, now() + interval '5 days'
+              FROM enrollment_keys ek WHERE ek.org_id = ${S}::uuid AND ek.name = 'S enroll'`);
+        }
+        const tokens = await CUSTOM_EXECUTORS.installer_bootstrap_tokens!(L, S);
+        expect(tokens.moved).toBe(3);
+        expect(tokens.dropped).toBe(0);
+        expect(tokens.notes.join('\n')).toMatch(/expired 3 installer token/);
+        const tokenStates = (await db.execute(sql`
+          SELECT token_hash AS name, (expires_at <= now() + interval '1 millisecond') AS expired, expires_at > created_at AS valid_window
+            FROM installer_bootstrap_tokens WHERE org_id = ${S}::uuid AND token_hash LIKE ${`% ${suffix}`} ORDER BY token_hash`)) as unknown as Array<{
+          name: string;
+          expired: boolean;
+          valid_window: boolean;
+        }>;
+        expect(tokenStates).toEqual([
+          { name: `L fresh ${suffix}`, expired: true, valid_window: true },
+          { name: `L live ${suffix}`, expired: true, valid_window: true },
+          { name: `L spent ${suffix}`, expired: true, valid_window: true },
+          { name: `S live ${suffix}`, expired: false, valid_window: true },
+        ]);
+        asserted++;
+
         // --- pax8_orders ----------------------------------------------------
         const integration = randomUUID();
         await db.execute(sql`
@@ -723,7 +776,7 @@ describe('org merge engine SQL against real Postgres', () => {
         asserted++;
 
         // No loser rows left anywhere the custom executors touched.
-        for (const table of ['contacts', 'backup_configs', 'audit_baselines', 'fleet_findings', 'ai_agents', 'organization_users', 'pax8_orders', 'api_keys', 'enrollment_keys', 'trust_pages', 'trust_page_snapshots', 'trust_page_documents', 'trust_page_declarations', 'trust_page_access_requests', 'trust_page_access_tokens', 'trust_page_faq_items', 'trust_page_subprocessors']) {
+        for (const table of ['contacts', 'backup_configs', 'audit_baselines', 'fleet_findings', 'ai_agents', 'organization_users', 'pax8_orders', 'api_keys', 'enrollment_keys', 'installer_bootstrap_tokens', 'trust_pages', 'trust_page_snapshots', 'trust_page_documents', 'trust_page_declarations', 'trust_page_access_requests', 'trust_page_access_tokens', 'trust_page_faq_items', 'trust_page_subprocessors']) {
           const left = (await db.execute(
             sql`SELECT count(*)::int AS n FROM ${sql.identifier(table)} WHERE org_id = ${L}::uuid`,
           )) as unknown as Array<{ n: number }>;
@@ -735,7 +788,7 @@ describe('org merge engine SQL against real Postgres', () => {
     } catch (err) {
       if (!(err instanceof Rollback)) throw err;
     }
-    expect(asserted).toBe(10);
+    expect(asserted).toBe(11);
   }, 120_000);
 
   /**

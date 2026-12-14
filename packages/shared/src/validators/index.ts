@@ -22,11 +22,14 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 
 // #5289 — moved to a leaf module to break a barrel cycle; see that file's header.
 export * from './automationActions';
+export * from './automationTriggers';
+export * from './listPreferences';
 
 export * from './reliability';
 export * from './businessEmail';
 export * from './sendingDomains';
 export * from './remoteAccessLauncherScheme';
+export * from './helperPolicySettings';
 export * from './httpUrl';
 export * from './securityLimits';
 export * from './currency';
@@ -72,6 +75,7 @@ export * from './alertRuleConditions';
 export * from './eventLogProviders';
 export * from './complianceInlineSettings';
 export * from './mcpDomains';
+export * from './fleetFilter';
 
 // ============================================
 // Device Roles
@@ -190,7 +194,7 @@ export const updateDeviceSchema = z.object({
 });
 
 export const createDeviceGroupSchema = z.object({
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   siteId: z.string().guid().optional(),
   type: z.enum(['static', 'dynamic']),
   rules: z.record(z.string(), z.unknown()).optional(),
@@ -488,6 +492,7 @@ export const vpnPresenceIngestSchema = z
 // ============================================
 
 export * from './filters';
+export * from './filterBounds';
 
 // ============================================
 // Audit Validators
@@ -522,6 +527,53 @@ export const createConfigPolicySchema = z.object({
   // absent from updateConfigPolicySchema: parent_policy_id is immutable.
   parentPolicyId: z.string().guid().optional(),
 });
+
+/**
+ * Copy a configuration policy (#12309, #11776), to the same owner or to another
+ * organization or the MSP. The server decides the owner's access from this
+ * body, never from the client's claim. There is deliberately no `status` and no
+ * assignment field: a copy is always created `inactive` and applies nowhere.
+ *
+ * `parentPolicyId`: omitted keeps the source's parent; `null` copies with no
+ * parent; an id names a new parent, checked like a create's.
+ */
+export const copyConfigPolicySchema = z.object({
+  name: z.string().min(1).max(255),
+  ownerScope: z.enum(['organization', 'partner']),
+  orgId: z.string().guid().optional(),
+  parentPolicyId: z.string().guid().nullable().optional(),
+  dryRun: z.boolean().optional(),
+});
+export type CopyConfigPolicyInput = z.infer<typeof copyConfigPolicySchema>;
+
+/**
+ * Why a copy leaves a feature behind. A closed set of codes, never free text:
+ * the reason is shown to the caller, so it must not name or describe an entity
+ * the caller cannot read. "Missing" and "belongs to someone else" share one code.
+ * - org_only_feature: the feature cannot be set on an MSP-managed policy.
+ * - linked_item_unavailable: it uses an item the new owner cannot link.
+ * - settings_not_valid: its stored settings no longer pass today's checks.
+ * - protected_values_withheld: an organization copying an MSP-managed policy
+ *   does not see the MSP's command text, script parameters, request details
+ *   or delivery ids, so a feature that holds any of them is not copied.
+ */
+export const CONFIG_POLICY_COPY_DROP_REASONS = [
+  'org_only_feature',
+  'linked_item_unavailable',
+  'settings_not_valid',
+  'protected_values_withheld',
+] as const;
+export type ConfigPolicyCopyDropReason = (typeof CONFIG_POLICY_COPY_DROP_REASONS)[number];
+
+/**
+ * A feature a copy carries, but not in the state the source had it. A closed
+ * set of codes, returned the same way by the dry run and the real run.
+ * - consent_required: HP warranty collection is copied switched off, with no
+ *   licence acceptance. A copy never records acceptance of HP's licence on
+ *   anyone's behalf; someone turns it on in the editor and accepts it there.
+ */
+export const CONFIG_POLICY_COPY_NOTICE_CODES = ['consent_required'] as const;
+export type ConfigPolicyCopyNoticeCode = (typeof CONFIG_POLICY_COPY_NOTICE_CODES)[number];
 
 export const updateConfigPolicySchema = z.object({
   name: z.string().min(1).max(255).optional(),
@@ -1063,6 +1115,44 @@ export const assignPolicySchema = z.object({
   osFilter: z.array(z.enum(['windows', 'macos', 'linux'])).optional(),
 });
 
+/**
+ * The staged Apply (#12466, plan W02b G3): one diff-shaped request that adds,
+ * edits and removes assignments of one policy. Each list is capped at 200.
+ * `update` changes only priority and filters; level, target and policy never
+ * change. Per-field checks stay on the fields (zod 4.6 skips a superRefine once
+ * a field fails); the superRefine holds only the cross-entry rules: an id
+ * appears at most once across `update` and `remove`.
+ */
+export const applyAssignmentsSchema = z.object({
+  add: z.array(assignPolicySchema).max(200).default([]),
+  update: z.array(z.object({
+    id: z.string().guid(),
+    priority: z.number().int().min(0).max(1000).optional(),
+    roleFilter: z.array(z.enum(DEVICE_ROLES)).nullable().optional(),
+    osFilter: z.array(z.enum(['windows', 'macos', 'linux'])).nullable().optional(),
+  })).max(200).default([]),
+  remove: z.array(z.string().guid()).max(200).default([]),
+  dryRun: z.boolean().optional(),
+}).superRefine((data, ctx) => {
+  const updateIds = new Set<string>();
+  data.update.forEach((entry, index) => {
+    if (updateIds.has(entry.id)) {
+      ctx.addIssue({ code: 'custom', path: ['update', index, 'id'], message: 'An assignment appears more than once in update' });
+    }
+    updateIds.add(entry.id);
+  });
+  const removeIds = new Set<string>();
+  data.remove.forEach((id, index) => {
+    if (updateIds.has(id)) {
+      ctx.addIssue({ code: 'custom', path: ['remove', index], message: 'An assignment cannot be both updated and removed' });
+    } else if (removeIds.has(id)) {
+      ctx.addIssue({ code: 'custom', path: ['remove', index], message: 'An assignment appears more than once in remove' });
+    }
+    removeIds.add(id);
+  });
+});
+export type ApplyAssignmentsInput = z.infer<typeof applyAssignmentsSchema>;
+
 export const diffSchema = z.object({
   add: z.array(z.object({
     configPolicyId: z.string().guid(),
@@ -1079,6 +1169,11 @@ export const listConfigPoliciesSchema = z.object({
   status: z.enum(['active', 'inactive', 'archived']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional(),
+  // #12462 W03a: policies that apply to this organization (any status), plus
+  // inactive policies that apply nowhere yet. `orgId` keeps its meaning.
+  appliesToOrgId: z.string().guid().optional(),
+  // Policies with no assignments and no child policies.
+  notApplied: z.enum(['true']).optional(),
 });
 
 export const targetQuerySchema = z.object({
@@ -1108,6 +1203,7 @@ export * from './fleetDesignApply';
 export * from './aiPatchPlan';
 export * from './remediationResearch';
 export * from './ticketTriage';
+export * from './ticketWork';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 
@@ -1137,11 +1233,13 @@ export * from './ticketConfig';
 export * from './retiredLabourPricing';
 export * from './retiredAiModelFields';
 export * from './partnerTicketingSettings';
+export * from './aiReplyDisclosure';
 export * from './ticketApproval';
 export * from './siteLocation';
 export * from './auditRetention';
 export * from './ticketPushPreferences';
 export * from './clientAiDlp';
+export * from './boundedRegex';
 export * from './quickSupport';
 
 // ============================================
@@ -1152,6 +1250,11 @@ export {
   backupExcludePatternsSchema,
   fileTargetsSchema,
   hypervTargetsSchema,
+  HYPERV_BACKUP_METHODS,
+  type HypervBackupMethod,
+  hypervStagingDirSchema,
+  isValidHypervStagingDir,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
   mssqlTargetsSchema,
   systemImageTargetsSchema,
   backupModeSchema,
@@ -1172,6 +1275,24 @@ export {
   type CreateBackupProfileInput,
   type UpdateBackupProfileInput,
 } from './backupTargets';
+export {
+  HYPERV_BACKUP_KINDS,
+  HYPERV_CHECKPOINT_SCHEMA_VERSION,
+  HYPERV_CHECKPOINT_FILE_ROLES,
+  isHypervBackupKind,
+  hypervCheckpointManifestSchema,
+  hypervCheckpointDiskSchema,
+  hypervCheckpointAttachmentSchema,
+  hypervCheckpointFileSchema,
+  hypervCheckpointGraphErrors,
+  hypervDiskFileNameProblem,
+  type HypervBackupKind,
+  type HypervCheckpointFileRole,
+  type HypervCheckpointManifest,
+  type HypervCheckpointDisk,
+  type HypervCheckpointAttachment,
+  type HypervCheckpointFile,
+} from './hypervCheckpointManifest';
 export * from './backupDestinationPrefix';
 export {
   deliverableCadenceSchema,
@@ -1510,3 +1631,4 @@ export * from './oemObserve';
 export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
+export * from './deviceList';

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
@@ -60,6 +60,14 @@ vi.mock('../services/pamMobileApprovals', () => ({
   expireSupersededMobileApprovals: vi.fn(async () => 0),
 }));
 
+// Whether a remediation approval still matches the live suggestion is computed
+// against the real binding elsewhere (remediationApprovalBinding tests).
+const liveMatchMock = vi.hoisted(() => vi.fn(async (): Promise<boolean | null> => true));
+vi.mock('../services/remediationApprovalBinding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/remediationApprovalBinding')>()),
+  remediationApprovalLiveMatch: liveMatchMock,
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   // #7526: records the deferred work (label, work) so tests can assert it was
@@ -67,6 +75,7 @@ vi.mock('../db', () => ({
   runAfterDbContextExit: vi.fn(),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(),
     insert: vi.fn(),
@@ -469,6 +478,63 @@ describe('GET /pam/elevation-requests and /pam/active — decider display names'
     const row = body.requests[0];
     expect(row.matchedPolicyName).toBe('Engineering Blocklist');
     expect(row.decisionSource).toBe('software_policy');
+  });
+
+  it('surfaces what a remediation approval covers, as recorded at request time', async () => {
+    const approvalRecord = {
+      deviceId: 'dev-1', deviceHostname: 'FS-01', targetType: 'script', scriptId: 'script-1',
+      scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+      builtinAction: null, riskTier: 'high', parameters: { path: 'C:\\Temp' },
+      variables: [{ key: 'api_key', state: 'present', version: 7, isSecret: true }],
+      parameterValues: [{ name: 'path', source: 'runtime', withheld: false, value: 'C:\\Temp' }],
+    };
+    const remediationRow = {
+      request: {
+        id: REQ_ID, orgId: ORG_ID, deviceId: 'dev-1', flowType: 'tech_jit_admin', status: 'pending',
+        approvedByUserId: null, deniedByUserId: null, revokedByUserId: null, softwarePolicyMatchId: null,
+        metadata: { triggerSource: 'remediation_suggestion', remediationSuggestionId: 'sugg-1', approvalRecord },
+      },
+      deviceHostname: 'FS-01', siteName: 'HQ', approvedByName: null, deniedByName: null, revokedByName: null, matchedPolicyName: null,
+    };
+    const otherRow = { ...remediationRow, request: { ...remediationRow.request, id: 'other', flowType: 'uac_intercept', metadata: {} } };
+    mockListSelect([remediationRow, otherRow], 2);
+
+    const res = await app().request('/pam/elevation-requests');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.requests[0].remediationApproval).toEqual(approvalRecord);
+    expect(body.requests[1].remediationApproval).toBeNull();
+  });
+
+  it('tells the approver when a remediation request no longer matches the live suggestion, script or variables', async () => {
+    const approvalRecord = {
+      deviceId: 'dev-1', deviceHostname: 'FS-01', targetType: 'script', scriptId: 'script-1',
+      scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+      builtinAction: null, riskTier: 'high', parameters: {}, variables: [], parameterValues: [],
+    };
+    const metadata = { triggerSource: 'remediation_suggestion', remediationSuggestionId: 'sugg-1', approvalRecord };
+    const row = (id: string, status: string, extra: Record<string, unknown> = {}) => ({
+      request: {
+        id, orgId: ORG_ID, deviceId: 'dev-1', flowType: 'tech_jit_admin', status,
+        approvedByUserId: null, deniedByUserId: null, revokedByUserId: null, softwarePolicyMatchId: null, metadata, ...extra,
+      },
+      deviceHostname: 'FS-01', siteName: 'HQ', approvedByName: null, deniedByName: null, revokedByName: null, matchedPolicyName: null,
+    });
+    liveMatchMock.mockReset();
+    liveMatchMock.mockResolvedValueOnce(false);
+    mockListSelect([
+      row('pending-stale', 'pending'),
+      row('denied-old', 'denied'),
+      row('uac', 'pending', { flowType: 'uac_intercept', metadata: {} }),
+    ], 3);
+
+    const res = await app().request('/pam/elevation-requests');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.requests.map((r: any) => r.remediationApprovalMatchesCurrent)).toEqual([false, null, null]);
+    // Only a remediation request that can still be decided or used is checked.
+    expect(liveMatchMock).toHaveBeenCalledTimes(1);
+    expect(liveMatchMock).toHaveBeenCalledWith(metadata, ORG_ID);
   });
 
   it('surfaces pam-rule provenance from metadata and computes decisionSource', async () => {
@@ -1161,6 +1227,8 @@ describe('POST /pam/elevation-requests/:id/respond with assertion proof', () => 
         approvalId: REQ_ID,
         userId: USER_ID,
         proof: { ...proof, type: 'webauthn_platform' },
+        // the elevation's org: its owning partner's policy applies too
+        rowOrgIds: [ORG_ID],
       }),
     );
     expect(updateSetCalls[0]).toMatchObject({
@@ -1428,6 +1496,19 @@ describe('POST /pam/rules', () => {
       }),
     });
     expect(res.status).toBe(400);
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+  });
+
+  it('refuses a rule on the partner\'s Quick Support org (409, nothing written)', async () => {
+    const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+    const res = await app().request('/pam/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'govern services', verdict: 'require_approval', matchToolName: 'manage_services', matchRiskTier: 2 }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
   });
 

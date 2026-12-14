@@ -3,40 +3,64 @@
 package patching
 
 import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+
+	"github.com/shirou/gopsutil/v3/host"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/breeze-rmm/agent/internal/config"
 )
 
 // DetectPendingReboot checks multiple sources to determine if a reboot is pending.
 // Returns true if any source indicates a pending reboot, along with the reasons.
+// Pending file renames that a restart already failed to apply are not counted
+// (see reboot_renames.go).
 func DetectPendingReboot() (bool, []string) {
-	var reasons []string
-
-	// 1. Windows Update RebootRequired key
-	if keyExists(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`) {
-		reasons = append(reasons, "Windows Update requires reboot")
-	}
-
-	// 2. Component Based Servicing RebootPending key
-	if keyExists(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending`) {
-		reasons = append(reasons, "Component servicing reboot pending")
-	}
-
-	// 3. Pending file rename operations (indicates files locked during update)
-	if hasPendingFileRenames() {
-		reasons = append(reasons, "Pending file rename operations")
-	}
-
-	// 4. Session Manager PendingFileRenameOperations2
-	if keyExists(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations2`) {
-		reasons = append(reasons, "Pending file rename operations (v2)")
-	}
-
-	return len(reasons) > 0, reasons
+	return detectWindowsPendingReboot(systemRebootRegistry{}, systemRenameTracker())
 }
 
-// keyExists checks if a registry key exists.
-func keyExists(root registry.Key, path string) bool {
-	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+// systemRenameTracker is the process-wide tracker, with its state in the agent
+// data directory. The file is read only through readTrustedRecordFile: a state
+// file anyone but SYSTEM or Administrators could have written would let them
+// hide a pending restart, so one in an unverified directory is not used.
+var systemRenameTracker = sync.OnceValue(func() *renameTracker {
+	store := fileRenameStore{
+		path: filepath.Join(config.GetDataDir(), pendingRenameStateFile),
+		read: readTrustedRecordFile,
+	}
+	return newRenameTracker(store, currentRenameBoot)
+})
+
+// currentRenameBoot is this boot's identity: the boot counter Windows keeps
+// under PrefetchParameters (Windows 8+) and the boot time. Without either,
+// renames are counted as before (the tracker logs that once).
+func currentRenameBoot() (renameBoot, bool) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters`, registry.QUERY_VALUE)
+	if err != nil {
+		return renameBoot{}, false
+	}
+	defer k.Close()
+	id, _, err := k.GetIntegerValue("BootId")
+	if err != nil {
+		return renameBoot{}, false
+	}
+	secs, err := host.BootTime()
+	if err != nil || secs == 0 {
+		return renameBoot{}, false
+	}
+	return renameBoot{ID: fmt.Sprintf("windows:%d", id), Time: int64(secs)}, true
+}
+
+// systemRebootRegistry reads the live registry.
+type systemRebootRegistry struct{}
+
+// KeyExists checks if an HKLM registry key exists.
+func (systemRebootRegistry) KeyExists(path string) bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
 	if err != nil {
 		return false
 	}
@@ -44,18 +68,17 @@ func keyExists(root registry.Key, path string) bool {
 	return true
 }
 
-// hasPendingFileRenames checks if PendingFileRenameOperations has entries.
-func hasPendingFileRenames() bool {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
-		`SYSTEM\CurrentControlSet\Control\Session Manager`, registry.QUERY_VALUE)
+// PendingFileRenames reads PendingFileRenameOperations.
+func (systemRebootRegistry) PendingFileRenames() ([]string, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, sessionManagerKey, registry.QUERY_VALUE)
 	if err != nil {
-		return false
+		return nil, err
 	}
 	defer k.Close()
 
 	val, _, err := k.GetStringsValue("PendingFileRenameOperations")
-	if err != nil {
-		return false
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, nil
 	}
-	return len(val) > 0
+	return val, err
 }

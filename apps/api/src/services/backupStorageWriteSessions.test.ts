@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { Readable } from 'node:stream';
+import { ListPartsCommand, S3Client } from '@aws-sdk/client-s3';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import * as provider from './backupProviderConfig';
+import { normalizeStorageIdentity } from './backupStorageIdentity';
+import { drizzleBrokeredReadStore } from './backupStorageSessionStore';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_ORPHAN_MANIFEST_MAX_AGE_MS_DEFAULT } from './backupGcKnobs';
 import { MAX_WRITE_URL_TTL_SECONDS } from './backupStoragePresign';
 import { SNAPSHOT_TAKEOVER_MAX_AGE_MS } from './backupSnapshotIdReservations';
@@ -15,16 +19,77 @@ import {
   buildWriteEnvelope,
   decideResumeTarget,
   decideWriteBrokering,
+  headWriteSessionObjects,
   helperStorageIdentity,
   isAllowedWriteListPrefix,
+  logStorageFailure,
   resolveMintKeyRoot,
   urlExpiresIn,
+  validateCompletedParts,
   writeDeleteDecision,
   type ResumeTargetView,
 } from './backupStorageWriteSessions';
 
 const ID = 'snapshot-20261108T120000Z-0123456789abcdef01234567';
 const OTHER = 'snapshot-20261108T120000Z-fedcba9876543210fedcba98';
+
+describe('headWriteSessionObjects', () => {
+  const providerConfig = { bucket: 'tenant-bucket', region: 'us-east-1' };
+  const session = {
+    id: 'session-1', storageIdentity: normalizeStorageIdentity('s3', providerConfig),
+  } as Parameters<typeof headWriteSessionObjects>[0];
+  const reservation = {
+    snapshotId: ID, keyLayout: 'prefixed_flat', keyPrefix: 'tenant',
+  } as Parameters<typeof headWriteSessionObjects>[1];
+  const key = `snapshots/${ID}/files/a`;
+  const metadata = { size: 4, etag: '"e"', sha256: null };
+  const head = vi.fn();
+  const read = (keys: string[]) => headWriteSessionObjects(session, reservation, keys, fn => fn(), () => head);
+
+  beforeEach(() => {
+    head.mockReset().mockResolvedValue(metadata);
+    vi.spyOn(provider, 'resolveBackupWriteCommandDestination').mockResolvedValue(
+      provider.buildBackupWriteCommandDestination({ provider: 's3', providerConfig, encryption: false }),
+    );
+    vi.spyOn(drizzleBrokeredReadStore, 'consumeBudget').mockResolvedValue({
+      kind: 'granted', next: { callCount: 1, resolvedObjectCount: 1, rateCallsAvailable: 1, rateObjectsAvailable: 1, rateRefilledAt: new Date() },
+    });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('charges a provider 403 like a miss and returns forbidden alongside hits', async () => {
+    head.mockRejectedValueOnce({ $metadata: { httpStatusCode: 403 } }).mockResolvedValueOnce(null);
+    expect(await read([key, key + 'b', key + 'c'])).toEqual({ status: 200, body: {
+      objects: [{ key: key + 'c', ...metadata }],
+      denied: [{ key, code: 'forbidden' }, { key: key + 'b', code: 'not_found' }],
+    } });
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: 3 }, expect.any(Date));
+  });
+
+  it('discards earlier hits on provider failure after charging all authorized keys before I/O', async () => {
+    const keys = Array.from({ length: 18 }, (_, i) => key + i);
+    head.mockImplementation(async (physical: string) => {
+      if (physical.endsWith('/a9')) throw { $metadata: { httpStatusCode: 503 } };
+      return metadata;
+    });
+    expect(await read([...keys, 'invalid'])).toEqual({ status: 502, code: 'storage_error' });
+    expect(head).toHaveBeenCalledWith('tenant/' + keys[9]);
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: keys.length }, expect.any(Date));
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledBefore(head);
+  });
+
+  it('denies key_too_long when the reservation prefix pushes the physical key over 1024 bytes', async () => {
+    const long = key.padEnd(1024, 'x');
+    expect(await read([long])).toEqual({ status: 200, body: {
+      objects: [], denied: [{ key: long, code: 'key_too_long' }],
+    } });
+    expect(head).not.toHaveBeenCalled();
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: 0 }, expect.any(Date));
+  });
+});
 
 describe('authorizeWriteKey (exact-key rule)', () => {
   it.each([
@@ -158,7 +223,7 @@ describe('buildWriteEnvelope', () => {
       deadline: '2026-11-09T12:00:00Z',
       deadlineIn: 86400,
       snapshotId: ID,
-      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume'],
+      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'],
       maxBatch: 100,
       partSizeBytes: 64 * 1024 * 1024,
       conditionalWrites: true,
@@ -166,7 +231,7 @@ describe('buildWriteEnvelope', () => {
       controlRate: { perMinute: 600, burst: 600 },
     });
     expect(envelope.controlRate).toEqual({
-      perMinute: AGENT_STORAGE_SESSION_RATE_LIMIT,
+      perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
       burst: STORAGE_SESSION_CALL_BURST,
     });
     expect(STORAGE_WRITE_CAPABILITIES).toContain('resume');
@@ -363,5 +428,108 @@ describe('resolveMintKeyRoot (writer on)', () => {
     { bucket: 'b', prefix: 42 },
   ])('s3 %j -> refused invalid_destination_prefix', (config) => {
     expect(resolveMintKeyRoot('s3', config)).toEqual({ ok: false, reason: 'invalid_destination_prefix' });
+  });
+});
+
+// A storage failure the SDK raises while reading an answer (a deserialization
+// error) says nothing about what the store sent. The log line carries the HTTP
+// status and the response header NAMES so the next one is diagnosable without
+// a packet capture; header values can carry request ids, tokens or signatures
+// and are never logged.
+describe('logStorageFailure', () => {
+  const SECRET_HEADER_VALUE = 'header-value-that-must-not-be-logged';
+
+  async function realDeserializationError(): Promise<unknown> {
+    const client = new S3Client({
+      region: 'us-east-1',
+      endpoint: 'https://s3.storage.example.test',
+      forcePathStyle: true,
+      credentials: { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'secret' },
+    });
+    (client.config as { requestHandler: unknown }).requestHandler = {
+      handle: async () => ({
+        response: {
+          statusCode: 200,
+          headers: { 'content-type': 'application/xml', 'x-amz-request-id': SECRET_HEADER_VALUE },
+          // A Part timestamp the SDK cannot parse, so it throws while
+          // deserializing a 200.
+          body: Readable.from([Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<ListPartsResult><UploadId>u</UploadId><Part><PartNumber>1</PartNumber><LastModified>not a date</LastModified></Part></ListPartsResult>`)]),
+        },
+      }),
+    };
+    return client.send(new ListPartsCommand({ Bucket: 'b', Key: 'k', UploadId: 'u' })).then(
+      () => { throw new Error('expected the SDK to reject'); },
+      (err: unknown) => err,
+    );
+  }
+
+  it('logs the response status and header names of a real SDK error, never a header value', async () => {
+    const err = await realDeserializationError();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      logStorageFailure('multipart create failed', 'session-1', err);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const [message, fields] = warn.mock.calls[0] as [string, Record<string, unknown>];
+      expect(message).toBe('[backupStorageWriteSessions] multipart create failed');
+      expect(fields).toMatchObject({ sessionId: 'session-1', statusCode: 200 });
+      expect(fields.responseHeaderNames).toEqual(['content-type', 'x-amz-request-id']);
+      expect(String(fields.error)).toContain('Deserialization error');
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(SECRET_HEADER_VALUE);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('bounds the header names it logs', () => {
+    const headers = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`x-${String(i).padStart(3, '0')}-${'n'.repeat(200)}`, 'v']));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      logStorageFailure('delete failed', 'session-1', Object.assign(new Error('boom'), { $response: { statusCode: 503, headers } }));
+      const fields = warn.mock.calls[0]?.[1] as { statusCode: number; responseHeaderNames: string[] };
+      expect(fields.statusCode).toBe(503);
+      expect(fields.responseHeaderNames.length).toBeLessThanOrEqual(40);
+      for (const name of fields.responseHeaderNames) expect(name.length).toBeLessThanOrEqual(64);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('picks the names it keeps by sorted order, not arrival order', () => {
+    const names = Array.from({ length: 50 }, (_, i) => `h-${String(49 - i).padStart(2, '0')}`);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      logStorageFailure('delete failed', 'session-1', Object.assign(new Error('boom'), {
+        $response: { statusCode: 500, headers: Object.fromEntries(names.map((n) => [n, 'v'])) },
+      }));
+      const fields = warn.mock.calls[0]?.[1] as { responseHeaderNames: string[] };
+      expect(fields.responseHeaderNames).toEqual([...names].sort().slice(0, 40));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the old shape for an error with no response', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      logStorageFailure('delete failed', 'session-1', new Error('socket hang up'));
+      expect(warn.mock.calls[0]?.[1]).toEqual({ sessionId: 'session-1', error: 'socket hang up' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+
+describe('digest completion parts', () => {
+  const first = { partNumber: 1, etag: 'a', sha256: Buffer.alloc(32).toString('base64') };
+  it('retains each checksum for storage', () => {
+    expect(validateCompletedParts([first])).toEqual([first]);
+  });
+  it('refuses gaps, partial evidence, malformed digests and multipart MD5', () => {
+    for (const parts of [[{ ...first, partNumber: 2 }], [first, { partNumber: 2, etag: 'b' }],
+      [{ ...first, sha256: 'bad' }], [{ partNumber: 1, etag: 'a', md5: Buffer.alloc(16).toString('base64') }]]) {
+      expect(validateCompletedParts(parts)).toBeNull();
+    }
   });
 });

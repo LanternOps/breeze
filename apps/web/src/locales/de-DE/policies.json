@@ -1,50 +1,17 @@
 {
   "configurationPolicies": {
     "assignmentsTab": {
-      "deviceGroup": "Gerätegruppe",
       "windows": "Windows",
       "macOS": "macOS",
       "linux": "Linux",
-      "failedToFetchAssignments": "Aufgaben konnten nicht abgerufen werden",
-      "thisPolicyHasNoOrganizationSoAssignment": "Diese Richtlinie hat keine Organisation, daher können Zuweisungsziele nicht aufgelistet werden.",
-      "failedToAddAssignment": "Aufgabe konnte nicht hinzugefügt werden",
-      "failedToRemoveAssignment": "Die Zuweisung konnte nicht entfernt werden",
-      "assignmentAdded": "Aufgabe hinzugefügt",
-      "assignmentRemoved": "Zuweisung entfernt",
       "roleFilter": "Rollenfilter",
       "optional": "(optional)",
       "noRestrictionAppliesToAllDeviceRoles": "Keine Einschränkung – gilt für alle Geräterollen",
       "oSFilter": "Betriebssystemfilter",
       "optional2": "(optional)",
       "noRestrictionAppliesToAllOperatingSystems": "Keine Einschränkung – gilt für alle Betriebssysteme",
-      "priority": "Priorität",
-      "currentAssignments": "Gilt für",
-      "noAssignmentsYetAssignThisPolicyTo": "Noch auf kein Gerät angewendet. Fügen Sie oben ein Ziel hinzu.",
-      "level": "Ebene",
-      "target": "Ziel",
-      "priority2": "Priorität",
-      "filters": "Filter",
-      "allOrganizations": "Alle Organisationen",
       "allDevices": "Alle Geräte",
-      "addAssignment": "Ziel hinzufügen",
-      "level2": "Ebene",
-      "target2": "Ziel",
-      "target3": "Ziel",
-      "search": "Suchen...",
-      "loading": "Laden...",
-      "restrictThisAssignmentToDevicesWithSpecific": "Beschränken Sie diese Zuweisung auf Geräte mit bestimmten Rollen. Lassen Sie das Feld leer, um es auf alle Rollen anzuwenden.",
-      "lowerValuesOverrideHigherOnesWhenMultiple": "Niedrigere Werte haben Vorrang vor höheren, wenn mehrere Richtlinien auf derselben Ebene auf dasselbe Gerät abzielen.",
-      "partner": "Partner",
-      "scopeOfTheAssignmentMoreSpecificLevels": "Umfang des Auftrags. Spezifischere Ebenen (Gerät) haben Vorrang vor umfassenderen (Organisation).",
-      "organization": "Organisation",
-      "anOrganizationPolicyAlwaysTargetsItsOwn": "Eine Organisationsrichtlinie zielt immer auf die eigene Organisation ab. Wählen Sie eine engere Ebene (Standort, Gerätegruppe, Gerät), um den Bereich weiter einzuschränken.",
-      "thisOrganization": "Diese Organisation",
-      "selectATarget": "Wählen Sie ein Ziel aus...",
-      "noTargetsAvailable": "Keine Ziele verfügbar",
-      "noMatchesFound": "Keine Übereinstimmungen gefunden",
-      "assigning": "Zuweisen...",
-      "assign": "Zuweisen",
-      "failedToLoadTargetsHttp": "Ziele konnten nicht geladen werden (HTTP {{status}})"
+      "restrictThisAssignmentToDevicesWithSpecific": "Beschränken Sie diese Zuweisung auf Geräte mit bestimmten Rollen. Lassen Sie das Feld leer, um es auf alle Rollen anzuwenden."
     },
     "breezeDefaultsPage": {
       "receivedAnInvalidResponseFromTheServer": "Vom Server wurde eine ungültige Antwort erhalten.",
@@ -72,77 +39,38 @@
       "notCollectedProbeLimit": "Nicht erfasst (Abfragelimit)",
       "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat."
     },
-    "configPolicyCreatePage": {
-      "selectAnOrganizationForThisPolicy": "Wählen Sie eine Organisation für diese Richtlinie aus.",
-      "failedToCreatePolicy": "Richtlinie konnte nicht erstellt werden",
-      "configurationPolicies": "Konfigurationsrichtlinien",
-      "newPolicy": "Neue Richtlinie",
-      "newConfigurationPolicy": "Neue Konfigurationsrichtlinie",
-      "howWouldYouLikeToConfigureThis": "Wie möchten Sie diese Richtlinie konfigurieren?",
-      "configureNew": "Neu konfigurieren",
-      "startFreshWithCustomSettingsForEach": "Beginnen Sie neu mit benutzerdefinierten Einstellungen für jede Funktion",
-      "linkToExisting": "Basierend auf einer übergeordneten Richtlinie",
-      "useAnotherPolicyAsTheMasterBaseline": "Einstellungen einer anderen Richtlinie übernehmen und nur Abweichungen ändern",
-      "newConfigurationPolicy2": "Neue Konfigurationsrichtlinie",
-      "masterPolicy": "Übergeordnete Richtlinie",
-      "selectTheConfigurationPolicyToUseAs": "Wählen Sie die übergeordnete Richtlinie aus. Sie können einzelne Funktionen für diese Richtlinie ändern.",
-      "policyDetails": "Richtliniendetails",
-      "eGStandardWorkstationPolicy": "z.B. Standard-Arbeitsplatzrichtlinie",
-      "optionalDescriptionOfWhatThisPolicyConfigures": "Optionale Beschreibung dessen, was diese Richtlinie konfiguriert",
-      "scope": "Verwaltet von",
-      "partnerLibrary": "Ihr MSP",
-      "assignToOrganizationsAfterCreating": "(als Nächstes festlegen, wo sie gilt)",
-      "aSpecificOrganization": "Eine Organisation",
-      "selectAnOrganization": "Wählen Sie eine Organisation aus",
-      "createAReusablePolicyOwnedByYour": "Verwaltet von Ihrem MSP. Sie gilt für nichts, bis Sie unter „Gilt für“ festlegen, wo sie gilt.",
-      "new": "neu",
-      "linked": "verlinkt",
-      "createAPolicyLinkedToAnExisting": "Erstellen Sie eine Richtlinie, die auf einer übergeordneten Richtlinie basiert.",
-      "createANewConfigurationPolicyToBundle": "Erstellen Sie eine neue Konfigurationsrichtlinie, um Funktionseinstellungen zu bündeln.",
-      "name": "Namen",
-      "description": "Beschreibung",
-      "status": "Status",
-      "partner": "Partner",
-      "organization": "Organisation",
-      "policyOwnerOrgSelect": "policy-owner-org-select",
-      "creating": "Erstellen...",
-      "createPolicy": "Richtlinie erstellen",
-      "policyCreated": "Richtlinie erstellt"
-    },
     "configPolicyDetailPage": {
       "archived": "Archiviert",
       "failedToFetchPolicy": "Die Richtlinie konnte nicht abgerufen werden",
       "failedToFetchFeatures": "Funktionen konnten nicht abgerufen werden",
       "failedToUpdatePolicy": "Die Richtlinie konnte nicht aktualisiert werden",
-      "overview": "Übersicht",
       "complianceStatus": "Compliance-Status",
       "loadingPolicy": "Richtlinie wird geladen...",
       "backToList": "Zurück zur Liste",
       "configurationPolicies": "Konfigurationsrichtlinien",
       "policyDetails": "Richtliniendetails",
-      "archived2": "Archiviert",
       "inheritingFrom": "Basiert auf",
-      "overrideIndividualTabsToCustomizeSettings": "Ändern Sie eine Funktion, um sie nur für diese Richtlinie festzulegen.",
-      "isnTAvailableOnPartnerWidePolicies": " ist für MSP-verwaltete Richtlinien nicht verfügbar",
-      "configureThisFeatureOnAnOrganizationScoped": "Legen Sie diese Funktion in einer Richtlinie fest, die von einer Organisation verwaltet wird.",
       "thisPolicyStillCarriesAnExisting": "Diese Richtlinie trägt noch eine bestehende",
       "configurationThatWillNeverBeApplied": "Konfiguration, die niemals angewendet wird.",
       "policy": "Richtlinie",
-      "overview2": "Übersicht",
       "saving": "Speichern...",
       "saveChanges": "Änderungen speichern",
-      "parentPolicy": "Elternrichtlinie",
       "removing": "Entfernen...",
       "removeConfiguration": "Konfiguration entfernen",
-      "complianceStatus2": "compliance_status",
-      "assignments2": "Aufgaben",
       "managedByYourMsp": "Verwaltet von Ihrem MSP",
       "inheritedByPolicies_one": "Übergeordnet für {{count}} Richtlinie",
       "inheritedByPolicies_other": "Übergeordnet für {{count}} Richtlinien",
-      "gatedFeatureTitle": "Für MSP-verwaltete Richtlinien nicht verfügbar. Legen Sie diese Funktion in einer Richtlinie fest, die von einer Organisation verwaltet wird.",
       "appliesToDrawerTitle": "Gilt für",
       "detailsSaved": "Richtliniendetails gespeichert",
-      "refreshAppliesToFailed": "Der Geltungsbereich dieser Richtlinie konnte nicht aktualisiert werden. Laden Sie die Seite neu, um ihn zu sehen."
+      "refreshAppliesToFailed": "Der Geltungsbereich dieser Richtlinie konnte nicht aktualisiert werden. Laden Sie die Seite neu, um ihn zu sehen.",
+      "appliesToCloseBlocked": "Wenden Sie Ihre Änderungen zuerst an oder verwerfen Sie sie.",
+      "gatedFeatureUnavailable": "{{feature}} ist für diese Richtlinie nicht verfügbar",
+      "gatedFeatureReason": "{{feature}} arbeitet mit den eigenen Konten und Diensten einer Organisation, daher kann nur eine von dieser Organisation verwaltete Richtlinie die Funktion festlegen. Diese Richtlinie wird von Ihrem MSP verwaltet.",
+      "unsavedLeaveConfirm": "Sie haben ungespeicherte Änderungen an dieser Richtlinie. Seite verlassen und Änderungen verwerfen?",
+      "discardChangesTitle": "Ungespeicherte Änderungen verwerfen?",
+      "discardChangesMessage": "Ihre Änderungen an {{feature}} sind nicht gespeichert. Verwerfen Sie sie, oder bleiben Sie und speichern Sie sie zuerst.",
+      "discardChanges": "Verwerfen",
+      "stayOnFeature": "Bleiben"
     },
     "configPolicyList": {
       "archived": "Archiviert",
@@ -158,7 +86,10 @@
       "page": "Seite",
       "of2": "von",
       "itsOwningOrganization": "seine Eigentümerorganisation",
-      "summary": "{{filtered}} von {{total}} Richtlinien",
+      "rangeSummary": "{{from}}-{{to}} von {{total}} Richtlinien",
+      "organizationFilterLabel": "Organisation",
+      "allOrganizations": "Alle Organisationen",
+      "notAppliedFilterLabel": "Nicht angewendet",
       "inheritsBadge": "Erbt",
       "statusFilterLabel": "Status",
       "appliesToHeader": "Gilt für",
@@ -170,6 +101,7 @@
     "configurationPoliciesPage": {
       "failedToFetchConfigurationPolicies": "Konfigurationsrichtlinien konnten nicht abgerufen werden",
       "failedToDeletePolicy": "Die Richtlinie konnte nicht gelöscht werden",
+      "orgFilterForbidden": "Sie können diese Organisation nicht als Filter verwenden. Wählen Sie eine andere Organisation.",
       "loadingConfigurationPolicies": "Konfigurationsrichtlinien werden geladen...",
       "tryAgain": "Versuchen Sie es erneut",
       "configurationPolicies": "Konfigurationsrichtlinien",
@@ -184,33 +116,11 @@
       "deleting": "Löschen...",
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
-    "organizationScopePanel": {
-      "failedToLoadAssignments": "Zuweisungen konnten nicht geladen werden",
-      "failedToLoadOrganizations": "Die Organisationen konnten nicht geladen werden",
-      "failedToRemove": "Fehler beim Entfernen",
-      "failedToRemove2": "Fehler beim Entfernen",
-      "failedToAssignAllOrgs": "Es konnten nicht alle Organisationen zugewiesen werden",
-      "failedToRemove3": "Fehler beim Entfernen",
-      "failedToNarrow": "Eingrenzen fehlgeschlagen",
-      "failedToAssignOrg": "Organisation konnte nicht zugewiesen werden",
-      "organizations": "Organisationen",
-      "thisPartnerLibraryPolicyAppliesOnlyTo": "Diese MSP-verwaltete Richtlinie gilt nur für die Organisationen, die Sie auswählen.",
-      "filtersApplyOnAssign": "Diese Filter gelten bei der Zuweisung unten. Leer bedeutet jede Rolle und jedes Betriebssystem. Um die Filter einer Zuweisung zu ändern, schalten Sie sie aus und wieder ein.",
-      "allOrganizationsPartnerWide": "Alle Organisationen",
-      "allOrganizationsPartnerWide2": "Alle Organisationen",
-      "assigned": "Zugewiesen",
-      "searchOrganizations": "Organisationen suchen...",
-      "searching": "Suche...",
-      "noOrganizationsMatchYourSearch": "Keine Organisationen entsprechen Ihrer Suche.",
-      "appliedToAllOrganizationsUncheckAllOrganizations": "Gilt für alle Organisationen. Deaktivieren Sie „Alle Organisationen“, um eine Teilmenge auszuwählen.",
-      "polite": "höflich",
-      "loading": "Laden…",
-      "loadMoreOrganizations": "Weitere Organisationen laden",
-      "appliedToAllOrgs": "Richtlinie gilt jetzt für alle Organisationen",
-      "removedFromAllOrgs": "Richtlinie gilt nicht mehr für alle Organisationen"
-    },
     "featureTabs": {
+      "featureHidden": "Diese Option ist auf diesem Server nicht verfügbar.",
       "automationTab": {
+        "executeRequired": "Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, wirken auf jedes Gerät, das diese Richtlinie erreicht. Deshalb erfordert das Hinzufügen oder Ändern die Berechtigung devices:execute und MFA. Umbenennen, Deaktivieren oder Entfernen ist weiterhin möglich, ebenso das Bearbeiten von Automatisierungen, die nur benachrichtigen oder Warnungen auslösen. Bitten Sie jemanden mit dieser Berechtigung, die Änderung zu speichern.",
+        "revertExecuteRequired": "Beim Zurücksetzen auf die übergeordnete Richtlinie würden deren Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten dieser Richtlinie laufen. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, das Zurücksetzen vorzunehmen.",
         "schedule": "Zeitplan",
         "event": "Ereignis",
         "manual": "Manuell",
@@ -233,6 +143,7 @@
         "weeklySunday": "Wöchentlich (Sonntag)",
         "deviceOffline": "Gerät offline",
         "deviceOnline": "Gerät online",
+        "deviceEnrolled": "Gerät registriert",
         "alertTriggered": "Alarm ausgelöst",
         "alertResolved": "Warnung behoben",
         "complianceFailed": "Compliance fehlgeschlagen",
@@ -264,6 +175,8 @@
         "selectAChannel": "Wählen Sie einen Kanal...",
         "selectSoftware": "Software auswählen...",
         "installsTheLatestVersionOfTheSelected": "Installiert die neueste Version der ausgewählten Software; überspringt Geräte, die es bereits haben.",
+        "actionFieldRequired": "{{field}} ist erforderlich",
+        "actionsRequired": "Fügen Sie mindestens eine Aktion hinzu.",
         "onFailure": "Beim Scheitern",
         "untitledAutomation": "Automatisierung ohne Titel",
         "schedule2": "Zeitplan",
@@ -279,7 +192,9 @@
         "unnamedChannel": "Unbenannter Kanal",
         "deploySoftware2": "deploy_software",
         "software": "Software",
-        "unnamedSoftware": "Unbenannte Software"
+        "unnamedSoftware": "Unbenannte Software",
+        "runHistory": "Ausführungsverlauf",
+        "allRuns": "Alle Ausführungen"
       },
       "backupTab": {
         "daily": "Täglich",
@@ -322,6 +237,18 @@
         "allDiscoveredVMsAreBackedUpAutomatically": "Alle erkannten VMs werden automatisch gesichert. Schließen Sie unten bestimmte aus.",
         "backupsAreStoredInTheConfiguredStorage": "Sicherungen werden am konfigurierten Speicherziel gespeichert. Der Agent stellt Dateien lokal bereit und lädt sie automatisch hoch.",
         "consistencyType": "Konsistenztyp",
+        "hypervMethod": "Sicherungsmethode",
+        "hypervMethodExport": "Export (kopiert die VM zuerst lokal)",
+        "hypervMethodCheckpoint": "Checkpoint (keine lokale Kopie)",
+        "hypervMethodHelp": "Checkpoint erstellt einen Produktionscheckpoint und lädt die Datenträger der VM von ihrem aktuellen Speicherort hoch. Einige VMs können ihn nicht verwenden (Pass-through- oder freigegebene Datenträger, Hyper-V Replica); diese Sicherungen schlagen mit Angabe des Grundes fehl.",
+        "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
+        "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
+        "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
+        "hypervConsistencyExportHelp": "Anwendungskonsistent bringt den Gast über seinen Sicherungs-Integrationsdienst (Volumeschattenkopie unter Windows, hv_vss_daemon unter Linux) in einen konsistenten Ruhezustand und kopiert die VM ohne ihren Arbeitsspeicher. Gelingt das nicht oder ist die VM gespeichert oder angehalten, schlägt die Sicherung mit dem Grund fehl, statt auf ein anderes Verfahren auszuweichen. Absturzkonsistent speichert eine laufende VM für die Kopie und startet sie danach wieder.",
+        "stagingLocation": "Staging-Speicherort",
+        "stagingLocationHelp": "Optional. Der Ort, an dem der Hyper-V-Host vor dem Hochladen eine temporäre Kopie jeder VM ablegt. Leer lassen, damit Breeze ein lokales Volume mit genügend Platz wählt. Verwenden Sie einen lokalen Pfad wie D:\\BackupStaging; Netzwerkpfade werden nicht unterstützt. Ist an diesem Ort nicht genug Platz, schlägt die Sicherung fehl, statt an einem anderen Ort zwischenzuspeichern.",
+        "stagingLocationPlaceholder": "D:\\BackupStaging",
+        "stagingLocationInvalid": "Geben Sie einen lokalen Windows-Pfad ein, zum Beispiel D:\\BackupStaging. Netzwerkpfade (UNC) werden nicht unterstützt, und der Pfad darf höchstens 260 Zeichen lang sein.",
         "applicationConsistentVSS": "Anwendungskonsistent (VSS)",
         "crashConsistent": "Crash-konsistent",
         "excludeVMs": "VMs ausschließen",
@@ -399,12 +326,12 @@
         "yearly": "Jährlich",
         "weeklyBackupDay": "Wöchentlicher Backup-Tag",
         "snapshotProtection": "Snapshot-Schutz",
-        "theseSettingsStampFutureSnapshotsAtCreation": "Diese Einstellungen versehen zukünftige Snapshots bei der Erstellung mit dem Schutzstatus. Rechtliche Aufbewahrungssperren werden über alle anwendbaren Backup-Richtlinien hinweg konservativ zusammengeführt; das längste Unveränderlichkeitsfenster hat Vorrang. Der Schutz auf Anwendungsebene wird durch Breeze-Bereinigungsaufgaben erzwungen, sofern nicht ausdrücklich eine vom Speicheranbieter erzwungene WORM-Sperre verifiziert wurde.",
+        "legalHoldCoversExistingAndFutureSnapshots": "Eine rechtliche Aufbewahrungssperre gilt für alle bestehenden und künftigen Snapshots der Geräte, für die diese Richtlinie gilt, und wird über alle anwendbaren Backup-Richtlinien hinweg konservativ zusammengeführt. Snapshots, die während einer Sperre erstellt wurden, behalten sie auch nach deren Aufhebung. Jeder neue Snapshot erhält sein Unveränderlichkeitsfenster bei der Erstellung; das längste Fenster hat Vorrang. Der Schutz auf Anwendungsebene wird durch Breeze-Bereinigungsaufgaben erzwungen, sofern nicht ausdrücklich eine vom Speicheranbieter erzwungene WORM-Sperre verifiziert wurde.",
         "providerImmutabilityIsConfiguredButTheSelected": "Vom Speicheranbieter erzwungene Unveränderlichkeit ist konfiguriert, aber die ausgewählte Speicherkonfiguration unterstützt derzeit keine verifizierte Objektsperre.",
         "retestConfig": "Konfiguration erneut testen",
         "saveWithApplicationProtection": "Mit Schutz auf Anwendungsebene speichern",
         "legalHoldReason": "Grund der rechtlichen Aufbewahrungssperre",
-        "reasonForPreservingFutureSnapshots": "Grund für die Aufbewahrung zukünftiger Snapshots",
+        "legalHoldReasonPlaceholder": "Warum diese Snapshots aufbewahrt werden",
         "immutability": "Unveränderlichkeit",
         "applicationLevelProtection": "Schutz auf Anwendungsebene",
         "providerEnforcedWORM": "Vom Speicheranbieter erzwungene WORM-Sperre",
@@ -463,7 +390,7 @@
         "gfsYearlyRetention": "gfsYearlyRetention",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Rechtliche Aufbewahrungssperre",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Verhindert, dass die Aufbewahrungsbereinigung zukünftige Snapshots löscht, bis ein Operator die Aufbewahrungssperre ausdrücklich aufhebt.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Verhindert, dass die Aufbewahrungsbereinigung bestehende und künftige Snapshots dieser Geräte löscht, bis ein Operator die Aufbewahrungssperre ausdrücklich aufhebt.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "Unveränderlichkeitsmodus",
@@ -695,19 +622,25 @@
         "providerLimit": "{{total}} von {{max}} zusätzlichen Anbietern"
       },
       "featureTabShell": {
-        "override": "Überschreiben",
-        "revertToParent": "Zurück zum übergeordneten Element",
+        "unlockAction": "Für diese Richtlinie ändern",
+        "unlockedHint": "Änderung für diese Richtlinie. Nichts wird gespeichert, bis Sie auf Speichern klicken.",
+        "revertToParent": "Auf übergeordnete Richtlinie zurücksetzen",
         "saving": "Speichern...",
         "notSaved": "Nicht gespeichert: {{reason}}",
         "saveBlocked": "Nicht gespeichert. Beheben Sie das markierte Problem und versuchen Sie es erneut.",
-        "revertConfirmTitle": "Auf übergeordnete Richtlinie zurücksetzen?",
-        "revertConfirmMessage": "Dadurch wird die {{feature}}-Überschreibung dieser Richtlinie gelöscht. Ihre Einstellungen gehen verloren und die Einstellungen der übergeordneten Richtlinie gelten für alle Geräte, die diese Richtlinie verwenden. Dies kann nicht rückgängig gemacht werden.",
+        "revertConfirmTitle": "Auf die übergeordnete Richtlinie zurücksetzen?",
+        "revertConfirmMessage": "Dadurch werden die eigenen Einstellungen dieser Richtlinie für {{feature}} gelöscht, und stattdessen gelten die Einstellungen der übergeordneten Richtlinie. Das kann nicht rückgängig gemacht werden.",
         "removeConfirmTitle": "Diese Konfiguration entfernen?",
-        "removeConfirmMessage": "Dadurch wird die {{feature}}-Konfiguration aus dieser Richtlinie gelöscht. Ihre Einstellungen gehen verloren und die Funktion wird auf keinem Gerät mehr angewendet, das diese Richtlinie verwendet. Dies kann nicht rückgängig gemacht werden.",
-        "badgeInherited": "Konfiguriert (geerbt)",
+        "removeConfirmMessage": "Dadurch werden die Einstellungen für {{feature}} aus dieser Richtlinie gelöscht, und die Funktion wechselt zu Nicht festgelegt. Das kann nicht rückgängig gemacht werden.",
         "badgeSavedNotDeployed": "Gespeichert (nicht bereitgestellt)",
-        "badgeConfigured": "Konfiguriert",
-        "badgeNotConfigured": "Nicht konfiguriert"
+        "saveWithReach": "Speichern · {{reach}}",
+        "removeImpactReaches": "Diese Richtlinie erreicht {{devices}}: {{feature}} wird dort nicht mehr von dieser Richtlinie festgelegt.",
+        "removeImpactInUse": "Richtlinien, die auf dieser basieren, erben {{feature}} nicht mehr von ihr, sofern sie keine eigenen Einstellungen festlegen: {{policies}}, {{devices}}.",
+        "resetImpactReaches": "Diese Richtlinie erreicht {{devices}}: Dort gelten stattdessen die Einstellungen der übergeordneten Richtlinie für {{feature}}.",
+        "resetImpactInUse": "Richtlinien, die auf dieser basieren, erhalten stattdessen über sie die Einstellungen der übergeordneten Richtlinie für {{feature}}, sofern sie keine eigenen festlegen: {{policies}}, {{devices}}.",
+        "impactNoDeviceNow": "Derzeit ändert sich auf keinem Gerät etwas: Diese Richtlinie ist nicht aktiv, und keine Richtlinie basiert auf ihr.",
+        "fromParentPolicy": "Von {{policy}}",
+        "openParent": "Öffnen"
       },
       "helperTab": {
         "deployBreezeAssistToDevices": "Stellen Sie Breeze Assist auf Geräten bereit",
@@ -717,18 +650,42 @@
         "enableDeployBreezeAssistToDevicesAbove": "Aktivieren Sie oben „Breeze Assist auf Geräten bereitstellen“, um diese Optionen anzuwenden.",
         "openBreezePortal": "Breeze Portal öffnen",
         "opensTheWebPortalInTheUser": "Öffnet das Webportal im Browser des Benutzers.",
-        "deviceInfo": "Geräteinformationen",
-        "showsDeviceHostnameOSStatusAndLast": "Zeigt den Hostnamen des Geräts, das Betriebssystem, den Status und den letzten Check-in an.",
-        "requestSupport": "Support anfordern",
-        "opensTheBreezeAssistChatWindowFor": "Öffnet das Breeze Assist-Chatfenster für KI-gestützten Support.",
+        "computerTabSwitch": "Tab „Dieser Computer“",
+        "computerTabSwitchHelp": "Zeigt in Assist den Tab „Dieser Computer“ mit Namen, IP-Adressen und Seriennummer dieses Computers sowie „Dieser Computer“ im Menü des Assist-Symbols an.",
+        "requestsSwitch": "Anfragen in Assist",
+        "requestsSwitchHelp": "Fügt „Anfrage senden“ zum Menü des Assist-Symbols hinzu. Wo Anfragen verfügbar sind, öffnet sich damit das Anfrageformular, andernfalls der Tab „Assistent“.",
         "customPortalURL": "Benutzerdefinierte Portal-URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (standardmäßig die Server-URL)",
         "leaveBlankToUseTheDefaultBreeze": "Lassen Sie das Feld leer, um den standardmäßigen Breeze-Server URL zu verwenden.",
-        "lifecycleMode": "Helper-Lebenszyklus auf RD-Sitzungshosts",
+        "lifecycleMode": "Assist-Lebenszyklus auf RD-Sitzungshosts",
         "lifecycleModeAuto": "Automatisch (bei Bedarf auf RDS-Hosts)",
         "lifecycleModeAlwaysOn": "Immer aktiv (Helper pro Sitzung)",
         "lifecycleModeOnDemand": "Bei Bedarf (starten, wenn ausgewählt)",
         "lifecycleModeHelp": "Bei Bedarf werden auf RD-Sitzungshosts keine inaktiven Helper vorgehalten; ein Helper wird gestartet, sobald ein Techniker eine Sitzung auswählt. Eine explizite Einstellung in der lokalen Konfigurationsdatei des Agenten überschreibt diese Richtlinie.",
+        "assistantSwitch": "Assistent",
+        "assistantSwitchHelp": "Breeze AI im Tab „Assistent“ von Assist. Wenn Sie es ausschalten, bleiben Assist, der Tab „Dieser Computer“ und Ihre Kontaktkarte erhalten.",
+        "firstTab": "Tab, der zuerst geöffnet wird",
+        "firstTabHelp": "Ist dieser Tab auf einem Gerät nicht verfügbar, öffnet Assist den Tab „Start“.",
+        "firstTabHome": "Start",
+        "firstTabAssistant": "Assistent",
+        "firstTabRequests": "Anfragen",
+        "firstTabComputer": "Dieser Computer",
+        "firstRunNotice": "Hinweis beim ersten Start",
+        "firstRunNoticeHelp": "Zeigt beim ersten Start für jede Person einmalig eine Benachrichtigung an, wer den Support leistet und dass Assist im Infobereich liegt. Assist wird dabei nicht geöffnet.",
+        "customLinks": "Eigene Links",
+        "customLinksHelp": "Bis zu 8 Links im Menü des Assist-Symbols. Links öffnen sich im Standardbrowser und müssen mit https:// beginnen.",
+        "customLinkLabelNumbered": "Beschriftung von Link {{n}}",
+        "customLinkUrlNumbered": "Adresse von Link {{n}}",
+        "customLinkLabelPlaceholder": "Statusseite",
+        "customLinkLabelRequired": "Geben Sie eine Beschriftung ein.",
+        "customLinkLabelTooLong": "Verwenden Sie höchstens {{max}} Zeichen.",
+        "customLinkLabelInvisible": "Entfernen Sie Steuer- und unsichtbare Zeichen aus der Beschriftung.",
+        "customLinkUrlRule": "Verwenden Sie eine https://-Adresse mit Hostnamen, ohne Benutzername oder Passwort und ohne Leerzeichen, Anführungszeichen oder die Zeichen < > { } | ^ `.",
+        "addCustomLink": "Link hinzufügen",
+        "removeCustomLinkNamed": "{{label}} entfernen",
+        "removeCustomLinkNumbered": "Link {{n}} entfernen",
+        "customLinksCount": "{{n}} von {{max}} Links",
+        "customLinksFull": "Assist zeigt höchstens {{max}} Links. Entfernen Sie einen, um einen weiteren hinzuzufügen.",
         "enabled": "aktiviert",
         "showOpenPortal": "showOpenPortal",
         "showDeviceInfo": "showDeviceInfo",
@@ -736,10 +693,8 @@
         "portalUrl": "PortalURL",
         "endpointMessaging": "Endpunkt-Nachrichten",
         "endpointMessagingHelp": "Ermöglicht Technikern, Nachrichten an die Person am Gerät zu senden.",
-        "allowUserReply": "Antworten des Benutzers zulassen",
-        "allowUserReplyHelp": "Erlaubt der Person am Gerät, in einem von einem Techniker gestarteten Chat zu antworten. Ist die Option aus, sind Chats einseitig.",
-        "brandingTitle": "Helper-Branding",
-        "brandingHelp": "Texte und Farben, die im Helper angezeigt werden. Leere Felder werden geerbt. Logos, Links und eigene Stile werden nicht unterstützt.",
+        "brandingTitle": "Assist-Branding",
+        "brandingHelp": "Texte und Farben, die in Assist angezeigt werden. Leere Felder werden geerbt. Logos, Links und eigene Stile werden nicht unterstützt.",
         "brandingDisplayName": "Anzeigename",
         "brandingCompanyName": "Firmenname",
         "brandingWelcomeTitle": "Willkommenstitel",
@@ -754,7 +709,7 @@
         "brandingErrorTooLong": "Maximal {{max}} Zeichen verwenden.",
         "brandingErrorControl": "Steuerzeichen oder unsichtbare Formatierungszeichen entfernen.",
         "brandingErrorColor": "Eine Farbe im Format #RRGGBB verwenden, z. B. #1A3C8F.",
-        "brandingErrorContrast": "Diese Farbe ist auf dem Helper-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
+        "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
       },
       "inlineEntityPicker": {
         "search": "Suchen...",
@@ -848,7 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "Der Agent erkennt UAC-Zustimmungsaufforderungen und zeichnet sie als Rechteerhöhungsanfragen für die PAM-Prüfung auf. Die Erfassung ist standardmäßig deaktiviert; hier kann der Gerätebereich für PAM aktiviert werden.",
         "approvalRulesLiveInThePAMConsole": "Genehmigungsregeln sind live in der PAM-Konsole verfügbar",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "Diese Richtlinie steuert nur, ob Geräte Aufforderungen zur Rechteerhöhung erfassen. Entscheidungen (automatisch genehmigen, ablehnen oder Genehmigung anfordern), die Anforderungswarteschlange und der Auditverlauf werden in der",
-        "privilegedAccessConsole": "Konsole für privilegierten Zugriff"
+        "privilegedAccessConsole": "Konsole für privilegierten Zugriff",
+        "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können diese Einstellungen ändern."
       },
       "patchTab": {
         "daily": "Täglich",
@@ -872,7 +828,6 @@
         "failedToLoadUpdateRings": "Aktualisierungsringe konnten nicht geladen werden",
         "patchSettingsSaved": "Patch-Einstellungen gespeichert",
         "patchSettingsRemoved": "Patch-Einstellungen entfernt",
-        "patchSettingsOverridden": "Patch-Einstellungen wurden überschrieben",
         "revertedToInheritedPatchSettings": "Auf die übernommenen Patch-Einstellungen zurückgesetzt",
         "approvalRing": "Genehmigungsring",
         "selectWhichUpdateRingGovernsPatchApprovals": "Wählen Sie aus, welcher Update-Ring die Patch-Genehmigungen für diese Richtlinie regelt. Bei rein manuellen Genehmigungen leer lassen.",
@@ -1032,7 +987,7 @@
         "promptNotify": "Benachrichtigen — Verbindungshinweis anzeigen",
         "promptConsent": "Zustimmung erforderlich — der Benutzer muss genehmigen",
         "consentUnavailable": "Wenn niemand antworten kann",
-        "consentUnavailableHelp": "Gilt, wenn niemand angemeldet ist, wenn die Zustimmungsabfrage nicht angezeigt werden kann (zum Beispiel, weil Breeze Assist nicht läuft oder nicht reagiert) oder wenn der angemeldete Benutzer nicht innerhalb von 30 Sekunden antwortet.",
+        "consentUnavailableHelp": "Gilt, wenn niemand angemeldet ist oder der angemeldete Benutzer nicht innerhalb von 30 Sekunden antwortet. Standard ist Blockieren; wählen Sie Fortfahren nur, wo eine Sitzung ohne Antwort starten muss. Ist jemand angemeldet, kann die Abfrage ihm aber nicht angezeigt werden (zum Beispiel, weil Breeze Assist nicht läuft), wird die Sitzung unabhängig von dieser Einstellung abgelehnt.",
         "consentVncNote": "VNC kann keine Zustimmung einholen. Daher werden VNC-Sitzungen auf Geräten, die eine Zustimmung erfordern, abgelehnt. Verwenden Sie stattdessen den Remotedesktop-Viewer.",
         "unavailableProceed": "Sitzung fortsetzen",
         "unavailableBlock": "Sitzung blockieren",
@@ -1395,6 +1350,8 @@
         "blockedLabel": "Gesperrte Updates",
         "blockedPlaceholder": "Update-IDs, durch Kommas getrennt",
         "blockedHelp": "Breeze installiert niemals ein hier aufgeführtes Update.",
+        "blockedUnsupported": "{{vendor}} unterstützt das Sperren einzelner Updates nicht. Um die Updates zu stoppen, schalten Sie die Kategorie oder den Hersteller aus.",
+        "blockedStoredUnsupported": "Diese Richtlinie sperrt die {{vendor}}-Updates {{ids}}. {{vendor}} unterstützt das nicht, daher werden unter ihr keine {{vendor}}-Updates ausgeführt. Beim Speichern werden die gesperrten Updates entfernt.",
         "executeRequired": "Zum Aktivieren von Hersteller-Updates, Hinzufügen einer Kategorie, Aktivieren von Neustarts über Nacht oder Entsperren eines Updates sind die Berechtigung devices.execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Änderung zu speichern.",
         "gateClosedRefusal": "Eine der ausgewählten Update-Kategorien ist noch nicht verfügbar, daher wurde die Richtlinie nicht gespeichert. Entfernen Sie sie und speichern Sie erneut.",
         "invalid": "Prüfen Sie den Zeitplan: Das Fenster umfasst 1 bis 8 volle Stunden, das Nachholen 0 bis 14 Nächte, und die Startzeit hat das Format HH:MM.",
@@ -1444,6 +1401,7 @@
         "hpCmslConsentExplainer": "HP-Garantiedaten werden auf dem Gerät mit der Client Management Script Library von HP gelesen. Mit diesem Kontrollkästchen akzeptieren Sie die HP-Lizenz im Namen dieses Kunden, und HP darf technische Informationen vom Gerät erfassen, einschließlich der IP-Adresse. Bleibt es leer, behalten HP-Geräte den Garantiestatus, den sie bereits haben.",
         "hpCmslNoAcceptanceRecordedYet": "Noch keine Zustimmung erfasst. Beim Speichern mit gesetztem Kontrollkästchen werden Ihr Benutzer und die Serverzeit erfasst.",
         "hpCmslAcceptedByOn": "Akzeptiert von {{user}} am {{date}}",
+        "hpCmslAcceptedOn": "Akzeptiert am {{date}}",
         "hpCmslTermsChangedSaveAgain": "HP hat seine Lizenzbedingungen seit dieser Zustimmung geändert. Speichern Sie erneut, um erneut zuzustimmen.",
         "hpCmslInheritanceReplacesTheWholeLink": "Diese Richtlinie ersetzt die geerbten Garantieeinstellungen vollständig, ohne feldweise Zusammenführung. Wird sie mit deaktivierter Erfassung gespeichert, endet die HP-Garantieerfassung auf jedem Gerät, das diese Richtlinie erreicht."
       },
@@ -1456,20 +1414,6 @@
         "title": "Geräte in dieser Richtlinie melden doppelt",
         "body": "Diese Bedingungen existieren sowohl als angehängter Monitor als auch als Alt-Regel oder -Überwachung: {{names}}"
       }
-    },
-    "partnerGroupAssignment": {
-      "title": "Gerätegruppen organisationsübergreifend",
-      "description": "Wählen Sie eine MSP-eigene Gerätegruppe als Ziel. Eine Gruppenzuweisung gilt auf Gerätegruppenebene und hat daher Vorrang vor Zuweisungen anderer Richtlinien auf Organisations- und Standortebene.",
-      "selectGroup": "Gerätegruppe auswählen",
-      "assign": "Zuweisen",
-      "remove": "Entfernen",
-      "assigned": "Gerätegruppe zugewiesen",
-      "removed": "Gerätegruppenzuweisung entfernt",
-      "failedToLoad": "Gerätegruppen konnten nicht geladen werden",
-      "failedToAssign": "Gerätegruppe konnte nicht zugewiesen werden",
-      "failedToRemove": "Gerätegruppenzuweisung konnte nicht entfernt werden",
-      "empty": "Noch keine partnerweiten Gerätegruppen. Erstellen Sie eine unter Gerätegruppen → Alle Org.",
-      "loading": "Gerätegruppen werden geladen…"
     },
     "featureNames": {
       "patch": {
@@ -1560,9 +1504,275 @@
       "moreTargets_one": "{{count}} weiteres Ziel",
       "moreTargets_other": "{{count}} weitere Ziele",
       "assignButton": "Zuweisen"
+    },
+    "appliesToPanel": {
+      "loadFailed": "Der Geltungsbereich dieser Richtlinie konnte nicht geladen werden",
+      "applyFailed": "Die Änderungen konnten nicht angewendet werden",
+      "applied": "Änderungen angewendet",
+      "loading": "Geltungsbereich dieser Richtlinie wird geladen",
+      "retry": "Erneut versuchen",
+      "unnamedTarget": "Ziel {{id}}",
+      "rowStateAdded": "Neu",
+      "rowStateChanged": "Geändert",
+      "rowStateRemoved": "Wird entfernt",
+      "undoRemove": "Rückgängig",
+      "removeTarget": "{{name}} entfernen",
+      "advanced": "Erweitert",
+      "priorityLabel": "Priorität",
+      "priorityHint": "Auf derselben Ebene gewinnt die niedrigere Zahl.",
+      "entryRefused": "Diese Änderung wurde abgelehnt.",
+      "conflictFallback": "Der Geltungsbereich dieser Richtlinie hat sich geändert, seit Sie sie geöffnet haben. Es wurde nichts angewendet.",
+      "lockedOrganization": "Verwaltet von {{organization}}. Gilt nur innerhalb dieser Organisation.",
+      "scopeLegend": "Gilt für",
+      "scopeAllOrganizations": "Alle Organisationen",
+      "scopeAllOrganizationsHint": "Jede Organisation, die Ihr MSP verwaltet, einschließlich später hinzugefügter.",
+      "scopeSpecificTargets": "Bestimmte Ziele",
+      "scopeSpecificTargetsHint": "Nur die unten aufgeführten Organisationen, Standorte, Gerätegruppen und Geräte.",
+      "targetsHeading": "Ziele",
+      "noTargets": "Noch keine Ziele. Fügen Sie unten eines hinzu.",
+      "hiddenRows_one": "{{count}} weiteres Ziel gilt, auf das Sie keinen Zugriff haben. Beim Anwenden bleibt es unverändert.",
+      "hiddenRows_other": "{{count}} weitere Ziele gelten, auf die Sie keinen Zugriff haben. Beim Anwenden bleiben sie unverändert.",
+      "addTargetHeading": "Ziel hinzufügen",
+      "precedenceLegend": "Das Spezifischste gewinnt, je Funktion: Gerät › Gerätegruppe › Standort › Organisation › Alle Organisationen. Eine näher liegende Richtlinie ersetzt die gesamte Funktion; sie wird nicht zusammengeführt.",
+      "reload": "Neu laden",
+      "zeroMatching": "0 passende Geräte. Nach dieser Änderung erreicht die Richtlinie kein Gerät, das Sie sehen können.",
+      "selfReportedGroupWarningHeading": "Einige Funktionen dieser Richtlinie wirken über diese Gerätegruppen anders",
+      "counting": "Geräte werden gezählt…",
+      "countUnavailable": "Die von dieser Änderung betroffenen Geräte konnten nicht gezählt werden.",
+      "estimateNote": "Schätzung: zu viele Ziele für eine genaue Zählung.",
+      "discard": "Änderungen verwerfen",
+      "discardConfirmQuestion": "Die vorbereiteten Änderungen verwerfen?",
+      "discardConfirm": "Verwerfen",
+      "keepEditing": "Weiter bearbeiten",
+      "applying": "Wird angewendet…",
+      "applyButton": "Anwenden",
+      "applyWithDelta_one": "Anwenden · fügt {{added}} Gerät hinzu, entfernt {{removed}}",
+      "applyWithDelta_other": "Anwenden · fügt {{added}} Geräte hinzu, entfernt {{removed}}",
+      "applyWithEstimate_one": "Anwenden · fügt etwa {{added}} Gerät hinzu, entfernt etwa {{removed}}",
+      "applyWithEstimate_other": "Anwenden · fügt etwa {{added}} Geräte hinzu, entfernt etwa {{removed}}",
+      "selfReportedGroup": {
+        "intro": "Die Gruppe „{{group}}“ richtet sich nach Angaben, die das Gerät selbst meldet ({{fields}}).",
+        "restrictOnly": "Über diese Gruppe kann {{features}} ein Gerät nur einschränken: Jede Einstellung gilt nur dort, wo sie strenger ist als das, was das Gerät sonst erhält.",
+        "helperCeiling": "Über diese Gruppe gilt vom Helper nur die Berechtigungsstufe, und nur dort, wo sie niedriger ist als das, was das Gerät sonst erhält.",
+        "notApplied": "{{features}} gilt über diese Gruppe nicht für Geräte.",
+        "advice": "Richten Sie die Gruppe nach Angaben aus, die Breeze verwaltet (Standort, Organisation, Betriebssystem), damit diese Funktionen vollständig gelten."
+      },
+      "brokenGroup": {
+        "intro": "Die Gruppe \"{{group}}\" wählt keine Geräte zur Ausführung aus, bis sie korrigiert ist.",
+        "otherFeatures": "Die übrigen Funktionen der Richtlinie gelten über diese Gruppe weiterhin."
+      }
+    },
+    "targetPicker": {
+      "levelGroupLabel": "Zielebene",
+      "searchPlaceholder": "Suchen",
+      "loading": "Wird geladen…",
+      "loadFailed": "Ziele konnten nicht geladen werden",
+      "noResults": "Keine Treffer",
+      "alreadyListed": "Bereits aufgeführt",
+      "changeOrganization": "Organisation ändern",
+      "chooseOrganizationFirst": "Wählen Sie zuerst die Organisation aus.",
+      "lockedOrganizationHint": "Eine von der Organisation verwaltete Richtlinie gilt nur innerhalb ihrer eigenen Organisation.",
+      "mspGroupsHeading": "Gerätegruppen organisationsübergreifend"
+    },
+    "reachCount": {
+      "devices_one": "{{count}} Gerät",
+      "devices_other": "{{count}} Geräte",
+      "atLeastDevices_one": "Mindestens {{count}} Gerät",
+      "atLeastDevices_other": "Mindestens {{count}} Geräte",
+      "noneVisible": "Keine Geräte, die Sie sehen können"
+    },
+    "featureStates": {
+      "set_here": {
+        "label": "Hier festgelegt"
+      },
+      "from_parent": {
+        "label": "Aus übergeordneter Richtlinie"
+      },
+      "changed_from_parent": {
+        "label": "Hier geändert"
+      },
+      "not_set": {
+        "label": "Nicht festgelegt"
+      },
+      "unavailable": {
+        "label": "Für diese Richtlinie nicht verfügbar"
+      }
+    },
+    "featureRail": {
+      "navLabel": "Richtlinienfunktionen",
+      "selectLabel": "Richtlinienfunktion",
+      "groups": {
+        "updates_software": {
+          "label": "Updates & Software"
+        },
+        "monitoring": {
+          "label": "Überwachung"
+        },
+        "security": {
+          "label": "Sicherheit"
+        },
+        "backup": {
+          "label": "Sicherung"
+        },
+        "access_end_user": {
+          "label": "Zugriff & Endbenutzer"
+        },
+        "lifecycle": {
+          "label": "Lebenszyklus"
+        },
+        "results": {
+          "label": "Ergebnisse"
+        }
+      },
+      "statusOutranked_one": "{{state}} · Auf {{count}} Gerät übersteuert",
+      "statusOutranked_other": "{{state}} · Auf {{count}} Geräten übersteuert"
+    },
+    "policyHeader": {
+      "editDetails": "Details bearbeiten",
+      "managedByOrganization": "Verwaltet von {{organization}}",
+      "readOnly": {
+        "msp_managed_org_user": {
+          "message": "Nur Ansicht. Ihr MSP verwaltet diese Richtlinie, daher kann nur Ihr MSP sie ändern."
+        },
+        "msp_managed_limited_access": {
+          "message": "Nur Ansicht. Ihr MSP verwaltet diese Richtlinie, und Ihr Zugriff umfasst nur einige Organisationen."
+        },
+        "site_restricted": {
+          "message": "Nur Ansicht. Ihr Zugriff ist auf einige Standorte beschränkt, und diese Richtlinie reicht darüber hinaus."
+        },
+        "no_write_permission": {
+          "message": "Nur Ansicht. Ihre Rolle kann Konfigurationsrichtlinien anzeigen, aber nicht ändern."
+        },
+        "not_editable": {
+          "message": "Nur Ansicht. Sie können diese Richtlinie anzeigen, aber nicht ändern."
+        },
+        "unexplained": {
+          "message": "Nur Ansicht."
+        }
+      }
+    },
+    "reachLine": {
+      "deviceCount_one": "{{count}} Gerät",
+      "deviceCount_other": "{{count}} Geräte",
+      "atLeastDeviceCount_one": "mindestens {{count}} Gerät",
+      "atLeastDeviceCount_other": "mindestens {{count}} Geräte",
+      "noVisibleDevices": "keine Geräte, die Sie sehen können",
+      "policyCount_one": "{{count}} Richtlinie",
+      "policyCount_other": "{{count}} Richtlinien",
+      "reaches": "erreicht {{devices}}",
+      "inUseThrough": "in Verwendung über {{policies}} · {{devices}}"
+    },
+    "policyStateActions": {
+      "activateAction": "Aktivieren",
+      "activateWithReach": "Aktivieren · {{reach}}",
+      "deactivateAction": "Deaktivieren",
+      "archiveAction": "Archivieren",
+      "restoreAction": "Wiederherstellen",
+      "restoreHint": "Stellt die Richtlinie als Inaktiv wieder her.",
+      "deactivateConfirmTitle": "Diese Richtlinie deaktivieren?",
+      "deactivateConfirmMessage": "Sie wendet ihre Einstellungen nicht mehr auf die Geräte an, die sie direkt anvisiert. Sie können sie später wieder aktivieren.",
+      "deactivateImpactDirect": "Sie gilt direkt für {{devices}}: Diese erhalten ihre Einstellungen nicht mehr.",
+      "deactivateImpactNoneVisible": "Sie richtet sich direkt an keine Geräte, die Sie sehen können.",
+      "deactivateImpactChildren": "Richtlinien, die auf ihr basieren, behalten ihre Einstellungen: {{policies}}, {{devices}}.",
+      "activateExecuteRequired": "Das Aktivieren dieser Richtlinie schaltet Herstellerupdates auf den Geräten ein, für die sie gilt. Dafür sind die Berechtigung devices.execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
+      "activateAutomationExecuteRequired": "Das Aktivieren dieser Richtlinie startet ihre Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen, auf den Geräten, für die sie gilt. Dafür sind die Berechtigung devices:execute und MFA erforderlich. Bitten Sie jemanden mit dieser Berechtigung, diese Richtlinie zu aktivieren.",
+      "changeFailed": "Der Richtlinienstatus wurde nicht geändert.",
+      "activatedToast": "Richtlinie aktiviert",
+      "deactivatedToast": "Richtlinie deaktiviert",
+      "archivedToast": "Richtlinie archiviert",
+      "restoredToast": "Richtlinie als Inaktiv wiederhergestellt"
+    },
+    "policyCreate": {
+      "title": "Neue Konfigurationsrichtlinie",
+      "startsInactive": "Eine neue Richtlinie startet inaktiv und erreicht kein Gerät, bis Sie sie aktivieren. Sie können alle Funktionen einstellen, bevor etwas gespeichert wird.",
+      "namePlaceholder": "z. B. Standard-Arbeitsplätze",
+      "descriptionPlaceholder": "Optional: Wofür diese Richtlinie gedacht ist",
+      "nameRequired": "Geben Sie der Richtlinie vor dem Speichern einen Namen.",
+      "organizationRequired": "Wählen Sie die Organisation, die diese Richtlinie verwaltet.",
+      "createFailed": "Die Richtlinie konnte nicht erstellt werden.",
+      "invalidParent": "Diese Richtlinie kann nicht die übergeordnete Richtlinie dieser Richtlinie sein.",
+      "managedByLabel": "Verwaltet von",
+      "managedByMspOption": "Ihr MSP (kann für jede Ihrer Organisationen gelten)",
+      "chooseOrganizationOption": "Organisation auswählen",
+      "managedByOrganization": "Verwaltet von {{organization}}",
+      "managedByOwnOrgFallback": "Verwaltet von Ihrer Organisation",
+      "mspTrade": "Eine vom MSP verwaltete Richtlinie kann keine eigenen Software-, Sicherheits- oder Backup-Elemente eines Kunden und kein bestimmtes Backup-Ziel verknüpfen und kann OneDrive Helper nicht enthalten.",
+      "mspTradePicker": "Diese Richtlinie wird vom MSP verwaltet: Sie kann nur Elemente verknüpfen, die für Ihre Organisationen gemeinsam gelten, nicht die eigenen Elemente eines Kunden.",
+      "orgManagedHint": "Von einer Organisation verwaltet: Sie gilt nur für die Geräte dieser Organisation und kann deren eigene Elemente verknüpfen.",
+      "startFromLegend": "Ausgangspunkt",
+      "startFromBlank": "Leer",
+      "startFromParent": "Basierend auf einer übergeordneten Richtlinie",
+      "parentNeedsOrganization": "Wählen Sie zuerst die Organisation. Die verwendbaren übergeordneten Richtlinien werden für sie aufgelistet.",
+      "parentHint": "Funktionen, die diese Richtlinie nicht festlegt, stammen von der übergeordneten Richtlinie.",
+      "parentReadFailed": "Die Funktionen der übergeordneten Richtlinie konnten nicht gelesen werden, daher zeigt die Funktionsliste nicht, was sie festlegt. Beim Speichern basiert diese Richtlinie trotzdem darauf.",
+      "fixedAtFirstSave": "„Verwaltet von“ und „Basiert auf“ werden beim ersten Speichern der Richtlinie festgelegt.",
+      "fixedNote": "„Verwaltet von“ und „Basiert auf“ wurden beim ersten Speichern dieser Richtlinie festgelegt.",
+      "firstSaveFailed": "Die Richtlinie wurde als Inaktiv gespeichert und gilt für kein Gerät, aber {{feature}} wurde nicht gespeichert. Beheben Sie das Problem unten und speichern Sie erneut.",
+      "savedInactiveToast": "Als Inaktiv gespeichert. Sie gilt noch für kein Gerät."
+    },
+    "activation": {
+      "drawerTitle": "Diese Richtlinie aktivieren",
+      "activateWithReach": "Aktivieren · {{reach}}",
+      "needsDecision": "Zum Aktivieren ist mindestens ein Ziel erforderlich. Oder wählen Sie „Noch nicht anwenden“, dann bleibt die Richtlinie inaktiv.",
+      "dontApplyYet": "Noch nicht anwenden",
+      "dontApplyHint": "Hält die Richtlinie inaktiv und wendet sie nirgends an.",
+      "applyFailedStaysInactive": "Die Ziele wurden nicht angewendet, daher wurde nichts aktiviert. Die Richtlinie bleibt inaktiv.",
+      "activateFailedAfterApply": "Die Ziele wurden angewendet, aber die Richtlinie ist weiterhin inaktiv: {{reason}}"
+    },
+    "outranked": {
+      "line_one": "Auf {{count}} Gerät übersteuert",
+      "line_other": "Auf {{count}} Geräten übersteuert",
+      "detail": "Dort setzt sich eine spezifischere oder höher priorisierte Richtlinie für diese Funktion durch. Von den Geräten, die Sie sehen können, erreicht diese Richtlinie {{reached}}.",
+      "capped": "Zu viele Geräte, um zu zählen, wo sich eine andere Richtlinie für diese Funktion durchsetzt.",
+      "openDevice": "Öffnen Sie auf einem Gerät den Tab „Konfiguration“, um zu sehen, welche Richtlinie dort gilt."
+    },
+    "restricting": {
+      "line_one": "Gilt als Einschränkung auf {{count}} Gerät",
+      "line_other": "Gilt als Einschränkung auf {{count}} Geräten",
+      "detail": "Sie erreicht sie über {{groups}}, eine Gruppe, die sich nach Angaben des Geräts selbst richtet. Hier kann sie Einstellungen nur verschärfen: Jedes Gerät erhält den strengeren Wert dieser Richtlinie und der sonst geltenden."
+    },
+    "copyPolicy": {
+      "action": "Kopieren",
+      "title": "Richtlinie kopieren",
+      "defaultName": "{{name}} (Kopie)",
+      "startsInactive": "Die Kopie startet inaktiv und gilt für kein Gerät, bis Sie sie anwenden und aktivieren. Verknüpfte Elemente wie Update-Ringe und Monitore werden mit dem Original geteilt, nicht dupliziert.",
+      "checking": "Es wird geprüft, was kopiert werden kann…",
+      "carriedHeading": "Kopiert",
+      "carriedNone": "Diese Richtlinie legt keine eigenen Funktionen fest.",
+      "droppedHeading": "Nicht kopiert",
+      "reasons": {
+        "org_only_feature": "nur eine von einer einzelnen Organisation verwaltete Richtlinie kann diese Funktion festlegen.",
+        "linked_item_unavailable": "sie verwendet ein Element, das der neue Eigentümer nicht nutzen kann.",
+        "settings_not_valid": "die gespeicherten Einstellungen bestehen die heutigen Prüfungen nicht mehr.",
+        "protected_values_withheld": "der MSP hält seine Befehle, Skriptparameter und Zustellungseinstellungen privat, daher wird diese Funktion nicht kopiert."
+      },
+      "noticesHeading": "Mit Änderung kopiert",
+      "notices": {
+        "consent_required": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer. Aktivieren Sie es in der Kopie, um die Lizenz erneut zu akzeptieren.",
+        "consent_required_not_offered": "„HP-Garantiedaten auf dem Gerät erfassen“ wird ausgeschaltet kopiert: Eine Kopie akzeptiert die HP-Lizenz nie im Namen anderer."
+      },
+      "confirm": "Richtlinie kopieren",
+      "copying": "Wird kopiert…",
+      "copiedToast": "Richtlinie kopiert. Sie ist inaktiv, bis Sie sie aktivieren.",
+      "failed": "Die Richtlinie konnte nicht kopiert werden.",
+      "previewFailed": "Die Prüfung, was kopiert werden kann, ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "invalidParent": "Diese übergeordnete Richtlinie kann für den gewählten Eigentümer nicht verwendet werden. Wählen Sie eine andere übergeordnete Richtlinie oder keine.",
+      "executeRequired": "Diese Richtlinie aktiviert Funktionen, die Software installieren oder Dateien auf Geräten verschieben. Zum Kopieren ist daher die Berechtigung devices:execute erforderlich.",
+      "automationExecuteRequired": "Diese Richtlinie oder die gewählte übergeordnete Richtlinie hat Automatisierungen, die Skripte oder Befehle ausführen oder Software bereitstellen. Zum Kopieren sind daher die Berechtigung devices:execute und MFA erforderlich.",
+      "mfaRequired": "Bestätigen Sie Ihre Identität mit MFA, um diese Richtlinie zu kopieren.",
+      "copyToOrganization": "In eine Organisation kopieren",
+      "changeWithCopy": "Mit anderem Eigentümer oder anderer übergeordneter Richtlinie kopieren",
+      "droppedSincePreview": "Kopiert, aber diese Funktionen wurden nicht übernommen, weil sich seit der Prüfung etwas geändert hat: {{features}}."
     }
   },
   "software": {
+    "uploadFailure": {
+      "stepCreate": "Upload wird gestartet",
+      "stepChunk": "Datei wird hochgeladen",
+      "stepComplete": "Upload wird abgeschlossen",
+      "failedHttp": "{{step}} fehlgeschlagen (HTTP {{status}})",
+      "failedReason": "{{step}} fehlgeschlagen: {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Paket konnte nicht erstellt werden",
       "missingPackageId": "Fehlende Paket-ID",
@@ -1690,7 +1900,6 @@
       "issueArgsUnsupportedForFileType": "Argumente für die stille Installation werden für diesen Installationstyp nicht unterstützt."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Verwaltet integriert",
       "website": "Website",
       "checkingSetup": "Setup wird überprüft…",
       "couldnTVerifySetupDeployWillConfirm": "Das Setup konnte nicht überprüft werden – die Bereitstellung wird auf dem Server bestätigt.",
@@ -1970,7 +2179,8 @@
       "deployingTo": "Bereitstellung für",
       "customer": "Kunde",
       "allTargetsBelongToThisCustomer": "Alle ausgewählten Ziele gehören zu diesem Kunden.",
-      "allOrgsSelectCustomer": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter einen Kunden aus, um diese Bereitstellung zu adressieren."
+      "allOrgsSelectCustomer": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter einen Kunden aus, um diese Bereitstellung zu adressieren.",
+      "savedWithNotes": "Gespeichert. Hinweise vom Server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",
@@ -2166,7 +2376,8 @@
       "policyWouldNotApply": "„{{policy}}“ würde für kein Gerät in dieser Organisation gelten, daher wurde nichts geändert. Jedes Gerät folgt genau einer Softwarerichtlinie, und auf allen Geräten gilt {{winners}}. Ändern oder entfernen Sie unter „Konfigurationsrichtlinien“ die Zuweisung von {{configPolicy}} und versuchen Sie es erneut.",
       "policyWouldNotApplySameMode": "„{{policy}}“ würde für kein Gerät in dieser Organisation gelten, daher wurde nichts geändert. Jedes Gerät folgt genau einer Softwarerichtlinie, und auf allen Geräten gilt {{winners}}. Fügen Sie den Titel stattdessen unter „Softwarerichtlinien“ zu {{winner}} hinzu.",
       "theWinningConfigPolicy": "die geltende Konfigurationsrichtlinie",
-      "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}."
+      "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}.",
+      "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Das Abrufen des Softwareinventars ist fehlgeschlagen",
@@ -2320,27 +2531,21 @@
     },
     "builtinPackagesPanel": {
       "title": "Integrierte Pakete",
-      "description": "DNS-Filter-Clients, die von Breeze fixiert und geprüft werden. Fügen Sie einen zu Ihrem Katalog hinzu, legen Sie seine Variable für jede Organisation fest und stellen Sie ihn dann wie jedes andere Paket bereit.",
-      "colPackage": "Paket",
-      "colPlatform": "Plattform",
-      "colPinnedVersion": "Fixierte Version",
-      "colRequiredVariables": "Erforderliche Variablen",
-      "colUninstallCommand": "Deinstallationsbefehl",
-      "colStatus": "Status",
+      "description": "Pakete, die Breeze für Sie pflegt. Fügen Sie eines zu Ihrem Katalog hinzu oder verbinden Sie seine Integration und stellen Sie es dann wie jedes andere Paket bereit.",
       "addToCatalog": "Zum Katalog hinzufügen",
       "adding": "Wird hinzugefügt…",
-      "inCatalog": "Im Katalog",
       "archived": "Archiviert",
       "restoreToCatalog": "Wiederherstellen",
       "addedToCatalog": "{{name}} wurde zum Katalog hinzugefügt",
       "couldNotAddToCatalog": "{{name}} konnte nicht zum Katalog hinzugefügt werden",
       "couldNotLoadBuiltinPackages": "Integrierte Pakete konnten nicht geladen werden",
-      "loadingBuiltinPackages": "Integrierte Pakete werden geladen…",
       "setVariablesPerOrganization": "Pro Organisation unter Einstellungen → Variablen festlegen",
       "copyUninstallCommand": "Deinstallationsbefehl kopieren",
       "uninstallCommandCopied": "Deinstallationsbefehl kopiert",
       "breezeDoesNotUninstall": "Breeze deinstalliert diese Clients nicht. Führen Sie den Befehl auf dem Gerät aus, um einen zu entfernen.",
-      "copyFailed": "Kopieren fehlgeschlagen. Markieren Sie den Befehl und kopieren Sie ihn manuell."
+      "copyFailed": "Kopieren fehlgeschlagen. Markieren Sie den Befehl und kopieren Sie ihn manuell.",
+      "addedWhenConnected": "Wird Ihrem Katalog hinzugefügt, sobald Sie {{provider}} verbinden.",
+      "connectInIntegrations": "In Integrationen verbinden"
     },
     "policyCoverage": {
       "appliesTo_one": "Gilt für {{count}} Gerät",

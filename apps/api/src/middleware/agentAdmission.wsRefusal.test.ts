@@ -5,7 +5,7 @@
  * connect and back off 1 -> 60 s; they reconnect immediately after an ACCEPTED
  * socket closes. So a refusal must be an HTTP status line, never an upgrade.
  * And @hono/node-ws writes refusals itself as a bare status line, dropping the
- * response headers — the patch in patches/@hono__node-ws@1.3.1.patch forwards a
+ * response headers — the patch in patches/@hono__node-ws@1.3.2.patch forwards a
  * validated Retry-After so W09 agents get the delay hint.
  */
 import { connect, type Socket } from 'node:net';
@@ -17,6 +17,7 @@ import type { AdmissionDecision } from '../services/admission/admissionRuntime';
 import { agentAdmission } from './agentAdmission';
 
 const AGENT = 'a'.repeat(64);
+const AGENT_BEARER = `Bearer brz_${'0123456789abcdef'.repeat(4)}`;
 let server: ServerType | null = null;
 
 afterEach(() => {
@@ -54,6 +55,7 @@ function handshake(port: number): Promise<string> {
       'Host: 127.0.0.1',
       'Upgrade: websocket',
       'Connection: Upgrade',
+      `Authorization: ${AGENT_BEARER}`,
       'Sec-WebSocket-Version: 13',
       'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
       '',
@@ -79,6 +81,44 @@ describe('agent WS refusal on the wire', () => {
     expect(raw).toMatch(/^HTTP\/1\.1 503 /);
     expect(raw).not.toMatch(/Retry-After/i);
   });
+
+  // #8318 wave D-1a. The parked refusal (routes/agentWs.ts) reaches the agent
+  // only as this header: node-ws writes the refusal with Content-Length: 0.
+  async function startRefusing(headerValue: string) {
+    const app = new Hono();
+    const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+    app.get(
+      '/api/v1/agent-ws/:id/ws',
+      async (c) => {
+        c.header('X-Breeze-Refusal', headerValue);
+        return c.json({ error: headerValue }, 403);
+      },
+      upgradeWebSocket(() => ({})),
+    );
+    const port = await new Promise<number>((resolve) => {
+      server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, (info) => resolve(info.port));
+    });
+    injectWebSocket(server!);
+    return port;
+  }
+
+  it('forwards the parked refusal header on a refused upgrade (body is dropped)', async () => {
+    const raw = await handshake(await startRefusing('device_pending_assignment'));
+    expect(raw).toMatch(/^HTTP\/1\.1 403 /);
+    expect(raw).toMatch(/\r\nX-Breeze-Refusal: device_pending_assignment\r\n/);
+    expect(raw).toMatch(/\r\nContent-Length: 0\r\n/);
+  });
+
+  // Header values cannot carry CR/LF (the Headers API refuses them), so the
+  // allow-list guards against any other text reaching the raw socket.
+  it.each(['something_else', 'DEVICE_PENDING_ASSIGNMENT', 'device_pending_assignment; x=1'])(
+    'drops a refusal header value outside the allow-list (%j)',
+    async (value) => {
+      const raw = await handshake(await startRefusing(value));
+      expect(raw).toMatch(/^HTTP\/1\.1 403 /);
+      expect(raw).not.toMatch(/X-Breeze-Refusal/i);
+    },
+  );
 
   it('an admitted upgrade still switches protocols', async () => {
     const onOpen = vi.fn();

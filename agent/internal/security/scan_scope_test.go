@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/config"
 )
@@ -188,17 +190,37 @@ func TestScanWorkerSkipsFileReplacedAfterTheWalk(t *testing.T) {
 	replacement := filepath.Join(t.TempDir(), "other.txt")
 	writeFixture(t, replacement, "different file")
 
+	// The walk feeds the worker while it runs, so the replacement must wait
+	// until the walk has listed both files; otherwise the walk could list
+	// the replacement itself, and reading that would be correct. Keep the
+	// fixture within the job buffer (Workers*4 plus the file in the worker),
+	// or the walk blocks on a worker that is waiting for it.
+	walked := make(chan struct{})
+	var renamed atomic.Bool
+	cfg := yaraCfg(1)
+	cfg.afterWalk = func() { close(walked) }
 	m := &recordingMatcher{}
 	m.onScan = func(p string) {
 		if p != first {
 			return
 		}
+		select {
+		case <-walked:
+		case <-time.After(10 * time.Second):
+			t.Error("the walk did not finish")
+			return
+		}
 		if err := os.Rename(replacement, second); err != nil {
 			t.Error(err)
+			return
 		}
+		renamed.Store(true)
 	}
-	if _, err := walkAndMatch(context.Background(), []string{root}, defaultThreatScanOptions(), m, yaraCfg(1)); err != nil {
+	if _, err := walkAndMatch(context.Background(), []string{root}, defaultThreatScanOptions(), m, cfg); err != nil {
 		t.Fatal(err)
+	}
+	if !renamed.Load() {
+		t.Fatal("the replacement never happened, so the test checked nothing")
 	}
 	for _, p := range m.scanned() {
 		if p == second {

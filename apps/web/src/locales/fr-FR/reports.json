@@ -41,9 +41,6 @@
           "severity": "Gravité",
           "title": "Statistiques d’alerte"
         },
-        "capacity": {
-          "title": "Prévisions de capacité du disque"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} politiques évaluées",
           "title": "Conformité aux politiques"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Plage de dates"
-    },
-    "capacityForecast": {
-      "actual": "Réel",
-      "critical": "Critique",
-      "criticalValue": "Critique {{value}}{{unit}}",
-      "current": "Actuel",
-      "description": "Projection de capacité basée sur l’utilisation récente",
-      "trend": "Tendance",
-      "warnValue": "Avertir {{value}}{{unit}}",
-      "warning": "Avertissement"
     },
     "chartWidget": {
       "noData": "Aucune donnée disponible"
@@ -200,6 +187,36 @@
       "noPermission": "Demandez à un administrateur disposant de l'accès à la gestion des organisations de créer une définition de SLA.",
       "title": "Aucune définition de SLA pour le moment"
     },
+    "storageRunway": {
+      "title": "Autonomie de stockage",
+      "description": "Volumes qui devraient se remplir, les plus proches en premier",
+      "windowLabel": "Plein d’ici",
+      "windowDays_one": "{{count}} jour",
+      "windowDays_other": "{{count}} jours",
+      "windowAll": "Tous ceux en croissance",
+      "columns": {
+        "device": "Appareil",
+        "organization": "Organisation",
+        "volume": "Volume",
+        "used": "Utilisé",
+        "pace": "Rythme",
+        "projected": "Plein prévu"
+      },
+      "pacePerMonth": "{{pace}}/mois",
+      "dueNow": "{{date}} (échu)",
+      "inDays_one": "{{date}} (dans {{count}} jour)",
+      "inDays_other": "{{date}} (dans {{count}} jours)",
+      "asOf": "au {{date}}",
+      "estimated": "Estimé",
+      "estimatedTitle": "Cette prévision repose en partie sur un historique estimé : utilisation antérieure au début de l’enregistrement du disque",
+      "empty": "Aucun volume ne devrait se remplir dans cette période",
+      "gathering_one": "{{count}} volume collecte encore son historique",
+      "gathering_other": "{{count}} volumes collectent encore leur historique",
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "loadError": "Impossible de charger l’autonomie de stockage."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtre",
       "noMatchingRecords": "Aucun record correspondant"
@@ -295,6 +312,13 @@
         "run": "Générer l'aperçu",
         "title": "Aperçu"
       },
+      "lifecyclePreview": {
+        "title": "Aperçu",
+        "description": "Génère le rapport de cycle de vie actuel, avec la section Stockage, selon les options ci-dessus. Il ne s’exécute que sur demande.",
+        "run": "Générer l’aperçu",
+        "error": "Impossible de générer l’aperçu.",
+        "empty": "Aucun ordinateur ni autre équipement ne correspond à ce rapport."
+      },
       "description": "Mettre à jour la configuration pour « {{name}} ».",
       "errors": {
         "fetchReport": "Impossible de récupérer le rapport",
@@ -341,6 +365,23 @@
         "otherEquipment": "Autres équipements",
         "recommendations": "Ce que nous recommandons",
         "replaceNow": "À remplacer maintenant",
+        "storage": {
+          "asOf": "Projections au {{date}}.",
+          "drive": "Lecteur {{drive}}",
+          "estimated": "Estimé",
+          "estimatedNote": "Estimé : repose en partie sur des mesures du lecteur système antérieures au début de l’historique quotidien du disque.",
+          "full": "Plein {{when}}",
+          "gathering": "Historique en cours de collecte",
+          "growth": "Croissance {{pace}}",
+          "inUse": "{{used}} sur {{total}} utilisés",
+          "more_one": "et {{count}} autre.",
+          "more_other": "et {{count}} autres.",
+          "notAvailable": "Les prévisions de stockage ne sont pas encore disponibles. Chaque lecteur a besoin d’environ trois semaines d’historique quotidien.",
+          "nothingProjected": "Aucun lecteur ne devrait se remplir d’ici 180 jours.",
+          "title": "Stockage",
+          "within180": "Plein prévu dans 91 à 180 jours",
+          "within90": "Plein prévu d’ici 90 jours"
+        },
         "unknownAge": "Âge inconnu"
       },
       "backupStatus": {
@@ -773,6 +814,7 @@
       "emailDistributionList": "Liste de distribution par e-mail",
       "errors": {
         "generatePreview": "Impossible de générer une prévisualisation",
+        "generateReport": "Impossible de générer le rapport",
         "generic": "Une erreur s’est produite",
         "loadLivePreview": "Impossible de charger l’aperçu en direct",
         "reportNameRequired": "Le nom du rapport est requis.",

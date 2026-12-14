@@ -122,6 +122,7 @@ export async function linkBmcAssetFromAgentReport(
   const normalized = normalizeBmcMac(report.mac);
   if (!normalized) return 'no_asset';
 
+  // Device, then assets in id order: services/deviceAssetLockOrder.ts.
   const [device] = await tx
     .select({ id: devices.id, siteId: devices.siteId })
     .from(devices)

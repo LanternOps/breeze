@@ -416,7 +416,6 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                   modes={["groups"]}
                   orgId={currentOrgId ?? undefined}
                   showPreview={false}
-                  showSavedFilters={false}
                 />
               )}
 
@@ -427,7 +426,6 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                   modes={["manual"]}
                   orgId={currentOrgId ?? undefined}
                   showPreview={false}
-                  showSavedFilters={false}
                 />
               )}
             </div>

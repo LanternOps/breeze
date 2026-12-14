@@ -73,6 +73,8 @@ export const TICKET_CHILD_ORG_REWRITE_LOCK_ORDER = [
   // BEFORE ticket_attachments to match where it already sat in
   // TICKET_ORG_DENORMALIZED_TABLES.
   'ticket_outbox',
+  // Assist ownership follows the sending install. Only its ticket's org stamp moves.
+  'assist_requests',
   'ticket_attachments',
   // ticket_email_links (#4643) closes the gap called out below: it now joins
   // BOTH axes, appended last after ticket_attachments on each.
@@ -191,6 +193,7 @@ export const TICKET_ORG_DENORMALIZED_TABLES = [
   'ticket_parts',
   'ticket_alert_links',
   'ticket_outbox',
+  'assist_requests',
   'ticket_attachments',
   'ticket_email_links',
   'ticket_checklist_items',

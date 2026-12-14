@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareCatalog from './SoftwareCatalog';
 import { fetchWithAuth } from '../../stores/auth';
+import { putSelection, takeSelection } from '../../lib/selectionHandoff';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -76,6 +77,15 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
     isPartnerScope: ownerScope.isPartnerScope,
     defaultOwnerScope: 'organization',
   }),
+}));
+
+const perms = vi.hoisted(() => ({
+  can: (_resource: string, _action: string): boolean => true,
+  // `undefined` while the account's permissions are still loading.
+  list: [] as unknown[] | undefined,
+}));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: perms.list, can: (r: string, a: string) => perms.can(r, a) }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -358,18 +368,21 @@ describe('SoftwareCatalog built-in packages', () => {
     showToast.mockReset();
   });
 
-  it('renders a branded "Built-in" chip and a Ready pill for a ready Huntress package', async () => {
+  it('renders the shared "Built-in" pill and a Ready pill for a ready Huntress package', async () => {
     routeBuiltin([BUILTIN_ITEM], HUNTRESS_READY);
 
     render(<SoftwareCatalog />);
 
-    expect(await screen.findByText(/^Built-in$/)).toBeInTheDocument();
+    const card = await screen.findByTestId('catalog-card-builtin-huntress');
+    // Same pill as a keyed built-in (Control D / NextDNS), not a provider-coloured one.
+    expect(within(card).getByTestId('builtin-pill')).toHaveTextContent(/^Built-in$/);
+    expect(within(card).getByTestId('builtin-icon')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/^Ready$/)).toBeInTheDocument());
     // The Huntress card no longer shows any installer-upload cue.
     expect(screen.queryByText(/Upload installer/i)).not.toBeInTheDocument();
   });
 
-  it('opens the readiness detail panel (Managed built-in) with no Delete control', async () => {
+  it('opens the readiness detail with one header (Built-in pill, name once) and no Delete control', async () => {
     routeBuiltin([BUILTIN_ITEM], HUNTRESS_READY);
 
     render(<SoftwareCatalog />);
@@ -377,7 +390,9 @@ describe('SoftwareCatalog built-in packages', () => {
 
     fireEvent.click(screen.getByText('Huntress EDR Agent'));
 
-    expect(await screen.findByText(/Managed built-in/i)).toBeInTheDocument();
+    expect(await screen.findByTestId('builtin-detail-pill')).toHaveTextContent(/^Built-in$/);
+    expect(screen.getAllByRole('heading', { name: 'Huntress EDR Agent' })).toHaveLength(1);
+    expect(screen.queryByText(/Managed built-in/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Delete$/ })).not.toBeInTheDocument();
   });
 
@@ -639,12 +654,24 @@ describe('SoftwareCatalog DNS built-ins (#6958)', () => {
     window.location.hash = '';
   });
 
-  it('partner scope: renders the Built-in packages panel above the grid', async () => {
+  it('partner scope: renders the Built-in packages panel below the package cards', async () => {
     ownerScope.isPartnerScope = true;
     routeKeyed([ITEM]);
     render(<SoftwareCatalog />);
-    expect(await screen.findByTestId('builtin-packages-panel')).toBeInTheDocument();
+    const panel = await screen.findByTestId('builtin-packages-panel');
     expect(fetchMock).toHaveBeenCalledWith('/software/builtin-packages');
+    // The partner's own packages come first; the built-ins on offer must not push them down.
+    const card = screen.getByTestId('catalog-card-cat-1');
+    expect(card.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('partner scope: an empty library still shows the panel, after the empty state', async () => {
+    ownerScope.isPartnerScope = true;
+    routeKeyed([]);
+    render(<SoftwareCatalog />);
+    const panel = await screen.findByTestId('builtin-packages-panel');
+    const empty = screen.getByText(/No software packages yet/i);
+    expect(empty.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('org scope: no panel and no built-in packages fetch', async () => {
@@ -660,7 +687,8 @@ describe('SoftwareCatalog DNS built-ins (#6958)', () => {
     routeKeyed([KEYED_ITEM]);
     render(<SoftwareCatalog />);
     const card = await screen.findByTestId('catalog-card-cat-ctrld');
-    expect(card.textContent).toContain('Built-in');
+    expect(within(card).getByTestId('builtin-pill')).toHaveTextContent(/^Built-in$/);
+    expect(within(card).getByTestId('builtin-icon')).toBeInTheDocument();
     expect(card.querySelector('[data-testid="scope-badge"]')).toBeNull();
   });
 
@@ -672,6 +700,7 @@ describe('SoftwareCatalog DNS built-ins (#6958)', () => {
     const detail = await screen.findByTestId('builtin-catalog-detail');
     await waitFor(() => expect(detail.textContent).toContain('controld_provisioning_code'));
     expect(detail.textContent).toContain('C:\\ControlD\\ctrld.exe uninstall');
+    expect(screen.getByTestId('builtin-detail-pill')).toHaveTextContent(/^Built-in$/);
     expect(screen.queryByRole('button', { name: /^Delete$/ })).not.toBeInTheDocument();
   });
 
@@ -692,11 +721,223 @@ describe('SoftwareCatalog DNS built-ins (#6958)', () => {
     expect(await screen.findByTestId('version-manager-probe')).toHaveAttribute('data-builtin-readonly', 'false');
   });
 
-  it('"In catalog" in the panel opens that card', async () => {
+  it('the keyed detail copies the uninstall command', async () => {
+    ownerScope.isPartnerScope = true;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    routeKeyed([KEYED_ITEM]);
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('catalog-card-cat-ctrld'));
+    fireEvent.click(await screen.findByTestId('builtin-detail-copy-uninstall'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('C:\\ControlD\\ctrld.exe uninstall'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+  });
+
+  it('a failed copy of the uninstall command is reported, not swallowed', async () => {
+    ownerScope.isPartnerScope = true;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+    routeKeyed([KEYED_ITEM]);
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('catalog-card-cat-ctrld'));
+    fireEvent.click(await screen.findByTestId('builtin-detail-copy-uninstall'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+  });
+
+  it('the panel lists only built-ins that are not catalog cards yet: Huntress and SentinelOne to connect, not Control D', async () => {
     ownerScope.isPartnerScope = true;
     routeKeyed([KEYED_ITEM]);
     render(<SoftwareCatalog />);
-    fireEvent.click(await screen.findByTestId('builtin-package-in-catalog-controld_windows'));
-    expect(await screen.findByTestId('builtin-catalog-detail')).toBeInTheDocument();
+    expect(await screen.findByTestId('builtin-package-row-huntress')).toBeInTheDocument();
+    expect(screen.getByTestId('builtin-package-row-sentinelone')).toBeInTheDocument();
+    expect(screen.queryByTestId('builtin-package-row-controld_windows')).not.toBeInTheDocument();
+  });
+
+  it('a truncated catalog page never offers "connect": the integration package may be on a page that was not loaded', async () => {
+    ownerScope.isPartnerScope = true;
+    fetchMock.mockImplementation((url: string) => {
+      // The list endpoint pages at 50; total > data means rows exist that this page does not show.
+      if (url === '/software/catalog')
+        return Promise.resolve(jsonResponse({ data: [KEYED_ITEM], pagination: { page: 1, limit: 50, total: 51 } }));
+      if (url === '/software/builtin-packages')
+        return Promise.resolve(jsonResponse({ data: [{ ...BUILTIN_ROWS[0], key: 'nextdns_windows', name: 'NextDNS CLI (Windows)', catalogId: null }] }));
+      return Promise.resolve(jsonResponse({ data: null }));
+    });
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('builtin-package-row-nextdns_windows')).toBeInTheDocument();
+    expect(screen.queryByTestId('builtin-package-row-huntress')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('builtin-package-row-sentinelone')).not.toBeInTheDocument();
+  });
+
+  it('a complete catalog page (total equals the rows returned) does offer the missing integrations', async () => {
+    ownerScope.isPartnerScope = true;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/software/catalog')
+        return Promise.resolve(jsonResponse({ data: [KEYED_ITEM], pagination: { page: 1, limit: 50, total: 1 } }));
+      if (url === '/software/builtin-packages') return Promise.resolve(jsonResponse({ data: BUILTIN_ROWS }));
+      return Promise.resolve(jsonResponse({ data: null }));
+    });
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('builtin-package-row-huntress')).toBeInTheDocument();
+  });
+
+  it('the panel drops Huntress once its package is a catalog card', async () => {
+    ownerScope.isPartnerScope = true;
+    routeKeyed([KEYED_ITEM, BUILTIN_ITEM]);
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('builtin-package-row-sentinelone')).toBeInTheDocument();
+    expect(screen.queryByTestId('builtin-package-row-huntress')).not.toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #13852 W3a3: the device list hands its selection over by reference
+// (#deploy=@<nonce>); "all matching" is resolved here on the server.
+// ---------------------------------------------------------------------------
+describe('SoftwareCatalog deploy hand-off by reference (#13852)', () => {
+  const QUERY = {
+    scope: { orgIds: ['org-1'] },
+    class: 'agent',
+    filter: { operator: 'AND', conditions: [{ field: 'software.installed', operator: 'contains', value: 'chrome' }] },
+    page: 1,
+    pageSize: 50,
+  };
+
+  const RESOLUTION = {
+    eligibleIds: ['dev-1', 'dev-2', 'dev-3'],
+    eligibleCount: 3,
+    maxTargets: 500,
+    overCap: false,
+    blockReason: null,
+    skipped: { notAgent: 2 },
+    deviceReportedFields: ['software.installed'],
+  };
+
+  let targetsBodies: unknown[];
+
+  function routeWithTargets(resolution: unknown = RESOLUTION, ok = true) {
+    targetsBodies = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/devices/query/targets') {
+        targetsBodies.push(JSON.parse(String(init?.body)));
+        return Promise.resolve(jsonResponse(ok ? resolution : { error: 'Query timed out' }, ok, ok ? 200 : 503));
+      }
+      if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: [ITEM] }));
+      return Promise.resolve(jsonResponse({ data: null }));
+    });
+  }
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToast.mockReset();
+    window.sessionStorage.clear();
+    perms.can = () => true;
+    perms.list = [];
+  });
+
+  it('says the selection is gone when a stored selection holds no devices', async () => {
+    routeWithTargets();
+    setHash(`deploy=@${putSelection({ mode: 'ids', ids: [] })}`);
+    render(<SoftwareCatalog />);
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'The device selection is no longer available. Select the devices again on the Devices page.',
+      }),
+    );
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+  });
+
+  it('resolves a matching selection while the account\'s permissions are still loading', async () => {
+    perms.can = () => false;
+    perms.list = undefined;
+    routeWithTargets();
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('software-deploy-matching-confirm')).toBeInTheDocument();
+    expect(targetsBodies).toHaveLength(1);
+  });
+
+  it('opens the wizard with every id of a stored selection and deletes it', async () => {
+    routeWithTargets();
+    const ids = Array.from({ length: 600 }, (_, i) => `dev-${i}`);
+    const nonce = putSelection({ mode: 'ids', ids });
+    setHash(`deploy=@${nonce}`);
+    render(<SoftwareCatalog />);
+
+    const wizard = await screen.findByTestId('wizard');
+    expect(wizard).toHaveTextContent(`devices:${ids.join('|')}`);
+    expect(window.location.hash).toBe('');
+    expect(takeSelection(nonce)).toBeNull();
+    expect(targetsBodies).toEqual([]);
+  });
+
+  it('resolves an "all matching" selection through /devices/query/targets for deploy-software and confirms before opening the wizard', async () => {
+    routeWithTargets();
+    const nonce = putSelection({ mode: 'matching', query: QUERY, excluded: ['agent:dev-9'] });
+    setHash(`deploy=@${nonce}`);
+    render(<SoftwareCatalog />);
+
+    const dialog = await screen.findByTestId('software-deploy-matching-confirm');
+    expect(targetsBodies).toEqual([{ query: QUERY, excluded: ['agent:dev-9'], action: 'deploy-software' }]);
+    expect(within(dialog).getByTestId('software-deploy-matching-eligible')).toHaveTextContent('3');
+    expect(within(dialog).getByTestId('software-deploy-matching-skipped-notAgent')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('software-deploy-matching-device-reported')).toBeInTheDocument();
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('software-deploy-matching-confirm-button'));
+    expect(await screen.findByTestId('wizard')).toHaveTextContent('devices:dev-1|dev-2|dev-3');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps the wizard closed when the resolved set is over the cap', async () => {
+    routeWithTargets({ ...RESOLUTION, eligibleIds: [], eligibleCount: 3214, overCap: true });
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+
+    expect(await screen.findByTestId('software-deploy-matching-blocked')).toBeInTheDocument();
+    const confirm = screen.getByTestId('software-deploy-matching-confirm-button');
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(confirm);
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+  });
+
+  it('says the selection is gone when the nonce has nothing stored', async () => {
+    routeWithTargets();
+    setHash(`deploy=@${'f'.repeat(32)}`);
+    render(<SoftwareCatalog />);
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'The device selection is no longer available. Select the devices again on the Devices page.',
+      }),
+    );
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('says why when the server cannot resolve the selection', async () => {
+    routeWithTargets(undefined, false);
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Query timed out' }));
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('software-deploy-matching-confirm')).not.toBeInTheDocument();
+  });
+
+  it('does not resolve a matching selection for an account that cannot deploy', async () => {
+    perms.can = () => false;
+    routeWithTargets();
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Your account cannot deploy software.' }),
+    );
+    expect(targetsBodies).toEqual([]);
   });
 });

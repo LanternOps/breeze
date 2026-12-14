@@ -48,6 +48,7 @@ const CANONICAL_ESCAPER = 'packages/shared/src/utils/csvExport.ts';
 const NON_CSV_JOIN_ALLOWLIST: Record<string, string> = {
   'packages/shared/src/constants/googleDwdScopes.ts': 'OAuth scope list sent to Google, not a spreadsheet row',
   'apps/api/src/services/ticketSla.ts': 'comma-separated tag column stored in the DB, not an export',
+  'apps/api/src/services/requestTransport.ts': 'lookup key made of the portal relay hostnames, compared for equality only; not a spreadsheet row',
 };
 
 // Exactly `join(',')` / `join('\t')` — a CSV/TSV row assembly. `join(', ')`

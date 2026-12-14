@@ -17,14 +17,18 @@ import { redactAgentLogFields, redactAgentLogMessage } from '../../services/logR
 import { HP_WARRANTY_OBSERVE_COMPONENT, sanitizeHpWarrantyObserveFields } from '@breeze/shared/validators';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { getRedis } from '../../services/redis';
-import { checkAndConsumeIngestQuota } from '../../services/ingestQuota';
+import { checkAndConsumeDeviceThenOrgIngestQuota } from '../../services/ingestQuotaScopes';
 import { envInt } from '../../utils/envInt';
 import { isPgDataException, pgErrorCode } from '../../utils/pgErrors';
 import { stripNul } from '../../utils/stripNul';
 import { recordAgentIngestSubmission } from '../metrics';
 import { captureException } from '../../services/sentry';
+import { requireAgentRole } from '../../middleware/requireAgentRole';
 
 export const logsRoutes = new Hono();
+// Main-agent only, by this router's own guard rather than by where it is
+// mounted in routes/agents/index.ts.
+logsRoutes.use('*', requireAgentRole);
 
 /**
  * Daily per-device / per-org row+byte ingest budgets (issue: no quota beyond
@@ -213,34 +217,25 @@ logsRoutes.post(
   // lands on disk is what the budget is protecting.
   const batchBytes = Buffer.byteLength(JSON.stringify(rows), 'utf-8');
   const redis = getRedis();
-  const [deviceQuota, orgQuota] = await Promise.all([
-    checkAndConsumeIngestQuota({
-      redis,
-      prefix: 'agent_logs',
-      scope: 'device',
-      id: device.id,
-      rows: rows.length,
-      bytes: batchBytes,
-      maxRows: AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY,
-      maxBytes: AGENT_LOG_MAX_BYTES_PER_DEVICE_PER_DAY,
-    }),
-    checkAndConsumeIngestQuota({
-      redis,
-      prefix: 'agent_logs',
-      scope: 'org',
-      id: device.orgId,
-      rows: rows.length,
-      bytes: batchBytes,
-      maxRows: AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY,
-      maxBytes: AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY,
-    }),
-  ]);
+  // Device first: a batch the device's own budget refuses is not charged to
+  // the org (services/ingestQuotaScopes.ts).
+  const quota = await checkAndConsumeDeviceThenOrgIngestQuota({
+    redis,
+    prefix: 'agent_logs',
+    deviceId: device.id,
+    orgId: device.orgId,
+    rows: rows.length,
+    bytes: batchBytes,
+    device: { maxRows: AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY, maxBytes: AGENT_LOG_MAX_BYTES_PER_DEVICE_PER_DAY },
+    org: { maxRows: AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY, maxBytes: AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY },
+  });
 
-  if (!deviceQuota.allowed || !orgQuota.allowed) {
+  if (!quota.allowed) {
     console.warn(
       `[AgentLogs] Daily ingest budget exceeded for device ${device.id} org ${device.orgId} `
-      + `(device rows=${deviceQuota.rowsUsed} bytes=${deviceQuota.bytesUsed}, `
-      + `org rows=${orgQuota.rowsUsed} bytes=${orgQuota.bytesUsed}) — dropping ${rows.length} row(s)`,
+      + `(device rows=${quota.device.rowsUsed} bytes=${quota.device.bytesUsed}, `
+      + `org ${quota.org ? `rows=${quota.org.rowsUsed} bytes=${quota.org.bytesUsed}` : 'not charged'}) `
+      + `— dropping ${rows.length} row(s)`,
     );
     return c.json({ error: 'Daily log ingest budget exceeded', received: 0, dropped: rows.length }, 429);
   }

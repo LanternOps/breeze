@@ -6,7 +6,7 @@ import {
 } from '@simplewebauthn/browser';
 import { fetchWithAuth } from './auth';
 import { mintStepUpGrant, StepUpMintError } from '../lib/mfaStepUp';
-import type { AssertionProof } from '@breeze/shared';
+import type { ApprovalBatchScope, AssertionProof } from '@breeze/shared';
 
 /**
  * Browser-approver (Breeze Authenticator Phase 2) client helpers.
@@ -240,12 +240,29 @@ export class AssertionChallengeError extends Error {
    *  entirely). Without carrying this through, only the deny path could ever
    *  tell the inbox which cards to deselect. */
   offending?: string[];
-  constructor(message: string, status: number, token?: string, offending?: string[]) {
+  /** The body's machine `code`, when the refusal carries one beside a prose
+   *  `error` (the second-factor refusal: `code: 'MFA_REQUIRED'`). */
+  code?: string;
+  /** #13572: a refused challenge's parsed body (undefined when it was not
+   *  JSON), so a caller can read fields beyond the token — e.g. the
+   *  single-card route's 410 for a request whose target was removed names
+   *  `reason: 'target_removed'`, as the decide route does. */
+  body?: unknown;
+  constructor(
+    message: string,
+    status: number,
+    token?: string,
+    offending?: string[],
+    code?: string,
+    body?: unknown,
+  ) {
     super(message);
     this.name = 'AssertionChallengeError';
     this.status = status;
     this.token = token;
     this.offending = offending;
+    this.code = code;
+    this.body = body;
   }
 }
 
@@ -272,11 +289,14 @@ async function completeAssertionCeremony(
     const offending = Array.isArray(challengeData?.offending)
       ? challengeData.offending.filter((id: unknown): id is string => typeof id === 'string')
       : undefined;
+    const code = typeof challengeData?.code === 'string' ? challengeData.code : undefined;
     throw new AssertionChallengeError(
       token ?? `Could not start verification (${challengeResponse.status}).`,
       challengeResponse.status,
       token,
       offending,
+      code,
+      challengeData ?? undefined,
     );
   }
   // A 2xx whose body isn't a usable challenge (empty body, truncated proxy
@@ -355,11 +375,18 @@ export async function getBatchApprovalAssertion(
   basePath: string,
   ids: string[],
   decision: 'approved' | 'denied',
+  /** `cross_org` must reach the server here AND on the decide call: the scope
+   *  is folded into the challenge key, so a proof minted under one scope never
+   *  verifies under the other. Sent only when cross-org, so every same-org
+   *  request body stays exactly what it was before scopes existed. */
+  scope?: ApprovalBatchScope,
 ): Promise<AssertionProof> {
+  const body: Record<string, unknown> = { approvalRequestIds: ids, decision };
+  if (scope === 'cross_org') body.scope = scope;
   return completeAssertionCeremony(
     await fetchWithAuth(`${basePath}/batch/assertion-challenge`, {
       method: 'POST',
-      body: JSON.stringify({ approvalRequestIds: ids, decision }),
+      body: JSON.stringify(body),
     }),
   );
 }

@@ -55,6 +55,8 @@ let authState = {
 
 vi.mock('../../db', () => ({
   db: {
+    // disableJitForIndexReads before an index read (#12741).
+    execute: async () => [],
     select: (...args: unknown[]) => selectMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
   },
@@ -66,6 +68,21 @@ vi.mock('../../db', () => ({
 
 const captureExceptionMock = vi.fn();
 vi.mock('../../services/sentry', () => ({ captureException: (...args: unknown[]) => captureExceptionMock(...args) }));
+
+// What keeps a snapshot from retention beyond its own flags: a legal hold set
+// in a policy for its device, or being its device and configuration's last
+// restore point. Resolved against real Postgres in
+// backupRetentionBlockers.integration.test.ts; none here unless a test says so.
+type BlockersMockResult = { policyHeldDeviceIds: ReadonlySet<string>; keptRestorePointIds: ReadonlySet<string> } | null;
+type BlockersMockOptions = { keptRestorePoints?: boolean; listedSnapshots?: Array<{ id: string }> } | undefined;
+const resolveRetentionBlockersMock = vi.fn(async (_orgId: string, _deviceIds: string[], _options?: BlockersMockOptions): Promise<BlockersMockResult> => ({
+  policyHeldDeviceIds: new Set<string>() as ReadonlySet<string>,
+  keptRestorePointIds: new Set<string>() as ReadonlySet<string>,
+}));
+vi.mock('../../services/backupRetentionBlockers', () => ({
+  resolveRetentionBlockers: (orgId: string, deviceIds: string[], options?: BlockersMockOptions) =>
+    resolveRetentionBlockersMock(orgId, deviceIds, options),
+}));
 
 // #11180: the rebuild cooldown's Redis key (SET NX EX), faked with a map so a
 // test can let the TTL "elapse" by deleting the key.
@@ -909,6 +926,155 @@ describe('snapshot routes', () => {
     });
   });
 
+  it('reports a policy legal hold and the last kept restore point as what blocks retention', async () => {
+    resolveRetentionBlockersMock.mockResolvedValueOnce({
+      policyHeldDeviceIds: new Set(['device-held']),
+      keptRestorePointIds: new Set(['snap-kept']),
+    });
+    selectMock.mockReturnValueOnce(chainMock([
+      makeSnapshot({ id: 'snap-held', deviceId: 'device-held', legalHold: false }),
+      makeSnapshot({
+        id: 'snap-held-immutable', deviceId: 'device-held', legalHold: false,
+        isImmutable: true, immutableUntil: new Date('2030-06-01T00:00:00.000Z'),
+      }),
+      makeSnapshot({ id: 'snap-own-hold', deviceId: 'device-held', legalHold: true }),
+      makeSnapshot({ id: 'snap-kept', deviceId: 'device-1', legalHold: false }),
+      makeSnapshot({ id: 'snap-plain', deviceId: 'device-1', legalHold: false }),
+    ]));
+
+    const res = await app.request('/backup/snapshots', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const reasons = Object.fromEntries(body.data.map((row: { id: string; retentionBlockedReason: string | null }) => [row.id, row.retentionBlockedReason]));
+    expect(reasons).toEqual({
+      'snap-held': 'policy_legal_hold',
+      'snap-held-immutable': 'policy_legal_hold',
+      'snap-own-hold': 'legal_hold',
+      'snap-kept': 'last_restorable',
+      'snap-plain': null,
+    });
+    // The row's own hold flag is still reported as it is stored.
+    expect(body.data[0].legalHold).toBe(false);
+    // Resolved once per request, for the listed devices.
+    expect(resolveRetentionBlockersMock).toHaveBeenCalledTimes(1);
+    expect(resolveRetentionBlockersMock.mock.calls[0]![0]).toBe(ORG_ID);
+    expect([...resolveRetentionBlockersMock.mock.calls[0]![1]].sort()).toEqual(['device-1', 'device-held']);
+    // Only the listed snapshots are resolved for the last kept restore point.
+    expect(resolveRetentionBlockersMock.mock.calls[0]![2]!.listedSnapshots!.map((row) => row.id)).toEqual([
+      'snap-held', 'snap-held-immutable', 'snap-own-hold', 'snap-kept', 'snap-plain',
+    ]);
+  });
+
+  it('reports a policy legal hold on the single snapshot read', async () => {
+    resolveRetentionBlockersMock.mockResolvedValueOnce({
+      policyHeldDeviceIds: new Set(['device-1']),
+      keptRestorePointIds: new Set(),
+    });
+    selectMock.mockReturnValueOnce(chainMock([makeSnapshot({ legalHold: false })]));
+
+    const res = await app.request(`/backup/snapshots/${SNAPSHOT_ID}`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).retentionBlockedReason).toBe('policy_legal_hold');
+    expect(resolveRetentionBlockersMock).toHaveBeenCalledWith(ORG_ID, ['device-1'], { keptRestorePoints: true, listedSnapshots: [expect.objectContaining({ id: SNAPSHOT_ID })] });
+  });
+
+  describe('the single snapshot read reads only the retention state that can decide its reason', () => {
+    const PAST = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const FUTURE = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    const readOne = async (row: Record<string, unknown>) => {
+      selectMock.mockReturnValueOnce(chainMock([makeSnapshot(row)]));
+      const res = await app.request(`/backup/snapshots/${SNAPSHOT_ID}`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    it('a snapshot with its own legal hold reads no device retention state', async () => {
+      const body = await readOne({ legalHold: true, expiresAt: PAST });
+      expect(body.retentionBlockedReason).toBe('legal_hold');
+      expect(resolveRetentionBlockersMock).not.toHaveBeenCalled();
+    });
+
+    it('a snapshot still inside its immutability window checks the policy hold but not the kept restore point', async () => {
+      const body = await readOne({ expiresAt: PAST, isImmutable: true, immutableUntil: FUTURE });
+      expect(body.retentionBlockedReason).toBe('immutable_until');
+      expect(resolveRetentionBlockersMock).toHaveBeenCalledWith(ORG_ID, ['device-1'], expect.objectContaining({ keptRestorePoints: false }));
+    });
+
+    it('a policy hold still outranks the immutability window', async () => {
+      resolveRetentionBlockersMock.mockResolvedValueOnce({
+        policyHeldDeviceIds: new Set(['device-1']),
+        keptRestorePointIds: new Set(),
+      });
+      const body = await readOne({ expiresAt: PAST, isImmutable: true, immutableUntil: FUTURE });
+      expect(body.retentionBlockedReason).toBe('policy_legal_hold');
+    });
+
+    it('a snapshot not yet expired does not check the kept restore point', async () => {
+      const body = await readOne({ expiresAt: FUTURE });
+      expect(body.retentionBlockedReason).toBeNull();
+      expect(resolveRetentionBlockersMock).toHaveBeenCalledWith(ORG_ID, ['device-1'], expect.objectContaining({ keptRestorePoints: false }));
+    });
+
+    it('a snapshot with no expiry does not check the kept restore point', async () => {
+      await readOne({ expiresAt: null });
+      expect(resolveRetentionBlockersMock).toHaveBeenCalledWith(ORG_ID, ['device-1'], expect.objectContaining({ keptRestorePoints: false }));
+    });
+
+    it('an expired snapshot past its immutability window still reports being the last restore point', async () => {
+      resolveRetentionBlockersMock.mockResolvedValueOnce({
+        policyHeldDeviceIds: new Set(),
+        keptRestorePointIds: new Set([SNAPSHOT_ID]),
+      });
+      const body = await readOne({ expiresAt: PAST, isImmutable: true, immutableUntil: PAST });
+      expect(body.retentionBlockedReason).toBe('last_restorable');
+      expect(resolveRetentionBlockersMock).toHaveBeenCalledWith(ORG_ID, ['device-1'], { keptRestorePoints: true, listedSnapshots: [expect.objectContaining({ id: SNAPSHOT_ID })] });
+    });
+  });
+
+  it('lists the snapshots without a retention reason when it could not be worked out', async () => {
+    resolveRetentionBlockersMock.mockResolvedValueOnce(null);
+    selectMock.mockReturnValueOnce(chainMock([
+      makeSnapshot({ id: 'snap-own-hold', legalHold: true }),
+      makeSnapshot({ id: 'snap-plain', legalHold: false }),
+    ]));
+
+    const res = await app.request('/backup/snapshots', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.map((row: { id: string }) => row.id)).toEqual(['snap-own-hold', 'snap-plain']);
+    // Absent, not null: null would say nothing keeps the snapshot.
+    for (const row of body.data) expect(row).not.toHaveProperty('retentionBlockedReason');
+    expect(body.data[0].legalHold).toBe(true);
+  });
+
+  it('answers the single snapshot read without a retention reason when it could not be worked out', async () => {
+    resolveRetentionBlockersMock.mockResolvedValueOnce(null);
+    selectMock.mockReturnValueOnce(chainMock([makeSnapshot({ legalHold: false })]));
+
+    const res = await app.request(`/backup/snapshots/${SNAPSHOT_ID}`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('retentionBlockedReason');
+  });
+
   it('returns the bare-metal restorability verdict on snapshot responses', async () => {
     selectMock.mockReturnValueOnce(chainMock([
       makeSnapshot({
@@ -971,6 +1137,48 @@ describe('snapshot routes', () => {
       null,
       null,
       null,
+    ]);
+  });
+
+  it('GET /snapshots exposes backupKind, vmName, vmId and vtpm from metadata (#13125 W05a)', async () => {
+    selectMock.mockReturnValueOnce(chainMock([
+      makeSnapshot({
+        metadata: {
+          backupKind: 'hyperv_checkpoint',
+          vmName: 'APP01',
+          vmId: '9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59',
+          vtpm: true,
+        },
+      }),
+      makeSnapshot({ id: 'snapshot-2', snapshotId: 'snap-2', metadata: { backupKind: 'hyperv_export', vmName: 'APP02' } }),
+      makeSnapshot({ id: 'snapshot-3', snapshotId: 'snap-3', metadata: {} }),
+      makeSnapshot({
+        id: 'snapshot-4',
+        snapshotId: 'snap-4',
+        metadata: { backupKind: 42, vmName: '', vmId: 'not-a-guid', vtpm: 'yes' },
+      }),
+      makeSnapshot({ id: 'snapshot-5', snapshotId: 'snap-5', metadata: null }),
+    ]));
+
+    const res = await app.request('/backup/snapshots', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const pick = (row: Record<string, unknown>) => ({
+      backupKind: row.backupKind,
+      vmName: row.vmName,
+      vmId: row.vmId,
+      vtpm: row.vtpm,
+    });
+    expect(body.data.map(pick)).toEqual([
+      { backupKind: 'hyperv_checkpoint', vmName: 'APP01', vmId: '9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59', vtpm: true },
+      { backupKind: 'hyperv_export', vmName: 'APP02', vmId: null, vtpm: null },
+      { backupKind: null, vmName: null, vmId: null, vtpm: null },
+      { backupKind: null, vmName: null, vmId: null, vtpm: null },
+      { backupKind: null, vmName: null, vmId: null, vtpm: null },
     ]);
   });
 

@@ -52,13 +52,17 @@ type sessionControl struct {
 	skewKnown bool
 
 	// Client-side pacing of control-plane calls (see pace) and the
-	// session's total time spent waiting out rate limiting.
-	paceMu         sync.Mutex
-	paceInterval   time.Duration // 0 = unpaced
-	paceAllowance  time.Duration
-	paceTAT        time.Time
-	throttleMu     sync.Mutex
-	throttleWaited time.Duration
+	// wall-clock time the session has spent waiting out rate limiting since
+	// the control plane last admitted one of its calls (see throttleWait):
+	// the union of the waits in this throttled stretch. Every wait charged
+	// so far ends no later than throttleUntil.
+	paceMu          sync.Mutex
+	paceInterval    time.Duration // 0 = unpaced
+	paceAllowance   time.Duration
+	paceTAT         time.Time
+	throttleMu      sync.Mutex
+	throttleStretch time.Duration
+	throttleUntil   time.Time
 }
 
 const (
@@ -70,8 +74,11 @@ const (
 	// backup's size.
 	defaultControlCallsPerMinute = 20
 	controlCallBurst             = 10
-	// throttleSessionBudget bounds the time one session spends waiting out
-	// rate limiting in total; past it the session ends instead of spinning.
+	// throttleSessionBudget bounds one unbroken throttled stretch: the time
+	// a session spends waiting out rate limiting with no call admitted in
+	// between. Past it the session ends instead of spinning. A call the
+	// control plane admits gives the budget back, so brief throttling that
+	// clears never adds up over a long session (#13541).
 	throttleSessionBudget = 15 * time.Minute
 	// throttleMaxBackoff caps one rate-limit backoff step.
 	throttleMaxBackoff = 60 * time.Second
@@ -116,8 +123,10 @@ func (c *sessionControl) pace(ctx context.Context) error {
 // throttleWait is how long to wait after the attempt-th consecutive rate
 // limit answer: the stated Retry-After, but never less than an exponential
 // backoff with jitter (a control plane that keeps answering "retry in one
-// second" is not retried every second). The session's total is bounded by
-// throttleSessionBudget; past it the session ends.
+// second" is not retried every second). The wall-clock time of one throttled
+// stretch (since the last admitted call, see controlCallAdmitted) is bounded
+// by throttleSessionBudget; past it the session ends. Concurrent calls
+// waiting out the same throttle are charged once.
 func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (time.Duration, error) {
 	backoff := retryInitialDelay << min(attempt, 6)
 	backoff += time.Duration(rand.Int64N(int64(backoff)/2 + 1))
@@ -125,11 +134,48 @@ func (c *sessionControl) throttleWait(retryAfter time.Duration, attempt int) (ti
 	wait := max(retryAfter, backoff)
 	c.throttleMu.Lock()
 	defer c.throttleMu.Unlock()
-	if c.throttleWaited+wait > throttleSessionBudget {
-		return 0, c.markLost(fmt.Errorf("the control plane kept rate limiting this session for %s", c.throttleWaited.Round(time.Second)))
+	until := c.now().Add(wait)
+	if charge := min(wait, until.Sub(c.throttleUntil)); charge > 0 {
+		if c.throttleStretch+charge > throttleSessionBudget {
+			return 0, c.markLost(fmt.Errorf("the control plane kept rate limiting this session: %s spent waiting with no call admitted (limit %s)",
+				c.throttleStretch.Round(time.Second), throttleSessionBudget))
+		}
+		c.throttleStretch += charge
+		c.throttleUntil = until
 	}
-	c.throttleWaited += wait
 	return wait, nil
+}
+
+// renewOp is the lease renewal call. It never ends a throttled stretch (see
+// admittedStatus).
+const renewOp = "renew"
+
+// admittedStatus reports whether the control plane's answer to a work call
+// (any call but renewOp) shows the call was admitted, ending a throttled
+// stretch: any answer but 429 and 5xx. The control plane refuses for rate
+// only with 429: at its request gate (also when the gate's store is
+// unavailable: it fails closed) and from the session's call and object
+// buckets. Any other answer from the API got past the gate and was not
+// refused for rate, even a 4xx that fails the call.
+//
+// Not admitted: a 5xx (it may come from a proxy in front of the API that the
+// call never got past, it is not progress, and a control plane alternating
+// 429 and 503 must still end the session after the budget); a transport
+// error (no answer at all); and a renew, which asks for no objects, so it
+// can be admitted while every work call is still refused.
+func admittedStatus(status int) bool {
+	return status != http.StatusTooManyRequests && status < http.StatusInternalServerError
+}
+
+// controlCallAdmitted ends the current throttled stretch: the control plane
+// admitted a call, so the budget is given back in full. Waits already
+// charged keep throttleUntil, so a wait still running from before the
+// admission is not charged again to the next stretch. A session that has
+// already ended stays ended.
+func (c *sessionControl) controlCallAdmitted() {
+	c.throttleMu.Lock()
+	c.throttleStretch = 0
+	c.throttleMu.Unlock()
 }
 
 // clockSkewTolerance: a device clock within this of the control plane's
@@ -317,6 +363,9 @@ func (c *sessionControl) controlRequest(ctx context.Context, op string, body any
 	resp, err := c.control.Do(req)
 	if err == nil {
 		c.observeServerDate(resp.Header.Get("Date"), c.now())
+		if op != renewOp && admittedStatus(resp.StatusCode) {
+			c.controlCallAdmitted()
+		}
 	}
 	return resp, err
 }
@@ -336,10 +385,21 @@ func (c *sessionControl) checkDeadline() error {
 
 // ensureLease renews the lease once less than a third of it remains, judged
 // on the control plane's clock (see serverNow), so a device clock that is
-// off neither lets the lease lapse nor renews on every call. Renewal is
-// single-flight. A failed renew is not fatal by itself (the server decides
-// whether the lease still holds); a rejected renew (the session was revoked
-// or ended) ends the session.
+// off neither lets the lease lapse nor renews on every call. Until some
+// answer has shown the control plane's clock it renews regardless: a device
+// clock behind the control plane's would otherwise hide a lapsed lease.
+// Renewal is single-flight. A rejected renew (the session was revoked or
+// ended) ends the session.
+//
+// A renew that fails (transport error, 429, 5xx, an unusable answer) is not
+// fatal while the lease still holds: the call goes ahead on what is left. Once
+// the lease has lapsed (on the control plane's clock as best known) it is
+// retried after the backoff the failure set, within ctx and up to
+// transientMaxAttempts, and never falls through: the control plane refuses
+// any other call on a lapsed lease with 410, which ends the session. A lapsed
+// lease is normal for a session that waited before its first use (#11813, and
+// a write session queued behind another backup, #11012); its first renew
+// re-arms it.
 func (c *sessionControl) ensureLease(ctx context.Context) error {
 	return c.ensureLeaseAt(ctx, false)
 }
@@ -347,15 +407,38 @@ func (c *sessionControl) ensureLease(ctx context.Context) error {
 // ensureLeaseAt is ensureLease; force renews whatever remains (the renewer
 // uses it once, to learn the clock skew before any other call has).
 func (c *sessionControl) ensureLeaseAt(ctx context.Context, force bool) error {
-	if err := c.sessionLost(); err != nil {
-		return err
+	afterBackoff := false
+	for attempt := 1; ; attempt++ {
+		if err := c.sessionLost(); err != nil {
+			return err
+		}
+		if err := c.checkDeadline(); err != nil {
+			return err
+		}
+		if !c.canRenew {
+			return nil
+		}
+		wait, err := c.renewIfDue(ctx, force, afterBackoff)
+		if err != nil || wait <= 0 {
+			return err
+		}
+		if attempt >= transientMaxAttempts {
+			return sessionErr("the lease has lapsed and could not be renewed after %d attempts", attempt)
+		}
+		slog.Warn("storage session: lease has lapsed and its renew failed; retrying before any other call",
+			"sessionId", c.desc.SessionID, "attempt", attempt, "wait", wait.String())
+		if err := retrySleep(ctx, wait); err != nil {
+			return fmt.Errorf("storage session: renew cancelled: %w", err)
+		}
+		afterBackoff = true
 	}
-	if err := c.checkDeadline(); err != nil {
-		return err
-	}
-	if !c.canRenew {
-		return nil
-	}
+}
+
+// renewIfDue renews the lease when it is due (see ensureLease). It returns a
+// positive wait only when the lease has lapsed and is still not renewed: how
+// long to back off before trying again. afterBackoff renews even inside the
+// backoff a previous failure set (the caller has just waited it out).
+func (c *sessionControl) renewIfDue(ctx context.Context, force, afterBackoff bool) (time.Duration, error) {
 	c.leaseMu.Lock()
 	defer c.leaseMu.Unlock()
 	now := c.serverNow()
@@ -368,20 +451,31 @@ func (c *sessionControl) ensureLeaseAt(ctx context.Context, force bool) error {
 		c.leaseDuration = max(c.leaseDuration+skew, minLeaseDuration)
 		c.leaseDurationProvisional = false
 	}
-	if !force && c.leaseExpiresAt.Sub(now) > c.leaseDuration/3 {
-		return nil
+	if !force && c.clockKnown() && c.leaseExpiresAt.Sub(now) > c.leaseDuration/3 {
+		return 0, nil
 	}
-	if now.Before(c.renewNotBefore) {
-		return nil
+	// backoff records a failed renew. The lease is judged on the control
+	// plane's clock after the answer, which may have taught the skew.
+	backoff := func(wait time.Duration) time.Duration {
+		c.renewNotBefore = now.Add(wait)
+		if c.serverNow().Before(c.leaseExpiresAt) {
+			return 0
+		}
+		return wait
 	}
-	resp, err := c.controlRequest(ctx, "renew", map[string]any{})
+	if now.Before(c.renewNotBefore) && !afterBackoff {
+		if now.Before(c.leaseExpiresAt) {
+			return 0, nil
+		}
+		return c.renewNotBefore.Sub(now), nil
+	}
+	resp, err := c.controlRequest(ctx, renewOp, map[string]any{})
 	if err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("storage session: renew cancelled: %w", ctx.Err())
+			return 0, fmt.Errorf("storage session: renew cancelled: %w", ctx.Err())
 		}
-		c.renewNotBefore = now.Add(renewFailureBackoff)
 		slog.Warn("storage session: lease renew failed; will retry", "sessionId", c.desc.SessionID, "error", err.Error())
-		return nil
+		return backoff(renewFailureBackoff), nil
 	}
 	defer drain(resp)
 	switch status := resp.StatusCode; {
@@ -393,8 +487,7 @@ func (c *sessionControl) ensureLeaseAt(ctx context.Context, force bool) error {
 			ExpiresIn *int64 `json:"expiresIn"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&wire); err != nil {
-			c.renewNotBefore = now.Add(renewFailureBackoff)
-			return nil
+			return backoff(renewFailureBackoff), nil
 		}
 		now = c.serverNow() // the answer may have taught the skew
 		expiresAt, err := time.Parse(time.RFC3339, wire.ExpiresAt)
@@ -402,8 +495,7 @@ func (c *sessionControl) ensureLeaseAt(ctx context.Context, force bool) error {
 			expiresAt, err = now.Add(time.Duration(*wire.ExpiresIn)*time.Second), nil
 		}
 		if err != nil || !expiresAt.After(now) {
-			c.renewNotBefore = now.Add(renewFailureBackoff)
-			return nil
+			return backoff(renewFailureBackoff), nil
 		}
 		if expiresAt.After(c.desc.deadline) {
 			expiresAt = c.desc.deadline
@@ -412,19 +504,18 @@ func (c *sessionControl) ensureLeaseAt(ctx context.Context, force bool) error {
 		c.leaseDuration = leaseDurationFrom(expiresAt, now)
 		c.leaseDurationProvisional = false
 		c.renewNotBefore = time.Time{}
-		return nil
+		return 0, nil
 	case status == http.StatusUnauthorized, status == http.StatusForbidden,
 		status == http.StatusNotFound, status == http.StatusGone:
-		return c.markLost(fmt.Errorf("renew rejected with status %d", status))
+		return 0, c.markLost(fmt.Errorf("renew rejected with status %d", status))
 	case status >= 300 && status < 400:
-		return c.markLost(fmt.Errorf("control plane answered renew with a redirect (status %d); redirects are not followed", status))
+		return 0, c.markLost(fmt.Errorf("control plane answered renew with a redirect (status %d); redirects are not followed", status))
 	default:
 		wait := httputil.ParseRetryAfter(resp.Header, time.Now())
 		if wait <= 0 {
 			wait = renewFailureBackoff
 		}
-		c.renewNotBefore = now.Add(wait)
-		return nil
+		return backoff(wait), nil
 	}
 }
 

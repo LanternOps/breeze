@@ -72,7 +72,7 @@ OAuth/MCP introduces a new production-bound automation boundary where external c
 - Browser/user -> `/oauth/auth` -> consent UI -> `/api/v1/oauth/interaction/:uid/consent`
   - Data: authorization request, resource indicator, requested scopes, logged-in Breeze JWT, selected `partner_id`.
   - Channel: browser redirects and HTTPS JSON.
-  - Guarantees: PKCE required, interaction UID TTL, JWT auth required for interaction API, resource indicator must match `OAUTH_RESOURCE_URL`, partner membership checked before grant creation.
+  - Guarantees: PKCE required, interaction UID TTL, JWT auth required for interaction API, interaction API answers only the browser whose signed `_interaction` cookie names the URL UID, resource indicator must match `OAUTH_RESOURCE_URL`, partner membership checked before grant creation.
   - Validation: membership check in `oauthInteraction.ts`; grant metadata persisted via `setGrantBreezeMeta`.
 
 - OAuth client -> `/oauth/token`

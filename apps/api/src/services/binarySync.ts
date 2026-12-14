@@ -8,7 +8,13 @@ import { db, withSystemDbAccessContext } from "../db";
 import { agentVersions } from "../db/schema";
 import { isReadOnlyProbeResult, isReadOnlySqlError, TRANSACTION_READ_ONLY_PROBE_SQL } from "../db/readOnlyDatabase";
 import { isS3Configured, syncDirectory } from "./s3Storage";
-import { binaryStoreDir, RELEASE_MANIFEST_PAIR_DOCS_URL, s3SyncTargets } from "./binaryStores";
+import {
+  binaryStoreDir,
+  isRetainableReleaseVersion,
+  RELEASE_MANIFEST_PAIR_DOCS_URL,
+  s3SyncTargets,
+  versionedS3Prefix,
+} from "./binaryStores";
 import {
   getBinarySource,
   getAgentAutoPromote,
@@ -70,8 +76,9 @@ const MAX_CHECKSUMS_BYTES = 1024 * 1024;
 /** A GitHub release JSON: asset list + release notes (GitHub caps body ~125KB). */
 const MAX_RELEASE_API_JSON_BYTES = 8 * 1024 * 1024;
 
-// `safeFetch` applies NO timeout unless asked (urlSafety.ts: `if (timeoutMs &&
-// timeoutMs > 0)`), and the bare `fetch` these replaced had none either. That
+// `safeFetch` once applied NO timeout unless asked, and the bare `fetch` these
+// replaced had none either. It now bounds every call overall by default
+// (#12788); this constant is the separate inactivity timeout. A time limit
 // matters more here than at most call sites: every one of these runs inside a
 // held DB access context (see the note on assertOutsideHeldDbContext below), so
 // a hung socket to GitHub pins a pooled Postgres connection idle-in-transaction
@@ -1110,8 +1117,27 @@ async function reportServerOnlyBoot(paired: string): Promise<void> {
 // so a component can never be uploaded under one prefix and read from another
 // (#7515) — and because every deploy re-runs this, no S3 object a download
 // reads can outlive the release it was staged with.
-async function syncBinaryDirsToS3(): Promise<void> {
+//
+// #12843: each directory is ALSO mirrored to `<prefix>/versions/<version>/`,
+// keyed by the volume's VERSION file (the same version the files are
+// registered under). The unversioned keys follow the volume, which a deploy
+// overwrites in place; the versioned ones are never overwritten by a later
+// release, so a promoted release stays downloadable for a `?version=` pin
+// (install.ps1 always pins) through the deploy -> promote window.
+async function syncBinaryDirsToS3(version: string): Promise<void> {
   if (!isS3Configured()) return;
+  const retainVersion = isRetainableReleaseVersion(version);
+  if (!retainVersion) {
+    console.warn(
+      `[binarySync] not keeping a versioned S3 copy of the binaries: volume version ${JSON.stringify(version)} is not a release version (set BINARY_VERSION_FILE to the volume's VERSION file). ` +
+        "Until it is, a download pinned to an earlier promoted release (the Windows install command always pins) fails after the next deploy until that deploy is promoted (#12843).",
+    );
+    captureException(
+      new Error("binary S3 kept-copy sync skipped: the binaries volume version is not a release version"),
+      undefined,
+      { binary_s3_sync: "versioned_copy_skipped" },
+    );
+  }
   for (const { dir, s3Prefix } of s3SyncTargets()) {
     const result = await syncDirectory(dir, s3Prefix);
     console.log(
@@ -1139,6 +1165,42 @@ async function syncBinaryDirsToS3(): Promise<void> {
         { binary_s3_sync: "upload_failed", binary_s3_prefix: s3Prefix },
       );
     }
+
+    if (retainVersion) {
+      await syncVersionedCopy(dir, versionedS3Prefix(s3Prefix, version));
+    }
+  }
+}
+
+// The kept copy is a second, independent mirror: a failure here never touches
+// the unversioned keys the current release serves. A key whose upload failed
+// keeps whatever object it already had (evictOnFailure: false): a versioned key
+// only ever holds that release's bytes, so the existing object is the only
+// copy and a transient fault on a restart must not delete it.
+async function syncVersionedCopy(dir: string, prefix: string): Promise<void> {
+  const result = await syncDirectory(dir, prefix, { evictOnFailure: false });
+  console.log(
+    `[binarySync] S3 ${prefix} (kept copy) sync: ${result.uploaded} uploaded, ${result.skipped} skipped` +
+      (result.errors.length > 0 ? `, ${result.errors.length} errors` : ""),
+  );
+  for (const err of result.errors) {
+    console.error(`[binarySync] S3 ${prefix} sync error: ${err}`);
+  }
+  if (result.failedKeys.length > 0 || result.readFailed) {
+    const what = result.readFailed ? "directory unreadable" : `keys=${result.failedKeys.join(",")}`;
+    console.error(
+      `[binarySync] S3_VERSIONED_COPY_FAILED prefix=${prefix} ${what} — ` +
+        "a download pinned to this release fails after the next deploy until that deploy is promoted",
+    );
+    captureException(
+      new Error(
+        result.readFailed
+          ? `binary S3 kept-copy sync: could not read the directory for ${prefix}/`
+          : `binary S3 kept-copy sync: ${result.failedKeys.length} upload(s) failed under ${prefix}/`,
+      ),
+      undefined,
+      { binary_s3_sync: "versioned_copy_failed", binary_s3_prefix: prefix },
+    );
   }
 }
 
@@ -1619,7 +1681,7 @@ export async function syncBinaries(): Promise<void> {
   // server-only (paired) path below writes nothing, so it is left alone.
   if (!pairedBinariesVersion && (await databaseIsReadOnly())) {
     await syncLocalBinariesReadOnly({ agentBinaryDir, version, expectedVersion });
-    await syncBinaryDirsToS3();
+    await syncBinaryDirsToS3(version);
     return;
   }
 
@@ -1680,7 +1742,7 @@ export async function syncBinaries(): Promise<void> {
 
   if (pairedBinariesVersion) {
     await reportServerOnlyBoot(pairedBinariesVersion);
-    await syncBinaryDirsToS3();
+    await syncBinaryDirsToS3(version);
     return;
   }
 
@@ -1948,9 +2010,23 @@ export async function syncBinaries(): Promise<void> {
               `${serverUrl}/api/v1/agents/download/watchdog/${osParam}/${arch}`,
           });
         }
-        console.log(
-          `[binarySync] Registered ${watchdogBinaries.length} watchdog binaries (version: ${version})`,
-        );
+        // Report what was actually registered, per tier — a manifest-refused
+        // watchdog asset is dropped from both, so the scanned count can overstate.
+        if (coveredWatchdogFilenames.size > 0) {
+          console.log(
+            `[binarySync] Registered ${coveredWatchdogFilenames.size} watchdog binaries from the official release manifest (version: ${version})`,
+          );
+        }
+        if (remainingWatchdogBinaries.length > 0) {
+          console.log(
+            `[binarySync] Registered ${remainingWatchdogBinaries.length} watchdog binaries via per-deployment re-signing (version: ${version})`,
+          );
+        }
+        if (coveredWatchdogFilenames.size === 0 && remainingWatchdogBinaries.length === 0) {
+          console.warn(
+            `[binarySync] No watchdog binaries registered — ${excludedWatchdogFilenames.size} excluded (refused by the official release manifest policy or checksum check; see the refusal lines above), watchdog auto-update unavailable on this deploy (version: ${version})`,
+          );
+        }
       } catch (err) {
         rethrowReadOnlyDuringRetry(err);
         console.error(
@@ -2062,7 +2138,7 @@ export async function syncBinaries(): Promise<void> {
   await ensureCurrentVersionRegistered();
 
   // Sync to S3 if configured (runs regardless of whether agent binaries were found)
-  await syncBinaryDirsToS3();
+  await syncBinaryDirsToS3(version);
 }
 
 /**
@@ -2129,6 +2205,21 @@ async function syncFromGitHubRelease(
     assets: GitHubReleaseAsset[];
   };
 
+  // A sync that asked for a specific tag (the pinned boot release, the
+  // current-version safety net, the admin route's ?version=, or the hop from a
+  // server-only release) registers exactly that tag or nothing. The manifest
+  // is verified against whatever tag came back, so without this a response for
+  // a different, older release would verify, register and, under
+  // AGENT_AUTO_PROMOTE, promote it: a fleet downgrade. GitHub's tags endpoint
+  // matches exactly, so a genuine response always passes.
+  if (requestedVersion && release.tag_name !== requestedVersion) {
+    throw new Error(
+      follow
+        ? `Asked GitHub for binaries release ${requestedVersion} (named by server-only release ${follow.from}) but got ${release.tag_name}`
+        : `Asked GitHub for release ${requestedVersion} but got ${release.tag_name}; refusing to register it`,
+    );
+  }
+
   const version = release.tag_name.replace(/^v/, "");
   const trustedManifest = await fetchTrustedReleaseManifest(release.assets);
 
@@ -2144,11 +2235,7 @@ async function syncFromGitHubRelease(
       expectedRelease: release.tag_name,
     });
     if (follow) {
-      if (release.tag_name !== requestedVersion) {
-        throw new Error(
-          `Asked GitHub for binaries release ${requestedVersion} (named by server-only release ${follow.from}) but got ${release.tag_name}`,
-        );
-      }
+      // The tag itself was checked above (follow always names requestedVersion).
       if (identity.releaseKind !== "full") {
         throw new Error(
           `Binaries release ${release.tag_name} (named by server-only release ${follow.from}) is not a full release — refusing chained server-only releases`,
@@ -2206,6 +2293,15 @@ async function syncFromGitHubRelease(
     { component: "helper", targets: HELPER_TARGETS },
     { component: "user-helper", targets: USER_HELPER_TARGETS },
     { component: "watchdog", targets: WATCHDOG_TARGETS },
+    // breeze-backup is resolved and deployment-signed here like every other
+    // component. It used to be a separate loop after the commit phase that
+    // skipped applyDeploymentSigning, so on an overridden release repository
+    // its row kept the self-hoster's raw release manifest under the official
+    // key ID. Agents bind that ID to the embedded official key and refused
+    // every breeze-backup download, so the backup helper never followed agent
+    // upgrades (#11028). A release that predates the backup asset simply
+    // contributes no plan entries (the `!asset` skip below).
+    { component: "backup", targets: BACKUP_TARGETS },
   ];
 
   const plan: {
@@ -2306,52 +2402,6 @@ async function syncFromGitHubRelease(
     throw new Error(
       `GitHub sync registered 0 of ${plan.length} binaries for ${version}: ${failures.join("; ")}`,
     );
-  }
-
-  // Sync backup binaries. Same per-arch asset shape as the agent/watchdog.
-  // Missing for any release predating the backup component being published —
-  // the `release.assets.find` returns undefined and the loop body
-  // short-circuits.
-  for (const target of BACKUP_TARGETS) {
-    const suffix = target.goos === "windows" ? ".exe" : "";
-    const assetName = `breeze-backup-${target.goos}-${target.goarch}${suffix}`;
-    const asset = release.assets.find((a) => a.name === assetName);
-    if (!asset) continue;
-    const metadata = await getReleaseAssetMetadata({
-      asset,
-      trustedManifest,
-      fallbackChecksums,
-      releaseTag: release.tag_name,
-    });
-    if (!metadata) {
-      // See agent loop above: `!metadata` after `!asset` passed indicates an
-      // unexpected manifest/checksums inconsistency, not a missing artifact.
-      console.warn(
-        `[binarySync] Missing metadata for backup asset (release=${release.tag_name}, asset=${assetName}, component=backup); skipping`,
-      );
-      continue;
-    }
-    const platform = GH_PLATFORM_MAP[target.goos];
-    if (!platform) continue;
-
-    try {
-      await upsertVersion(
-        version,
-        platform,
-        target.goarch,
-        "backup",
-        asset.browser_download_url,
-        metadata,
-        release.body,
-      );
-      synced.push(`backup:${platform}/${target.goarch}`);
-    } catch (err) {
-      rethrowReadOnlyDuringRetry(err);
-      console.error(
-        `[binarySync] Failed to upsert backup version for ${platform}/${target.goarch}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
   }
 
   console.log(
@@ -2569,6 +2619,22 @@ async function backfillBackupRowsForVersion(
     assets: GitHubReleaseAsset[];
   };
 
+  // The manifest below is verified against release.tag_name, but every row
+  // this function writes is labelled currentVersion, and on an overridden
+  // repository the deployment key signs a manifest that says
+  // `version: currentVersion`. Agents check only that signed version. A
+  // response for any other tag would therefore get an older backup's checksum
+  // signed as the current version (a downgrade), so refuse it before
+  // verifying, signing or writing anything. Same tag form as
+  // pinnedGithubReleaseTag: currentVersion is already v-stripped, and an RC
+  // suffix must match exactly.
+  const expectedTag = `v${currentVersion}`;
+  if (release.tag_name !== expectedTag) {
+    throw new Error(
+      `Asked GitHub for release ${expectedTag} to backfill backup rows but got ${release.tag_name}; refusing to register another release's backup binaries as ${currentVersion}`,
+    );
+  }
+
   const trustedManifest = await fetchTrustedReleaseManifest(release.assets);
   const fallbackChecksums = trustedManifest
     ? null
@@ -2610,13 +2676,28 @@ async function backfillBackupRowsForVersion(
     );
     const isLatest = siblingAgentRow?.isLatest ?? false;
 
+    // Deployment-sign BEFORE the per-target catch below, same as the main
+    // sync: on an overridden release repository the raw manifest is signed by
+    // the self-hoster's release key, which agents do not trust under the
+    // official key ID (#11028). A signing failure is deployment-wide and must
+    // not be swallowed as one target's upsert failure; it propagates to
+    // ensureCurrentVersionRegistered's catch, which logs it.
+    const signedMetadata = await applyDeploymentSigning({
+      metadata,
+      version: currentVersion,
+      component: "backup",
+      platform,
+      arch: target.goarch,
+      downloadUrl: asset.browser_download_url,
+    });
+
     try {
       await upsertBackupVersionExplicit(
         currentVersion,
         platform,
         target.goarch,
         asset.browser_download_url,
-        metadata,
+        signedMetadata,
         release.body,
         isLatest,
       );

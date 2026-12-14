@@ -22,6 +22,7 @@ import {
   type BulkCommandFailed,
   type BulkWakeFailed
 } from '../deviceActions';
+import { i18n } from '../../lib/i18n';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -562,6 +563,18 @@ describe('deviceActions service', () => {
   // DECOMMISSIONED case had no test at all, even though its sibling
   // bulkWakeFailureLabel does.
   describe('summarizeBulkCommandFailures', () => {
+    it('shows the tenant-not-active text for TENANT_INACTIVE instead of the raw code, other codes unchanged', () => {
+      const failed: BulkCommandFailed[] = [
+        { deviceId: '1', code: 'TENANT_INACTIVE', message: 'm' },
+        { deviceId: '2', code: 'TENANT_INACTIVE', message: 'm' },
+        { deviceId: '3', code: 'INSERT_FAILED', message: '' },
+      ];
+      const out = summarizeBulkCommandFailures(failed);
+      expect(out).not.toContain('TENANT_INACTIVE');
+      expect(out).toContain(`${i18n.getFixedT('en', 'errors')('TENANT_INACTIVE')} (2)`);
+      expect(out).toMatch(/1 could not be queued \(server error\)/);
+    });
+
     it('returns empty string when nothing failed', () => {
       expect(summarizeBulkCommandFailures([])).toBe('');
     });

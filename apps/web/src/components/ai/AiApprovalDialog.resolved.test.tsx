@@ -52,6 +52,33 @@ describe('AiApprovalDialog resolved elsewhere (#9431)', () => {
     },
   );
 
+  it('an approve the approval policy refused says so and links the pending request to Approvals', () => {
+    render(
+      <AiApprovalDialog
+        {...baseProps}
+        policyRefusal={{ approvalRequestId: '77777777-7777-4777-8777-777777777777', code: 'step_up_required' }}
+      />,
+    );
+
+    expect(screen.getByTestId('ai-approval-policy-refused')).toHaveTextContent(/approval policy/i);
+    expect(screen.getByTestId('ai-approval-open-approvals')).toHaveAttribute('href', '/approvals#approval-77777777-7777-4777-8777-777777777777');
+    // Still pending: both decisions stay available.
+    expect(screen.getByRole('button', { name: /approve/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /deny/i })).toBeEnabled();
+  });
+
+  it('a refusal is not shown once the card is resolved', () => {
+    render(
+      <AiApprovalDialog
+        {...baseProps}
+        resolution="approved"
+        policyRefusal={{ approvalRequestId: '77777777-7777-4777-8777-777777777777', code: 'step_up_required' }}
+      />,
+    );
+
+    expect(screen.queryByTestId('ai-approval-policy-refused')).not.toBeInTheDocument();
+  });
+
   it('shows the check mark only on an approved card', () => {
     render(<AiApprovalDialog {...baseProps} resolution="approved" />);
 

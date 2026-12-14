@@ -9,6 +9,8 @@
  * - Org isolation: cannot access screenshots from other orgs
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 
 // Mock fs/promises before importing the module
 vi.mock('fs/promises', () => ({
@@ -28,7 +30,8 @@ vi.mock('../db', () => {
   const insertFn = vi.fn(() => ({ values: insertValues }));
 
   const selectLimit = vi.fn().mockResolvedValue([{ count: 0, bytes: 0 }]);
-  const selectWhere = vi.fn(() => ({ limit: selectLimit }));
+  const selectOrderBy = vi.fn(() => ({ limit: selectLimit }));
+  const selectWhere = vi.fn(() => ({ limit: selectLimit, orderBy: selectOrderBy }));
   const selectFrom = vi.fn(() => ({ where: selectWhere }));
   const selectFn = vi.fn(() => ({ from: selectFrom }));
 
@@ -47,6 +50,7 @@ vi.mock('../db', () => {
         selectFn,
         selectFrom,
         selectWhere,
+        selectOrderBy,
         selectLimit,
         deleteFn,
         deleteWhere,
@@ -78,6 +82,7 @@ import {
   storeScreenshot,
   getScreenshot,
   deleteExpiredScreenshots,
+  __screenshotStorageTestOnly,
   ScreenshotTooLargeError,
   ScreenshotQuotaExceededError,
 } from './screenshotStorage';
@@ -95,6 +100,7 @@ const MOCK_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 describe('screenshotStorage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    __screenshotStorageTestOnly.resetExpiredScanCursor();
   });
 
   // ─── storeScreenshot ─────────────────────────────────────────────────
@@ -402,6 +408,110 @@ describe('screenshotStorage', () => {
   // ─── deleteExpiredScreenshots ────────────────────────────────────────
 
   describe('deleteExpiredScreenshots', () => {
+    it('reads expired rows in bounded pages ordered by id, and stops at a short page', async () => {
+      const row = (n: number) => ({
+        id: `expired-${String(n).padStart(4, '0')}`,
+        deviceId: TEST_DEVICE_ID,
+        orgId: TEST_ORG_ID,
+        storageKey: `screenshots/${TEST_ORG_ID}/${TEST_DEVICE_ID}/p${n}.jpg`,
+        expiresAt: new Date(Date.now() - 86400000),
+      });
+      const page = __screenshotStorageTestOnly.EXPIRED_SCAN_PAGE_SIZE;
+      mocks.selectLimit
+        .mockResolvedValueOnce(Array.from({ length: page }, (_, i) => row(i)))
+        .mockResolvedValueOnce([row(page)]);
+
+      const count = await deleteExpiredScreenshots();
+
+      expect(count).toBe(page + 1);
+      expect(mocks.selectOrderBy).toHaveBeenCalledTimes(2);
+      expect(mocks.selectLimit).toHaveBeenNthCalledWith(1, page);
+      expect(mocks.selectLimit).toHaveBeenNthCalledWith(2, page);
+    });
+
+    it('stops after a bounded number of pages in one run', async () => {
+      const page = __screenshotStorageTestOnly.EXPIRED_SCAN_PAGE_SIZE;
+      let n = 0;
+      mocks.selectLimit.mockImplementation(async () => Array.from({ length: page }, () => {
+        n += 1;
+        return {
+          id: `expired-${n}`,
+          deviceId: TEST_DEVICE_ID,
+          orgId: TEST_ORG_ID,
+          storageKey: `screenshots/${TEST_ORG_ID}/${TEST_DEVICE_ID}/q${n}.jpg`,
+          expiresAt: new Date(Date.now() - 86400000),
+        };
+      }));
+      try {
+        await deleteExpiredScreenshots();
+        expect(mocks.selectLimit.mock.calls.length).toBe(__screenshotStorageTestOnly.EXPIRED_SCAN_MAX_PAGES);
+      } finally {
+        mocks.selectLimit.mockReset();
+        mocks.selectLimit.mockResolvedValue([{ count: 0, bytes: 0 }]);
+      }
+    });
+
+    describe('a backlog larger than one run', () => {
+      const page = () => __screenshotStorageTestOnly.EXPIRED_SCAN_PAGE_SIZE;
+      const perRun = () => page() * __screenshotStorageTestOnly.EXPIRED_SCAN_MAX_PAGES;
+      const idOf = (n: number) => `expired-${String(n).padStart(6, '0')}`;
+      /** The keyset cursor a page query names, if any (the last `expired-` id bound in its WHERE). */
+      const cursorOf = (condition: unknown): string | null => {
+        const params = new PgDialect().sqlToQuery(condition as SQL).params;
+        const ids = params.filter((p): p is string => typeof p === 'string' && p.startsWith('expired-'));
+        return ids.at(-1) ?? null;
+      };
+      let cursors: Array<string | null> = [];
+
+      beforeEach(() => {
+        cursors = [];
+      });
+
+      function serveRows(count: number) {
+        const rows = Array.from({ length: count }, (_, n) => ({
+          id: idOf(n),
+          deviceId: TEST_DEVICE_ID,
+          orgId: TEST_ORG_ID,
+          storageKey: `screenshots/${TEST_ORG_ID}/${TEST_DEVICE_ID}/${idOf(n)}.jpg`,
+          expiresAt: new Date(Date.now() - 86400000),
+        }));
+        mocks.selectWhere.mockImplementation((condition: unknown) => {
+          const cursor = cursorOf(condition);
+          cursors.push(cursor);
+          const after = rows.filter((row) => cursor === null || row.id > cursor);
+          const limit = vi.fn(async (n: number) => after.slice(0, n));
+          return { limit, orderBy: vi.fn(() => ({ limit })) };
+        });
+      }
+
+      it('a later run carries on past rows an earlier run could not remove, then starts again from the first', async () => {
+        // Every file of the first full run fails to unlink; the one after it can be removed.
+        const stuck = perRun();
+        serveRows(stuck + 1);
+        vi.mocked(unlink).mockImplementation(async (path) => {
+          if (!String(path).includes(idOf(stuck))) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          expect(await deleteExpiredScreenshots()).toBe(0);
+          expect(cursors[0]).toBeNull();
+
+          expect(await deleteExpiredScreenshots()).toBe(1);
+          expect(unlink).toHaveBeenLastCalledWith(expect.stringContaining(`${idOf(stuck)}.jpg`));
+
+          // The end was reached, so the next run starts from the first row again.
+          cursors = [];
+          await deleteExpiredScreenshots();
+          expect(cursors[0]).toBeNull();
+        } finally {
+          errSpy.mockRestore();
+          vi.mocked(unlink).mockReset();
+          mocks.selectWhere.mockReset();
+          mocks.selectWhere.mockImplementation(() => ({ limit: mocks.selectLimit, orderBy: mocks.selectOrderBy }));
+        }
+      });
+    });
+
     it('deletes expired screenshots from filesystem and DB', async () => {
       const expired1 = {
         id: 'expired-1',
@@ -418,9 +528,7 @@ describe('screenshotStorage', () => {
         expiresAt: new Date(Date.now() - 86400000),
       };
 
-      // For deleteExpiredScreenshots, the select().from().where() chain is different
-      // It doesn't call .limit(), just .where()
-      mocks.selectWhere.mockResolvedValueOnce([expired1, expired2]);
+      mocks.selectLimit.mockResolvedValueOnce([expired1, expired2]);
 
       const count = await deleteExpiredScreenshots();
 
@@ -448,7 +556,7 @@ describe('screenshotStorage', () => {
         expiresAt: new Date(Date.now() - 86400000),
       };
 
-      mocks.selectWhere.mockResolvedValueOnce([stuck, gone]);
+      mocks.selectLimit.mockResolvedValueOnce([stuck, gone]);
       vi.mocked(unlink)
         .mockRejectedValueOnce(Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' }))
         .mockResolvedValueOnce(undefined);
@@ -466,7 +574,7 @@ describe('screenshotStorage', () => {
     });
 
     it('returns 0 when no expired screenshots exist', async () => {
-      mocks.selectWhere.mockResolvedValueOnce([]);
+      mocks.selectLimit.mockResolvedValueOnce([]);
 
       const count = await deleteExpiredScreenshots();
 
@@ -491,7 +599,7 @@ describe('screenshotStorage', () => {
         expiresAt: new Date(Date.now() - 86400000),
       };
 
-      mocks.selectWhere.mockResolvedValueOnce([expired1, expired2]);
+      mocks.selectLimit.mockResolvedValueOnce([expired1, expired2]);
       const enoentErr = Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
       vi.mocked(unlink)
         .mockRejectedValueOnce(enoentErr)

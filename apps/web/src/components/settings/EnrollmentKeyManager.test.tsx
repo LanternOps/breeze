@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -321,6 +321,64 @@ describe('EnrollmentKeyManager — create form site selector', () => {
     expect(post?.body?.orgId).toBe('org-1');
   });
 
+  it('ties each create-form label to its control and each help text to the control it explains', async () => {
+    seedOrgState({
+      currentOrgId: 'org-1',
+      organizations: [makeOrg('org-1', 'Org One'), makeOrg('org-2', 'Org Two')],
+    });
+    routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
+    render(<EnrollmentKeyManager />);
+    await screen.findByText(EMPTY);
+
+    fireEvent.click(screen.getByText('Create Key'));
+
+    // getByLabelText resolves through htmlFor/id, so it fails for a bare <label>.
+    expect(screen.getByLabelText('Name')).toBe(screen.getByPlaceholderText('e.g., Production servers'));
+    expect(screen.getByLabelText('Organization')).toBe(screen.getByTestId('enrollment-key-org-select'));
+    expect(screen.getByLabelText('Site')).toBe(screen.getByTestId('enrollment-key-site-select'));
+    expect(screen.getByLabelText('Expires At (optional)')).toBe(screen.getByTestId('enrollment-key-expires-at'));
+    expect(screen.getByLabelText('Max Usage (optional)')).toHaveAttribute('type', 'number');
+
+    expect(screen.getByLabelText('Site')).toHaveAccessibleDescription(
+      'Devices enrolled with this key are assigned to this site.',
+    );
+    expect(screen.getByLabelText('Max Usage (optional)')).toHaveAccessibleDescription(
+      'Maximum number of agents that can enroll with this key.',
+    );
+    expect(screen.getByLabelText('Expires At (optional)')).toHaveAccessibleDescription(
+      expect.stringContaining('Leave blank'),
+    );
+  });
+
+  // #12853: with no site select rendered (no sites, or the sites request
+  // failed) the Site <label> pointed its htmlFor at an id nothing carried.
+  it.each([
+    ['the organization has no sites', 'empty', 'This organization has no sites yet.'],
+    ['the sites request fails', 'error', "Couldn't load sites for this organization."],
+  ])('leaves no create-form label pointing at a missing control when %s', async (_case, mode, message) => {
+    seedOrgState({ currentOrgId: 'org-1', organizations: [makeOrg('org-1', 'Org One')] });
+    routeFetch([], []);
+    if (mode === 'error') {
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((rawUrl: unknown, opts?: unknown) =>
+        String(rawUrl ?? '').startsWith('/orgs/sites?')
+          ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) })
+          : base(rawUrl, opts));
+    }
+    render(<EnrollmentKeyManager />);
+    await screen.findByText(EMPTY);
+
+    fireEvent.click(screen.getByText('Create Key'));
+    await screen.findByText(message);
+
+    expect(screen.queryByTestId('enrollment-key-site-select')).toBeNull();
+    const form = document.querySelector('form')!;
+    expect(within(form).getByText('Site')).toBeInTheDocument();
+    for (const label of Array.from(form.querySelectorAll('label[for]'))) {
+      expect(document.getElementById(label.getAttribute('for')!), `label "${label.textContent}"`).not.toBeNull();
+    }
+  });
+
   it('rejects a past expiry inline, sets a min on the input, and does not submit', async () => {
     seedOrgState({ currentOrgId: 'org-1', organizations: [makeOrg('org-1', 'Org One')] });
     const calls = routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
@@ -502,6 +560,39 @@ describe('EnrollmentKeyManager — create form site selector', () => {
       expect(await screen.findByTestId('key-usage-default-k-new')).toHaveTextContent('default');
       expect(screen.queryByTestId('key-usage-default-k-old')).toBeNull();
     });
+
+  it('removes the save-this-key banner when that key is deleted', async () => {
+    routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
+    const base = fetchWithAuth.getMockImplementation()!;
+    let created = false;
+    let deleted = false;
+    fetchWithAuth.mockImplementation((rawUrl: unknown, opts?: { method?: string; body?: string }) => {
+      const url = String(rawUrl ?? '');
+      if (url === '/enrollment-keys' && opts?.method === 'POST') {
+        created = true;
+        return Promise.resolve(jsonRes({ key: 'NEWKEY-123', id: 'k-new' }));
+      }
+      if (url === '/enrollment-keys/k-new' && opts?.method === 'DELETE') {
+        deleted = true;
+        return Promise.resolve(jsonRes({ success: true }));
+      }
+      if (created && url.startsWith('/enrollment-keys?')) {
+        return Promise.resolve(
+          jsonRes({
+            data: deleted ? [] : [makeRow({ id: 'k-new', name: 'New key' })],
+            pagination: { page: 1, limit: 50, total: deleted ? 0 : 1 },
+          }),
+        );
+      }
+      return base(rawUrl, opts);
+    });
+    await openCreateForm();
+    submitForm();
+    expect(await screen.findByText('NEWKEY-123')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Key' }));
+    await waitFor(() => expect(screen.queryByText('NEWKEY-123')).toBeNull());
+  });
   });
 
   it('blocks submit and hides the site dropdown when the org has no sites', async () => {

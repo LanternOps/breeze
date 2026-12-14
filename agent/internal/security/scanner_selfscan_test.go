@@ -93,7 +93,9 @@ func TestCustomScanOfRuleCacheDirScansNothing(t *testing.T) {
 func TestLegacyScanSkipsOwnRuleCache(t *testing.T) {
 	root := t.TempDir()
 	cacheDir := filepath.Join(root, "yara", "cache")
-	inCache := filepath.Join(cacheDir, "how_to_decrypt.byrc") // legacy filename signature
+	// A name the legacy ransom-note signature matches (note extension
+	// required, #12986), so only the cache exclusion keeps it out.
+	inCache := filepath.Join(cacheDir, "how_to_decrypt.txt")
 	outside := filepath.Join(root, "how_to_decrypt.txt")
 	writeFile(t, inCache)
 	writeFile(t, outside)
