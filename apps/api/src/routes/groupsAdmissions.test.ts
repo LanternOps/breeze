@@ -239,6 +239,11 @@ describe('partner-wide groups', () => {
     expect(h.list).not.toHaveBeenCalled();
   });
 
+  it('403 for a caller limited to some sites, before any decision (a partner-wide group belongs to no site)', async () => {
+    expect((await post(app({ allowedSiteIds: [SITE_A] }), body(), PARTNER_GROUP)).status).toBe(403);
+    expect(h.decide).not.toHaveBeenCalled();
+  });
+
   it('404 for another partner\'s group', async () => {
     expect((await post(app(), body(), OTHER_PARTNER_GROUP)).status).toBe(404);
     expect((await app({ session: { scope: 'organization' } }).request(`/groups/${OTHER_PARTNER_GROUP}/admissions`)).status).toBe(404);

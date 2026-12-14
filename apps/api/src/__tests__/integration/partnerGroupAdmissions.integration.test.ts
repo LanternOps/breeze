@@ -53,6 +53,7 @@ import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { groupRoutes } from '../../routes/groups';
 import { requestLikeFromSnapshot } from '../../services/auditEvents';
 import { updatePartnerDeviceGroup } from '../../services/deviceGroupSave';
+import { decideGroupAdmissions } from '../../services/groupAdmissions';
 import type { ReviewChangeOptions } from '../../services/deviceGroupReviewChange';
 import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import type { FilterConditionGroup } from '../../services/filterEngine';
@@ -274,6 +275,19 @@ describe('POST /groups/:id/admissions on a partner-wide group', () => {
     queueAdds.length = 0;
     expect((await decide(f.actors.full, 'remove', [f.d.b1])).status).toBe(200);
     await vi.waitFor(() => expect(pushedDevices()).toEqual([f.d.b1]));
+    queueAdds.length = 0;
+    expect((await decide(f.actors.full, 'dismiss', [f.d.a2, f.d.b1])).status).toBe(200);
+    await vi.waitFor(() => expect(pushedDevices()).toEqual([f.d.a2, f.d.b1].sort()));
+  });
+
+  it('in system scope, where every partner\'s devices are visible, a device of another partner\'s org is still not_member', async () => {
+    const result = await withSystemDbAccessContext(() => decideGroupAdmissions(
+      { id: f.groupId, orgId: null, partnerId: f.partnerId, siteId: null, name: 'kiosks', type: 'dynamic', filterConditions: HOST_RULE },
+      { action: 'admit', deviceIds: [f.d.c1, f.d.b1], groupRevision: f.revision },
+      { userId: f.actors.full.id, request: requestLikeFromSnapshot({}) },
+    ));
+    expect(result).toMatchObject({ ok: true, results: [{ deviceId: f.d.c1, outcome: 'not_member' }, { deviceId: f.d.b1, outcome: 'ok' }] });
+    expect((await admissionRows()).map((r) => r.device_id)).toEqual([f.d.b1]);
   });
 
   it('between a confirmed exit and its finalize an admission answers the not-reviewed refusal', async () => {
@@ -307,6 +321,32 @@ describe('POST /groups/:id/admissions on a partner-wide group', () => {
 });
 
 describe('GET /groups/:id/admissions on a partner-wide group', () => {
+  it('a pinned member is matched against the rule in its own organization; an admitted device the group no longer holds is proposed for removal', async () => {
+    const [siteA] = await getTestDb().execute<{ id: string }>(sql`SELECT id FROM sites WHERE org_id = ${f.orgA}::uuid LIMIT 1`);
+    const [siteB] = await getTestDb().execute<{ id: string }>(sql`SELECT id FROM sites WHERE org_id = ${f.orgB}::uuid LIMIT 1`);
+    const pinnedNoMatch = await device(f.orgA, siteA!.id, 'office-a3');
+    const pinnedMatch = await device(f.orgB, siteB!.id, 'kiosk-b2');
+    const gone = await device(f.orgB, siteB!.id, 'office-b3');
+    for (const [deviceId, orgId] of [[pinnedNoMatch, f.orgA], [pinnedMatch, f.orgB]] as const) {
+      await getTestDb().execute(sql`
+        INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by, is_pinned)
+        VALUES (${deviceId}::uuid, ${f.groupId}::uuid, ${orgId}::uuid, 'manual', true)
+      `);
+    }
+    await getTestDb().execute(sql`
+      INSERT INTO device_group_admissions (group_id, device_id, org_id, state, group_revision)
+      VALUES (${f.groupId}::uuid, ${gone}::uuid, ${f.orgB}::uuid, 'admitted', ${f.revision})
+    `);
+    const res = await call(f.actors.full, 'GET', `/groups/${f.groupId}/admissions`);
+    expect(res.status).toBe(200);
+    const page = await res.json() as { data: Array<{ id: string; admission: { state: string; ruleMatches: boolean } }>; counts: Record<string, number> };
+    const stateOf = (id: string) => page.data.find((row) => row.id === id)?.admission;
+    expect(stateOf(pinnedNoMatch)).toEqual(expect.objectContaining({ state: 'pinned_unmatched', ruleMatches: false }));
+    expect(stateOf(pinnedMatch)).toEqual(expect.objectContaining({ state: 'proposed', ruleMatches: true }));
+    expect(stateOf(gone)).toEqual(expect.objectContaining({ state: 'removal_proposed', ruleMatches: false }));
+    expect(page.counts).toEqual({ admitted: 0, proposed: 4, removalProposed: 1, dismissed: 0, pinnedUnmatched: 1 });
+  });
+
   it('GET lists devices across the partner\'s orgs with an organization column', async () => {
     expect((await decide(f.actors.full, 'admit', [f.d.b1])).status).toBe(200);
     const res = await call(f.actors.full, 'GET', `/groups/${f.groupId}/admissions`);
