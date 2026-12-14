@@ -248,3 +248,21 @@ it('opens on the newest message and follows new ones only while at the bottom', 
   act(() => useTicketSessionStore.setState({ thread: { ...state().thread, ticket: { ...state().thread.ticket!, comments: [message('m1'), message('m2'), message('m3')] } } as never }));
   expect(scroller.scrollTop).toBe(100);
 });
+
+it.each([
+  ['presence_moved', 'Sam', /another device|another client|another browser|continued/i],
+  ['presence_taken', 'Sam', /Sam/],
+  ['presence_taken', null, /another technician/i],
+  ['away', null, null],
+  ['connection', null, null],
+  ['scope_changed', null, null],
+] as const)('shows the ended line for %s (holder %s)', async (end, holderName, pattern) => {
+  const en = (await import('../../locales/en/tickets.json')).default as { ticketWorkbench: { assistLive: { ended: Record<string, string> } } };
+  act(() => useTicketSessionStore.setState({ live: { ...state().live, ticketId: 't1', phase: 'ended', end, holderName } }));
+  render(<TicketReplyTool />);
+  const line = screen.getByTestId('ticket-reply-live');
+  const template = en.ticketWorkbench.assistLive.ended[end];
+  expect(template).toBeTruthy();
+  if (pattern) expect(line).toHaveTextContent(pattern);
+  else expect(line).toHaveTextContent(template.replace(/\{\{\w+\}\}/g, '').trim().slice(0, 20));
+});

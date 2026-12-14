@@ -141,8 +141,17 @@ function mirror({ carried, attachments, thread }: Session) {
       attachments: items.filter(a => a.status === 'done'),
       interrupted: [...interrupted],
     }));
-  } catch { /* In-memory state still works when storage is unavailable. */ }
+  } catch {
+    // In-memory state still works when storage is unavailable. Never leave an
+    // older session behind for the next reload to restore.
+    try { sessionStorage.removeItem(storageKey); } catch { /* storage disabled */ }
+  }
 }
+
+// crypto.randomUUID exists only in secure contexts; a self-host served over
+// plain http on a LAN address has none, and a send must never fail for a key.
+let localKeys = 0;
+const localKey = () => `${Date.now().toString(36)}-${(localKeys++).toString(36)}`;
 
 const files = new Map<string, File>();
 const onUnauthorized = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -243,6 +252,9 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
         onEnd(end, name) {
           if (active?.session !== session) return;
           setActive(undefined);
+          // A prompt shown for another ticket (held, elsewhere) stays on screen.
+          const shown = get().live.ticketId;
+          if (shown !== null && shown !== ticketId) return;
           set({ live: { ...next, phase: 'ended', end, holderName: name ?? null } });
         },
       });
@@ -260,18 +272,24 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
   endLive(ticketId, end) {
     // A terminal ticket cancels its own pending join, never the claim on a different ticket.
     const { live } = get();
-    if (active?.ticketId === ticketId) stopLive();
-    else if (live.phase === 'joining' && live.ticketId === ticketId) liveRevision++;
+    if (active?.ticketId === ticketId) {
+      stopLive();
+      // A prompt shown for another ticket stays on screen; claimed is cleared.
+      if (live.ticketId !== null && live.ticketId !== ticketId) return;
+    } else if (live.phase === 'joining' && live.ticketId === ticketId) liveRevision++;
     else return;
     set({ live: { ...idle, ticketId, phase: 'ended', end } });
   },
 
   async leave() {
-    const revision = ++liveRevision;
+    // Cancels a join still in flight.
+    liveRevision++;
     const old = active;
     setActive(undefined);
+    // Idle at once: a Join live pressed while the DELETE is in flight must not
+    // be mistaken for the claim that is being left.
+    set({ live: idle });
     if (old) await old.session.leave();
-    if (revision === liveRevision) set({ live: idle });
   },
 
   registerPage(ticketId, reload) {
@@ -321,7 +339,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
 
   async send(ticketId, content, isPublic) {
     const owner = generation;
-    const key = crypto.randomUUID();
+    const key = localKey();
     const items = get().attachments[ticketId] ?? [];
     const sourcePage = page?.ticketId === ticketId ? page : undefined;
     const separateReply = getTicketComposerDraft(ticketId)?.mode === 'internal';
@@ -367,7 +385,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
   async upload(ticketId, file) {
     const items = () => get().attachments[ticketId] ?? [];
     const retry = items().find(a => a.status === 'error' && files.get(a.key) === file);
-    const key = retry?.key ?? crypto.randomUUID();
+    const key = retry?.key ?? localKey();
     const pending: PendingAttachment = { key, ticketId, name: file.name, size: file.size, status: 'uploading' };
     if (replyFiles.delete(file) || retry?.replyOnly) pending.replyOnly = true;
     files.set(key, file);

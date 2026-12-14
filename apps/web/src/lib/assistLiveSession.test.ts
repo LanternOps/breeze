@@ -446,11 +446,12 @@ describe('createAssistLiveSession', () => {
     expect(onEnd).toHaveBeenCalledExactlyOnceWith('away');
   });
 
-  it('a 401 heartbeat ends silently without a DELETE', async () => {
+  it('a 401 heartbeat ends live visibly, without a DELETE or a toast', async () => {
     fetchMock.mockResolvedValueOnce(res(401));
     start();
     await advance(20_000);
-    expect(onEnd).not.toHaveBeenCalled();
+    // The claim cannot be renewed: the store must stop showing Live.
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith('connection');
     expect(deletes()).toHaveLength(0);
     expect(showToast).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);

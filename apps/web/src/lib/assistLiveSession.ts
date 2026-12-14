@@ -234,7 +234,9 @@ export function createAssistLiveSession({ ticketId, claimId, onEnd, onRefresh }:
       deadline = Date.now() + expiresIn(body);
       return scheduleBeat(ASSIST_LIVE_HEARTBEAT_MS);
     }
-    if (res.status === 401) return stop();
+    // Not renewable and not ours to release (canRelease is false): end visibly
+    // so no view keeps showing Live. A real sign-out resets the store as well.
+    if (res.status === 401) return end('connection');
     if (res.status === 404) return end('not_found');
     if (res.status === 403) return end('forbidden');
     if (res.status === 409) {

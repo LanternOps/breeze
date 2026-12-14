@@ -338,4 +338,43 @@ describe('ticket session races and read failures', () => {
     expect(fresh.useTicketSessionStore.getState().carried).toEqual(t1);
     fresh.resetTicketSessionStoreForTests();
   });
+
+  it('a join right after Leave live is not dropped', async () => {
+    await state().join('t1');
+    let finish!: (r: Response) => void;
+    request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const leaving = state().leave();
+    expect(state().live.phase).toBe('idle');
+    request.mockResolvedValueOnce(reply({ ...claim, claimId: 'c2' }));
+    const joining = state().join('t1');
+    finish(new Response(null, { status: 204 }));
+    await Promise.all([leaving, joining]);
+    expect(state()).toMatchObject({ claimed: 't1', live: { phase: 'live', claimId: 'c2' } });
+  });
+
+  it('a claim ending on t1 keeps the prompt shown for t2', async () => {
+    await state().join('t1');
+    request.mockResolvedValueOnce(reply({ code: 'presence_held', live: { name: 'Sam' } }, 409));
+    await state().join('t2');
+    request.mockResolvedValueOnce(reply({ code: 'presence_moved', live: { name: 'Alex' } }, 409));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(state().claimed).toBeNull();
+    expect(state().live).toMatchObject({ ticketId: 't2', phase: 'held', holderName: 'Sam' });
+  });
+
+  it('clears the stored session instead of keeping a stale one when the carried ticket cannot be stored', () => {
+    state().carry(t1);
+    expect(JSON.parse(sessionStorage.getItem(storageKey)!).carried.ticketId).toBe('t1');
+    state().carry({ ...t1, ticketId: 'bad id/with spaces' });
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+  });
+
+  it('sends and uploads without crypto.randomUUID (plain-http self-hosts)', async () => {
+    vi.stubGlobal('crypto', {});
+    request.mockResolvedValueOnce(reply({ data: { id: 'a1' } }));
+    await state().upload('t1', file);
+    await state().send('t1', 'hello', true);
+    expect(request).toHaveBeenCalledWith('/tickets/t1/comments', expect.objectContaining({ method: 'POST' }));
+    vi.unstubAllGlobals();
+  });
 });

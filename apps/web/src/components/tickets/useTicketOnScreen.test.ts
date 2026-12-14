@@ -64,9 +64,19 @@ it('carries the claimed ticket even after a refused join on another ticket rewro
   expect(state().carried?.ticketId).toBe('a');
 });
 
-it('does not carry a ticket this tab holds no claim on', () => {
+it('does not carry a ticket this tab holds no claim on, nor open the dock', () => {
   useTicketSessionStore.setState({ claimed: null, live: { ...state().live, ticketId: 'a', phase: 'held', holderName: 'Sam' } });
   const { unmount } = renderHook(() => useTicketOnScreen('a', vi.fn(), ticket));
   unmount();
   expect(state().carried).toBeNull();
+  expect(useDockStore.getState().active).toBeNull();
+});
+
+it('keeps Ticket reply as the shown tool when it was already shown', () => {
+  useDockStore.setState({ active: 'ticketReply' });
+  useTicketSessionStore.setState({ claimed: 'a', live: { ...state().live, ticketId: 'a', phase: 'live' } });
+  const { unmount } = renderHook(() => useTicketOnScreen('a', vi.fn(), ticket));
+  unmount();
+  expect(state().carried?.ticketId).toBe('a');
+  expect(useDockStore.getState().active).toBe('ticketReply');
 });
