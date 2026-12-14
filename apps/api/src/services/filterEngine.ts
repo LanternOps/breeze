@@ -626,7 +626,11 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
 // `FilterValue` really does carry live `Date`s here: `filterValueSchema` parses
 // a `between` range through `z.coerce.date()`, so the advanced filter builder's
 // date-range picker produces them on every `POST /devices/filters/preview`.
-function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
+//
+// Exported for the device list's network and manual asset branches
+// (services/deviceListQuery/classes.ts), which compare their own columns with
+// the same operator semantics.
+export function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
   switch (operator) {
     case 'equals':
       return sql`${columnRef} = ${sqlValue(value)}`;

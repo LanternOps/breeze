@@ -20,6 +20,8 @@ export * from './depositMath';
 export * from './laborMath';
 export * from './invoiceLineDetail';
 export * from './csvExport';
+export * from './deviceOsDisplay';
+export * from './deviceDisplayLabels';
 export * from './reportRunCsv';
 export * from './xlsxExport';
 export * from './ticketSlaPerformanceWorkbook';

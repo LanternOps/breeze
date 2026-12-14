@@ -10,8 +10,7 @@ import MfaPolicyOffBanner from '../components/auth/MfaPolicyOffBanner';
 import AuthOverlay from '../components/auth/AuthOverlay';
 import AdminSessionManager from '../components/auth/AdminSessionManager';
 import AccountInactiveGuard from '../components/auth/AccountInactiveGuard';
-import AiChatSidebar from '../components/ai/AiChatSidebar';
-import HelpPanel from '../components/help/HelpPanel';
+import DockShell from '../components/layout/DockShell';
 import GlobalShortcuts from '../components/layout/GlobalShortcuts';
 import OnboardingTour from '../components/onboarding/OnboardingTour';
 import ToastContainer from '../components/shared/Toast';
@@ -69,8 +68,7 @@ const accentClass = getAccentClass(currentPath);
       </main>
     </div>
   </div>
-  <AiChatSidebar client:load transition:persist />
-  <HelpPanel client:load transition:persist />
+  <DockShell client:load transition:persist />
   {/* Keyboard shortcuts (g-chords, /, ?, [), the recents recorder and the
       shortcuts cheat sheet — see GlobalShortcuts.tsx. */}
   <GlobalShortcuts client:load transition:persist />

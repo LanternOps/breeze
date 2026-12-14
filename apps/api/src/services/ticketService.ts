@@ -266,10 +266,13 @@ export function actorEventIdentity(actor: TicketActor): { actorUserId: string | 
  *
  * A `'system'` actor keeps the `'user'` origin default on purpose: the inbound
  * reopen writes its status-change feed row in the same transaction (same
- * `created_at`) as the customer's comment, and a non-'user' row would count as
- * agent activity in the helpdesk loop guard
- * (`humanCommentIsNewerThanAgentActivity`, strict `>`) and suppress the
- * helpdesk agent's reply to that customer comment. A service principal has no
+ * `created_at`) as the customer's comment, and before #13952 any non-'user'
+ * row counted as agent activity in the helpdesk loop guard
+ * (`humanCommentIsNewerThanAgentActivity`, strict `>`) and would have
+ * suppressed the helpdesk agent's reply to that customer comment. Since
+ * #13952 the guard also ignores a run-less 'system' row, so that coupling no
+ * longer forces the choice; the 'user' origin is kept so this change stays
+ * scoped to the guard. A service principal has no
  * such coupling and IS tagged — suppressing the helpdesk agent after an
  * external system's write is the intended fail-closed default.
  */
@@ -3162,9 +3165,10 @@ function isUniqueViolation(err: unknown): boolean {
  *
  * Emits the SAME `ticket.commented` event/outbox row `addTicketComment`
  * does — this does NOT re-trigger the 6.3 helpdesk subscriber's admission
- * loop: the subscriber's own loop guard filters on
- * `originPrincipalKind !== 'user'` (`ticketHelpdeskSubscriber.ts`), which
- * this row satisfies by construction.
+ * loop: the subscriber's loop guard counts a comment as agent activity when
+ * its origin is neither 'user' nor 'system' OR its `agent_run_id` is set
+ * (`ticketHelpdeskSubscriber.ts`, #13952), and this row satisfies both arms
+ * by construction ('ai_agent' plus the run id).
  *
  * A delegate of `addAiTicketNote` with purpose `triage` (#4176 W04).
  */
@@ -4722,10 +4726,15 @@ export async function moveTicketOrg(
     // lock-order concern either way: the device axis never touches
     // ticket_comments.
     //
-    // Only the cross-org link is dropped: origin_principal_kind is untouched,
-    // and that (not agent_run_id) is what the helpdesk loop guard keys on when
-    // it refuses to re-admit non-user content, so severing here cannot open a
-    // feedback loop. Nulling also drops the row out of the partial unique index
+    // Only the cross-org link is dropped: origin_principal_kind is untouched.
+    // The helpdesk loop guard counts a comment as agent activity when its
+    // origin is neither 'user' nor 'system', OR when agent_run_id is set
+    // (#13952). An ai_agent row therefore keeps counting after this nulls its
+    // run id, so severing here cannot open a feedback loop for agent notes. A
+    // 'system' row counts ONLY through agent_run_id, so one that lost its run
+    // id here would stop counting; no writer pairs 'system' with a run id
+    // today (every system-origin insert is run-less), so none is affected.
+    // Nulling also drops the row out of the partial unique index
     // ticket_comments_one_ai_note_per_run_purpose_uq, whose predicate requires
     // agent_run_id IS NOT NULL, so it can never collide.
     //

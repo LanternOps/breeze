@@ -48,6 +48,10 @@ export const HIDDEN_FEATURE_LABELS: Readonly<
     name: 'Display picker (viewer)',
     description: 'Choose which display to view in the remote desktop viewer.',
   },
+  device_list_v2: {
+    name: 'New device list',
+    description: 'The Devices page list that filters, sorts and pages on the server.',
+  },
 });
 
 /** One row of `GET /admin/preview-features`. */
