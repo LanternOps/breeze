@@ -4,6 +4,8 @@
 # for their mapped paths. An explicit entry here takes precedence.
 # Keep this file for reviewed exceptions only, one test path per line.
 .github/scripts/pre-pr.test.mjs
+apps/api/src/db/aiAgentsToolCapabilitiesChosen.migration.test.ts
+apps/api/src/services/aiAgents/toolCapabilitiesChosenReaders.contract.test.ts
 apps/api/src/services/aiToolsDocs.test.ts
 apps/api/src/services/patchSeverityOverlay.test.ts
 apps/web/src/lib/__tests__/maturityDocs.test.ts

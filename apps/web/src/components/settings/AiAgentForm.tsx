@@ -29,7 +29,14 @@ import { useAgentFormLists } from './aiAgents/useAgentFormLists';
 import { AGENT_ERROR_COPY, agentFriendlyError, agentSaveIssuesFromError } from './aiAgents/agentErrors';
 import WhatItDoesStep from './aiAgents/steps/WhatItDoesStep';
 import SafetyStep from './aiAgents/steps/SafetyStep';
-import { ALERT_SEVERITY_KINDS, authorizedScriptCountFor, buildAgentSaveBody, type Draft, draftFrom } from './aiAgents/agentDraft';
+import {
+  ALERT_SEVERITY_KINDS,
+  authorizedScriptCountFor,
+  buildAgentSaveBody,
+  type Draft,
+  draftFrom,
+  toolCapabilitiesChosenToSend,
+} from './aiAgents/agentDraft';
 
 export type { AiAgentDto };
 export type { Draft } from './aiAgents/agentDraft';
@@ -168,7 +175,7 @@ export default function AiAgentForm({
   // organization-owned draft — see the hook's own doc). Neither fetch ever
   // blocks this form: a failed/absent catalog falls back to the old
   // textarea below (see the Permissions section).
-  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, loading: catalogLoading } = useAgentToolCatalog({
+  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, ceilingState, loading: catalogLoading } = useAgentToolCatalog({
     kind: draft.kind,
     ownerScope: draft.ownerScope,
     orgId: agent.orgId ?? null,
@@ -213,7 +220,13 @@ export default function AiAgentForm({
     // inline. `isCreate: false` unconditionally: this form only ever edits
     // (see the module doc) — the guided create flow is the only caller that
     // ever passes `true`.
-    const body = buildAgentSaveBody(draft, { isCreate: false, orgId: orgScope.orgId });
+    // #13236 W2: the live chosen set, only when the picker could judge it;
+    // otherwise the key stays out and the stored value stays.
+    const body = buildAgentSaveBody(draft, {
+      isCreate: false,
+      orgId: orgScope.orgId,
+      toolCapabilitiesChosen: toolCapabilitiesChosenToSend(draft, { catalogLoaded: catalog !== null, ceilingState, ceiling }),
+    });
     // #13113: how many allowlist entries this save sends, so a cap refusal
     // reads back as a sentence that quotes it instead of zod's text.
     const toolAllowlistCount = Array.isArray(body.toolAllowlist) ? body.toolAllowlist.length : undefined;
@@ -257,7 +270,7 @@ export default function AiAgentForm({
     // Outside the try: a render error thrown by the parent's reload must not
     // be reported to the operator as "could not save the agent".
     if (saved) onSaved();
-  }, [agent, draft, orgScope.orgId, saving, scheduleDirty, onSaved, t]);
+  }, [agent, draft, orgScope.orgId, saving, scheduleDirty, onSaved, t, catalog, ceilingState, ceiling]);
 
   const disable = useCallback(async () => {
     // `saving` guards this too: without it a double-click fires two DELETEs and
@@ -455,6 +468,7 @@ export default function AiAgentForm({
               patch={patch}
               catalog={catalog}
               ceiling={ceiling}
+              ceilingState={ceilingState}
               catalogLoading={catalogLoading}
               authorizedScriptCount={authorizedScriptCount}
             />
