@@ -253,6 +253,21 @@ describe('decideNeverConnectedIceFailure', () => {
     expect(second.message).toBe(iceFailureMessage('no_path'));
   });
 
+  it('keeps the path diagnosis when the viewer falls back to STUN but the agent gets a relay', async () => {
+    const pc = fakePc({
+      iceServers: [{ urls: 'stun:stun.example.com' }],
+      stats: [
+        { type: 'local-candidate', candidateType: 'srflx' },
+        { type: 'remote-candidate', candidateType: 'relay' },
+      ],
+    });
+    const decision = await decideNeverConnectedIceFailure(pc, 2);
+    expect(decision.summary.turnOffered).toBe(false);
+    expect(decision.cause).toBe('no_path');
+    expect(decision.message).toBe(iceFailureMessage('no_path'));
+    expect(decision.docsUrl).toBe(iceFailureDocsUrl('no_path'));
+  });
+
   it('carries the docs link for its cause', async () => {
     const stunOnly = fakePc({
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],

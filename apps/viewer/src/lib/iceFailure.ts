@@ -42,8 +42,8 @@ export interface IcePathSummary {
  *   (host) address: no server-reflexive or relay candidate arrived.
  * - `viewer_network`: the agent sent a non-local candidate, this viewer
  *   gathered none.
- * - `no_turn`: both sides had non-local candidates, but this viewer was given
- *   no TURN relay, so only a direct path could work.
+ * - `no_turn`: both sides had non-local candidates, neither got a relay
+ *   candidate, and this viewer was given no TURN server.
  * - `no_relay`: both sides had non-local candidates and a TURN relay was
  *   offered (or the configuration is unknown), but neither side got a relay
  *   candidate: the relay is likely down or its ports blocked.
@@ -173,11 +173,9 @@ export function classifyIceFailure(summary: IcePathSummary): IceFailureCause {
   if (remote.srflx + remote.relay + remote.prflx === 0) return 'device_network';
   if (total(local) === 0) return 'unknown';
   if (local.srflx + local.relay + local.prflx === 0) return 'viewer_network';
-  // Both sides got out. A direct path failing between them is common (NAT,
-  // firewalls); a TURN relay is what covers that, so say when there was none.
-  if (summary.turnOffered === false) return 'no_turn';
-  if (local.relay + remote.relay === 0) return 'no_relay';
-  return 'no_path';
+  // The agent can get a relay even when the viewer falls back to STUN.
+  if (local.relay + remote.relay > 0) return 'no_path';
+  return summary.turnOffered === false ? 'no_turn' : 'no_relay';
 }
 
 export function iceFailureMessage(cause: IceFailureCause): string {
