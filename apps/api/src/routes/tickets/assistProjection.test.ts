@@ -217,7 +217,7 @@ describe('loadAssistLive', () => {
     try {
       await expect(loadAssistLive(T1.id, 'u-alex')).resolves.toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { error: 'offline' });
+      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { ticketId: T1.id, kind: 'string', error: 'offline' });
     } finally {
       warn.mockRestore();
     }

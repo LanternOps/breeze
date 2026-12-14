@@ -27,9 +27,6 @@ export interface TicketAssistLive {
 /** The ticket detail's assist block; list rows carry `TicketAssistBlock` without `live`. */
 export type TicketAssistDetailBlock = TicketAssistBlock & { live: TicketAssistLive | null };
 
-function warnLiveReadFailed(err: unknown): void {
-  console.warn('[tickets] live presence read failed', { error: err instanceof Error ? err.message : String(err) });
-}
 
 /**
  * Who is live on the ticket, for the ticket detail only (one Redis read).
@@ -38,7 +35,13 @@ function warnLiveReadFailed(err: unknown): void {
  * Only the holder's display name and whether it is the caller leave the server.
  */
 export async function loadAssistLive(ticketId: string, userId: string): Promise<TicketAssistLive | null> {
-  const holder = await readAssistPresenceHolder(ticketId, warnLiveReadFailed);
+  const holder = await readAssistPresenceHolder(ticketId, (err) => {
+    console.warn('[tickets] live presence read failed', {
+      ticketId,
+      kind: err instanceof Error ? err.name : typeof err,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
   return holder ? { name: holder.name, self: holder.userId === userId } : null;
 }
 

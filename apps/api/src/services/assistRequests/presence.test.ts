@@ -47,3 +47,15 @@ it('reports a store failure on the holder read to the caller and nothing else (#
   }
   expect(onStoreError).not.toHaveBeenCalled();
 });
+
+it('a failed holder read stays null without a callback or with a throwing one, and an empty stored name is kept (#13986)', async () => {
+  const offline = new Error('offline');
+  vi.mocked(getRedis).mockReset().mockReturnValue({ get: vi.fn().mockRejectedValue(offline) } as unknown as ReturnType<typeof getRedis>);
+  await expect(readAssistPresenceHolder(ticket)).resolves.toBeNull();
+  await expect(readAssistPresenceHolder(ticket, () => { throw new Error('reporter'); })).resolves.toBeNull();
+
+  vi.mocked(getRedis).mockReturnValue({
+    get: vi.fn().mockResolvedValue(JSON.stringify({ userId: 'tech-a', name: '' })),
+  } as unknown as ReturnType<typeof getRedis>);
+  await expect(readAssistPresenceHolder(ticket)).resolves.toEqual({ userId: 'tech-a', name: '' });
+});

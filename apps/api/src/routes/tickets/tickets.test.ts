@@ -2956,7 +2956,7 @@ describe('who is live on the ticket detail (#13986)', () => {
       expect(body.data.id).toBe(TICKET_ID);
       expect(body.data.assist.live).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { error: 'Redis unavailable' });
+      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { ticketId: TICKET_ID, kind: 'Error', error: 'Redis unavailable' });
       expect(JSON.stringify(warn.mock.calls)).not.toContain(STUB_TICKET.subject);
     } finally {
       warn.mockRestore();

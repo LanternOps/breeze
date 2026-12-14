@@ -171,7 +171,11 @@ export async function readAssistPresenceHolder(
   try {
     raw = await getRedis()?.get(presenceKey(ticketId));
   } catch (err) {
-    onStoreError?.(err);
+    try {
+      onStoreError?.(err);
+    } catch {
+      // Reporting a failed read must not fail the read.
+    }
     return null;
   }
   if (!raw) return null;
