@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { ENDPOINT_CHAT_LIMITS, ENDPOINT_CHAT_RETIRED_CODE, type EndpointChatMessageInput, type EndpointChatOpenInput } from '@breeze/shared';
+import { ENDPOINT_CHAT_LIMITS, ENDPOINT_CHAT_RETIRED_CODE, agentSupportsEndpointChat, type EndpointChatMessageInput, type EndpointChatOpenInput } from '@breeze/shared';
 import { db, runOutsideDbContext } from '../../db';
 import { devices } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
@@ -245,7 +245,7 @@ export async function sendEndpointChatMessage(
   if (!device || !chatSiteAllowed(caller.permissions, device.siteId)) {
     return fail(404, { error: 'device_not_found' });
   }
-  if (!agentSupportsChat(device.agentVersion)) {
+  if (!agentSupportsEndpointChat(device.agentVersion)) {
     const closed = await closeLiveConversation({ conversationId, reason: 'agent', closedBy: auth.user.id });
     return fail(409, {
       error: 'agent_unsupported',
