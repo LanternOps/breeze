@@ -32,6 +32,7 @@ vi.mock('../../db/schema', () => ({
   RESTORABLE_BACKUP_JOB_STATUSES: ['completed', 'completed_with_errors', 'partial'],
   DEGRADED_BACKUP_JOB_STATUSES: ['completed_with_errors', 'partial'],
   backupJobs: {
+    id: 'backup_jobs.id',
     orgId: 'backup_jobs.org_id',
     deviceId: 'backup_jobs.device_id',
     completedAt: 'backup_jobs.completed_at',
@@ -156,6 +157,40 @@ describe('verification timeout handling', () => {
       })),
     });
     runScheduledBackupVerificationMock.mockClear();
+  });
+
+  it('keeps a manual checkpoint pass limited to the listed files', async () => {
+    const orgId = 'seed-org', deviceId = 'seed-device', jobId = 'seed-job';
+    const at = new Date().toISOString();
+    backupJobs.push({
+      id: jobId, deviceId, type: 'scheduled', configId: 'cfg', snapshotId: 'snap',
+      status: 'checkpointed' as typeof backupJobs[number]['status'], createdAt: at, updatedAt: at, completedAt: at,
+    });
+    jobOrgById.set(jobId, orgId);
+    try {
+      expect(await ensurePostBackupIntegrityChecks(orgId)).toBe(0);
+      expect((await planScheduledTestRestores(orgId)).targets).toEqual([]);
+      const commandId = 'seed-command';
+      backupVerifications.push({
+        id: 'seed-verification', orgId, deviceId, backupJobId: jobId, snapshotId: 'snap',
+        verificationType: 'integrity', status: 'running', startedAt: at, completedAt: null,
+        filesVerified: 0, filesFailed: 0, details: { commandId }, createdAt: at,
+      });
+      try {
+        await processBackupVerificationResult(commandId, {
+          status: 'completed', stdout: JSON.stringify({ snapshotId: 'snap', status: 'passed', filesVerified: 5, filesFailed: 0 }),
+        });
+        expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({
+          status: 'passed', details: expect.objectContaining({ coverageKind: 'seed_checkpoint', scope: 'listed files only' }),
+        }));
+      } finally {
+        backupVerifications.pop();
+        verificationOrgById.delete('seed-verification');
+      }
+    } finally {
+      backupJobs.pop();
+      jobOrgById.delete(jobId);
+    }
   });
 
   it('recomputes readiness immediately when a verification result fails', async () => {
@@ -1435,6 +1470,15 @@ describe('scheduled test restore planning (#13262)', () => {
 
     const { targets } = await planScheduledTestRestores(orgId, NOW);
     expect(targets).toEqual([]);
+  });
+
+  it('refuses a queued checkpoint target even if the planner was bypassed', async () => {
+    const target = { orgId: uuid(0xa5, 1), deviceId: uuid(0xd5, 1), backupJobId: uuid(0xb5, 1), plannedAt: new Date(NOW).toISOString() };
+    selectMock.mockReturnValueOnce(selectChain([{ id: target.backupJobId }]));
+    await expect(dispatchScheduledTestRestore(target)).resolves.toBe(false);
+    expect(runScheduledBackupVerificationMock).not.toHaveBeenCalled();
+    const query = compileWhere(selectMock.mock.results[0]!.value.where.mock.calls[0][0]);
+    expect(query.params).toEqual(expect.arrayContaining([target.orgId, target.backupJobId, 'checkpointed']));
   });
 
   it('dispatch skips a device that got a test restore after it was planned', async () => {

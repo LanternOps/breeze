@@ -12,6 +12,7 @@ import {
 } from './store';
 import { resolveAllBackupAssignedDevices, type BackupAssignedDevice } from '../../services/featureConfigResolver';
 import { type BackupVerification, type RecoveryReadiness, type RecoveryRiskFactor } from './types';
+import { checkpointJobIds } from './verificationScheduled';
 import { verificationStuckAfterMs } from './verificationTimeout';
 // NOTE: Circular import with verificationService is intentional and safe.
 // listBackupVerifications is only called at function invocation time, not at module evaluation.
@@ -259,6 +260,7 @@ async function getLatestCompletedBackup(
 
   const latestBackup = backupJobs
     .filter((job) => jobOrgById.get(job.id) === orgId)
+    .filter((job) => String(job.status) !== 'checkpointed')
     .filter((job) => job.deviceId === deviceId && Boolean(job.completedAt))
     .sort((a, b) => toEpoch(b.completedAt) - toEpoch(a.completedAt))[0];
 
@@ -391,6 +393,11 @@ export async function listRecoveryReadiness(
   return addMissingAssignedDevicesToReadiness(orgId, rows, allowedSiteIds, onDbReadFailure);
 }
 
+async function withoutCheckpoints(orgId: string, rows: BackupVerification[]) {
+  const checkpoints = await checkpointJobIds(orgId, rows.map(row => row.backupJobId));
+  return rows.filter(row => !checkpoints.has(row.backupJobId));
+}
+
 // ---- Main readiness computation ----
 
 export async function recomputeRecoveryReadinessForDevice(
@@ -399,7 +406,10 @@ export async function recomputeRecoveryReadinessForDevice(
 ): Promise<RecoveryReadiness> {
   // In sequence: each read is its own savepoint when a context is held, and
   // savepoints beside each other on one connection fail together (#11203).
-  const listed = await listBackupVerifications(orgId, { deviceId, limit: BACKUP_MAX_RECENT_VERIFICATIONS, excludeSimulated: true });
+  const history = await listBackupVerifications(orgId, {
+    deviceId, limit: BACKUP_MAX_RECENT_VERIFICATIONS, excludeSimulated: true,
+  });
+  const listed = await withoutCheckpoints(orgId, history);
   const previous = await getRecoveryReadinessForDevice(orgId, deviceId);
   const previousScore = previous?.readinessScore ?? null;
   const now = Date.now();
@@ -591,7 +601,8 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
   // does not know, so any fallback that feeds the summary must set it.
   let readFailed = false;
   const onDbReadFailure = () => { readFailed = true; };
-  const rows = await listBackupVerifications(orgId, { excludeSimulated: true, allowedSiteIds, onDbReadFailure });
+  const history = await listBackupVerifications(orgId, { excludeSimulated: true, allowedSiteIds, onDbReadFailure });
+  const rows = await withoutCheckpoints(orgId, history);
   const readiness = await listRecoveryReadiness(orgId, allowedSiteIds, onDbReadFailure);
   const assignedResult = await withDbTransactionIfHeld(() => resolveAllBackupAssignedDevices(orgId))
     .then((assigned) => ({ assigned, failed: false as const }))

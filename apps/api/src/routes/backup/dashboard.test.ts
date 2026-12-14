@@ -1142,6 +1142,15 @@ describe('backup dashboard routes', () => {
       };
     }
 
+    it('labels a terminal checkpoint without advancing last success', async () => {
+      mockStatusQueries(makeJob({ status: 'checkpointed' }));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data).toMatchObject({
+        lastJob: { status: 'checkpointed', coverageKind: 'seed_checkpoint' },
+        lastFinishedJob: { status: 'checkpointed' }, lastSuccessAt: null, activeJobs: [],
+      });
+    });
+
     it('includes vssMetadata in the lastJob projection', async () => {
       // Regression: the projection returned only {id,status,createdAt,completedAt},
       // so the device tab's VSS panel could never render — showVssStatus was
@@ -1629,6 +1638,15 @@ describe('backup dashboard routes', () => {
   });
 
   describe('provider-aware coverage', () => {
+    it('marks an uncovered seeding device on the dashboard', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
+      getFirstPartyCoverageMock.mockResolvedValueOnce(new Map([[DEVICE_ID, {
+        seeding: true, covered: false, health: 'warning', status: 'in_progress', lastSuccessAt: null,
+      }]]));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.overdueDevices).toMatchObject([{ id: DEVICE_ID, lastBackup: null, seeding: true }]);
+    });
+
     it('lists an assigned device with no fresh backup under overdueDevices', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
         { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
