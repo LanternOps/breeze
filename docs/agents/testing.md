@@ -39,6 +39,20 @@ Matrix job K runs shards 2K−1 and 2K concurrently, each with its own Postgres 
 ### Integration shard timings (weekly report)
 `.github/ci-timings/integration.json` weights the 32 integration shards; the Lint job (`shard-partition.test.mjs`) fails a PR once it covers under 90% of the integration test files. Nothing refreshes it automatically (a bot PR never receives the required `CI Success` check, and direct pushes to `main` are rejected), so `.github/workflows/integration-timings-report.yml` runs weekly (Mondays) and only reports. It rebuilds the table into a scratch path, writes before/after coverage and the run ids to the job summary, and uploads the refreshed file as the `integration-timings` artifact (14 days). **Red means** either the committed table covers under 93% of the suite (early warning, three points above the 90% lint line) or the refresh could not find 10 usable merge-queue runs. Apply it on a fresh branch from `main`: `node .github/scripts/test-timings.mjs refresh`, then commit `.github/ci-timings/integration.json`. `node .github/scripts/test-timings.mjs coverage` prints the committed table's coverage as JSON.
 
+The same artifact contains `profile.json`. For each clean sample it records the commit, file count and digest, passed and total test counts, queue selection, time from CI creation to CI Success, runner wait per job and total integration runner seconds. Each process reports database resets, schema snapshots, imports and test time. Test time includes hooks. Missing measurements appear as null. A shared schema drift failure (#12773) blocks retry, quarantine and automatic requeue. Fix the leak and verify against a fresh database.
+
+Compare repeated runs of the same commit with the same file digest, test counts and 16 paired jobs. Separate runner wait from execution time and compare runner minutes at the applicable rates before changing runner size. To inspect explicit runs without changing the committed weights, use a scratch directory.
+
+```bash
+scratch=$(mktemp -d)
+node .github/scripts/test-timings.mjs refresh --run-ids "$run_a,$run_b" \
+  --out "$scratch/integration.json" --profile "$scratch/profile.json"
+```
+
+### Related unit tests
+
+Queue diagnostics discover file-reading tests when building the import graph. Keep `.github/scripts/unit-always-tests.txt` for reviewed exceptions. A test mapped in `path-reader-map.txt` follows that map unless explicitly pinned. Both related unit tests and named integration suites remain in shadow mode. Their estimates never remove tests.
+
 ## Before opening a PR
 
 Run affected tests, then run `pnpm pre-pr` directly for Lint’s Node contracts, changed-package typechecks and Go agent lint when installed. The command queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Run individual tests and builds through `scripts/dev/heavy -- <command>`; exit 75 means retry later. After a green check, run `/pr-review-toolkit:review-pr` on the local branch diff, fix findings and recheck, then push, open the PR, post the review summary and stop. Finalize the title and body at creation. Editing either cancels in-flight CI and leaves a cancelled `CI Success` in the rollup.
