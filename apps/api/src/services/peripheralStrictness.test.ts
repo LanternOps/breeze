@@ -104,6 +104,12 @@ describe('peripheralRuleAtLeastAsStrict: exception expiry', () => {
     expect(peripheralRuleAtLeastAsStrict(rule('block', [at('2027-01-01')]), rule('block', [at('2099-01-01T00:00:00Z')]))).toBe(false);
     expect(peripheralRuleAtLeastAsStrict(rule('block', [at('2027-01-01')]), rule('block', [usb()]))).toBe(true);
   });
+  it('an out-of-range date or time the agent would reject counts as never expiring on the candidate', () => {
+    for (const odd of ['2027-01-01T24:00:00Z', '2027-01-01T23:59:60Z', '2027-02-30T00:00:00Z', '2027-13-01T00:00:00Z']) {
+      expect(peripheralRuleAtLeastAsStrict(rule('block', [at(odd)]), rule('block', [at('2099-01-01T00:00:00Z')])), odd).toBe(false);
+      expect(peripheralRuleAtLeastAsStrict(rule('block', [at('2020-01-01T00:00:00Z')]), rule('block', [at(odd)])), odd).toBe(false);
+    }
+  });
   it('an expiry this check cannot read on the broader exception covers nothing that might outlast it', () => {
     expect(peripheralRuleAtLeastAsStrict(rule('block', [at('2020-01-01T00:00:00Z')]), rule('block', [at('not a date')]))).toBe(false);
   });

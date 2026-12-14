@@ -63,9 +63,18 @@ function countingExceptions(rule: Exclude<PeripheralRuleForStrictness, null>): P
 // time, optional fraction, `Z` or a numeric offset.
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-/** Milliseconds, or null when this check cannot be sure how the agent reads it. */
+/**
+ * Milliseconds, or null when this check cannot be sure how the agent reads
+ * it: the shape must match, and the date and time fields must be in range (a
+ * real calendar day, hour 0-23, minute and second 0-59), as Go requires.
+ */
 function readableExpiry(value: string): number | null {
-  if (!RFC3339.test(value)) return null;
+  const parts = RFC3339.exec(value);
+  if (!parts) return null;
+  const [year, month, day, hour, minute, second] = value.slice(0, 19).split(/[-T:]/).map(Number) as [number, number, number, number, number, number];
+  if (hour > 23 || minute > 59 || second > 59 || month < 1 || month > 12 || day < 1) return null;
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }

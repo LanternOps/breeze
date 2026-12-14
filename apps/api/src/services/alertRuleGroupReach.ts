@@ -10,9 +10,11 @@
  * members, a reviewed group's admitted devices, no device of a refused group.
  *
  *  - Rule target `group`: the device acts only when it executes in that group.
- *  - Rule target `monitor`: the device acts only when the monitor applies to
- *    it with every `device_group` assignment counted only where the device
- *    executes in the group (the rule acting monitors already follow).
+ *  - Rule target `monitor`: when the monitor applies to the device only
+ *    through a group it does not execute in (it applies with every group
+ *    assignment counted, and not with a `device_group` assignment counted only
+ *    where the device executes in the group, the rule acting monitors
+ *    follow), the device does not act.
  *  - Any other rule target (organization, site, device, all), an alert with
  *    no rule, or an event that names no alert of this device: unchanged.
  *
@@ -60,6 +62,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * and whether an automation that alert started may act on the device.
  */
 export async function alertRuleGroupReach(alertId: unknown, deviceId: string): Promise<AlertRuleGroupReach> {
+  // An event that names no alert of this device, or an alert with no rule
+  // (the rule was deleted since: `alerts.rule_id` is set to null), gives no
+  // rule to judge: the automation is admitted as before.
   if (typeof alertId !== 'string' || !UUID.test(alertId)) return { acts: true };
   const [rule] = await db
     .select({ id: alertRules.id, targetType: alertRules.targetType, targetId: alertRules.targetId })
@@ -80,11 +85,17 @@ export async function alertRuleGroupReach(alertId: unknown, deviceId: string): P
   }
 
   if (rule.targetType === 'monitor') {
-    const resolution = await resolveMonitorsForDevice(deviceId, db, undefined, { everyMonitorActs: true });
-    const applies = resolution.kind === 'resolved'
-      && resolution.monitors.some((m) => m.monitorId.toLowerCase() === rule.targetId.toLowerCase() && m.enabled);
-    if (applies) return { acts: true };
-    return { acts: false, ruleId: rule.id, groupId: null, why: 'not_member' };
+    const appliesWhen = async (everyMonitorActs: boolean) => {
+      const resolution = await resolveMonitorsForDevice(deviceId, db, undefined, { everyMonitorActs });
+      return resolution.kind === 'resolved'
+        && resolution.monitors.some((m) => m.monitorId.toLowerCase() === rule.targetId.toLowerCase() && m.enabled);
+    };
+    // Through the groups the device executes in (and every other level): acts.
+    if (await appliesWhen(true)) return { acts: true };
+    // Reaches the device only through a group it does not execute in: skipped.
+    // A monitor that no longer applies to the device at all (detached or
+    // disabled since the alert) is left as before.
+    if (await appliesWhen(false)) return { acts: false, ruleId: rule.id, groupId: null, why: 'not_member' };
   }
 
   return { acts: true };

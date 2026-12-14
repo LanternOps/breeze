@@ -312,8 +312,9 @@ const EXPECTED: Record<RuleKey, Sym[]> = {
   ordinary: ['P', 'S', 'X'],
   refused: [],
   organization: EVERY,
-  // The detection-only monitor reaches P, A, X through the group and N through its admission; only A and N execute in it.
-  monitorThroughGroup: ['A', 'N'],
+  // The detection-only monitor reaches P, A, X through the group and N through its admission; only A and N
+  // execute in it. It does not reach C or S at all, so an alert of theirs is left as before.
+  monitorThroughGroup: ['A', 'C', 'N', 'S'],
   monitorThroughOrg: EVERY,
 };
 const sorted = (syms: Sym[]) => [...syms].sort();
@@ -333,6 +334,22 @@ describe('a standalone automation started by an alert acts only on the alert rul
     expect(await standaloneAdmission(f, automationId, f.d.P, alertId)).toEqual({ skipped: SKIPPED });
     expect(await getTestDb().select().from(automationRuns).where(eq(automationRuns.automationId, automationId))).toEqual([]);
     expect(queueAdds.filter((a) => a.name === 'execute-run')).toEqual([]);
+  });
+
+  it('an alert of a monitor that no longer applies to the device is admitted as before', async () => {
+    const automationId = await standaloneAutomation(f);
+    const alertId = await openAlert(f, f.rules.monitorThroughOrg, f.d.P);
+    await getTestDb().execute(sql`
+      UPDATE config_policy_monitors SET enabled = false WHERE monitor_id = (SELECT target_id FROM alert_rules WHERE id = ${f.rules.monitorThroughOrg}::uuid)
+    `);
+    expect(await standaloneAdmission(f, automationId, f.d.P, alertId)).toHaveProperty('runId');
+  });
+
+  it('an alert whose rule was deleted since is admitted as before', async () => {
+    const automationId = await standaloneAutomation(f);
+    const alertId = await openAlert(f, f.rules.reviewed, f.d.P);
+    await getTestDb().execute(sql`UPDATE alerts SET rule_id = NULL WHERE id = ${alertId}::uuid`);
+    expect(await standaloneAdmission(f, automationId, f.d.P, alertId)).toHaveProperty('runId');
   });
 
   it('an alert event that names no alert is admitted as before', async () => {
