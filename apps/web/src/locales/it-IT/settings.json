@@ -4725,6 +4725,7 @@
           "membership_log": "Cronologia di appartenenza al gruppo",
           "preview": "Anteprima dell'appartenenza al gruppo",
           "remove_devices": "Rimuovere dispositivi da un gruppo",
+          "review_state": "Stato di revisione di un gruppo revisionato",
           "update": "Aggiornare un gruppo di dispositivi"
         },
         "manage_hyperv_checkpoints": {

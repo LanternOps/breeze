@@ -481,7 +481,8 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   list_roles: ['list', 'get', 'users', 'effective_permissions'],
   manage_delivery: ['resolve', 'list_routing', 'list_escalation'],
   manage_deployments: ['list', 'get', 'device_status'],
-  manage_groups: ['list', 'get', 'preview', 'membership_log'],
+  // review_state (#13824 A5): a reviewed group's review list, as GET /groups/:id/admissions reads it.
+  manage_groups: ['list', 'get', 'preview', 'membership_log', 'review_state'],
   manage_maintenance_windows: ['list', 'get', 'active_now'],
   // create/update/delete are retired: they return guidance before any DB
   // access and map to devices:read in TOOL_PERMISSIONS, so they classify as
@@ -2156,6 +2157,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     get: { resource: 'devices', action: 'read' },
     preview: { resource: 'devices', action: 'read' },
     membership_log: { resource: 'devices', action: 'read' },
+    // routes/groupsAdmissions.ts GET /:id/admissions: requireDevicesRead.
+    review_state: { resource: 'devices', action: 'read' },
     create: { resource: 'devices', action: 'write' },
     update: { resource: 'devices', action: 'write' },
     delete: { resource: 'devices', action: 'write' },

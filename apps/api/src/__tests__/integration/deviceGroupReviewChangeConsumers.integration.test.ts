@@ -84,8 +84,11 @@ async function reviewedGroupWithConsumers(f: Fixture) {
 
 type Seeded = Awaited<ReturnType<typeof reviewedGroupWithConsumers>>;
 
-function effectOf(body: any): { consumers: unknown[]; consumersTotal: number; consumersHidden?: Record<string, number> } {
-  expect(body.code, JSON.stringify(body)).toBe(ERROR_CODES.GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED);
+function effectOf(
+  body: any,
+  code: string = ERROR_CODES.GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED,
+): { consumers: unknown[]; consumersTotal: number; consumersHidden?: Record<string, number> } {
+  expect(body.code, JSON.stringify(body)).toBe(code);
   expect(body.changes).toHaveLength(1);
   // The consumer fields of the effect, as sent (an absent field stays absent).
   return Object.fromEntries(Object.entries(body.changes[0].effect).filter(([key]) => key.startsWith('consumers'))) as never;
@@ -160,16 +163,17 @@ describe('the consumers a review change lists follow the caller\'s read grants',
     expectNotNamed(res.body, s.automation);
   }, 60_000);
 
+  // The assistant may not leave review (#13824 A5): it answers REVIEW_EXIT_REQUIRES_PERSON with the listed changes.
   runDb('the assistant\'s manage_groups update follows the same grants', async () => {
     const f = await setupWith([DEVICES_READ, DEVICES_WRITE]);
     const s = await reviewedGroupWithConsumers(f);
     const res = await runTool(f.auth, { action: 'update', groupId: s.groupId, filterConditions: WINDOWS_RULE });
-    expect(effectOf(res)).toEqual({ consumers: [s.policy], consumersTotal: 3, consumersHidden: { automation: 1, flow: 1 } });
+    expect(effectOf(res, ERROR_CODES.REVIEW_EXIT_REQUIRES_PERSON)).toEqual({ consumers: [s.policy], consumersTotal: 3, consumersHidden: { automation: 1, flow: 1 } });
     expectNotNamed(res, s.automation, s.flow);
 
     const full = await setupWith([DEVICES_READ, DEVICES_WRITE, AUTOMATIONS_READ]);
     const t = await reviewedGroupWithConsumers(full);
     const named = await runTool(full.auth, { action: 'update', groupId: t.groupId, filterConditions: WINDOWS_RULE });
-    expect(effectOf(named)).toEqual({ consumers: [t.automation, t.flow, t.policy], consumersTotal: 3 });
+    expect(effectOf(named, ERROR_CODES.REVIEW_EXIT_REQUIRES_PERSON)).toEqual({ consumers: [t.automation, t.flow, t.policy], consumersTotal: 3 });
   }, 60_000);
 });

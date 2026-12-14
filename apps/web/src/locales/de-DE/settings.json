@@ -4725,6 +4725,7 @@
           "membership_log": "Verlauf der Gruppenmitgliedschaft",
           "preview": "Gruppenmitgliedschaft als Vorschau anzeigen",
           "remove_devices": "Geräte aus einer Gruppe entfernen",
+          "review_state": "Prüfstatus einer geprüften Gruppe",
           "update": "Eine Gerätegruppe aktualisieren"
         },
         "manage_hyperv_checkpoints": {
