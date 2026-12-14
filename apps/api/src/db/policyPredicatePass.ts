@@ -190,7 +190,9 @@ function connectWithPostgres(url: string, onNotice: (n: PolicyPredicateNotice) =
     connect_timeout: 10,
     prepare: false,
     onnotice: (n) => onNotice({ message: String(n.message ?? ''), code: n.code === undefined ? undefined : String(n.code) }),
-    connection: { ...SESSION_PARAMETERS },
+    // The driver's type says statement_timeout is a number, but it drops a
+    // falsy 0 from the startup packet; the string '0' is what reaches the server.
+    connection: { ...SESSION_PARAMETERS } as unknown as Partial<postgres.ConnectionParameters>,
     onclose: () => { closed = true; },
   });
   return {
