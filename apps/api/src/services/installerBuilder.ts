@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { ZipArchive } from 'archiver';
-import type { Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import {
@@ -19,7 +19,9 @@ import {
   fetchVerifiedGithubReleaseArtifact,
   peekVerifiedGithubReleaseArtifact,
   probeSafeReleaseArtifact,
-  verifyReleaseArtifactBuffer,
+  readHashedArtifactBytes,
+  verifyHashedReleaseArtifact,
+  type HashedArtifactBytes,
   verifyReleaseArtifactManifestAsset,
   type VerifiedReleaseArtifact,
 } from './releaseArtifactManifest';
@@ -427,30 +429,6 @@ function helperInstallerManifestCandidates(helperBinaryDir: string): LocalManife
   return [own, localReleaseManifestPaths(helperBinaryDir)];
 }
 
-async function readBoundedStream(
-  stream: Readable,
-  expectedSize: number,
-  assetName: string,
-): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of stream as AsyncIterable<Buffer | Uint8Array | string>) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += bytes.length;
-    if (size > expectedSize) {
-      stream.destroy();
-      throw new Error(`Release artifact ${assetName} exceeded its signed size`);
-    }
-    chunks.push(bytes);
-  }
-  if (size !== expectedSize) {
-    throw new Error(
-      `Release artifact ${assetName} size mismatch: expected ${expectedSize}, got ${size}`,
-    );
-  }
-  return Buffer.concat(chunks, size);
-}
-
 function isEnoent(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
@@ -538,7 +516,8 @@ async function fetchVerifiedLocalArtifact(args: {
     throw new Error(`Release artifact ${args.assetName} is outside the allowed size range`);
   }
 
-  let buffer: Buffer | null = null;
+  // Both sources are hashed chunk by chunk as they are read (#13938).
+  let asset: HashedArtifactBytes | null = null;
   if (args.s3Key && isS3Configured()) {
     const remote = await getObjectStream(args.s3Key);
     if (remote.body) {
@@ -548,27 +527,27 @@ async function fetchVerifiedLocalArtifact(args: {
           `Release artifact ${args.assetName} content length does not match its signed size`,
         );
       }
-      buffer = await readBoundedStream(remote.body, selected.size, args.assetName);
+      asset = await readHashedArtifactBytes(remote.body, selected.size, args.assetName);
     }
   }
-  if (!buffer) {
+  if (!asset) {
     const diskStat = await stat(args.diskPath);
     if (diskStat.size !== selected.size || diskStat.size > MAX_MACOS_INSTALLER_BYTES) {
       throw new Error(`Release artifact ${args.assetName} disk size does not match its signed size`);
     }
-    buffer = await readFile(args.diskPath);
+    asset = await readHashedArtifactBytes(createReadStream(args.diskPath), selected.size, args.assetName);
   }
 
-  const verified = await verifyReleaseArtifactBuffer({
+  const verified = await verifyHashedReleaseArtifact({
     assetName: args.assetName,
-    assetBuffer: buffer,
+    asset,
     manifestBytes,
     signatureBytes,
     expectedPlatformTrust: args.expectedPlatformTrust,
     expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
-  return { buffer, verified };
+  return { buffer: asset.buffer, verified };
 }
 
 /**
@@ -768,27 +747,94 @@ async function fetchVerifiedHelperInstallerUncached(os: string): Promise<Verifie
 // caps the exposure on a cold cache or a trickling/hung origin.
 const REGULAR_MSI_FETCH_TIMEOUT_MS = 20_000;
 const REGULAR_MSI_CACHE_MS = 5 * 60 * 1000;
-let regularMsiCache: { expiresAt: number; value: Promise<Buffer> } | null = null;
+
+/**
+ * Everything a GitHub-sourced MSI was verified against: the signed record and
+ * the request that selected it (source URL, manifest pair URLs, expected
+ * repository, release pin). Compared field by field; any difference means the
+ * body is downloaded and verified again.
+ */
+type RegularMsiIdentity = VerifiedReleaseArtifact & {
+  assetUrl: string;
+  manifestUrl: string;
+  signatureUrl: string;
+  expectedRepository: string;
+  expectedRelease: string | null;
+};
+
+interface VerifiedRegularMsi {
+  /**
+   * Shared by every request for as long as the signed identity is unchanged,
+   * which can be the life of the process. It must never be modified: callers
+   * only read it (zip it into an installer, or send it as the response body).
+   */
+  buffer: Buffer;
+  identity: RegularMsiIdentity;
+}
+
+interface RegularMsiCacheEntry {
+  expiresAt: number;
+  value: Promise<Buffer>;
+  /**
+   * Set when `value` resolves from the GitHub source while this entry is still
+   * the published one. Null while pending, after a failure, and for the local
+   * source, so only an already-resolved GitHub copy is ever reused.
+   */
+  verified: VerifiedRegularMsi | null;
+}
+
+let regularMsiCache: RegularMsiCacheEntry | null = null;
 
 export function __resetRegularMsiCache(): void {
   regularMsiCache = null;
 }
 
-// Unconditionally issues a fresh fetch and (re)anchors the cache's expiry to
+// Unconditionally starts a new refresh and (re)anchors the cache's expiry to
 // now + REGULAR_MSI_CACHE_MS — used both by fetchRegularMsi() on a genuine
-// cache miss and by the background warmer below, which must force a fresh
-// fetch on every tick (not just when the existing entry has actually
-// expired) so the cache's expiry keeps rolling forward and never lapses
-// between ticks.
+// cache miss and by the background warmer below, which must refresh on every
+// tick (not just when the existing entry has actually expired) so the
+// cache's expiry keeps rolling forward and never lapses between ticks.
+//
+// On the GitHub source a refresh always fetches and verifies the signed
+// manifest pair, but skips the MSI body when the published entry it replaces
+// had already resolved, is still live, and was verified against an identical
+// identity (#13938). The candidate is taken synchronously here, from the
+// entry being replaced; a pending predecessor is never awaited. Requests
+// arriving during the refresh still join this refresh's promise.
 function refreshRegularMsiCache(): Promise<Buffer> {
-  const value: Promise<Buffer> = fetchRegularMsiUncached().catch((err) => {
-    // Only clear our own entry: a slow failing refresh must not wipe a newer
-    // entry a later refresh (e.g. the next warmer tick) has already stored.
-    if (regularMsiCache?.value === value) regularMsiCache = null;
-    throw err;
-  });
-  regularMsiCache = { expiresAt: Date.now() + REGULAR_MSI_CACHE_MS, value };
-  return value;
+  const now = Date.now();
+  const prior = regularMsiCache;
+  let reusable =
+    getBinarySource() === 'github' && prior && prior.expiresAt > now ? prior.verified : null;
+  // Hands the candidate over once and drops this closure's reference to it,
+  // so a mismatched old buffer is not kept alive while the replacement downloads.
+  const takeReusable = (): VerifiedRegularMsi | null => {
+    const candidate = reusable;
+    reusable = null;
+    return candidate;
+  };
+  const entry: RegularMsiCacheEntry = {
+    expiresAt: now + REGULAR_MSI_CACHE_MS,
+    value: fetchRegularMsiUncached(takeReusable).then(
+      (result) => {
+        // A refresh that finished after a newer one was published records
+        // nothing: the newer entry stays what the next refresh compares against.
+        if (regularMsiCache === entry && result.identity) {
+          entry.verified = { buffer: result.buffer, identity: result.identity };
+        }
+        return result.buffer;
+      },
+      (err) => {
+        // Only clear our own entry: a slow failing refresh must not wipe a newer
+        // entry a later refresh (e.g. the next warmer tick) has already stored.
+        if (regularMsiCache === entry) regularMsiCache = null;
+        throw err;
+      },
+    ),
+    verified: null,
+  };
+  regularMsiCache = entry;
+  return entry.value;
 }
 
 export async function fetchRegularMsi(): Promise<Buffer> {
@@ -821,7 +867,7 @@ const REGULAR_MSI_WARM_SAFETY_MARGIN_MS = 30_000;
 let regularMsiWarmTimer: ReturnType<typeof setInterval> | null = null;
 
 function warmRegularMsiCache(): void {
-  // Forces a fresh fetch every tick (refreshRegularMsiCache, not
+  // Forces a refresh every tick (refreshRegularMsiCache, not
   // fetchRegularMsi) — a still-valid cache entry would otherwise short-
   // circuit this to a no-op, leaving the entry's expiry anchored to its
   // ORIGINAL fetch time. Since setInterval ticks at a fixed cadence from
@@ -843,7 +889,8 @@ function warmRegularMsiCache(): void {
  * only the first call schedules a timer. Fires an immediate warm on start
  * so the cache is populated before the first request arrives, then
  * refreshes on an interval shorter than the cache TTL so a live entry is
- * (re)fetched before it would go stale.
+ * re-verified (and re-downloaded only when its signed identity changed)
+ * before it would go stale.
  */
 export function startRegularMsiCacheWarmer(): void {
   if (regularMsiWarmTimer) return;
@@ -872,7 +919,9 @@ const MAX_REGULAR_MSI_BYTES = 128 * 1024 * 1024;
 // (#7976). The MSI is embedded into every Windows installer zip and served by
 // the public /s/:code and /i/:shortCode routes, so a replaced file on the
 // binaries volume, or an unverified GitHub download, must never be handed out.
-async function fetchRegularMsiUncached(): Promise<Buffer> {
+async function fetchRegularMsiUncached(
+  takeReusable: () => VerifiedRegularMsi | null,
+): Promise<{ buffer: Buffer; identity: RegularMsiIdentity | null }> {
   // No expectedPlatformTrust on either source: the public self-host release
   // ships this MSI unsigned (platformTrust "none") by default, while a hosted
   // build or a BYO-re-signed repo ships it Authenticode-signed. Both are
@@ -883,23 +932,37 @@ async function fetchRegularMsiUncached(): Promise<Buffer> {
     // fetchVerifiedGithubReleaseArtifact throws when no manifest key is
     // configured; verifyGithubReleaseArtifactBuffer (used here before #7976)
     // soft-passed outside production and served the MSI unverified.
-    const result = await fetchVerifiedGithubReleaseArtifact({
-      assetName: REGULAR_MSI_ASSET_NAME,
+    const request = {
       assetUrl: getGithubRegularMsiUrl(),
       manifestUrl: getGithubReleaseArtifactManifestUrl(),
       signatureUrl: getGithubReleaseArtifactManifestSignatureUrl(),
       expectedRepository: getGithubReleaseRepository(),
       expectedRelease: getGithubExpectedReleaseTag(),
+    };
+    const result = await fetchVerifiedGithubReleaseArtifact({
+      assetName: REGULAR_MSI_ASSET_NAME,
+      ...request,
       maxAssetBytes: MAX_REGULAR_MSI_BYTES,
       // One bound across the manifest, signature and MSI fetches: callers run
       // this under a held DB transaction (see the cache comment above).
       signal: AbortSignal.timeout(REGULAR_MSI_FETCH_TIMEOUT_MS),
+      // Runs after the signed pair has verified and the record is selected.
+      // An identical identity reuses the held copy (whose bytes were verified
+      // against this same digest); anything else downloads against this same
+      // verified pair. The held copy is shared and must not be modified.
+      reuseVerifiedBody: (selected) => {
+        const candidate = takeReusable();
+        if (!candidate) return null;
+        return sameRegularMsiIdentity(candidate.identity, { ...selected, ...request })
+          ? candidate.buffer
+          : null;
+      },
     });
     assertGithubFetchableEdition({
       assetName: REGULAR_MSI_ASSET_NAME,
       edition: result.verified.edition,
     });
-    return result.buffer;
+    return { buffer: result.buffer, identity: { ...result.verified, ...request } };
   }
 
   // Local source: the signed manifest pair staged at the binaries volume root
@@ -911,7 +974,16 @@ async function fetchRegularMsiUncached(): Promise<Buffer> {
     expectedPlatformTrust: '',
     requireMacosPublisher: false,
   });
-  return result.buffer;
+  // No identity: a locally staged file is reread and rehashed on every refresh.
+  return { buffer: result.buffer, identity: null };
+}
+
+function sameRegularMsiIdentity(a: RegularMsiIdentity, b: RegularMsiIdentity): boolean {
+  const fields = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof RegularMsiIdentity>;
+  for (const field of fields) {
+    if (a[field] !== b[field]) return false;
+  }
+  return true;
 }
 
 /**

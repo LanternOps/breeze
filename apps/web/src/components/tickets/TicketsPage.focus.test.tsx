@@ -11,6 +11,10 @@ import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 // Triage board, then focus: /tickets is a full-width queue; a ticket opens in
 // place keyed by the hash (#T-…), and /tickets/[id] renders the same focus view.
 
+vi.mock('../../stores/ticketSessionStore', () => ({
+  useTicketSessionStore: { subscribe: () => () => {} },
+}));
+
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 const userState = () => ({ id: 'user-1', permissions: authState.permissions });

@@ -13,6 +13,10 @@ const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
 // Pass-through unless a case narrows it (the read rule itself is proven on
@@ -149,6 +153,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },

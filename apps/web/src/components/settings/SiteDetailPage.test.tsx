@@ -152,6 +152,16 @@ describe('SiteDetailPage — address/contact round-trip', () => {
     );
   });
 
+  it('claims no save on open, only after one (#13035)', async () => {
+    mockApi();
+    render(<SiteDetailPage siteId={SITE_ID} />);
+    await screen.findByPlaceholderText('San Francisco');
+    expect(screen.queryByText(/Saved at/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('San Francisco'), { target: { value: 'Oakland' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(/Saved at/)).toBeInTheDocument();
+  });
+
   it('PATCHes a nested address/contact payload (not flat keys) on save', async () => {
     mockApi();
     render(<SiteDetailPage siteId={SITE_ID} />);

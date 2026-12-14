@@ -270,6 +270,12 @@
       "searchPlaceholder": "Search time zones…",
       "noResults": "No matching time zones",
       "invalidStored": "“{{value}}” is not a recognized time zone. Pick one from the list — this setting cannot be saved until you do."
+    },
+    "sortableTh": {
+      "ascending": "Ascending",
+      "descending": "Descending",
+      "sortBy": "Sort by {{label}}",
+      "sortByWithDirection": "Sort by {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -510,7 +516,6 @@
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
       "dynamic": "Dynamic",
-      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
       "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
       "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
@@ -575,6 +580,30 @@
       },
       "softwareName": "Software name",
       "softwareVersion": "Software version"
+    },
+    "groupExecution": {
+      "skip": "Scripts, automations and software deployments will skip this group.",
+      "skipFields": "Scripts, automations and software deployments will skip this group: its rule uses {{fields}}, which the device reports itself.",
+      "skipFieldsReferenced": "Scripts, automations and software deployments will skip this group: a group its rules reference uses {{fields}}, which the device reports itself.",
+      "reasons": {
+        "unavailable": "This group could not be resolved: it no longer exists or is not visible here.",
+        "unavailableReferenced": "A group this group's rules reference could not be resolved: it no longer exists or is not in the same organization. Remove the reference, or point it at a group of the same organization.",
+        "unavailableUnnamed": "This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.",
+        "cycle": "This group's rules reference groups in a chain that leads back to one of them. Remove one of the references.",
+        "limit": "This group's rules reference more device groups, directly or through other groups, than a target may. Reduce how deeply groups reference each other.",
+        "unexplainedMembers": "This group holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unexplainedMembersReferenced": "A group this group's rules reference holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unreadableRules": "This group's rules cannot be read. Open the group and save its rules again.",
+        "unreadableRulesReferenced": "The rules of a group this group references cannot be read. Open that group and save its rules again."
+      },
+      "policy": {
+        "fields": "This group's rule uses {{fields}}, which the device reports itself.",
+        "fieldsReferenced": "A group this group's rules reference uses {{fields}}, which the device reports itself.",
+        "skips_one": "{{features}} will skip this group.",
+        "skips_other": "{{features}} will skip this group.",
+        "applies_one": "{{features}} still applies.",
+        "applies_other": "{{features}} still apply."
+      }
     }
   },
   "account": {
@@ -676,7 +705,6 @@
   "layout": {
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
-    "redirectingToLogin": "Redirecting to login…",
     "scope": {
       "catalogLine": "Catalog — same for every organization",
       "fleetLine": "Showing all organizations · {{count}}",
@@ -700,8 +728,8 @@
         "switched": "Switched to {{name}}",
         "linkedOrgUnavailable": "The linked organization is not available. Showing your current selection instead."
       },
-      "fleetView_one": "Fleet view \u00b7 {{count}} organization",
-      "fleetView_other": "Fleet view \u00b7 {{count}} organizations",
+      "fleetView_one": "Fleet view · {{count}} organization",
+      "fleetView_other": "Fleet view · {{count}} organizations",
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",
@@ -729,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Help and docs",
+      "ticketReply": "Ticket reply",
       "helpTitle": "Help & Docs (Cmd+Shift+H)",
       "theme": "Theme",
       "themeOptions": {
@@ -808,6 +837,9 @@
       "partnerWide": "Partner-wide"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Open"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} unread",
       "ariaUnread_one": "Notifications, {{count}} unread",
@@ -2968,5 +3000,92 @@
   "featureLock": {
     "lockedLabel": "Locked",
     "upgrade": "See plans"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Select all on this page",
+      "selectRow": "Select {{name}}",
+      "selectAllMatching": "Select all {{formatted}} matching",
+      "selectAllMatching_one": "Select the {{formatted}} matching row",
+      "selectAllMatching_other": "Select all {{formatted}} matching",
+      "pageSelected": "All {{formatted}} on this page are selected.",
+      "pageSelected_one": "The {{formatted}} row on this page is selected.",
+      "pageSelected_other": "All {{formatted}} on this page are selected.",
+      "clear": "Clear selection",
+      "announceSelected": "{{formatted}} selected",
+      "announceSelected_one": "{{formatted}} selected",
+      "announceSelected_other": "{{formatted}} selected",
+      "announceAllMatching": "All {{formatted}} matching selected",
+      "announceCleared": "Selection cleared because the filter changed"
+    },
+    "bulk": {
+      "toolbarLabel": "Bulk actions",
+      "more": "More bulk actions",
+      "overCap": "{{action}} takes up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "belowMin": "{{action}} needs at least {{min}} eligible.",
+      "noneEligible": "{{action}} does not apply to any selected row.",
+      "skipped": "{{skipped}} of {{selected}} selected will be skipped.",
+      "mixedOrg": "The selection spans more than one organization.",
+      "unavailable": "Bulk actions are unavailable until the list loads.",
+      "counting": "Counting eligible rows…",
+      "countFailed": "The eligible count could not be loaded. Clear the selection and choose it again."
+    },
+    "row": {
+      "actionsHeader": "Row actions",
+      "menuLabel": "Actions for {{name}}"
+    },
+    "columns": {
+      "trigger": "Columns",
+      "title": "Columns",
+      "searchLabel": "Filter columns",
+      "searchPlaceholder": "Filter columns…",
+      "noMatches": "No columns match “{{query}}”",
+      "shown": "Shown, in order",
+      "hidden": "Hidden",
+      "showColumn": "Show {{column}}",
+      "hideColumn": "Hide {{column}}",
+      "alwaysShown": "Always shown",
+      "moveUp": "Move {{column}} up",
+      "moveDown": "Move {{column}} down",
+      "reset": "Reset to defaults"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Rows per page"
+    },
+    "states": {
+      "loading": "Loading…",
+      "emptyTitle": "Nothing here yet",
+      "noMatchTitle": "No results match",
+      "noMatchDescription": "Try a different filter or search.",
+      "clearFilters": "Clear filters",
+      "errorTitle": "The list could not be loaded",
+      "retry": "Retry",
+      "timeoutTitle": "The list took too long to load",
+      "timeoutDescription": "Narrow the filter or retry.",
+      "orgRequiredTitle": "Choose an organization",
+      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+    },
+    "sort": {
+      "label": "Sort by",
+      "none": "Default order",
+      "optionAsc": "{{column}}, ascending",
+      "optionDesc": "{{column}}, descending",
+      "refused": "This list can't be sorted that way here, so it is shown in its default order."
+    },
+    "preset": {
+      "locked": "This filter is part of the list and cannot be removed."
+    },
+    "preferences": {
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+    },
+    "actionFailed": "The action could not be completed."
   }
 }

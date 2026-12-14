@@ -86,6 +86,15 @@ vi.mock('../services/permissions', () => ({
     !perms?.allowedSiteIds || perms.allowedSiteIds.includes(siteId),
 }));
 
+// Which devices a policy covers now is the compliance resolver's (integration
+// covered). Here it covers whatever the route asks about, or the two fixture
+// devices for the implicit path, unless a test narrows it.
+const remediationCoveredDeviceIds = vi.hoisted(() => vi.fn<(policyId: string, restrictTo?: readonly string[]) => Promise<string[]>>());
+vi.mock('../services/softwarePolicyRemediationPreview', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwarePolicyRemediationPreview')>()),
+  remediationCoveredDeviceIds,
+}));
+
 import {
   executableRuleSchema,
   resolveOrgIdForWrite,
@@ -328,9 +337,32 @@ describe('POST /:id/remediate — site scope', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(scheduleSoftwareRemediation).mockResolvedValue(1 as any);
+    remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
+      restrictTo ? [...restrictTo] : [DEVICE_ALLOWED, DEVICE_DENIED]);
     mockComplianceUpdate();
     app = new Hono();
     app.route('/software-policies', softwarePoliciesRoutes);
+  });
+
+  it('schedules only the explicitly named devices the policy covers, and counts the rest as notCovered', async () => {
+    setAuth();
+    mockPolicyLookup();
+    // Both devices are in the caller's org; the policy covers one of them.
+    mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }, { id: DEVICE_DENIED }]);
+    remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
+      (restrictTo ?? []).filter((id) => id === DEVICE_ALLOWED));
+
+    const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [DEVICE_ALLOWED, DEVICE_DENIED] }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(remediationCoveredDeviceIds).toHaveBeenCalledWith(POLICY_ID, [DEVICE_ALLOWED, DEVICE_DENIED]);
+    expect(vi.mocked(scheduleSoftwareRemediation)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(scheduleSoftwareRemediation).mock.calls[0]![1]).toEqual([DEVICE_ALLOWED]);
+    expect(await res.json()).toMatchObject({ deviceIds: [DEVICE_ALLOWED], notCovered: 1 });
   });
 
   it('denies the batch when an explicit deviceId is outside the caller site allowlist (403)', async () => {

@@ -92,15 +92,11 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
       set({ logoUrl: undefined });
       return;
     }
-    if (val.startsWith('blob:')) {
-      setLogoError(t('partnerBranding.blobError'));
-      return;
-    }
-    if (!sanitizeImageSrc(val) || !isPortalLogoUrl(val)) {
-      setLogoError(t('partnerBranding.urlError'));
-      return;
-    }
-    setLogoError(null);
+    // #13443: a refused URL still reaches form state, so the page's validity
+    // check (isPortalLogoUrl) blocks Save while it sits in the field.
+    if (val.startsWith('blob:')) setLogoError(t('partnerBranding.blobError'));
+    else if (!sanitizeImageSrc(val) || !isPortalLogoUrl(val)) setLogoError(t('partnerBranding.urlError'));
+    else setLogoError(null);
     set({ logoUrl: val });
   };
 

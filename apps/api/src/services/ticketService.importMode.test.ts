@@ -353,6 +353,7 @@ describe('addTicketComment in import mode', () => {
     state.selectQueue.push([storedTicket()]);
     const result = await addTicketComment(TICKET, { content: 'Fixed it', isPublic: true, imported: staff }, actor, at(LATER));
     expect(inserted(ticketComments)[0]).toMatchObject({
+      channel: 'console', authorRole: 'technician',
       authorName: 'Former Tech',
       authorType: 'internal',
       originalAuthorEmail: 'former@msp.example',
@@ -376,7 +377,10 @@ describe('addTicketComment in import mode', () => {
   it("a requester's public reply is author_type email and is not a first response; an internal note neither", async () => {
     state.selectQueue.push([storedTicket()]);
     const result = await addTicketComment(TICKET, { content: 'Still broken', isPublic: true, imported: requester }, actor, at(LATER));
-    expect(inserted(ticketComments)[0]).toMatchObject({ authorType: 'email', originalAuthorKind: 'requester', authorName: 'Maya' });
+    expect(inserted(ticketComments)[0]).toMatchObject({
+      channel: 'email', authorRole: 'requester',
+      authorType: 'email', originalAuthorKind: 'requester', authorName: 'Maya',
+    });
     expect(state.updates).toEqual([]);
     expect(result.firstResponseStamped).toBe(false);
     state.selectQueue.push([storedTicket()]);

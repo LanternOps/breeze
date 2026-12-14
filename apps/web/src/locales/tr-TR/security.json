@@ -1780,7 +1780,7 @@
   },
   "dnsSecurityDnsSecurityPage": {
     "title": "DNS Güvenlik",
-    "description": "DNS filtreleme entegrasyonları, engellenenler listesi/izin verilenler listesi politikaları ve Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, OpenDNS, Quad9 ve tehdit olayları AdGuard Home.",
+    "description": "Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole ve AdGuard Home genelinde DNS filtreleme entegrasyonları, engellenenler listesi/izin verilenler listesi politikaları ve tehdit olayları.",
     "tabs": {
       "overview": "Genel Bakış",
       "integrations": "Entegrasyonlar",
@@ -1839,7 +1839,7 @@
     "loading": "Entegrasyonlar yükleniyor…",
     "empty": {
       "title": "DNS entegrasyonu yapılandırılmadı",
-      "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen 7 sağlayıcıdan birine bağlanın."
+      "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
     },
     "table": {
       "name": "İsim",

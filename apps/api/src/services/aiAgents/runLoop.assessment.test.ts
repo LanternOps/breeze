@@ -181,6 +181,7 @@ const upsertConcern = vi.hoisted(() => vi.fn(async () => ({ id: 'c-new', created
 vi.mock('../wisp/concerns', () => ({
   upsertConcern,
   updateConcern: vi.fn(async () => undefined),
+  stampConcernsAssessed: vi.fn(async () => undefined),
   resolveConcern: vi.fn(async () => undefined),
   recordNudge: vi.fn(),
   getConcernForCeiling: vi.fn(async () => null),

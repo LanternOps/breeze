@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "Cuenta del sistema operativo",
+    "closeLive": "¿Salir de la sesión en vivo y cerrar «Respuesta al ticket»?",
+    "live": "En vivo",
+    "notifyHolder": "Se le notificará.",
+    "stillLive": "Sigue en vivo en <ticket/>.",
+    "otherTicket": "otro ticket",
+    "leaveThere": "Salir de la sesión en vivo de ese ticket",
+    "newTicket": "el nuevo ticket",
+    "closed": "Este ticket está cerrado.",
+    "merged": "Este ticket se fusionó con otro.",
+    "continued": "La conversación continuó en otro ticket.",
+    "noPermission": "Ya no tiene acceso a este ticket.",
+    "putAway": "Ocultar",
+    "loadFailed": "No se pudo cargar este ticket.",
+    "viaAssist": "a través de Breeze Assist",
+    "open": "Abrir ticket",
+    "attachAgain": "Algunos archivos no terminaron de cargarse. Vuelva a adjuntarlos antes de enviar la respuesta."
+  },
   "source": {
     "portal": "Desde el portal",
     "email": "Por correo electrónico",
@@ -44,6 +63,12 @@
     "button": "Respuesta enlatada"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats anteriores",
+      "empty": "No hay chats anteriores.",
+      "readOnly": "Los chats anteriores son de solo lectura. Usa «Iniciar chat» para comenzar una conversación.",
+      "ended": "Finalizado"
+    },
     "loading": "Cargando tickets...",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "empty": "No hay entradas para este dispositivo.",
@@ -63,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} respuesta sin leer",
+    "unreadReplies_other": "{{count}} respuestas sin leer",
+    "emptyUnreadReplies": "Ningún ticket tiene respuestas sin leer.",
+    "clearUnreadReplies": "Mostrar todos los tickets",
     "empty": "No hay entradas coincidentes.",
     "clearFilters": "Limpiar filtros",
     "ariaLabel": "Cola de tickets",
@@ -133,6 +162,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Responder a {{name}} · por Breeze Assist",
+      "email": "Responder a {{name}} · por correo electrónico"
+    },
+    "pendingSend": "Enviando…",
+    "failedSend": "No se envió: {{error}}",
+    "dismissSend": "Descartar",
     "reply": "Responder",
     "internalNote": "nota interna",
     "internalBanner": "Interno: no visible para el solicitante",
@@ -166,11 +202,18 @@
     },
     "modeLabel": "Visibilidad del comentario",
     "recipient": {
-      "emails": "Se envía por correo a {{recipient}}",
       "none": "No hay correo del solicitante registrado. La respuesta se guarda en el ticket y no se envía ningún correo."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "Correo electrónico",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} inició esta solicitud",
+    "startedRequestUnnamed": "Un técnico inició esta solicitud",
+    "showEarlier": "Mostrar mensajes anteriores",
     "aiReplyBadge": "Asistente de IA",
     "aiReplyApprovedBy": "aprobado por {{name}}",
     "empty": "Aún no hay actividad.",
@@ -351,6 +394,8 @@
     "selectPlaceholder": "Seleccionar…"
   },
   "ticketsPage": {
+    "unreadReplies": "Respuestas sin leer",
+    "waitingForTechnician": "En espera de un técnico",
     "title": "Tickets",
     "createTicket": "Crear ticket",
     "reviewQueue": "Cola de revisión",
@@ -747,9 +792,18 @@
       "open": "Abrir {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Mantener abierta la respuesta",
+      "held": "{{name}} está en vivo",
+      "takeOver": "Tomar el control de la sesión en vivo",
+      "confirmTakeOver": "¿Tomar el control de la sesión en vivo de {{name}}?",
+      "elsewhere": "Está en vivo en {{number}}.",
+      "elsewhereLink": "Está en vivo en",
+      "elsewhereUnknown": "Está en vivo en otro ticket.",
+      "switchHere": "Salir de ese ticket y unirse aquí",
+      "continueHere": "Continuar en vivo aquí",
       "join": "Unirse en vivo",
       "joining": "Uniéndose…",
-      "leave": "Salir",
+      "leave": "Salir de la sesión en vivo",
       "status": "Está en vivo con {{name}}. Sus respuestas públicas aparecen de inmediato en Assist.",
       "statusUnnamed": "Está en vivo. Sus respuestas públicas aparecen de inmediato en Assist.",
       "internalNote": "Las notas internas permanecen internas.",
@@ -770,6 +824,10 @@
         "unavailable": "Ya no está en vivo: la presencia en vivo no está disponible en este momento. Vuelva a unirse en un momento.",
         "connection": "Ya no está en vivo: se perdió la conexión con Breeze. Vuelva a unirse cuando se restablezca.",
         "away": "Ya no está en vivo porque esta pestaña estuvo en segundo plano durante un rato.",
+        "presence_moved": "Continuó en vivo en otro dispositivo.",
+        "scope_changed": "Ya no está en vivo porque cambió de organización.",
+        "ticket_merged": "Ya no está en vivo porque este ticket se fusionó con otro.",
+        "ticket_continued": "Ya no está en vivo porque la conversación se trasladó a otro ticket.",
         "presence_taken": "{{name}} se unió en vivo. Ya no está en vivo."
       }
     }

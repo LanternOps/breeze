@@ -198,7 +198,7 @@ const namespaceDuplicateBaselines = {
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Help desk (connect.module, source.module) is the loanword pt-BR uses; Token, Normal and Total are identical.
     'ticketImport.json': 5,
-    'tickets.json': 16,
+    'tickets.json': 18, // W07: Breeze Assist and Portal (pinned below)
     // Tool catalog W01 PR C (#5216): one reviewed cognate per locale — see the
     // per-locale note where it is not obvious.
     'toolSources.json': 1,
@@ -390,7 +390,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 4,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 17,
+    'tickets.json': 19, // W07: Breeze Assist and Portal (pinned below)
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +1 (grouped overview): grouped.mac 'MAC' is an identical es-419 acronym.
@@ -464,7 +464,7 @@ const namespaceDuplicateBaselines = {
     // +1: nav.variables — "Variables" is identical in French.
     // +1: nav.sectionAdministration (left-nav reorg, #4202) —
     // "Administration" is identical in French.
-    'common.json': 114, // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
+    'common.json': 115, // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
     // +6 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus dateFormat.iso "ISO (2026-12-31)" and mapping.fieldKeyPlaceholder
@@ -610,7 +610,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 27,
+    'tickets.json': 28, // W07: Breeze Assist (pinned below)
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-FR cognates.
@@ -682,7 +682,7 @@ const namespaceDuplicateBaselines = {
     // +1: nav.variables — "Variables" is identical in French.
     // +1: nav.sectionAdministration (left-nav reorg, #4202) —
     // "Administration" is identical in French.
-    'common.json': 116, // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
+    'common.json': 117, // +1 #13856: list.pager "Pagination" / "Page {{page}}" are the same words in French; // +4 W04 #10135: nav.breezeAi "Breeze AI" + nav.aiForOffice "Breeze AI for Office" (protected product names), nav.agents "Agents" + nav.impact "Impact" (same words in French); // +3 W01 #10132: "Breeze AI" brand name (header, aiInitiator, onboarding step title); // +1 #9663: incidents.actors.brain "Breeze AI" is a protected proper noun; // +1 W06: lists.separator ", " is punctuation
     // +6 W09 (#4777, RMM custom-field import): rmmCustomFieldImport.sources
     // product names (Datto RMM / NinjaOne / ConnectWise Automate / N-central)
     // plus dateFormat.iso "ISO (2026-12-31)" and mapping.fieldKeyPlaceholder
@@ -825,7 +825,7 @@ const namespaceDuplicateBaselines = {
     // three interpolations, the SI hour symbol and math signs — no wording to translate.
     // #8313 W6 ticket import wizard: Sources and inactive are identical French words.
     'ticketImport.json': 2,
-    'tickets.json': 25,
+    'tickets.json': 26, // W07: Breeze Assist (pinned below)
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-CA cognates.
@@ -1038,7 +1038,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 17,
+    'tickets.json': 19, // W07: Breeze Assist and Portal (pinned below)
     'toolSources.json': 1,
     // Topology (#5997): 'Name', 'Revision' and targetFields.hostname/port
     // ('Hostname'/'Port') are identical de-DE cognates.
@@ -1210,7 +1210,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 3,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 10,
+    'tickets.json': 12, // W07: Breeze Assist and Email (pinned below)
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.
@@ -1346,7 +1346,7 @@ const namespaceDuplicateBaselines = {
     // no amount is locale-invariant punctuation, identical in every catalog.
     // #8313 W6 ticket import wizard: fully translated.
     'ticketImport.json': 0,
-    'tickets.json': 12,
+    'tickets.json': 14, // W07: Breeze Assist and Portal (pinned below)
     'toolSources.json': 1,
     // Topology (#5997): 'Site' is the identical tr-TR cognate.
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
@@ -1434,6 +1434,16 @@ describe('translation coverage', () => {
   const english = readLocale('en');
 
   for (const locale of translatedLocales) {
+    it(`${locale} preserves shared ticket channel labels`, () => {
+      const translated = readLocale(locale);
+      expect(translated.get('tickets.json:ticketFeed.channel.assist')).toBe('Breeze Assist');
+      if (locale === 'it-IT') {
+        expect(translated.get('tickets.json:ticketFeed.channel.email')).toBe('Email');
+      } else if (locale !== 'fr-FR' && locale !== 'fr-CA') {
+        expect(translated.get('tickets.json:ticketFeed.channel.portal')).toBe('Portal');
+      }
+    });
+
     it(`${locale} is not an English catalog copy`, () => {
       const translated = readLocale(locale);
       const duplicates = [...english].filter(

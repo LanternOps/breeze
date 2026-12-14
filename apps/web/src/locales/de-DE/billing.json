@@ -2935,6 +2935,7 @@
       "retry_not_due": "Der nächste Wiederholungsversuch ist noch nicht fällig.",
       "not_payable": "Diese Rechnung ist nicht zur Zahlung offen.",
       "nothing_to_pay": "Auf dieser Rechnung ist nichts mehr zu zahlen.",
+      "balance_not_representable": "Der Saldo dieser Rechnung lässt sich in ihrer Währung nicht abbuchen. Korrigieren Sie den Saldo und versuchen Sie es erneut.",
       "enrollment_inactive": "Automatische Zahlungen sind für diesen Kunden nicht aktiv.",
       "schedule_inactive": "Diese Rechnung ist nicht mehr für eine automatische Zahlung geplant.",
       "generic": "Die automatische Zahlung konnte nicht gestartet werden. Aktualisieren Sie die Rechnung, um ihren aktuellen Status zu sehen.",

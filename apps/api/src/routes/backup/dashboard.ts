@@ -21,6 +21,7 @@ import {
 import {
   classifyBackupFailureDetail,
   deriveBackupJobDataAccounting,
+  isSkippedBackupMessage,
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
   type ActiveBackupJob,
@@ -45,6 +46,7 @@ import {
   type DestinationJobOutcome,
 } from '../../services/backupDestinationHealth';
 import { storedSnapshotBytesByProviderSince, sumStoredSnapshotBytes } from '../../services/backupStoredBytes';
+import { backupFailureFields } from '../../services/backupFailureSummary';
 
 export const dashboardRoutes = new Hono();
 
@@ -403,17 +405,18 @@ async function resolveOverdueDevices(
   orgId: string,
   assignedDeviceIds: string[],
   nameByDeviceId: ReadonlyMap<string, string>,
-): Promise<Array<{ id: string; name: string; lastBackup: string | null }>> {
+): Promise<Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }>> {
   if (assignedDeviceIds.length === 0) return [];
   const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedDeviceIds);
   const provider = await getProviderCoverageForDevices(orgId, assignedDeviceIds);
-  const overdue: Array<{ id: string; name: string; lastBackup: string | null }> = [];
+  const overdue: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
   for (const deviceId of assignedDeviceIds) {
     if (firstParty.get(deviceId)?.covered) continue;
     if (provider.get(deviceId)?.covered) continue;
     overdue.push({
       id: deviceId,
       name: nameByDeviceId.get(deviceId) ?? deviceId.slice(0, 8),
+      ...(firstParty.get(deviceId)?.seeding ? { seeding: true } : {}),
       lastBackup: firstParty.get(deviceId)?.lastSuccessAt ?? null,
     });
     if (overdue.length >= OVERDUE_MAX_ITEMS) break;
@@ -559,9 +562,10 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       noSiteAllowedDevices ? Promise.resolve(0) : db
         .select({ count: sql<number>`count(*)::int` })
         .from(backupSnapshots)
-        .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope))
+        .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope,
+          sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, running: 0, pending: 0 }) : db
+      noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,
           // #5396: restore points that missed files under the threshold. Own
@@ -571,6 +575,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
           // #3000: without its own counter a partial job vanishes from BOTH
           // sides of the dashboard's success-rate fraction, so a device whose
           // every run is partial reads as having no runs at all.
+          checkpointed: sql<number>`count(*) filter (where ${backupJobs.status} = 'checkpointed')::int`,
           partial: sql<number>`count(*) filter (where ${backupJobs.status} = 'partial')::int`,
           running: sql<number>`count(*) filter (where ${backupJobs.status} = 'running')::int`,
           pending: sql<number>`count(*) filter (where ${backupJobs.status} = 'pending')::int`,
@@ -583,7 +588,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
             jobDeviceScope
           )
         )
-        .then((r) => r[0] ?? { completed: 0, completedWithErrors: 0, failed: 0, partial: 0, running: 0, pending: 0 }),
+        .then((r) => r[0] ?? { completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }),
       // Stored bytes, not the sum of logical snapshot sizes (#9631).
       noSiteAllowedDevices
         ? Promise.resolve({ totalBytes: 0, count: 0 })
@@ -637,7 +642,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
   // need backup" it cannot vouch for. There is one flag for the three reads, so
   // partial results have nothing to report them with.
-  let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null }> = [];
+  let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
   let providerCoverage = new Map<string, { covered: boolean; health: string }>();
   let providerAttention: AttentionItem[] = [];
   let providerError = false;
@@ -673,6 +678,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     deviceName: r.deviceName ?? r.deviceHostname ?? null,
     configId: r.job.configId,
     configName: r.configName ?? null,
+    ...(r.job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
     status: r.job.status,
     startedAt: r.job.startedAt?.toISOString() ?? null,
     completedAt: r.job.completedAt?.toISOString() ?? null,
@@ -699,6 +705,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         // Must be serialized, not just counted: the web success-rate fraction
         // reads `partial` off this object, and omitting it here silently makes
         // that fix inert while every unit test still passes (#3000).
+        ...(last24hStats.checkpointed ? { checkpointed: last24hStats.checkpointed } : {}),
         partial: last24hStats.partial,
         running: last24hStats.running,
         queued: last24hStats.pending,
@@ -775,6 +782,10 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     transferredSize: j.transferredSize ?? null,
     fileCount: j.fileCount ?? null,
     totalFiles: j.totalFiles ?? null,
+    // #13805: a resumed run checks the data it already uploaded before it
+    // moves a byte; these are its only progress while transferredSize is 0.
+    verifiedSize: j.verifiedSize ?? null,
+    verifiedFiles: j.verifiedFiles ?? null,
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
@@ -843,6 +854,14 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   const lastFailure =
     jobs.find((j) => j.status === 'failed') ?? null;
   const lastFailureDetail = lastFailure ? classifyBackupFailureDetail(lastFailure) : null;
+  // #13805: the tab's "Last backup" chip reports the newest run that ENDED,
+  // whatever its outcome — except a skipped scheduled occurrence (#13538), a
+  // `cancelled` row for a backup that never ran. lastJob keeps its meaning
+  // (newest job of any status, a running one included) for its other readers.
+  // lastSuccess and lastFailure need no such filter: a skipped row is
+  // `cancelled`, which neither of them counts.
+  const lastFinishedJob =
+    jobs.find((j) => !isInFlight(j.status) && !isSkippedBackupMessage(j.status, j.errorLog)) ?? null;
 
   const activeJobs = await loadActiveBackupJobs(jobs);
 
@@ -856,6 +875,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastJob: lastJob
         ? {
             id: lastJob.id,
+            ...(lastJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastJob.status,
             createdAt: lastJob.createdAt.toISOString(),
             completedAt: lastJob.completedAt?.toISOString() ?? null,
@@ -874,6 +894,16 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             errorLog: lastJob.errorLog ?? null,
             ...failureFields(lastJob),
             dataAccounting: deriveBackupJobDataAccounting(lastJob),
+          }
+        : null,
+      lastFinishedJob: lastFinishedJob
+        ? {
+            id: lastFinishedJob.id,
+            ...(lastFinishedJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
+            status: lastFinishedJob.status,
+            startedAt: lastFinishedJob.startedAt?.toISOString() ?? null,
+            completedAt: lastFinishedJob.completedAt?.toISOString() ?? null,
+            ...backupFailureFields(lastFinishedJob),
           }
         : null,
       lastSuccessAt: lastSuccess?.completedAt?.toISOString() ?? null,

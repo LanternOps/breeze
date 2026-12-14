@@ -67,6 +67,10 @@ const CUSTOM_VALUE_MOVE_OWNERS_MIGRATION_FILE = join(
   __dirname,
   '../../../migrations/2026-07-31-device-custom-value-move-owners.sql',
 );
+const SERIALIZE_FEATURE_REFERENCES_MIGRATION_FILE = join(
+  __dirname,
+  '../../../migrations/2026-08-01-a-serialize-feature-policy-references.sql',
+);
 const SERIALIZE_BACKUP_REFERENCES_MIGRATION_FILE = join(
   __dirname,
   '../../../migrations/2026-08-01-b-serialize-backup-policy-references.sql',
@@ -93,9 +97,13 @@ const SERIALIZE_ONEDRIVE_REFERENCES_MIGRATION_FILE = join(
  * unclassified and fails. Re-applying the later migrations here restores the
  * state the ledger already claims is true; both are idempotent by
  * construction (CREATE OR REPLACE FUNCTION + DROP TRIGGER IF EXISTS).
+ *
+ * 2026-07-27-a likewise recreates the row-level feature-reference triggers that
+ * 2026-08-01-a replaces (#13920).
  */
 async function restoreConfigPolicyReferenceSerialization(): Promise<void> {
   const db = getTestDb();
+  await db.execute(sql.raw(readFileSync(SERIALIZE_FEATURE_REFERENCES_MIGRATION_FILE, 'utf8')));
   await db.execute(sql.raw(readFileSync(SERIALIZE_BACKUP_REFERENCES_MIGRATION_FILE, 'utf8')));
   await db.execute(sql.raw(readFileSync(SERIALIZE_ONEDRIVE_REFERENCES_MIGRATION_FILE, 'utf8')));
 }

@@ -479,6 +479,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // recovery: CASCADE; user: SET NULL), so position is determinism, not
   // correctness.
   'backup_restore_authorizations',
+  'backup_seed_series',
   'backup_sla_configs',
   'backup_sla_events',
   // Snapshot attestations: org_id denormalised from the device; every FK
@@ -609,6 +610,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // Leaf table (Fleet Designer W02, #5652): composite FK to devices ON DELETE
   // CASCADE, run FK ON DELETE SET NULL (run_id); no children of its own.
   'device_function_assessments',
+  // #13824: group FK ON DELETE CASCADE; composite device FK (NO ACTION), so
+  // deleted before devices, as memberships are.
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_hardware',
@@ -1613,6 +1617,9 @@ interface FkEdge {
  *   that staying true).
  */
 export const CASCADE_ORDER_SET_NULL_EDGE_BREAKS: ReadonlySet<string> = new Set([
+  // Delete snapshots first. Only the series' snapshot pointers are cleared.
+  'backup_seed_series_base_snapshot_org_fk',
+  'backup_seed_series_pending_snapshot_org_fk',
   'report_runs_artifact_id_ai_run_artifacts_id_fk',
   // Wisp W02: wisp_grants.current_revision_id -> wisp_grant_revisions is ON
   // DELETE SET NULL (current_revision_id); the reverse edge (revisions ->

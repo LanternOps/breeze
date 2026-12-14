@@ -5,6 +5,12 @@ import { portalApi } from '../../lib/api';
 import { buildServerApiConfig } from '../../lib/server';
 
 const { token } = Astro.params;
+// #13926: a HEAD is a link scanner's probe, not the prospect. Astro renders this
+// page for HEAD, and the read below is a GET that marks the proposal viewed, so
+// answer before calling the API.
+if (Astro.request.method === 'HEAD') {
+  return new Response(null, { headers: { 'Content-Type': 'text/html' } });
+}
 const response = await portalApi.getPublicQuote(token!, buildServerApiConfig(Astro.request));
 
 // An invalid/expired/revoked token returns 401 from the API. This page is

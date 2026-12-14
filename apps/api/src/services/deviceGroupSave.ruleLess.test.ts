@@ -28,6 +28,14 @@ vi.mock('./groupMembership', () => ({
 }));
 vi.mock('../jobs/partnerGroupEvaluationJobs', () => ({ requestPartnerGroupEvaluationAfterCommit: vi.fn() }));
 vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: vi.fn() }));
+// A rule-less save may change who is in the group, so it locks the row and
+// compares review state; both read the database, which this unit test does not have.
+vi.mock('./deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('./deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  auditAppliedReviewChanges: vi.fn(),
+}));
 
 import { applyOrgGroupUpdate, isRuleLessDynamicGroup, planOrgGroupUpdate, type OrgDeviceGroupRow } from './deviceGroupSave';
 

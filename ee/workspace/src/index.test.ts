@@ -349,6 +349,38 @@ describe('workspace extension registration (v1 contract)', () => {
     expect(unhandled.some(([, message]) => message.includes('connection reset'))).toBe(true);
   });
 
+  // #13222: the host maps database saturation and statement timeouts to 503.
+  // This onError replaces the host's on workspace routes, so it must ask the
+  // host first and keep the 500 fallback for everything the host declines.
+  it('answers with the host error response when the host maps the error, 500 otherwise', async () => {
+    const mapped = new Error('pool acquire timeout');
+    const outer = await stagedApp({
+      context: {
+        db: fakeDb([], () => { throw mapped; }),
+        errorResponse: (error) => (error === mapped
+          ? new Response(JSON.stringify({ code: 'DB_POOL_SATURATED' }), {
+            status: 503,
+            headers: { 'content-type': 'application/json', 'retry-after': '30' },
+          })
+          : undefined),
+      },
+    });
+    const res = await outer.request(`/api/v1/ext/workspace/sources?orgId=${ORG_ID}`);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('30');
+    expect(await res.json()).toEqual({ code: 'DB_POOL_SATURATED' });
+
+    const declined = await stagedApp({
+      context: {
+        db: fakeDb([], () => { throw new Error('connection reset'); }),
+        errorResponse: () => undefined,
+      },
+    });
+    const fallback = await declined.request(`/api/v1/ext/workspace/sources?orgId=${ORG_ID}`);
+    expect(fallback.status).toBe(500);
+    expect(await fallback.json()).toEqual({ error: 'internal error' });
+  });
+
   // The host logger must reach the sources routes: an audit-transport failure
   // is fail-open by design, so the log line is the only signal that a hole was
   // punched in the audit trail. Dropping `log` from the deps object hides it.

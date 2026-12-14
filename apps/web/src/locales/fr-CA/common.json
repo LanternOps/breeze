@@ -270,6 +270,12 @@
       "searchPlaceholder": "Rechercher un fuseau horaire…",
       "noResults": "Aucun fuseau horaire correspondant",
       "invalidStored": "« {{value}} » n’est pas un fuseau horaire reconnu. Choisissez-en un dans la liste — ce paramètre ne peut pas être enregistré tant que ce n’est pas fait."
+    },
+    "sortableTh": {
+      "ascending": "Croissant",
+      "descending": "Décroissant",
+      "sortBy": "Trier par {{label}}",
+      "sortByWithDirection": "Trier par {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -510,7 +516,6 @@
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
       "dynamic": "Dynamique",
-      "refusedGroup": "Indisponible comme cible : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
       "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
       "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",
       "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici."
@@ -575,6 +580,30 @@
       },
       "softwareName": "Nom du logiciel",
       "softwareVersion": "Version du logiciel"
+    },
+    "groupExecution": {
+      "skip": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe.",
+      "skipFields": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : sa règle utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "skipFieldsReferenced": "Les scripts, les automatisations et les déploiements de logiciels ignoreront ce groupe : un groupe référencé par ses règles utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+      "reasons": {
+        "unavailable": "Ce groupe n'a pas pu être résolu : il n'existe plus ou n'est pas visible ici.",
+        "unavailableReferenced": "Un groupe référencé par les règles de ce groupe n'a pas pu être résolu : il n'existe plus ou n'appartient pas à la même organisation. Supprimez la référence ou pointez-la vers un groupe de la même organisation.",
+        "unavailableUnnamed": "Impossible de résoudre ce groupe : ce groupe, ou un groupe référencé par ses règles, ne vous est pas accessible ici. Vérifiez les groupes référencés par ses règles.",
+        "cycle": "Les règles de ce groupe référencent des groupes en une chaîne qui revient à l'un d'eux. Supprimez l'une des références.",
+        "limit": "Les règles de ce groupe référencent, directement ou via d'autres groupes, plus de groupes d'appareils qu'une cible ne le permet. Réduisez la profondeur des références.",
+        "unexplainedMembers": "Ce groupe contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unexplainedMembersReferenced": "Un groupe référencé contient des membres que sa définition n'explique pas : enregistrez de nouveau un groupe dynamique sans règles, ou retirez les appareils d'un groupe statique puis ajoutez-les de nouveau.",
+        "unreadableRules": "Les règles de ce groupe sont illisibles. Ouvrez le groupe et enregistrez de nouveau ses règles.",
+        "unreadableRulesReferenced": "Les règles d'un groupe référencé sont illisibles. Ouvrez ce groupe et enregistrez de nouveau ses règles."
+      },
+      "policy": {
+        "fields": "La règle de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "fieldsReferenced": "Un groupe référencé par les règles de ce groupe utilise {{fields}}, des informations que l'appareil déclare lui-même.",
+        "skips_one": "{{features}} ignorera ce groupe.",
+        "skips_other": "{{features}} ignoreront ce groupe.",
+        "applies_one": "{{features}} s'applique toujours.",
+        "applies_other": "{{features}} s'appliquent toujours."
+      }
     }
   },
   "account": {
@@ -676,7 +705,6 @@
   "layout": {
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
-    "redirectingToLogin": "Redirection vers la connexion...",
     "scope": {
       "catalogLine": "Catalogue — identique pour toutes les organisations",
       "fleetLine": "Toutes les organisations · {{count}}",
@@ -700,8 +728,8 @@
         "switched": "Changé pour {{name}}",
         "linkedOrgUnavailable": "L’organisation liée n’est pas disponible. Votre sélection actuelle est affichée à la place."
       },
-      "fleetView_one": "Vue flotte \u00b7 {{count}} organisation",
-      "fleetView_other": "Vue flotte \u00b7 {{count}} organisations",
+      "fleetView_one": "Vue flotte · {{count}} organisation",
+      "fleetView_other": "Vue flotte · {{count}} organisations",
       "noSelection": "Sélectionner une organisation",
       "searchOrganizations": "Rechercher des organisations…",
       "noMatches": "Aucune organisation ne correspond",
@@ -729,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Aide et documentation",
+      "ticketReply": "Réponse au billet",
       "helpTitle": "Aide & Documentation (Cmd+Shift+H)",
       "theme": "Thème",
       "themeOptions": {
@@ -808,6 +837,9 @@
       "partnerWide": "Tout le partenaire"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Ouvrir"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} non lu",
       "ariaUnread_one": "Notifications, {{count}} non lu",
@@ -2968,5 +3000,92 @@
   },
   "inheritChoice": {
     "inherit": "Hériter — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Tout sélectionner sur cette page",
+      "selectRow": "Sélectionner {{name}}",
+      "selectAllMatching": "Sélectionner les {{formatted}} résultats correspondants",
+      "selectAllMatching_one": "Sélectionner la ligne correspondante ({{formatted}})",
+      "selectAllMatching_other": "Sélectionner les {{formatted}} résultats correspondants",
+      "pageSelected": "Les {{formatted}} lignes de cette page sont sélectionnées.",
+      "pageSelected_one": "La ligne ({{formatted}}) de cette page est sélectionnée.",
+      "pageSelected_other": "Les {{formatted}} lignes de cette page sont sélectionnées.",
+      "clear": "Effacer la sélection",
+      "announceSelected": "{{formatted}} sélectionnées",
+      "announceSelected_one": "{{formatted}} sélectionnée",
+      "announceSelected_other": "{{formatted}} sélectionnées",
+      "announceAllMatching": "Tous les {{formatted}} résultats correspondants sont sélectionnés",
+      "announceCleared": "Sélection effacée, car le filtre a changé"
+    },
+    "bulk": {
+      "toolbarLabel": "Actions groupées",
+      "more": "Plus d’actions groupées",
+      "overCap": "{{action}} accepte au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "belowMin": "{{action}} nécessite au moins {{min}} lignes admissibles.",
+      "noneEligible": "{{action}} ne s’applique à aucune des lignes sélectionnées.",
+      "skipped": "{{skipped}} des {{selected}} lignes sélectionnées seront ignorées.",
+      "mixedOrg": "La sélection couvre plusieurs organisations.",
+      "unavailable": "Les actions groupées sont indisponibles tant que la liste n’est pas chargée.",
+      "counting": "Comptage des lignes admissibles…",
+      "countFailed": "Le nombre de lignes admissibles n’a pas pu être chargé. Effacez la sélection et refaites-la."
+    },
+    "row": {
+      "actionsHeader": "Actions de ligne",
+      "menuLabel": "Actions pour {{name}}"
+    },
+    "columns": {
+      "trigger": "Colonnes",
+      "title": "Colonnes",
+      "searchLabel": "Filtrer les colonnes",
+      "searchPlaceholder": "Filtrer les colonnes…",
+      "noMatches": "Aucune colonne ne correspond à « {{query}} »",
+      "shown": "Affichées, dans l’ordre",
+      "hidden": "Masquées",
+      "showColumn": "Afficher {{column}}",
+      "hideColumn": "Masquer {{column}}",
+      "alwaysShown": "Toujours affichée",
+      "moveUp": "Déplacer {{column}} vers le haut",
+      "moveDown": "Déplacer {{column}} vers le bas",
+      "reset": "Rétablir les valeurs par défaut"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "Première page",
+      "previous": "Page précédente",
+      "next": "Page suivante",
+      "last": "Dernière page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Lignes par page"
+    },
+    "states": {
+      "loading": "Chargement…",
+      "emptyTitle": "Rien ici pour l’instant",
+      "noMatchTitle": "Aucun résultat ne correspond",
+      "noMatchDescription": "Essayez un autre filtre ou une autre recherche.",
+      "clearFilters": "Effacer les filtres",
+      "errorTitle": "Impossible de charger la liste",
+      "retry": "Réessayer",
+      "timeoutTitle": "Le chargement de la liste a pris trop de temps",
+      "timeoutDescription": "Affinez le filtre ou réessayez.",
+      "orgRequiredTitle": "Choisissez une organisation",
+      "orgRequiredDescription": "Cette liste affiche une organisation à la fois. Choisissez-en une avec le sélecteur d’organisation en haut de la page."
+    },
+    "sort": {
+      "label": "Trier par",
+      "none": "Ordre par défaut",
+      "optionAsc": "{{column}}, croissant",
+      "optionDesc": "{{column}}, décroissant",
+      "refused": "La liste ne peut pas être triée ainsi ici. Elle est affichée dans son ordre par défaut."
+    },
+    "preset": {
+      "locked": "Ce filtre fait partie de la liste et ne peut pas être retiré."
+    },
+    "preferences": {
+      "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
+    },
+    "actionFailed": "L’action n’a pas pu être effectuée."
   }
 }

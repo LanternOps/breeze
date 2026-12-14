@@ -11,6 +11,9 @@
  * observation from admitted open alerts, then activates recurrence and pause.
  *
  * State changes serialize under SELECT FOR UPDATE on monitor_device_state.
+ * An ok/unknown evaluation that changes nothing (#13815) is answered from an
+ * unlocked read and writes at most a periodic `last_evaluated_at` refresh; see
+ * {@link unchangedEvaluationResult}. Every breach takes the lock.
  * Episode insertion uses ON CONFLICT DO NOTHING against the one-open-episode
  * index; an existing allocation is read back without aborting the transaction.
  * Only the final breach observation activates an allocated subject episode.
@@ -19,7 +22,7 @@
  * partner-wide monitor produces org-scoped episodes.
  */
 
-import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { monitorDefinitions, monitorDeviceState, monitorEpisodes } from '../../db/schema';
 import type { MonitorDefinitionRow } from '../../db/schema';
@@ -66,6 +69,52 @@ export interface RecordEvaluationResult {
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * #13815 — how stale `last_evaluated_at` may get on a pair whose evaluation
+ * changes nothing. The column is informational only: the device monitors and
+ * monitor-definition APIs (and the AI monitor tools) report it, and nothing
+ * schedules or decides on it. An unchanged monitor's "last evaluated" time can
+ * be up to this old.
+ */
+export const UNCHANGED_EVALUATION_REFRESH_MS = 10 * 60 * 1000;
+
+type StateSnapshot = Pick<
+  typeof monitorDeviceState.$inferSelect,
+  'lastState' | 'currentEpisodeId' | 'episodesInWindow' | 'responsesPaused' | 'lastEvaluatedAt'
+>;
+
+/**
+ * #13815 — the result of an observation that changes nothing, or null when it
+ * must take the locked path.
+ *
+ * Unchanged means: the observation is `ok` or `unknown`, the stored
+ * `last_state` already equals it, and no episode is open. The result is field
+ * for field what the locked path's episode-less `ok` / `unknown` branches
+ * return for the same row.
+ *
+ * Every `breach` takes the locked path, even a continuing one. An unlocked
+ * read could report episode E while a concurrent recovery closes E, and the
+ * caller would then create and link an alert to E; and `detachMonitorFromDevice`
+ * leaves `last_state = 'breach'` with no open episode, so "observation equals
+ * last_state" is no unchanged test for a breach.
+ */
+function unchangedEvaluationResult(
+  row: StateSnapshot,
+  observation: MonitorObservation,
+): RecordEvaluationResult | null {
+  if (observation === 'breach') return null;
+  if (row.lastState !== observation || row.currentEpisodeId) return null;
+  return {
+    episodeId: null,
+    episodeOpened: false,
+    episodeClosed: false,
+    episodesInWindow: row.episodesInWindow ?? 0,
+    latched: false,
+    needsEscalationAlert: false,
+    responsesPaused: row.responsesPaused ?? false,
+  };
+}
 
 /**
  * W03 — allocate (or adopt) a subject's episode WITHOUT recording an
@@ -162,7 +211,72 @@ async function recordMonitorEvaluationInTx(
 ): Promise<RecordEvaluationResult> {
   const now = input.now ?? new Date();
 
+  // Same savepoint as the locked path below, so a failure here still rolls
+  // back only this bookkeeping and never poisons the caller's transaction
+  // (alertService catches it and keeps the device's alert).
   return db.transaction(async (tx) => {
+    // ---- #13815 — unchanged ok/unknown: no row lock, no write. ----
+    // Every sweep tick evaluates every rule for every online device, and
+    // nearly all of those observations repeat a healthy stored state. Taking
+    // the row lock for them is not free even without the UPDATE: SELECT … FOR
+    // UPDATE assigns the transaction an xid and writes a row-lock WAL record,
+    // so even a transaction that updates nothing writes and flushes WAL at
+    // commit.
+    // So this path reads WITHOUT a lock, and writes only a periodic refresh of
+    // `last_evaluated_at`.
+    //
+    // Race: the same pair CAN be evaluated concurrently (the sweep's and an
+    // on-demand evaluate-device job have different BullMQ ids, and the
+    // auto-resolve path records its own recovery observation). If a
+    // concurrent breach opens an episode after this read, the locked path
+    // would have made this ok wait and then close it. Here the ok is reported as
+    // "nothing changed" from the committed row it read, and the next
+    // evaluation (state now differs) takes the locked path and closes the
+    // episode then: a just-opened episode closes one evaluation later. The
+    // result carries no episode, latch or escalation for a caller to act on.
+    // The refresh UPDATE is guarded on the state it read, so it never stamps
+    // freshness onto a row a concurrent transition changed.
+    const pair = and(
+      eq(monitorDeviceState.monitorId, input.monitor.id),
+      eq(monitorDeviceState.deviceId, input.deviceId),
+    );
+    if (input.observation !== 'breach') {
+      const [seen] = await tx
+        .select({
+          lastState: monitorDeviceState.lastState,
+          currentEpisodeId: monitorDeviceState.currentEpisodeId,
+          episodesInWindow: monitorDeviceState.episodesInWindow,
+          responsesPaused: monitorDeviceState.responsesPaused,
+          lastEvaluatedAt: monitorDeviceState.lastEvaluatedAt,
+        })
+        .from(monitorDeviceState)
+        .where(pair)
+        .limit(1);
+      const unchanged = seen ? unchangedEvaluationResult(seen, input.observation) : null;
+      if (seen && unchanged) {
+        const staleBefore = new Date(now.getTime() - UNCHANGED_EVALUATION_REFRESH_MS);
+        const lastEvaluatedAt = seen.lastEvaluatedAt ? new Date(seen.lastEvaluatedAt) : null;
+        if (!lastEvaluatedAt || lastEvaluatedAt < staleBefore) {
+          await tx
+            .update(monitorDeviceState)
+            .set({ lastEvaluatedAt: now, updatedAt: now })
+            .where(
+              and(
+                pair,
+                eq(monitorDeviceState.lastState, input.observation),
+                isNull(monitorDeviceState.currentEpisodeId),
+                or(
+                  isNull(monitorDeviceState.lastEvaluatedAt),
+                  lt(monitorDeviceState.lastEvaluatedAt, staleBefore),
+                ),
+              ),
+            );
+        }
+        return unchanged;
+      }
+    }
+
+    // ---- Anything else: the locked path. ----
     // Upsert first so the lock below always has a row to take.
     await tx
       .insert(monitorDeviceState)

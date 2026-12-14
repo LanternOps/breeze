@@ -267,6 +267,19 @@ export async function resolveConcernBySignature(
 }
 
 /**
+ * Stamp the run that assessed these LIVE concerns, in one statement. Leaves
+ * `updated_at` alone: listing a concern in a prompt is not a change to it
+ * (#12948).
+ */
+export async function stampConcernsAssessed(ids: string[], runId: string): Promise<void> {
+  if (ids.length === 0) return;
+  await inSystemContext(async () => {
+    await db.update(wispConcerns).set({ lastAssessedRunId: runId })
+      .where(and(inArray(wispConcerns.id, ids), inArray(wispConcerns.status, [...LIVE_CONCERN_STATUSES])));
+  });
+}
+
+/**
  * Patch the given fields of a LIVE concern; evidence is replaced, not merged.
  * No-op on an unknown id and on a concern that was resolved or dismissed
  * meanwhile (a run that read it open must not bump a closed one — the routes'

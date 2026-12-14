@@ -432,6 +432,24 @@ describe('mobile routes', () => {
   });
 
   describe('POST /mobile/notifications/register', () => {
+    it.each(['1.1.0', undefined])('writes appVersion only when supplied (%s)', async (appVersion) => {
+      vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([]) as any);
+      const insert = mockInsertOnConflictReturning([{ id: 'mobile-1' }]);
+      vi.mocked(db.insert).mockReturnValue(insert as any);
+      const res = await app.request('/mobile/notifications/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'expo-token-1', platform: 'android', appVersion })
+      });
+
+      expect(res.status).toBe(200);
+      const upsert = insert.values.mock.results[0]!.value.onConflictDoUpdate;
+      for (const fields of [insert.values.mock.calls[0]![0], upsert.mock.calls[0][0].set]) {
+        if (appVersion === undefined) expect(fields).not.toHaveProperty('appVersion');
+        else expect(fields).toHaveProperty('appVersion', appVersion);
+      }
+    });
+
     it('should register push token through compatibility endpoint', async () => {
       // Pre-insert lookup checks if a blocked row already exists with this
       // deviceId. Returns empty so the route inserts under the unsalted id.
@@ -2960,8 +2978,7 @@ describe('mobile routes', () => {
   });
 
   describe('GET /mobile/summary', () => {
-    it.skip('should return summary statistics', async () => {
-      // Skipped: Complex aggregation mock required
+    it('should return summary statistics', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(
           mockSelectWhereChain([
@@ -2984,8 +3001,7 @@ describe('mobile routes', () => {
       expect(body.alerts.critical).toBe(1);
     });
 
-    it.skip('should return zeros when partner has no orgs', async () => {
-      // Skipped: Complex partner scope mock required
+    it('should return zeros when partner has no orgs', async () => {
       vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
         c.set('auth', {
           user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },

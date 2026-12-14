@@ -192,7 +192,9 @@
         "unnamedChannel": "İsimsiz Kanal",
         "deploySoftware2": "deploy_software",
         "software": "Yazılım",
-        "unnamedSoftware": "İsimsiz Yazılım"
+        "unnamedSoftware": "İsimsiz Yazılım",
+        "runHistory": "Çalıştırma geçmişi",
+        "allRuns": "Tüm çalıştırmalar"
       },
       "backupTab": {
         "daily": "Günlük",
@@ -691,8 +693,6 @@
         "portalUrl": "portalUrl'si",
         "endpointMessaging": "Uç nokta mesajları",
         "endpointMessagingHelp": "Teknisyenlerin cihazdaki kişiye mesaj göndermesini sağlar.",
-        "allowUserReply": "Kullanıcının yanıtlarına izin ver",
-        "allowUserReplyHelp": "Cihazdaki kişinin, teknisyenin başlattığı bir sohbette yanıt vermesine izin verir. Kapalıyken sohbetler tek yönlüdür.",
         "brandingTitle": "Assist markalaması",
         "brandingHelp": "Assist'te gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
         "brandingDisplayName": "Görünen ad",
@@ -1556,6 +1556,10 @@
         "helperCeiling": "Bu grup üzerinden Helper'ın yalnızca izin düzeyi uygulanır ve yalnızca cihazın başka şekilde aldığından daha düşük olduğu yerde.",
         "notApplied": "{{features}} bu grup üzerinden cihazlara uygulanmaz.",
         "advice": "Bu özelliklerin tam olarak uygulanması için grubu Breeze'in yönettiği bilgilere (konum, kuruluş, işletim sistemi) göre eşleştirin."
+      },
+      "brokenGroup": {
+        "intro": "\"{{group}}\" grubu düzeltilene kadar çalıştırılacak hiçbir cihaz seçmez.",
+        "otherFeatures": "İlkenin diğer özellikleri bu grup üzerinden uygulanmaya devam eder."
       }
     },
     "targetPicker": {
@@ -2175,7 +2179,8 @@
       "deployingTo": "Şuraya dağıtılıyor",
       "customer": "Müşteri",
       "allTargetsBelongToThisCustomer": "Seçilen tüm hedefler bu müşteriye aittir.",
-      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin."
+      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin.",
+      "savedWithNotes": "Kaydedildi. Sunucudan notlar: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",

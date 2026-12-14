@@ -29,6 +29,14 @@ vi.mock('../../db/schema', () => ({
     aiAgentRunId: 'aiAgentRunId',
     outputPurgedAt: 'outputPurgedAt'
   },
+  deviceCommands: {
+    id: 'deviceCommands.id',
+    deviceId: 'deviceCommands.deviceId',
+    type: 'deviceCommands.type',
+    status: 'deviceCommands.status',
+    payload: 'deviceCommands.payload',
+    deliverBy: 'deviceCommands.deliverBy'
+  },
   scripts: {
     id: 'id',
     name: 'name',
@@ -384,5 +392,35 @@ describe('device scripts routes', () => {
       expect(body.data[0].aiInitiatorKind).toBeNull();
       expect(body.data[0].hasAiOrigin).toBe(false);
     });
+  });
+
+  it('selects the queued command delivery deadline in the same query as deliverBy (#13116)', async () => {
+    vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+      id: 'device-1',
+      orgId: 'org-123',
+      hostname: 'host-1'
+    } as never);
+
+    const limit = vi.fn().mockResolvedValue([
+      { id: 'exec-q', status: 'queued', deliverBy: '2026-12-18T00:00:00.000Z', createdAt: new Date('2026-12-11T00:00:00.000Z') }
+    ]);
+    const orderBy = vi.fn().mockReturnValue({ limit });
+    const where = vi.fn().mockReturnValue({ orderBy });
+    const leftJoin = vi.fn().mockReturnValue({ where });
+    const from = vi.fn().mockReturnValue({ leftJoin });
+    const select = vi.fn().mockReturnValue({ from });
+    vi.mocked(db.select).mockImplementationOnce(select as never);
+
+    const res = await app.request('/devices/device-1/scripts', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' }
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].deliverBy).toBe('2026-12-18T00:00:00.000Z');
+    // One query for the whole page, not one per row: the projection carries it.
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(select.mock.calls[0]![0]).toHaveProperty('deliverBy');
   });
 });

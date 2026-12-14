@@ -2942,7 +2942,7 @@
     "runNowNoOrg": "Seleccione una organización para ejecutar un plan de parches.",
     "disableDialog": {
       "title": "¿Deshabilitar {{name}}?",
-      "message": "Las ejecuciones futuras se detienen, las programaciones asociadas dejan de dispararse y las anulaciones de organización de este agente dejan de aplicarse. Una ejecución en curso continúa hasta su límite de tiempo.",
+      "message": "Las ejecuciones futuras se detienen, las programaciones asociadas dejan de dispararse y las anulaciones de organización de este agente dejan de aplicarse. Las ejecuciones en cola y en curso se detienen. Una ejecución que espera aprobación se mantiene hasta que se decida su aprobación o esta venza.",
       "retained": "El historial de ejecuciones y la evidencia se conservan. Puede volver a habilitar el agente más tarde desde la lista de deshabilitados; regresa apagado."
     },
     "unsavedSchedule": {

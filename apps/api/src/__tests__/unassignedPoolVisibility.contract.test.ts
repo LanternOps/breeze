@@ -236,8 +236,11 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * notParkedDeviceCondition()), which carries it now; two files left, one came in.
  * 92 → 93: services/deviceIdentityCollisionAlert.ts, the hostname check a
  * heartbeat rename runs (notParkedDeviceCondition() beside the filter).
+ * 93 → 94 (#13852 W1a): services/deviceListQuery/scope.ts, the device list
+ * scope of POST /devices/query (notParkedDeviceCondition() beside the filter;
+ * a parkedFanoutModules entry).
  */
-const EPHEMERAL_DISCOVERED_FILES = 93;
+const EPHEMERAL_DISCOVERED_FILES = 94;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

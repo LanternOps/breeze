@@ -136,19 +136,24 @@ describe('helper_principal_tokens contract', () => {
     expect((await tokensOf(target.id)).map(row => row.revoke_reason)).toEqual(['rotated', 'rotated']);
   });
 
-  runDb('prunes old revoked and expired issuances while retaining live and recently revoked rows', async () => {
+  runDb('prunes issuances ended over 31 days ago while retaining live and recently ended rows', async () => {
+    // 31 days, not 7: the technician start lists accounts that used Breeze
+    // Assist in the last 30 days (#13964), so an ended row must outlive that window.
     const { deviceA, deviceB } = await seed();
     const oldRevoked = await mint(deviceA);
     const live = await mint(deviceA);
+    const endedEightDaysAgo = await mint(deviceA, 'win:S-1-5-21-1-2-3-1010');
     const recent = await mint(deviceB);
     const expired = await mint(deviceB);
-    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '8 days',
-      revoked_at = now() - interval '7 days 1 second' WHERE id = ${oldRevoked.id}::uuid`);
-    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '8 days',
-      expires_at = now() - interval '7 days 1 second' WHERE id IN (${expired.id}::uuid, ${recent.id}::uuid)`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '33 days',
+      revoked_at = now() - interval '32 days' WHERE id = ${oldRevoked.id}::uuid`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '33 days',
+      expires_at = now() - interval '32 days' WHERE id IN (${expired.id}::uuid, ${recent.id}::uuid)`);
+    await admin(sql`UPDATE helper_principal_tokens SET issued_at = now() - interval '9 days',
+      expires_at = now() - interval '8 days' WHERE id = ${endedEightDaysAgo.id}::uuid`);
     const { runHelperPrincipalTokenRetention } = await import('../../jobs/helperPrincipalTokenRetention');
     await runHelperPrincipalTokenRetention();
-    expect((await tokensOf(deviceA)).map(row => row.id)).toEqual([live.id]);
+    expect((await tokensOf(deviceA)).map(row => row.id).sort()).toEqual([live.id, endedEightDaysAgo.id].sort());
     expect((await tokensOf(deviceB)).map(row => row.id)).toEqual([recent.id]);
   });
 
@@ -343,6 +348,49 @@ describe('mounted Assist request routes', () => {
     });
     await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'organization', targetId: org.id });
     expect(await configState(alice.token)).toBe('off');
+  });
+
+  // Assist sends the device credential on /config. Requests are offered there
+  // once the device signs people in per person (enforced, protocol 1 or later)
+  // and every feature gate holds; the personal routes still refuse it.
+  runDb('config offers requests on the device credential for a device that signs people in per person', async () => {
+    const { partner, device } = await fixture();
+    const signIn = (enforced: boolean, protocol: number) => admin(sql`
+      UPDATE devices
+         SET assist_identity_enforced_at = ${enforced ? sql`now()` : sql`NULL`},
+             assist_principal_protocol_version = ${protocol}
+       WHERE id = ${device.id}::uuid`);
+
+    await signIn(false, 0);
+    expect(await configState(device.helperToken)).toBe('off');
+    await signIn(true, 1);
+    expect(await configState(device.helperToken)).toBe('on');
+    // Re-enrollment keeps the stamp and resets the protocol to 0.
+    await signIn(true, 0);
+    expect(await configState(device.helperToken)).toBe('off');
+    await signIn(false, 1);
+    expect(await configState(device.helperToken)).toBe('off');
+    await signIn(true, 1);
+
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'off');
+    expect(await configState(device.helperToken)).toBe('off');
+    vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+
+    await admin(sql`UPDATE partners SET service_management_mode = 'off' WHERE id = ${partner.id}::uuid`);
+    expect(await configState(device.helperToken)).toBe('off');
+    await admin(sql`UPDATE partners SET service_management_mode = 'native' WHERE id = ${partner.id}::uuid`);
+    expect(await configState(device.helperToken)).toBe('on');
+
+    // The same device credential is still refused on the personal routes.
+    const create = await request(device.helperToken, '/requests', { entryPoint: 'form', text: 'Hello', clientNonce: randomUUID() });
+    expect(create.status).toBe(403);
+    expect(await create.json()).toEqual({ code: 'requests_unavailable' });
+    const list = await request(device.helperToken, '/requests');
+    expect(list.status).toBe(403);
+    expect(await list.json()).toEqual({ code: 'requests_unavailable' });
+    const chat = await request(device.helperToken, '/chat/sessions');
+    expect(chat.status).toBe(401);
+    expect(await chat.json()).toEqual({ code: 'principal_required' });
   });
 
   runDb('the mounted API binds create, list, thread, reply and read to the presented credential', async () => {

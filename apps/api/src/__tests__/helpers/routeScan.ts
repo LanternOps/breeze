@@ -503,7 +503,7 @@ const SITE_PARAM_IN_URL = /\/sites\/:\w+\b/i;
  *
  *  Byte counts are measured on COMMENT-STRIPPED source (see
  *  {@link stripComments}), so prose can never consume the code budget. */
-const HANDLER_SLICE_BYTES = 4000;
+export const HANDLER_SLICE_BYTES = 4000;
 
 /** Pattern for top-level helper declarations whose body we want to scan for
  *  gate references. Captures both `function foo(...) { ... }` and

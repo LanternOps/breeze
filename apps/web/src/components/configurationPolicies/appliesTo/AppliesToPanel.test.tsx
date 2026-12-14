@@ -206,6 +206,20 @@ describe('AppliesToPanel', () => {
     expect(box).toHaveTextContent('Remote Access');
   });
 
+  it('asks what the policy does through a picked device group, naming the policy', async () => {
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.startsWith('/device-groups') ? jsonResponse({ data: [{ id: 'g-picked', name: 'Kiosks' }] }) : base(url, init));
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    fireEvent.click(await screen.findByTestId('target-picker-option-g-picked'));
+    await waitFor(() => {
+      const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/groups/execution-verdicts');
+      expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({ groupIds: ['g-picked'], policyId: POLICY });
+    });
+  });
+
   it('shows no group warning box when the dry run has none', async () => {
     renderPanel();
     await screen.findByTestId(`applies-to-row-${A1}`);

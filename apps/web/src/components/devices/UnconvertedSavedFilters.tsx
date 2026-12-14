@@ -5,14 +5,22 @@
  *
  * Hidden when the list is empty, and for a caller the route refuses (403 or
  * 404): nothing to act on is not an error.
+ *
+ * The list belongs to the organization scope the request runs in
+ * (fetchWithAuth adds the selected organization): a switch clears it and reads
+ * it again, and a page that answers for the previous scope is dropped (#13450).
+ * The route answers at most one page; "Load more" reads the next from its
+ * `nextCursor`. A truncated answer without a cursor (an older API) keeps the
+ * note that asks the user to pick an organization.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, ListFilter } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FilterConditionGroup } from "@breeze/shared";
 import "../../lib/i18n";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
+import { orgScopeKey, useOrgScope } from "@/hooks/useOrgScope";
 import { asList } from "@/lib/asList";
 import { encodeFilterToHash } from "./filterUrl";
 
@@ -62,6 +70,27 @@ function readCompleteness(body: unknown): ListCompleteness {
   };
 }
 
+const LIST_PATH = "/device-groups/unconverted-saved-filters";
+
+type Page =
+  | { hidden: true }
+  | { hidden: false; rows: UnconvertedSavedFilter[]; completeness: ListCompleteness; nextCursor: string | null };
+
+/** One page of the list; throws when it cannot be read. */
+async function readPage(cursor: string | null): Promise<Page> {
+  const response = await fetchWithAuth(cursor ? `${LIST_PATH}?cursor=${encodeURIComponent(cursor)}` : LIST_PATH);
+  if (HIDDEN_STATUSES.has(response.status)) return { hidden: true };
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  const nextCursor = body && typeof body === "object" ? (body as { nextCursor?: unknown }).nextCursor : undefined;
+  return {
+    hidden: false,
+    rows: asList<UnconvertedSavedFilter>(body, "data").filter((row) => typeof row?.id === "string"),
+    completeness: readCompleteness(body),
+    nextCursor: typeof nextCursor === "string" && nextCursor ? nextCursor : null,
+  };
+}
+
 function isConditionGroup(value: unknown): value is FilterConditionGroup {
   if (!value || typeof value !== "object") return false;
   const group = value as { operator?: unknown; conditions?: unknown };
@@ -76,38 +105,65 @@ function downloadHref(row: UnconvertedSavedFilter): string {
 export function UnconvertedSavedFilters() {
   const { t } = useTranslation("devices");
   const organizations = useOrgStore((s) => s.organizations);
+  const scopeKey = orgScopeKey(useOrgScope());
   const [rows, setRows] = useState<UnconvertedSavedFilter[]>([]);
   const [completeness, setCompleteness] = useState<ListCompleteness>(COMPLETE);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-
-  const load = useCallback(async (isActive: () => boolean) => {
-    try {
-      const response = await fetchWithAuth("/device-groups/unconverted-saved-filters");
-      if (!isActive()) return;
-      if (HIDDEN_STATUSES.has(response.status)) {
-        setRows([]);
-        setCompleteness(COMPLETE);
-        setFailed(false);
-        return;
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const body: unknown = await response.json();
-      if (!isActive()) return;
-      const list = asList<UnconvertedSavedFilter>(body, "data");
-      setRows(list.filter((row) => typeof row?.id === "string"));
-      setCompleteness(readCompleteness(body));
-      setFailed(false);
-    } catch {
-      if (isActive()) setFailed(true);
-    }
-  }, []);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  // Bumped by every first-page read and by unmount: a page read under an older
+  // value belongs to a list no longer on screen.
+  const listSeq = useRef(0);
 
   useEffect(() => {
-    let active = true;
-    void load(() => active);
-    return () => { active = false; };
-  }, [load, attempt]);
+    const seq = ++listSeq.current;
+    const isActive = () => listSeq.current === seq;
+    setRows([]);
+    setCompleteness(COMPLETE);
+    setNextCursor(null);
+    setLoadingMore(false);
+    setLoadMoreFailed(false);
+    void (async () => {
+      try {
+        const page = await readPage(null);
+        if (!isActive()) return;
+        setFailed(false);
+        if (page.hidden) return;
+        setRows(page.rows);
+        setCompleteness(page.completeness);
+        setNextCursor(page.nextCursor);
+      } catch {
+        if (isActive()) setFailed(true);
+      }
+    })();
+    return () => { listSeq.current += 1; };
+  }, [scopeKey, attempt]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    const seq = listSeq.current;
+    const isActive = () => listSeq.current === seq;
+    setLoadingMore(true);
+    setLoadMoreFailed(false);
+    try {
+      const page = await readPage(nextCursor);
+      if (!isActive()) return;
+      // A refusal mid-list (access changed) is a failure here, not an empty list.
+      if (page.hidden) throw new Error("refused");
+      setRows((current) => {
+        const seen = new Set(current.map((row) => row.id));
+        return [...current, ...page.rows.filter((row) => !seen.has(row.id))];
+      });
+      setCompleteness(page.completeness);
+      setNextCursor(page.nextCursor);
+    } catch {
+      if (isActive()) setLoadMoreFailed(true);
+    } finally {
+      if (isActive()) setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore]);
 
   if (failed) {
     return (
@@ -176,7 +232,24 @@ export function UnconvertedSavedFilters() {
           );
         })}
       </ul>
-      {completeness.truncated && (
+      {nextCursor ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            data-testid="unconverted-saved-filters-load-more"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loadingMore ? t("common:states.loading") : t("unconvertedFilters.loadMore")}
+          </button>
+          {loadMoreFailed && (
+            <p data-testid="unconverted-saved-filters-load-more-error" role="alert" className="text-sm text-destructive">
+              {t("unconvertedFilters.loadMoreFailed")}
+            </p>
+          )}
+        </div>
+      ) : completeness.truncated && (
         <p data-testid="unconverted-saved-filters-truncated" className="mt-3 text-sm text-muted-foreground">
           {t("unconvertedFilters.truncated")}
         </p>

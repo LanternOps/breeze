@@ -227,10 +227,58 @@ export function catalogEffectiveIdentitySql(deviceScope: SQL[] | null, fallbackS
 }
 
 /**
+ * The most recently checked non-null value of `reported` among the grouped
+ * device rows: the same row the correlated form picks with
+ * `WHERE reported IS NOT NULL ORDER BY last_checked_at DESC NULLS LAST, id DESC
+ * LIMIT 1` (`device_patches.id` is unique, so the order is total).
+ */
+function latestReportedInGroupSql(reported: SQL | Column): SQL {
+  return sql`(array_agg(${reported} ORDER BY ${devicePatches.lastCheckedAt} DESC NULLS LAST, ${devicePatches.id} DESC)
+    FILTER (WHERE ${reported} IS NOT NULL))[1]`;
+}
+
+/**
+ * Grouped forms of the catalog-row values above, for a query that joins
+ * `patches` to the device rows in ONE caller device scope (`patches` ⋈
+ * `device_patches` ⋈ `devices`, WHERE the scope) and groups by `patches.id`:
+ * GET /patches. A group holds exactly the rows the correlated subqueries read
+ * for that scope, so each value equals the one
+ * `catalogEffectiveIdentitySql(deviceScope)`,
+ * `catalogEffectiveDescriptionSql(deviceScope)` and
+ * `catalogEffectiveRequiresRebootSql(deviceScope)` give, read in one pass over
+ * the caller's rows instead of one subquery per value and catalog row. These
+ * fragments carry no scoping of their own: the grouped query's join and WHERE
+ * are the tenant boundary. (No `fallbackScope`; the update-ring list keeps the
+ * correlated form.)
+ */
+export function groupedCatalogEffectiveValuesSql() {
+  // Each nested once, as in the correlated forms, so a column never sits in a
+  // selected fragment's top-level chunks.
+  return {
+    title: sql<string>`${sql`CASE WHEN ${CURATED_ROW} THEN ${CURATED_TITLE_SQL}
+      ELSE COALESCE(${latestReportedInGroupSql(devicePatches.reportedTitle)}, ${patches.title}) END`}`,
+    // Never the shared vendor (see EFFECTIVE_PATCH_VENDOR_SQL).
+    vendor: sql<string | null>`${sql`CASE WHEN ${CURATED_ROW} THEN ${CURATED_VENDOR_SQL}
+      ELSE COALESCE(${latestReportedInGroupSql(devicePatches.reportedVendor)}, NULL::text) END`}`,
+    packageId: sql<string | null>`${sql`COALESCE(${latestReportedInGroupSql(devicePatches.reportedPackageId)}, ${patches.packageId})`}`,
+    version: sql<string | null>`${sql`COALESCE(${latestReportedInGroupSql(devicePatches.availableVersion)}, ${patches.version})`}`,
+    releaseDate: sql<string | null>`${sql`COALESCE(${latestReportedInGroupSql(sql`${devicePatches.reportedReleaseDate}::text`)}, (${SHARED_RELEASE_DATE_SQL})::text)`}`,
+    description: sql<string | null>`${latestReportedInGroupSql(devicePatches.reportedDescription)}`,
+    // BOOL_OR skips NULL, so rows that reported no flag do not count, as in
+    // the correlated form's `IS NOT NULL` filter.
+    requiresReboot: sql<boolean>`${sql`COALESCE(BOOL_OR(${devicePatches.reportedRequiresReboot}), ${patches.requiresReboot})`}`,
+  };
+}
+
+/**
  * A catalog row is listed to a caller only when a device in the caller's
  * device scope reported it, in any status. Rows exist in the catalog because
  * devices reported them, and which updates a tenant's devices carry is that
  * tenant's data. `null` scope matches nothing.
+ *
+ * GET /patches applies the same rule as an inner join instead: `patches`
+ * joined to the device rows in the scope, grouped by `patches.id`, has a group
+ * for exactly the rows this EXISTS admits (see `groupedCatalogEffectiveValuesSql`).
  *
  * System scope does not use this (see routes/patches/list.ts): it can already
  * read every tenant's devices, so it keeps the whole catalog, as

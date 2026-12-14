@@ -21,7 +21,7 @@ import { deviceGroups } from '../db/schema';
 
 /** Locks the given group rows FOR NO KEY UPDATE in id order and returns them. */
 export async function lockGroupRows(ids: string[]) {
-  return db.select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
+  return db.select({ id: deviceGroups.id, siteId: deviceGroups.siteId, filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, ids))
     .orderBy(asc(deviceGroups.id))

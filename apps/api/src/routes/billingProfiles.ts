@@ -6,7 +6,8 @@
  * tenancy argument in spec §4.1 rests on org tokens having no read path to
  * rates at all.
  */
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type Next } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { writeRouteAudit } from '../services/auditEvents';
 import { createProfileSchema, updateProfileSchema, profileRowsSchema, saveProfileSchema } from '../services/billingProfileValidation';
@@ -15,6 +16,7 @@ import {
   listAiModelChoices,
 } from '../services/billingProfileService';
 import { authMiddleware, requireMfa, requireScope, requirePermission } from '../middleware/auth';
+import { markPermissionGate } from '../middleware/permissionGate';
 import { PERMISSIONS } from '../services/permissions';
 import { createWorkTypeSchema, updateWorkTypeSchema, ERROR_CODES } from '@breeze/shared';
 import {
@@ -31,6 +33,44 @@ app.use('*', requireScope('partner'));
 
 const readPerm = requirePermission(PERMISSIONS.BILLING_PROFILES_READ.resource, PERMISSIONS.BILLING_PROFILES_READ.action);
 const writePerm = requirePermission(PERMISSIONS.BILLING_PROFILES_WRITE.resource, PERMISSIONS.BILLING_PROFILES_WRITE.action);
+const timeEntryWritePerm = requirePermission(PERMISSIONS.TIME_ENTRIES_WRITE.resource, PERMISSIONS.TIME_ENTRIES_WRITE.action);
+
+/**
+ * Runs one permission middleware; true when it admitted, else the denial it
+ * raised. The real requirePermission throws HTTPException(403); a test mock may
+ * return a 403 Response instead. Anything else (401, a failed lookup) propagates.
+ */
+async function admits(
+  gate: (c: Context, next: Next) => Promise<unknown>,
+  c: Context,
+): Promise<true | { denial: unknown }> {
+  let passed = false;
+  try {
+    const response = await gate(c, async () => { passed = true; });
+    return passed ? true : { denial: response };
+  } catch (err) {
+    if (err instanceof HTTPException && err.status === 403) return { denial: err };
+    throw err;
+  }
+}
+
+// GET /work-types is the one read here that a role which logs time needs: the
+// time-entry Work type picker (#13584). `billing_profiles:read` gets the full
+// rows, unchanged. A caller without it but with `time_entries:write` gets the
+// active work types as id + name only (see the handler), and no other route in
+// this file opens to it. A work type row carries no price (schema/workTypes.ts).
+const labelOnlyWorkTypeReads = new WeakSet<Context>();
+const workTypeListGate = markPermissionGate(async (c: Context, next: Next) => {
+  const full = await admits(readPerm, c);
+  if (full === true) return next();
+  if (await admits(timeEntryWritePerm, c) === true) {
+    labelOnlyWorkTypeReads.add(c);
+    return next();
+  }
+  // Report the billing_profiles:read denial: it is the route's primary gate.
+  if (full.denial instanceof Response) return full.denial;
+  throw full.denial instanceof HTTPException ? full.denial : new HTTPException(403, { message: 'Permission denied' });
+}, 'billing_profiles:read|time_entries:write');
 
 function fail(c: Context, err: unknown) {
   if (err instanceof WorkTypeServiceError || err instanceof BillingProfileServiceError) {
@@ -52,9 +92,14 @@ const partnerWideWrite = async (c: Context, next: () => Promise<void>) => {
   await next();
 };
 
-app.get('/work-types', readPerm, async (c) => {
+app.get('/work-types', workTypeListGate, async (c) => {
   const auth = c.get('auth');
   if (!auth.partnerId) return c.json({ error: 'Partner context required', code: ERROR_CODES.ACCESS_DENIED }, 403);
+  if (labelOnlyWorkTypeReads.has(c)) {
+    // Active only, whatever the query says: archived labels are a settings view.
+    const rows = await listWorkTypes(auth.partnerId, { includeInactive: false });
+    return c.json({ workTypes: rows.map(({ id, name }) => ({ id, name })) });
+  }
   const includeInactive = c.req.query('includeInactive') === 'true';
   const rows = await listWorkTypes(auth.partnerId, { includeInactive });
   return c.json({ workTypes: rows });

@@ -668,10 +668,13 @@ export default function ViewerToolbar({
           <div className="flex items-center gap-1.5">
             <UserIcon className="w-3 h-3 text-gray-400" />
             <select
+              aria-label="Session"
               value={activeSessionId ?? ''}
               onChange={(e) => onSwitchSession(Number(e.target.value))}
               className="bg-gray-700 text-gray-300 text-xs rounded px-1 py-0.5 border border-gray-600"
             >
+              {/* The viewer is not told which session it attached to; never show another user as current. */}
+              {activeSessionId == null && <option value="" disabled>Session</option>}
               {sessions.map((s) => (
                 <option key={s.sessionId} value={s.sessionId}>
                   {s.username || `Session ${s.sessionId}`}

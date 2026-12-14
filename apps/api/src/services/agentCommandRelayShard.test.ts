@@ -12,6 +12,9 @@ const redisMock = {
   eval: vi.fn(),
   exists: vi.fn(),
   scan: vi.fn(),
+  sadd: vi.fn(),
+  srem: vi.fn(),
+  smembers: vi.fn(),
 };
 let redisAvailable = true;
 vi.mock('./redis', () => ({
@@ -36,6 +39,7 @@ vi.mock('../routes/agentWs', () => ({
 import { createInstrumentedQueue } from './bullmqQueue';
 import { __resetRelayRedisFailureLogForTests, relayShardOwnerKey, sealRelayAck } from './agentCommandRelay';
 import {
+  __setRelayQueueBackfillDoneForTests,
   acquireRelayShard,
   drainRelayQueue,
   listRelayQueueNames,
@@ -43,10 +47,12 @@ import {
   RELAY_SHARD_OWNER_TTL_MS,
   refreshRelayShard,
   releaseRelayShard,
+  RELAY_QUEUE_REGISTRY_KEY,
   sweepDeadRelayShards,
 } from './agentCommandRelayShard';
 
 type FakeQueue = {
+  qualifiedName: string;
   getWorkersCount: ReturnType<typeof vi.fn>;
   pause: ReturnType<typeof vi.fn>;
   getJobs: ReturnType<typeof vi.fn>;
@@ -54,8 +60,9 @@ type FakeQueue = {
   close: ReturnType<typeof vi.fn>;
 };
 
-function fakeQueue(jobs: unknown[] = [], workers = 0): FakeQueue {
+function fakeQueue(jobs: unknown[] = [], workers = 0, qualifiedName = 'bull:agent-command-relay'): FakeQueue {
   return {
+    qualifiedName,
     getWorkersCount: vi.fn().mockResolvedValue(workers),
     pause: vi.fn().mockResolvedValue(undefined),
     getJobs: vi.fn().mockResolvedValue(jobs),
@@ -72,6 +79,10 @@ beforeEach(() => {
   redisAvailable = true;
   redisMock.set.mockResolvedValue('OK');
   redisMock.exists.mockResolvedValue(0);
+  redisMock.sadd.mockResolvedValue(1);
+  redisMock.srem.mockResolvedValue(1);
+  redisMock.smembers.mockResolvedValue([]);
+  __setRelayQueueBackfillDoneForTests(true);
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -84,6 +95,18 @@ describe('shard owner key (the second-consumer guard)', () => {
     expect(redisMock.set).toHaveBeenCalledWith(
       relayShardOwnerKey('inst-1'), 'tok-1', 'PX', RELAY_SHARD_OWNER_TTL_MS, 'NX',
     );
+  });
+
+  it('acquire registers the shard queue before taking the key, so a crash still leaves it findable', async () => {
+    await acquireRelayShard('inst-1', 'tok-1');
+    expect(redisMock.sadd).toHaveBeenCalledWith(RELAY_QUEUE_REGISTRY_KEY, 'agent-command-relay-inst-1');
+    expect(redisMock.sadd.mock.invocationCallOrder[0]).toBeLessThan(redisMock.set.mock.invocationCallOrder[0]!);
+  });
+
+  it('acquire reports unavailable when the registry write fails, without taking the key', async () => {
+    redisMock.sadd.mockRejectedValueOnce(new Error('OOM'));
+    await expect(acquireRelayShard('inst-1', 'tok-1')).resolves.toBe('unavailable');
+    expect(redisMock.set).not.toHaveBeenCalled();
   });
 
   it('acquire reports held when another consumer already owns the shard', async () => {
@@ -106,6 +129,16 @@ describe('shard owner key (the second-consumer guard)', () => {
     await expect(refreshRelayShard('inst-1', 'tok-1')).resolves.toBe('lost');
     const [, numKeys, key, token, ttl] = redisMock.eval.mock.calls[0]!;
     expect([numKeys, key, token, ttl]).toEqual([1, 'agent-relay-shard:inst-1', 'tok-1', String(RELAY_SHARD_OWNER_TTL_MS)]);
+    // Every refresh that holds the key re-registers the queue; a lost one does not.
+    expect(redisMock.sadd).toHaveBeenCalledTimes(2);
+    expect(redisMock.sadd).toHaveBeenCalledWith(RELAY_QUEUE_REGISTRY_KEY, 'agent-command-relay-inst-1');
+  });
+
+  it('a failed re-registration after a reacquire is logged, and the shard is still reacquired', async () => {
+    redisMock.eval.mockResolvedValueOnce(2);
+    redisMock.sadd.mockRejectedValueOnce(new Error('OOM'));
+    await expect(refreshRelayShard('inst-1', 'tok-1')).resolves.toBe('reacquired');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('queue registry write failed'), 'OOM');
   });
 
   it('refresh on a Redis error is unavailable, not lost, and is logged rate-limited', async () => {
@@ -152,6 +185,9 @@ describe('drainRelayQueue', () => {
     expect(queue.obliterate.mock.invocationCallOrder[0])
       .toBeGreaterThan(Math.max(...redisMock.set.mock.invocationCallOrder));
     expect(queue.close).toHaveBeenCalledTimes(1);
+    // Removed from the registry once the queue is gone, never before.
+    expect(redisMock.srem).toHaveBeenCalledWith(RELAY_QUEUE_REGISTRY_KEY, 'agent-command-relay-inst-1');
+    expect(redisMock.srem.mock.invocationCallOrder[0]).toBeGreaterThan(queue.obliterate.mock.invocationCallOrder[0]!);
     // The shutdown drain does not ask about consumers: its own just closed.
     expect(queue.getWorkersCount).not.toHaveBeenCalled();
   });
@@ -213,6 +249,13 @@ describe('drainRelayQueue', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('1 of 2 owner_mismatch ack(s)'), expect.any(Error));
   });
 
+  it('a failed registry removal is logged; the queue still counts as removed', async () => {
+    vi.mocked(createInstrumentedQueue).mockReturnValue(fakeQueue() as never);
+    redisMock.srem.mockRejectedValueOnce(new Error('timeout'));
+    await expect(drainRelayQueue('agent-command-relay-inst-1')).resolves.toEqual({ removed: true, acked: 0 });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('queue registry removal'), expect.any(Error));
+  });
+
   it('an obliterate failure propagates, and the handle is still closed', async () => {
     const queue = fakeQueue();
     queue.obliterate.mockRejectedValueOnce(new Error('busy'));
@@ -220,6 +263,7 @@ describe('drainRelayQueue', () => {
 
     await expect(drainRelayQueue('agent-command-relay-inst-1')).rejects.toThrow('busy');
     expect(queue.close).toHaveBeenCalledTimes(1);
+    expect(redisMock.srem).not.toHaveBeenCalled();
   });
 
   it('skipIfConsumerConnected: a connected Worker leaves the queue untouched — no pause, no acks, no removal', async () => {
@@ -256,31 +300,71 @@ describe('drainRelayQueue', () => {
 });
 
 describe('listRelayQueueNames', () => {
-  it('follows the SCAN cursor and dedupes, matching only relay queue meta keys', async () => {
-    redisMock.scan
-      .mockResolvedValueOnce(['17', ['bull:agent-command-relay-a:meta', 'bull:agent-command-relay:meta']])
-      .mockResolvedValueOnce(['0', ['bull:agent-command-relay-a:meta', 'bull:agent-command-relay-b:meta']]);
+  it('reads the registry set, with no keyspace scan', async () => {
+    redisMock.smembers.mockResolvedValue(['agent-command-relay-a', 'agent-command-relay']);
+    await expect(listRelayQueueNames()).resolves.toEqual(['agent-command-relay-a', 'agent-command-relay']);
+    expect(redisMock.smembers).toHaveBeenCalledWith(RELAY_QUEUE_REGISTRY_KEY);
+    expect(redisMock.scan).not.toHaveBeenCalled();
+  });
 
-    await expect(listRelayQueueNames()).resolves.toEqual([
-      'agent-command-relay-a', 'agent-command-relay', 'agent-command-relay-b',
-    ]);
-    expect(redisMock.scan.mock.calls[0]).toEqual(['0', 'MATCH', 'bull:agent-command-relay*:meta', 'COUNT', 500]);
+  it('the first call in a process registers queues an older build left, scanning under the factory prefix', async () => {
+    __setRelayQueueBackfillDoneForTests(false);
+    const handle = fakeQueue([], 0, 'acme:agent-command-relay');
+    vi.mocked(createInstrumentedQueue).mockReturnValue(handle as never);
+    redisMock.scan
+      .mockResolvedValueOnce(['17', ['acme:agent-command-relay-a:meta', 'acme:agent-command-relay:meta']])
+      .mockResolvedValueOnce(['0', [
+        'acme:agent-command-relay-a:meta', 'acme:agent-command-relay-b:meta', 'acme:agent-command-relayx:meta',
+      ]]);
+    redisMock.smembers.mockResolvedValue(['agent-command-relay-a']);
+
+    await listRelayQueueNames();
+    expect(createInstrumentedQueue).toHaveBeenCalledWith('agent-command-relay', { skipMetasUpdate: true });
+    expect(redisMock.scan.mock.calls[0]).toEqual(['0', 'MATCH', 'acme:agent-command-relay*:meta', 'COUNT', 500]);
     expect(redisMock.scan.mock.calls[1]?.[0]).toBe('17');
+    expect(redisMock.sadd).toHaveBeenCalledWith(
+      RELAY_QUEUE_REGISTRY_KEY, 'agent-command-relay-a', 'agent-command-relay', 'agent-command-relay-b',
+    );
+    expect(handle.close).toHaveBeenCalledTimes(1);
+
+    await listRelayQueueNames();
+    expect(redisMock.scan).toHaveBeenCalledTimes(2);
+
+    // An hour on, it scans again: an older build may still be creating shards.
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60_000);
+    redisMock.scan.mockResolvedValueOnce(['0', []]);
+    await listRelayQueueNames();
+    expect(redisMock.scan).toHaveBeenCalledTimes(3);
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it('a failed backfill still returns the registered queues, and is tried again on the next call', async () => {
+    __setRelayQueueBackfillDoneForTests(false);
+    vi.mocked(createInstrumentedQueue).mockReturnValue(fakeQueue() as never);
+    redisMock.scan.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(['0', []]);
+    redisMock.smembers.mockResolvedValue(['agent-command-relay-a']);
+
+    await expect(listRelayQueueNames()).resolves.toEqual(['agent-command-relay-a']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('registry backfill failed'), 'timeout');
+    await expect(listRelayQueueNames()).resolves.toEqual(['agent-command-relay-a']);
+    expect(redisMock.scan).toHaveBeenCalledTimes(2);
+    expect(redisMock.sadd).not.toHaveBeenCalled();
   });
 });
 
 describe('sweepDeadRelayShards', () => {
-  const META = [
-    'bull:agent-command-relay-self:meta',
-    'bull:agent-command-relay-live:meta',
-    'bull:agent-command-relay-dead:meta',
-    'bull:agent-command-relay:meta',
+  const NAMES = [
+    'agent-command-relay-self',
+    'agent-command-relay-live',
+    'agent-command-relay-dead',
+    'agent-command-relay',
   ];
   let queuesByName: Map<string, FakeQueue>;
 
   beforeEach(() => {
     queuesByName = new Map();
-    redisMock.scan.mockResolvedValue(['0', META]);
+    redisMock.smembers.mockResolvedValue(NAMES);
     redisMock.exists.mockImplementation(async (key: string) => (key === 'agent-relay-shard:live' ? 1 : 0));
     vi.mocked(createInstrumentedQueue).mockImplementation(((name: string) => {
       const q = fakeQueue();
@@ -367,7 +451,7 @@ describe('sweepDeadRelayShards', () => {
   });
 
   it('ignores names that are not relay queues (an id that cannot be a shard)', async () => {
-    redisMock.scan.mockResolvedValue(['0', ['bull:agent-command-relay-a:b:meta', 'bull:agent-command-relayx:meta']]);
+    redisMock.smembers.mockResolvedValue(['agent-command-relay-a:b', 'agent-command-relayx']);
     const result = await sweepDeadRelayShards('self', new Set(['agent-command-relay-a:b', 'agent-command-relayx']));
 
     expect(result.reaped).toEqual([]);
