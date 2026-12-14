@@ -603,6 +603,17 @@
         "skips_other": "{{features}} bu grubu atlayacak.",
         "applies_one": "{{features}} yine uygulanır.",
         "applies_other": "{{features}} yine uygulanır."
+      },
+      "admissions": {
+        "runsOn_one": "{{count}} kabul edilmiş cihazda çalışır.",
+        "runsOn_other": "{{count}} kabul edilmiş cihazda çalışır.",
+        "runsOnNone": "Üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "policyRunsOn_one": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
+        "policyRunsOn_other": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
+        "policyRunsOnNone": "Bu ilkedeki betikler ve otomasyonlar, üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "proposed_one": "{{count}} öneri kabul edilmedi.",
+        "proposed_other": "{{count}} öneri kabul edilmedi.",
+        "review": "İncele"
       }
     }
   },

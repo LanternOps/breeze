@@ -1484,7 +1484,16 @@
     "scriptOnGroupsPrompt_other": "Choose a script to run on {{count}} selected groups.",
     "policyOnGroupsPrompt_one": "Assign a policy to {{count}} selected group.",
     "policyOnGroupsPrompt_many": "Assign a policy to {{count}} selected groups.",
-    "policyOnGroupsPrompt_other": "Assign a policy to {{count}} selected groups."
+    "policyOnGroupsPrompt_other": "Assign a policy to {{count}} selected groups.",
+    "review": {
+      "admitted_one": "{{count}} admitted",
+      "admitted_other": "{{count}} admitted",
+      "proposed_one": "{{count}} proposed",
+      "proposed_other": "{{count}} proposed",
+      "toReview_one": "{{count}} to review",
+      "toReview_other": "{{count}} to review",
+      "filter": "Needs review"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Failed to fetch hardware inventory",
@@ -5594,7 +5603,57 @@
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
-    "conditionRequired": "Add at least one filter condition to a dynamic group."
+    "conditionRequired": "Add at least one filter condition to a dynamic group.",
+    "reviewChange": {
+      "title": "Confirm the review change",
+      "message": "This save moves groups into or out of review. Jobs on a group in review run only on the devices a person admits.",
+      "changedAgain": "The groups changed after you confirmed. Check the changes below and confirm again.",
+      "thisGroup": "{{name}} (this group)",
+      "otherGroup": "Another group that uses this one",
+      "enters": "Enters review",
+      "leaves": "Leaves review",
+      "runsOnMembersNow_one": "Runs on {{count}} member now.",
+      "runsOnMembersNow_other": "Runs on {{count}} members now.",
+      "enterEffect": "Jobs on this group will run on 0 devices until members are admitted.",
+      "openReviewList": "Open review list",
+      "opensInNewTab": "(opens in a new tab)",
+      "runsOnAdmittedNow_one": "Runs on {{count}} admitted device now.",
+      "runsOnAdmittedNow_other": "Runs on {{count}} admitted devices now.",
+      "runsOnMembersAfter_one": "After saving, it runs on its {{count}} member.",
+      "runsOnMembersAfter_other": "After saving, it runs on all {{count}} members.",
+      "usedBy": "Used by",
+      "usedByNothing": "Nothing runs on this group.",
+      "kind": {
+        "policy_assignment": "Policy",
+        "automation": "Automation",
+        "flow": "Flow"
+      },
+      "hidden": {
+        "policy_assignment_one": "and {{count}} policy you cannot see",
+        "policy_assignment_other": "and {{count}} policies you cannot see",
+        "automation_one": "and {{count}} automation you cannot see",
+        "automation_other": "and {{count}} automations you cannot see",
+        "flow_one": "and {{count}} flow you cannot see",
+        "flow_other": "and {{count}} flows you cannot see"
+      },
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "confirm": "Confirm and save",
+      "keepEditing": "Keep editing",
+      "removal": {
+        "title": "Remove the devices the new rule does not match?",
+        "message_one": "Also remove the {{count}} admitted device the new rule does not match?",
+        "message_other": "Also remove the {{count}} admitted devices the new rule does not match?",
+        "keepNote": "If you keep them, they stay admitted and jobs keep running on them. The review list shows them as proposed for removal.",
+        "confirm": "Remove them",
+        "keep": "Keep them admitted",
+        "removed_one": "Removed {{count}} device from the admitted devices.",
+        "removed_other": "Removed {{count}} devices from the admitted devices.",
+        "partial": "Removed {{removed}} of {{total}} devices. The others changed after the save; check the review list.",
+        "nothingLeft": "No admitted devices are proposed for removal now.",
+        "failed": "Could not remove the devices. They stay admitted."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "Evaluated {{time}}",
@@ -5764,6 +5823,67 @@
       "handoffFailed": "The selection could not be carried to Software. Select fewer devices, or try again.",
       "selectionGone": "The device selection is no longer available. Select the devices again on the Devices page.",
       "unavailable": "Your account cannot deploy software."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Review decisions for {{group}}",
+      "admit": "Admit",
+      "dismiss": "Dismiss",
+      "remove": "Remove",
+      "keep": "Keep admitted",
+      "undismiss": "Undo dismissal",
+      "confirmAdmitTitle_one": "Admit {{count}} device to {{group}}?",
+      "confirmAdmitTitle_other": "Admit {{count}} devices to {{group}}?",
+      "confirmAdmitMessage_one": "Jobs on this group will run on it.",
+      "confirmAdmitMessage_other": "Jobs on this group will run on them.",
+      "confirmRemoveTitle_one": "Remove {{count}} device from {{group}}?",
+      "confirmRemoveTitle_other": "Remove {{count}} devices from {{group}}?",
+      "confirmRemoveMessage_one": "Jobs on this group will stop running on it.",
+      "confirmRemoveMessage_other": "Jobs on this group will stop running on them.",
+      "errorFallback": "Could not save the review decision.",
+      "noneDecided": "No device changed.",
+      "outcome": {
+        "admit_one": "{{count}} admitted",
+        "admit_other": "{{count}} admitted",
+        "dismiss_one": "{{count}} dismissed",
+        "dismiss_other": "{{count}} dismissed",
+        "remove_one": "{{count}} removed",
+        "remove_other": "{{count}} removed",
+        "keep_one": "{{count}} kept",
+        "keep_other": "{{count}} kept",
+        "undismiss_one": "{{count}} restored",
+        "undismiss_other": "{{count}} restored",
+        "notMember_one": "{{count}} not a member",
+        "notMember_other": "{{count}} not members",
+        "noAccess_one": "{{count}} outside your access",
+        "noAccess_other": "{{count}} outside your access",
+        "notAdmitted_one": "{{count}} not admitted",
+        "notAdmitted_other": "{{count}} not admitted",
+        "notDismissed_one": "{{count}} not dismissed",
+        "notDismissed_other": "{{count}} not dismissed"
+      },
+      "partial": "Some devices were decided before the failure: {{summary}}."
+    },
+    "review": {
+      "column": "Admission",
+      "filterLabel": "Review list of {{group}}",
+      "all": "All members",
+      "state": {
+        "admitted": "Admitted",
+        "proposed": "Proposed",
+        "removalProposed": "Proposed for removal",
+        "dismissed": "Dismissed",
+        "pinnedUnmatched": "Pinned, not matched"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Enrolled {{date}}",
+      "reportedNote_one": "{{fields}} is reported by the device itself. Check each proposal's organization, site and enrollment time before admitting it.",
+      "reportedNote_other": "{{fields}} are reported by the device itself. Check each proposal's organization, site and enrollment time before admitting it.",
+      "truncated": "Only the first devices of the review list are listed here. The counts above cover all of them.",
+      "loading": "Loading the review list…",
+      "error": "Could not load the review list: {{message}}",
+      "retry": "Retry"
     }
   }
 }

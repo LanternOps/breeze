@@ -603,6 +603,17 @@
         "skips_other": "{{features}} überspringen diese Gruppe.",
         "applies_one": "{{features}} gilt weiterhin.",
         "applies_other": "{{features}} gelten weiterhin."
+      },
+      "admissions": {
+        "runsOn_one": "Läuft auf {{count}} zugelassenem Gerät.",
+        "runsOn_other": "Läuft auf {{count}} zugelassenen Geräten.",
+        "runsOnNone": "Läuft auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
+        "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
+        "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "proposed_one": "{{count}} Vorschlag ist nicht zugelassen.",
+        "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
+        "review": "Prüfen"
       }
     }
   },

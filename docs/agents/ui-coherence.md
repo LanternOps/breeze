@@ -239,6 +239,8 @@ this table decides the English noun it translates.
 | **Network changes** | the Discovery tab listing detected network changes | Changes, for the Discovery tab | |
 | **Action approvals** | the `/approvals` page for AI actions and other high-impact requests | Approvals, as the page name | Patch approvals live on Patches and ticket approvals on tickets. The sidebar badge keeps "Pending approvals". |
 | **Knowledge connector** | the extension that indexes files and email for Wisp | Wisp knowledge connector | "Wisp" names the engine only. Its flag names (`BREEZE_WORKSPACE_ENABLED`, `BREEZE_WISP_CONNECTOR_ENABLED`) are unchanged. |
+| **Admitted** | a device a person accepted into a reviewed device group: jobs on the group run on it | approved, allowed, trusted | A reviewed group's rule uses a value the device reports itself, so its matches run nothing until admitted. The review list is the Devices list filtered to the group. |
+| **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 

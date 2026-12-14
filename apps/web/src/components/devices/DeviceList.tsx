@@ -152,6 +152,11 @@ import { downloadBlob } from "../../lib/downloadBlob";
 import { showToast } from "../shared/Toast";
 import { helperInstallIssueKey, helperInstalledDespiteIssue } from "./promptRenderer";
 import { useTranslation } from "react-i18next";
+import { useReviewList } from "./admissions/useReviewList";
+import { useAdmissionFilter } from "./admissions/useAdmissionFilter";
+import { AdmissionReviewBar } from "./admissions/AdmissionReviewBar";
+import { AdmissionCell } from "./admissions/AdmissionCell";
+import { AdmissionBulkActions } from "./admissions/AdmissionBulkActions";
 import "../../lib/i18n";
 
 export type DeviceStatus =
@@ -582,11 +587,11 @@ type DeviceListProps = {
   devices: Device[];
   orgs?: { id: string; name: string }[];
   sites?: { id: string; name: string }[];
-  // Still accepted by callers but unused: the device-group filter lives in the
-  // chip bar, and group creation lives on the Device Groups page (#9865).
+  // The review list uses the selected group's name and owner when available.
   groups?: {
     id: string;
     name: string;
+    orgId?: string | null;
     type: "static" | "dynamic";
     deviceCount: number;
   }[];
@@ -980,6 +985,7 @@ export default function DeviceList({
   onShowDecommissioned,
   serverFilterIds = null,
   advancedFilter,
+  groups,
   serverFilterLoading = false,
   serverFilterError = false,
   onRetryServerFilter,
@@ -1239,13 +1245,26 @@ export default function DeviceList({
     setVisibleColumns(new Set(cols.filter((c) => c.visible).map((c) => c.id)));
   };
 
+  // A reviewed group's review list (#13824 A3b): its admission filter swaps the
+  // id set, so a device proposed for removal still shows after it left the members.
+  const review = useReviewList(advancedFilter ?? null, groups);
+  const [admissionFilter, setAdmissionFilter] = useAdmissionFilter({
+    groupChosen: review.groupChosen,
+    active: review.active,
+    reviewKnown: review.verdictKnown,
+  });
+  const rowFilterIds = review.active && admissionFilter ? review.idsByState[admissionFilter] : serverFilterIds;
+  // An admission filter whose sets have not loaded (or failed to) says so in the
+  // table instead of reading as "no matches".
+  const reviewPending = review.active && admissionFilter !== null && !review.hasData;
+
   // Reset to page 1 whenever a list-local narrowing changes (device search,
   // the VPN facet, the server-resolved id set). The page-level class segment
   // hands in a new `devices` array instead; a data refresh does too, and must
   // NOT yank the user back to page 1, so `devices` is deliberately not a dep.
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, vpnFilter, serverFilterIds]);
+  }, [query, vpnFilter, serverFilterIds, admissionFilter]);
 
   // Every filter EXCEPT the hidden-by-default decommissioned rule. Split out
   // so the removed-hint counts (#2251/#5023) can be taken from the rows the
@@ -1264,7 +1283,7 @@ export default function DeviceList({
       // disagree with the rows rendered here.
       if (
         !matchesMergedListFilters(device, {
-          serverFilterIds,
+          serverFilterIds: rowFilterIds,
           advancedFilter,
           // The decommissioned rule is applied one step later (filteredDevices)
           // so decommissionedCount can see what "show" would reveal (#5023).
@@ -1282,7 +1301,7 @@ export default function DeviceList({
     devices,
     query,
     vpnFilter,
-    serverFilterIds,
+    rowFilterIds,
     advancedFilter,
     filterBlocked,
   ]);
@@ -3320,6 +3339,10 @@ export default function DeviceList({
           </div>
         </div>
 
+      {review.active && (
+        <AdmissionReviewBar review={review} filter={admissionFilter} onFilter={setAdmissionFilter} />
+      )}
+
       {selectedIds.size > 0 && (
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2">
           <span className="text-sm font-medium" data-testid="bulk-selection-summary">
@@ -3337,6 +3360,19 @@ export default function DeviceList({
               </span>
             )}
           </span>
+          {review.active && review.groupId && (
+            <AdmissionBulkActions
+              groupId={review.groupId}
+              groupName={review.groupName}
+              groupRevision={review.groupRevision}
+              selected={[...selectedIds].map((sid) => ({ id: sid, state: review.byId.get(sid)?.admission.state ?? null }))}
+              onDecided={() => {
+                setSelectedIds(new Set());
+                review.reload();
+              }}
+              onRevisionChanged={review.reload}
+            />
+          )}
           <div className="relative" ref={bulkMenuRootRef}>
             <button
               ref={bulkTriggerRef}
@@ -3610,6 +3646,11 @@ export default function DeviceList({
               </th>
               {renderedColumns.map((id) => columnDefs[id].header())}
               {visibleCustomFieldDefs.map((def) => customColumnHeader(def))}
+              {review.active && (
+                <th className="px-3 py-3 text-left text-xs font-medium text-muted-foreground">
+                  {t("admissions.review.column")}
+                </th>
+              )}
               <th className="px-3 py-3 text-right">
                 {t("deviceList.actions")}
               </th>
@@ -3622,11 +3663,18 @@ export default function DeviceList({
                   colSpan={
                     renderedColumns.length +
                     visibleCustomFieldDefs.length +
+                    (review.active ? 1 : 0) +
                     2 /* checkbox + Actions; renderedColumns already drops flag-gated columns */
                   }
                   className="px-3 py-6 text-center text-sm text-muted-foreground"
                 >
-                  {devices.length > 0 ? (
+                  {reviewPending ? (
+                    <p data-testid="admission-review-pending" role={review.error ? "alert" : "status"}>
+                      {review.error
+                        ? t("admissions.review.error", { message: review.error })
+                        : t("admissions.review.loading")}
+                    </p>
+                  ) : devices.length > 0 ? (
                     // Rows exist; the filters (search, VPN, advanced group) or
                     // the hidden-removed rule excluded all of them (#9036 c).
                     // The removed case has its own "show" hint on the count line.
@@ -3759,6 +3807,7 @@ export default function DeviceList({
                     </td>
                     {renderedColumns.map((id) => columnDefs[id].cell(device))}
                     {visibleCustomFieldDefs.map((def) => customColumnCell(def, device))}
+                    {review.active && <AdmissionCell deviceId={device.id} entry={review.byId.get(device.id)} />}
                     <td
                       className="px-3 py-3 text-sm"
                       onClick={(e) => e.stopPropagation()}
@@ -4140,7 +4189,7 @@ export default function DeviceList({
                       >
                         <td
                           colSpan={
-                            renderedColumns.length + visibleCustomFieldDefs.length + 2 /* checkbox + Actions */
+                            renderedColumns.length + visibleCustomFieldDefs.length + (review.active ? 1 : 0) + 2 /* checkbox + Actions */
                           }
                           className="border-l-2 border-l-primary/40 px-3 py-1.5"
                         >
@@ -4173,7 +4222,7 @@ export default function DeviceList({
                     >
                       <td
                         colSpan={
-                          renderedColumns.length + visibleCustomFieldDefs.length + 2 /* checkbox + Actions */
+                          renderedColumns.length + visibleCustomFieldDefs.length + (review.active ? 1 : 0) + 2 /* checkbox + Actions */
                         }
                         className="px-3 py-1.5"
                       >

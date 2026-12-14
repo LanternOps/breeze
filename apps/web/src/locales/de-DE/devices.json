@@ -1484,7 +1484,16 @@
     "scriptOnGroupsPrompt_other": "Wählen Sie ein Skript für {{count}} ausgewählte Gruppen.",
     "policyOnGroupsPrompt_one": "Weisen Sie {{count}} ausgewählter Gruppe eine Richtlinie zu.",
     "policyOnGroupsPrompt_many": "Weisen Sie {{count}} ausgewählten Gruppen eine Richtlinie zu.",
-    "policyOnGroupsPrompt_other": "Weisen Sie {{count}} ausgewählten Gruppen eine Richtlinie zu."
+    "policyOnGroupsPrompt_other": "Weisen Sie {{count}} ausgewählten Gruppen eine Richtlinie zu.",
+    "review": {
+      "admitted_one": "{{count}} freigegeben",
+      "admitted_other": "{{count}} freigegeben",
+      "proposed_one": "{{count}} vorgeschlagen",
+      "proposed_other": "{{count}} vorgeschlagen",
+      "toReview_one": "{{count}} zu prüfen",
+      "toReview_other": "{{count}} zu prüfen",
+      "filter": "Prüfung erforderlich"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Das Abrufen des Hardwareinventars ist fehlgeschlagen",
@@ -5594,7 +5603,57 @@
     "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",
     "nameRequired": "Ein Gruppenname ist erforderlich.",
-    "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu."
+    "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu.",
+    "reviewChange": {
+      "title": "Prüfungsänderung bestätigen",
+      "message": "Dieses Speichern versetzt Gruppen in die Prüfung oder nimmt sie heraus. Aufträge auf einer Gruppe in Prüfung laufen nur auf den Geräten, die eine Person freigibt.",
+      "changedAgain": "Die Gruppen haben sich nach Ihrer Bestätigung geändert. Prüfen Sie die Änderungen unten und bestätigen Sie erneut.",
+      "thisGroup": "{{name}} (diese Gruppe)",
+      "otherGroup": "Eine andere Gruppe, die diese verwendet",
+      "enters": "Kommt in die Prüfung",
+      "leaves": "Verlässt die Prüfung",
+      "runsOnMembersNow_one": "Läuft jetzt auf {{count}} Mitglied.",
+      "runsOnMembersNow_other": "Läuft jetzt auf {{count}} Mitgliedern.",
+      "enterEffect": "Aufträge auf dieser Gruppe laufen auf 0 Geräten, bis Mitglieder freigegeben werden.",
+      "openReviewList": "Prüfliste öffnen",
+      "opensInNewTab": "(öffnet in einem neuen Tab)",
+      "runsOnAdmittedNow_one": "Läuft jetzt auf {{count}} freigegebenen Gerät.",
+      "runsOnAdmittedNow_other": "Läuft jetzt auf {{count}} freigegebenen Geräten.",
+      "runsOnMembersAfter_one": "Nach dem Speichern läuft sie auf ihrem {{count}} Mitglied.",
+      "runsOnMembersAfter_other": "Nach dem Speichern läuft sie auf allen {{count}} Mitgliedern.",
+      "usedBy": "Verwendet von",
+      "usedByNothing": "Auf dieser Gruppe läuft nichts.",
+      "kind": {
+        "policy_assignment": "Richtlinie",
+        "automation": "Automatisierung",
+        "flow": "Flow"
+      },
+      "hidden": {
+        "policy_assignment_one": "und {{count}} Richtlinie, die Sie nicht sehen können",
+        "policy_assignment_other": "und {{count}} Richtlinien, die Sie nicht sehen können",
+        "automation_one": "und {{count}} Automatisierung, die Sie nicht sehen können",
+        "automation_other": "und {{count}} Automatisierungen, die Sie nicht sehen können",
+        "flow_one": "und {{count}} Flow, den Sie nicht sehen können",
+        "flow_other": "und {{count}} Flows, die Sie nicht sehen können"
+      },
+      "more_one": "und {{count}} weiterer",
+      "more_other": "und {{count}} weitere",
+      "confirm": "Bestätigen und speichern",
+      "keepEditing": "Weiter bearbeiten",
+      "removal": {
+        "title": "Geräte entfernen, auf die die neue Regel nicht zutrifft?",
+        "message_one": "Auch das {{count}} freigegebene Gerät entfernen, auf das die neue Regel nicht zutrifft?",
+        "message_other": "Auch die {{count}} freigegebenen Geräte entfernen, auf die die neue Regel nicht zutrifft?",
+        "keepNote": "Wenn Sie sie behalten, bleiben sie freigegeben und Aufträge laufen weiter auf ihnen. Die Prüfliste zeigt sie als zur Entfernung vorgeschlagen.",
+        "confirm": "Entfernen",
+        "keep": "Freigegeben lassen",
+        "removed_one": "{{count}} Gerät aus den freigegebenen Geräten entfernt.",
+        "removed_other": "{{count}} Geräte aus den freigegebenen Geräten entfernt.",
+        "partial": "{{removed}} von {{total}} Geräten entfernt. Die übrigen haben sich nach dem Speichern geändert; prüfen Sie die Prüfliste.",
+        "nothingLeft": "Derzeit sind keine freigegebenen Geräte zur Entfernung vorgeschlagen.",
+        "failed": "Die Geräte konnten nicht entfernt werden. Sie bleiben freigegeben."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "Ausgewertet {{time}}",
@@ -5764,6 +5823,67 @@
       "handoffFailed": "Die Auswahl konnte nicht an Software übergeben werden. Wählen Sie weniger Geräte aus oder versuchen Sie es erneut.",
       "selectionGone": "Die Geräteauswahl ist nicht mehr verfügbar. Wählen Sie die Geräte auf der Seite „Geräte“ erneut aus.",
       "unavailable": "Ihr Konto kann keine Software bereitstellen."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Prüfentscheidungen für {{group}}",
+      "admit": "Zulassen",
+      "dismiss": "Verwerfen",
+      "remove": "Entfernen",
+      "keep": "Zugelassen lassen",
+      "undismiss": "Verwerfen rückgängig machen",
+      "confirmAdmitTitle_one": "{{count}} Gerät zu {{group}} zulassen?",
+      "confirmAdmitTitle_other": "{{count}} Geräte zu {{group}} zulassen?",
+      "confirmAdmitMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "confirmAdmitMessage_other": "Jobs dieser Gruppe werden auf diesen Geräten ausgeführt.",
+      "confirmRemoveTitle_one": "{{count}} Gerät aus {{group}} entfernen?",
+      "confirmRemoveTitle_other": "{{count}} Geräte aus {{group}} entfernen?",
+      "confirmRemoveMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät nicht mehr ausgeführt.",
+      "confirmRemoveMessage_other": "Jobs dieser Gruppe werden auf diesen Geräten nicht mehr ausgeführt.",
+      "errorFallback": "Die Prüfentscheidung konnte nicht gespeichert werden.",
+      "noneDecided": "Kein Gerät wurde geändert.",
+      "outcome": {
+        "admit_one": "{{count}} zugelassen",
+        "admit_other": "{{count}} zugelassen",
+        "dismiss_one": "{{count}} verworfen",
+        "dismiss_other": "{{count}} verworfen",
+        "remove_one": "{{count}} entfernt",
+        "remove_other": "{{count}} entfernt",
+        "keep_one": "{{count}} beibehalten",
+        "keep_other": "{{count}} beibehalten",
+        "undismiss_one": "{{count}} wiederhergestellt",
+        "undismiss_other": "{{count}} wiederhergestellt",
+        "notMember_one": "{{count}} kein Mitglied",
+        "notMember_other": "{{count}} keine Mitglieder",
+        "noAccess_one": "{{count}} außerhalb Ihres Zugriffs",
+        "noAccess_other": "{{count}} außerhalb Ihres Zugriffs",
+        "notAdmitted_one": "{{count}} nicht zugelassen",
+        "notAdmitted_other": "{{count}} nicht zugelassen",
+        "notDismissed_one": "{{count}} nicht verworfen",
+        "notDismissed_other": "{{count}} nicht verworfen"
+      },
+      "partial": "Einige Geräte wurden vor dem Fehler entschieden: {{summary}}."
+    },
+    "review": {
+      "column": "Aufnahme",
+      "filterLabel": "Prüfliste von {{group}}",
+      "all": "Alle Mitglieder",
+      "state": {
+        "admitted": "Aufgenommen",
+        "proposed": "Vorgeschlagen",
+        "removalProposed": "Zur Entfernung vorgeschlagen",
+        "dismissed": "Abgelehnt",
+        "pinnedUnmatched": "Angeheftet, nicht zutreffend"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Registriert {{date}}",
+      "reportedNote_one": "{{fields}} wird vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "reportedNote_other": "{{fields}} werden vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "truncated": "Hier sind nur die ersten Geräte der Prüfliste aufgeführt. Die Zahlen oben umfassen alle.",
+      "loading": "Prüfliste wird geladen…",
+      "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
+      "retry": "Erneut versuchen"
     }
   }
 }

@@ -102,6 +102,7 @@ type Site = {
 type DeviceGroup = {
   id: string;
   name: string;
+  orgId?: string | null;
   type: 'static' | 'dynamic';
   deviceCount: number;
   deviceIds?: string[];
