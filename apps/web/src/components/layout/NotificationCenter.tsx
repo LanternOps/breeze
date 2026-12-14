@@ -260,6 +260,7 @@ export const normalizeNotification = (raw: RawNotification, index: number): Noti
     commentId: getString(metadata.commentId),
   };
   const href =
+    replyHref({ type, ...fields, link: getString(raw.link) }) ||
     getString(raw.href) ||
     getString(raw.link) ||
     getString(raw.url) ||

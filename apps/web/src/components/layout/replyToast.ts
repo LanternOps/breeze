@@ -1,4 +1,4 @@
-import { hashFor } from '../tickets/ticketsPageHash';
+import { hashFor, parseQueueHash } from '../tickets/ticketsPageHash';
 
 export const REPLY_TOAST_BURST_MS = 60_000;
 
@@ -10,9 +10,18 @@ export type ReplyFields = {
 
 type Arrival = ReplyFields & { type: string; title: string; read: boolean; href?: string };
 
-export function replyHref({ type, reason, ticketId, commentId }: ReplyFields & { type: string }) {
+const TICKETS_HASH = '/tickets#';
+
+// The API stores `/tickets#<number>` on the bell row; its key is kept and the
+// message anchor added. Any other stored link is left to the caller.
+export function replyHref(
+  { type, reason, ticketId, commentId, link }: ReplyFields & { type: string; link?: string },
+) {
   if (type !== 'ticket' || reason !== 'requester_reply' || !ticketId) return undefined;
-  return '/tickets' + hashFor({ selection: ticketId, comment: commentId ?? null });
+  if (link && !link.startsWith(TICKETS_HASH)) return undefined;
+  const stored = link ? parseQueueHash(link.slice(TICKETS_HASH.length)) : null;
+  if (stored?.comment) return link;
+  return '/tickets' + hashFor({ selection: stored?.selection ?? ticketId, comment: commentId ?? null });
 }
 
 export function replyToastsFor(arrivals: Arrival[], ctx: {

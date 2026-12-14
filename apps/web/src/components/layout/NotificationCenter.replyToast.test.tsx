@@ -36,6 +36,13 @@ afterEach(() => {
 it('keeps string reply fields and links to the comment or ticket, respecting stored links', () => {
   expect(normalizeNotification(row, 0)).toMatchObject({ ...metadata, href: '/tickets#t1&comment=c1' });
   expect(normalizeNotification({ ...row, link: '/stored' }, 0).href).toBe('/stored');
+  // The API stores `/tickets#<number>` on the bell row (W03); the anchor is added to it.
+  expect(normalizeNotification({ ...row, link: '/tickets#T-2026-0042' }, 0).href)
+    .toBe('/tickets#T-2026-0042&comment=c1');
+  expect(normalizeNotification({ ...row, link: '/tickets#T-2026-0042&comment=c9' }, 0).href)
+    .toBe('/tickets#T-2026-0042&comment=c9');
+  expect(normalizeNotification({ ...row, link: '/tickets#T-2026-0042', metadata: { ...metadata, commentId: undefined } }, 0).href)
+    .toBe('/tickets#T-2026-0042');
   expect(normalizeNotification({ ...row, metadata: { ...metadata, commentId: 3 } }, 0).href).toBe('/tickets#t1');
   const other = normalizeNotification({ ...row, metadata: { reason: 1, ticketId: {}, commentId: false } }, 0);
   expect(other.href).toBe('/tickets');
