@@ -16,6 +16,7 @@ describe('compileDeviceListProjections', () => {
       expect(compiled.columns).toEqual([]);
       expect(compiled.filterFields.size).toBe(0);
       expect(compiled.sortKeys).toEqual({});
+      expect(compiled.argChecks).toEqual([]);
     }
   });
 
@@ -29,6 +30,12 @@ describe('compileDeviceListProjections', () => {
     expect(dialect.sqlToQuery(sort.lateralJoin).params).toEqual(expect.arrayContaining(['Browser', '']));
     expect(compiled.joins).toHaveLength(1);
     expect(dialect.sqlToQuery(compiled.columns[0]!).sql).toMatch(/^jsonb_build_object\('installed', .*\) AS "proj_software"$/);
+  });
+
+  it('collects an argument check only for a projection whose args name something to verify', () => {
+    expect(compileDeviceListProjections([{ name: 'software', args: { name: 'App' } }]).argChecks).toHaveLength(0);
+    expect(compileDeviceListProjections([{ name: 'patch', args: {} }]).argChecks).toHaveLength(0);
+    expect(compileDeviceListProjections([{ name: 'patch', args: { ringId: '44444444-4444-4444-8444-444444444444' } }]).argChecks).toHaveLength(1);
   });
 
   it('refuses an unknown name, args that do not parse, and a repeated name, at the entry\'s path', () => {

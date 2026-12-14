@@ -10,9 +10,13 @@
  * - Sites: with a site allowlist, a requested site outside it is 403 and an
  *   empty allowlist lists nothing; without one, requested sites still narrow.
  *
+ * The organization and site rules also hold the network and manual asset
+ * branches (`orgAndSiteConditions`).
+ *
  * RLS stays the floor under every condition here.
  */
 import { eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { DeviceListQueryInput } from '@breeze/shared';
 import { devices } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
@@ -36,16 +40,36 @@ export function deviceListScopeConditions(
   permissions: DeviceListPermissions,
   query: ScopeQuery,
 ): SQL[] {
-  const conditions: SQL[] = [eq(devices.isEphemeral, false), notParkedDeviceCondition()];
+  const conditions: SQL[] = [
+    eq(devices.isEphemeral, false),
+    notParkedDeviceCondition(),
+    ...orgAndSiteConditions(auth, permissions, query, { orgId: devices.orgId, siteId: devices.siteId }),
+  ];
+  if (query.includeDecommissioned !== true) conditions.push(ne(devices.status, 'decommissioned'));
+  return conditions;
+}
 
-  const orgFilter = auth.orgCondition(devices.orgId);
+/**
+ * The organization and site rules of the list on any table with `org_id` and
+ * `site_id` columns: the device branch above, and the network and manual asset
+ * branches (`classes.ts`, feature #13852 W3a1), so every class is held to the
+ * same organizations and sites.
+ */
+export function orgAndSiteConditions(
+  auth: DeviceListAuth,
+  permissions: DeviceListPermissions,
+  query: Pick<DeviceListQueryInput, 'scope'>,
+  columns: { orgId: PgColumn; siteId: PgColumn },
+): SQL[] {
+  const conditions: SQL[] = [];
+  const orgFilter = auth.orgCondition(columns.orgId);
   if (orgFilter) conditions.push(orgFilter);
 
   const orgIds = [...new Set((query.scope.orgIds ?? []).map((id) => id.toLowerCase()))];
   for (const orgId of orgIds) {
     if (!auth.canAccessOrg(orgId)) throw listAccessDenied('Access to this organization denied');
   }
-  if (orgIds.length > 0) conditions.push(inArray(devices.orgId, orgIds));
+  if (orgIds.length > 0) conditions.push(inArray(columns.orgId, orgIds));
 
   const requestedSiteIds = [...new Set((query.scope.siteIds ?? []).map((id) => id.toLowerCase()))];
   const allowedSiteIds = normalizeSiteAllowlist(permissions?.allowedSiteIds);
@@ -55,12 +79,9 @@ export function deviceListScopeConditions(
       throw listAccessDenied('Access to this site denied');
     }
     const effectiveSiteIds = requestedSiteIds.length > 0 ? requestedSiteIds : [...allowedSiteIds];
-    conditions.push(effectiveSiteIds.length > 0 ? inArray(devices.siteId, effectiveSiteIds) : sql`false`);
+    conditions.push(effectiveSiteIds.length > 0 ? inArray(columns.siteId, effectiveSiteIds) : sql`false`);
   } else if (requestedSiteIds.length > 0) {
-    conditions.push(inArray(devices.siteId, requestedSiteIds));
+    conditions.push(inArray(columns.siteId, requestedSiteIds));
   }
-
-  if (query.includeDecommissioned !== true) conditions.push(ne(devices.status, 'decommissioned'));
-
   return conditions;
 }

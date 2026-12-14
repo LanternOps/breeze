@@ -57,6 +57,7 @@ async function insertReplyComment(
   const ticketId = ticket.id;
   const orgId = source.orgId;
   const [comment] = await db.insert(ticketComments).values({
+    channel: 'assist', authorRole: 'requester',
     ticketId, authorName: assistDisplayName(principal.displayUsername), authorType: 'assist', isPublic: true,
     originPrincipalKind: 'user', content: input.body, clientNonce: input.clientNonce,
   }).returning({ id: ticketComments.id });

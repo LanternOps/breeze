@@ -2,7 +2,10 @@
 /**
  * Device list query capacity benchmark (#13124 W1a, plan C6). NOT run in CI.
  * Writes 10,000 devices, 400,000 software rows and 20,000 custom field values
- * under one partner of 300 organizations. Requires an isolated, production-class
+ * under one partner of 300 organizations, plus the patch fixture (#13852 W6a): a
+ * 2,000-row patch catalog, 800,000 device_patches rows (80 per device),
+ * approvals and one ring, install attempts (jobs and commands) and container
+ * workloads. Requires an isolated, production-class
  * Postgres; never point it at a customer fleet. The operator runs it (O1).
  *
  * Acceptance is fixed BEFORE the run in ./device-list-query-benchmark.lib.ts.
@@ -10,8 +13,9 @@
  * context (withDbAccessContext), 5 warm-ups then 50 iterations.
  *
  * DEVICE_LIST_BENCHMARK_CONFIRM=1 pnpm --filter @breeze/api device-list-query:benchmark
- * Options: --keep-data, --cleanup (only tagged fixtures), --classes (O1b; not
- * implemented in W1a).
+ * Options: --keep-data, --cleanup (only tagged fixtures), --classes (O1b:
+ * also seeds 50 network and 50 manual assets per large organization and runs
+ * the class and targets cases).
  *
  * Statement count: neither this driver's precedent nor the db module exposes a
  * per-statement hook (the postgres.js client is private and drizzle() is built
@@ -28,6 +32,8 @@ import { closeDb, db, withDbAccessContext, withSystemDbAccessContext, type DbAcc
 import { buildOrgAccessClosures, type AuthContext } from '../src/middleware/auth';
 import { cascadeDeletePartner } from '../src/services/tenantCascade';
 import { runDeviceListQuery } from '../src/services/deviceListQuery/run';
+import { DeviceListQueryError } from '../src/services/deviceListQuery/errors';
+import { resolveMatchingTargets } from '../src/services/deviceListQuery/targets';
 import {
   DEVICE_LIST_BENCHMARK_TARGETS, deviceListFixtureDistribution, evaluateDeviceListBenchmark,
   formatDeviceListReport, parseDeviceListBenchmarkArgs, percentile,
@@ -40,14 +46,20 @@ const ITERATIONS = 50;
 const CONCURRENCY = 8;
 const SOFTWARE_PER_DEVICE = 40;
 const SITES_PER_ORG = 3;
+const PATCH_CATALOG_SIZE = 2_000;
+const PATCHES_PER_DEVICE = 80;
 
 type Fleet = {
   partnerId: string;
   orgIds: string[];
   largeOrgId: string;
   largeOrgSiteIds: string[];
+  /** The ten organizations of 3,000 and 400 devices. */
+  largeOrgIds: string[];
   partnerUserId: string;
   orgUserId: string;
+  /** The update ring the patch fixture approves 200 patches for; null until seedPatchFixtures ran. */
+  ringId: string | null;
 };
 type Actor = { auth: Parameters<typeof runDeviceListQuery>[0]; permissions: { allowedSiteIds?: string[] }; context: DbAccessContext };
 
@@ -60,12 +72,26 @@ function requireFirst<T>(rows: T[]): T {
   return row;
 }
 
-/**
- * O1b hook: network assets and manual assets (50 per large org). Skipped in
- * W1a; --classes is accepted only so the run command does not change later.
- */
-async function seedClassFixtures(_fleet: Fleet): Promise<void> {
-  throw new Error('O1b: not implemented in W1a');
+const CLASS_ASSETS_PER_LARGE_ORG = 50;
+
+/** O1b: 50 approved network assets and 50 manual assets in each large organization. */
+async function seedClassFixtures(fleet: Fleet): Promise<void> {
+  for (const [ordinal, orgId] of fleet.largeOrgIds.entries()) {
+    await withSystemDbAccessContext(async () => {
+      await db.execute(sql`
+        INSERT INTO discovered_assets (org_id, site_id, ip_address, hostname, asset_type, approval_status)
+        SELECT ${orgId}::uuid, (SELECT id FROM sites WHERE org_id = ${orgId} ORDER BY id LIMIT 1),
+          ('10.' || ${ordinal} || '.0.' || n)::inet, 'net-' || ${ordinal} || '-' || n, 'printer', 'approved'
+        FROM generate_series(1, ${CLASS_ASSETS_PER_LARGE_ORG}) n
+      `);
+      await db.execute(sql`
+        INSERT INTO manual_assets (org_id, site_id, name, asset_type)
+        SELECT ${orgId}::uuid, (SELECT id FROM sites WHERE org_id = ${orgId} ORDER BY id LIMIT 1),
+          'manual-' || ${ordinal} || '-' || n, 'unknown'
+        FROM generate_series(1, ${CLASS_ASSETS_PER_LARGE_ORG}) n
+      `);
+    }, `${TAG}.seedClasses`);
+  }
 }
 
 export async function seedDeviceListFixture(partnerId: string): Promise<Fleet> {
@@ -158,8 +184,127 @@ export async function seedDeviceListFixture(partnerId: string): Promise<Fleet> {
     `);
   }, `${TAG}.seedUsers`);
   return {
-    partnerId, orgIds: orgs.map(o => o.id), largeOrgId: largeOrg.id, largeOrgSiteIds, partnerUserId, orgUserId,
+    partnerId, orgIds: orgs.map(o => o.id), largeOrgId: largeOrg.id, largeOrgSiteIds,
+    largeOrgIds: orgs.filter(o => (counts[o.ordinal] ?? 0) >= 400).map(o => o.id), partnerUserId, orgUserId, ringId: null,
   };
+}
+
+/** abs(hashtext(x)) without the int4 overflow on the minimum value. */
+const hash = (expr: SQL): SQL => sql`abs(hashtext(${expr})::bigint)`;
+
+/**
+ * The patch fixture (#13852 W6a): catalog, per-device rows, approvals, one ring,
+ * install attempts and container workloads, all set-based. `patches` is a global
+ * table: its rows are tagged by `external_id` and removed by cleanup().
+ */
+export async function seedPatchFixtures(fleet: Fleet): Promise<string> {
+  const partnerId = fleet.partnerId;
+  const orgs = sql`(SELECT id FROM organizations WHERE partner_id = ${partnerId}::uuid)`;
+  await query(sql`
+    INSERT INTO patches (source, external_id, title, severity, os_types, vendor, version)
+    SELECT (ARRAY['microsoft', 'apple', 'linux', 'third_party', 'custom'])[(i % 5) + 1]::patch_source,
+      ${TAG} || ':' || i, 'Benchmark patch ' || i,
+      (ARRAY['critical', 'important', 'moderate', 'low', 'unknown'])[((i / 5) % 5) + 1]::patch_severity,
+      ARRAY[(ARRAY['windows', 'macos', 'linux', 'windows', 'linux'])[(i % 5) + 1]], ${TAG}, '1.' || i
+    FROM generate_series(0, ${PATCH_CATALOG_SIZE - 1}) i
+  `);
+  // The catalog as an ordered array: index i is the patch whose external_id suffix is i.
+  const catalog = sql`(SELECT array_agg(id ORDER BY split_part(external_id, ':', 2)::int) FROM patches WHERE external_id LIKE ${`${TAG}:%`})`;
+  await query(sql`
+    INSERT INTO device_patches (device_id, org_id, patch_id, status, installed_at, last_checked_at, reported_severity)
+    SELECT x.id, x.org_id, x.cat[x.idx + 1], x.status::device_patch_status,
+      CASE WHEN x.status = 'installed' THEN (now() AT TIME ZONE 'UTC') - make_interval(days => (x.h % 60)::int) END,
+      (now() AT TIME ZONE 'UTC') - make_interval(hours => (x.h % 48)::int),
+      CASE WHEN x.idx % 5 < 3 AND x.h % 2 = 0
+        THEN (ARRAY['critical', 'important', 'moderate', 'low'])[(x.h % 4)::int + 1]::patch_severity END
+    FROM (
+      SELECT d.id, d.org_id, c.cat,
+        ((abs(hashtext(d.id::text)::bigint) % ${PATCH_CATALOG_SIZE} + k) % ${PATCH_CATALOG_SIZE})::int AS idx,
+        abs(hashtext(d.id::text || ':' || k)::bigint) AS h,
+        CASE WHEN abs(hashtext(d.id::text || ':' || k)::bigint) % 100 < 10 THEN 'pending'
+             WHEN abs(hashtext(d.id::text || ':' || k)::bigint) % 100 < 55 THEN 'installed'
+             WHEN abs(hashtext(d.id::text || ':' || k)::bigint) % 100 < 75 THEN 'skipped'
+             ELSE 'missing' END AS status
+      FROM devices d
+      CROSS JOIN generate_series(0, ${PATCHES_PER_DEVICE - 1}) k
+      CROSS JOIN (SELECT ${catalog} AS cat) c
+      WHERE d.org_id IN ${orgs}
+    ) x
+  `);
+  await query(sql`
+    INSERT INTO patch_approvals (partner_id, patch_id, ring_id, status, approved_at)
+    SELECT ${partnerId}::uuid, c.cat[i + 1], NULL, 'approved', now()
+    FROM (SELECT ${catalog} AS cat) c CROSS JOIN generate_series(0, ${PATCH_CATALOG_SIZE - 1}) i WHERE i % 10 < 3
+  `);
+  const ring = requireFirst(await query<{ id: string }>(sql`
+    INSERT INTO patch_policies (partner_id, kind, name) VALUES (${partnerId}::uuid, 'ring', ${`${TAG}-ring`}) RETURNING id
+  `));
+  await query(sql`
+    INSERT INTO patch_approvals (partner_id, patch_id, ring_id, status, approved_at)
+    SELECT ${partnerId}::uuid, c.cat[i + 1], ${ring.id}::uuid, 'approved', now()
+    FROM (SELECT ${catalog} AS cat) c CROSS JOIN generate_series(0, ${PATCH_CATALOG_SIZE - 1}) i WHERE i % 10 = 0
+  `);
+
+  // Install attempts on pending pairs: 1% by job result, another 1% by command.
+  const pairHash = hash(sql`dp.device_id::text || dp.patch_id::text`);
+  await query(sql`
+    INSERT INTO patch_jobs (org_id, name, status, completed_at)
+    SELECT id, ${`${TAG}-job`}, 'completed', now() FROM ${orgs} o
+  `);
+  await query(sql`
+    WITH pairs AS (
+      SELECT dp.device_id, dp.org_id, dp.patch_id, ${pairHash} AS h FROM device_patches dp
+      WHERE dp.status = 'pending' AND dp.org_id IN ${orgs}
+    ), picked AS (
+      SELECT p.*, (SELECT pj.id FROM patch_jobs pj WHERE pj.org_id = p.org_id AND pj.name = ${`${TAG}-job`} LIMIT 1) AS job_id
+      FROM pairs p WHERE p.h % 100 = 0
+    ), attempts AS (
+      SELECT job_id, device_id, patch_id, 'failed'::patch_job_result_status AS status,
+        (now() AT TIME ZONE 'UTC') - interval '2 days' AS at FROM picked
+      UNION ALL
+      SELECT job_id, device_id, patch_id,
+        (CASE WHEN h % 4 = 0 THEN 'running' ELSE 'completed' END)::patch_job_result_status,
+        (now() AT TIME ZONE 'UTC') - interval '1 day' FROM picked WHERE (h / 100) % 2 = 0
+    )
+    INSERT INTO patch_job_results (job_id, device_id, patch_id, status, started_at, completed_at, created_at)
+    SELECT job_id, device_id, patch_id, status, at, CASE WHEN status = 'running' THEN NULL ELSE at END, at FROM attempts
+  `);
+  await query(sql`
+    INSERT INTO device_commands (device_id, type, payload, status, submitted_org_id, created_at, completed_at, result)
+    SELECT q.device_id, 'install_patches', jsonb_build_object('patchIds', jsonb_build_array(q.patch_id::text)), q.status,
+      q.org_id, q.at, q.at + interval '1 minute',
+      jsonb_build_object('status', q.status, 'stdout', CASE (q.h / 100) % 3
+        WHEN 0 THEN jsonb_build_object('results', jsonb_build_array(jsonb_build_object('id', q.patch_id::text, 'status', 'failed')))
+        WHEN 1 THEN to_jsonb(jsonb_build_object('results', jsonb_build_array(jsonb_build_object('id', q.patch_id::text, 'status', 'failed')))::text)
+        ELSE to_jsonb('install failed: exit code 1'::text) END)
+    FROM (
+      SELECT dp.device_id, dp.org_id, dp.patch_id, ${pairHash} AS h,
+        CASE WHEN ${pairHash} % 2 = 0 THEN 'failed' ELSE 'completed' END AS status,
+        (now() AT TIME ZONE 'UTC') - make_interval(days => (${pairHash} % 29)::int, hours => (${pairHash} % 23)::int) AS at
+      FROM device_patches dp WHERE dp.status = 'pending' AND dp.org_id IN ${orgs}
+    ) q WHERE q.h % 100 = 1
+  `);
+  await query(sql`
+    INSERT INTO device_workloads (device_id, org_id, runtime, kind, workload_id, name, state, image_repository, image_tag, upstream_status)
+    SELECT d.id, d.org_id, 'docker', 'container', 'bench-' || d.id || '-' || k, 'bench-' || k, 'running',
+      'library/bench-' || k, 'latest', (ARRAY['behind', 'current', 'pending'])[((abs(hashtext(d.id::text)::bigint) + k) % 3)::int + 1]
+    FROM devices d CROSS JOIN generate_series(1, 3) k
+    WHERE d.org_id IN ${orgs} AND abs(hashtext(d.id::text)::bigint) % 10 = 0
+  `);
+
+  const counts = requireFirst(await query<Record<string, string>>(sql`
+    SELECT
+      (SELECT count(*) FROM patches WHERE external_id LIKE ${`${TAG}:%`})::text AS patches,
+      (SELECT count(*) FROM device_patches WHERE org_id IN ${orgs})::text AS device_patches,
+      (SELECT count(*) FROM patch_approvals WHERE partner_id = ${partnerId}::uuid)::text AS approvals,
+      (SELECT count(*) FROM patch_job_results r JOIN patch_jobs j ON j.id = r.job_id WHERE j.org_id IN ${orgs})::text AS job_results,
+      (SELECT count(*) FROM device_commands WHERE submitted_org_id IN ${orgs} AND type = 'install_patches')::text AS commands,
+      (SELECT count(*) FROM device_workloads WHERE org_id IN ${orgs})::text AS workloads
+  `));
+  console.log(`[${TAG}] seeded patch fixture: ${counts.patches} patches, ${counts.device_patches} device_patches, `
+    + `${counts.approvals} approvals (ring ${ring.id}), ${counts.job_results} job results, ${counts.commands} install commands, `
+    + `${counts.workloads} workloads`);
+  return ring.id;
 }
 
 function partnerActor(fleet: Fleet): Actor {
@@ -258,6 +403,31 @@ async function cleanup(partnerId?: string): Promise<void> {
   `);
   // The cascade helper owns its contexts: NEVER wrap it in one.
   for (const partner of partners) await cascadeDeletePartner(partner.id, '00000000-0000-0000-0000-000000000000');
+  // `patches` is a global table: the partner cascade does not reach it. Its approvals,
+  // device_patches and job results went with the partner and its orgs.
+  await query(sql`DELETE FROM patches WHERE external_id LIKE ${`${TAG}:%`}`);
+}
+
+/** O1b: class `all` first and last page, and targets resolution for run-script over the 3,000-device org. */
+async function runClassCases(fleet: Fleet, rows: DeviceListCaseRow[]): Promise<NonNullable<DeviceListBenchmarkResults['classesP95Ms']>> {
+  const partner = partnerActor(fleet);
+  const T = DEVICE_LIST_BENCHMARK_TARGETS.classesP95MsMax;
+  const all = base({ class: 'all' });
+  const first = await run(partner, all) as { pagination: { total: number } };
+  const lastPage = Math.max(1, Math.ceil(first.pagination.total / 50));
+  const firstPage = await measure(() => run(partner, all));
+  rows.push(row("class 'all', page 1", firstPage, `p95 <= ${T.classAllFirstPage} ms`));
+  const last = await measure(() => run(partner, { ...all, page: lastPage }));
+  rows.push(row("class 'all', last page", last, `p95 <= ${T.classAllLastPage} ms`));
+  const targetsQuery = base({ scope: { orgIds: [fleet.largeOrgId] } });
+  const targets = await measure(() => withDbAccessContext(partner.context, () =>
+    resolveMatchingTargets(partner.auth, partner.permissions, { query: targetsQuery, excluded: [], action: 'run-script' })));
+  rows.push(row('targets, run-script, 3,000 matching', targets, `p95 <= ${T.targetsRunScript} ms`));
+  return {
+    classAllFirstPage: percentile(firstPage.samples, 95),
+    classAllLastPage: percentile(last.samples, 95),
+    targetsRunScript: percentile(targets.samples, 95),
+  };
 }
 
 async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; results: DeviceListBenchmarkResults }> {
@@ -290,6 +460,31 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
   })));
   rows.push(row('software projection, three-condition filter, version sort', projection,
     `p95 <= ${T.latencyP95MsMax.softwareProjection} ms`));
+  const ringId = fleet.ringId;
+  if (!ringId) throw new Error('patch fixture not seeded: ringId missing');
+  // A case that hits the list query timeout is a miss, not a crash: p95 null, row says timeout.
+  const timedCase = async (name: string, budgetMs: number, work: () => Promise<unknown>): Promise<number | null> => {
+    try {
+      const m = await measure(work);
+      rows.push(row(name, m, `p95 <= ${budgetMs} ms`));
+      return p95(m);
+    } catch (error) {
+      if (error instanceof DeviceListQueryError && error.errorCode === 'LIST_QUERY_TIMEOUT') {
+        rows.push({ name, p50: 0, p95: 0, max: 0, statements: null, bytes: 0, target: `timeout (p95 <= ${budgetMs} ms)` });
+        return null;
+      }
+      throw error;
+    }
+  };
+  const patchInclude = [{ name: 'patch', args: {} }];
+  const patchSorted = await timedCase('patch projection, attention sort, page 1', T.latencyP95MsMax.patchProjectionSorted,
+    () => run(partner, base({ include: patchInclude, sort: { key: 'patch.attention', dir: 'desc' } } as Partial<Input>)));
+  const patchFailed = await timedCase('patch.failed > 0 with the count', T.latencyP95MsMax.patchFailedFilterWithCount,
+    () => run(partner, base({ include: patchInclude, filter: { operator: 'AND', conditions: [
+      { field: 'patch.failed', operator: 'greaterThan', value: 0 }] } } as unknown as Partial<Input>)));
+  const patchRing = await timedCase('site-restricted org user, ring, compliant = false', T.latencyP95MsMax.patchRingSiteRestricted,
+    () => run(siteUser, base({ include: [{ name: 'patch', args: { ringId } }], filter: { operator: 'AND', conditions: [
+      { field: 'patch.compliant', operator: 'equals', value: false }] } } as unknown as Partial<Input>)));
   rows.push({ name: 'response size, page of 50', p50: 0, p95: 0, max: 0, statements: null, bytes: firstPage.bytes,
     target: `bytes <= ${T.responseBytesMax}` });
 
@@ -311,6 +506,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
         allOrgsFirstPage: p95(firstPage), allOrgsLastPage: p95(last), filterSoftware: p95(software),
         filterSiteRestricted: p95(restricted), filterCustom: p95(custom), countOnly: p95(countOnly),
         search: p95(search), concurrentFilter: p95(concurrent), softwareProjection: p95(projection),
+        patchProjectionSorted: patchSorted, patchFailedFilterWithCount: patchFailed, patchRingSiteRestricted: patchRing,
       },
       sortP95Ms,
       responseBytes: firstPage.bytes,
@@ -330,10 +526,12 @@ async function main(): Promise<void> {
   if (existing.length) throw new Error('benchmark fixture already present; use --cleanup first');
   const runPartnerId = randomUUID();
   try {
-    console.log(`[${TAG}] seeding 300 orgs, 10000 devices, ${10_000 * SOFTWARE_PER_DEVICE} inventory rows`);
+    console.log(`[${TAG}] seeding 300 orgs, 10000 devices, ${10_000 * SOFTWARE_PER_DEVICE} inventory rows, ${10_000 * PATCHES_PER_DEVICE} device_patches rows`);
     const fleet = await seedDeviceListFixture(runPartnerId);
+    fleet.ringId = await seedPatchFixtures(fleet);
     if (options.classes) await seedClassFixtures(fleet);
     const { rows, results } = await runCases(fleet);
+    if (options.classes) results.classesP95Ms = await runClassCases(fleet, rows);
     console.log(formatDeviceListReport(rows));
     const verdict = evaluateDeviceListBenchmark(results);
     if (!verdict.pass) { console.error(verdict.misses.join('\n')); process.exitCode = 1; }

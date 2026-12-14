@@ -134,6 +134,7 @@ vi.mock('../../db', () => ({
       // the bytea `data` column (spec D10).
       ...(lastSelectColumns.push(cols) ? {} : {}),
       from: vi.fn(() => ({
+        innerJoin: vi.fn().mockReturnThis(),
         leftJoin: vi.fn(() => ({
           leftJoin: vi.fn(() => ({
             leftJoin: vi.fn(() => ({
@@ -2484,6 +2485,18 @@ describe('GET /tickets/:id comment attachments (W08 #3902)', () => {
   }
 
   beforeEach(() => { vi.clearAllMocks(); resetAuth(); lastSelectColumns.length = 0; });
+
+  it.each(['technician', 'form'])('projects comment provenance and the %s starter', async entryPoint => {
+    const startedBy = entryPoint === 'technician' ? { name: 'Sam' } : null;
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[T, { block: { entryPoint, startedBy }, folded: false }]]));
+    const comment = { id: 'c-1', ticketId: T, channel: 'email', authorRole: 'requester' };
+    rigDetail([comment], []);
+    const res = await makeApp().request(`/tickets/${T}`);
+    expect((await res.json()).data).toMatchObject({ assist: { entryPoint, startedBy }, comments: [comment] });
+    expect(lastSelectColumns).toContainEqual(expect.objectContaining({
+      channel: expect.anything(), authorRole: expect.anything(),
+    }));
+  });
 
   it('groups attachments onto their parent comment', async () => {
     rigDetail(

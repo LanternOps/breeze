@@ -123,6 +123,7 @@ function discovered(): string[] {
 
 /** What a human sees (listings, reports, read models, billing counts). */
 const VISIBILITY_MODULES: Record<string, string> = {
+  'services/deviceListQuery/classes.ts': 'POST /devices/query (#13852 W3a1): the class union page and the class counts; the agent branch takes its WHERE from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry) through run.ts, so Quick Support and parked devices are never listed or counted',
   'services/deviceListQuery/run.ts': 'POST /devices/query (#13852): the device list page and total; every statement takes its WHERE from services/deviceListQuery/scope.ts, a FANOUT_MODULES entry, so Quick Support and parked devices are never listed',
   'services/aiToolsExportShared.ts': 'read model: export_dataset device set — reads only devices already frozen into an analysis run frame, under the caller ceiling; selects no fan-out targets',
   'services/aiToolsExportDatasets/customFields.ts': 'read model: custom_fields export — pages the custom field values of devices exportDeviceSet already resolved in the run org; selects no fan-out targets',
@@ -241,6 +242,7 @@ function exemptByPattern(file: string): boolean {
 const EXEMPT: Record<string, string> = {
   'services/alertSweepScope.ts': 'alert sweep chunk read (#13616): narrows the device ids processEvaluateAll already selected with notParkedDeviceCondition; selects no targets of its own',
   'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',
+  'services/assistRequests/recipients.ts': 'request path (#13964): joins the ONE device a technician opened (route-checked org and site) to the Breeze Assist credentials bound to its current install, to list who can receive a chat; selects no work targets and dispatches nothing. A parked device lists no one: agentAuth refuses its credential mint (assist-credentials is not a parked-allowed path) and helperAuth refuses its sessions, so no credential exists in the holding org, and credentials are matched by org.',
   'services/contacts/import.ts': 'contact import: leaves Breeze-managed orgs out of its org snapshot (notHiddenOrgType); reads no devices',
   'services/pax8CompanyMapping.ts': 'Pax8 company mapping pre-check: refuses a Breeze-managed target org (isHiddenOrgType); reads no devices',
   'services/portalDomainVerification/service.ts': 'customer domain verification: a domain on a Breeze-managed org resolves to no org (notInHiddenOrgCondition); reads no devices',
@@ -311,6 +313,7 @@ const EXEMPT: Record<string, string> = {
   'services/automationTargetValidation.ts': 'write-time validation of an automation target config: reads device_groups/devices ids only to check they sit in the owner org; selects no targets and dispatches nothing',
   'services/automationRunTargetIncarnations.ts': "reads install_incarnation of the devices a run row already names, inside the statement that writes that row; selects no targets and dispatches nothing. The run's targets are chosen and admitted by services/automationRuntime.ts",
   'services/automationTriggerAlert.ts': "reads the one alert a managed automation's trigger event names, joined to the device that event names, to check it is still open in that device's current org; selects no targets and dispatches nothing. Holding-org events are dropped at the event fan-out (jobs/automationWorker.ts), a device never enters a holding org after enrollment, and run admission leaves holding orgs out of every owner set (services/automationRuntime.ts)",
+  'services/deviceListQuery/targets.ts': "request path (#13852 W3a1): resolves a device list 'select all matching' selection to the ids one bulk action may run on. Every agent row comes from the list's compiled WHERE (run.ts compileDeviceListQuery), which takes services/deviceListQuery/scope.ts, a FANOUT_MODULES entry, so a parked or Quick Support device is never a target; the bulk endpoint then applies its own admission",
   'services/scriptRunTargets.ts': "request path: resolves a script run's saved device groups. Organization groups (the holding org has none) go through the shared resolver, which keeps eq(devices.orgId, groupOrgId) on every query; a partner user's own partner groups go through services/partnerGroupTargets.ts, a FANOUT_MODULES entry. The resulting run goes through executeScriptOnDevices admission, and command delivery refuses parked devices",
   'services/assetPlacement.ts': 'resolves placement authority by joining the ONE device already linked to a discovered asset (by id, within the asset org); selects no targets',
   'services/autopay/enrollmentLifecycle.ts': 'org payment lifecycle rejects hidden orgs; never reads devices or dispatches device work',

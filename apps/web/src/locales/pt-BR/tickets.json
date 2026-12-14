@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "Conta do sistema operacional",
+    "closeLive": "Sair da sessão ao vivo e fechar “Resposta ao chamado”?",
+    "live": "Ao vivo",
+    "notifyHolder": "A pessoa será avisada.",
+    "stillLive": "Você ainda está ao vivo em <ticket/>.",
+    "otherTicket": "outro chamado",
+    "leaveThere": "Sair da sessão ao vivo nesse chamado",
+    "newTicket": "o novo chamado",
+    "closed": "Este chamado está fechado.",
+    "merged": "Este chamado foi mesclado com outro.",
+    "continued": "A conversa continuou em outro chamado.",
+    "noPermission": "Você não tem mais acesso a este chamado.",
+    "putAway": "Ocultar",
+    "loadFailed": "Não foi possível carregar este chamado.",
+    "viaAssist": "pelo Breeze Assist",
+    "open": "Abrir chamado",
+    "attachAgain": "O upload de alguns arquivos não foi concluído. Anexe-os novamente antes de enviar a resposta."
+  },
   "source": {
     "portal": "Pelo portal",
     "email": "Por e-mail",
@@ -133,6 +152,9 @@
     }
   },
   "ticketComposer": {
+    "pendingSend": "Enviando…",
+    "failedSend": "Não enviado: {{error}}",
+    "dismissSend": "Dispensar",
     "reply": "Responder",
     "internalNote": "Nota interna",
     "internalBanner": "Interno: não visível para o solicitante",
@@ -171,6 +193,7 @@
     }
   },
   "ticketFeed": {
+    "showEarlier": "Mostrar mensagens anteriores",
     "aiReplyBadge": "Assistente de IA",
     "aiReplyApprovedBy": "aprovado por {{name}}",
     "empty": "Nenhuma atividade ainda.",
@@ -747,9 +770,17 @@
       "open": "Abrir {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Manter a resposta aberta",
+      "held": "{{name}} está ao vivo",
+      "takeOver": "Assumir a sessão ao vivo",
+      "confirmTakeOver": "Assumir a sessão ao vivo de {{name}}?",
+      "elsewhere": "Você está ao vivo em {{number}}.",
+      "elsewhereUnknown": "Você está ao vivo em outro chamado.",
+      "switchHere": "Sair de lá e entrar aqui",
+      "continueHere": "Continuar ao vivo aqui",
       "join": "Entrar ao vivo",
       "joining": "Entrando…",
-      "leave": "Sair",
+      "leave": "Sair da sessão ao vivo",
       "status": "Você está ao vivo com {{name}}. Suas respostas públicas aparecem no Assist imediatamente.",
       "statusUnnamed": "Você está ao vivo. Suas respostas públicas aparecem no Assist imediatamente.",
       "internalNote": "Notas internas permanecem internas.",
@@ -770,6 +801,10 @@
         "unavailable": "Você não está mais ao vivo: a presença ao vivo não está disponível no momento. Entre novamente em instantes.",
         "connection": "Você não está mais ao vivo: a conexão com o Breeze foi perdida. Entre novamente quando ela voltar.",
         "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo.",
+        "presence_moved": "Você continuou ao vivo em outro dispositivo.",
+        "scope_changed": "Você não está mais ao vivo porque mudou de organização.",
+        "ticket_merged": "Você não está mais ao vivo porque este chamado foi mesclado com outro.",
+        "ticket_continued": "Você não está mais ao vivo porque a conversa foi movida para outro chamado.",
         "presence_taken": "{{name}} entrou ao vivo. Você não está mais ao vivo."
       }
     }

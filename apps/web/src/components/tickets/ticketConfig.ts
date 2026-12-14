@@ -61,7 +61,8 @@ export interface TicketSummary {
  *  the hostname and the contact hint are requester-supplied or device-attested
  *  text: render them as text only. */
 export interface TicketAssistInfo {
-  entryPoint: 'form' | 'chat';
+  entryPoint: 'form' | 'chat' | 'technician';
+  live?: { name: string; self: boolean } | null;
   wantsPerson: boolean;
   blocking: boolean;
   ownerDisplayName: string | null;

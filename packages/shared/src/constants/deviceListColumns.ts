@@ -52,6 +52,74 @@ export const DEVICE_LIST_COLUMN_IDS = [
 
 export type DeviceListColumnId = (typeof DEVICE_LIST_COLUMN_IDS)[number];
 
+/**
+ * The column labels: the Column chooser's, and the CSV header text (stable
+ * English, not the translated table headers, so a file diffs and scripts the
+ * same in every locale).
+ */
+export const DEVICE_LIST_COLUMN_LABELS: Readonly<Record<DeviceListColumnId, string>> = {
+  hostname: 'Device',
+  class: 'Class',
+  type: 'Type',
+  organization: 'Organization',
+  site: 'Site',
+  os: 'OS',
+  osVersion: 'OS Version',
+  osBuild: 'OS Build',
+  architecture: 'Architecture',
+  role: 'Role',
+  isHeadless: 'Headless',
+  status: 'Status',
+  attention: 'Attention',
+  pendingReboot: 'Pending Reboot',
+  cpu: 'CPU %',
+  ram: 'RAM %',
+  power: 'Power',
+  cpuModel: 'CPU Model',
+  cores: 'Cores',
+  ramTotal: 'RAM',
+  diskTotal: 'Disk',
+  diskUsage: 'Disk Usage',
+  lastSeen: 'Last Seen',
+  agentVersion: 'Agent Version',
+  watchdogVersion: 'Watchdog Version',
+  helperVersion: 'Assist version',
+  serverUrl: 'Server',
+  wanIp: 'WAN IP',
+  lanIp: 'LAN IP',
+  tags: 'Tags',
+  lastUser: 'Last User',
+  uptime: 'Uptime',
+  enrolled: 'Enrolled',
+  desktopAccess: 'Desktop Access',
+  reliability: 'Reliability',
+  hardwareHealth: 'Hardware',
+  vpn: 'VPN',
+  serial: 'Serial',
+  productSku: 'Product Number',
+  hardwareModel: 'Model',
+  warranty: 'Warranty Ends',
+  assetTag: 'Asset Tag',
+  location: 'Location',
+  source: 'Source',
+};
+
+/**
+ * CSV header text where it differs from the label: a numeric cell is a bare
+ * number (MB, GB, seconds, percent), so its unit goes in the header.
+ */
+export const DEVICE_LIST_EXPORT_HEADER_OVERRIDES: Readonly<Partial<Record<DeviceListColumnId, string>>> = {
+  ramTotal: 'RAM (MB)',
+  diskTotal: 'Disk (GB)',
+  uptime: 'Uptime (s)',
+  power: 'Power (%)',
+};
+
+/** A column's CSV header text. */
+export function deviceListExportHeader(column: DeviceListColumnId): string {
+  return DEVICE_LIST_EXPORT_HEADER_OVERRIDES[column] ?? DEVICE_LIST_COLUMN_LABELS[column];
+}
+
 /** Columns the server cannot order by today. */
 type LostSortColumnId = 'attention' | 'diskUsage' | 'vpn';
 
@@ -113,12 +181,26 @@ export const DEVICE_LIST_SORT_KEYS: readonly DeviceListColumnSortKey[] = DEVICE_
 );
 
 /**
- * Sort keys a projection adds when the request includes it
- * (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
+ * Sort keys a projection (`software`, `patch`) adds when the request includes
+ * it (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
  * projection is not included. Not column ids: the column belongs to the page
  * that mounts the projection.
  */
-export const DEVICE_LIST_PROJECTION_SORT_KEYS = ['software.app.version'] as const;
+export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
+  'software.app.version',
+  'patch.attention',
+  'patch.pending',
+  'patch.critical',
+  'patch.failed',
+  'patch.approved',
+  'patch.awaitingApproval',
+  'patch.os',
+  'patch.thirdParty',
+  'patch.staleImages',
+  'patch.lastActivity',
+  'patch.lastInstalledAt',
+  'patch.lastScannedAt',
+] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
 
 export type DeviceListSortKey = DeviceListColumnSortKey | DeviceListProjectionSortKey | `custom.${string}`;

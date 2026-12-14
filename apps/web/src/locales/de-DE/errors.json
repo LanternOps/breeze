@@ -60,6 +60,7 @@
   "INVALID_LIST_QUERY": "Die Listenanfrage ist ungültig.",
   "LIST_QUERY_TIMEOUT": "Das Laden der Liste hat zu lange gedauert. Grenzen Sie den Filter ein oder versuchen Sie es erneut.",
   "DEVICE_GROUP_NOT_FOUND": "Gerätegruppe nicht gefunden.",
+  "PATCH_RING_NOT_FOUND": "Update-Ring nicht gefunden.",
   "EXPORT_TOO_LARGE": "Zu viele Zeilen für den Export. Grenzen Sie den Filter auf 10.000 Zeilen oder weniger ein.",
   "TRIGGER_LIMIT": "Diese Automatisierung hat mehr Auslöser, als sie haben kann. Entfernen Sie einen und speichern Sie erneut.",
   "TRIGGER_INVALID": "Ein Auslöser oder die Ruhezeit ist ungültig. Prüfen Sie den Zeitplan oder das Ereignis und speichern Sie erneut.",

@@ -144,8 +144,13 @@ export const softwareProjection: DeviceListProjection = {
     versions: sql`${alias}.versions`,
     lastSeen: sql`${alias}.last_seen`,
   },
+  empty: Object.freeze({ installed: false, versions: [], lastSeen: null }),
   sortKeys: {
     'software.app.version': sql`${alias}.version_key`,
+  },
+  sortKeyTypes: {
+    // `softwareVersionKeySql`: the numeric parts as numeric[].
+    'software.app.version': 'numeric[]',
   },
   filterFields: {
     'software.app.version': {

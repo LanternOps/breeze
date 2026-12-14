@@ -342,6 +342,7 @@ apps/api/src/db/schema/remoteSessionEndReason.test.ts
 apps/api/src/db/schema/reports.test.ts
 apps/api/src/db/schema/scripts.test.ts
 apps/api/src/db/schema/ticketAttachments.artifact.test.ts
+apps/api/src/db/schema/ticketEnums.test.ts
 apps/api/src/db/schema/ticketOutbox.test.ts
 apps/api/src/db/securityAgentStatusVendorBitdefender.migration.test.ts
 apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts
@@ -610,6 +611,7 @@ apps/api/src/services/deviceGroupRuleValues.test.ts
 apps/api/src/services/deviceGroupSave.conversionEntry.test.ts
 apps/api/src/services/deviceHardwareColumns.test.ts
 apps/api/src/services/deviceInstallBoundary/orgMoveParity.test.ts
+apps/api/src/services/deviceListQuery/export.parity.test.ts
 apps/api/src/services/deviceNoteWriteCallers.contract.test.ts
 apps/api/src/services/diagnosticAccess/classification.test.ts
 apps/api/src/services/diagnosticAccess/interop.test.ts
@@ -833,6 +835,7 @@ apps/web/src/components/topology/topologyFetchGuard.test.ts
 apps/web/src/components/topology/topologyImports.test.ts
 apps/web/src/components/webhooks/webhookCopyLocales.test.ts
 apps/web/src/layouts/dashboardScrollContainer.test.ts
+apps/web/src/layouts/dockShellMount.test.ts
 apps/web/src/layouts/monacoThemePersist.test.ts
 apps/web/src/layouts/samePageHistoryScript.test.ts
 apps/web/src/layouts/themeBootstrap.test.ts
@@ -856,6 +859,8 @@ apps/web/src/lib/__tests__/no-fixed-inset-overlay.test.ts
 apps/web/src/lib/__tests__/no-handwritten-tablist.test.ts
 apps/web/src/lib/__tests__/no-hash-in-usestate.test.ts
 apps/web/src/lib/__tests__/no-locale-date-time.test.ts
+apps/web/src/lib/__tests__/no-new-device-tables.test.ts
+apps/web/src/lib/__tests__/no-new-fetch-all-devices.test.ts
 apps/web/src/lib/__tests__/no-orphan-pages.test.ts
 apps/web/src/lib/__tests__/no-silent-mutations.test.ts
 apps/web/src/lib/__tests__/no-translated-comparisons.test.ts

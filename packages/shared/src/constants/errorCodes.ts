@@ -90,6 +90,9 @@ export const ERROR_CODES = {
   // A device group named by a list scope or filter does not exist or is not
   // readable by the caller.
   DEVICE_GROUP_NOT_FOUND: 'DEVICE_GROUP_NOT_FOUND',
+  // An update ring named by a list query's `patch` projection does not exist
+  // or is not readable by the caller.
+  PATCH_RING_NOT_FOUND: 'PATCH_RING_NOT_FOUND',
   // An export matched more rows than the export cap allows.
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
   // A filter in a request holds more conditions, or nests deeper, than

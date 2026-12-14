@@ -1530,6 +1530,10 @@
       "remote_multi_monitor": {
         "name": "Seletor de tela (visualizador)",
         "description": "Escolha qual tela exibir no visualizador de área de trabalho remota."
+      },
+      "device_list_v2": {
+        "name": "Nova lista de dispositivos",
+        "description": "A lista da página Dispositivos que filtra, ordena e pagina no servidor."
       }
     }
   }

@@ -14,7 +14,10 @@ import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
 import { customFieldDefinitions, deviceCustomFieldValues, devices } from '../../db/schema';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
-import { idsOf, insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners } from './deviceListQuery.fixtures';
+import {
+  idsOf, insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, rowsOf, seedTwoPartners,
+} from './deviceListQuery.fixtures';
+import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -306,5 +309,273 @@ describe('POST /devices/query: JIT compilation never spends the statement budget
 
     expect(outcome.page).toMatchObject({ data: [{ id, disks: [], warrantyStatus: null }], pagination: { total: 1 } });
     expect(outcome.jit).toBe('off');
+  });
+});
+
+describe('POST /devices/query: network and manual asset classes (W3a1)', () => {
+  runDb("class 'all' pages agents, network assets and manual assets in one order with one total", async () => {
+    const f = await seedTwoPartners();
+    const agents = await insertDevices(Array.from({ length: 4 }, (_, i) => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: `mix-b${i}` })));
+    const network = await insertNetworkAssets(Array.from({ length: 4 }, (_, i) => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: `mix-a${i}` })));
+    const manual = await insertManualAssets(Array.from({ length: 4 }, (_, i) => ({ orgId: f.p1.orgB, siteId: f.p1.siteB1, name: `mix-c${i}` })));
+    const partner = await partnerCaller(f.p1.id);
+
+    const first = await rowsOf(await partner.post(listQuery({ class: 'all', pageSize: 10, page: 1 })));
+    const second = await rowsOf(await partner.post(listQuery({ class: 'all', pageSize: 10, page: 2 })));
+    expect(first.total).toBe(12);
+    expect(second.total).toBe(12);
+    expect(first.rowIds).toEqual([
+      ...network.map((id) => `network:${id}`),
+      ...agents.map((id) => `agent:${id}`),
+      ...manual.slice(0, 2).map((id) => `manual:${id}`),
+    ]);
+    expect(second.rowIds).toEqual(manual.slice(2).map((id) => `manual:${id}`));
+  });
+
+  runDb('row ids are class:id and unique, also when two classes share an id', async () => {
+    const f = await seedTwoPartners();
+    const shared = randomUUID();
+    await insertNetworkAssets([{ id: shared, orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertManualAssets([{ id: shared, orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    const res = await partner.post(listQuery({ class: 'all' }));
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{ rowId: string; id: string; class: string }> };
+    expect(body.data.map((row) => row.rowId).sort()).toEqual([`manual:${shared}`, `network:${shared}`]);
+    for (const row of body.data) expect(row.rowId).toBe(`${row.class}:${row.id}`);
+  });
+
+  runDb('network branch lists only approved, unlinked assets', async () => {
+    const f = await seedTwoPartners();
+    const [agent] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [approved] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertNetworkAssets([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, approvalStatus: 'pending' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, approvalStatus: 'dismissed' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, linkedDeviceId: agent },
+    ]);
+    const partner = await partnerCaller(f.p1.id);
+    expect(await rowsOf(await partner.post(listQuery({ class: 'network' })))).toMatchObject({ rowIds: [`network:${approved}`], total: 1 });
+  });
+
+  runDb('manual branch lists only non-retired, unlinked assets', async () => {
+    const f = await seedTwoPartners();
+    const [agent] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [asset] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, approvalStatus: 'pending' }]);
+    const [active] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertManualAssets([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, retiredAt: new Date() },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, linkedDeviceId: agent },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, linkedDiscoveredAssetId: asset },
+    ]);
+    const partner = await partnerCaller(f.p1.id);
+    expect(await rowsOf(await partner.post(listQuery({ class: 'manual' })))).toMatchObject({ rowIds: [`manual:${active}`], total: 1 });
+  });
+
+  runDb("classCounts are computed without the class and equal each branch's count", async () => {
+    const f = await seedTwoPartners();
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    const counts = { agent: 2, network: 3, manual: 1 };
+    for (const cls of ['agent', 'network', 'manual', 'all'] as const) {
+      const page = await rowsOf(await partner.post(listQuery({ class: cls })));
+      expect(page.classCounts, cls).toEqual(counts);
+      expect(page.total, cls).toBe(cls === 'all' ? 6 : counts[cls]);
+      expect(page.rowIds, cls).toHaveLength(page.total!);
+    }
+    // No total asked for, no counts.
+    const noTotal = await rowsOf(await partner.post(listQuery({ class: 'all', includeTotal: false })));
+    expect(noTotal).toMatchObject({ total: null, classCounts: undefined });
+  });
+
+  runDb("a condition on a field a class lacks fails that leaf, so an OR's other side still matches", async () => {
+    const f = await seedTwoPartners();
+    const [windows] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'plain-agent', osType: 'windows' }]);
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'plain-linux', osType: 'linux' }]);
+    const [printer] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'lobby-printer' }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'core-switch' }]);
+    const [labelled] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'spare-printer' }]);
+    const partner = await partnerCaller(f.p1.id);
+    const res = await partner.post(listQuery({
+      class: 'all',
+      filter: { operator: 'OR', conditions: [
+        { field: 'osType', operator: 'equals', value: 'windows' },
+        { field: 'hostname', operator: 'contains', value: 'printer' },
+      ] },
+    }));
+    const { rowIds, total } = await rowsOf(res);
+    expect(new Set(rowIds)).toEqual(new Set([`agent:${windows}`, `network:${printer}`, `manual:${labelled}`]));
+    expect(total).toBe(3);
+  });
+
+  runDb('a negated operator on a field a class lacks also fails (an absent field never matches)', async () => {
+    const f = await seedTwoPartners();
+    const [linux] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'linux' }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    for (const condition of [
+      { field: 'osType', operator: 'notEquals', value: 'macos' },
+      { field: 'osType', operator: 'notIn', value: ['macos'] },
+      { field: 'groupId', operator: 'notIn', value: [randomUUID()] },
+    ]) {
+      const res = await partner.post(listQuery({ class: 'all', filter: { operator: 'AND', conditions: [condition] } }));
+      if (condition.field === 'groupId') {
+        // A group id nobody can read is the 404 before any branch is read.
+        expect(res.status).toBe(404);
+        continue;
+      }
+      expect(await rowsOf(res), JSON.stringify(condition)).toMatchObject({ rowIds: [`agent:${linux}`], total: 1 });
+    }
+  });
+
+  runDb('a device group in scope or in a condition lists agent members only', async () => {
+    const f = await seedTwoPartners();
+    const [member] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [outsider] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [man] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [group] = await getTestDb().insert(deviceGroups).values({ orgId: f.p1.orgA, name: 'Class group' }).returning({ id: deviceGroups.id });
+    await getTestDb().insert(deviceGroupMemberships).values({ deviceId: member!, groupId: group!.id, orgId: f.p1.orgA });
+    const partner = await partnerCaller(f.p1.id);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'all', scope: { groupIds: [group!.id] } })))).rowIds).toEqual([`agent:${member}`]);
+    const excluded = await rowsOf(await partner.post(listQuery({
+      class: 'all', filter: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'notIn', value: [group!.id] }] },
+    })));
+    expect(new Set(excluded.rowIds)).toEqual(new Set([`agent:${outsider}`]));
+    expect(excluded.rowIds).not.toContain(`network:${net}`);
+    expect(excluded.rowIds).not.toContain(`manual:${man}`);
+  });
+
+  runDb('a single class queries only its branch', async () => {
+    const f = await seedTwoPartners();
+    const [agent] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [man] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'agent' })))).rowIds).toEqual([`agent:${agent}`]);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'network' })))).rowIds).toEqual([`network:${net}`]);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'manual' })))).rowIds).toEqual([`manual:${man}`]);
+  });
+
+  runDb("a sort key outside the common projection with class 'all' is 400; a class's own key sorts that class", async () => {
+    const f = await seedTwoPartners();
+    const [tagB, tagA] = await insertManualAssets([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, assetTag: 'B-2' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, assetTag: 'A-1' },
+    ]);
+    const partner = await partnerCaller(f.p1.id);
+    for (const key of ['cpu', 'assetTag', 'type', 'agentVersion']) {
+      const res = await partner.post(listQuery({ class: 'all', sort: { key, dir: 'asc' } }));
+      expect(res.status, key).toBe(400);
+      expect(await res.json(), key).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } });
+    }
+    expect((await partner.post(listQuery({ class: 'network', sort: { key: 'assetTag', dir: 'asc' } }))).status).toBe(400);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'manual', sort: { key: 'assetTag', dir: 'asc' } })))).rowIds)
+      .toEqual([`manual:${tagA}`, `manual:${tagB}`]);
+    for (const key of ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp']) {
+      expect((await partner.post(listQuery({ class: 'all', sort: { key, dir: 'desc' } }))).status, key).toBe(200);
+    }
+  });
+
+  runDb('lastSeen sorts across classes with blanks last in both directions; class ties break on class then id', async () => {
+    const f = await seedTwoPartners();
+    const [agent] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, lastSeenAt: new Date('2026-01-01T00:00:00Z') }]);
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, lastSeenAt: new Date('2026-06-01T00:00:00Z') }]);
+    const [man] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'all', sort: { key: 'lastSeen', dir: 'asc' } })))).rowIds)
+      .toEqual([`agent:${agent}`, `network:${net}`, `manual:${man}`]);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'all', sort: { key: 'lastSeen', dir: 'desc' } })))).rowIds)
+      .toEqual([`network:${net}`, `agent:${agent}`, `manual:${man}`]);
+    expect((await rowsOf(await partner.post(listQuery({ class: 'all', sort: { key: 'class', dir: 'asc' } })))).rowIds)
+      .toEqual([`agent:${agent}`, `manual:${man}`, `network:${net}`]);
+  });
+
+  runDb('network and manual rows carry their own fields; network status is the asset reachability', async () => {
+    const f = await seedTwoPartners();
+    const observed = new Date(Date.now() - 60_000);
+    const [net] = await insertNetworkAssets([{
+      orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'printer-host', label: 'Lobby printer', ipAddress: '10.200.0.7',
+      macAddress: 'aa:bb:cc:dd:ee:ff', manufacturer: 'Acme', model: 'P-1', source: 'scan', tags: ['floor-1'],
+      isOnline: true, statusObservedAt: observed, statusSource: 'scan', lastSeenAt: observed,
+    }]);
+    const [man] = await insertManualAssets([{
+      orgId: f.p1.orgB, siteId: f.p1.siteB1, name: 'Spare laptop', serialNumber: 'SN-1', assetTag: 'TAG-1', location: 'Store room',
+      manufacturer: 'Acme', model: 'L-1', tags: ['spare'],
+    }]);
+    const partner = await partnerCaller(f.p1.id);
+    const res = await partner.post(listQuery({ class: 'all' }));
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<Record<string, unknown>> };
+    const network = body.data.find((row) => row.id === net)!;
+    const manual = body.data.find((row) => row.id === man)!;
+    expect(network).toMatchObject({
+      rowId: `network:${net}`, class: 'network', orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'Lobby printer',
+      displayName: 'Lobby printer', status: 'online', lanIp: '10.200.0.7', wanIp: null, macAddress: 'aa:bb:cc:dd:ee:ff',
+      manufacturer: 'Acme', model: 'P-1', source: 'scan', assetType: 'printer', tags: ['floor-1'], agentId: null, os: null,
+    });
+    expect(network.orgName).toEqual(expect.any(String));
+    expect(network.lastSeenAt).toBe(observed.toISOString());
+    expect(manual).toMatchObject({
+      rowId: `manual:${man}`, class: 'manual', hostname: 'Spare laptop', displayName: 'Spare laptop', status: 'unknown',
+      serialNumber: 'SN-1', assetTag: 'TAG-1', location: 'Store room', manufacturer: 'Acme', model: 'L-1', tags: ['spare'],
+      lastSeenAt: null, lanIp: null,
+    });
+    expect(manual.siteName).toEqual(expect.any(String));
+  });
+
+  runDb('search matches each class on its own identity fields', async () => {
+    const f = await seedTwoPartners();
+    const [agent] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'needle-agent' }]);
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: null, label: 'Needle router', source: 'scan' }]);
+    const [man] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'box', assetTag: 'NEEDLE-9' }]);
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'haystack' }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'haystack' }]);
+    const partner = await partnerCaller(f.p1.id);
+    const { rowIds } = await rowsOf(await partner.post(listQuery({ class: 'all', search: 'needle' })));
+    expect(new Set(rowIds)).toEqual(new Set([`agent:${agent}`, `network:${net}`, `manual:${man}`]));
+    // `%` and `_` are literal.
+    expect((await rowsOf(await partner.post(listQuery({ class: 'all', search: 'ne%le' })))).rowIds).toEqual([]);
+  });
+
+  runDb('organization and site scoping apply inside the network and manual branches', async () => {
+    const f = await seedTwoPartners();
+    const [netA1] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [netA2] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2 }]);
+    const [manA1] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [manB1] = await insertManualAssets([{ orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
+    const [foreignNet] = await insertNetworkAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'web-foreign' }]);
+    const [foreignMan] = await insertManualAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, name: 'web-foreign' }]);
+
+    const partner = await partnerCaller(f.p1.id);
+    const all = await rowsOf(await partner.post(listQuery({ class: 'all' })));
+    expect(new Set(all.rowIds)).toEqual(new Set([`network:${netA1}`, `network:${netA2}`, `manual:${manA1}`, `manual:${manB1}`]));
+    expect(all.classCounts).toEqual({ agent: 0, network: 2, manual: 2 });
+    for (const body of [listQuery({ class: 'all', search: 'web' }), listQuery({ class: 'all', sort: { key: 'organization', dir: 'desc' } })]) {
+      const { rowIds } = await rowsOf(await partner.post(body));
+      expect(rowIds).not.toContain(`network:${foreignNet}`);
+      expect(rowIds).not.toContain(`manual:${foreignMan}`);
+    }
+    expect((await partner.post(listQuery({ class: 'network', scope: { orgIds: [f.p2.orgC] } }))).status).toBe(403);
+    expect(new Set((await rowsOf(await partner.post(listQuery({ class: 'all', scope: { orgIds: [f.p1.orgB] } })))).rowIds))
+      .toEqual(new Set([`manual:${manB1}`]));
+    expect(new Set((await rowsOf(await partner.post(listQuery({ class: 'all', scope: { siteIds: [f.p1.siteA2] } })))).rowIds))
+      .toEqual(new Set([`network:${netA2}`]));
+
+    const orgUser = await orgCaller(f.p1.id, f.p1.orgA);
+    expect(new Set((await rowsOf(await orgUser.post(listQuery({ class: 'all' })))).rowIds))
+      .toEqual(new Set([`network:${netA1}`, `network:${netA2}`, `manual:${manA1}`]));
+
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const restricted = await rowsOf(await siteUser.post(listQuery({ class: 'all' })));
+    expect(new Set(restricted.rowIds)).toEqual(new Set([`network:${netA1}`, `manual:${manA1}`]));
+    expect(restricted.classCounts).toEqual({ agent: 0, network: 1, manual: 1 });
+    expect((await siteUser.post(listQuery({ class: 'manual', scope: { siteIds: [f.p1.siteA2] } }))).status).toBe(403);
+
+    const noSites = await orgCaller(f.p1.id, f.p1.orgA, []);
+    expect(await rowsOf(await noSites.post(listQuery({ class: 'all' })))).toMatchObject({ rowIds: [], total: 0, classCounts: { agent: 0, network: 0, manual: 0 } });
   });
 });

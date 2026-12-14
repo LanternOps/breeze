@@ -1530,6 +1530,10 @@
       "remote_multi_monitor": {
         "name": "Bildschirmauswahl (Viewer)",
         "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
+      },
+      "device_list_v2": {
+        "name": "Neue Geräteliste",
+        "description": "Die Liste der Geräteseite, die auf dem Server filtert, sortiert und blättert."
       }
     }
   }

@@ -41,7 +41,7 @@ describe('ticket_comments.sender_contact_id', () => {
   runDb('an emailed comment keeps the contact stamp it was written with', async () => {
     const s = await scenario();
     const { commentId } = await withSystemDbAccessContext(() => insertEmailAuthoredComment({
-      ticketId: s.ticket.id, senderContactId: s.contact.id, authorName: 'Jane', content: 'Still broken', emitEvent: false,
+      ticketId: s.ticket.id, authorRole: 'participant', senderContactId: s.contact.id, authorName: 'Jane', content: 'Still broken', emitEvent: false,
     }));
     expect(await commentRow(commentId)).toMatchObject({ senderContactId: s.contact.id, authorType: 'email', isPublic: true });
   });
@@ -49,7 +49,7 @@ describe('ticket_comments.sender_contact_id', () => {
   runDb('an emailed comment with no stamp stores null', async () => {
     const s = await scenario();
     const { commentId } = await withSystemDbAccessContext(() => insertEmailAuthoredComment({
-      ticketId: s.ticket.id, authorName: 'Jane', content: 'Still broken', emitEvent: false,
+      ticketId: s.ticket.id, authorRole: 'participant', authorName: 'Jane', content: 'Still broken', emitEvent: false,
     }));
     expect((await commentRow(commentId))!.senderContactId).toBeNull();
   });
@@ -57,7 +57,7 @@ describe('ticket_comments.sender_contact_id', () => {
   runDb('deleting the contact nulls the stamp and keeps the comment', async () => {
     const s = await scenario();
     const { commentId } = await withSystemDbAccessContext(() => insertEmailAuthoredComment({
-      ticketId: s.ticket.id, senderContactId: s.contact.id, authorName: 'Jane', content: 'Still broken', emitEvent: false,
+      ticketId: s.ticket.id, authorRole: 'participant', senderContactId: s.contact.id, authorName: 'Jane', content: 'Still broken', emitEvent: false,
     }));
     await withSystemDbAccessContext(async () => {
       // The ticket's own requester reference would block the delete otherwise.
@@ -73,7 +73,7 @@ describe('ticket_comments.sender_contact_id', () => {
   runDb('a stamp that names no contact is refused by the FK', async () => {
     const s = await scenario();
     await expect(withSystemDbAccessContext(() => insertEmailAuthoredComment({
-      ticketId: s.ticket.id, senderContactId: randomUUID(), authorName: 'Jane', content: 'x', emitEvent: false,
+      ticketId: s.ticket.id, authorRole: 'participant', senderContactId: randomUUID(), authorName: 'Jane', content: 'x', emitEvent: false,
     }))).rejects.toThrow();
   });
 });

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne
 import { nanoid } from 'nanoid';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { matchContactByEmail } from './contacts/crud';
-import { auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
+import { assistRequests, auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
 import { serviceDeliverableOccurrences } from '../db/schema/serviceDeliverables';
 import { allocateInternalTicketNumber } from './ticketNumbers';
 import { emitTicketEvent } from './ticketEvents';
@@ -266,10 +266,13 @@ export function actorEventIdentity(actor: TicketActor): { actorUserId: string | 
  *
  * A `'system'` actor keeps the `'user'` origin default on purpose: the inbound
  * reopen writes its status-change feed row in the same transaction (same
- * `created_at`) as the customer's comment, and a non-'user' row would count as
- * agent activity in the helpdesk loop guard
- * (`humanCommentIsNewerThanAgentActivity`, strict `>`) and suppress the
- * helpdesk agent's reply to that customer comment. A service principal has no
+ * `created_at`) as the customer's comment, and before #13952 any non-'user'
+ * row counted as agent activity in the helpdesk loop guard
+ * (`humanCommentIsNewerThanAgentActivity`, strict `>`) and would have
+ * suppressed the helpdesk agent's reply to that customer comment. Since
+ * #13952 the guard also ignores a run-less 'system' row, so that coupling no
+ * longer forces the choice; the 'user' origin is kept so this change stays
+ * scoped to the guard. A service principal has no
  * such coupling and IS tagged — suppressing the helpdesk agent after an
  * external system's write is the intended fail-closed default.
  */
@@ -293,6 +296,16 @@ export function actorAuthorFields(actor: TicketActor): {
       return { userId: null, authorName: actor.name ?? null, authorType: 'internal', originPrincipalKind: 'user', originPrincipalId: null };
     case 'service_principal':
       return { userId: null, authorName: actor.name, authorType: 'internal', originPrincipalKind: 'service_principal', originPrincipalId: actor.principalId };
+  }
+}
+
+function actorCommentRole(actor: TicketActor) {
+  switch (actor.kind) {
+    case 'ai_agent': return 'ai_assistant';
+    case 'system': return 'system';
+    case 'portal_user': return 'participant';
+    case 'user':
+    case 'service_principal': return 'technician';
   }
 }
 
@@ -599,6 +612,7 @@ export async function addCallerVerificationSystemComment(input: {
     return;
   }
   const [comment] = await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId: ticket.id,
     userId: null,
     portalUserId: null,
@@ -754,6 +768,7 @@ export async function revalidateTicketAssignee(
   if (!updated) throw new TicketServiceError('Ticket was modified concurrently', 409, 'CONCURRENT_MODIFICATION');
   const audit = actorAuditIdentity(actor);
   await connection.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'assignment',
@@ -1063,6 +1078,8 @@ export async function assertCategoryInPartner(categoryId: string, partnerId: str
 
 interface BaseCreateTicketInput {
   orgId: string;
+  /** Service-only. A technician starting an Assist request owes no first response. */
+  responseTarget?: 'none';
   /**
    * The canonical requester PERSON (#3258 W03). Independent of `submittedBy`,
    * which names the optional portal LOGIN: an inbound email has a contact and
@@ -1129,13 +1146,16 @@ export type TicketWorkKind = 'support' | 'deliverable' | 'project_task';
  */
 export function resolveSlaTargetsForWorkKind(
   workKind: TicketWorkKind,
-  targets: { responseMinutes: number | null; resolutionMinutes: number | null }
+  targets: { responseMinutes: number | null; resolutionMinutes: number | null },
+  responseTarget?: 'none',
 ): { responseMinutes: number | null; resolutionMinutes: number | null } {
-  return workKind === 'support' ? targets : { responseMinutes: null, resolutionMinutes: null };
+  if (workKind !== 'support') return { responseMinutes: null, resolutionMinutes: null };
+  return responseTarget === 'none' ? { ...targets, responseMinutes: null } : targets;
 }
 
 export interface ResolveEffectiveSlaTargetsInput {
   orgId: string;
+  responseTarget?: 'none';
   /** Null only for broken legacy data; the partner link of the chain is then skipped. */
   partnerId: string | null;
   priority: TicketSlaPriority;
@@ -1168,7 +1188,7 @@ export async function resolveEffectiveSlaTargetsForTicket(
     partnerResolutionMinutes: partnerSla.resolutionMinutes,
     priority: input.priority
   });
-  return resolveSlaTargetsForWorkKind(input.workKind, slaTargets);
+  return resolveSlaTargetsForWorkKind(input.workKind, slaTargets, input.responseTarget);
 }
 
 type SlaTargetField = 'responseSlaMinutes' | 'resolutionSlaMinutes';
@@ -1457,7 +1477,9 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     // SLA report counts as no_target.
     importMode
       ? Promise.resolve({ responseMinutes: null, resolutionMinutes: null })
-      : resolveEffectiveSlaTargetsForTicket({ orgId: input.orgId, partnerId: org.partnerId, priority, category, workKind }),
+      : resolveEffectiveSlaTargetsForTicket({
+          orgId: input.orgId, partnerId: org.partnerId, priority, category, workKind, responseTarget: input.responseTarget,
+        }),
     routed?.applied.statusId ? Promise.resolve(routed.applied.statusId) : getSystemStatusId(org.partnerId, initialCoreStatus),
   ]);
 
@@ -1493,6 +1515,19 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     }),
     await loadTicketCalendar(db, slaCalendarRevisionId),
   );
+
+  // Provenance keys follow the update path's field names (camelCase).
+  const fieldProvenance: NonNullable<typeof tickets.$inferSelect['fieldProvenance']> = {};
+  if (input.ticketType !== undefined) fieldProvenance.ticketType = actorProvenance(actor);
+  if (importMode) {
+    // Import: both SLA fields are stamped human-authoritative so the
+    // pre-first-response restamp skips them (§4.3).
+    fieldProvenance.responseSlaMinutes = 'service_principal';
+    fieldProvenance.resolutionSlaMinutes = 'service_principal';
+  } else if (input.responseTarget === 'none') {
+    // Keep the response target off through later category and priority changes.
+    fieldProvenance.responseSlaMinutes = 'user';
+  }
 
   const insertValues = {
     orgId: input.orgId,
@@ -1530,16 +1565,7 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     // authenticated by Breeze).
     requesterVerification: importMode ? 'none' : input.requesterVerification
       ?? derivedRequesterVerification(actor.kind, { submittedBy: resolvedSubmittedBy, requesterContactId: resolvedRequesterContactId }),
-    // Provenance keys follow the update path's field names (camelCase).
-    // Import: both SLA fields are stamped human-authoritative so the
-    // pre-first-response restamp skips them (§4.3).
-    fieldProvenance: importMode
-      ? {
-          ...(input.ticketType !== undefined ? { ticketType: actorProvenance(actor) } : {}),
-          responseSlaMinutes: 'service_principal' as const,
-          resolutionSlaMinutes: 'service_principal' as const,
-        }
-      : input.ticketType !== undefined ? { ticketType: actorProvenance(actor) } : undefined,
+    fieldProvenance: Object.keys(fieldProvenance).length ? fieldProvenance : undefined,
     tags: importMode && input.tags?.length
       ? input.tags
       : mergeRoutedTags(intake?.defaultTags ?? [], routed?.applied.tags ?? []),
@@ -1647,6 +1673,7 @@ export function routingNoteContent(outcome: Pick<RoutingOutcome, 'ruleName' | 'a
  */
 async function writeRoutingNote(ticketId: string, outcome: RoutingOutcome): Promise<void> {
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     userId: null,
     portalUserId: null,
@@ -1901,6 +1928,7 @@ export async function changeTicketStatus(
     const feedContent = sameStatusDraft ? appliedResolutionNote : customStatusName;
     if (feedContent) {
       await db.insert(ticketComments).values({
+        channel: 'console', authorRole: 'system',
         ticketId,
         ...actorAuthorFields(actor),
         commentType: 'status_change',
@@ -2049,6 +2077,7 @@ export async function changeTicketStatus(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'status_change',
@@ -2612,6 +2641,7 @@ export async function updateTicketFields(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -2726,6 +2756,7 @@ export async function assignTicket(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'assignment',
@@ -2823,6 +2854,23 @@ export interface AddCommentInput {
  */
 export function countsAsFirstResponse(comment: { isPublic: boolean; originPrincipalKind: string }): boolean {
   return comment.isPublic && comment.originPrincipalKind !== 'ai_agent';
+}
+
+export async function isTechnicianStartedTicket(tx: Pick<typeof db, 'select'>, ticketId: string): Promise<boolean> {
+  const [request] = await tx.select({ entryPoint: assistRequests.entryPoint })
+    .from(assistRequests)
+    .where(eq(assistRequests.ticketId, ticketId))
+    .limit(1);
+  return request?.entryPoint === 'technician';
+}
+
+async function shouldStampLiveFirstResponse(
+  tx: Pick<typeof db, 'select'>,
+  ticket: Pick<typeof tickets.$inferSelect, 'id' | 'source' | 'firstResponseAt'>,
+  comment: { isPublic: boolean; originPrincipalKind: string },
+): Promise<boolean> {
+  if (ticket.firstResponseAt || !countsAsFirstResponse(comment)) return false;
+  return ticket.source !== 'assist' || !(await isTechnicianStartedTicket(tx, ticket.id));
 }
 
 export interface ImportedCommentAuthorship {
@@ -2951,7 +2999,12 @@ export async function addTicketComment(
     // no uploads to claim. Rejected up front rather than failing the claim.
     const uploaderId = attachmentIds.length > 0 ? humanUserId(actor, 'Attaching uploads') : null;
 
+    const channel = imported?.author.kind === 'requester' ? 'email' : 'console';
+    const authorRole = imported
+      ? (imported.author.kind === 'requester' ? 'requester' : 'technician')
+      : actorCommentRole(actor);
     const inserted = await tx.insert(ticketComments).values({
+      channel, authorRole,
       ticketId,
       ...actorAuthorFields(actor),
       commentType: input.isPublic ? 'comment' : 'internal',
@@ -3004,7 +3057,7 @@ export async function addTicketComment(
           .where(eq(tickets.id, ticketId));
         stamped = !ticket.firstResponseAt;
       }
-    } else if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && !ticket.firstResponseAt) {
+    } else if (await shouldStampLiveFirstResponse(tx, ticket, { isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind })) {
       const respondedAt = new Date();
       await tx.update(tickets)
         .set({
@@ -3162,9 +3215,10 @@ function isUniqueViolation(err: unknown): boolean {
  *
  * Emits the SAME `ticket.commented` event/outbox row `addTicketComment`
  * does — this does NOT re-trigger the 6.3 helpdesk subscriber's admission
- * loop: the subscriber's own loop guard filters on
- * `originPrincipalKind !== 'user'` (`ticketHelpdeskSubscriber.ts`), which
- * this row satisfies by construction.
+ * loop: the subscriber's loop guard counts a comment as agent activity when
+ * its origin is neither 'user' nor 'system' OR its `agent_run_id` is set
+ * (`ticketHelpdeskSubscriber.ts`, #13952), and this row satisfies both arms
+ * by construction ('ai_agent' plus the run id).
  *
  * A delegate of `addAiTicketNote` with purpose `triage` (#4176 W04).
  */
@@ -3233,6 +3287,7 @@ export async function addAiTicketNote(input: {
     // the same discovery postProposalNote's header records, which flagged this
     // function as sharing the unguarded shape.
     const inserted = await db.transaction((tx) => tx.insert(ticketComments).values({
+      channel: 'console', authorRole: 'ai_assistant',
       ticketId,
       userId: null,
       portalUserId: null,
@@ -3372,6 +3427,7 @@ export async function postProposalNote(
   try {
     const inserted = await db.transaction((tx) =>
       tx.insert(ticketComments).values({
+        channel: 'console', authorRole: 'technician',
         ticketId,
         userId: humanUserId(actor, 'Posting a proposal note'),
         authorName: actor.name ?? null,
@@ -3746,6 +3802,7 @@ export async function sendTicketDraft(
   const body = content && content.trim().length > 0 ? content : draft.content;
 
   const inserted = await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'technician',
     ticketId,
     userId: humanUserId(actor, 'Sending an AI draft'),
     authorName: actor.name ?? null,
@@ -3781,7 +3838,7 @@ export async function sendTicketDraft(
   // Same first-PUBLIC-response stamping rule as addTicketComment (W06:
   // countsAsFirstResponse; this row is the technician's own send, so it counts).
   let firstResponseStamped = false;
-  if (countsAsFirstResponse({ isPublic: true, originPrincipalKind: comment.originPrincipalKind }) && !ticket.firstResponseAt) {
+  if (await shouldStampLiveFirstResponse(db, ticket, { isPublic: true, originPrincipalKind: comment.originPrincipalKind })) {
     const respondedAt = new Date();
     await db.update(tickets)
       .set({
@@ -3910,6 +3967,7 @@ export async function linkAlertToTicket(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -3946,6 +4004,7 @@ export async function unlinkAlertFromTicket(ticketId: string, alertId: string, a
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -4722,10 +4781,15 @@ export async function moveTicketOrg(
     // lock-order concern either way: the device axis never touches
     // ticket_comments.
     //
-    // Only the cross-org link is dropped: origin_principal_kind is untouched,
-    // and that (not agent_run_id) is what the helpdesk loop guard keys on when
-    // it refuses to re-admit non-user content, so severing here cannot open a
-    // feedback loop. Nulling also drops the row out of the partial unique index
+    // Only the cross-org link is dropped: origin_principal_kind is untouched.
+    // The helpdesk loop guard counts a comment as agent activity when its
+    // origin is neither 'user' nor 'system', OR when agent_run_id is set
+    // (#13952). An ai_agent row therefore keeps counting after this nulls its
+    // run id, so severing here cannot open a feedback loop for agent notes. A
+    // 'system' row counts ONLY through agent_run_id, so one that lost its run
+    // id here would stop counting; no writer pairs 'system' with a run id
+    // today (every system-origin insert is run-less), so none is affected.
+    // Nulling also drops the row out of the partial unique index
     // ticket_comments_one_ai_note_per_run_purpose_uq, whose predicate requires
     // agent_run_id IS NOT NULL, so it can never collide.
     //
@@ -4795,6 +4859,7 @@ export async function moveTicketOrg(
     const strandedCount = guard?.accepted ? guard.unbilledTimeEntries + guard.unbilledParts : 0;
     // System feed entry on the moved ticket.
     await tx.insert(ticketComments).values({
+      channel: 'console', authorRole: 'system',
       ticketId,
       ...actorAuthorFields(actor),
       // Runs remain in the source org; never link this destination comment

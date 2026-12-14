@@ -8,7 +8,8 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { runAction, ActionError } from '../../lib/runAction';
-import { permanentAttachmentRejection } from './ticketAttachmentErrors';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
+import { useTicketOnScreen } from './useTicketOnScreen';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
@@ -291,6 +292,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
+  useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   const assistLive = useAssistLive({ ticketId, ticket, reloadFeed: reloadLiveFeed, reloadTicket: reloadAfterRefusedJoin });
 
   // Bulk actions in the queue mutate tickets behind the pane's back; the parent
@@ -657,31 +659,15 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
    * transient failure (network, 429, 5xx) is toasted by runAction and the
    * composer keeps it as a retryable chip.
    */
-  const uploadAttachment = useCallback(async (file: File): Promise<{ id: string }> => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await runAction({
-      request: () => fetchWithAuth(`/tickets/${ticketId}/attachments`, { method: 'POST', body: form }),
-      errorFallback: t('ticketWorkbench.toast.attachmentFailed'),
-      // The composer explains a permanent refusal itself (localized, names the file).
-      suppressErrorToast: (status, code) => permanentAttachmentRejection(status, code) !== null,
-      onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-    });
-    const id = (res as { data?: { id?: string } } | undefined)?.data?.id;
-    if (!id) throw new Error('upload returned no attachment id');
-    return { id };
-  }, [ticketId, t]);
+  const uploadAttachment = useCallback((file: File) =>
+    useTicketSessionStore.getState().upload(ticketId, file), [ticketId]);
 
-  const sendComment = useCallback(async (content: string, isPublic: boolean, attachmentIds: string[] = []) => {
-    await runAction({
-      request: () => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify({ content, isPublic, attachmentIds }) }),
-      errorFallback: t('ticketWorkbench.toast.replyFailed'),
-      onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-    });
+  const sendComment = useCallback(async (content: string, isPublic: boolean) => {
+    await useTicketSessionStore.getState().send(ticketId, content, isPublic);
     // The new comment can only come from the server; reconcile in the background
     // so the composer releases the instant the POST lands (the feed fills in next).
     afterMutation();
-  }, [ticketId, afterMutation, t]);
+  }, [ticketId, afterMutation]);
 
   const handleEditComment = useCallback((commentId: string, content: string) => {
     void runAction({

@@ -7,7 +7,7 @@ import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw, Upload } from 'l
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type DeviceBulkActionId, type FilterConditionGroup } from '@breeze/shared';
 import { readColumnVisibility } from './columnVisibility';
 import DeviceList, { type Device, type DeviceClass, type DeviceStatus, type OSType } from './DeviceList';
 import type { DeviceRole } from '@/lib/deviceRoles';
@@ -52,7 +52,13 @@ import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
 import { getErrorMessage, getErrorTitle, isAccessDenied } from '@/lib/errorMessages';
 import AccessDenied from '../shared/AccessDenied';
-import { ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
+import { ENABLE_ENDPOINT_MESSAGING, ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
+import { useFeatureAvailable } from '@/lib/featureMaturity';
+import type { DeviceRow } from '@/lib/deviceList/types';
+import { DeviceListView, type DeviceRowsHandler } from './list/DeviceListView';
+import { useDeviceListPreview } from './list/useDeviceListPreview';
+import { gatingActionId, type DeviceActionId } from './list/deviceActions';
+import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
@@ -327,6 +333,18 @@ export default function DevicesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  // device_list_v2 (#13852 W2c): a partner with the preview gets the new list,
+  // which reads one page at a time from POST /devices/query; everyone else
+  // keeps this page's list. The old list's reads wait for the answer, so a
+  // previewing partner never pays for the whole-fleet read. The grid view
+  // stays on the old path in this wave.
+  const listV2Flag = useDeviceListPreview();
+  const listV2Mode = listV2Flag.available && viewMode === 'list';
+  const listV2ModeRef = useRef(listV2Mode);
+  listV2ModeRef.current = listV2Mode;
+  // Bumped to make the new list read again (header Refresh, after an action).
+  const [listV2RefreshKey, setListV2RefreshKey] = useState(0);
+  const { available: compareAvailable } = useFeatureAvailable('device_compare');
   const [actionInProgress, setActionInProgress] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
   // The three hash-seeded states below adopt the hash post-mount via
@@ -460,7 +478,9 @@ export default function DevicesPage() {
     // mutation changed a filtered attribute. Every post-mutation refresh below
     // goes through `refreshDevices`, which re-resolves the id set as well.
     refetch: refetchAdvancedFilterIds,
-  } = useAdvancedFilterIds(advancedFilter, orgScopeKey);
+    // device_list_v2: the new list filters on the server, and nothing is resolved
+    // before the preview answers (a filtered link would otherwise resolve first).
+  } = useAdvancedFilterIds(listV2Mode || !listV2Flag.settled ? null : advancedFilter, orgScopeKey);
   const advancedFilterBlocked = advancedFilterLoading || advancedFilterState === 'error' || advancedFilterError;
 
   // #1459 — distinct software names for the filter picker, fetched server-side
@@ -578,9 +598,13 @@ export default function DevicesPage() {
     () => advancedFilterBlocked ? [] : devices.filter(d => matchesMergedListFilters(d, listFilterContext)),
     [devices, listFilterContext, advancedFilterBlocked]
   );
-  const canActOnDevices = (targets: Device[]) => !advancedFilterBlocked
-    && targets.length > 0
-    && targets.every(target => devices.some(device => device.id === target.id && matchesMergedListFilters(device, { ...listFilterContext, includeDecommissioned: true })));
+  // The new list filters on the server, so its rows are checked against the
+  // rows it handed over (`devices` holds them in that mode), not this page's filters.
+  const canActOnDevices = (targets: Device[]) => listV2Mode
+    ? targets.length > 0 && targets.every(target => devices.some(device => device.id === target.id))
+    : !advancedFilterBlocked
+      && targets.length > 0
+      && targets.every(target => devices.some(device => device.id === target.id && matchesMergedListFilters(device, { ...listFilterContext, includeDecommissioned: true })));
   useEffect(() => {
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
@@ -681,6 +705,11 @@ export default function DevicesPage() {
   const shownDecommissionedCount = includeDecommissioned ? decommissionedCount : 0;
 
   const fetchDevices = useCallback(async (signal?: AbortSignal, opts?: { background?: boolean }) => {
+    // The new list reads its own page; every refresh of the fleet reads it again.
+    if (listV2ModeRef.current) {
+      setListV2RefreshKey((k) => k + 1);
+      return;
+    }
     const background = opts?.background === true;
     const generation = ++deviceFetchGeneration.current;
     lastDeviceFetchStartedAt.current = Date.now();
@@ -961,6 +990,55 @@ export default function DevicesPage() {
   }, [stableT]);
 
   /**
+   * With the new list (device_list_v2) the page reads only what its filter
+   * toolbar and Agent Version column need: organizations, sites and groups
+   * (without memberships). The rows themselves are the list's own reads.
+   */
+  const fetchListV2Support = useCallback(async (signal: AbortSignal) => {
+    try {
+      const [orgsResponse, sitesResult, groupsResponse] = await Promise.all([
+        fetchWithAuth('/orgs', { signal }),
+        fetchAllSites<Site>('/orgs/sites', { signal }).catch((err) => {
+          if (err instanceof Error && err.name === 'AbortError') throw err;
+          console.warn('Failed to fetch sites:', err);
+          return [] as Site[];
+        }),
+        fetchWithAuth('/device-groups', { signal }).catch((err) => {
+          if (err instanceof Error && err.name === 'AbortError') throw err;
+          console.warn('Failed to fetch device groups:', err);
+          return null;
+        }),
+      ]);
+      let orgsList: Org[] = [];
+      if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
+      else console.warn('Failed to fetch orgs:', orgsResponse.status);
+      let groupsList: DeviceGroup[] = [];
+      if (groupsResponse?.ok) {
+        const groupsData = await groupsResponse.json();
+        groupsList = groupsData.data ?? groupsData.groups ?? [];
+      } else if (groupsResponse) {
+        console.warn('Failed to fetch device groups:', groupsResponse.status);
+      }
+      if (signal.aborted) return;
+      setOrgs(orgsList);
+      setSites(sitesResult);
+      setDeviceGroups(groupsList);
+      const orgIdsForVersions = [...new Set(orgsList.map((o) => o.id))];
+      if (orgIdsForVersions.length > 0) {
+        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal });
+        const data = res.ok ? (await res.json())?.data : null;
+        if (!signal.aborted && data && typeof data === 'object' && !Array.isArray(data)) setEffectiveAgentVersionByOrgId(data);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      // The list still loads; only the toolbar's value pickers and the version tint go without.
+      console.warn('Failed to load the device list filter options:', err);
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  /**
    * The post-change refresh — use this, not `fetchDevices`, anywhere something
    * has just altered the fleet (#5023).
    *
@@ -1003,22 +1081,28 @@ export default function DevicesPage() {
     // OrgLoadFailedState instead of a misleading fleet-wide list. Both clear
     // via orgScopeKey, which re-runs this effect.
     if (orgScopeResolving || orgContextFailed) return;
+    // device_list_v2: nothing is read until the preview answers (see listV2Flag).
+    if (!listV2Flag.settled) return;
     const controller = new AbortController();
-    fetchDevices(controller.signal);
+    if (listV2Mode) void fetchListV2Support(controller.signal);
+    else fetchDevices(controller.signal);
     return () => controller.abort();
-  }, [fetchDevices, orgScopeResolving, orgContextFailed, orgScopeKey]);
+  }, [fetchDevices, fetchListV2Support, orgScopeResolving, orgContextFailed, orgScopeKey, listV2Flag.settled, listV2Mode]);
 
   // A newly visible optional column needs a background reload if the displayed
   // rows lack its details. Waiting for the first walk keeps the initial load
   // in charge, and the error card's Retry uses the latest column requirements.
   useEffect(() => {
-    if (loading || error || orgScopeResolving || orgContextFailed) return;
+    if (loading || error || orgScopeResolving || orgContextFailed || listV2Mode) return;
     if ((!warrantyRequested || rowsHaveWarranty) && (!diskUsageRequested || rowsHaveDisks)) return;
     void fetchDevices(undefined, { background: true });
-  }, [warrantyRequested, diskUsageRequested, rowsHaveWarranty, rowsHaveDisks, loading, error, fetchDevices, orgScopeResolving, orgContextFailed]);
+  }, [warrantyRequested, diskUsageRequested, rowsHaveWarranty, rowsHaveDisks, loading, error, fetchDevices, orgScopeResolving, orgContextFailed, listV2Mode]);
 
   // Real-time device status updates
   const handleDeviceEvent = useCallback((event: { type: string; payload: Record<string, unknown> }) => {
+    // The new list (device_list_v2) takes no live updates yet: an enrol event
+    // would otherwise re-read it under the user's pointer.
+    if (listV2ModeRef.current) return;
     const { type, payload } = event;
     const deviceId = payload.deviceId as string;
     if (!deviceId) return;
@@ -1079,6 +1163,8 @@ export default function DevicesPage() {
     // Same #4147 gate as the mount effect: a return before the org scope
     // resolves must not issue an unscoped request.
     if (orgScopeResolving || orgContextFailed) return;
+    // The new list (device_list_v2) is re-read by its Refresh, not on every return to the tab.
+    if (listV2Mode) return;
     // A foreground load is still walking the fleet (a large fleet can take
     // longer than the freshness window). Superseding it would discard its
     // rows and clear `loading` early, flashing an empty list.
@@ -1094,7 +1180,7 @@ export default function DevicesPage() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [handleManualRefresh, orgScopeResolving, orgContextFailed, loading]);
+  }, [handleManualRefresh, orgScopeResolving, orgContextFailed, loading, listV2Mode]);
 
   // A failed advanced-filter preview (403 on a pinned orgId the caller can't
   // access, 500, network error) must never render as a silently unfiltered
@@ -1112,9 +1198,9 @@ export default function DevicesPage() {
   // Mirror the chip-bar filter into the URL hash so the view is shareable.
   // Only active under v2; the legacy bar doesn't expect hash interop.
   useEffect(() => {
-    if (!filtersV2) return;
+    if (!filtersV2 || listV2Mode) return;
     writeFilterToHash(advancedFilter);
-  }, [advancedFilter, filtersV2]);
+  }, [advancedFilter, filtersV2, listV2Mode]);
 
   const handleSelectDevice = (device: Device) => {
     // A manual asset has no detail page in v1 (#4622 W04 — #1424 owns the
@@ -2439,7 +2525,33 @@ export default function DevicesPage() {
     listFilters.search.trim() !== '' ||
     (listFilters.vpn ?? 'all') !== 'all';
   // The unfiltered fetch is empty: nothing to filter, segment, count or page.
-  const listIsEmpty = devices.length === 0;
+  // The new list has no fleet fetch; it shows its own empty state.
+  const listIsEmpty = !listV2Mode && devices.length === 0;
+
+  // The new list (device_list_v2) reads its own rows and hands each page here,
+  // so this page's handlers and dialogs act on them as they do on the old list's.
+  const listV2Context = useMemo(
+    () =>
+      orgScope.status === 'resolved' && orgScope.scope === 'org' && orgScope.orgId
+        ? ({ scope: 'org', orgId: orgScope.orgId } as const)
+        : ({ scope: 'all' } as const),
+    [orgScope.status, orgScope.scope, orgScope.orgId],
+  );
+  const handleListV2RowsLoaded = useCallback((rows: DeviceRow[]) => {
+    const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+    setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
+  }, []);
+  // Every bulk action the new list offers goes to this page's bulk handler
+  // (which also serves a single row), under the id that handler uses.
+  // Compare only while it is previewed.
+  const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
+    (Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[])
+      .filter((id) => id !== 'compare' || compareAvailable)
+      .map((id) => [
+        id,
+        (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
+      ]),
+  );
   const emptyOrgScope = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope : null;
   const headingScope =
     orgScope.status !== 'resolved'
@@ -2610,7 +2722,7 @@ export default function DevicesPage() {
         </div>
       </div>
 
-      {listIsEmpty ? null : filtersV2 ? (
+      {listIsEmpty || listV2Mode ? null : filtersV2 ? (
         <DeviceFilterToolbar
           value={advancedFilter}
           onChange={setAdvancedFilter}
@@ -2642,7 +2754,7 @@ export default function DevicesPage() {
           its count) on an org that has manual assets but the network arm off.
           Narrows both views: the table via classFilteredDevices, the grid via
           gridDevices (same class rule over the filtered fleet). */}
-      {showDeviceClassSegment && (
+      {showDeviceClassSegment && !listV2Mode && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DeviceClassSegment
             value={deviceClassFilter}
@@ -2733,6 +2845,35 @@ export default function DevicesPage() {
             </div>
           </div>
         </div>
+      ) : listV2Mode ? (
+        <DeviceListView
+          context={listV2Context}
+          handlers={listV2Handlers}
+          onRowsLoaded={handleListV2RowsLoaded}
+          messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+          toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
+          toolbarEnd={viewToggle}
+          effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
+          refreshKey={listV2RefreshKey}
+          emptyState={
+            <div data-testid="devices-list-v2-empty" className="space-y-3 py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t('devicesPage.emptyDescription')}</p>
+              <div className="flex justify-center">
+                <AddAssetMenu
+                  variant="primary"
+                  menuAlignment="left"
+                  testIdPrefix="devices-list-v2-empty-add-menu"
+                  onInstallAgent={() => setShowAddDevice(true)}
+                  onAddManualAsset={() => setShowAddManualAsset(true)}
+                  onAddNetworkAsset={() => {
+                    window.location.hash = 'add-network-asset';
+                    setShowAddNetworkAsset(true);
+                  }}
+                />
+              </div>
+            </div>
+          }
+        />
       ) : viewMode === 'list' ? (
         <DeviceList
           onWarrantyRequiredChange={setWarrantyRequested}
