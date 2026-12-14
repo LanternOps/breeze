@@ -20,7 +20,6 @@ import {
   sensitiveDataScans,
   organizations,
   partners,
-  deviceGroupMemberships,
   configPolicyAssignments,
   configurationPolicies,
   configPolicyEffectiveFeatureLinks,
@@ -68,6 +67,8 @@ import { resolveEffectiveWarrantyInlineSettings } from '../../services/warrantyP
 import { resolveWakeOnLanSettingsForDevice } from '../../services/featureConfigResolver';
 import { hierarchyFor, type DeviceHierarchyOpts } from '../../services/deviceHierarchy';
 import { applicableCandidates, candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from '../../services/devicePolicySet';
+import { candidateGroupIdsForDevice, executionCandidatesWithLink, keepExecutionGroupAssignments, withAdmittedGroups } from '../../services/executionGatedAssignments';
+import { storedGroupIdsForDevice } from '../../services/executionGroupMembers';
 import { devicePolicyCacheOrg, readDevicePolicyCache, writeDevicePolicyCache, type DevicePolicyCacheOpts } from '../../services/devicePolicyCache';
 import { warrantyHpCmslCollectionEffective } from '@breeze/shared/validators';
 import { policyOwnershipCondition } from '../../services/configPolicyOwnership';
@@ -2183,10 +2184,7 @@ async function resolveDeviceEventLogSettings(deviceId: string, opts?: DevicePoli
   // 3. Load device group memberships
   const groupIds = passed
     ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+    : await storedGroupIdsForDevice(deviceId);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -2357,10 +2355,7 @@ async function resolveHardwareMonitoring(deviceId: string, opts?: DevicePolicySe
 
   const groupIds = passed
     ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+    : await storedGroupIdsForDevice(deviceId);
 
   const targetConditions = [
     and(eq(configPolicyAssignments.level, 'device'), eq(configPolicyAssignments.targetId, deviceId)),
@@ -2732,12 +2727,10 @@ export const SOFTWARE_SERVICE_ONLY_CHECK_INTERVAL_SECONDS = 300;
  * software_policy resolver's rule (resolveSoftwarePolicyForDevice:
  * loadDeviceHierarchy drops the partner — ownership AND target — for an
  * unassigned_pool org; SQL role/OS filter). It and the security_agents resolver take a
- * group assignment only from the device's execution groups; for a device with a
- * membership row in each of them, the stored groups read here are a superset,
- * so the pre-filter below says "maybe" too often, never "no" wrongly. A device
- * admitted to a reviewed group whose rule no longer matches it has no
- * membership row, so a policy reaching it only through that group derives no
- * watches for it here.
+ * group assignment only from the device's execution groups. The pre-filter
+ * below matches group assignments on the device's stored groups and the groups
+ * a person admitted it to, a superset of its execution groups, so it says
+ * "maybe" too often, never "no" wrongly.
  */
 const SOFTWARE_SERVICE_WATCH_APPLICABILITY: ApplicabilityRule = {
   ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
@@ -2775,7 +2768,7 @@ export async function resolveSoftwarePolicyServiceWatches(
 ): Promise<MonitoringWatchConfig[]> {
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const linked = applicableCandidates(set, SOFTWARE_SERVICE_WATCH_APPLICABILITY)
+    const linked = applicableCandidates(withAdmittedGroups(set), SOFTWARE_SERVICE_WATCH_APPLICABILITY)
       .some((c) => c.links.software_policy !== undefined || c.links.security_agents !== undefined);
     if (!linked) return [];
   }
@@ -3003,10 +2996,7 @@ async function resolvePolicyCheckInterval(deviceId: string, opts?: DevicePolicyS
   // 3. Load device group memberships
   const groupIds = passed
     ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+    : await storedGroupIdsForDevice(deviceId);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -3662,7 +3652,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   const set = policySetFor(deviceId, opts);
   if (set) {
     const orgFallbackFromSet = opts?.loadOrgPamFallback ?? resolveOrgPamFallback;
-    return pamSettingsFromRows(candidatesWithLink(set, 'pam', PAM_APPLICABILITY).map(({ candidate, link }) => ({
+    return pamSettingsFromRows((await executionCandidatesWithLink(set, 'pam', PAM_APPLICABILITY)).map(({ candidate, link }) => ({
       level: candidate.level, assignmentPriority: candidate.priority, inlineSettings: link.inlineSettings,
     }))) ?? orgFallbackFromSet(set.hierarchy.orgId);
   }
@@ -3687,13 +3677,9 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  // 3. Load device group memberships
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // 3. Candidate groups: stored and admitted. A group's row applies only where
+  // the device executes in the group (execution-gated, kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -3716,6 +3702,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   const rows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
@@ -3732,7 +3719,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
-  return pamSettingsFromRows(rows) ?? orgFallback(device.orgId);
+  return pamSettingsFromRows(await keepExecutionGroupAssignments(deviceId, rows)) ?? orgFallback(device.orgId);
 }
 
 const PAM_CACHE_TTL_SECONDS = 120;
@@ -3950,7 +3937,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   const passed = hierarchyFor(deviceId, opts);
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const winner = onedriveWinnerFromRows(candidatesWithLink(set, 'onedrive_helper', ONEDRIVE_APPLICABILITY).flatMap(({ candidate, link }) =>
+    const winner = onedriveWinnerFromRows((await executionCandidatesWithLink(set, 'onedrive_helper', ONEDRIVE_APPLICABILITY)).flatMap(({ candidate, link }) =>
       link.onedrive
         ? [{
           level: candidate.level, assignmentPriority: candidate.priority, settingsId: link.onedrive.id,
@@ -3980,12 +3967,9 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // Candidate groups: stored and admitted; a group's row applies only where the
+  // device executes in the group (execution-gated, kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   const targetConditions = [
     and(eq(configPolicyAssignments.level, 'device'), eq(configPolicyAssignments.targetId, deviceId)),
@@ -4013,6 +3997,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   const rows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       settingsId: configPolicyOnedriveSettings.id,
       silentAccountConfig: configPolicyOnedriveSettings.silentAccountConfig,
@@ -4037,7 +4022,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
-  const winner = onedriveWinnerFromRows(rows);
+  const winner = onedriveWinnerFromRows(await keepExecutionGroupAssignments(deviceId, rows));
   return winner ? { orgId: device.orgId, winner } : null;
 }
 

@@ -28,8 +28,9 @@
  */
 import { CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD, forgetScannedGroups, judgeExecutionTargetGroups } from './executionTargetGating';
 import type { ExecutionGroupJudgement, ExecutionTargetScan, RefusedExecutionGroup } from './executionTargetGating';
-import type { SQL } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import {
+  admittedGroupIdsOfDeviceAggregate,
   admittedMembersPredicate,
   countAdmittedInEffect,
   countNotAdmitted,
@@ -518,4 +519,29 @@ export async function admittedGroupIdsForDevice(deviceId: string, executor?: DbE
 export async function admittedGroupIdsForDevices(deviceIds: readonly string[], executor?: DbExecutor): Promise<Map<string, string[]>> {
   if (!reviewedGroupsExecute() || deviceIds.length === 0) return new Map(deviceIds.map((id) => [id, []]));
   return byRequestedDevice(deviceIds, await readAdmittedDeviceGroupRows([...new Set(deviceIds)], { executor }));
+}
+
+/**
+ * A scalar for a statement that selects from `devices`: the jsonb array of
+ * groups a person admitted the device to, in effect, while reviewed groups
+ * run; an empty array (and no read) while they do not. For a caller that
+ * loads a device's groups in one statement (`deviceHierarchy.ts`).
+ */
+export function admittedGroupIdsAggregate(): SQL {
+  return reviewedGroupsExecute() ? admittedGroupIdsOfDeviceAggregate() : sql`'[]'::jsonb`;
+}
+
+/**
+ * The device's stored groups and the groups a person admitted it to (in
+ * effect), in one statement while reviewed groups run; only the stored ones
+ * (one statement) while they do not. Unjudged: the candidate groups of a
+ * feature whose winner {@link executionGroupsForDevice} then decides.
+ */
+export async function storedAndAdmittedGroupIdsForDevice(
+  deviceId: string,
+  executor?: DbExecutor,
+): Promise<{ stored: string[]; admitted: string[] }> {
+  if (!reviewedGroupsExecute()) return { stored: await storedGroupIdsForDevice(deviceId, executor), admitted: [] };
+  const rows = await readStoredAndAdmittedDeviceGroupRows([deviceId], { executor });
+  return { stored: unique(rows.stored.map((row) => row.groupId)), admitted: unique(rows.admitted.map((row) => row.groupId)) };
 }

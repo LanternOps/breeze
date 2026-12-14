@@ -24,6 +24,7 @@ import {
   MAX_REMEDIATION_DEVICES,
   implicitRemediationConditions,
   queryRemediationPreview,
+  remediationCoveredDeviceIds,
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -1058,7 +1059,8 @@ softwarePoliciesRoutes.post(
         .select({ id: devices.id })
         .from(devices)
         .where(and(...deviceConditions));
-      targetDeviceIds = allowedDevices.map((device) => device.id);
+      // Only devices the policy covers now (the preview selected the same way).
+      targetDeviceIds = await remediationCoveredDeviceIds(policy.id, allowedDevices.map((device) => device.id));
     } else {
       // Legacy empty-body path: the server resolves the set on its own. The
       // web UI no longer uses it (#3616) — it previews via GET
@@ -1067,6 +1069,7 @@ softwarePoliciesRoutes.post(
         policy.id,
         auth.orgCondition(devices.orgId),
         siteAllowedDeviceIds,
+        await remediationCoveredDeviceIds(policy.id),
       );
       if (!complianceConditions) {
         return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
