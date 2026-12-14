@@ -1876,7 +1876,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	// filter fingerprint is unchanged. Leave a missing fingerprint invalid.
 	filter := req.filter
 	if filter != "" {
-		filter = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q %q", filter, excludes))))
+		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
 	}
 	return seedinventory.Run(req.ctx, seedinventory.Options{
 		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
