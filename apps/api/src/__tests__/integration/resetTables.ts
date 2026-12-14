@@ -1,4 +1,5 @@
 import postgres, { type TransactionSql } from 'postgres';
+import { pgErrorCode } from '../../utils/pgErrors';
 
 // A full TRUNCATE rewrites even empty heaps and all their indexes. Have
 // Postgres tell us which tables it actually truncated on this database.
@@ -48,7 +49,7 @@ export async function clearRows(tx: TransactionSql, roots: string[], plan: Reset
   try {
     await tx`LOCK TABLE ${tx(plan.map(t => `public.${t.name}`))} IN ACCESS EXCLUSIVE MODE`;
   } catch (error) {
-    if (error instanceof postgres.PostgresError && error.code === '42P01') {
+    if (error instanceof postgres.PostgresError && pgErrorCode(error) === '42P01') {
       throw new StaleResetPlan('A reset target was dropped or renamed', { cause: error });
     }
     throw error;
