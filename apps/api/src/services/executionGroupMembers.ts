@@ -545,3 +545,16 @@ export async function storedAndAdmittedGroupIdsForDevice(
   const rows = await readStoredAndAdmittedDeviceGroupRows([deviceId], { executor });
   return { stored: unique(rows.stored.map((row) => row.groupId)), admitted: unique(rows.admitted.map((row) => row.groupId)) };
 }
+
+/**
+ * The groups among `groupIds` the device executes in (an ordinary group it is
+ * a stored member of, a reviewed group a person admitted it to), judged on the
+ * device's own rows. For a caller that admits work on one device by group, such
+ * as an AI agent's device scope. A device's rows only ever name groups of its
+ * own organization or its partner (membership and admission owner integrity),
+ * so a group of another organization never matches.
+ */
+export async function executionGroupsAmong(deviceId: string, groupIds: readonly string[], executor?: DbExecutor): Promise<string[]> {
+  if (groupIds.length === 0) return [];
+  return (await executionGroupsForDevice(deviceId, { scope: 'device', candidateGroupIds: groupIds, ...(executor ? { executor } : {}) })).executionGroupIds;
+}

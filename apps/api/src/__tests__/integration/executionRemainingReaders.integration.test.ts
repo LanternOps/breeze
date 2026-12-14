@@ -53,6 +53,8 @@ import {
   resolveSoftwarePolicyServiceWatches,
 } from '../../routes/agents/helpers';
 import { resolveTargetsDetailed } from '../../routes/endpointMessages/resolveTargets';
+import { agentRunMatchesResourceScope } from '../../services/aiAgents/runResourceScope';
+import { evaluateAgentTriggerFilters } from '../../services/aiAgents/runService';
 import { loadDeviceHierarchy } from '../../services/deviceHierarchy';
 import { loadDevicePolicySet, withPolicySet, type DevicePolicySetOpts } from '../../services/devicePolicySet';
 import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../services/executionGroupMembers';
@@ -241,11 +243,19 @@ const monitorLevel = async (deviceId: string, monitorId: string) => {
 const remediationPreview = async (f: Fixture, policyId: string) =>
   symbols(f.d, (await asSystem(() => queryRemediationPreview({ policyId, orgCondition: undefined, siteAllowedDeviceIds: null }))).deviceIds);
 
+const agentScope = (f: Fixture, groupId: string, deviceId: string) =>
+  agentRunMatchesResourceScope({ deviceGroupIds: [groupId] } as never, f.orgId, deviceId);
+const agentAlertTrigger = (f: Fixture, groupId: string, deviceId: string) => asSystem(() => evaluateAgentTriggerFilters(
+  { alertSeverities: ['high'], deviceGroupIds: [groupId] } as never,
+  { severity: 'high', ruleId: null, siteId: null, deviceTags: [] } as never,
+  deviceId, f.orgId,
+));
+
 /** One path that acts on a group's devices: the devices it reaches through the reviewed group, as symbols. */
 interface ActingReader {
   name: string;
   run: (f: Fixture) => Promise<string[]>;
-  /** The same reader for the ordinary group (group-scope readers). */
+  /** The same reader for the ordinary group. */
   ordinary?: (f: Fixture) => Promise<string[]>;
   /** The same reader for the refused group. */
   refused?: (f: Fixture) => Promise<string[]>;
@@ -299,6 +309,18 @@ const ACTING_READERS: ActingReader[] = [
   {
     name: 'heartbeat OneDrive without a policy set (device scope)',
     run: (f) => deviceScope(f.d, async (id) => (await inOrg(f, () => loadOnedriveHelperConfigPlan(id)))?.base.filesOnDemand === false),
+  },
+  {
+    name: 'AI agent run resource scope by group (device scope)',
+    run: (f) => deviceScope(f.d, (id) => agentScope(f, f.gReviewed, id)),
+    ordinary: (f) => deviceScope(f.d, (id) => agentScope(f, f.gStatic, id)),
+    refused: (f) => deviceScope(f.d, (id) => agentScope(f, f.gCycle, id)),
+  },
+  {
+    name: 'AI agent alert trigger filter by group (device scope)',
+    run: (f) => deviceScope(f.d, (id) => agentAlertTrigger(f, f.gReviewed, id)),
+    ordinary: (f) => deviceScope(f.d, (id) => agentAlertTrigger(f, f.gStatic, id)),
+    refused: (f) => deviceScope(f.d, (id) => agentAlertTrigger(f, f.gCycle, id)),
   },
   {
     name: 'software policy remediate preview (the manual remediation selection)',
