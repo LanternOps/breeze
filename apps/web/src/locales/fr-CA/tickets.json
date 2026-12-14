@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "Compte système",
+    "closeLive": "Quitter le direct et fermer « Réponse au billet »?",
+    "live": "En direct",
+    "notifyHolder": "Cette personne sera avertie.",
+    "stillLive": "Vous êtes toujours en direct sur <ticket/>.",
+    "otherTicket": "un autre billet",
+    "leaveThere": "Quitter le direct sur ce billet",
+    "newTicket": "le nouveau billet",
+    "closed": "Ce billet est fermé.",
+    "merged": "Ce billet a été fusionné avec un autre.",
+    "continued": "La conversation s’est poursuivie dans un autre billet.",
+    "noPermission": "Vous n’avez plus accès à ce billet.",
+    "putAway": "Masquer",
+    "loadFailed": "Impossible de charger ce billet.",
+    "viaAssist": "par l’intermédiaire de Breeze Assist",
+    "open": "Ouvrir le billet",
+    "attachAgain": "Le téléversement de certains fichiers est incomplet. Joignez-les à nouveau avant d’envoyer votre réponse."
+  },
   "source": {
     "portal": "Depuis le portail",
     "email": "Par courriel",
@@ -133,6 +152,9 @@
     }
   },
   "ticketComposer": {
+    "pendingSend": "Envoi en cours…",
+    "failedSend": "Échec de l’envoi : {{error}}",
+    "dismissSend": "Fermer",
     "reply": "Réponse",
     "internalNote": "Note interne",
     "internalBanner": "Interne : non visible pour le demandeur",
@@ -171,6 +193,7 @@
     }
   },
   "ticketFeed": {
+    "showEarlier": "Afficher les messages précédents",
     "aiReplyBadge": "Assistant IA",
     "aiReplyApprovedBy": "approuvé par {{name}}",
     "empty": "Pas encore d’activité.",
@@ -747,9 +770,17 @@
       "open": "Ouvrir {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Garder la réponse ouverte",
+      "held": "{{name}} est en direct",
+      "takeOver": "Prendre le relais en direct",
+      "confirmTakeOver": "Prendre le relais de {{name}} en direct?",
+      "elsewhere": "Vous êtes en direct sur {{number}}.",
+      "elsewhereUnknown": "Vous êtes en direct sur un autre billet.",
+      "switchHere": "Quitter ce billet et se joindre au direct ici",
+      "continueHere": "Continuer en direct ici",
       "join": "Se joindre en direct",
       "joining": "Connexion…",
-      "leave": "Quitter",
+      "leave": "Quitter le direct",
       "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent tout de suite dans Assist.",
       "statusUnnamed": "Vous êtes en direct. Vos réponses publiques s'affichent tout de suite dans Assist.",
       "internalNote": "Les notes internes restent internes.",
@@ -770,6 +801,10 @@
         "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Reconnectez-vous dans un instant.",
         "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Reconnectez-vous une fois qu'elle est rétablie.",
         "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment.",
+        "presence_moved": "Vous avez continué en direct sur un autre appareil.",
+        "scope_changed": "Vous n’êtes plus en direct, car vous avez changé d’organisation.",
+        "ticket_merged": "Vous n’êtes plus en direct, car ce billet a été fusionné avec un autre.",
+        "ticket_continued": "Vous n’êtes plus en direct, car la conversation a été déplacée vers un autre billet.",
         "presence_taken": "{{name}} s'est joint à la demande en direct. Vous n'êtes plus en direct."
       }
     }

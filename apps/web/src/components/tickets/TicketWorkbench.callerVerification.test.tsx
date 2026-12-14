@@ -6,8 +6,9 @@ import type { TicketDetail } from './ticketConfig';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { name: string; permissions: unknown[] } }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: [] } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: unknown[] } }) => unknown) =>
+    selector({ user: { name: 'Test Agent', permissions: [] } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => null }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => null }));

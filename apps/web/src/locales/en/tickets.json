@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "OS account",
+    "closeLive": "Leave live and close Ticket reply?",
+    "live": "Live",
+    "notifyHolder": "They will be told.",
+    "stillLive": "You are still live on <ticket/>.",
+    "otherTicket": "another ticket",
+    "leaveThere": "Leave live there",
+    "newTicket": "the new ticket",
+    "closed": "This ticket is closed.",
+    "merged": "This ticket was merged.",
+    "continued": "This conversation continued on another ticket.",
+    "noPermission": "You no longer have access to this ticket.",
+    "putAway": "Put away",
+    "loadFailed": "Couldn't load this ticket.",
+    "viaAssist": "via Breeze Assist",
+    "open": "Open ticket",
+    "attachAgain": "Some files didn’t finish uploading. Attach them again before sending."
+  },
   "source": {
     "portal": "Portal",
     "email": "Email",
@@ -133,6 +152,9 @@
     }
   },
   "ticketComposer": {
+    "pendingSend": "Sending…",
+    "failedSend": "Not sent: {{error}}",
+    "dismissSend": "Dismiss",
     "reply": "Reply",
     "internalNote": "Internal note",
     "internalBanner": "Internal: not visible to requester",
@@ -171,6 +193,7 @@
     }
   },
   "ticketFeed": {
+    "showEarlier": "Show earlier",
     "aiReplyBadge": "AI assistant",
     "aiReplyApprovedBy": "approved by {{name}}",
     "empty": "No activity yet.",
@@ -747,9 +770,17 @@
       "open": "Open {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Keep reply open",
+      "held": "{{name}} is live",
+      "takeOver": "Take over live",
+      "confirmTakeOver": "Take over live from {{name}}?",
+      "elsewhere": "You are live on {{number}}.",
+      "elsewhereUnknown": "You are live on another ticket.",
+      "switchHere": "Leave it and join here",
+      "continueHere": "Continue live here",
       "join": "Join live",
       "joining": "Joining…",
-      "leave": "Leave",
+      "leave": "Leave live",
       "status": "You are live with {{name}}. Your public replies appear in Assist right away.",
       "statusUnnamed": "You are live. Your public replies appear in Assist right away.",
       "internalNote": "Internal notes stay internal.",
@@ -770,6 +801,10 @@
         "unavailable": "You are no longer live: live presence is unavailable right now. Join again in a moment.",
         "connection": "You are no longer live: the connection to Breeze was lost. Join again once it is back.",
         "away": "You are no longer live because this tab was in the background for a while.",
+        "presence_moved": "You continued live on another device.",
+        "scope_changed": "You are no longer live because you changed organizations.",
+        "ticket_merged": "You are no longer live because this ticket was merged.",
+        "ticket_continued": "You are no longer live because the conversation moved to another ticket.",
         "presence_taken": "{{name}} joined live. You are no longer live."
       }
     }
