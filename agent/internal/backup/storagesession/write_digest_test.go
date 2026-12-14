@@ -156,7 +156,7 @@ func TestDigestProbe(t *testing.T) {
 	}
 }
 
-func TestDigestUploads(t *testing.T) {
+func TestDigestUploadsPreconditionFailed(t *testing.T) {
 	for _, tc := range []struct {
 		tier  string
 		multi bool
@@ -185,7 +185,7 @@ func TestDigestUploads(t *testing.T) {
 				}
 			}
 			if len(b.callsFor("objects:head")) == 0 {
-				t.Fatal("lost acknowledgement did not use HEAD")
+				t.Fatal("412 did not use HEAD")
 			}
 		})
 	}
@@ -288,6 +288,7 @@ func TestDigestHeadBatches(t *testing.T) {
 func TestDigestLostCompletion(t *testing.T) {
 	noSleep(t)
 	p, b := digestStore(t, "valid")
+	p.singlePutMax = 1
 	if err := p.EnableDigests("", "A"); err != nil {
 		t.Fatal(err)
 	}

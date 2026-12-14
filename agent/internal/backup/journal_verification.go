@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -189,14 +190,14 @@ func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) 
 }
 
 // retractsTrust reports whether line takes away something key's record lets a
-// later job skip: the whole record (a plain line), or its stored "ok". Any other
-// change leaves the read-back owing either way, so losing it is harmless.
+// later job skip: the whole record (a plain line), its upload evidence, or
+// its stored "ok". Other changes leave the read-back owing either way.
 func (j *snapshotJournal) retractsTrust(key string, line journalEntryLine) bool {
 	old, ok := j.verifications[key]
 	if !ok {
 		return false
 	}
-	if line.Verification == nil {
+	if line.Verification == nil || (old.Upload != nil && line.Verification.Upload == nil) {
 		return true
 	}
 	return old.StoredObjectCheck == storedCheckOK && line.Verification.StoredObjectCheck != storedCheckOK
@@ -207,6 +208,10 @@ type uploadEvidence struct {
 	Digest string `json:"digest"`
 }
 
+func stableDigestSource(e SnapshotFile) bool {
+	return !e.Volatile && time.Since(e.ModTime) >= racyModTimeMargin
+}
+
 // recordDigestUpload is the seed upload counterpart of Record. Use the
 // evidence from WithUploadEvidence for this upload only. A missing receipt
 // leaves a plain line, which a seed resume always uploads again.
@@ -214,7 +219,7 @@ func (j *snapshotJournal) recordDigestUpload(e SnapshotFile, tier, digest string
 	if j == nil || !e.HasContent() {
 		return nil
 	}
-	if (tier != "A" && tier != "B") || digest == "" {
+	if !stableDigestSource(e) || (tier != "A" && tier != "B") || digest == "" {
 		return j.Record(e)
 	}
 	if err := j.recordVerification(e, journalVerification{Upload: &uploadEvidence{tier, digest}}); err != nil {
@@ -240,7 +245,7 @@ type resumeVerifier struct {
 	seed            bool
 	pending         []backupFile
 	matches         map[string]bool
-	checkSource     func(string, string) (bool, error)
+	openSource      func(string) (io.ReadCloser, error)
 	journal         *snapshotJournal
 	digester        providers.StoredObjectDigester
 	canVerifyStored bool
@@ -265,7 +270,7 @@ func newResumeVerifier(journal *snapshotJournal, provider providers.BackupProvid
 	return &resumeVerifier{
 		checker:         checker,
 		seed:            checker != nil && checker.DigestsEnabled(),
-		checkSource:     checksumMatches,
+		openSource:      openSourceFile,
 		journal:         journal,
 		digester:        digester,
 		canVerifyStored: canVerify,
@@ -347,12 +352,15 @@ func (v *resumeVerifier) prepareReadBacks(provider providers.BackupProvider, fil
 func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry SnapshotFile) (reuse, checked bool, endRun error) {
 	key := journalLookupKey(file)
 	if v.seed {
-		if entry.Checksum == "" || entry.BackupPath == "" || v.tainted[entry.BackupPath] || isReferenceEntry(entry, v.snapshotID) || v.journal.verifications[key].Upload == nil {
+		if !v.seedCandidate(key, entry) {
 			v.journal.clearVerification(key)
 			return false, true, nil
 		}
 		match, err := v.metadataMatch(ctx, key, entry)
-		if err != nil {
+		if ctx.Err() != nil {
+			return false, false, errBackupStopped
+		}
+		if err != nil && endsRun(err) {
 			return false, false, err
 		}
 		if !match {
@@ -372,8 +380,8 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 	// by anything but a new upload's.
 	match := entry.Checksum != ""
 	if match && !standing {
-		var err error
-		match, err = v.checkSource(file.sourcePath, entry.Checksum)
+		sum, err := sha256WithOpener(file.sourcePath, v.openSource)
+		match = sum == entry.Checksum
 		if err != nil {
 			log.Warn("could not read journaled file to check it; uploading it again",
 				"path", file.sourcePath,
@@ -482,8 +490,12 @@ func (v *resumeVerifier) recordEvidence(file backupFile, entry SnapshotFile, che
 		v.journal.clearVerification(journalEntryKey(entry))
 		return
 	}
+	var upload *uploadEvidence
+	if check == storedCheckOK || check == storedCheckNone {
+		upload = v.journal.verifications[journalEntryKey(entry)].Upload
+	}
 	_ = v.journal.recordVerification(entry, journalVerification{
-		Upload:            v.journal.verifications[journalEntryKey(entry)].Upload,
+		Upload:            upload,
 		StoredObjectCheck: check,
 		VerifiedAt:        time.Now().UTC(),
 		BaseGeneration:    v.generation,
@@ -562,6 +574,13 @@ func (v *resumeVerifier) confirmStoredBeforePublish(provider providers.BackupPro
 		len(missing), snapshot.ID, missing[0].BackupPath)
 }
 
+// Apply the same filters to lookahead so unstable files never cost a HEAD.
+func (v *resumeVerifier) seedCandidate(key string, e SnapshotFile) bool {
+	return stableDigestSource(e) && e.Checksum != "" && e.BackupPath != "" &&
+		!v.tainted[e.BackupPath] && !isReferenceEntry(e, v.snapshotID) &&
+		v.journal.verifications[key].Upload != nil
+}
+
 // metadataMatch never reads a source or a stored body. The upload evidence
 // belongs to the last journal line for this exact entry. Match by object key,
 // independently of the order in which the broker answers.
@@ -588,7 +607,7 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 		k := journalLookupKey(f)
 		entry, ok := v.journal.Lookup(k, f.size, f.modTime)
 		proof := v.journal.verifications[k].Upload
-		if !ok || proof == nil || entry.BackupPath == "" || v.tainted[entry.BackupPath] || isReferenceEntry(entry, v.snapshotID) {
+		if !ok || !v.seedCandidate(k, entry) {
 			continue
 		}
 		if _, seen := want[entry.BackupPath]; !seen {
@@ -601,7 +620,12 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 		return r.size, r.proof.Tier, r.proof.Digest
 	})
 	if err != nil {
-		return false, err
+		if !v.seed || ctx.Err() != nil || endsRun(err) {
+			return false, err
+		}
+		// A failed window proves nothing. Cache misses for every entry so
+		// the next one doesn't start another charged HEAD for the same keys.
+		results = nil
 	}
 	// Never transfer a verdict to another entry that names the same object.
 	v.matches = make(map[string]bool, len(want))

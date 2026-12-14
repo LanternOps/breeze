@@ -114,7 +114,7 @@ func TestDigestJournalResume(t *testing.T) {
 			p := &digestIssuer{fakeIssuer: newFakeIssuer(j.snapshotID), t: t, seed: tc.seed, match: tc.match, headOnly: !tc.seed}
 			v := newResumeVerifier(j, p, j.snapshotID)
 			if tc.seed {
-				v.checkSource = func(string, string) (bool, error) { t.Fatal("read seed source"); return false, nil }
+				v.openSource = forbiddenSource{t}.open
 			}
 			f := backupFile{sourcePath: src, size: 3, modTime: entry.ModTime}
 			v.prepareReadBacks(p, []backupFile{f})
@@ -162,6 +162,25 @@ func TestDigestNoIdentityDoesNotShareProbe(t *testing.T) {
 		p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), single: tier}
 		if reason, err := prepareSeedDigests(t.Context(), p, dir, time.Now()); err != nil || reason != "" || p.probes != 1 {
 			t.Fatalf("destination %d: %s %v probes %d", i, reason, err, p.probes)
+		}
+	}
+}
+
+type failingDigestProbe struct{ *digestIssuer }
+
+func (p failingDigestProbe) ProbeDigests(context.Context) (string, string, error) {
+	return "A", "", providers.ErrStorageSessionUnavailable
+}
+
+func TestDigestProbeCacheSkipsErrors(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), identity: "dest", single: "B"}
+	if _, err := prepareSeedDigests(t.Context(), failingDigestProbe{p}, dir, now); err == nil {
+		t.Fatal("probe failure ignored")
+	}
+	for range 2 {
+		if reason, err := prepareSeedDigests(t.Context(), p, dir, now); err != nil || reason != "" || p.probes != 1 || !p.seed {
+			t.Fatalf("expected one fresh probe then a cached partial result, reason=%q err=%v probes=%d", reason, err, p.probes)
 		}
 	}
 }

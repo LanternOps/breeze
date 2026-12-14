@@ -325,6 +325,10 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 					return fmt.Errorf("%w (%s: waited %s)", providers.ErrPreviousWriterActive, op, writerWaited.Round(time.Second))
 				}
 				writerWaited += wait
+			case op == "objects:head" && status == http.StatusBadGateway:
+				// HEAD is charged even when storage fails. Re-upload instead.
+				drain(resp)
+				return &controlError{op: op, status: status}
 			case isRetryableStatus(status):
 				drain(resp)
 				transient++
@@ -743,16 +747,8 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	p.mu.Lock()
 	single, multi := p.singleTier, p.multipartTier
 	p.mu.Unlock()
-	// Prefer the normal threshold. With just one proved kind, use that
-	// kind exclusively, including for retries and empty objects.
-	useParts := info.Size() > p.singlePutMax
-	if single == "" && multi != "" {
-		useParts = true
-	}
-	if single != "" && multi == "" {
-		useParts = false
-	}
-	if useParts {
+	// Proof changes the signing of each kind, never the upload threshold.
+	if info.Size() > p.singlePutMax {
 		return p.multipartUpload(ctx, localPath, remotePath, 0, multi != "")
 	}
 	return p.putUpload(ctx, localPath, remotePath, single, multi != "")
@@ -762,7 +758,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 	var retry retryState
 	existingChecked := false
 	for {
-		d, err := p.putAttempt(ctx, localPath, key, tier)
+		d, err := p.putAttempt(ctx, localPath, key, tier, multipartProved)
 		if err == nil {
 			return d, nil
 		}
@@ -792,7 +788,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 			continue
 		}
 		var expiredErr *urlExpiredError
-		if errors.As(err, &expiredErr) && (tier == "" || multipartProved) {
+		if errors.As(err, &expiredErr) {
 			// The link cannot carry the whole object within a URL's life:
 			// send it in parts small enough to finish in time instead.
 			if info, statErr := os.Stat(localPath); statErr == nil && info.Size() > p.minPartSize {
@@ -808,7 +804,7 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 
 // putAttempt resolves a PUT URL for the file's current size and sends
 // exactly that many bytes, hashing them as they are read.
-func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier string) (providers.UploadDigest, error) {
+func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier string, multipartProved bool) (providers.UploadDigest, error) {
 	file, err := os.Open(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
@@ -819,10 +815,11 @@ func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier str
 		return providers.UploadDigest{}, fmt.Errorf("failed to stat source file: %w", err)
 	}
 	size := info.Size()
+	if (tier != "" || multipartProved) && size > p.singlePutMax {
+		// The source grew after the initial stat.
+		return p.uploadParts(ctx, file, key, size, 0, partSigning{bound: multipartProved})
+	}
 	if tier != "" {
-		if size > maxPartSizeBytes {
-			return providers.UploadDigest{}, sessionErr("object exceeds single PUT limit")
-		}
 		return p.boundPut(ctx, file, key, size, tier, false)
 	}
 	obj, err := p.resolveOne(ctx, writeRequest{Method: http.MethodPut, Key: key, Size: &size})
@@ -980,10 +977,16 @@ func (p *WriteProvider) multipartUpload(ctx context.Context, localPath, key stri
 		return providers.UploadDigest{}, fmt.Errorf("failed to stat source file: %w", err)
 	}
 	size := info.Size()
-	return p.uploadParts(ctx, file, key, size, initialPart, bound, false)
+	return p.uploadParts(ctx, file, key, size, initialPart, partSigning{bound: bound})
 }
 
-func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key string, size, initialPart int64, bound, wrong bool) (providers.UploadDigest, error) {
+type partSigning struct {
+	bound bool
+	probe bool
+	wrong bool // negative probe only
+}
+
+func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key string, size, initialPart int64, signing partSigning) (providers.UploadDigest, error) {
 	partSize, err := p.multipartPlan(size, initialPart)
 	if err != nil {
 		return providers.UploadDigest{}, err
@@ -995,7 +998,7 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 		AppliedEncryption *appliedEncryption `json:"appliedEncryption"`
 	}
 	create := map[string]any{"key": key}
-	if bound {
+	if signing.bound {
 		create["checksumAlgorithm"] = "SHA256"
 	}
 	if err := p.call(ctx, "multipart:create", create, &created); err != nil {
@@ -1021,13 +1024,13 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 	progress := providers.UploadProgressFunc(ctx)
 	var sent int64
 	var parts []completedPart
-	for number := 1; sent < size || (bound && number == 1); number++ {
+	for number := 1; sent < size || (signing.bound && number == 1); number++ {
 		if number > p.partLimit {
 			abort()
 			return providers.UploadDigest{}, sessionErr("object %s needs more than %d parts", key, p.partLimit)
 		}
 		part := completedPart{PartNumber: number}
-		etag, n, err := p.streamPart(ctx, file, key, uploadID, &part, sent, size, partSize, h, progress, bound, wrong)
+		etag, n, err := p.streamPart(ctx, file, key, uploadID, &part, sent, size, partSize, h, progress, signing)
 		if err != nil {
 			abort()
 			if ctx.Err() != nil {
@@ -1044,13 +1047,13 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 	}
 	digest := providers.UploadDigest{SHA256: hex.EncodeToString(h.Sum(nil)), Size: sent}
 
-	if wrong {
+	if signing.wrong {
 		// The store accepted a deliberately corrupt part. Never publish it.
 		abort()
 		return digest, nil
 	}
 	composite := ""
-	if bound {
+	if signing.bound {
 		h := sha256.New()
 		for _, part := range parts {
 			raw, _ := base64.StdEncoding.DecodeString(part.SHA256)
@@ -1062,7 +1065,7 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 		abort()
 		return providers.UploadDigest{}, err
 	}
-	if bound {
+	if signing.bound {
 		reportEvidence(ctx, "A", composite)
 	}
 	return digest, nil
@@ -1073,7 +1076,7 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 // smaller (never below minPartSize, nor below what keeps the rest within the
 // part limit). h is advanced by exactly the bytes of the successful attempt.
 // It returns the part's ETag and length.
-func (p *WriteProvider) streamPart(ctx context.Context, file io.ReaderAt, key, uploadID string, part *completedPart, offset, size, partSize int64, h hash.Hash, progress func(int64), bound, wrong bool) (string, int64, error) {
+func (p *WriteProvider) streamPart(ctx context.Context, file io.ReaderAt, key, uploadID string, part *completedPart, offset, size, partSize int64, h hash.Hash, progress func(int64), signing partSigning) (string, int64, error) {
 	number := part.PartNumber
 	marshaler, ok := h.(encoding.BinaryMarshaler)
 	if !ok {
@@ -1091,9 +1094,14 @@ func (p *WriteProvider) streamPart(ctx context.Context, file io.ReaderAt, key, u
 		if err := h.(encoding.BinaryUnmarshaler).UnmarshalBinary(before); err != nil {
 			return "", 0, fmt.Errorf("storage session: restore digest state: %w", err)
 		}
-		etag, err := p.partAttempt(ctx, file, key, uploadID, part, offset, n, h, progress, size, bound, wrong)
+		etag, err := p.partAttempt(ctx, file, key, uploadID, part, offset, n, h, progress, size, signing.bound, signing.wrong)
 		if err == nil {
 			return etag, n, nil
+		}
+		// Probe the store once, just like the single PUT probe. In
+		// particular, a 403 is evidence about support, not a stale URL.
+		if signing.probe {
+			return "", 0, err
 		}
 		var expiredErr *urlExpiredError
 		if errors.As(err, &expiredErr) && n > floor {
@@ -1142,11 +1150,8 @@ func (p *WriteProvider) partAttempt(ctx context.Context, file io.ReaderAt, key, 
 	var obj *resolvedWrite
 	var err error
 	if bound {
-		if _, err = req.bind(ctx, io.NewSectionReader(file, offset, n), "A", wrong); err != nil {
-			return "", err
-		}
+		obj, _, err = p.resolveBound(ctx, &req, file, offset, size, "A", wrong)
 		part.SHA256 = req.SHA256
-		obj, err = p.resolveBound(ctx, req)
 	} else {
 		obj, err = p.resolveWithLookahead(ctx, req, p.nextParts(key, uploadID, number, offset+n, size, n))
 	}
@@ -1425,7 +1430,16 @@ func (p *WriteProvider) deleteContext(ctx context.Context, key string) error {
 
 // DigestStorageIdentity deliberately excludes BackupIdentity's config
 // fallback. Two sessions without a storage identity may use different stores.
-func (p *WriteProvider) DigestStorageIdentity() string { return p.desc.StorageIdentity }
+func (p *WriteProvider) DigestStorageIdentity() string {
+	if p.desc.StorageIdentity == "" {
+		return ""
+	}
+	// The same bucket can return different ETags under different encryption
+	// plans. The helper hashes this tuple before naming the cache file.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return fmt.Sprintf("%q %q %q", p.desc.StorageIdentity, p.sseAlgorithm, p.sseKMSKeyID)
+}
 
 // CanHead is independent of digest_put for an ordinary run checking an
 // earlier helper's signed upload.
@@ -1499,32 +1513,9 @@ func (r *writeRequest) bind(ctx context.Context, src io.Reader, tier string, wro
 	return d, nil
 }
 
-// The legacy lookahead cache keys on size, not digest. Never take a URL
-// from it or pre-authorize an unhashed neighbor for a digest-bound write.
-func (p *WriteProvider) resolveBound(ctx context.Context, r writeRequest) (*resolvedWrite, error) {
-	p.markWrote()
-	objects, denied, err := p.resolveBatch(ctx, []writeRequest{r})
-	if err != nil {
-		return nil, err
-	}
-	k := cacheKeyOf(r)
-	if code, ok := denied[k]; ok {
-		return nil, &controlError{op: "objects:resolve", status: http.StatusForbidden, code: code}
-	}
-	obj := objects[k]
-	if obj == nil || obj.headers.Get("X-Amz-Checksum-Sha256") != r.SHA256 || obj.headers.Get("Content-MD5") != r.MD5 {
-		return nil, sessionErr("resolve did not sign the requested digest")
-	}
-	return obj, nil
-}
-
 func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key string, size int64, tier string, wrong bool) (providers.UploadDigest, error) {
 	r := writeRequest{Method: http.MethodPut, Key: key, Size: &size}
-	d, err := r.bind(ctx, io.NewSectionReader(file, 0, size), tier, wrong)
-	if err != nil {
-		return providers.UploadDigest{}, err
-	}
-	obj, err := p.resolveBound(ctx, r)
+	obj, d, err := p.resolveBound(ctx, &r, file, 0, size, tier, wrong)
 	if err != nil {
 		return providers.UploadDigest{}, err
 	}
@@ -1561,6 +1552,17 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 		if !same {
 			return providers.UploadDigest{}, err
 		}
+		// A precondition failure may arrive before storage reads the
+		// body. HEAD then proves the planned bytes, not the current file.
+		// Recheck the source before accepting that earlier upload.
+		current := writeRequest{Size: &size}
+		actual, readErr := current.bind(ctx, io.NewSectionReader(file, 0, size), tier, false)
+		if readErr != nil {
+			return providers.UploadDigest{}, readErr
+		}
+		if actual != d {
+			return providers.UploadDigest{}, sessionErr("source changed during digest-bound upload")
+		}
 	} else {
 		p.recordThroughput(size, time.Since(started))
 		if body.digest() != d {
@@ -1577,21 +1579,20 @@ func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int6
 }
 
 // CheckDigests uses bounded parallel HEAD batches. All requests are under
-// the current reservation. Missing objects are negative evidence, while a
-// session or broker failure is not a verdict and must not prompt deletion.
+// the current reservation. Only a positive match permits reuse. A failed
+// batch leaves its entries false unless the session or caller stopped.
 func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
-	if !p.CanHead() {
-		return nil, sessionErr("head unavailable")
-	}
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	results := make(map[string]bool, len(keys))
+	requested := make([]string, 0, len(keys))
 	for _, key := range keys {
-		if _, seen := results[key]; seen || !p.ownsKey(key) {
-			return nil, sessionErr("invalid head key")
+		if _, seen := results[key]; !seen && p.CanHead() && p.ownsKey(key) {
+			requested = append(requested, key)
 		}
 		results[key] = false
 	}
+	keys = requested
 	for len(keys) > 0 {
 		var wg sync.WaitGroup
 		var mu sync.Mutex
@@ -1604,7 +1605,7 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 				matches, err := p.headBatch(ctx, batch, expected)
 				mu.Lock()
 				defer mu.Unlock()
-				if err != nil && first == nil {
+				if first == nil && (errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
 					first = err
 					stop()
 				}
@@ -1617,32 +1618,52 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 		if first != nil {
 			return nil, first
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 	}
-	return results, nil
+	return results, ctx.Err()
 }
 
 func (p *WriteProvider) headBatch(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
 	var wire struct {
-		Objects []struct {
-			Key          string
-			Size         *int64
-			SHA256, ETag string
-		}
-		Denied []struct{ Key, Code string }
+		Objects, Denied []json.RawMessage
 	}
 	if err := p.call(ctx, "objects:head", map[string]any{"keys": keys}, &wire); err != nil {
 		return nil, err
 	}
-	pending := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		pending[key] = true
-	}
 	matches := make(map[string]bool, len(keys))
-	for _, obj := range wire.Objects {
-		if !pending[obj.Key] || obj.Size == nil || *obj.Size < 0 {
-			return nil, sessionErr("invalid head response")
+	for _, key := range keys {
+		matches[key] = false
+	}
+	// Decode each entry separately so malformed evidence cannot invalidate
+	// another key. Any denial (including forbidden and not_found), duplicate
+	// or missing response leaves the corresponding key unproved.
+	seen := make(map[string]bool, len(keys))
+	for _, raw := range wire.Denied {
+		var denied struct{ Key string }
+		if json.Unmarshal(raw, &denied) == nil {
+			seen[denied.Key] = true
 		}
-		delete(pending, obj.Key)
+	}
+	for _, raw := range wire.Objects {
+		var obj struct {
+			Key          string
+			Size         *int64
+			SHA256, ETag string
+		}
+		err := json.Unmarshal(raw, &obj)
+		if _, wanted := matches[obj.Key]; !wanted {
+			continue
+		}
+		if seen[obj.Key] {
+			matches[obj.Key] = false
+			continue
+		}
+		seen[obj.Key] = true
+		if err != nil || obj.Size == nil || *obj.Size < 0 {
+			continue
+		}
 		size, tier, digest := expected(obj.Key)
 		if size != *obj.Size || digest == "" || strings.ContainsAny(digest, "\r\n") {
 			continue
@@ -1661,18 +1682,6 @@ func (p *WriteProvider) headBatch(ctx context.Context, keys []string, expected f
 			}
 			matches[obj.Key] = err == nil && len(raw) == md5.Size && strings.EqualFold(etag, hex.EncodeToString(raw))
 		}
-	}
-	for _, denied := range wire.Denied {
-		if !pending[denied.Key] {
-			return nil, sessionErr("unexpected head denial")
-		}
-		delete(pending, denied.Key)
-		if denied.Code != "not_found" {
-			return nil, &controlError{op: "objects:head", status: http.StatusForbidden, code: denied.Code}
-		}
-	}
-	if len(pending) > 0 {
-		return nil, sessionErr("head left a key unanswered")
 	}
 	return matches, nil
 }
@@ -1702,6 +1711,14 @@ func (p *WriteProvider) ProbeDigests(ctx context.Context) (single, multipart str
 	if ok {
 		multipart = "A"
 	}
+	// Best-effort cleanup of the final probe (delete or multipart abort)
+	// may itself have discovered a revoked session.
+	if err := p.sessionLost(); err != nil {
+		return "", "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	return single, multipart, nil
 }
 
@@ -1719,13 +1736,15 @@ func (p *WriteProvider) probeTier(ctx context.Context, tier string, multi bool) 
 		uploadCtx := p.WithUploadEvidence(ctx, func(_, digest string) { sum = digest })
 		var err error
 		if multi {
-			_, err = p.uploadParts(uploadCtx, bytes.NewReader(data), key, int64(len(data)), 0, true, wrong)
+			_, err = p.uploadParts(uploadCtx, bytes.NewReader(data), key, int64(len(data)), 0, partSigning{bound: true, probe: true, wrong: wrong})
 		} else {
 			_, err = p.boundPut(uploadCtx, bytes.NewReader(data), key, int64(len(data)), tier, wrong)
 		}
 		var status *storageStatusError
-		if errors.As(err, &status) && status.status == http.StatusBadRequest {
-			return wrong && status.code == "BadDigest", nil
+		if errors.As(err, &status) && !isRetryableStatus(status.status) {
+			// A definitive store refusal disqualifies only this tier and
+			// upload kind. Only BadDigest proves enforcement on the negative test.
+			return wrong && status.status == http.StatusBadRequest && status.code == "BadDigest", nil
 		}
 		if err != nil {
 			return false, err
@@ -1736,9 +1755,12 @@ func (p *WriteProvider) probeTier(ctx context.Context, tier string, multi bool) 
 			}
 			return false, nil
 		}
-		match, err := p.matchesDigest(ctx, key, int64(len(data)), tier, sum)
+		// A transient HEAD failure must not be cached as lack of support.
+		matches, err := p.headBatch(ctx, []string{key}, func(string) (int64, string, string) {
+			return int64(len(data)), tier, sum
+		})
 		_ = p.deleteContext(ctx, key)
-		if err != nil || !match {
+		if err != nil || !matches[key] {
 			return false, err
 		}
 	}
