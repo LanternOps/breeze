@@ -1,6 +1,6 @@
 ---
 title: Backup at 2 to 5 million files: streaming helper, segmented manifest, hashed GC marking
-status: draft for the maintainer's review. Nothing here is approved. Decisions are in section 6.
+status: approved by the maintainer 2026-12-14. All twelve decisions in section 6 were settled as option (a), the recommendation. Per-part plans follow; nothing is implemented.
 date: 2026-12-14
 source: issue #13547 (W00 results in its comments), plan docs/superpowers/plans/2026-12-08-progressive-seeding.md ("Thresholds that decide W08", W02b, W04b, W08), design docs/superpowers/specs/backup/2026-12-08-progressive-seeding-design.md (section 5). Both were read at `c373c03924` (#13538); they are not on main at `2bd8654d6d`.
 code_facts: every code fact was read on main `2bd8654d6d` unless it says otherwise
@@ -529,7 +529,12 @@ seeding plan already rules for its readers. **Revertible:** step 1, W08c (back t
 budget), H1 and H2 (format unchanged), W08b2 and the flag (stop writing v4; existing v4 stays
 readable).
 
-## 6. Open decisions
+## 6. Decisions
+
+**Decided 2026-12-14 by the maintainer: option (a), the recommendation, on all twelve.** The options
+are kept below as the record of what was weighed. The two conditional fallbacks stay as written:
+decision 5 moves to (b) if any unit approaches 10 M live keys, and decision 7 adds (c) only if a
+real over-cap manifest is found.
 
 1. **Manifest format above the cap.**
    - (a) Segmented v4: the logical JSON document in gzip byte-range segments behind a small root
