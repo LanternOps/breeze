@@ -16,8 +16,9 @@ type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
+    selector({ user: { name: 'Test Agent', permissions: authState.permissions } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => <div data-testid="ticket-parts-card-stub" /> }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => <div data-testid="ticket-checklist-card-stub" /> }));

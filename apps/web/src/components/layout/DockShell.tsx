@@ -3,7 +3,9 @@ import AiChatSidebar from '@/components/ai/AiChatSidebar';
 import HelpPanel from '@/components/help/HelpPanel';
 import { usePermissions } from '@/lib/permissions';
 import { useAiStore } from '@/stores/aiStore';
-import { useDockStore } from '@/stores/dockStore';
+import TicketReplyTool from '@/components/tickets/TicketReplyTool';
+import { useTicketSessionStore } from '@/stores/ticketSessionStore';
+import { releaseDock, useDockStore } from '@/stores/dockStore';
 import { useHelpStore } from '@/stores/helpStore';
 import { RIGHT_DOCK_BACKDROP_CLASS, RIGHT_DOCK_PANEL_CLASS } from './rightDockPanel';
 
@@ -17,9 +19,16 @@ export default function DockShell() {
   const closeAi = useAiStore((state) => state.close);
   const closeHelp = useHelpStore((state) => state.close);
 
+  const carried = useTicketSessionStore((state) => state.carried);
+  const pageTicketId = useTicketSessionStore((state) => state.pageTicketId);
   const slots = [
     { id: 'ai', allowed: canUseAi, isOpen: aiOpen, close: closeAi, Content: AiChatSidebar },
     { id: 'help', allowed: true, isOpen: helpOpen, close: closeHelp, Content: HelpPanel },
+    {
+      id: 'ticketReply', allowed: carried !== null,
+      isOpen: active === 'ticketReply' && carried !== null && pageTicketId === null,
+      close: () => releaseDock('ticketReply'), Content: TicketReplyTool,
+    },
   ].filter((slot) => slot.allowed);
   const openSlots = slots.filter((slot) => slot.isOpen);
   // A store may have opened without claiming the dock.

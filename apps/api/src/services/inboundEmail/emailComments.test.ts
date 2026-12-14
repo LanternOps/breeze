@@ -27,10 +27,27 @@ vi.mock('../../db', () => ({
 vi.mock('../ticketService', () => ({ announceCustomerComment: announceMock }));
 
 import { db } from '../../db';
-import { insertEmailAuthoredComment } from './emailComments';
+import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
 
 const TICKET_ID = '00000000-0000-4000-8000-000000000001';
 const ORG_ID = '00000000-0000-4000-8000-000000000002';
+
+describe('emailAuthorRole', () => {
+  const ticket = { submittedBy: 'portal', requesterContactId: 'contact' };
+  const own = { fromEmail: ' Tech@Example.com ', technicianEmail: ' tech@example.COM ' };
+
+  it.each([
+    ['portal requester', { senderPortalUserId: 'portal' }, 'requester'],
+    ['contact requester', { senderContactId: 'contact' }, 'requester'],
+    ['technician address ignoring case and whitespace', own, 'technician'],
+    ['other portal user', { senderPortalUserId: 'other' }, 'participant'],
+    ['unmatched address', { fromEmail: 'other@example.com', technicianEmail: own.technicianEmail }, 'participant'],
+    ['requester before technician', { ...own, senderContactId: 'contact' }, 'requester'],
+    ['no technician email', { fromEmail: own.fromEmail }, 'participant'],
+  ] as const)('classifies %s', (_, sender, expected) => {
+    expect(emailAuthorRole({ ticket, senderPortalUserId: null, senderContactId: null, ...sender })).toBe(expected);
+  });
+});
 
 describe('insertEmailAuthoredComment', () => {
   beforeEach(() => {
@@ -46,6 +63,7 @@ describe('insertEmailAuthoredComment', () => {
   // ticket row's org and the stored comment's origin.
   it('announces the comment with the ticket row org and the stored origin', async () => {
     await insertEmailAuthoredComment({
+      authorRole: 'requester',
       ticketId: TICKET_ID,
       senderPortalUserId: null,
       authorName: 'Jane Known',
@@ -68,6 +86,7 @@ describe('insertEmailAuthoredComment', () => {
 
   it('announces nothing for the new-ticket attachments carrier', async () => {
     await insertEmailAuthoredComment({
+      authorRole: 'requester',
       ticketId: TICKET_ID,
       authorName: 'Jane Known',
       content: 'Attachments from the original email.',
@@ -82,6 +101,7 @@ describe('insertEmailAuthoredComment', () => {
   it('fails, so the caller transaction rolls back, when the ticket is not visible', async () => {
     selectLimitMock.mockResolvedValueOnce([]);
     await expect(insertEmailAuthoredComment({
+      authorRole: 'requester',
       ticketId: TICKET_ID,
       authorName: 'Jane Known',
       content: 'It is back.',

@@ -231,6 +231,7 @@ this table decides the English noun it translates.
 | **Configuration policy** (90) | the policy that carries feature settings | "policy" alone; "config policy" outside the nav label | Other policy types always carry their qualifier: software policy, patch policy. |
 | **Breeze Assist** (27) | the app on the end user's device | Breeze Helper (3), helper | "OneDrive Helper" is a different feature and keeps its name. |
 | **OS account** | the signed-in operating-system account that the Breeze agent attested, as on a ticket sent from Breeze Assist | user, contact | A contact is the org's person record; a technician links one by hand. |
+| **Ticket reply** | the dock tool that carries one ticket's public conversation and live claim across pages | chat, conversation panel | One reply is carried at a time. It yields to the ticket's own page and shows nothing beside another ticket's. **Join live**, **Take over live**, **Leave live** and **Keep reply open** are its controls. |
 | **Threats** | the malware and threat detections page (`/security/vulnerabilities`) | Vulnerabilities, for this page | **Vulnerabilities** is the CVE feature at `/vulnerabilities`. |
 | **AI governance** | the page for tool tiers, guardrails and approval history; in the AI section | AI Risk, AI Risk Engine | The AI Risk Engine still names the tiering concept in docs prose. |
 | **Security Response** | the incident workflow at `/incidents` (nav, page title, tab title) | Security Incidents | The object inside stays "security incident". Service Desk keeps its own Incident ticket type. |
