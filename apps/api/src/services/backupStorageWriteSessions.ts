@@ -69,6 +69,7 @@ import {
   abortMultipartUpload,
   completeMultipartUpload,
   createHeadReader,
+  isHeadForbidden,
   createMultipartUpload,
   deleteKeys,
   listKeysUnderPrefix,
@@ -1300,6 +1301,11 @@ export async function abortWriteSessionMultipart(
   return { status: 200, body: {} };
 }
 
+type HeadDenial = {
+  key: string;
+  code: Exclude<WriteKeyDecision, 'ok'> | 'key_too_long' | 'not_found' | 'forbidden';
+};
+
 /** Metadata reads are confined to this reservation, even when the session has base control keys. */
 export async function headWriteSessionObjects(
   session: StorageSessionRow,
@@ -1309,9 +1315,9 @@ export async function headWriteSessionObjects(
   reader = createHeadReader,
 ): Promise<{ status: 200; body: {
   objects: Array<HeadMetadata & { key: string }>;
-  denied: Array<{ key: string; code: string }>;
+  denied: HeadDenial[];
 } } | WriteFailure> {
-  const denied: Array<{ key: string; code: string }> = [];
+  const denied: HeadDenial[] = [];
   const granted: Array<{ key: string; physical: string }> = [];
   const prepared = await run(async (): Promise<ResolvedDestination | WriteFailure> => {
     const destination = await sessionDestination(session);
@@ -1339,11 +1345,18 @@ export async function headWriteSessionObjects(
     const parallel = 8;
     for (let i = 0; i < granted.length; i += parallel) {
       const batch = granted.slice(i, i + parallel);
-      const results = await Promise.all(batch.map(({ physical }) => head(physical)));
+      const results = await Promise.all(batch.map(async ({ physical }) => {
+        try {
+          return await head(physical) ?? 'not_found';
+        } catch (err) {
+          if (isHeadForbidden(err)) return 'forbidden';
+          throw err;
+        }
+      }));
       results.forEach((metadata, index) => {
         const { key } = batch[index]!;
-        if (metadata) objects.push({ key, ...metadata });
-        else denied.push({ key, code: 'not_found' });
+        if (typeof metadata === 'string') denied.push({ key, code: metadata });
+        else objects.push({ key, ...metadata });
       });
     }
   } catch (err) {

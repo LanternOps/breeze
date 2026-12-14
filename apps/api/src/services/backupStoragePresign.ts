@@ -298,6 +298,11 @@ export async function abortMultipartUpload(cfg: StorageProviderConfig, key: stri
   }
 }
 
+// S3 can answer 403 for a missing key when the credential cannot list the bucket.
+export function isHeadForbidden(err: unknown): boolean {
+  return httpStatusOf(err) === 403;
+}
+
 export type HeadMetadata = { size: number; etag: string | null; sha256: string | null };
 
 /** Reuse one client across the batch. Preserve the provider's ETag and composite suffix verbatim. */

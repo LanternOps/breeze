@@ -152,7 +152,7 @@ const WRITE_OPS: Record<string, StorageSessionOp> = {
   'multipart:create': 'multipart_create',
   'multipart:complete': 'multipart_complete',
   'multipart:abort': 'multipart_abort',
-  'objects:head': 'resolve', // Metadata resolution issues no URL.
+  'objects:head': 'head',
   'objects:list': 'list',
   'objects:delete': 'delete',
 };
@@ -304,6 +304,7 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
       if (!headKeys) return failure(c, { status: 400, code: 'invalid_keys' });
       const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run);
       if (result.status !== 200) return failure(c, result);
+      if (result.body.objects.length) meter.objects.set('HEAD', result.body.objects.length);
       return c.json(result.body, 200);
     }
     if (op === 'objects:list') {

@@ -412,6 +412,28 @@ describe('write-scoped storage session endpoints', () => {
     expect(write.create).toHaveBeenCalledWith(WRITE_ROW, 'k', expect.any(Function), undefined, 'SHA256');
   });
 
+  it('returns 400 invalid_digest for malformed SHA256 on multipart completion', async () => {
+    const res = await post(base + '/multipart:complete', {
+      key: 'k', uploadId: 'u', parts: [{ partNumber: 1, etag: 'e', sha256: 'bad' }],
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_digest', code: 'invalid_digest' });
+    expect(write.complete).not.toHaveBeenCalled();
+  });
+
+  it('returns per-key forbidden with HTTP 200 and meters only returned HEAD objects', async () => {
+    const body = {
+      objects: [{ key: 'k', size: 5, sha256, etag: null }],
+      denied: [{ key: 'other', code: 'forbidden' }],
+    };
+    write.head.mockResolvedValue({ status: 200, body });
+    const res = await post(base + '/objects:head', { keys: ['k', 'other'] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(body);
+    expect(callMetric.mock.calls).toEqual([['snapshot_write', 'head', 200]]);
+    expect(objectsMetric.mock.calls).toEqual([['snapshot_write', 'HEAD', 1]]);
+  });
+
   it('forwards a bounded head batch only after the live check', async () => {
     const path = base + '/objects:head';
     const body = { objects: [{ key: 'k', size: 5, sha256, etag: '"e"' }], denied: [] };

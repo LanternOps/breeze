@@ -323,6 +323,20 @@ describe('digest-bound writes', () => {
   const sha256 = Buffer.alloc(32, 1).toString('base64');
   const md5 = Buffer.alloc(16, 2).toString('base64');
 
+  it('signs exactly host and the returned headers for legacy and digest PUTs and parts', async () => {
+    const opts = { expiresInSeconds: 60, ifNoneMatch: true };
+    const sse = { mode: 's3-sse-s3' } as const;
+    for (const out of [
+      await presignPutObject(CFG, KEY, 10, sse, opts),
+      await presignPutObject(CFG, KEY, 10, sse, { ...opts, sha256 }),
+      await presignPutObject(CFG, KEY, 10, sse, { ...opts, md5 }),
+      await presignUploadPart(CFG, KEY, 'u', 1, 10, 60),
+      await presignUploadPart(CFG, KEY, 'u', 1, 10, 60, sha256),
+    ]) {
+      expect(signedHeaders(out.url)).toEqual(['host', ...Object.keys(out.headers)].sort());
+    }
+  });
+
   it.each([['sha256', sha256, 'x-amz-checksum-sha256'], ['md5', md5, 'content-md5']])(
     'signs %s as a header alongside size, encryption and create-only', async (field, value, name) => {
       const out = await presignPutObject(CFG, KEY, 10, { mode: 's3-sse-s3' }, {
