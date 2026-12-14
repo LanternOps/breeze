@@ -7,6 +7,8 @@ import {
   enrollSchema,
   heartbeatSchema,
   submitEventLogsSchema,
+  eventLogRowSchema,
+  EVENT_LOG_EMPTY_MESSAGE_PLACEHOLDER,
 } from './schemas';
 
 // Build a minimal valid event-log entry the schema accepts.
@@ -80,6 +82,25 @@ describe('CHANGE_INGEST_MAX_ITEMS resolver — env validation', () => {
 
 describe('heartbeatSchema — PAM reconciliation telemetry', () => {
   const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  it('accepts reset support while normal PAM admission is unavailable', () => {
+    const parsed = heartbeatSchema.safeParse({
+      ...minimal,
+      securityCapabilities: { pamLifetimeProtocolVersion: 0, pamReconciliationResetProtocolVersion: 1 },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.securityCapabilities?.pamReconciliationResetProtocolVersion).toBe(1);
+  });
+
+  // #8928
+  it('accepts the PAM user-notify capability and drops a malformed one without failing the beat', () => {
+    const ok = heartbeatSchema.safeParse({ ...minimal, securityCapabilities: { pamUserNotifyProtocolVersion: 1 } });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.securityCapabilities?.pamUserNotifyProtocolVersion).toBe(1);
+    const bad = heartbeatSchema.safeParse({ ...minimal, securityCapabilities: { pamUserNotifyProtocolVersion: 'yes' } });
+    expect(bad.success).toBe(true);
+    if (bad.success) expect(bad.data.securityCapabilities?.pamUserNotifyProtocolVersion).toBeUndefined();
+  });
 
   it('accepts exact bounded reconciliation status', () => {
     const parsed = heartbeatSchema.safeParse({
@@ -262,36 +283,61 @@ describe('helperLifecycleMode — heartbeatSchema (tolerant)', () => {
   });
 });
 
-describe('submitEventLogsSchema — server-side message length cap (#2642)', () => {
+describe('eventLogRowSchema — server-side message length cap (#2642)', () => {
   const MAX = 2000;
 
   it('accepts a message at the 2000-char cap', () => {
-    const parsed = submitEventLogsSchema.safeParse({
-      events: [makeEvent('a'.repeat(MAX))],
-    });
-    expect(parsed.success).toBe(true);
+    expect(eventLogRowSchema.safeParse(makeEvent('a'.repeat(MAX))).success).toBe(true);
   });
 
   it('rejects a message one char over the cap — an unbounded agent message can no longer reach device_event_logs', () => {
-    const parsed = submitEventLogsSchema.safeParse({
-      events: [makeEvent('a'.repeat(MAX + 1))],
-    });
+    const parsed = eventLogRowSchema.safeParse(makeEvent('a'.repeat(MAX + 1)));
     // Mutation guard: this reds if the `.max()` is dropped from `message`.
     expect(parsed.success).toBe(false);
   });
 
-  it('rejects the whole batch when any single event message is oversized', () => {
-    const parsed = submitEventLogsSchema.safeParse({
-      events: [makeEvent('ok'), makeEvent('a'.repeat(MAX + 1)), makeEvent('ok')],
-    });
-    expect(parsed.success).toBe(false);
+  it.each(['', '   '])('coerces blank message %j to the placeholder', (message) => {
+    expect(EVENT_LOG_EMPTY_MESSAGE_PLACEHOLDER).toBe('(no message text)');
+    expect(eventLogRowSchema.parse(makeEvent(message)).message).toBe(EVENT_LOG_EMPTY_MESSAGE_PLACEHOLDER);
   });
 
-  it('still enforces the pre-existing min(1) — an empty message is rejected', () => {
-    const parsed = submitEventLogsSchema.safeParse({
-      events: [makeEvent('')],
-    });
-    expect(parsed.success).toBe(false);
+  it('accepts mixed valid and invalid rows in the envelope for handler validation', () => {
+    const events = [makeEvent('ok'), makeEvent('a'.repeat(MAX + 1)), makeEvent('')];
+    expect(submitEventLogsSchema.safeParse({ events }).success).toBe(true);
+  });
+
+  it('rejects an envelope with 5001 entries', () => {
+    const events = Array.from({ length: 5001 }, () => makeEvent('ok'));
+    expect(submitEventLogsSchema.safeParse({ events }).success).toBe(false);
+  });
+});
+
+describe('eventLogRowSchema — source is truncated to the varchar(255) column (#11279)', () => {
+  const withSource = (source: string) => ({ ...makeEvent('m'), source });
+
+  it('keeps a source of exactly 255 characters untouched', () => {
+    expect(eventLogRowSchema.parse(withSource('s'.repeat(255))).source).toBe('s'.repeat(255));
+  });
+
+  it('truncates a 300-character source to 255 instead of rejecting the row', () => {
+    const parsed = eventLogRowSchema.safeParse(withSource('s'.repeat(300)));
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.source).toBe('s'.repeat(255));
+  });
+
+  it('truncates on code-point boundaries, never splitting a surrogate pair', () => {
+    const parsed = eventLogRowSchema.parse(withSource('😀'.repeat(300)));
+    expect(Array.from(parsed.source)).toHaveLength(255);
+    expect(parsed.source).toBe('😀'.repeat(255));
+  });
+
+  it('leaves an astral source untouched when it is over 255 UTF-16 units but within 255 code points', () => {
+    const source = '😀'.repeat(200);
+    expect(eventLogRowSchema.parse(withSource(source)).source).toBe(source);
+  });
+
+  it('still rejects an empty source', () => {
+    expect(eventLogRowSchema.safeParse(withSource('')).success).toBe(false);
   });
 });
 
@@ -320,5 +366,135 @@ describe('heartbeatSchema — WebSocket desktop start-fence capability', () => {
       expect(parsed.data.securityCapabilities?.desktopWsFenceProtocolVersion).toBeUndefined();
       expect(parsed.data.securityCapabilities?.desktopFenceProtocolVersion).toBe(1);
     }
+  });
+});
+
+describe('agentWarrantyInfoSchema entitlements (#5511 W01, D10)', () => {
+  const base = { source: 'agent_cmsl', manufacturer: 'HP' };
+
+  it('accepts a bounded entitlements array and normalises its dates', () => {
+    const parsed = agentWarrantyInfoSchema.parse({
+      ...base,
+      entitlements: [
+        {
+          serviceLevelDescription: 'HP 3y Next Business Day Onsite',
+          entitlementType: 'Hardware Support',
+          startDate: '2024-03-01T00:00:00Z',
+          endDate: '2027-02-28',
+        },
+      ],
+    });
+
+    expect(parsed.entitlements).toEqual([
+      {
+        serviceLevelDescription: 'HP 3y Next Business Day Onsite',
+        entitlementType: 'Hardware Support',
+        startDate: '2024-03-01',
+        endDate: '2027-02-28',
+      },
+    ]);
+  });
+
+  it('rejects more than 25 entitlements', () => {
+    const many = Array.from({ length: 26 }, () => ({ entitlementType: 'x' }));
+    expect(() => agentWarrantyInfoSchema.parse({ ...base, entitlements: many })).toThrow();
+  });
+
+  it('accepts exactly 25', () => {
+    const many = Array.from({ length: 25 }, () => ({ entitlementType: 'x' }));
+    expect(agentWarrantyInfoSchema.parse({ ...base, entitlements: many }).entitlements).toHaveLength(25);
+  });
+
+  it('rejects a string field over 200 chars', () => {
+    expect(() =>
+      agentWarrantyInfoSchema.parse({
+        ...base,
+        entitlements: [{ serviceLevelDescription: 'x'.repeat(201) }],
+      }),
+    ).toThrow();
+  });
+
+  it('never accepts a client-supplied provider — the server derives it', () => {
+    const parsed = agentWarrantyInfoSchema.parse({
+      ...base,
+      entitlements: [{ entitlementType: 'Hardware Support', provider: 'apple' }],
+    });
+    expect(parsed.entitlements![0]).not.toHaveProperty('provider');
+  });
+
+  it('still parses a payload with no entitlements at all (macOS plist collectors)', () => {
+    const parsed = agentWarrantyInfoSchema.parse({
+      source: 'agent_plist',
+      manufacturer: 'Apple',
+      coverageType: 'AppleCare+',
+    });
+    expect(parsed.entitlements).toBeUndefined();
+  });
+});
+
+describe('enrollSchema field bounds', () => {
+  const base = {
+    enrollmentKey: 'a'.repeat(64),
+    hostname: 'host-1',
+    osType: 'windows',
+    osVersion: 'Windows 11 Pro',
+    architecture: 'amd64',
+    agentVersion: '0.62.24',
+  };
+
+  it.each([
+    ['hostname', 255],
+    ['osVersion', 100],
+    ['architecture', 20],
+    ['agentVersion', 50],
+    ['enrollmentKey', 256],
+    ['enrollmentSecret', 256],
+  ] as const)('rejects %s longer than the %i characters it may hold, accepts exactly that many', (field, max) => {
+    expect(enrollSchema.safeParse({ ...base, [field]: 'x'.repeat(max) }).success).toBe(true);
+    const over = enrollSchema.safeParse({ ...base, [field]: 'x'.repeat(max + 1) });
+    expect(over.success).toBe(false);
+  });
+
+  it.each([
+    ['cpuModel', 255],
+    ['gpuModel', 255],
+    ['serialNumber', 100],
+    ['manufacturer', 255],
+    ['model', 255],
+    ['motherboardManufacturer', 255],
+    ['motherboardProduct', 255],
+    ['motherboardVersion', 255],
+    ['biosVersion', 100],
+  ] as const)('drops a hardwareInfo.%s longer than its %i-character column instead of failing the enrollment', (field, max) => {
+    const fits = enrollSchema.parse({ ...base, hardwareInfo: { [field]: 'x'.repeat(max) } });
+    expect((fits.hardwareInfo as Record<string, unknown>)[field]).toBe('x'.repeat(max));
+    const over = enrollSchema.parse({ ...base, hardwareInfo: { [field]: 'x'.repeat(max + 1) } });
+    expect((over.hardwareInfo as Record<string, unknown>)[field]).toBeUndefined();
+  });
+
+  // The database counts characters, not UTF-16 units: a character outside
+  // the basic plane is one character in a varchar but two units in JS.
+  const ASTRAL = '\u{1F5A5}';
+
+  it('measures an optional hardware string in characters, as its column does', () => {
+    const fits = enrollSchema.parse({ ...base, hardwareInfo: { cpuModel: ASTRAL.repeat(255) } });
+    expect(fits.hardwareInfo!.cpuModel).toBe(ASTRAL.repeat(255));
+    const over = enrollSchema.parse({ ...base, hardwareInfo: { cpuModel: ASTRAL.repeat(256) } });
+    expect(over.hardwareInfo!.cpuModel).toBeUndefined();
+  });
+
+  it('measures a required field in characters, as its column does', () => {
+    expect(enrollSchema.safeParse({ ...base, hostname: ASTRAL.repeat(255) }).success).toBe(true);
+    expect(enrollSchema.safeParse({ ...base, hostname: ASTRAL.repeat(256) }).success).toBe(false);
+  });
+
+  it('drops an oversized NIC mac or ip, and rejects an interface name past its bound', () => {
+    const parsed = enrollSchema.parse({
+      ...base,
+      networkInfo: [{ name: 'eth0', mac: 'm'.repeat(65), ip: 'i'.repeat(46) }],
+    });
+    expect(parsed.networkInfo![0]).toEqual({ name: 'eth0', mac: undefined, ip: undefined });
+    expect(enrollSchema.safeParse({ ...base, networkInfo: [{ name: 'n'.repeat(1024) }] }).success).toBe(true);
+    expect(enrollSchema.safeParse({ ...base, networkInfo: [{ name: 'n'.repeat(1025) }] }).success).toBe(false);
   });
 });

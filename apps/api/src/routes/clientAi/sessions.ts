@@ -58,6 +58,7 @@ import type { AiBillingSource } from '../../services/aiCostTracker';
 import type { ResolvedModel } from '../../services/aiModels/resolveModel';
 import { chooseSessionModel, resolveSessionTurn, type SessionModelChoice } from '../../services/aiModels/sessionModel';
 import { readOrgPartnerId } from '../../services/aiModels/candidateLoader';
+import { toolExposureRefusal } from '../../services/aiModels/sessionToolExposure';
 import { LlmNotConfiguredError } from '../../services/llm/llmAvailability';
 import { turnBindingFrom } from '../../services/aiModels/turnBinding';
 import {
@@ -253,6 +254,7 @@ async function ensureActiveClientSession(
 
   // Refresh per-message client state read by the tool handlers and the result hook.
   active.clientWriteMode = policy.writeMode;
+  active.clientWriteApproval = policy.writeApproval;
   active.clientDlpConfig = policy.dlpConfig;
   const { orgId, clientUserId } = auth;
   active.recordExtraUsage = (usage) =>
@@ -447,6 +449,7 @@ clientAiSessionRoutes.get('/', async (c) => {
 
 clientAiSessionRoutes.get('/:id', async (c) => {
   const auth = c.get('clientAiAuth');
+  const policy = c.get('clientAiPolicy');
   const sessionId = c.req.param('id')!;
 
   const session = await loadClientSession(sessionId, auth);
@@ -485,6 +488,10 @@ clientAiSessionRoutes.get('/:id', async (c) => {
       lastActivityAt: session.lastActivityAt,
     },
     messages,
+    // The org's CURRENT write-approval policy (not the one in force when the
+    // session was created): a pane that resumes this session, or re-reads it
+    // after a reconnect, switches Auto-apply off unless this is 'allow_auto'.
+    writeApproval: policy.writeApproval,
   });
 });
 
@@ -801,6 +808,9 @@ clientAiSessionRoutes.post(
       if (err instanceof LlmUnavailableError) {
         return c.json({ error: 'ai_unavailable' }, 503);
       }
+      // #11396: same tool-exposure refusal mapping as the other getOrCreate callers.
+      const refusal = toolExposureRefusal(err);
+      if (refusal) return c.json(refusal, 409);
       throw err;
     }
     const { activeSession } = materialised;
@@ -889,7 +899,9 @@ clientAiSessionRoutes.post(
     }
 
     // The turn streams over GET /:id/events — see sse.ts for the event names.
-    return c.json({ accepted: true }, 202);
+    // The org's current write approval rides along so an open pane switches
+    // Auto-apply off as soon as the policy is no longer 'allow_auto'.
+    return c.json({ accepted: true, writeApproval: policy.writeApproval }, 202);
   },
 );
 
@@ -931,6 +943,8 @@ clientAiSessionRoutes.get('/:id/events', async (c) => {
     if (err instanceof LlmUnavailableError) {
       return c.json({ error: 'ai_unavailable' }, 503);
     }
+    const refusal = toolExposureRefusal(err);
+    if (refusal) return c.json(refusal, 409);
     throw err;
   }
 
@@ -999,6 +1013,11 @@ clientAiSessionRoutes.post(
     if (!session) return c.json({ error: 'Session not found' }, 404);
 
     const { toolUseId, status, output } = c.req.valid('json');
+
+    // Refresh the write approval the next tool request of this turn carries
+    // (the policy was re-read by the client-AI middleware for this request).
+    const live = streamingSessionManager.get(sessionId);
+    if (live) live.clientWriteApproval = c.get('clientAiPolicy').writeApproval;
 
     const resolved = resolveClientToolResult(sessionId, toolUseId, {
       status,

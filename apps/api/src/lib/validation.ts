@@ -24,8 +24,11 @@
  * The web client's `extractApiError` (apps/web/src/lib/apiError.ts) already
  * understands both `{error: string}` and the flattened `details` shape — the
  * `error` string here is built with the same ordering and `'; '` join rules
- * as its `joinZodFlatten` helper so the two render identically and dedupe
- * into a single toast line (pinned by a contract test in apiError.test.ts).
+ * as its `joinZodFlatten(details, rawPaths)` helper, which is how the web
+ * recognises it and renders the details once with readable field labels
+ * instead of these dotted paths (#8369). Keep the two in step: the exact body
+ * `formatZodError` emits for the multi-field case in validation.test.ts is
+ * replayed verbatim by a contract test in apps/web/src/lib/apiError.test.ts.
  *
  * Route files must import `zValidator` from this module, not from
  * `@hono/zod-validator` directly (guarded by validation.imports.test.ts).
@@ -42,6 +45,12 @@ import type { z } from 'zod';
 
 export type ValidationErrorBody = {
   error: string;
+  /**
+   * The machine-readable code of the failure, when an issue names one: a
+   * custom issue may carry an `ERROR_CODES` value in `params.code` (the
+   * filter limits do, `FILTER_TOO_LARGE`). The first one found is sent.
+   */
+  code?: string;
   details: {
     formErrors: string[];
     fieldErrors: Record<string, string[]>;
@@ -56,21 +65,54 @@ type ZodIssueLike = {
   path: ReadonlyArray<PropertyKey>;
   message: string;
   code?: string;
+  format?: string;
+  params?: unknown;
   errors?: ReadonlyArray<ReadonlyArray<ZodIssueLike>>;
 };
+
+/**
+ * zod v4's default message for a `.regex()` declared without one is
+ * "Invalid string: must match pattern /^…$/" — the raw pattern is an
+ * implementation detail, not user copy, and dozens of schemas still omit the
+ * message. Scrub it here, at the single 400 choke point, so no regex reaches
+ * a user (#8369). An explicit `.regex(re, 'message')` is passed through as-is.
+ * zod v4 only: v3 issues carry no `format`, so they pass through unchanged.
+ */
+const DEFAULT_REGEX_MESSAGE_PREFIX = 'Invalid string: must match pattern';
+
+function userFacingMessage(issue: ZodIssueLike): string {
+  if (
+    issue.code === 'invalid_format' &&
+    issue.format === 'regex' &&
+    issue.message.startsWith(DEFAULT_REGEX_MESSAGE_PREFIX)
+  ) {
+    return 'Invalid format';
+  }
+  return issue.message;
+}
 
 type ZodErrorLike = {
   issues: ReadonlyArray<ZodIssueLike>;
 };
 
+function issueCode(issue: ZodIssueLike): string | undefined {
+  const params = issue.params;
+  if (!params || typeof params !== 'object') return undefined;
+  const code = (params as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 function collectIssues(
   issues: ReadonlyArray<ZodIssueLike>,
   basePath: ReadonlyArray<PropertyKey>,
   formErrors: string[],
-  fieldErrors: Record<string, string[]>
+  fieldErrors: Record<string, string[]>,
+  codes: string[]
 ): void {
   for (const issue of issues) {
     const fullPath = [...basePath, ...issue.path];
+    const code = issueCode(issue);
+    if (code) codes.push(code);
 
     // zod v4 buries each union branch's real failures in a nested `errors`
     // array-of-arrays while the union issue's own message is just "Invalid
@@ -79,22 +121,24 @@ function collectIssues(
     // collapsed per bucket.
     if (issue.code === 'invalid_union' && Array.isArray(issue.errors) && issue.errors.length > 0) {
       for (const branch of issue.errors) {
-        collectIssues(branch, fullPath, formErrors, fieldErrors);
+        collectIssues(branch, fullPath, formErrors, fieldErrors, codes);
       }
       continue;
     }
 
     const path = fullPath.map((segment) => String(segment)).join('.');
     const bucket = path ? (fieldErrors[path] ??= []) : formErrors;
-    if (!bucket.includes(issue.message)) bucket.push(issue.message);
+    const message = userFacingMessage(issue);
+    if (!bucket.includes(message)) bucket.push(message);
   }
 }
 
 export function formatZodError(error: ZodErrorLike): ValidationErrorBody {
   const formErrors: string[] = [];
   const fieldErrors: Record<string, string[]> = {};
+  const codes: string[] = [];
 
-  collectIssues(error.issues, [], formErrors, fieldErrors);
+  collectIssues(error.issues, [], formErrors, fieldErrors, codes);
 
   const parts = [
     ...formErrors,
@@ -105,6 +149,7 @@ export function formatZodError(error: ZodErrorLike): ValidationErrorBody {
 
   return {
     error: parts.length > 0 ? parts.join('; ') : 'Validation failed',
+    ...(codes.length > 0 ? { code: codes[0] } : {}),
     details: { formErrors, fieldErrors },
   };
 }
@@ -113,31 +158,36 @@ export function formatZodError(error: ZodErrorLike): ValidationErrorBody {
  * Does this Content-Type name a JSON body, exactly as Hono's own validator
  * decides it?
  *
- * Copied deliberately from `hono/dist/validator/validator.js` (`jsonRegex`,
- * Hono 4.13.2) rather than re-derived. A route that hand-parses its body
- * instead of using {@link zValidator} has to reproduce this verdict or it
- * silently changes what the endpoint accepts — and an approximation gets it
- * wrong in BOTH directions. A hand-rolled `^application\/(\w+\+)?json\b`
- * looks equivalent and is not: `\b` matches before a hyphen so it ACCEPTS
- * `application/json-bogus`, which Hono rejects, and `\w` excludes `.` and `-`
- * so it REJECTS `application/vnd.api+json` and `application/merge-patch+json`,
- * which Hono accepts. Verified against the installed Hono, not reasoned.
+ * Copied deliberately from `hono/dist/validator/validator.js` (`jsonRegex` and
+ * `getMediaType`, Hono 4.13.18) rather than re-derived. A route that
+ * hand-parses its body instead of using {@link zValidator} has to reproduce
+ * this verdict or it silently changes what the endpoint accepts — and an
+ * approximation gets it wrong in BOTH directions. A hand-rolled
+ * `^application\/(\w+\+)?json\b` looks equivalent and is not: `\b` matches
+ * before a hyphen so it ACCEPTS `application/json-bogus`, which Hono rejects,
+ * and `\w` excludes `.` and `-` so it REJECTS `application/vnd.api+json` and
+ * `application/merge-patch+json`, which Hono accepts.
  *
- * Anchored end-to-end, so the parameter list is part of the match: that is what
- * makes `; charset=utf-8` legal and `json-bogus` not.
- *
- * DO NOT `.trim()` the header before testing it. The anchors are the point, and
- * trimming widens the predicate past Hono: `@hono/node-server` normalises only
- * HTTP whitespace (SP, HTAB, CR, LF), so a NON-BREAKING space survives into the
- * header value — `application/json\u00a0` is rejected by Hono and was accepted
- * here while this trimmed. Verified against the installed Hono, not reasoned.
+ * Since 4.13.18 (GHSA-92p4-j3wq-jmqx) Hono decides by the MEDIA TYPE ALONE:
+ * everything from the first `;` is dropped, the rest is `.trim()`med and
+ * lower-cased, and only then matched. The parameter list no longer matters, so
+ * `application/json ; charset=utf-8`, `application/json;` and
+ * `application/json; odd` are all JSON. `.trim()` is JavaScript's, which strips
+ * Unicode whitespace too, so `application/json` followed by a non-breaking
+ * space is JSON as well (4.13.14 and earlier rejected it). Keep this in step
+ * with Hono, not with HTTP's whitespace rules: `jsonContentType.test.ts` uses
+ * Hono as the oracle and fails on any drift it samples.
  */
-export const JSON_CONTENT_TYPE_RE =
-  /^application\/([a-z-\.]+\+)?json(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i;
+export const JSON_MEDIA_TYPE_RE = /^application\/([\w.-]+\+)?json$/i;
+
+/** The media type of a Content-Type header, as Hono's validator reads it. */
+function mediaTypeOf(header: string): string {
+  return header.split(';')[0]!.trim().toLowerCase();
+}
 
 /** True when `header` is a JSON media type by Hono's rule. */
 export function isJsonContentType(header: string | undefined | null): boolean {
-  return JSON_CONTENT_TYPE_RE.test(header ?? '');
+  return header ? JSON_MEDIA_TYPE_RE.test(mediaTypeOf(header)) : false;
 }
 
 type ValidatorHook<
@@ -181,13 +231,6 @@ export const zValidator = <
     }
   );
 
-// Was a SECOND hand-maintained copy of Hono's jsonRegex — semantically
-// equivalent to JSON_CONTENT_TYPE_RE above (the literal spelling differed:
-// `[a-z\-.]` vs `[a-z-\.]`, `=` vs `\=`) but written out separately. Two
-// copies of the same rule is one more than can be kept in step. Aliased so
-// there is a single definition to fix when Hono changes.
-const JSON_CONTENT_TYPE = JSON_CONTENT_TYPE_RE;
-
 /**
  * `zValidator('json', schema)` for routes whose body is genuinely OPTIONAL.
  *
@@ -220,7 +263,8 @@ export const optionalJsonValidator = <T extends z.ZodType>(
 
     // Mirror Hono's own gate: a non-JSON (or absent) Content-Type means the
     // json target simply isn't populated, rather than being an error.
-    if (contentType && JSON_CONTENT_TYPE.test(contentType)) {
+    // Single definition of the rule: isJsonContentType above.
+    if (isJsonContentType(contentType)) {
       const text = await c.req.text();
       if (text.trim() !== '') {
         try {

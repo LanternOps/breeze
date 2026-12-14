@@ -4,6 +4,9 @@ description: First-party extension modules compiled into the API image, off by d
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="extensions" />
 
 Extensions are **first-party modules compiled into the API image**. They are
 not downloaded, installed, or provisioned — the code is already in the image
@@ -24,12 +27,14 @@ The flag is strict: only the exact string `true` enables the extension.
   This page covers **built-in extensions** (`installed_extensions`, the
   manifest-declared modules under `ee/`). It is unrelated to the separate,
   older [Plugins](/features/plugins/) catalog (`plugin_catalog` /
-  `plugin_installations`).
+  `plugin_installations`), which is deprecated.
 </Aside>
 
 ---
 
 ## What an enabled extension contributes
+
+<BetaNote feature="knowledge_sources" detail="This applies to the knowledge connector." />
 
 When its flag is set, the extension's migrations are applied at API startup and
 its manifest-declared contributions become active:
@@ -66,7 +71,7 @@ BREEZE_WORKSPACE_ENABLED=true
 
 Workspace's migrations run `CREATE EXTENSION vector` on boot, so the database
 must be a `pgvector`-capable Postgres. The `POSTGRES_IMAGE_REF` that Breeze
-ships by default (`pgvector/pgvector:pg16`) already includes it; if you supply
+ships by default (`pgvector/pgvector:pg16`) and its pg17/pg18 variants already include it; if you supply
 your own Postgres image, provide `pgvector` before setting the flag or the API
 will fail to start with `extension "vector" is not available`. See
 [Production deployment](/deploy/production/) for the database details,

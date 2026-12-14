@@ -23,6 +23,9 @@ const txMockState = vi.hoisted(() => ({
   insertedCommandRows: [] as Array<Record<string, unknown>>,
   updates: [] as Array<{ table: string; values: Record<string, unknown> }>,
   deletes: [] as Array<{ table: string }>,
+  // Ordered log of the row sets the suspend locks or writes, for the lock
+  // order assertions.
+  lockLog: [] as string[],
 }));
 
 function makeTx() {
@@ -45,20 +48,18 @@ function makeTx() {
   //
   // We route by select-call-index so each test can seed state and inspect the
   // captured `updates` / `insertedCommandRows` / `deletes` after the request.
-  let selectCalls = 0;
   return {
     select: vi.fn(() => {
-      const call = ++selectCalls;
       return {
-        from: () => ({
+        from: (table: { id?: string } | undefined) => ({
           where: () => {
-            // partner-by-id select on calls 1 (suspend) and 1 (unsuspend); also
-            // user list on call 3 of suspend, orgs on call 4. Differentiate
-            // with thenable+limit so the right call gets the right shape.
+            // Routed by the table selected from (the users list, the orgs
+            // list, otherwise the partner row); the partner-by-id select also
+            // has .limit().
             const thenable: any = Promise.resolve(
-              call === 3
+              table?.id === 'users.id'
                 ? txMockState.partnerUserRows
-                : call === 4
+                : table?.id === 'organizations.id'
                 ? txMockState.partnerOrgs
                 : txMockState.partner
                 ? [txMockState.partner]
@@ -90,6 +91,7 @@ function makeTx() {
               return Promise.resolve(txMockState.disabledUsers);
             }
             if (values?.status === 'revoked') {
+              txMockState.lockLog.push('api keys');
               return Promise.resolve(txMockState.revokedKeys);
             }
             if (values?.status === 'active') {
@@ -107,6 +109,7 @@ function makeTx() {
     insert: vi.fn(() => ({
       values: (rows: unknown) => {
         if (Array.isArray(rows)) {
+          txMockState.lockLog.push('device commands');
           txMockState.insertedCommands += rows.length;
           txMockState.insertedCommandRows.push(...(rows as Array<Record<string, unknown>>));
         }
@@ -132,6 +135,29 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+}));
+
+// #9719: the bulk cancel must go through cancelDeviceCommands so the per-type
+// cancellation hooks run for every command it flips.
+const { cancelDeviceCommandsMock } = vi.hoisted(() => ({
+  cancelDeviceCommandsMock: vi.fn(async () => [] as unknown[]),
+}));
+vi.mock('../../services/commandCancelPropagation', () => ({
+  cancelDeviceCommands: cancelDeviceCommandsMock,
+}));
+
+// The abuse suspension expires every org's installer tokens and enrollment
+// keys through the same shared function as the org lifecycle suspension.
+const { expireCredentialsMock } = vi.hoisted(() => ({
+  expireCredentialsMock: vi.fn(async (_orgIds: readonly string[], _executor?: unknown) => ({
+    enrollmentKeysExpired: 4,
+    installerTokensExpired: 2,
+  })),
+}));
+const lockCredentialsMock = vi.hoisted(() => vi.fn(async () => { txMockState.lockLog.push('enrollment key lock'); }));
+vi.mock('../../services/enrollmentCredentialExpiry', () => ({
+  expireEnrollmentCredentialsForOrgIds: expireCredentialsMock,
+  lockEnrollmentCredentialsForOrgIds: lockCredentialsMock,
 }));
 
 vi.mock('../../db/schema', async (importOriginal) => ({
@@ -206,8 +232,9 @@ vi.mock('../../oauth/grantRevocation', () => ({
 // Billing subscription cancel on suspend. vi.hoisted so the stable mock fn is
 // referenceable inside the (hoisted) factory and assertable across calls.
 const billingCancelMock = vi.hoisted(() => vi.fn());
+const billingCloseCheckoutsMock = vi.hoisted(() => vi.fn());
 vi.mock('../../services/breezeBillingClient', () => ({
-  getBreezeBillingClient: () => ({ cancelSubscription: billingCancelMock }),
+  getBreezeBillingClient: () => ({ cancelSubscription: billingCancelMock, closeOpenCheckouts: billingCloseCheckoutsMock }),
 }));
 
 // /unsuspend now restores the agent fleet that an orgs.ts-initiated suspend
@@ -215,6 +242,15 @@ vi.mock('../../services/breezeBillingClient', () => ({
 // implementation (covered in tenantLifecycle.test.ts).
 vi.mock('../../services/tenantLifecycle', () => ({
   restorePartnerTenantAccess: vi.fn(async () => ({ agentTokensRestored: 0 })),
+  closeAgentConnectionsForInactivePartner: vi.fn(async () => undefined),
+  revokePartnerTenantAccess: vi.fn(),
+  disconnectLiveAgentSocketsForOrgIds: vi.fn(async () => undefined),
+}));
+vi.mock('../../services/tenantStatus', () => ({
+  invalidateAgentTenantCache: vi.fn(async () => undefined),
+}));
+vi.mock('../../services/agentCommandRelayEvict', () => ({
+  evictAgentSockets: vi.fn(async () => new Map()),
 }));
 
 vi.mock('../../services/clientIp', () => ({
@@ -252,11 +288,19 @@ vi.mock('../../middleware/auth', () => ({
 import { Hono } from 'hono';
 import { adminRoutes } from './index';
 import { createAuditLog } from '../../services/auditService';
+import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { revokeAllUserTokens } from '../../services/tokenRevocation';
 import { revokeAllPartnerOauthArtifacts } from '../../oauth/grantRevocation';
 import { runPostCommitCleanup } from '../../services/authLifecycle';
 import { terminateUserRemoteSessions } from '../../services/remoteSessionTeardown';
-import { restorePartnerTenantAccess } from '../../services/tenantLifecycle';
+import {
+  closeAgentConnectionsForInactivePartner,
+  disconnectLiveAgentSocketsForOrgIds,
+  restorePartnerTenantAccess,
+  revokePartnerTenantAccess,
+} from '../../services/tenantLifecycle';
+import { invalidateAgentTenantCache } from '../../services/tenantStatus';
+import { evictAgentSockets } from '../../services/agentCommandRelayEvict';
 
 type FakeAuth = {
   user: { id: string; email: string; name: string; isPlatformAdmin: boolean };
@@ -292,6 +336,7 @@ const partnerAdminAuth: FakeAuth = {
 
 function resetState() {
   Object.assign(txMockState, {
+    lockLog: [],
     partner: {
       id: 'partner-1',
       status: 'active',
@@ -469,6 +514,22 @@ describe('admin/abuse — suspend mutation behavior', () => {
     process.env.NODE_ENV = 'test';
   });
 
+  it('suspend-for-abuse makes no agent connection-close or tenant cache call', async () => {
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'cross-region account farming detected' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(closeAgentConnectionsForInactivePartner).not.toHaveBeenCalled();
+    expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
+    expect(disconnectLiveAgentSocketsForOrgIds).not.toHaveBeenCalled();
+    expect(invalidateAgentTenantCache).not.toHaveBeenCalled();
+    expect(evictAgentSockets).not.toHaveBeenCalled();
+  });
+
   it('queues self_uninstall for every device, revokes JWTs for users, audits success', async () => {
     const app = buildApp(platformAdminAuth);
     const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
@@ -504,6 +565,18 @@ describe('admin/abuse — suspend mutation behavior', () => {
       expect(row.payload).toEqual({ removeConfig: true });
     });
 
+    // #9719: other pending/sent commands are cancelled through the shared
+    // helper (UPDATE + per-type hooks), inside the suspend transaction.
+    expect(cancelDeviceCommandsMock).toHaveBeenCalledTimes(1);
+    expect(cancelDeviceCommandsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: { reason: 'partner_suspended_for_abuse' },
+        executor: expect.anything(),
+        // A failing hook must never roll back the suspension itself.
+        isolateFailures: true,
+      }),
+    );
+
     // Sessions deleted (caller is not a member of partner here, so all users targeted).
     expect(txMockState.deletes).toContainEqual({ table: 'sessions' });
 
@@ -523,6 +596,11 @@ describe('admin/abuse — suspend mutation behavior', () => {
     const familyUpdates = txMockState.updates.filter((u) => u.values && 'revokedReason' in u.values);
     expect(epochUpdates).toHaveLength(2);
     expect(familyUpdates).toHaveLength(2);
+    // Each disabled user's pending email-address change is cancelled too.
+    const pendingEmailCancels = txMockState.updates.filter(
+      (u) => u.values && u.values.pendingEmail === null && u.values.pendingEmailRequestedAt === null,
+    );
+    expect(pendingEmailCancels).toHaveLength(2);
 
     // Audit log written with the right action + details.
     expect(createAuditLog).toHaveBeenCalledTimes(1);
@@ -536,6 +614,75 @@ describe('admin/abuse — suspend mutation behavior', () => {
       userCount: 2,
       apiKeyCount: 3,
     });
+  });
+
+  it('expires the installer tokens and enrollment keys of every org under the partner, inside the suspend transaction', async () => {
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'cross-region account farming detected' }),
+    });
+    expect(res.status).toBe(200);
+
+    expect(expireCredentialsMock).toHaveBeenCalledTimes(1);
+    const [orgIds, executor] = expireCredentialsMock.mock.calls[0]!;
+    expect(orgIds).toEqual(txMockState.partnerOrgs.map((o) => o.id));
+    // The transaction handle, so a rollback undoes the expiry with the rest.
+    expect(executor).toEqual(expect.objectContaining({ execute: expect.any(Function) }));
+
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ enrollmentKeyCount: 4, installerTokenCount: 2 });
+    const auditCall = vi.mocked(createAuditLog).mock.calls[0]![0]!;
+    expect(auditCall.details).toMatchObject({ enrollmentKeyCount: 4, installerTokenCount: 2 });
+  });
+
+  it('locks the enrollment keys before it queues device commands, and revokes API keys last', async () => {
+    // The org merge locks the loser's enrollment keys, then its devices, then
+    // tokens and keys, then API keys; queueing a command locks its device.
+    expireCredentialsMock.mockImplementationOnce(async () => {
+      txMockState.lockLog.push('tokens and keys');
+      return { enrollmentKeysExpired: 4, installerTokensExpired: 2 };
+    });
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'cross-region account farming detected' }),
+    });
+    expect(res.status).toBe(200);
+    expect(txMockState.lockLog).toEqual(['enrollment key lock', 'device commands', 'tokens and keys', 'api keys']);
+    const [orgIds, executor] = lockCredentialsMock.mock.calls[0] as unknown as [string[], unknown];
+    expect(orgIds).toEqual(txMockState.partnerOrgs.map((o) => o.id));
+    expect(executor).toEqual(expect.objectContaining({ execute: expect.any(Function) }));
+  });
+
+  it('runs the whole suspend transaction again when Postgres aborts it for a lost lock race', async () => {
+    const { db } = await import('../../db');
+    vi.mocked(db.transaction).mockImplementationOnce(async () => {
+      throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'cross-region account farming detected' }),
+    });
+    expect(res.status).toBe(200);
+    expect(db.transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('expires nothing when the partner has no orgs', async () => {
+    txMockState.partnerOrgs = [];
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'cross-region account farming detected' }),
+    });
+    expect(res.status).toBe(200);
+    expect(expireCredentialsMock).not.toHaveBeenCalled();
   });
 
   it('does NOT disable, log out, or revoke tokens for the calling platform admin if they are a member of the partner', async () => {
@@ -858,6 +1005,95 @@ describe('admin/abuse — unsuspend agent-fleet restore', () => {
     expect(restorePartnerTenantAccess).not.toHaveBeenCalled();
   });
 
+  it('closes the agent connections of a partner it leaves pending', async () => {
+    txMockState.partner = {
+      id: 'partner-1',
+      status: 'active',
+      paymentMethodAttachedAt: null,
+      emailVerifiedAt: new Date(),
+    };
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/unsuspend', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'reinstating but payment still pending' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { status: string }).status).toBe('pending');
+    expect(closeAgentConnectionsForInactivePartner).toHaveBeenCalledTimes(1);
+    expect(closeAgentConnectionsForInactivePartner).toHaveBeenCalledWith('partner-1');
+  });
+
+  it('closes the connections in a system context of its own, after the status commit, even when the audit write then fails', async () => {
+    txMockState.partner = {
+      id: 'partner-1',
+      status: 'suspended',
+      paymentMethodAttachedAt: null,
+      emailVerifiedAt: new Date(),
+    };
+    // A model of the request: the handler runs inside the request context;
+    // leaving it and opening a system context are recorded, and a system
+    // context that returns counts as committed.
+    const events: string[] = [];
+    let contexts: string[] = ['request'];
+    vi.mocked(runOutsideDbContext).mockImplementation((async (fn: () => Promise<unknown>) => {
+      const saved = contexts;
+      contexts = [];
+      try { return await fn(); } finally { contexts = saved; }
+    }) as never);
+    vi.mocked(withSystemDbAccessContext).mockImplementation((async (fn: () => Promise<unknown>, label?: string) => {
+      const saved = contexts;
+      contexts = [...contexts, String(label)];
+      try {
+        const value = await fn();
+        events.push(`commit ${label}`);
+        return value;
+      } finally { contexts = saved; }
+    }) as never);
+    vi.mocked(closeAgentConnectionsForInactivePartner).mockImplementation(async (partnerId: string) => {
+      events.push(`close ${partnerId} in ${contexts.join(' > ') || 'no context'}`);
+    });
+    vi.mocked(createAuditLog).mockImplementation(async () => {
+      events.push('audit');
+      throw new Error('audit write failed');
+    });
+    try {
+      const app = buildApp(platformAdminAuth);
+      const res = await app.request('/admin/partners/partner-1/unsuspend', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reason: 'reinstating but payment still pending' }),
+      });
+
+      expect(res.status).toBe(500);
+      expect(events).toEqual([
+        'commit admin.unsuspendPartner',
+        'close partner-1 in admin.unsuspendPartner.closeAgentConnections',
+        'commit admin.unsuspendPartner.closeAgentConnections',
+        'audit',
+      ]);
+    } finally {
+      vi.mocked(runOutsideDbContext).mockImplementation((async (fn: () => Promise<unknown>) => fn()) as never);
+      vi.mocked(withSystemDbAccessContext).mockImplementation((async (fn: () => Promise<unknown>) => fn()) as never);
+      vi.mocked(closeAgentConnectionsForInactivePartner).mockImplementation(async () => undefined);
+      vi.mocked(createAuditLog).mockImplementation(async () => undefined);
+    }
+  });
+
+  it('closes no agent connection when the partner returns to active', async () => {
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/unsuspend', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'reinstating a legitimate customer' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { status: string }).status).toBe('active');
+    expect(closeAgentConnectionsForInactivePartner).not.toHaveBeenCalled();
+  });
+
   // Regression coverage: unsuspend must preserve the FULL activation gate
   // (email verification AND payment method), not just payment. Before this
   // fix, unsuspend was the one activation write that ignored email
@@ -951,6 +1187,7 @@ describe('admin/abuse — billing subscription cancel on suspend', () => {
     resetState();
     process.env.NODE_ENV = 'test';
     billingCancelMock.mockResolvedValue({ canceled: true, immediate: true });
+    billingCloseCheckoutsMock.mockResolvedValue({ status: 'closed', expiredCheckoutSessionIds: [], canceledSubscriptionIds: [] });
   });
 
   afterEach(() => {
@@ -1002,6 +1239,49 @@ describe('admin/abuse — billing subscription cancel on suspend', () => {
     });
   });
 
+  // #11952: a session opened before the suspension stayed payable for 24 h, and
+  // Stripe refuses to cancel an incomplete subscription while its session is open.
+  it('expires open checkouts BEFORE cancelling the subscription, and records the outcome', async () => {
+    process.env.BREEZE_BILLING_URL = 'http://billing.test';
+    const order: string[] = [];
+    billingCloseCheckoutsMock.mockImplementation(async () => {
+      order.push('close');
+      return { status: 'closed', expiredCheckoutSessionIds: ['cs_1'], canceledSubscriptionIds: ['sub_inc'] };
+    });
+    billingCancelMock.mockImplementation(async () => { order.push('cancel'); return { canceled: true, immediate: true }; });
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'stolen-card mass enrollment ring' }),
+    });
+    expect(res.status).toBe(200);
+    expect(billingCloseCheckoutsMock).toHaveBeenCalledWith({ partnerId: 'partner-1', reason: 'admin:suspend_for_abuse' });
+    expect(order).toEqual(['close', 'cancel']);
+    const auditCall = vi.mocked(createAuditLog).mock.calls[0]![0]!;
+    expect(auditCall.details).toMatchObject({
+      billingCheckoutsClosed: { status: 'closed', expiredCheckoutSessionIds: ['cs_1'], canceledSubscriptionIds: ['sub_inc'] },
+    });
+  });
+
+  it('a checkout close that does not happen never aborts the suspend or the subscription cancel', async () => {
+    process.env.BREEZE_BILLING_URL = 'http://billing.test';
+    billingCloseCheckoutsMock.mockResolvedValue({ status: 'failed', detail: 'Billing service returned 502' });
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/partners/partner-1/suspend-for-abuse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirmEmail: 'admin@breeze.test', reason: 'stolen-card mass enrollment ring' }),
+    });
+    expect(res.status).toBe(200);
+    expect(billingCancelMock).toHaveBeenCalledTimes(1);
+    const body = await res.json();
+    // The operator sees it in the response: those sessions need a manual expire.
+    expect(body.billingCheckoutsCloseFailed).toBe(true);
+    const auditCall = vi.mocked(createAuditLog).mock.calls[0]![0]!;
+    expect(auditCall.details).toMatchObject({ billingCheckoutsClosed: { status: 'failed', detail: 'Billing service returned 502' } });
+  });
+
   it('skips billing entirely when no billing service is configured (self-hosted)', async () => {
     delete process.env.BREEZE_BILLING_URL;
     const app = buildApp(platformAdminAuth);
@@ -1012,6 +1292,7 @@ describe('admin/abuse — billing subscription cancel on suspend', () => {
     });
     expect(res.status).toBe(200);
     expect(billingCancelMock).not.toHaveBeenCalled();
+    expect(billingCloseCheckoutsMock).not.toHaveBeenCalled();
     const auditCall = vi.mocked(createAuditLog).mock.calls[0]![0]!;
     expect(auditCall.details).toMatchObject({ billingSubscriptionCanceled: null });
   });

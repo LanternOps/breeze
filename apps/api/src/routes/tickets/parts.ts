@@ -16,6 +16,7 @@ import {
 } from '../../services/timeEntryService';
 import { getScopedTicketOr404 } from './tickets';
 import { timeActorFrom } from '../timeEntries/timeEntries';
+import { ticketMergedResponse } from '../../services/ticketMerge/errors';
 
 // Internal-only (spec D4): parts + per-ticket time data never reach org scope.
 export const ticketPartsRoutes = new Hono();
@@ -23,8 +24,14 @@ export const ticketPartsRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
 const readPerm = requirePermission(PERMISSIONS.TICKETS_READ.resource, PERMISSIONS.TICKETS_READ.action);
 const writePerm = requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action);
+// Per-ticket time data (entries, minutes, rates, amounts) is time-entry data:
+// it needs the same grant as the standalone time list and the billables export.
+const timeReadPerm = requirePermission(PERMISSIONS.TIME_ENTRIES_READ.resource, PERMISSIONS.TIME_ENTRIES_READ.action);
 
 function handleServiceError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
+  // #8972 W1: a write reached a merged tombstone → 409 with the survivor id.
+  const merged = ticketMergedResponse(c, err);
+  if (merged) return merged;
   if (err instanceof TimeEntryServiceError) {
     return c.json({ error: err.message, code: err.code }, err.status);
   }
@@ -82,16 +89,22 @@ ticketPartsRoutes.post('/:id/parts', scopes, writePerm, zValidator('param', idPa
   }
 });
 
-ticketPartsRoutes.get('/:id/time-entries', scopes, readPerm, zValidator('param', idParam), zValidator('query', listTimeEntriesQuerySchema), async (c) => {
+ticketPartsRoutes.get('/:id/time-entries', scopes, readPerm, timeReadPerm, zValidator('param', idParam), zValidator('query', listTimeEntriesQuerySchema), async (c) => {
   const auth = c.get('auth');
   const ticket = await getScopedTicketOr404(auth, c.req.valid('param').id);
   if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
-  const q = c.req.valid('query');
-  const { entries, total } = await listTimeEntries({ ...q, ticketId: ticket.id });
+  // Scope by the access-checked ticket, never by a caller-supplied `orgId`:
+  // the web client injects the header org selector as `?orgId=`, and when it
+  // differs from the ticket's org the list filtered every entry away while the
+  // ticket-scoped billing summary still counted them. A ticket-linked entry's
+  // org_id always equals its ticket's (time_entries_ticket_org_fk), so pinning
+  // the ticket's org is exact and cannot widen access past the ticket check.
+  const { orgId: _ignoredOrgId, ticketId: _ignoredTicketId, ...q } = c.req.valid('query');
+  const { entries, total } = await listTimeEntries({ ...q, ticketId: ticket.id, orgId: ticket.orgId });
   return c.json({ data: entries, total });
 });
 
-ticketPartsRoutes.get('/:id/billing-summary', scopes, readPerm, zValidator('param', idParam), async (c) => {
+ticketPartsRoutes.get('/:id/billing-summary', scopes, readPerm, timeReadPerm, zValidator('param', idParam), async (c) => {
   const auth = c.get('auth');
   const ticket = await getScopedTicketOr404(auth, c.req.valid('param').id);
   if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { withFilterBounds } from './filterBounds';
 
 // ============================================
 // Filter Operator Schemas
@@ -12,6 +13,9 @@ export const filterOperatorSchema = z.enum([
   'greaterThanOrEquals',
   'lessThan',
   'lessThanOrEquals',
+  // Software-version operators
+  'below',
+  'atLeast',
   // String operators
   'contains',
   'notContains',
@@ -63,21 +67,35 @@ const relativeTimeValueSchema = z.object({
   unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months'])
 });
 
+export const softwareVersionValueSchema = z.object({
+  name: z.string().trim().min(1).max(500),
+  version: z.string().trim().min(1).max(100)
+});
+
 // Union order is significant throughout: Zod returns the FIRST branch that
 // parses, so a broader branch placed earlier shadows a narrower one. `z.string()`
 // leading means an ISO date string stays a string (harmless — Postgres coerces
 // it against the column), while `z.coerce.date()` only ever fires for a real
 // `Date` instance or inside the range schemas.
+//
+// The arrays MUST come before `z.coerce.date()`: coercion calls `new Date(v)`,
+// and `new Date(['server-1'])` stringifies the one-element array and parses it
+// as 2001-01-01. A single "is any of" / "has" selection such as `['Floor 2']`
+// was turned into a Date, and the filter engine then failed with "Value must
+// be array" (#8760 review).
 export const filterValueSchema = z.union([
   z.string(),
   z.number(),
   z.boolean(),
-  z.coerce.date(),
   z.array(z.string()),
   z.array(z.number()),
+  z.coerce.date(),
   numberRangeValueSchema,
   dateRangeValueSchema,
-  relativeTimeValueSchema
+  relativeTimeValueSchema,
+  // Required name/version keys cannot match the existing range/time branches.
+  // Keep this after those branches so their existing precedence is preserved.
+  softwareVersionValueSchema
 ]);
 
 // ============================================
@@ -99,26 +117,40 @@ export const filterConditionSchema = z.object({
   value: filterValueSchema.optional()
 });
 
-// Recursive schema for nested groups
-export const filterConditionGroupSchema: z.ZodType<{
+type FilterConditionGroupShape = {
   operator: 'AND' | 'OR';
   conditions: Array<
     | { field: string; operator: string; value?: unknown }
     | { operator: 'AND' | 'OR'; conditions: unknown[] }
   >;
-}> = z.lazy(() =>
+};
+
+/**
+ * The shape of a group of conditions and nested groups, with no size limit.
+ * For reading a stored document (a flow step, a saved target), which is read
+ * as it was stored. A request takes `filterConditionGroupSchema` instead.
+ */
+export const filterConditionGroupShapeSchema: z.ZodType<FilterConditionGroupShape> = z.lazy(() =>
   z.object({
     operator: z.enum(['AND', 'OR']),
     conditions: z
-      .array(z.union([filterConditionSchema, filterConditionGroupSchema]))
+      .array(z.union([filterConditionSchema, filterConditionGroupShapeSchema]))
       .min(1)
   })
 );
 
-export const filterRootSchema = z.union([
+/**
+ * A group of conditions as a request carries it: at most
+ * `MAX_FILTER_CONDITIONS` conditions and `MAX_FILTER_DEPTH` levels deep,
+ * checked before the recursive parse (see `filterBounds.ts`).
+ */
+export const filterConditionGroupSchema: z.ZodType<FilterConditionGroupShape> =
+  withFilterBounds(filterConditionGroupShapeSchema);
+
+export const filterRootSchema = withFilterBounds(z.union([
   filterConditionSchema,
-  filterConditionGroupSchema
-]);
+  filterConditionGroupShapeSchema
+]));
 
 // ============================================
 // Saved Filter Schemas
@@ -241,7 +273,10 @@ export const rolloutConfigSchema = z.object({
   type: z.enum(['immediate', 'staggered']),
   staggered: z
     .object({
-      batchSize: z.union([z.number().positive(), z.string().regex(/^\d+%$/)]),
+      batchSize: z.union([
+        z.number().positive(),
+        z.string().regex(/^\d+%$/, 'Batch size must be a positive number or a percentage such as 25%'),
+      ]),
       batchDelayMinutes: z.number().min(0),
       pauseOnFailureCount: z.number().min(1).optional(),
       pauseOnFailurePercent: z.number().min(1).max(100).optional()
@@ -254,11 +289,54 @@ export const rolloutConfigSchema = z.object({
   })
 });
 
+/**
+ * A target config as stored. Flow steps are read with it at save and again at
+ * run time, so its filter has no limit of its own (a flow document's size and
+ * input depth are limited by `flows/structure.ts`); an automation or
+ * deployment request takes `deploymentTargetConfigRequestSchema`.
+ */
 export const deploymentTargetConfigSchema = z.object({
   type: z.enum(['devices', 'groups', 'filter', 'all']),
   deviceIds: z.array(z.string().guid()).optional(),
   groupIds: z.array(z.string().guid()).optional(),
+  filter: filterConditionGroupShapeSchema.optional()
+});
+
+/** `deploymentTargetConfigSchema` as a request takes it: the filter within the filter limits. */
+export const deploymentTargetConfigRequestSchema = deploymentTargetConfigSchema.extend({
   filter: filterConditionGroupSchema.optional()
+});
+
+/**
+ * The `target` of a script run (`POST /scripts/:id/execute`): one or more saved
+ * device groups. A narrowing of `deploymentTargetConfigSchema` to `groups`, not
+ * a new target vocabulary. The server resolves it to concrete device ids at
+ * execution time (materialized membership); nothing stores the group id.
+ */
+export const scriptRunGroupTargetSchema = z.object({
+  type: z.literal('groups'),
+  groupIds: z.array(z.string().guid()).min(1).max(100)
+});
+
+/**
+ * `deploymentTargetConfigSchema` with the member lists made mandatory for the
+ * types that need them. Used to validate an automation's `conditions` when it is
+ * a target config: without it an empty `groupIds` or a missing `filter` persists
+ * and the run quietly targets nothing.
+ */
+export const automationTargetConfigSchema = deploymentTargetConfigRequestSchema.superRefine((target, ctx) => {
+  const need = (ok: boolean, path: string, message: string) => {
+    if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+  };
+  if (target.type === 'groups') {
+    need((target.groupIds?.length ?? 0) > 0, 'groupIds', 'A groups target requires at least one group');
+  }
+  if (target.type === 'devices') {
+    need((target.deviceIds?.length ?? 0) > 0, 'deviceIds', 'A devices target requires at least one device');
+  }
+  if (target.type === 'filter') {
+    need(target.filter !== undefined, 'filter', 'A filter target requires a filter');
+  }
 });
 
 export const deploymentScheduleSchema = z.object({
@@ -300,7 +378,7 @@ export const createDeploymentSchema = z.object({
   name: z.string().min(1).max(200),
   type: z.enum(['script', 'patch', 'software', 'policy']),
   payload: deploymentPayloadSchema,
-  targetConfig: deploymentTargetConfigSchema,
+  targetConfig: deploymentTargetConfigRequestSchema,
   schedule: deploymentScheduleSchema.optional(),
   rolloutConfig: rolloutConfigSchema
 });

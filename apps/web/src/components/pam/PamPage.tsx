@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHashTab } from '@/lib/useHashState';
 import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useEventStream } from '../../hooks/useEventStream';
 import PamOverviewTab from './PamOverviewTab';
 import PamRequestsTab from './PamRequestsTab';
@@ -21,7 +22,11 @@ const ELEVATION_EVENTS = [
   'elevation.activated',
   'elevation.expired',
   'elevation.revoked',
+  'elevation.withdrawn',
 ];
+
+const DISCONNECTED_REFRESH_MS = 10_000;
+const CONNECTED_REFRESH_MS = 30_000;
 
 export default function PamPage() {
   const { t } = useTranslation('security');
@@ -31,17 +36,27 @@ export default function PamPage() {
   const [liveTick, setLiveTick] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const refresh = useCallback(() => {
+    if (document.visibilityState === 'hidden') return;
+    setLiveTick((tick) => tick + 1);
+  }, []);
+
   const switchTab = useCallback((tab: Tab) => {
     window.location.hash = tab;
     setActiveTab(tab);
   }, [setActiveTab]);
 
   const { connected, subscribe, unsubscribe } = useEventStream({
+    // The stream does not replay events missed while disconnected.
+    onConnected: refresh,
     onEvent: (event) => {
       if (!event.type.startsWith('elevation.')) return;
-      // Debounce bursty event storms into a single refetch.
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => setLiveTick((t) => t + 1), 750);
+      // Coalesce bursts without postponing refresh indefinitely during a storm.
+      if (debounceRef.current) return;
+      debounceRef.current = setTimeout(() => {
+        debounceRef.current = null;
+        refresh();
+      }, 750);
     },
   });
 
@@ -53,12 +68,25 @@ export default function PamPage() {
     };
   }, [subscribe, unsubscribe]);
 
+  useEffect(() => {
+    // Some deployments or scopes cannot establish the event stream. Keep the
+    // visible page current there, and periodically reconcile missed live events.
+    const timer = setInterval(refresh, connected ? CONNECTED_REFRESH_MS : DISCONNECTED_REFRESH_MS);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [connected, refresh]);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold" data-testid="pam-heading">
-            {t('pamPamPage.heading', { defaultValue: 'Privileged Access' })}
+            {t('pamPamPage.heading', { defaultValue: 'Privileged Access' })} <MaturityBadge feature="pam" />
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t('pamPamPage.description', {

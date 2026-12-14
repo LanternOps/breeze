@@ -128,6 +128,12 @@ function mockPartnerLoad(
     if (url === "/huntress/integration" && init?.method === "POST") {
       return makeResponse({ id: "huntress-1" }, true, integration ? 200 : 201);
     }
+    if (url === "/huntress/integration" && init?.method === "DELETE") {
+      return makeResponse({
+        success: true,
+        data: { id: "huntress-1", isActive: false },
+      });
+    }
     if (url === "/huntress/organizations/map" && init?.method === "POST") {
       return makeResponse({
         data: {
@@ -483,10 +489,21 @@ describe("HuntressIntegration", () => {
         "https://us.2breeze.app/api/v1/huntress/webhook?integrationId=huntress-1",
       ),
     ).toBeInTheDocument();
-    // Signing scheme is documented so the user can configure the Huntress side.
-    expect(
-      screen.getByText(/Signing scheme to configure on Huntress/),
-    ).toBeInTheDocument();
+    // Huntress signs deliveries with Standard Webhooks (Svix) and issues the
+    // secret itself (#10335): the copy must say so, not describe the legacy
+    // x-huntress-signature scheme Huntress never sends.
+    const verification = screen
+      .getByText("How Breeze verifies Huntress deliveries")
+      .closest("div") as HTMLElement;
+    expect(verification).not.toBeNull();
+    expect(verification.textContent).toContain("whsec_");
+    expect(verification.textContent).toContain("webhook-id");
+    expect(verification.textContent).toContain("webhook-timestamp");
+    expect(verification.textContent).toContain("webhook-signature");
+    expect(verification.textContent).toMatch(/10 minutes/);
+    expect(verification.textContent).toMatch(/Send Test/);
+    expect(verification.textContent).not.toContain("x-huntress-signature");
+    expect(verification.textContent).not.toContain("sha256=");
   });
 
   it("warns that inbound webhooks are rejected until a webhook secret is configured", async () => {
@@ -501,9 +518,10 @@ describe("HuntressIntegration", () => {
         screen.getByText("Inbound webhook (push from Huntress)"),
       ).toBeInTheDocument(),
     );
-    expect(
-      screen.getByText(/inbound webhooks are rejected with 403/i),
-    ).toBeInTheDocument();
+    const warning = screen.getByText(/inbound webhooks are rejected with 403/i);
+    expect(warning).toBeInTheDocument();
+    expect(warning.textContent).toMatch(/signing secret/i);
+    expect(warning.textContent).toContain("whsec_");
   });
 
   it("does not surface the partner webhook URL or Generate button for an org-scope token", async () => {
@@ -581,8 +599,15 @@ describe("HuntressIntegration", () => {
     expect(
       screen.getByText(/Copy this webhook secret now/i),
     ).toBeInTheDocument();
+    // Huntress issues its own whsec_ secret (#10335): the notice must not send
+    // the user to paste a Breeze-generated value into Huntress.
+    const notice = screen
+      .getByText(/Copy this webhook secret now/i)
+      .closest("div") as HTMLElement;
+    expect(notice.textContent).not.toMatch(/Paste the same value into Huntress/i);
+    expect(notice.textContent).toContain("View Signing Secret");
     const secretInput = screen.getByPlaceholderText(
-      "Enter or generate a webhook secret",
+      "Paste the signing secret from Huntress (whsec_…)",
     ) as HTMLInputElement;
     expect(secretInput.value).toMatch(/^[0-9a-f]{64}$/);
     const generated = secretInput.value;
@@ -624,7 +649,7 @@ describe("HuntressIntegration", () => {
     // Typing into the secret field means the user is supplying their own value;
     // the "you just generated this, copy it now" banner no longer applies.
     await user.type(
-      screen.getByPlaceholderText("Enter or generate a webhook secret"),
+      screen.getByPlaceholderText("Paste the signing secret from Huntress (whsec_…)"),
       "x",
     );
     expect(
@@ -964,5 +989,67 @@ describe("HuntressIntegration", () => {
       await vi.advanceTimersByTimeAsync(2500 * 4 + 100);
     });
     expect(screen.getByText(/Could not read sync status/)).toBeInTheDocument();
+  });
+  describe("disconnect", () => {
+    const deleteCalls = () =>
+      fetchWithAuthMock.mock.calls.filter(
+        ([url, init]) =>
+          url === "/huntress/integration" && init?.method === "DELETE",
+      );
+    const integrationLoads = () =>
+      fetchWithAuthMock.mock.calls.filter(
+        ([url, init]) => url === "/huntress/integration" && !init,
+      ).length;
+
+    it("shows Disconnect only when an integration is connected", async () => {
+      mockPartnerLoad({ integration: null });
+      const { unmount } = render(<HuntressIntegration />);
+      await screen.findByText("Partner connection");
+      expect(screen.queryByTestId("huntress-disconnect")).not.toBeInTheDocument();
+      unmount();
+
+      mockPartnerLoad({ integration: existingIntegration });
+      render(<HuntressIntegration />);
+      expect(await screen.findByTestId("huntress-disconnect")).toBeInTheDocument();
+    });
+
+    it("hides Disconnect for an org-scope token", async () => {
+      getJwtClaimsMock.mockReturnValue(orgClaims);
+      mockPartnerLoad({ integration: existingIntegration });
+      render(<HuntressIntegration />);
+      await waitFor(() => expect(integrationLoads()).toBeGreaterThan(0));
+      expect(screen.queryByTestId("huntress-disconnect")).not.toBeInTheDocument();
+    });
+
+    it("explains what stops and what is kept, and sends nothing on cancel", async () => {
+      mockPartnerLoad({ integration: existingIntegration });
+      render(<HuntressIntegration />);
+      fireEvent.click(await screen.findByTestId("huntress-disconnect"));
+
+      expect(await screen.findByText("Disconnect Huntress?")).toBeInTheDocument();
+      expect(screen.getByText(/webhook deliveries are refused/)).toBeInTheDocument();
+      expect(screen.getByText(/already synced are kept/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByText("Disconnect Huntress?")).not.toBeInTheDocument(),
+      );
+      expect(deleteCalls()).toHaveLength(0);
+    });
+
+    it("sends DELETE /huntress/integration on confirm and reloads", async () => {
+      mockPartnerLoad({ integration: existingIntegration });
+      render(<HuntressIntegration />);
+      fireEvent.click(await screen.findByTestId("huntress-disconnect"));
+      const before = integrationLoads();
+
+      fireEvent.click(await screen.findByTestId("huntress-disconnect-confirm"));
+
+      await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+      await waitFor(() => expect(integrationLoads()).toBeGreaterThan(before));
+      await waitFor(() =>
+        expect(screen.queryByText("Disconnect Huntress?")).not.toBeInTheDocument(),
+      );
+    });
   });
 });

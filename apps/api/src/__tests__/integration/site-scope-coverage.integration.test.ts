@@ -1,12 +1,62 @@
-import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi } from 'vitest';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import {
+  PERMS_CONTEXT_GATE_FACTORIES,
   findRoutesTouchingDevices,
   findRoutesTouchingDeviceData,
   findRoutesWithDeadPermsSiteGate,
   findRoutesWithGateBeyondWindow,
   findRoutesWithTruncatedHandlerWindow,
+  stripComments,
+  HANDLER_SLICE_BYTES,
   type RouteInfo,
 } from '../helpers/routeScan';
+import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
+
+// The gate probe at the end of this file drives the shared permissions-setting
+// gates (PERMS_CONTEXT_GATE_FACTORIES) through every path they admit. These two
+// stand-ins keep that probe off the database and Redis; the static scans above
+// read files from disk and import neither module. Grants resolve from
+// `${userId}:${orgId ?? partnerId}`.
+const probeGrants = vi.hoisted(() => new Map<string, string[]>());
+
+vi.mock('../../services/permissions', () => ({
+  getUserPermissions: vi.fn(async (userId: string, ctx: { orgId?: string; partnerId?: string }) => {
+    const grants = probeGrants.get(`${userId}:${ctx.orgId ?? ctx.partnerId ?? ''}`);
+    if (!grants) return null;
+    return {
+      permissions: grants.map((g) => {
+        const [resource, action] = g.split(':');
+        return { resource, action };
+      }),
+      allowedSiteIds: ['probe-site'],
+    };
+  }),
+}));
+
+// A stand-in for middleware/auth's requirePermission with the same contract:
+// refuse without the grant, otherwise set `permissions` and continue.
+vi.mock('../../middleware/auth', async () => {
+  const { getUserPermissions } = await import('../../services/permissions');
+  return {
+    requirePermission: (resource: string, action: string) => async (c: any, next: any) => {
+      const auth = c.get('auth');
+      if (!auth) throw new HTTPException(401, { message: 'Not authenticated' });
+      const perms = await getUserPermissions(auth.user.id, {
+        orgId: auth.orgId ?? undefined,
+        partnerId: auth.partnerId ?? undefined,
+      } as never);
+      if (!perms) throw new HTTPException(403, { message: 'No permissions found' });
+      if (!perms.permissions.some((p: any) => p.resource === resource && p.action === action)) {
+        throw new HTTPException(403, { message: 'Permission denied' });
+      }
+      c.set('permissions', perms);
+      await next();
+    },
+  };
+});
 
 /**
  * Contract test: every per-device route under `apps/api/src/routes` must
@@ -60,6 +110,12 @@ import {
 // tracked for a follow-up sweep; see the audit narrative referenced by the
 // SP2 launch-readiness plan.
 const SITE_SCOPE_EXEMPT_HANDLERS: ReadonlySet<string> = new Set<string>([
+  // Security scan start (#6263 W05 PR A): the handler delegates to
+  // services/securityScanStart.ts `startDeviceScan`, which is shared with the AI
+  // `security_scan scan` action and applies the gate itself (device org check +
+  // `canAccessSite(userPerms, device.siteId)` → 403). The static scan cannot see
+  // through the service call; the gate is unit-tested in securityScanStart.test.ts.
+  'routes/security/scans.ts:POST /scan/:deviceId',
   // Customer-portal hardware health (#7731): the caller is a portal user bound to
   // ONE customer org (orgId comes from portalAuth, never the request) and portal
   // users have no site scope. The read model filters devices by that orgId, so a
@@ -70,6 +126,10 @@ const SITE_SCOPE_EXEMPT_HANDLERS: ReadonlySet<string> = new Set<string>([
   // portalAuth, never the request), portal users have no site scope, and the read
   // model filters devices by that orgId.
   'routes/portal/hardwareInventory.ts:GET /hardware-inventory/devices/:deviceId',
+  'routes/portal/performance.ts:GET /performance/devices/:deviceId',
+  // Portal session binds one org; portal users have no technician site scope.
+  'routes/portal/software.ts:GET /software/devices/:deviceId',
+  'routes/portal/patches.ts:GET /patches/devices/:deviceId',
   // -- routes/snmp -----------------------------------------------------------
   // Deprecated SNMP metric/threshold endpoints — every handler is a 4-line
   // stub that returns the deprecation payload (HTTP 410) and never reaches a
@@ -178,10 +238,18 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // match, so there is no user `permissions` context and no caller-supplied
   // device selector.
   'routes/agents/heartbeat.ts:POST /:id/heartbeat',
+  // Agent-token monitoring ingest (requireAgentRole): the device row is the
+  // bearer's own, read inside an org context built from the authenticated
+  // agent; no user `permissions` context and no caller-chosen device.
+  'routes/agents/heartbeat.ts:PUT /:id/monitoring-results',
   // Primary agent-token path: command lookup is pinned to the authenticated
   // device ID plus exact command ID/type/target role; no user site scope exists.
   'routes/agents/pamObservations.ts:POST /:id/commands/:commandId/pam-observations',
   'routes/agents/connections.ts:PUT /:id/connections',
+  // Agent-token peripheral-event ingest (requireAgentRole): every read and
+  // write, including the stored-duplicate lookup, is keyed on the bearer's own
+  // device row (org + device id); no user `permissions` context.
+  'routes/agents/peripherals.ts:PUT /:id/peripherals/events',
   'routes/agents/elevationRequests.ts:POST /:id/elevation-requests',
   'routes/agents/enrollment.ts:POST /enroll',
   'routes/agents/inventory.ts:PUT /:id/hardware',
@@ -198,6 +266,10 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // `eq(…, device.id)` for the agent authenticated by agentBearerAuthMiddleware.
   // Surfaced by #4019 — the writes sit well past the old 4000-byte window.
   'routes/agents/mtls.ts:POST /renew-cert',
+  // Agent-token route (requireAgentRole + agentAuthMiddleware on '/:id/*'); the
+  // device is the authenticated agent's own (c.get('agent').deviceId, :id is never
+  // read), so no user input selects devices.
+  'routes/agents/messageEvents.ts:POST /:id/message-events',
   // Agent-token security-status ingest (requireAgentRole + agentAuthMiddleware
   // on agentRoutes '/:id/*'). #4340's change-only audit added a pre-read of
   // `securityStatus` keyed on `device.id`, where `device` is resolved from the
@@ -206,10 +278,14 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // applies.
   'routes/agents/security.ts:PUT /:id/security/status',
   'routes/agents/sessions.ts:PUT /:id/sessions',
-  'routes/agents/state.ts:PUT /:id/config-state',
-  'routes/agents/state.ts:PUT /:id/registry-state',
+  // Assist checks the device, install and org supplied by the authenticated credential.
+  'routes/helper/requests.ts:POST /',
   'routes/helper/index.ts:DELETE /chat/sessions/:id',
   'routes/helper/index.ts:GET /chat/sessions',
+  // helperAuth device-token path: the device row and its hardware join are
+  // read for the token's own device only (eq(devices.id, device.id)), with no
+  // caller-supplied device selector (#13240 W02).
+  'routes/helper/index.ts:GET /device-info',
   'routes/helper/index.ts:GET /chat/sessions/:id/messages',
   'routes/helper/index.ts:POST /chat/sessions/:id/flag',
   // helperAuth device-token path; query pinned to the caller's own device via
@@ -261,11 +337,23 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // site-restricted caller sees no sessions here in the first place.
   'routes/remote/supportSessions.ts:GET /support-sessions',
   'routes/remote/supportSessions.ts:GET /support-sessions/:id',
+  // New code: the session id addresses a row in the partner's hidden
+  // quick_support org, not a device or site; gated on partner scope + remote:access.
+  'routes/remote/supportSessions.ts:POST /support-sessions/:id/code',
   // ---- Partner/system-only aggregates: organization site-restricted roles
   // cannot reach these handlers. User-reachable software/SentinelOne summaries
   // apply site scope directly (RMM-QA-221), as do the earlier metrics fixes.
   'routes/huntress.ts:GET /status',
   'routes/updateRings.ts:GET /:id/compliance',
+  // Same posture: requireScope('partner', 'system') refuses organization
+  // scope, the only scope that carries allowedSiteIds. The listing reads patch
+  // attributes reported by the ring's own devices, all in the ring's partner.
+  'routes/updateRings.ts:GET /:id/patches',
+  // Same posture (#11039): requireScope('partner', 'system') at partner.ts:154
+  // refuses organization scope, the only scope that carries allowedSiteIds
+  // (auth.ts:859), and the rollups read only orgs that scope may already see.
+  // partner.test.ts pins the 403 for a site-restricted organization-scope caller.
+  'routes/partner.ts:GET /dashboard',
   // Compliance list, identical posture to its sibling routes (/firewall,
   // /password-policy) which resolve rows through the same listStatusRows
   // helper — org-scoped and narrowed in SQL to the caller's allowed sites.
@@ -283,14 +371,11 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // supplies no device selector. Its device access sits past the old byte
   // window.
   'routes/backup/bmr.ts:POST /bmr/recover/authenticate',
-  // Org record-page overview: partner/system scope only, gated on ORGS_READ +
-  // auth.canAccessOrg(id), and the `devices` read is a pure aggregate
-  // (count(*) FILTER …) over `eq(devices.orgId, id)` — no per-device rows are
-  // returned, so no cross-site device is disclosed. Same posture as the
-  // org-wide aggregates above; site-scoping the totals themselves remains the
-  // same separate product call. Its `devices` block sits past the old window
-  // (the handler is a long chain of per-permission aggregate blocks).
-  'routes/orgSummary.ts:GET /organizations/:id/summary',
+  // TPM coverage aggregate (#8318 T1): counts only, no device input; scoped
+  // by the cross-file buildDeviceScope (routes/devices/scope.ts), which applies
+  // the org condition AND permissions.allowedSiteIds (an empty allowlist is an
+  // empty result), the same narrowing as the device list and /posture.
+  'routes/devices/tpmCoverage.ts:GET /tpm-coverage',
 ]);
 
 // SITE_SCOPE_INPUT_EXEMPT entries that ARE reached via the user `authMiddleware`
@@ -323,20 +408,25 @@ const SITE_SCOPE_INPUT_EXEMPT_USER_SESSION_OK: ReadonlySet<string> = new Set<str
   // all, let alone reach a device through them.
   'routes/remote/supportSessions.ts:GET /support-sessions',
   'routes/remote/supportSessions.ts:GET /support-sessions/:id',
+  // New code: quick_support org session, partner scope + remote:access only.
+  'routes/remote/supportSessions.ts:POST /support-sessions/:id/code',
   // Partner/system-only aggregates use user auth but cannot be reached by
   // organization site-restricted roles; see SITE_SCOPE_INPUT_EXEMPT above.
   'routes/huntress.ts:GET /status',
-  // Newly visible to the widened detector (#4019). Neither references a
-  // non-user auth guard token in its file (orgSummary uses plain authMiddleware;
-  // bmr's public router has no auth middleware at all), so both are recorded
-  // here as deliberate exceptions; reasons in SITE_SCOPE_INPUT_EXEMPT above.
+  'routes/partner.ts:GET /dashboard',
+  // Newly visible to the widened detector (#4019). bmr's public router has no
+  // auth middleware at all, so it is recorded here as a deliberate exception;
+  // reasons in SITE_SCOPE_INPUT_EXEMPT above. (orgSummary left this list when
+  // W18 PR A rewrote the handler — #6789.)
   'routes/backup/bmr.ts:POST /bmr/recover/authenticate',
-  'routes/orgSummary.ts:GET /organizations/:id/summary',
   'routes/updateRings.ts:GET /:id/compliance',
+  'routes/updateRings.ts:GET /:id/patches',
   // Compliance list (see note in SITE_SCOPE_INPUT_EXEMPT). Reached via user
   // auth (requireScope) but exempt because the escrow enrichment is constrained
   // to the org- and site-scoped device set listStatusRows already resolved.
   'routes/security/compliance.ts:GET /encryption',
+  // Site-gated via the cross-file buildDeviceScope (see SITE_SCOPE_INPUT_EXEMPT).
+  'routes/devices/tpmCoverage.ts:GET /tpm-coverage',
 ]);
 
 // BASELINE RATCHET — pre-existing handlers flagged at the time this detector
@@ -617,4 +707,120 @@ describe('site-scope coverage — scanner truncation blind spot', () => {
 
     expect(blind, message).toEqual([]);
   });
+});
+
+describe('site-scope coverage — room inside the scanner window', () => {
+  it('POST /software/deploy reaches its site check with at least 500 bytes to spare', () => {
+    const source = stripComments(
+      readFileSync(new URL('../../routes/software.ts', import.meta.url), 'utf8'),
+    );
+    const routeStart = source.search(/softwareRoutes\.post\(\s*'\/deploy',/);
+    expect(routeStart).toBeGreaterThan(-1);
+    const offset = source.slice(routeStart).indexOf('canAccessSite(');
+    expect(offset).toBeGreaterThan(-1);
+    expect(offset).toBeLessThanOrEqual(HANDLER_SLICE_BYTES - 500);
+  });
+});
+
+/**
+ * Fifth check: the scanner's list of shared permissions-setting gates
+ * (`PERMS_CONTEXT_GATE_FACTORIES` in `routeScan.ts`) is a claim it cannot check
+ * by reading source — a route carrying one of these gates is treated as having
+ * a live `permissions` context. This probe makes the claim executable: each
+ * listed gate is driven through every path it admits, and an admitted request
+ * that reaches the handler with `permissions` unset fails here, because the
+ * dead-gate detector above would otherwise wave through a site gate that never
+ * runs.
+ */
+type ProbeCaller = { userId: string; scope: 'organization' | 'partner'; orgId?: string; partnerId?: string };
+type GateProbe = {
+  path: string;
+  caller: ProbeCaller;
+  gate: MiddlewareHandler;
+  url: string;
+};
+
+const PROBE_ORG = '11111111-1111-4111-8111-111111111111';
+const PROBE_OTHER_ORG = '22222222-2222-4222-8222-222222222222';
+const PROBE_PARTNER = '33333333-3333-4333-8333-333333333333';
+
+const GATE_PROBES: Record<(typeof PERMS_CONTEXT_GATE_FACTORIES)[number], { grants: Record<string, string[]>; cases: GateProbe[] }> = {
+  requireOrgReadOrOwnOrgRead: {
+    grants: {
+      [`partner-reader:${PROBE_PARTNER}`]: ['organizations:read'],
+      [`org-reader:${PROBE_ORG}`]: ['organizations:read'],
+      [`backup-reader:${PROBE_ORG}`]: ['backup:read'],
+      [`any-role:${PROBE_ORG}`]: ['devices:read'],
+    },
+    cases: [
+      {
+        path: 'partner scope, organizations:read (strict gate)',
+        caller: { userId: 'partner-reader', scope: 'partner', partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' }, orgScopeGrant: { resource: 'backup', action: 'read' } }),
+        url: `/probe?orgId=${PROBE_ORG}`,
+      },
+      {
+        path: 'organization user naming another org (strict gate)',
+        caller: { userId: 'org-reader', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' } }),
+        url: `/probe?orgId=${PROBE_OTHER_ORG}`,
+      },
+      {
+        path: 'organization user holding organizations:read, own org',
+        caller: { userId: 'org-reader', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' }, orgScopeGrant: { resource: 'backup', action: 'read' } }),
+        url: `/probe?orgId=${PROBE_ORG}`,
+      },
+      {
+        path: 'organization user admitted by the named grant, own org',
+        caller: { userId: 'backup-reader', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead({ orgIdFrom: { query: 'orgId' }, orgScopeGrant: { resource: 'backup', action: 'read' } }),
+        url: `/probe?orgId=${PROBE_ORG}`,
+      },
+      {
+        path: 'organization user admitted by any role (no grant named), own org',
+        caller: { userId: 'any-role', scope: 'organization', orgId: PROBE_ORG, partnerId: PROBE_PARTNER },
+        gate: requireOrgReadOrOwnOrgRead(),
+        url: '/probe',
+      },
+    ],
+  },
+};
+
+describe('site-scope coverage — shared gates counted as a live permissions source', () => {
+  it('every listed gate has a probe', () => {
+    expect(Object.keys(GATE_PROBES).sort()).toEqual([...PERMS_CONTEXT_GATE_FACTORIES].sort());
+  });
+
+  for (const [name, { grants, cases }] of Object.entries(GATE_PROBES)) {
+    for (const probe of cases) {
+      it(`${name} sets permissions when it admits: ${probe.path}`, async () => {
+        probeGrants.clear();
+        for (const [key, value] of Object.entries(grants)) probeGrants.set(key, value);
+
+        const app = new Hono();
+        app.onError((err, c) => {
+          if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+          throw err;
+        });
+        app.use('*', async (c, next) => {
+          c.set('auth' as never, {
+            principal: { kind: 'user_session' },
+            user: { id: probe.caller.userId },
+            scope: probe.caller.scope,
+            orgId: probe.caller.orgId ?? null,
+            partnerId: probe.caller.partnerId ?? null,
+          } as never);
+          await next();
+        });
+        app.get('/probe', probe.gate, (c) =>
+          c.json({ permissionsSet: c.get('permissions' as never) !== undefined }),
+        );
+
+        const res = await app.request(probe.url);
+        expect(res.status, `${name} should admit: ${probe.path}`).toBe(200);
+        expect(await res.json()).toEqual({ permissionsSet: true });
+      });
+    }
+  }
 });

@@ -8,33 +8,97 @@
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { devices, deviceMetrics, organizations } from '../db/schema';
-import { eq, ne, and, gte, gt, desc, asc, inArray } from 'drizzle-orm';
+import { eq, and, gte, gt, desc, asc, inArray } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import {
   evaluateDeviceAlerts,
   checkAllAutoResolve,
 } from '../services/alertService';
-import { isReusableState } from '../services/bullmqUtils';
+import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { attachWorkerObservability } from './workerObservability';
 import { envInt } from '../utils/envInt';
+import { getDbPoolMax } from '../db/poolSize';
+import { breezeRole } from '../config/env';
 import { captureException } from '../services/sentry';
 import {
   evaluateNetworkCheckAlertsForOrg,
   selectNetworkCheckOrgIds,
 } from '../services/monitors/networkCheckAlertSweep';
+import { evaluateDiskRunwayAlertsForOrg } from '../services/monitors/diskRunway/orgSweep';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
-import { notHoldingOrgCondition, notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from '../services/alertSweepEligibility';
+import { selectDevicesWithAlertWork } from '../services/alertSweepScope';
+import { trackAlertOutboxStaging } from '../services/alertOutboxStaging';
 
 const { db } = dbModule;
-const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
+const runWithSystemDbAccess = async <T>(fn: () => Promise<T>, label?: string): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
-  return typeof withSystem === 'function' ? withSystem(fn) : fn();
+  return typeof withSystem === 'function' ? withSystem(fn, label) : fn();
 };
 
 // Queue name
 const ALERT_QUEUE = 'alert-evaluation';
 const ON_DEMAND_ALERT_DEDUPE_WINDOW_MS = 30 * 1000;
+
+/**
+ * #10859 — worker concurrency, sized against the request pool.
+ *
+ * An evaluate-device job opens its contexts one after another, never nested:
+ * the evaluator's prelude (rule lookup and open-episode read), the re-arm
+ * cursor read when an evidence rule applies, one per rule, one per monitor it
+ * detaches, then the outbox drain when the evaluation staged something
+ * (#13610, #13616). It holds one pooled connection at a time, so this number
+ * bounds the alert worker's peak pool occupancy. The default depends on the
+ * process role (`breezeRole()`):
+ *   - `all` (or `api`): the worker shares the pool with heartbeats and
+ *     requests, so it gets a quarter of DB_POOL_MAX (min 1) and can never
+ *     starve them. The old hardcoded 10 was half of a 20-connection pool.
+ *   - `worker`: a dedicated worker process has its own pool and no request
+ *     traffic to protect, so it gets half of DB_POOL_MAX (min 1). A quarter
+ *     would only cut its throughput.
+ * `ALERT_WORKER_CONCURRENCY` overrides either default; zero, negative or
+ * unparseable values fall back to the default.
+ */
+export function resolveAlertWorkerConcurrency(): number {
+  const divisor = breezeRole() === 'worker' ? 2 : 4;
+  const fallback = Math.max(1, Math.floor(getDbPoolMax() / divisor));
+  const configured = envInt('ALERT_WORKER_CONCURRENCY', fallback);
+  return configured > 0 ? configured : fallback;
+}
+
+const EVALUATE_ALL_INTERVAL_MS = 60 * 1000;
+const DEFAULT_STAGGER_WINDOW_MS = 50 * 1000;
+// Keep every staggered job due before the next evaluate-all tick.
+const MAX_STAGGER_WINDOW_MS = EVALUATE_ALL_INTERVAL_MS - 1000;
+
+/**
+ * #10859 — how far across the 60 s tick evaluate-all spreads the fleet's
+ * evaluate-device jobs. `ALERT_WORKER_STAGGER_WINDOW_MS` overrides the 50 s
+ * default; it is clamped to [0, 59 s], and 0 restores the old enqueue-all-now
+ * behaviour.
+ */
+export function resolveAlertStaggerWindowMs(): number {
+  const configured = envInt('ALERT_WORKER_STAGGER_WINDOW_MS', DEFAULT_STAGGER_WINDOW_MS);
+  return Math.min(Math.max(0, configured), MAX_STAGGER_WINDOW_MS);
+}
+
+/**
+ * The device's fixed offset within the window: a 32-bit FNV-1a hash of its id,
+ * modulo the window. A hash rather than the device's position in the sweep
+ * means a device keeps the same slot on every tick, so it is evaluated about
+ * every 60 s, and a device joining or leaving the fleet does not move anyone
+ * else's slot.
+ */
+export function evaluateDeviceStaggerDelayMs(deviceId: string, windowMs: number): number {
+  if (windowMs <= 0) return 0;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < deviceId.length; i++) {
+    hash ^= deviceId.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0) % windowMs;
+}
 
 // Singleton queue instance
 let alertQueue: Queue | null = null;
@@ -57,13 +121,18 @@ export function getAlertQueue(): Queue {
 // Job data types
 interface EvaluateAllJobData {
   type: 'evaluate-all';
-  batchSize?: number;
 }
 
 interface EvaluateDeviceJobData {
   type: 'evaluate-device';
   deviceId: string;
   orgId: string;
+  /**
+   * #13616 — set by a sweep tick whose fleet-wide outbox drain left a backlog
+   * or failed: drain this device's outbox after the evaluation even when the
+   * evaluation staged nothing, as every job did before.
+   */
+  drainOutbox?: boolean;
 }
 
 interface AutoResolveJobData {
@@ -81,11 +150,23 @@ interface EvaluateNetworkChecksJobData {
   orgId: string;
 }
 
+/**
+ * #13090 — one per org and day, enqueued by the stored-forecast hook
+ * (`services/monitors/diskRunway/forecastHook.ts`) after that org's nightly
+ * volume forecasts are written. `today` is the day the forecast scan ran for.
+ */
+interface EvaluateDiskRunwayJobData {
+  type: 'evaluate-disk-runway';
+  orgId: string;
+  today: string;
+}
+
 type AlertJobData =
   | EvaluateAllJobData
   | EvaluateDeviceJobData
   | AutoResolveJobData
-  | EvaluateNetworkChecksJobData;
+  | EvaluateNetworkChecksJobData
+  | EvaluateDiskRunwayJobData;
 
 /**
  * Create the alert evaluation worker
@@ -108,12 +189,25 @@ export function createAlertWorker(): Worker<AlertJobData> {
           return await processEvaluateAll(data);
 
         case 'evaluate-device': {
-          const result = await runWithSystemDbAccess(() => processEvaluateDevice(data));
-          // W03 Task 10 — drain the committed subject-alert outbox only after
-          // this device's own evaluation transaction has committed. Retries
-          // even when a device is offline/unreachable on later ticks, so a
-          // crash between commit and dispatch does not strand an alert.
-          await drainSubjectAlertOutbox(data.deviceId);
+          // #10859 — deliberately NOT wrapped. `evaluateDeviceAlerts` opens one
+          // short system context per unit of work (the prelude with the rule
+          // lookup and open-episode read, the re-arm cursor read, each rule,
+          // each detach). A wrapper
+          // here would make each of those JOIN one transaction held across all
+          // of the device's rules: 2–6 s per device on a partner-wide monitor
+          // set, ~850 times an hour, which pinned the request pool and queued
+          // agent heartbeats behind it.
+          const { result, staged } = await trackAlertOutboxStaging(() => processEvaluateDevice(data));
+          // W03 Task 10 — drain the committed outbox only after every one of
+          // this device's evaluation transactions has committed. #13616 —
+          // and only when the evaluation staged something
+          // (`alertOutboxStaging.ts`): otherwise the drain's four or more
+          // transactions find nothing. Envelopes left from an earlier crash
+          // or failed publish are retried by the fleet-wide drain at the
+          // start of every evaluate-all tick (one batch per step per tick).
+          // When that drain leaves a backlog or fails, the tick sets
+          // `drainOutbox` and this job drains its device regardless.
+          if (staged || data.drainOutbox) await drainSubjectAlertOutbox(data.deviceId);
           return result;
         }
 
@@ -125,13 +219,20 @@ export function createAlertWorker(): Worker<AlertJobData> {
           // no Redis I/O inside.
           return await runWithSystemDbAccess(() => processEvaluateNetworkChecks(data));
 
+        case 'evaluate-disk-runway':
+          // #10859 — deliberately NOT wrapped, like evaluate-device: the org
+          // sweep opens its own short system contexts (gate, retirement,
+          // candidates, then each device's rules) and drains the subject outbox
+          // after each device commits, which it refuses to do inside a context.
+          return await processEvaluateDiskRunway(data);
+
         default:
           throw new Error(`Unknown job type: ${(data as { type: string }).type}`);
       }
     },
     {
       connection: getBullMQConnection(),
-      concurrency: 10,
+      concurrency: resolveAlertWorkerConcurrency(),
       lockDuration: 300_000,
       stalledInterval: 60_000,
       maxStalledCount: 2,
@@ -141,7 +242,13 @@ export function createAlertWorker(): Worker<AlertJobData> {
 
 /**
  * Process evaluate-all job
- * Fetches devices with recent metrics and queues individual device evaluations.
+ * Pages through the online devices and queues an evaluation for each one
+ * that has something to evaluate (#13616): for every page, one read
+ * (`selectDevicesWithAlertWork`, its own short context) keeps the devices with
+ * a candidate rule or an open monitor episode. A device without either is
+ * not enqueued; its evaluation would only have read. Nothing is cached
+ * across ticks, so a rule, monitor or policy assigned since is seen by the
+ * next tick.
  *
  * #1105 CONTRACT (BREEZE-9 / #3216): this function must be called with NO DB
  * context open — the worker handler intentionally does not wrap it. It opens one
@@ -158,11 +265,16 @@ export function createAlertWorker(): Worker<AlertJobData> {
  * computed once so the eligibility window does not drift between pages, and a
  * device whose status flips mid-sweep is simply picked up on the next 60s cycle.
  */
-export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
+export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
   queued: number;
+  /** #13616 — online devices not enqueued: nothing to evaluate this tick. */
   skipped: number;
+  /** #13616 — the fleet-wide outbox drain left a backlog or failed; device jobs drain this tick. */
+  outboxBacklog: boolean;
   /** #6353 — orgs handed to the device-independent network_check sweep. */
   networkCheckOrgsQueued: number;
+  /** #10859 — due alert jobs with no free worker when this tick started (0 = keeping up). */
+  pendingFromPreviousTick?: number;
   durationMs: number;
 }> {
   const startTime = Date.now();
@@ -170,21 +282,35 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   // W03 Task 10 — retry undelivered subject-alert publication on the minute
   // tick even when no online device is selected below, so a crash between an
   // evaluation's commit and its dispatch does not strand an alert forever.
+  //
+  // #13616 — device jobs drain only when their evaluation staged something,
+  // so this drain is also the only retry for envelopes a failed publish left
+  // behind, one batch per step per tick. When it claims a full batch, or
+  // fails, more may be waiting than it can clear: this tick's device jobs are
+  // then marked to drain their own device, as every job did before. (Rows
+  // whose publish keeps failing can hold a full batch, and so this mark, on
+  // for as long as they fail; the warning below is the signal.)
+  let outboxBacklog = false;
   try {
-    await drainSubjectAlertOutbox();
+    outboxBacklog = (await drainSubjectAlertOutbox()).backlog;
   } catch (error) {
+    outboxBacklog = true;
     captureException(error, undefined, { errorId: 'subject-alert-outbox-drain-failed' });
     console.error('[AlertWorker] Subject outbox drain failed', error);
   }
+  if (outboxBacklog) {
+    console.warn('[AlertWorker] Alert outbox has a backlog; device evaluations will drain their own device this tick');
+  }
 
-  // Caller-supplied batchSize takes precedence (back-compat). Otherwise read the
-  // env override; default 5000. Setting the env to 0 means "unlimited per run".
-  const cap = data.batchSize ?? envInt('ALERT_WORKER_MAX_DEVICES_PER_RUN', 5000);
+  // Per-run cap from configuration only (default 5000; 0 means "unlimited per
+  // run"). Nothing in the job payload can change it.
+  const cap = envInt('ALERT_WORKER_MAX_DEVICES_PER_RUN', 5000);
   const chunkSize = Math.max(1, envInt('ALERT_WORKER_CHUNK_SIZE', 500));
+  const staggerWindowMs = resolveAlertStaggerWindowMs();
 
   // Get all active organizations.
   //
-  // Quick Support exclusion: the hidden per-partner 'quick_support' org and the
+  // Quick Support exclusion: the hidden per-partner Quick Support org and the
   // ephemeral devices inside it are a stranger's personal machine borrowed for a
   // single ~20-minute session. That org stays inside technicians' accessibleOrgIds
   // for RLS reasons, so it is NOT filtered out for us — every fleet sweep has to
@@ -194,16 +320,13 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     db
       .select({ id: organizations.id })
       .from(organizations)
-      .where(and(
-        eq(organizations.status, 'active'),
-        ne(organizations.type, 'quick_support'),
-        // Nor the holding org: parked devices raise no alerts.
-        notHoldingOrgCondition()
-      ))
+      // Live org, not Quick Support, not the holding org (parked devices
+      // raise no alerts): the one definition the evaluator re-checks.
+      .where(alertEligibleOrgCondition())
   );
 
   if (orgs.length === 0) {
-    return { queued: 0, skipped: 0, networkCheckOrgsQueued: 0, durationMs: Date.now() - startTime };
+    return { queued: 0, skipped: 0, outboxBacklog, networkCheckOrgsQueued: 0, durationMs: Date.now() - startTime };
   }
 
   const orgIds = orgs.map(o => o.id);
@@ -216,10 +339,27 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
   // cover the whole fleet on each run when env caps allow.
   const queue = getAlertQueue();
   let totalQueued = 0;
+  // Devices read from the fleet; the per-run cap counts these, as before.
+  let totalScanned = 0;
+  // Devices the chunk read proved have nothing to evaluate this tick.
+  let totalSkipped = 0;
   let cursor: string | null = null;
 
+  // #10859 — sweep jobs are keyed by device, so a device whose previous
+  // evaluation is still waiting, delayed or running is silently skipped by
+  // BullMQ this tick. Make that visible: a job still waiting for a worker when
+  // a new tick starts means the worker is not keeping up with the fleet.
+  const pendingFromPreviousTick = await countPendingAlertJobs(queue);
+  if (pendingFromPreviousTick > 0) {
+    console.warn(
+      `[AlertWorker] ${pendingFromPreviousTick} alert jobs still pending from the previous tick; `
+      + 'devices with a pending evaluation are skipped this tick. '
+      + `Raise ALERT_WORKER_CONCURRENCY (now ${resolveAlertWorkerConcurrency()}) if this persists.`
+    );
+  }
+
   while (true) {
-    const remaining = cap > 0 ? Math.max(0, cap - totalQueued) : chunkSize;
+    const remaining = cap > 0 ? Math.max(0, cap - totalScanned) : chunkSize;
     if (cap > 0 && remaining === 0) {
       console.warn(`[AlertWorker] Hit ALERT_WORKER_MAX_DEVICES_PER_RUN=${cap}; remainder will be picked up next run`);
       break;
@@ -229,8 +369,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
 
     const conditions = [
       inArray(devices.orgId, orgIds),
-      eq(devices.isEphemeral, false),
-      notParkedDeviceCondition(),
+      alertEligibleDeviceCondition(),
       eq(devices.status, 'online'),
       gte(devices.lastSeenAt, recentThreshold)
     ];
@@ -248,27 +387,65 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     );
 
     if (chunk.length === 0) break;
+    totalScanned += chunk.length;
+    cursor = chunk[chunk.length - 1]!.id;
 
-    const jobs = chunk.map(device => ({
+    // #13616 — keep only the devices whose evaluation could act, in one read
+    // for the page, in its own context that closes before the enqueue. The
+    // catch is outside that context, so a failure raised at COMMIT is caught
+    // too. A failed read enqueues the whole page, as every tick did before.
+    let toEnqueue = chunk;
+    try {
+      const withWork = await runWithSystemDbAccess(
+        () => selectDevicesWithAlertWork(chunk.map((device) => device.id)),
+        'alertSweep.chunkWork',
+      );
+      toEnqueue = chunk.filter((device) => withWork.has(device.id));
+    } catch (error) {
+      console.error(
+        `[AlertWorker] Could not read which of ${chunk.length} devices have alert work; enqueueing all of them:`,
+        error,
+      );
+      captureException(error, undefined, { errorId: 'alert-sweep-chunk-work-read-failed', devices: String(chunk.length) });
+    }
+    totalSkipped += chunk.length - toEnqueue.length;
+
+    // #10859 — spread across the tick instead of landing the whole fleet on
+    // the pool at once, and keyed by device: while a device's previous sweep
+    // job is still waiting, delayed or running, BullMQ ignores the duplicate
+    // id, so a fleet the worker cannot keep up with does not pile up an
+    // unbounded backlog. The id must free up as soon as the job ends, failed
+    // or not, or every later enqueue for that device would be dropped.
+    const jobs = toEnqueue.map(device => ({
       name: 'evaluate-device',
       data: {
         type: 'evaluate-device' as const,
         deviceId: device.id,
-        orgId: device.orgId
+        orgId: device.orgId,
+        ...(outboxBacklog ? { drainOutbox: true } : {}),
+      },
+      opts: {
+        jobId: bullmqJobId('alert-sweep-device', device.id),
+        delay: evaluateDeviceStaggerDelayMs(device.id, staggerWindowMs),
+        removeOnComplete: true,
+        removeOnFail: true,
       }
     }));
 
-    await queue.addBulk(jobs);
-    totalQueued += jobs.length;
-    cursor = chunk[chunk.length - 1]!.id;
+    if (jobs.length > 0) {
+      await queue.addBulk(jobs);
+      totalQueued += jobs.length;
+    }
 
     if (chunk.length < limit) break; // last partial chunk
   }
 
-  if (totalQueued === 0) {
+  if (totalScanned === 0) {
     console.log('[AlertWorker] No active devices with recent metrics');
   } else {
-    console.log(`[AlertWorker] Queued ${totalQueued} device evaluations`);
+    console.log(
+      `[AlertWorker] Queued ${totalQueued} device evaluations; ${totalSkipped} of ${totalScanned} online devices had nothing to evaluate`,
+    );
   }
 
   // #6353 — the device-independent network_check sweep: one job per org that
@@ -301,10 +478,76 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
 
   return {
     queued: totalQueued,
-    skipped: 0,
+    skipped: totalSkipped,
+    outboxBacklog,
     networkCheckOrgsQueued,
+    pendingFromPreviousTick,
     durationMs: Date.now() - startTime
   };
+}
+
+/**
+ * Process evaluate-disk-runway job (#13090): the nightly `disk_runway` pass for
+ * one org. Rejects when the pass cannot read the org (BullMQ retries it).
+ */
+async function processEvaluateDiskRunway(data: EvaluateDiskRunwayJobData): Promise<{
+  orgId: string;
+  today: string;
+  gated: boolean;
+  candidates: number;
+  devicesEvaluated: number;
+  devicesFailed: number;
+  retired: number;
+  alertsCreated: number;
+  durationMs: number;
+}> {
+  const startTime = Date.now();
+  const outcome = await evaluateDiskRunwayAlertsForOrg(data.orgId, data.today);
+  // Each failure was reported individually; this is the per-org summary an
+  // operator can grep for.
+  const summary =
+    `Disk runway pass for org ${data.orgId} (${data.today}) ran short: ` +
+    `candidates=${outcome.candidates}, devicesEvaluated=${outcome.devicesEvaluated}, ` +
+    `devicesFailed=${outcome.devicesFailed}, retirementFailed=${outcome.retirementFailed}, ` +
+    `drainsFailed=${outcome.drainsFailed}`;
+  // A failed device or retirement fails the job, so BullMQ's retries run the
+  // pass again (it is idempotent: open alerts dedupe per rule, device and
+  // volume). A failed drain alone does not: the minute drain publishes it.
+  if (outcome.devicesFailed > 0 || outcome.retirementFailed) {
+    throw new Error(summary);
+  }
+  if (outcome.drainsFailed > 0) console.warn(`[AlertWorker] ${summary}`);
+  return {
+    orgId: data.orgId,
+    today: data.today,
+    gated: outcome.gated,
+    candidates: outcome.candidates,
+    devicesEvaluated: outcome.devicesEvaluated,
+    devicesFailed: outcome.devicesFailed,
+    retired: outcome.retired,
+    alertsCreated: outcome.alertIds.length,
+    durationMs: Date.now() - startTime,
+  };
+}
+
+/**
+ * Jobs that are due but have no free worker: the only state more concurrency
+ * would drain. Not `delayed`: that always holds the next `repeat:` placeholder
+ * per scheduler, plus staggered jobs whose slot has not come up. A worker's
+ * fetch promotes every due delayed job to `waiting` (up to 1000 a call), and
+ * this code runs just after such a fetch, so overdue jobs are already counted
+ * here. Not `active`: those already have a worker, and include this
+ * evaluate-all plus auto-resolve, which fires on the same minute every other
+ * tick. Best-effort: a Redis error reads as 0 and never fails the sweep.
+ */
+async function countPendingAlertJobs(queue: Queue): Promise<number> {
+  try {
+    const counts = await queue.getJobCounts('waiting');
+    return counts.waiting ?? 0;
+  } catch (error) {
+    console.warn('[AlertWorker] Could not read alert queue backlog:', error);
+    return 0;
+  }
 }
 
 /**
@@ -458,7 +701,7 @@ async function scheduleAlertJobs(): Promise<void> {
 export async function triggerDeviceEvaluation(deviceId: string, orgId: string): Promise<string> {
   const queue = getAlertQueue();
   const slot = Math.floor(Date.now() / ON_DEMAND_ALERT_DEDUPE_WINDOW_MS).toString(36);
-  const jobId = `alert-evaluate-device:${deviceId}:${slot}`;
+  const jobId = bullmqJobId('alert-evaluate-device', deviceId, slot);
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
@@ -480,7 +723,8 @@ export async function triggerDeviceEvaluation(deviceId: string, orgId: string): 
     {
       jobId,
       removeOnComplete: true,
-      removeOnFail: false
+      // Failed evaluations stay for inspection, bounded so Redis cannot grow without limit.
+      removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
     }
   );
 
@@ -512,7 +756,8 @@ export async function triggerFullEvaluation(): Promise<string> {
     {
       jobId,
       removeOnComplete: true,
-      removeOnFail: false
+      // Failed evaluations stay for inspection, bounded so Redis cannot grow without limit.
+      removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
     }
   );
 

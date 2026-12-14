@@ -12,6 +12,8 @@ import { db } from '../../db';
 import { aiAgents, type AiAgentRow } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { createAuditLog } from '../auditService';
+import { agentWasSwitchedOff } from './agentSwitchOff';
+import { scheduleStopRunsOfSwitchedOffAgent } from './runStop';
 import { captureException } from '../sentry';
 import { getEventBus } from '../eventBus';
 import { type RejectedAuthorizationKey, validateAuthorizationKeys } from '../actionIntents/policyDecidable';
@@ -29,6 +31,7 @@ import type { AgentModelBinding } from './agentModelBinding';
 import { AgentModelNotAllowedError } from './agentModelErrors';
 import { assertScriptIdsAuthorizable } from './scriptAuthorization';
 import { assertResearchAgentEdit, pinResearchCreateInput, ResearchAgentEditError } from './researchAgentEdit';
+import { assertTroubleshootAgentEdit, TroubleshootAgentEditError } from './troubleshootAgentEdit';
 import { ensureDefaultPatchSchedule } from './scheduleService';
 
 export class UnsupportedAgentModeError extends Error {
@@ -680,6 +683,9 @@ export async function createAgent(
   // output with every default materialised (limits, mode, triggers...), so a
   // PATCH-shaped field check would refuse every legitimate create.
   if (input.kind === 'research' && !owner.orgId) throw new ResearchAgentEditError(['ownerScope']);
+  // Wisp delegation W1 (#11084): the troubleshoot agent is system-provisioned
+  // only (troubleshootProvisioning.ts) — service backstop for the zod refusal.
+  if (input.kind === 'troubleshoot') throw new TroubleshootAgentEditError(['kind']);
 
   // Recipients are membership-validated BEFORE anything is written: a typo'd
   // or cross-tenant id must never be persisted, because notification-time
@@ -809,6 +815,8 @@ export async function updateAgent(
     // W2: the built-in research agent (baseline or org override) takes only
     // enable/disable and research budget/cap edits.
     if (existing.kind === 'research') assertResearchAgentEdit(input as Record<string, unknown>);
+    // #11084: the built-in troubleshoot agent takes only enable/disable and a rename.
+    if (existing.kind === 'troubleshoot') assertTroubleshootAgentEdit(input as Record<string, unknown>);
 
     let modelColumns: Partial<typeof aiAgents.$inferInsert> = {};
     if (offeringChoice !== undefined && offeringNeedsBinding(existing, offeringChoice)) {
@@ -918,6 +926,7 @@ export async function updateAgent(
       await ensureDefaultPatchScheduleSafely(row);
     }
     await recordAgentMutation(row, auth, 'updated');
+    stopRunsIfSwitchedOff(existing, row, auth);
     return row;
   });
 }
@@ -946,5 +955,21 @@ export async function disableAgent(auth: AuthContext, id: string): Promise<AiAge
   // so soft-disable must also stop the wiring from generating queue traffic.
   await setManagedAutomationEnabled(row.id, false);
   await recordAgentMutation(row, auth, 'disabled');
+  stopRunsIfSwitchedOff(existing, row, auth);
   return row;
+}
+
+/**
+ * #12951 — switching an agent off (enabled → false, mode → 'off', or
+ * archiving it) stops its queued and running runs the way a person's Stop
+ * does, once this write commits (`scheduleStopRunsOfSwitchedOffAgent`), with
+ * this person named in each run's audit entry. Parked `awaiting_approval` runs
+ * and their pending approval steps are left alone.
+ */
+function stopRunsIfSwitchedOff(before: AiAgentRow, after: AiAgentRow, auth: AuthContext): void {
+  if (!agentWasSwitchedOff(before, after)) return;
+  scheduleStopRunsOfSwitchedOffAgent(
+    { id: after.id, orgId: after.orgId, partnerId: after.partnerId, kind: after.kind },
+    { userId: auth.user.id, email: auth.user.email },
+  );
 }

@@ -11,6 +11,7 @@ vi.mock('../../db', async (importOriginal) => {
     ...actual,
     db: { ...actual.db, select: (...args: unknown[]) => selectMock(...args) },
     withSystemDbAccessContext: async (fn: () => unknown) => fn(),
+    withSystemDbAccessContextIsolated: async (fn: () => unknown) => fn(),
   };
 });
 
@@ -99,10 +100,24 @@ describe('backup verification selected-site database failure', () => {
     }
   });
 
+  it('marks the summary readFailed when checkpoint classification fails', async () => {
+    const now = new Date();
+    const history = [{ orgId, deviceId, backupJobId: '44444444-4444-4444-8444-444444444444',
+      verificationType: 'test_restore', status: 'passed', startedAt: now, completedAt: now, createdAt: now }];
+    const chain = { from: () => chain, where: () => chain, orderBy: () => chain, limit: async () => history };
+    selectMock.mockReturnValueOnce(chain).mockImplementationOnce(() => { throw new Error('checkpoint read failed'); })
+      .mockReturnValue({ from: () => ({ where: () => ({ orderBy: async () => [] }) }) });
+    resolveAssignedMock.mockResolvedValue([]);
+    const summary = await getBackupHealthSummary(orgId);
+    expect(summary.readFailed).toBe(true);
+    expect(summary.verification.passedLast24h).toBe(0);
+  });
+
   it('returns a zero-safe health summary without leaking assigned devices', async () => {
     const health = await getBackupHealthSummary(orgId, [siteId]);
 
     expect(health).toEqual({
+      readFailed: true,
       verification: {
         total: 0,
         passedLast24h: 0,

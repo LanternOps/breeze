@@ -9,6 +9,8 @@ import {
   desktopSessionFinalizationJobDataSchema,
   routeEventJobDataSchema,
   deliverEventJobDataSchema,
+  scriptReviewQueueJobDataSchema,
+  scriptVerifyQueueJobDataSchema,
 } from './queueSchemas';
 
 describe('desktopSessionFinalizationJobDataSchema', () => {
@@ -129,6 +131,17 @@ describe('automationQueueJobDataSchema', () => {
       payload: {
         type: 'execute-config-policy-run',
         configPolicyAutomationId: 'cpa-1',
+        configPolicyId: 'pol-1',
+        runId: '99999999-9999-4999-8999-999999999999',
+      },
+    },
+    {
+      // Queued before the run row was written first: still parses, and the
+      // worker refuses it for naming no run.
+      name: 'pre-deploy execute-config-policy-run',
+      payload: {
+        type: 'execute-config-policy-run',
+        configPolicyAutomationId: 'cpa-1',
         targetDeviceIds: ['dev-1', 'dev-2'],
         triggeredBy: 'schedule:slot-1',
       },
@@ -211,11 +224,11 @@ describe('automationQueueJobDataSchema', () => {
       },
     },
     {
-      name: 'execute-config-policy-run missing triggeredBy',
+      name: 'execute-config-policy-run with a run id that is not a uuid',
       payload: {
         type: 'execute-config-policy-run',
         configPolicyAutomationId: 'cpa-1',
-        targetDeviceIds: ['dev-1'],
+        runId: 'not-a-uuid',
       },
     },
     {
@@ -399,6 +412,15 @@ describe('discovery process-results adjacency', () => {
   });
   it('accepts a payload without adjacency (optional)', () => {
     expect(() => discoveryQueueJobDataSchema.parse(base)).not.toThrow();
+  });
+  it('carries a guarded result\'s verifiedNetwork and refuses a malformed one (#12369)', () => {
+    const verifiedNetwork = {
+      networkId: '6c1d2e3f-4a5b-4c6d-8e7f-001122334455', gatewayId: '7c1d2e3f-4a5b-4c6d-8e7f-001122334455',
+      gatewayAddress: '192.168.1.1', gatewayMac: 'a4:2b:b0:11:22:9c', interfaceName: 'Ethernet',
+    };
+    expect(discoveryQueueJobDataSchema.parse({ ...base, verifiedNetwork })).toMatchObject({ verifiedNetwork });
+    expect(() => discoveryQueueJobDataSchema.parse({ ...base, verifiedNetwork: { ...verifiedNetwork, gatewayMac: 'A4:2B:B0:11:22:9C' } }))
+      .toThrow();
   });
 });
 
@@ -620,6 +642,57 @@ describe('deliverEventJobDataSchema', () => {
   });
 });
 
+// Tool catalog W04 (#5219), Decision 14: events published inside a flow frame
+// carry metadata.flowRunId / flowChainDepth. The metadata schema is .strict(),
+// so without these keys every such event would fail at dequeue in 'enforce'.
+describe('route/deliver event job schemas accept flow ancestry metadata', () => {
+  const RUN_ID = '0b5b3f0e-6a55-4a59-9d8e-3c2b1a000001';
+  const flowEvent = {
+    id: 'evt-1',
+    type: 'alert.resolved',
+    orgId: 'org-1',
+    source: 'unit-test',
+    priority: 'normal' as const,
+    payload: { alertId: 'a-1' },
+    metadata: { timestamp: '2026-08-26T00:00:00.000Z', flowRunId: RUN_ID, flowChainDepth: 2 },
+  };
+
+  it('both keys survive parse on a route-event job', () => {
+    const parsed = routeEventJobDataSchema.parse({
+      v: 1, mode: 'enforce', event: flowEvent, matchedSubscriberIds: [], queueSubscriberIds: [],
+    });
+    expect(parsed.event.metadata).toEqual(flowEvent.metadata);
+  });
+
+  it('both keys survive parse on a deliver-event job', () => {
+    const parsed = deliverEventJobDataSchema.parse({ v: 1, subscriberId: 'webhook-delivery', event: flowEvent });
+    expect(parsed.event.metadata.flowRunId).toBe(RUN_ID);
+    expect(parsed.event.metadata.flowChainDepth).toBe(2);
+  });
+
+  it.each([-1, 4, 1.5])('refuses flowChainDepth %s (0..3 integers only)', (depth) => {
+    expect(() => deliverEventJobDataSchema.parse({
+      v: 1, subscriberId: 'webhook-delivery', event: { ...flowEvent, metadata: { ...flowEvent.metadata, flowChainDepth: depth } },
+    })).toThrow();
+  });
+
+  it('refuses a non-uuid flowRunId', () => {
+    expect(() => deliverEventJobDataSchema.parse({
+      v: 1, subscriberId: 'webhook-delivery', event: { ...flowEvent, metadata: { ...flowEvent.metadata, flowRunId: 'run-1' } },
+    })).toThrow();
+  });
+});
+
+describe('flowRunJobDataSchema (flow-runs queue payload)', () => {
+  it('accepts { runId: uuid } and nothing else', async () => {
+    const { flowRunJobDataSchema } = await import('./queueSchemas');
+    const runId = '0b5b3f0e-6a55-4a59-9d8e-3c2b1a000001';
+    expect(flowRunJobDataSchema.parse({ runId })).toEqual({ runId });
+    expect(() => flowRunJobDataSchema.parse({ runId: 'x' })).toThrow();
+    expect(() => flowRunJobDataSchema.parse({ runId, extra: 1 })).toThrow();
+  });
+});
+
 describe('backupProcessResultSchema snapshot files (D12)', () => {
   it('accepts the originalPath a VSS-backed Windows agent sends alongside the shadow sourcePath', async () => {
     const { backupProcessResultSchema } = await import('./queueSchemas');
@@ -644,3 +717,18 @@ describe('backupProcessResultSchema snapshot files (D12)', () => {
   });
 });
 
+
+describe('script review and verify job data', () => {
+  const review = { proposalId: '11111111-1111-4111-8111-111111111111', orgId: '22222222-2222-4222-8222-222222222222', attempt: 1 };
+  const verify = { proposalId: '11111111-1111-4111-8111-111111111111', executionId: '33333333-3333-4333-8333-333333333333', attempt: 1 };
+
+  it('accepts exactly the fields the producers send', () => {
+    expect(scriptReviewQueueJobDataSchema.parse(review)).toEqual(review);
+    expect(scriptVerifyQueueJobDataSchema.parse(verify)).toEqual(verify);
+  });
+
+  it('rejects a job carrying any extra field', () => {
+    expect(scriptReviewQueueJobDataSchema.safeParse({ ...review, deviceId: 'x' }).success).toBe(false);
+    expect(scriptVerifyQueueJobDataSchema.safeParse({ ...verify, orgId: 'x' }).success).toBe(false);
+  });
+});

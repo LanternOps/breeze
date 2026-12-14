@@ -25,6 +25,16 @@ describe('feature Save action feedback', () => {
     expect.objectContaining({ method: existingId ? 'PATCH' : 'POST' }));
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
+  it('save with successMessage null stays silent; a string overrides the default', async () => {
+    vi.clearAllMocks();
+    const row = { id: LINK, ...payload };
+    vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify(row), { status: 200 }));
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload, { successMessage: null })).toEqual(row); });
+    expect(showToast).not.toHaveBeenCalled();
+    await act(async () => { await result.current.save(LINK, payload, { successMessage: 'Custom' }); });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Custom' }));
+  });
   it.each([200, 403])('surfaces a failed body at HTTP %s and retains inline error', async (status) => {
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify({ success: false, error: 'Denied' }), { status }));
     const { result } = renderHook(() => useFeatureLink(POLICY));
@@ -32,6 +42,51 @@ describe('feature Save action feedback', () => {
     expect(result.current.error).toBeTruthy();
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+  it('maps MONITOR_NOT_ATTACHABLE to readable copy instead of the bare code (#8372)', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify({ error: 'MONITOR_NOT_ATTACHABLE' }), { status: 400 }));
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBeTruthy();
+    expect(result.current.error).not.toContain('MONITOR_NOT_ATTACHABLE');
+    expect(result.current.error).toMatch(/partner-wide monitors/);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: expect.not.stringContaining('MONITOR_NOT_ATTACHABLE'),
+    }));
+  });
+  it('maps a 403 FEATURE_HIDDEN to a readable sentence instead of "Not found"', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Not found', code: 'FEATURE_HIDDEN' }), { status: 403 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBe('This option is not available on this server.');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: 'This option is not available on this server.',
+    }));
+  });
+  it('leaves other 403 codes alone', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Denied', code: 'SOMETHING_ELSE' }), { status: 403 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBe('Denied');
+  });
+  it.each([
+    ['TOO_MANY_RULE_SETS', /at most 20 rule sets/],
+    ['INVALID_RULE_SET_IDS', /not valid/],
+    ['YARA_RULE_SET_NOT_ATTACHABLE', /cannot use some of the selected rule sets/],
+  ])('maps the rule-set gate code %s to readable copy (#6267)', async (code, copy) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'raw gate text', code, ruleSetIds: ['x'] }), { status: 400 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toMatch(copy);
+    expect(result.current.errorDetail).toMatchObject({ status: 400, code, body: { ruleSetIds: ['x'] } });
   });
   it('redirects on 401 without an extra toast', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response('{}', { status: 401 }));
@@ -67,6 +122,20 @@ it.each([null, LINK])(
     );
   },
 );
+});
+
+describe('structured save errors', () => {
+  beforeEach(() => vi.clearAllMocks());
+  it('exposes status, code and body so tabs can render code-specific UI, and clears them with the error', async () => {
+    const body = { error: 'No catalog', code: 'security_agents_catalog_missing', setupPath: '/integrations#huntress' };
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify(body), { status: 400 }));
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    expect(result.current.errorDetail).toBeUndefined();
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.errorDetail).toMatchObject({ status: 400, code: 'security_agents_catalog_missing', body });
+    act(() => result.current.clearError());
+    expect(result.current.errorDetail).toBeUndefined();
+  });
 });
 
 // #6644 review finding 4: the hook is shared by every feature tab.

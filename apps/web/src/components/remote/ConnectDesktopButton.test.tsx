@@ -10,6 +10,11 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
+// #11621: the button gates on remote:access; these cases are about a caller who holds it.
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [{ resource: 'remote', action: 'access' }], can: () => true }),
+}));
+
 // Platform detection reads navigator, which jsdom fixes to the host machine —
 // stub it so the per-OS download card is exercised deterministically.
 vi.mock('@/lib/viewerDownload', () => ({
@@ -154,8 +159,17 @@ describe('ConnectDesktopButton — disabled prop gating (issue #2013)', () => {
         />,
       );
 
-      const btn = screen.getByRole('button');
-      expect(btn).toBeDisabled();
+      // The compact menuitem (#9025) and the full header button (#9026) use
+      // aria-disabled so their reason stays keyboard-reachable; iconOnly keeps
+      // native disabled.
+      const btn = screen.getByRole(variant === 'compact' ? 'menuitem' : 'button');
+      if (variant === 'iconOnly') expect(btn).toBeDisabled();
+      else expect(btn).toHaveAttribute('aria-disabled', 'true');
+      if (variant === 'full') {
+        expect(btn).not.toHaveAttribute('disabled');
+        const reason = document.getElementById(btn.getAttribute('aria-describedby') ?? '');
+        expect(reason).toHaveTextContent('Device is offline');
+      }
       expect(btn).toHaveAttribute('title', 'Device is offline');
     });
 
@@ -170,8 +184,35 @@ describe('ConnectDesktopButton — disabled prop gating (issue #2013)', () => {
         />,
       );
 
-      fireEvent.click(screen.getByRole('button'));
+      fireEvent.click(screen.getByRole(variant === 'compact' ? 'menuitem' : 'button'));
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+
+  // #11753: the compact menuitem only sets aria-disabled while a connect is in
+  // flight, so a second click still reached handleClick and started a second
+  // session (a second breeze:// link → a second viewer window).
+  for (const variant of ['compact', 'full', 'iconOnly'] as const) {
+    it(`starts one connect for a double click while the first is in flight (${variant} variant)`, async () => {
+      // The device re-fetch never settles, so the first connect stays in flight.
+      fetchMock.mockReturnValue(new Promise<Response>(() => {}));
+      render(
+        <ConnectDesktopButton
+          deviceId="dev-dbl"
+          {...(variant === 'compact' ? { compact: true } : {})}
+          {...(variant === 'iconOnly' ? { iconOnly: true } : {})}
+        />,
+      );
+      const target =
+        variant === 'compact'
+          ? screen.getByRole('menuitem')
+          : screen.getByRole('button', { name: /connect desktop/i });
+
+      fireEvent.click(target);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      fireEvent.click(target);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   }
 
@@ -194,8 +235,28 @@ describe('ConnectDesktopButton — disabled prop gating (issue #2013)', () => {
       />,
     );
     const btn = screen.getByRole('button');
-    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
     expect(btn.getAttribute('title')).toMatch(/no active graphical session|log in/i);
+  });
+
+  // #13515: no agent captures a Wayland session yet, so the tooltip must not
+  // send the technician off to update the agent.
+  it('says Wayland is not supported yet, without promising a newer agent', () => {
+    render(
+      <ConnectDesktopButton
+        deviceId="dev-1"
+        desktopAccess={{
+          mode: 'unavailable',
+          loginUiReachable: false,
+          virtualDisplayReady: false,
+          reason: 'wayland_unsupported',
+          checkedAt: '2026-12-07T00:00:00.000Z',
+        }}
+      />,
+    );
+    const btn = screen.getByRole('button');
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).toHaveAttribute('title', "Remote desktop isn't supported on Wayland sessions yet");
   });
 
   it('clears a stale "Connection failed" error and shows the offline tooltip when the device goes offline', async () => {
@@ -220,7 +281,7 @@ describe('ConnectDesktopButton — disabled prop gating (issue #2013)', () => {
     // tooltip is visible rather than the leftover "Connection failed" title.
     rerender(<ConnectDesktopButton deviceId="dev-x" disabled disabledTitle="Device is offline" />);
     const btn = screen.getByRole('button');
-    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
     expect(btn).toHaveAttribute('title', 'Device is offline');
     expect(screen.queryByText(/connection failed/i)).toBeNull();
   });
@@ -306,6 +367,43 @@ describe('ConnectDesktopButton — viewer-not-installed fallback card', () => {
 
     expect(screen.getByText(/libfuse2t64/i)).toBeInTheDocument();
     expect(screen.getByText(/--appimage-extract-and-run/i)).toBeInTheDocument();
+  });
+
+  it('tells Linux users the viewer cannot open a service-mode device yet', async () => {
+    // The Linux viewer has no WebRTC (#9557, #11740), and every Windows agent
+    // runs as a service. The limit is stated where the download is offered.
+    downloadMock.mockReturnValue({
+      os: 'linux',
+      label: 'Linux',
+      url: 'https://example.test/breeze-viewer-linux.AppImage',
+      filename: 'breeze-viewer-linux.AppImage',
+    });
+
+    await reachFallbackCard();
+
+    const limitation = screen.getByText(/cannot yet open a remote desktop on a device whose agent runs as a service/i);
+    expect(limitation).toBeInTheDocument();
+    // Shown before the chmod +x and FUSE hints.
+    const firstRun = screen.getByText(/chmod \+x/i);
+    expect(
+      limitation.compareDocumentPosition(firstRun) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['macos', 'macOS', 'breeze-viewer-macos.dmg'],
+    ['windows', 'Windows', 'breeze-viewer-windows.msi'],
+  ] as const)('omits the Linux viewer limitation on %s', async (os, label, filename) => {
+    downloadMock.mockReturnValue({
+      os,
+      label,
+      url: `https://example.test/${filename}`,
+      filename,
+    });
+
+    await reachFallbackCard();
+
+    expect(screen.queryByText(/cannot yet open a remote desktop/i)).toBeNull();
   });
 
   it('omits the Linux first-run hint on other platforms', async () => {

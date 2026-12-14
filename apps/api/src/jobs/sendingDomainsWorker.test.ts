@@ -84,8 +84,8 @@ vi.mock('../services/emailDomains/config', () => ({
   findStaticAllowedEntry: () => null,
 }));
 
-const { opsAlertMock } = vi.hoisted(() => ({ opsAlertMock: vi.fn(async () => true) }));
-vi.mock('../services/opsAlerts', () => ({ sendOpsAlert: opsAlertMock, isOpsAlertingConfigured: () => true }));
+const { opsAlertMock } = vi.hoisted(() => ({ opsAlertMock: vi.fn(async (_alert: { title: string; body: string }) => true) }));
+vi.mock('../services/opsAlerts', async (orig) => ({ ...(await orig<typeof import('../services/opsAlerts')>()), sendOpsAlert: opsAlertMock, isOpsAlertingConfigured: () => true }));
 
 const { hostedFlag } = vi.hoisted(() => ({ hostedFlag: { value: false } }));
 vi.mock('../config/env', () => ({ isHosted: () => hostedFlag.value }));
@@ -116,6 +116,9 @@ const { evaluateAutoSuspendMock } = vi.hoisted(() => ({
 vi.mock('../services/emailDomains/autoSuspend', () => ({ evaluateAutoSuspension: evaluateAutoSuspendMock }));
 
 import { PartnerLaneSendFailure, ProviderManagementAuthError } from '../services/emailDomains/provider';
+import { opsText } from '../services/opsAlerts';
+
+const HOSTILE = '[click](http://evil.example) `x`\n@everyone';
 import {
   SENDING_DOMAINS_QUEUE, enqueueAutoSuspendEvaluation, enqueueSyncDomain, enqueueTestSend,
   initializeSendingDomainsWorker, runDailyMaintenance, runSendingDomainsSweep, runTestSend,
@@ -345,6 +348,17 @@ describe('sweep', () => {
     expect(deletes).toHaveLength(0);
     expect(updates.at(-1)).toMatchObject({ attempts: 3 });
     expect(updates.at(-1)!.nextAttemptAt).toBeInstanceOf(Date);
+  });
+
+  it('escapes provider-sourced ids in the stuck-release alert', async () => {
+    execRows.push([]);
+    execRows.push([{ id: 'r1', provider: HOSTILE, provider_domain_id: HOSTILE, attempts: 10 }]);
+    await runSendingDomainsSweep(new Date('2026-09-17T12:00:00Z'));
+    const { body } = opsAlertMock.mock.calls[0]![0] as { body: string };
+    expect(body).toContain(opsText(HOSTILE));
+    expect(body).not.toContain('](http');
+    expect(body).not.toContain('`x`');
+    expect(body).not.toContain('\n@everyone');
   });
 
   it('raises an ops alert for an outbox row stuck past ten attempts and stops retrying it', async () => {
@@ -589,6 +603,21 @@ describe('daily maintenance', () => {
     expect(opsAlertMock).not.toHaveBeenCalled();
   });
 
+  it('escapes provider domain names in the drift alert', async () => {
+    hostedFlag.value = true;
+    providerMock.listDomains.mockResolvedValue([{ providerDomainId: 'pd-ghost', domain: HOSTILE }]);
+    execRows.push([]);
+    providerMock.findDomainByName.mockResolvedValue({
+      providerDomainId: 'pd-ghost', state: 'verified', records: [], createdAt: new Date('2026-09-10T00:00:00Z'),
+    });
+    await runDailyMaintenance(new Date('2026-09-17T12:00:00Z'));
+    const { body } = opsAlertMock.mock.calls[0]![0] as { body: string };
+    expect(body).toContain(opsText(HOSTILE));
+    expect(body).not.toContain('](http');
+    expect(body).not.toContain('`x`');
+    expect(body).not.toContain('\n@everyone');
+  });
+
   it('alerts on a provider domain older than 24h that no local row or outbox row explains — and deletes nothing', async () => {
     hostedFlag.value = true;
     providerMock.listDomains.mockResolvedValue([
@@ -693,8 +722,23 @@ describe('evaluate-auto-suspend', () => {
     expect(queueAdd).toHaveBeenCalledWith(
       'evaluate-auto-suspend',
       { partnerId: PARTNER_ID },
-      expect.objectContaining({ jobId: `autosuspend:${PARTNER_ID}` }),
+      expect.objectContaining({ jobId: `autosuspend-${PARTNER_ID}` }),
     );
+  });
+
+  // The old `autosuspend:<partnerId>` id was rejected by the real bullmq
+  // validator ("Custom Id cannot contain :"), so every bounce/complaint webhook
+  // failed its enqueue post-commit and auto-suspension never ran at all.
+  it('enqueues under a jobId the real bullmq validator accepts', async () => {
+    laneConfigured.value = true;
+    await enqueueAutoSuspendEvaluation(PARTNER_ID);
+    const opts = queueAdd.mock.calls.at(-1)![2] as { jobId: string };
+    const { Job } = await vi.importActual<typeof import('bullmq')>('bullmq');
+    const queueStub = { opts: {}, toKey: (k: string) => k, keys: {}, client: Promise.resolve(null) } as never;
+    const job = new Job(queueStub, 'evaluate-auto-suspend', { partnerId: PARTNER_ID }, { jobId: opts.jobId });
+    expect(() =>
+      (job as unknown as { validateOptions(d: { data: string }): void }).validateOptions({ data: '{}' }),
+    ).not.toThrow();
   });
 
   it('does not enqueue on an instance with no partner lane configured', async () => {

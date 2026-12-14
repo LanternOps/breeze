@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Use when implementing a fix for a known GitHub issue end-to-end on the Breeze repo — "work on issue #N", "take issue #N to a PR", "fix #N and open a PR", or dispatching an issue-fixer agent. Covers claiming, isolated worktree, the fix, verification, PR, /pr-review-toolkit:review-pr, and the ready-for-review comment. NOT for triaging which issue to do (that's gh-queue).
+description: Use when implementing a fix for a known GitHub issue end-to-end on the Breeze repo — "work on issue #N", "take issue #N to a PR", "fix #N and open a PR", or dispatching an issue-fixer agent. Covers claiming, isolated worktree, the fix, verification, local /pr-review-toolkit:review-pr, PR, and the ready-for-review comment. NOT for triaging which issue to do (that's gh-queue).
 ---
 
 # Issue → PR
@@ -31,7 +31,7 @@ digraph issue_to_pr {
   "Assign to self" [shape=box];
   "Worktree off fresh main" [shape=box];
   "Fix (debug/brainstorm)" [shape=box];
-  "Verify: tests + typecheck" [shape=box];
+  "Affected tests + pnpm pre-pr" [shape=box];
   "Commit / push / PR (Closes #N)" [shape=box];
   "/pr-review-toolkit:review-pr" [shape=box];
   "Findings?" [shape=diamond];
@@ -43,12 +43,12 @@ digraph issue_to_pr {
   "Eligible?" -> "Assign to self" [label="yes"];
   "Assign to self" -> "Worktree off fresh main";
   "Worktree off fresh main" -> "Fix (debug/brainstorm)";
-  "Fix (debug/brainstorm)" -> "Verify: tests + typecheck";
-  "Verify: tests + typecheck" -> "Commit / push / PR (Closes #N)";
-  "Commit / push / PR (Closes #N)" -> "/pr-review-toolkit:review-pr";
+  "Fix (debug/brainstorm)" -> "Affected tests + pnpm pre-pr";
+  "Affected tests + pnpm pre-pr" -> "/pr-review-toolkit:review-pr";
   "/pr-review-toolkit:review-pr" -> "Findings?";
   "Findings?" -> "Fix (debug/brainstorm)" [label="yes, address"];
-  "Findings?" -> "Comment: what the review ran" [label="clean"];
+  "Findings?" -> "Commit / push / PR (Closes #N)" [label="clean"];
+  "Commit / push / PR (Closes #N)" -> "Comment: what the review ran";
   "Comment: what the review ran" -> "STOP — hand off (no merge, no close)";
 }
 ```
@@ -59,21 +59,25 @@ If invoked with a specific issue number, skip to step 1. If asked to "find
 something to work on" / "grab an issue off the backlog", select one yourself:
 
 ```bash
-# Open issues with the signals needed to rank them.
-gh issue list --repo LanternOps/breeze --state open --limit 60 \
-  --json number,title,assignees,labels,createdAt,comments
+# Every unassigned bug not parked behind a decision: priority first, then oldest.
+.claude/skills/issue-to-pr/candidates.sh bug
+# Only if no bug passes the guard: the rest of the backlog, same order, first 60.
+.claude/skills/issue-to-pr/candidates.sh other
 ```
 
-Rank candidates, best first. **Prefer** an issue that is:
+The script already orders the list (priority, then age) and already drops
+assigned issues and the parked labels. **Walk it top to bottom** — do not
+re-sort by recency, and do not replace it with a `gh issue list --limit N`: the
+newest-N window is how old bugs went unseen for weeks. Within that order,
+**prefer** an issue that is:
 
-- **Unassigned** (or assigned to you — see the note on "you" in step 1).
 - **Actionable without design** — a clear repro, root cause, or file pointers in
   the body/comments. A precise root-cause comment from a maintainer is gold.
 - **Bounded** — one component, a contained fix.
 
 **Skip** (don't even open a worktree):
 
-- Anything labeled `tracking`/epic/meta, `needs-design`/`question`/`discussion`/`RFC`.
+- Anything that is tracking/epic/meta or needs design, a question answered or an RFC, even when it carries none of the labels the script filters on.
 - Infra firefighting (`ci-red`, broad "X is broken on main") unless explicitly asked.
 - Anything that needs a product/pricing/policy decision.
 
@@ -163,14 +167,21 @@ node-pinned commands: `PATH=$HOME/.nvm/versions/node/v22.20.0/bin:$PATH`.
 
 - Run the **affected** test files single-fork (the full API suite is flaky in
   parallel — don't trust or trigger a full red run): `pnpm exec vitest run <path>`.
-- Type-check touched areas: `npx tsc --noEmit` (and `astro check` if `.astro`
-  changed — plain tsc skips Astro files).
+- Use `scripts/dev/heavy -- <command>` for tests and builds. Exit 75 means retry later.
+- Run `pnpm pre-pr` directly and resolve every failure before local review. It queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait.
+  `pnpm pre-pr` type-checks each changed package. For changes under `apps/web`,
+  including `.astro` files, it runs `pnpm exec astro check`.
 - Go changes: `cd agent && go test -race ./internal/<pkg>/...`.
 
 Do not proceed to the ready comment on red tests. **REQUIRED SUB-SKILL:**
 `superpowers:verification-before-completion`.
 
-## 6. Commit / push / PR
+## 6. Review the local branch diff
+
+Run `/pr-review-toolkit:review-pr` against the local diff from `origin/main`.
+Fix findings and re-run affected tests and `pnpm pre-pr` before pushing. Re-run review if you made non-trivial changes.
+
+## 7. Commit / push / PR
 
 Use `commit-commands:commit-push-pr` (or do it by hand). The PR body must
 include `Closes #N` and the template's `## Merge Danger` section
@@ -182,10 +193,8 @@ it's wrong). PR title follows `fix(scope): summary (#N)` /
 - Commit messages end with: `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
 - PR body ends with the `🤖 Generated with [Claude Code]…` line.
 
-## 7. Review
-
-Run `/pr-review-toolkit:review-pr` on the PR. Address every real finding (loop
-back to step 4 → re-verify). Re-run review if you made non-trivial changes.
+Finalize the title and body at creation. Editing either afterward cancels the in-flight
+CI run and leaves a cancelled `CI Success` in the rollup.
 
 ## 8. Ready signal — comment reports *what the last review ran*
 
@@ -222,7 +231,7 @@ are the user's judgment calls — see the merge/hold rules. The issue stays
 - "No *open* PR, so nobody's fixed it." → Check **merged/closed** PRs + commits on `main` too. Open-only is a blind spot.
 - "I'll skip the worktree, the main copy is fine." → No. Stale base + shared copy = wrong-commit PR.
 - "I'm already inside a worktree, I'll just use this one." → No — it's another task's worktree. Make your *own* off fresh `origin/main`.
-- "Affected tests pass, skip the rest / skip typecheck." → Run typecheck (and astro check) too.
+- "Affected tests pass, skip the rest / skip typecheck." → Get `pnpm pre-pr` green before review.
 - "Posting 'ready for review' is enough." → No. Record *which review ran and what it found*.
 
 | Rationalization | Reality |

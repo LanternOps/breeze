@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { fleetToolInputSchemas } from './aiToolSchemasFleet';
+import { z } from 'zod';
+import { describeGroupRule } from './deviceGroupRuleText';
+import {
+  fleetToolInputSchemas,
+  MAX_GROUP_RULE_CONDITIONS,
+  MAX_GROUP_RULE_DEPTH,
+  MAX_GROUP_RULE_LIST_ITEMS,
+  MAX_GROUP_RULE_VALUE_LENGTH,
+} from './aiToolSchemasFleet';
 
 const TEST_UUID = '00000000-0000-0000-0000-000000000001';
 const TEST_UUID2 = '00000000-0000-0000-0000-000000000002';
@@ -187,6 +195,11 @@ describe('manage_groups schema', () => {
     expect(parse('manage_groups', { action: 'create' }).success).toBe(false);
   });
 
+  it('rejects a name that is only spaces on create and update', () => {
+    expect(parse('manage_groups', { action: 'create', name: '   ' }).success).toBe(false);
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, name: '   ' }).success).toBe(false);
+  });
+
   it('accepts create with name', () => {
     expect(parse('manage_groups', { action: 'create', name: 'Accounting' }).success).toBe(true);
   });
@@ -210,8 +223,193 @@ describe('manage_groups schema', () => {
   it('accepts preview with filterConditions', () => {
     expect(parse('manage_groups', {
       action: 'preview',
-      filterConditions: { os: 'windows' },
+      filterConditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] },
     }).success).toBe(true);
+  });
+
+  it('accepts a rule of conditions and nested groups for create and update', () => {
+    const filterConditions = {
+      operator: 'AND',
+      conditions: [
+        { field: 'osType', operator: 'equals', value: 'windows' },
+        { operator: 'OR', conditions: [{ field: 'tags', operator: 'hasAny', value: ['a', 'b'] }, { field: 'hostname', operator: 'isNotNull' }] },
+      ],
+    };
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions }).success).toBe(true);
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, filterConditions }).success).toBe(true);
+  });
+
+  it('rejects a filter that is not a group of conditions', () => {
+    for (const filterConditions of [
+      { os: 'windows' },
+      { operator: 'AND', conditions: [] },
+      { operator: 'XOR', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] },
+      { operator: 'AND', conditions: [{ field: 'osType', operator: 'is', value: 'windows' }] },
+    ]) {
+      expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions }).success, JSON.stringify(filterConditions)).toBe(false);
+    }
+  });
+
+  it('accepts a null filter on update, which clears the rule', () => {
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, filterConditions: null }).success).toBe(true);
+  });
+
+  it('rejects a null filter for preview', () => {
+    expect(parse('manage_groups', { action: 'preview', filterConditions: null }).success).toBe(false);
+  });
+
+  const rule = (conditions: unknown[]) => ({ operator: 'OR', conditions });
+  const create = (filterConditions: unknown) => ({ action: 'create', name: 'G', type: 'dynamic', filterConditions });
+  const hostnames = (n: number) => Array.from({ length: n }, (_, i) => ({ field: 'hostname', operator: 'equals', value: `h${i}` }));
+  const messages = (input: unknown): string => {
+    const result = parse('manage_groups', input);
+    return result.success ? '' : result.error.issues.map((issue) => issue.message).join(' | ');
+  };
+
+  it('caps the number of conditions in a rule', () => {
+    expect(parse('manage_groups', create(rule(hostnames(MAX_GROUP_RULE_CONDITIONS)))).success).toBe(true);
+    expect(messages(create(rule(hostnames(MAX_GROUP_RULE_CONDITIONS + 1))))).toMatch(/at most \d+ conditions/);
+  });
+
+  it('caps how deeply groups of conditions nest', () => {
+    const nest = (depth: number): unknown => depth === 1
+      ? rule(hostnames(1))
+      : { operator: 'AND', conditions: [nest(depth - 1)] };
+    expect(parse('manage_groups', create(nest(MAX_GROUP_RULE_DEPTH))).success).toBe(true);
+    expect(messages(create(nest(MAX_GROUP_RULE_DEPTH + 1)))).toMatch(/nest/);
+  });
+
+  it('caps the length of a text value', () => {
+    const value = (n: number) => rule([{ field: 'hostname', operator: 'matches', value: 'a'.repeat(n) }]);
+    expect(parse('manage_groups', create(value(MAX_GROUP_RULE_VALUE_LENGTH))).success).toBe(true);
+    expect(messages(create(value(MAX_GROUP_RULE_VALUE_LENGTH + 1)))).toMatch(/characters/);
+  });
+
+  it('caps the length of a list value and of each item', () => {
+    const list = (items: string[]) => rule([{ field: 'tags', operator: 'hasAny', value: items }]);
+    const tags = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`);
+    expect(parse('manage_groups', create(list(tags(MAX_GROUP_RULE_LIST_ITEMS)))).success).toBe(true);
+    expect(messages(create(list(tags(MAX_GROUP_RULE_LIST_ITEMS + 1))))).toMatch(/items/);
+    expect(messages(create(list(['a'.repeat(MAX_GROUP_RULE_VALUE_LENGTH + 1)])))).toMatch(/characters/);
+  });
+
+  it('refuses a rule too long to show in full for approval, and says where to make it instead', () => {
+    // Within every other bound, but the whole rule in words is longer than an approver is shown.
+    const long = rule(Array.from({ length: MAX_GROUP_RULE_CONDITIONS }, (_, i) => ({
+      field: 'hostname', operator: 'equals', value: `${i}-${'x'.repeat(MAX_GROUP_RULE_VALUE_LENGTH - 4)}`,
+    })));
+    expect(messages(create(long))).toMatch(/too long to show in full for approval.*web app/);
+    expect(messages({ action: 'update', groupId: TEST_UUID, filterConditions: long })).toMatch(/web app/);
+  });
+
+  it('refuses a rule on a static group create', () => {
+    const filterConditions = rule(hostnames(1));
+    expect(messages({ action: 'create', name: 'G', type: 'static', filterConditions })).toMatch(/static group has no rule/);
+    expect(messages({ action: 'create', name: 'G', filterConditions })).toMatch(/static group has no rule/);
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'static' }).success).toBe(true);
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'static', filterConditions: null }).success).toBe(true);
+  });
+
+  it('accepts conditions with no value for the valueless operators', () => {
+    const valueless = rule([
+      { field: 'hostname', operator: 'isNull' },
+      { field: 'hostname', operator: 'isNotNull' },
+      { field: 'tags', operator: 'isEmpty' },
+      { field: 'tags', operator: 'isNotEmpty' },
+    ]);
+    expect(parse('manage_groups', create(valueless)).success).toBe(true);
+  });
+});
+
+describe('manage_groups rule values: object values are strict', () => {
+  const rule = (field: string, operator: string, value: unknown) => ({
+    action: 'create', name: 'Recent', type: 'dynamic',
+    filterConditions: { operator: 'AND', conditions: [{ field, operator, value }] },
+  });
+
+  it('refuses a relative time value that also carries range keys', () => {
+    const parsed = parse('manage_groups', rule('lastSeenAt', 'withinLast', { from: 7, to: 7, amount: 3650, unit: 'days' }));
+    expect(parsed.success).toBe(false);
+  });
+
+  it('refuses a range value that also carries software keys', () => {
+    const parsed = parse('manage_groups', rule('metrics.cpuPercent', 'between', { name: 'x', version: '1', from: 0, to: 100 }));
+    expect(parsed.success).toBe(false);
+  });
+
+  it('refuses an object value under an operator that reads none', () => {
+    expect(parse('manage_groups', rule('hostname', 'equals', { from: 1, to: 2 })).success).toBe(false);
+  });
+
+  it('refuses an object value whose keys belong to another operator', () => {
+    expect(parse('manage_groups', rule('lastSeenAt', 'withinLast', { from: 1, to: 2 })).success).toBe(false);
+  });
+
+  it('accepts a clean relative time value and a clean range', () => {
+    expect(parse('manage_groups', rule('lastSeenAt', 'withinLast', { amount: 7, unit: 'days' })).success).toBe(true);
+    expect(parse('manage_groups', rule('metrics.cpuPercent', 'between', { from: 0, to: 100 })).success).toBe(true);
+    expect(parse('manage_groups', rule('software.version', 'atLeast', { name: '7-Zip', version: '23.1' })).success).toBe(true);
+  });
+
+  it('accepts a date range and keeps the dates as the text the assistant sent', () => {
+    const parsed = parse('manage_groups', rule('lastSeenAt', 'between', { from: '2026-01-01', to: '2026-02-01T12:00:00Z' }));
+    expect(parsed.success).toBe(true);
+    const condition = (parsed.data as any).filterConditions.conditions[0];
+    expect(condition.value).toEqual({ from: '2026-01-01', to: '2026-02-01T12:00:00Z' });
+    expect(describeGroupRule((parsed.data as any).filterConditions).text).toContain('"2026-01-01" (00:00 UTC) and "2026-02-01T12:00:00Z"');
+  });
+
+  it('refuses a range whose ends are text that is not a date', () => {
+    expect(parse('manage_groups', rule('lastSeenAt', 'between', { from: 'yesterday', to: 'today' })).success).toBe(false);
+  });
+
+  it('refuses a date the database would not read as written: an offset, a day that does not exist, a spaced date', () => {
+    for (const end of ['2026-01-01T00:00:00+05:00', '2026-02-30', ' 2026-01-01', '2026-01-01 00:00:00']) {
+      expect(parse('manage_groups', rule('lastSeenAt', 'between', { from: end, to: '2026-03-01' })).success, end).toBe(false);
+      expect(parse('manage_groups', rule('lastSeenAt', 'before', end)).success, end).toBe(false);
+    }
+  });
+
+  it('names the condition and what it takes when a value is outside the allowlist', () => {
+    const refused = parse('manage_groups', rule('patches.pending', 'equals', 'maybe'));
+    expect(refused.success).toBe(false);
+    const message = refused.success ? '' : refused.error.issues.map((issue) => issue.message).join(' | ');
+    expect(message).toContain('field "patches.pending" with operator "equals" takes true or false');
+    expect(message).toMatch(/web app/);
+  });
+
+  it('accepts a software version equals with its name and version, and refuses an extra key', () => {
+    expect(parse('manage_groups', rule('software.version', 'equals', { name: '7-Zip', version: '23.1' })).success).toBe(true);
+    expect(parse('manage_groups', rule('software.version', 'equals', { name: '7-Zip', version: '23.1', from: 1 })).success).toBe(false);
+  });
+
+  it('refuses a software name or version with leading or trailing spaces, so the stored rule is the one shown', () => {
+    expect(parse('manage_groups', rule('software.version', 'equals', { name: ' 7-Zip', version: '23.1' })).success).toBe(false);
+    expect(parse('manage_groups', rule('software.version', 'atLeast', { name: '7-Zip', version: '23.1 ' })).success).toBe(false);
+  });
+
+  it('refuses a software version the engine does not compare in full', () => {
+    for (const version of ['23.1-rc9', 'latest', '', '1..2']) {
+      for (const operator of ['below', 'atLeast', 'equals']) {
+        expect(parse('manage_groups', rule('software.version', operator, { name: '7-Zip', version })).success, `${operator} ${version}`).toBe(false);
+      }
+    }
+  });
+
+  it('accepts a software version of numbers and dots, with or without a leading v', () => {
+    for (const version of ['23.1', '10', '1.2.3.4', 'v23.1', 'V10']) {
+      for (const operator of ['below', 'atLeast', 'equals']) {
+        expect(parse('manage_groups', rule('software.version', operator, { name: '7-Zip', version })).success, `${operator} ${version}`).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a software version value on a field that does not read one', () => {
+    expect(parse('manage_groups', rule('hostname', 'equals', { name: '7-Zip', version: '23.1' })).success).toBe(false);
+  });
+
+  it('can be stated as JSON Schema, which is how the assistant is shown it', () => {
+    expect(() => z.toJSONSchema(fleetToolInputSchemas.manage_groups!)).not.toThrow();
   });
 });
 
@@ -378,16 +576,22 @@ describe('generate_report schema', () => {
     expect(parse('generate_report', { action: 'create', name: 'Test', reportType: 'compliance', format: 'docx' }).success).toBe(false);
   });
 
-  // #3198 W02 regression pin: the org-axis AI tool cannot create or run a
-  // business report by type (they are msp_staff, partner-capable and gated
-  // on extra read permissions the tool's ad-hoc path never checks).
-  it.each(['ticket_sla_attainment', 'technician_time_billability', 'ar_aging'])(
-    'rejects business type %s for create and generate',
+  // #9222 reverses the #3198 W02 pin: the business types are reachable by type
+  // because the handler now applies the route gates (msp_staff audience, per-type
+  // read permissions, site-restricted refusal) — see
+  // aiToolsFleet.reportAudience.test.ts. The schema only closes the enum.
+  it.each(['ticket_sla_attainment', 'technician_time_billability', 'ar_aging', 'ai_usage_by_client', 'mrr_renewals', 'quote_win_rate', 'client_profitability'])(
+    'accepts business type %s for create, generate and data',
     (reportType) => {
-      expect(parse('generate_report', { action: 'create', name: 'Biz', reportType }).success).toBe(false);
-      expect(parse('generate_report', { action: 'generate', reportType }).success).toBe(false);
+      expect(parse('generate_report', { action: 'create', name: 'Biz', reportType }).success).toBe(true);
+      expect(parse('generate_report', { action: 'generate', reportType }).success).toBe(true);
+      expect(parse('generate_report', { action: 'data', reportType }).success).toBe(true);
     },
   );
+
+  it('still rejects a business-looking type that does not exist (no #6830 types yet)', () => {
+    expect(parse('generate_report', { action: 'data', reportType: 'ar_ageing' }).success).toBe(false);
+  });
 });
 
 // ─── manage_patches: setup_auto_approval ────────────────────────────────
@@ -401,8 +605,6 @@ describe('manage_patches setup_auto_approval schema', () => {
     expect(parse('manage_patches', {
       action: 'setup_auto_approval',
       configPolicyId: TEST_UUID,
-      autoApprove: true,
-      autoApproveSeverities: ['critical', 'important'],
       scheduleFrequency: 'weekly',
       scheduleTime: '03:00',
       rebootPolicy: 'if_required',
@@ -424,9 +626,15 @@ describe('manage_patches setup_auto_approval schema', () => {
     expect(parse('manage_patches', { action: 'setup_auto_approval', scheduleTime: '23:59' }).success).toBe(true);
   });
 
-  it('rejects invalid autoApproveSeverities values', () => {
-    expect(parse('manage_patches', { action: 'setup_auto_approval', autoApproveSeverities: ['unknown'] }).success).toBe(false);
-    expect(parse('manage_patches', { action: 'setup_auto_approval', autoApproveSeverities: ['critical', 'catastrophic'] }).success).toBe(false);
+  it('no longer declares policy-level autoApprove / autoApproveSeverities (moved to Update Rings)', () => {
+    const r = parse('manage_patches', {
+      action: 'setup_auto_approval',
+      autoApprove: true,
+      autoApproveSeverities: ['critical'],
+    }) as { success: boolean; data?: Record<string, unknown> };
+    expect(r.success).toBe(true);
+    expect(r.data).not.toHaveProperty('autoApprove');
+    expect(r.data).not.toHaveProperty('autoApproveSeverities');
   });
 
   it('rejects invalid rebootPolicy', () => {

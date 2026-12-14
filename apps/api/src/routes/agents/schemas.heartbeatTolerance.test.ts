@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { heartbeatSchema } from './schemas';
 
 // Tolerant-heartbeat contract: optional informational fields that fail
@@ -35,6 +36,112 @@ describe('heartbeatSchema — Layer A tolerance', () => {
     }
   });
 
+  it('keeps caller-verification readiness and drops a malformed report to absent (#6354 W02)', () => {
+    const ok = heartbeatSchema.safeParse({ ...minimal, helperCapabilities: { callerVerify: true, usernames: ['alex'] } });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.helperCapabilities).toEqual({ callerVerify: true, usernames: ['alex'] });
+
+    for (const bad of [
+      { callerVerify: 'yes', usernames: ['alex'] },
+      { callerVerify: true, usernames: 'alex' },
+      { callerVerify: true, usernames: [''] },
+      { callerVerify: true, usernames: Array.from({ length: 33 }, (_, i) => `u${i}`) },
+      'ready',
+    ]) {
+      const r = heartbeatSchema.safeParse({ ...minimal, helperCapabilities: bad });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.helperCapabilities).toBeUndefined();
+    }
+  });
+
+  // #10190 W02 — helperCapabilities.promptHost: the live renderer observation.
+  // Telemetry only: a malformed block drops to absent on its own and never
+  // takes the caller-verification readiness beside it, or the beat, with it.
+  describe('helperCapabilities.promptHost (#10190)', () => {
+    const readiness = { callerVerify: true, usernames: ['alex'] };
+    const good = { protocolVersion: 1, kinds: ['notice.info@1', 'restart.prompt@2'], rendererVersion: '0.2.0' };
+
+    function parsePromptHost(promptHost: unknown) {
+      const r = heartbeatSchema.safeParse({ ...minimal, helperCapabilities: { ...readiness, promptHost } });
+      expect(r.success).toBe(true);
+      if (!r.success) throw new Error('heartbeat rejected');
+      expect(r.data.helperCapabilities?.callerVerify).toBe(true);
+      expect(r.data.helperCapabilities?.usernames).toEqual(['alex']);
+      return r.data.helperCapabilities?.promptHost;
+    }
+
+    it('keeps a well-formed report', () => {
+      expect(parsePromptHost(good)).toEqual(good);
+    });
+
+    it('keeps a renderer that advertises no kinds (every W02 renderer)', () => {
+      expect(parsePromptHost({ protocolVersion: 1, kinds: [], rendererVersion: '0.2.0' }))
+        .toEqual({ protocolVersion: 1, kinds: [], rendererVersion: '0.2.0' });
+    });
+
+    it('accepts the limits exactly', () => {
+      const kinds = Array.from({ length: 16 }, (_, i) => `notice.info@${i + 1}`);
+      expect(parsePromptHost({ protocolVersion: 16, kinds, rendererVersion: 'v'.repeat(32) })).toEqual({
+        protocolVersion: 16, kinds, rendererVersion: 'v'.repeat(32),
+      });
+      expect(parsePromptHost({ protocolVersion: 0, kinds: [], rendererVersion: '' })).toEqual({
+        protocolVersion: 0, kinds: [], rendererVersion: '',
+      });
+    });
+
+    it('drops an unknown additive key instead of the whole report (a newer agent)', () => {
+      expect(parsePromptHost({ ...good, uiLocale: 'de-DE' })).toEqual(good);
+    });
+
+    it('is absent when the agent sends none (old agent)', () => {
+      expect(parsePromptHost(undefined)).toBeUndefined();
+      const r = heartbeatSchema.safeParse({ ...minimal, helperCapabilities: readiness });
+      expect(r.success && r.data.helperCapabilities?.promptHost).toBeUndefined();
+    });
+
+    it.each([
+      ['protocolVersion above 16', { ...good, protocolVersion: 17 }],
+      ['negative protocolVersion', { ...good, protocolVersion: -1 }],
+      ['fractional protocolVersion', { ...good, protocolVersion: 1.5 }],
+      ['string protocolVersion', { ...good, protocolVersion: '1' }],
+      ['missing protocolVersion', { kinds: good.kinds, rendererVersion: good.rendererVersion }],
+      ['17 kinds', { ...good, kinds: Array.from({ length: 17 }, (_, i) => `notice.info@${i + 1}`) }],
+      ['a bare kind (no version)', { ...good, kinds: ['notice.info'] }],
+      ['an upper-case kind', { ...good, kinds: ['Notice.Info@1'] }],
+      ['a kind with no namespace', { ...good, kinds: ['notice@1'] }],
+      ['a four-digit version', { ...good, kinds: ['notice.info@1000'] }],
+      ['a leading-zero version', { ...good, kinds: ['notice.info@01'] }],
+      ['version 0', { ...good, kinds: ['notice.info@0'] }],
+      ['kinds not an array', { ...good, kinds: 'notice.info@1' }],
+      ['a non-string kind', { ...good, kinds: [1] }],
+      ['rendererVersion of 33 code points', { ...good, rendererVersion: 'v'.repeat(33) }],
+      ['numeric rendererVersion', { ...good, rendererVersion: 2 }],
+      ['missing rendererVersion', { protocolVersion: 1, kinds: [] }],
+      ['a string', 'assist'],
+      ['null', null],
+      ['an array', [good]],
+    ])('drops %s to absent without failing the beat', (_label, promptHost) => {
+      expect(parsePromptHost(promptHost)).toBeUndefined();
+    });
+  });
+
+  // Agents from #8618 W1 send a bounded `watchdogInstall` object; since W2
+  // (#8620) the API ingests it. The wire field is z.unknown(), so a beat
+  // carrying it — well-formed or not — is always accepted and the value is
+  // handed to parseWatchdogInstall untouched (see the dedicated block below).
+  it('accepts every watchdogInstall shape an agent can send (#8619, #8620)', () => {
+    for (const watchdogInstall of [
+      { state: 'gave_up', attempts: 8, lastAttemptAt: '2026-10-12T12:00:00Z', lastErrorClass: 'signature' },
+      { state: 'retrying' },
+      'garbage',
+      { state: 'x'.repeat(500), attempts: 1e9 },
+    ]) {
+      const r = heartbeatSchema.safeParse({ ...minimal, watchdogInstall });
+      expect(r.success).toBe(true);
+      if (r.success) expect((r.data as Record<string, unknown>).watchdogInstall).toEqual(watchdogInstall);
+    }
+  });
+
   it('drops malformed PAM reconciliation telemetry independently', () => {
     const result = heartbeatSchema.safeParse({
       ...minimal,
@@ -55,6 +162,49 @@ describe('heartbeatSchema — Layer A tolerance', () => {
     expect(result.data.securityCapabilities?.peripheralPolicyProtocolVersion).toBe(2);
     expect(result.data.securityCapabilities?.pamLifetimeProtocolVersion).toBe(2);
     expect(result.data.securityCapabilities?.pamReconciliation).toBeUndefined();
+  });
+
+  it('tolerates an unknown capability key from a newer agent without dropping its siblings (#8615)', () => {
+    // Agents from heartbeat retain-state W1 advertise
+    // securityCapabilities.retainStateProtocolVersion before any API knows the
+    // key. The beat must still parse AND the known sibling capabilities must
+    // survive: if this object were ever made .strict(), its .catch(undefined)
+    // would silently drop every capability (fleet-wide desktop refusals)
+    // instead of 400-ing, so success alone is not enough.
+    const result = heartbeatSchema.safeParse({
+      ...minimal,
+      securityCapabilities: {
+        revocationLeaseProtocolVersion: 1,
+        consentPromptProtocolVersion: 2,
+        retainStateProtocolVersion: 1,
+      },
+    });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.securityCapabilities?.revocationLeaseProtocolVersion).toBe(1);
+    expect(result.data.securityCapabilities?.consentPromptProtocolVersion).toBe(2);
+  });
+
+  it('parses retainStateProtocolVersion tolerantly: a valid 1 survives, a malformed one is dropped without a 400 (#8616)', () => {
+    const valid = heartbeatSchema.safeParse({
+      ...minimal,
+      securityCapabilities: { consentPromptProtocolVersion: 2, retainStateProtocolVersion: 1 },
+    });
+    expect(valid.success).toBe(true);
+    if (!valid.success) return;
+    expect(valid.data.securityCapabilities?.retainStateProtocolVersion).toBe(1);
+
+    for (const bad of ['x', '1', true, 1.5, { v: 1 }, [1]]) {
+      const result = heartbeatSchema.safeParse({
+        ...minimal,
+        securityCapabilities: { consentPromptProtocolVersion: 2, retainStateProtocolVersion: bad },
+      });
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(result.data.securityCapabilities?.retainStateProtocolVersion).toBeUndefined();
+      // A bad value drops only its own key, never the sibling capabilities.
+      expect(result.data.securityCapabilities?.consentPromptProtocolVersion).toBe(2);
+    }
   });
 
   it('accepts a valid rollback observation and drops a malformed optional one', () => {
@@ -98,6 +248,20 @@ describe('heartbeatSchema — Layer A tolerance', () => {
     });
     expect(malformed.success).toBe(true);
     if (malformed.success) expect(malformed.data.rollbackComponentVersions).toBeUndefined();
+  });
+
+  it('keeps an inventory that names only the components installed on the device', () => {
+    // The agent leaves out a component that is not installed (no Assist, no
+    // user helper on macOS/Linux). Such an inventory is complete, not malformed.
+    for (const inventory of [
+      { agent: '2.0.0' },
+      { agent: '2.0.0', watchdog: '2.0.0', backup: '2.0.0' },
+      { agent: '2.0.0', helper: '2.0.0', 'user-helper': '2.0.0' },
+    ]) {
+      const parsed = heartbeatSchema.safeParse({ ...minimal, rollbackComponentVersions: inventory });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.rollbackComponentVersions).toEqual(inventory);
+    }
   });
 
   it('parses a full battery snapshot (#2142)', () => {
@@ -370,6 +534,22 @@ describe('heartbeatSchema — Layer A tolerance', () => {
     };
     const result = heartbeatSchema.safeParse(payload);
     expect(result.success).toBe(false);
+  });
+});
+
+// Learned networks (#12369, contract C1): the report is parsed by the learner, report-locally, so the heartbeat
+// schema hands it over untouched and a malformed one never rejects the beat.
+describe('heartbeatSchema — networkAttachmentsV1', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  it('passes networkAttachmentsV1 through untouched, even when malformed', () => {
+    for (const v of [{ epoch: 'x' }, 'junk', 7, null, { epoch: '9f2c1e7ab4d04c11', attachments: [], extra: true }]) {
+      expect(heartbeatSchema.parse({ ...minimal, networkAttachmentsV1: v }).networkAttachmentsV1).toEqual(v);
+    }
+  });
+
+  it('leaves the key absent when the beat carries none', () => {
+    expect('networkAttachmentsV1' in heartbeatSchema.parse(minimal)).toBe(false);
   });
 });
 
@@ -826,5 +1006,391 @@ describe('heartbeatSchema — rebootStatus (#3207 W5)', () => {
     const data = parse({ scheduledAt: SCHEDULED_AT, deadline: 'soon' });
     expect(data.rebootStatus?.scheduledAt).toBe(SCHEDULED_AT);
     expect(data.rebootStatus?.deadline).toBeUndefined();
+  });
+
+  // #10190 W05 — the last decision the person at the keyboard made on the
+  // restart prompt. Audit input only; never part of the stored schedule.
+  it('accepts lastUserAction with each action and renderer', () => {
+    for (const action of ['postponed', 'restart_now']) {
+      for (const renderer of ['assist', 'native', 'headless']) {
+        const data = parse({
+          scheduledAt: SCHEDULED_AT,
+          deferralsUsed: 1,
+          maxDeferrals: 3,
+          lastUserAction: { action, atUnixMs: 1_788_349_000_000, renderer },
+        });
+        expect(data.rebootStatus?.lastUserAction).toEqual({ action, atUnixMs: 1_788_349_000_000, renderer });
+      }
+    }
+  });
+
+  it('malformed lastUserAction does not fail heartbeat', () => {
+    // An unknown action or renderer, a non-integer or negative time, a
+    // missing member or a wrong type drops only lastUserAction: the heartbeat
+    // still parses and the rest of the restart snapshot is kept.
+    const malformed: unknown[] = [
+      { action: 'snooze', atUnixMs: 1_788_349_000_000, renderer: 'assist' },
+      { action: 'postponed', atUnixMs: 1_788_349_000_000, renderer: 'webview' },
+      { action: 'postponed', atUnixMs: 1.5, renderer: 'assist' },
+      { action: 'postponed', atUnixMs: -1, renderer: 'assist' },
+      { action: 'postponed', atUnixMs: '1788349000000', renderer: 'assist' },
+      { action: 'postponed', renderer: 'assist' },
+      'postponed',
+      null,
+      42,
+    ];
+    for (const lastUserAction of malformed) {
+      const data = parse({ scheduledAt: SCHEDULED_AT, deferralsUsed: 2, maxDeferrals: 3, lastUserAction });
+      expect(data.status).toBe('ok');
+      expect(data.rebootStatus?.scheduledAt).toBe(SCHEDULED_AT);
+      expect(data.rebootStatus?.deferralsUsed).toBe(2);
+      expect(data.rebootStatus?.lastUserAction).toBeUndefined();
+    }
+  });
+});
+
+// #8317 — the identity-sync fields are informational: a malformed value drops
+// that field and the beat still parses (heartbeat.test.ts mocks zValidator out,
+// so these cases live here).
+describe('heartbeatSchema — identity sync tolerance (#8317)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const identity = {
+    deviceId: '00000000-0000-4000-8000-000000000004',
+    orgId: '00000000-0000-4000-8000-0000000000a1',
+    siteId: '00000000-0000-4000-8000-0000000000a2',
+    nonce: '0123456789abcdef0123456789abcdef',
+  };
+
+  function parse(extra: Record<string, unknown>) {
+    const result = heartbeatSchema.safeParse({ ...minimal, ...extra });
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error('unreachable');
+    return result.data;
+  }
+
+  it('keeps a well-formed reported identity and capability', () => {
+    const data = parse({ reportedIdentity: identity, securityCapabilities: { identitySyncProtocolVersion: 1 } });
+    expect(data.reportedIdentity).toEqual(identity);
+    expect(data.securityCapabilities?.identitySyncProtocolVersion).toBe(1);
+  });
+
+  it.each([
+    ['a device id that is not a UUID', { deviceId: 'not-a-uuid' }],
+    ['an org id that is not a UUID', { orgId: 'org-a' }],
+    ['a short nonce', { nonce: 'short' }],
+    ['an upper-case nonce', { nonce: '0123456789ABCDEF0123456789ABCDEF' }],
+    ['a missing nonce', { nonce: undefined }],
+  ])('drops the reported identity with %s', (_label, override) => {
+    expect(parse({ reportedIdentity: { ...identity, ...override } }).reportedIdentity).toBeUndefined();
+  });
+
+  it('drops a malformed capability alone', () => {
+    const data = parse({ securityCapabilities: { identitySyncProtocolVersion: 'one', outboundNetworkPolicyVersion: 1 } });
+    expect(data.securityCapabilities?.identitySyncProtocolVersion).toBeUndefined();
+    expect(data.securityCapabilities?.outboundNetworkPolicyVersion).toBe(1);
+  });
+
+  // #8382 — the agent's reason for refusing the last assertion.
+  const rejection = { code: 'env_override', orgId: identity.orgId, siteId: identity.siteId };
+
+  it.each(['env_override', 'gave_up', 'unpinned_key', 'invalid'])('keeps a well-formed %s rejection', (code) => {
+    const data = parse({ reportedIdentity: identity, identityAssertionRejection: { ...rejection, code } });
+    expect(data.identityAssertionRejection).toEqual({ ...rejection, code });
+    expect(data.reportedIdentity).toEqual(identity);
+  });
+
+  it.each([
+    ['a code outside the closed set', { code: 'nope' }],
+    ['an upper-case code', { code: 'GAVE_UP' }],
+    ['an org id that is not a UUID', { orgId: 'org-b' }],
+    ['a missing site id', { siteId: undefined }],
+    ['an extra field', { detail: 'free text from the agent' }],
+  ])('drops the rejection alone with %s', (_label, override) => {
+    const data = parse({ reportedIdentity: identity, identityAssertionRejection: { ...rejection, ...override } });
+    expect(data.identityAssertionRejection).toBeUndefined();
+    expect(data.reportedIdentity).toEqual(identity);
+  });
+
+  it('drops a rejection that is not an object', () => {
+    expect(parse({ identityAssertionRejection: 'gave_up' }).identityAssertionRejection).toBeUndefined();
+  });
+});
+
+// Log-shipping health W01 (#8608). The wire field is z.unknown() so a malformed
+// object can never reject the beat; strict parsing lives in parseLogShipping.
+describe('heartbeatSchema — logShipping tolerance (#8608)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const valid = {
+    schemaVersion: 1,
+    lastAttemptAt: '2026-10-12T10:00:00Z',
+    lastSuccessAt: '2026-10-12T09:59:00Z',
+    lastAttemptOk: false,
+    lastError: 'http 503',
+    queueDepth: 412,
+    droppedLogs: 0,
+  };
+
+  it('carries a well-formed logShipping object through untouched', () => {
+    const r = heartbeatSchema.safeParse({ ...minimal, logShipping: valid });
+    expect(r.success).toBe(true);
+    if (r.success) expect((r.data as Record<string, unknown>).logShipping).toEqual(valid);
+  });
+
+  it('leaves logShipping undefined when absent (old agent)', () => {
+    const r = heartbeatSchema.safeParse(minimal);
+    expect(r.success).toBe(true);
+    if (r.success) expect((r.data as Record<string, unknown>).logShipping).toBeUndefined();
+  });
+
+  it.each([
+    ['a string', 'garbage'],
+    ['a number', 42],
+    ['null', null],
+    ['wrong types', { schemaVersion: 'x', queueDepth: 'many' }],
+    ['a 5KB lastError', { ...valid, lastError: 'x'.repeat(5000) }],
+    ['negative ints', { ...valid, queueDepth: -1, droppedLogs: -1 }],
+  ])('never rejects the heartbeat for %s', (_label, bad) => {
+    expect(heartbeatSchema.safeParse({ ...minimal, logShipping: bad }).success).toBe(true);
+  });
+
+  it('new payload against the PRE-change schema snapshot parses and strips the key (new agent / old API)', () => {
+    // The shape heartbeatSchema had before this wave: non-strict, no logShipping.
+    const preChange = z.object({ status: z.enum(['ok', 'warning', 'error']), agentVersion: z.string() });
+    const r = preChange.safeParse({ ...minimal, logShipping: valid });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data).not.toHaveProperty('logShipping');
+  });
+});
+
+// Watchdog install retry W02 (#8620). The wire field is z.unknown().optional():
+// old agents omit it and must still parse; a malformed object can never reject
+// the beat. Strict parsing lives in parseWatchdogInstall.
+describe('heartbeatSchema — watchdogInstall tolerance (#8620)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const valid = { state: 'gave_up', attempts: 5, lastAttemptAt: '2026-12-26T10:00:00Z', lastErrorClass: 'signature' };
+
+  it('an old agent that omits the field parses, and the key stays undefined', () => {
+    const r = heartbeatSchema.safeParse(minimal);
+    expect(r.success).toBe(true);
+    if (r.success) expect((r.data as Record<string, unknown>).watchdogInstall).toBeUndefined();
+  });
+
+  it('carries a well-formed watchdogInstall object through untouched', () => {
+    const r = heartbeatSchema.safeParse({ ...minimal, watchdogInstall: valid });
+    expect(r.success).toBe(true);
+    if (r.success) expect((r.data as Record<string, unknown>).watchdogInstall).toEqual(valid);
+  });
+
+  it.each([
+    ['a string', 'garbage'],
+    ['a number', 42],
+    ['null', null],
+    ['unknown state', { state: 'x' }],
+    ['oversized attempts', { state: 'gave_up', attempts: 1_000_000 }],
+    ['a 5KB state', { state: 'x'.repeat(5000) }],
+  ])('never rejects the heartbeat for %s', (_label, bad) => {
+    expect(heartbeatSchema.safeParse({ ...minimal, watchdogInstall: bad }).success).toBe(true);
+  });
+});
+
+// Control-plane block episodes (#8868). Same contract as watchdogInstall: the
+// wire field is z.unknown().optional(), so old agents omit it and a malformed
+// object never rejects the beat. Strict parsing lives in parseControlPlaneBlock.
+describe('heartbeatSchema — controlPlaneBlock tolerance (#8868)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const valid = {
+    kind: 'web_filter',
+    host: 'cp.example',
+    firstSeenAt: '2026-10-18T09:00:00Z',
+    lastSeenAt: '2026-10-18T09:03:00Z',
+    httpStatus: 302,
+    locationHost: 'warn.filter-a.example',
+  };
+
+  it('an old agent that omits the field parses, and the key stays undefined', () => {
+    const r = heartbeatSchema.safeParse(minimal);
+    expect(r.success).toBe(true);
+    if (r.success) expect((r.data as Record<string, unknown>).controlPlaneBlock).toBeUndefined();
+  });
+
+  it('carries a well-formed controlPlaneBlock object through untouched', () => {
+    const r = heartbeatSchema.safeParse({ ...minimal, echActive: true, controlPlaneBlock: valid });
+    expect(r.success).toBe(true);
+    if (r.success) expect((r.data as Record<string, unknown>).controlPlaneBlock).toEqual(valid);
+  });
+
+  it.each([
+    ['a string', 'garbage'],
+    ['a number', 42],
+    ['null', null],
+    ['unknown kind', { ...valid, kind: 'isp_filter' }],
+    ['markup in locationHost', { ...valid, locationHost: '<script>' }],
+    ['a 5KB host', { ...valid, host: 'a'.repeat(5000) }],
+  ])('never rejects the heartbeat for %s', (_label, bad) => {
+    expect(heartbeatSchema.safeParse({ ...minimal, controlPlaneBlock: bad }).success).toBe(true);
+  });
+});
+
+describe('heartbeatSchema — Hyper-V checkpoint capability (#13125 W05a)', () => {
+  const base = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  it('keeps a number and an explicit null; a malformed value reads as absent', () => {
+    for (const v of [1, 0, null]) {
+      const r = heartbeatSchema.safeParse({ ...base, backupHypervCheckpointProtocolVersion: v });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.backupHypervCheckpointProtocolVersion).toBe(v);
+    }
+    for (const bad of ['1', 1.5, true, {}]) {
+      const r = heartbeatSchema.safeParse({ ...base, backupHypervCheckpointProtocolVersion: bad });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.backupHypervCheckpointProtocolVersion).toBeUndefined();
+    }
+  });
+
+  // What a server without this wave does with the new field: the plain
+  // z.object drops a key it does not know, and the beat still parses.
+  it('the heartbeat schema strips a key it does not know', () => {
+    const r = heartbeatSchema.parse({ ...base, backupWriteProtocolVersion: 2, backupFutureProtocolVersion: 1 });
+    expect(Object.hasOwn(r, 'backupFutureProtocolVersion')).toBe(false);
+    expect(r.backupWriteProtocolVersion).toBe(2);
+  });
+});
+
+describe('heartbeatSchema — ECH keys (#8869)', () => {
+  const base = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  it('keeps echActive and a well-formed RFC 3339 filterSignatureSeenAt', () => {
+    const r = heartbeatSchema.safeParse({ ...base, echActive: true, filterSignatureSeenAt: '2026-10-16T02:00:00.000Z' });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.echActive).toBe(true);
+      expect(r.data.filterSignatureSeenAt).toBe('2026-10-16T02:00:00.000Z');
+    }
+  });
+
+  it('accepts an offset timestamp', () => {
+    const r = heartbeatSchema.safeParse({ ...base, filterSignatureSeenAt: '2026-10-16T02:00:00+02:00' });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.filterSignatureSeenAt).toBe('2026-10-16T02:00:00+02:00');
+  });
+
+  it('drops garbage filterSignatureSeenAt without rejecting the heartbeat', () => {
+    for (const bad of ['garbage', 42, '', null, '2026-10-16']) {
+      const r = heartbeatSchema.safeParse({ ...base, filterSignatureSeenAt: bad });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.filterSignatureSeenAt).toBeUndefined();
+    }
+  });
+
+  it('drops a non-boolean echActive without rejecting the heartbeat', () => {
+    for (const bad of ['yes', 1, null, {}]) {
+      const r = heartbeatSchema.safeParse({ ...base, echActive: bad });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.echActive).toBeUndefined();
+    }
+  });
+
+  it('is absent when not sent', () => {
+    const r = heartbeatSchema.safeParse(base);
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.echActive).toBeUndefined();
+      expect(r.data.filterSignatureSeenAt).toBeUndefined();
+    }
+  });
+});
+
+// Free-text fields stored per beat (device_metrics.interface_stats, the
+// watchdog restart log row) carry a length bound like every other string.
+describe('heartbeatSchema — stored string bounds', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+  const iface = (name: string) => ({
+    name,
+    inBytesPerSec: 1,
+    outBytesPerSec: 1,
+    inBytes: 1,
+    outBytes: 1,
+    inPackets: 1,
+    outPackets: 1,
+    inErrors: 0,
+    outErrors: 0,
+  });
+  const withIfaces = (names: string[]) => ({
+    ...minimal,
+    metrics: {
+      cpuPercent: 1,
+      ramPercent: 1,
+      ramUsedMb: 1,
+      diskPercent: 1,
+      diskUsedGb: 1,
+      interfaceStats: names.map(iface),
+    },
+  });
+
+  it('keeps interface stats with ordinary names', () => {
+    const r = heartbeatSchema.safeParse(
+      withIfaces(['Ethernet', 'Intel(R) Ethernet Connection (7) I219-V #2', 'x'.repeat(256)]),
+    );
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.metrics?.interfaceStats).toHaveLength(3);
+  });
+
+  it('drops interface stats carrying a 10,000-character name and keeps the beat', () => {
+    const r = heartbeatSchema.safeParse(withIfaces(['Ethernet', 'x'.repeat(10_000)]));
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.metrics).toBeDefined();
+      expect(r.data.metrics?.interfaceStats).toBeUndefined();
+    }
+  });
+
+  it('keeps every watchdog state the watchdog sends', () => {
+    for (const state of ['CONNECTING', 'MONITORING', 'RECOVERING', 'STANDBY', 'FAILOVER']) {
+      const r = heartbeatSchema.safeParse({ ...minimal, role: 'watchdog', watchdogState: state });
+      expect(r.success).toBe(true);
+      if (r.success) expect(r.data.watchdogState).toBe(state);
+    }
+  });
+
+  it('drops a 10,000-character watchdog state and keeps the beat', () => {
+    const r = heartbeatSchema.safeParse({ ...minimal, role: 'watchdog', watchdogState: 'F'.repeat(10_000) });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.watchdogState).toBeUndefined();
+  });
+});
+
+describe('heartbeatSchema — rebootDropped (#12833)', () => {
+  const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
+
+  function parse(rebootDropped: unknown) {
+    const result = heartbeatSchema.safeParse({ ...minimal, rebootDropped });
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error('unreachable');
+    return result.data;
+  }
+
+  it('accepts both reasons', () => {
+    for (const reason of ['expired', 'audit_log_disabled'] as const) {
+      const value = { reason, scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs: 1_788_000_000_000 };
+      expect(parse(value).rebootDropped).toEqual(value);
+    }
+  });
+
+  it('degrades a malformed report to undefined without failing the beat', () => {
+    expect(parse({ reason: 'cancelled', scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs: 1 }).rebootDropped)
+      .toBeUndefined();
+    expect(parse({ reason: 'expired', scheduledAt: 'soon', atUnixMs: 1 }).rebootDropped).toBeUndefined();
+  });
+
+  it('drops an atUnixMs past the Date range, here and on lastUserAction, and keeps the beat', () => {
+    const atUnixMs = 8_640_000_000_000_001;
+    expect(parse({ reason: 'expired', scheduledAt: '2026-09-02T13:00:00.000Z', atUnixMs }).rebootDropped)
+      .toBeUndefined();
+    const r = heartbeatSchema.safeParse({
+      ...minimal,
+      rebootStatus: { lastUserAction: { action: 'postponed', atUnixMs, renderer: 'assist' } },
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.rebootStatus?.lastUserAction).toBeUndefined();
   });
 });

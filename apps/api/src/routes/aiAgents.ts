@@ -1,13 +1,16 @@
+import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
+import { runVerdictSql } from '../services/aiAgents/runVerdict';
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   AI_AGENT_GRADUATION_BY_ORG_LIMIT,
   AI_AGENT_IMPACT_REBUILD_DAYS,
   AI_AGENT_IMPACT_REBUILD_MAX_ORGS,
   AI_AGENT_KINDS,
   AI_AGENT_LIMIT_DEFAULTS,
+  AI_AGENT_RUN_CHAIN_MAX_STEPS,
   AI_AGENT_RUN_DTO_SCHEMA_VERSION,
   AI_AGENT_RUN_STATUSES,
   type AgentRunVerdict,
@@ -26,18 +29,21 @@ import {
   nextCronOccurrenceAt,
   previewAiAgentSchema,
   promoteSupervisedKeyRequestSchema,
+  revokeSupervisedKeyRequestSchema,
   triggerAgentRunSchema,
+  WISP_PILOT_OP_KEY,
   updateAiAgentSchema,
   type AgentCeilingDto,
 } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
+import { selectRunIntentsForCaller } from '../services/aiAgents/runIntentsForCaller';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   actionIntents, aiAgentGraduation, aiAgentRuns, aiAgents, aiToolExecutions, devices, organizations,
-  reportRuns, reports, ticketDrafts, type AiAgentRow,
+  reportRuns, reports, sites, ticketDrafts, users, wispGrants, type AiAgentRow,
 } from '../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { policyDecideEnabled } from '../config/env';
+import { authMiddleware, isInteractiveUserSession, isPartnerServicePrincipal, requireInteractiveSession, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
+import { policyDecideEnabled, wispEvidenceEnabled } from '../config/env';
 import { runSiteScopeCondition } from '../services/aiAgentRunSiteScope';
 import {
   canManagePartnerWidePolicies,
@@ -47,14 +53,18 @@ import {
 import { AgentAccessDeniedError, AgentSiteCeilingDeniedError, assertAgentWriteAllowed } from '../services/aiAgents/access';
 import { AgentModelNotAllowedError } from '../services/aiAgents/agentModelErrors';
 import { ResearchAgentEditError } from '../services/aiAgents/researchAgentEdit';
+import { TroubleshootAgentEditError } from '../services/aiAgents/troubleshootAgentEdit';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
-import { getCircuitState, resetCircuit } from '../services/aiAgents/agentCircuit';
+import { getCircuitState, listOpenCircuits, resetCircuit } from '../services/aiAgents/agentCircuit';
+import { loadAgentSpendToday } from '../services/aiAgents/dailyBudgetShare';
+import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { readAiKillState } from '../services/aiKillState';
 import { readAgentRunSkipSummary } from '../services/aiAgents/skipVisibility';
 import { AI_AGENTS_ENV_FLAG_NAME, aiAgentsEnvFlagEnabled } from '../services/aiAgents/subsystemState';
 import { enqueueImpactRollupForOrgs } from '../jobs/aiAgentImpactRollup';
 import { loadImpactSummary } from '../services/aiAgents/impactQuery';
 import { loadMeasuredImpact } from '../services/aiAgents/impactMeasured';
+import { loadHelpdeskImpact } from '../services/aiAgents/impactHelpdesk';
 import { lastCompleteUtcDay, shiftUtcDay } from '../services/aiAgents/impactRollup';
 import {
   ImpactPartnerNotFoundError,
@@ -80,10 +90,12 @@ import {
 } from '../services/aiAgents/effectivePolicy';
 import { loadActOpReliability, loadGraduationRows } from '../services/aiAgents/graduationService';
 import { demoteSupervisedKey } from '../services/aiAgents/supervisedKeyDemote';
-import { POLICY_DECIDABLE_TIER3 } from '../services/actionIntents/policyDecidable';
+import { revokeWispPromotionByOperator, WISP_BASELINE_AGENT_KIND } from '../services/wisp/promotions';
+import { listPolicyDecidableKeyEntries } from '../services/actionIntents/policyDecidable';
 import { ActionIntentError, createActionIntent } from '../services/actionIntents/intentService';
 import { computeExposureBudget } from '../services/actionIntents/exposureBudget';
 import { createAndEnqueueAgentRun } from '../services/aiAgents/runService';
+import { RUN_STOP_AUDIT_ACTION, stopAgentRun } from '../services/aiAgents/runStop';
 import { InvalidAgentRecipientsError } from '../services/aiAgents/recipients';
 import { SUPPORTED_AGENT_MODES } from '../services/aiAgents/constants';
 import { findingsToReviewSql, summaryExcerpt } from '../services/aiAgents/runFindings';
@@ -143,9 +155,10 @@ export { runSiteScopeCondition };
 
 /**
  * A path id that is not a uuid must never reach a query. Postgres raises
- * 22P02 on the cast, and because the request runs inside one
- * withDbAccessContext transaction that error poisons it — the COMMIT then
- * 500s on what is really a 404.
+ * 22P02 on the cast, and because the request normally runs inside one
+ * withDbAccessContext transaction (self-managed routes such as POST /:id/runs
+ * hold none) that error poisons it — the COMMIT then 500s on what is really a
+ * 404.
  */
 function uuidParam(c: Context, name: string): string | null {
   const parsed = UUID.safeParse(c.req.param(name));
@@ -159,6 +172,25 @@ function uuidParam(c: Context, name: string): string | null {
  * that governs agent authority. Naming AiAgentDto (from @breeze/shared, which
  * the web client also imports) is what keeps the two ends from drifting.
  */
+/**
+ * W5 PR C (#5220, Decision 9): an allowlisted `flow__<slug>` with no enabled
+ * manual flow for the agent's owner is saved (the flow may be enabled later;
+ * every agent call is gated live) but the response says so. Best-effort: a
+ * failed read never fails the save.
+ */
+async function flowToolSaveWarnings(row: AiAgentRow): Promise<{ warnings?: Array<{ code: 'flow_tool_unknown'; tools: string[] }> }> {
+  const allowlist = Array.isArray(row.toolAllowlist) ? row.toolAllowlist : [];
+  if (!allowlist.some((t) => typeof t === 'string' && t.startsWith('flow__'))) return {};
+  try {
+    const { unknownFlowToolNames } = await import('../services/flows/agentFlowTools');
+    const unknown = await unknownFlowToolNames({ orgId: row.orgId ?? null, partnerId: row.partnerId ?? null }, allowlist);
+    return unknown.length > 0 ? { warnings: [{ code: 'flow_tool_unknown', tools: unknown }] } : {};
+  } catch (err) {
+    console.error('[aiAgents] flow tool save warning could not be computed', err);
+    return {};
+  }
+}
+
 function mapRow(row: AiAgentRow): AiAgentDto {
   return {
     id: row.id,
@@ -227,7 +259,7 @@ function isAgentKindConflict(err: unknown): boolean {
 }
 
 export function mapError(c: Context, err: unknown) {
-  if (err instanceof ResearchAgentEditError) {
+  if (err instanceof ResearchAgentEditError || err instanceof TroubleshootAgentEditError) {
     return c.json({ error: err.message, code: err.code, fields: err.fields }, 400);
   }
   if (err instanceof UnsupportedAgentModeError) {
@@ -475,6 +507,20 @@ aiAgentsRoutes.get(
     // AI patch agent W01 (#5747): the card's "next occurrence", batched the
     // same way — one cadence read for the page.
     const nextOccurrences = await loadNextOccurrences(auth, agentIds);
+    // #12347: every OPEN circuit for these agents in orgs this caller can
+    // reach, batched the same way — one read for the page. Nothing on the page
+    // used to say a circuit was open, so a tripped agent skipped every run
+    // until someone found the reset route by hand.
+    const openCircuits = await listOpenCircuits(auth.orgCondition, agentIds);
+    // #12950: each agent's spend today per org, split by daily-budget share,
+    // so a run refused `agent_profile_daily_budget_exceeded` (or the total)
+    // can be traced to the run type that used the day's budget. One grouped
+    // read for the page, scoped by the same org condition. NOT reported to a
+    // site-restricted caller: the org-wide sum includes runs on other sites
+    // and device-less runs they may not see (aiAgentRunSiteScope.ts), and a
+    // sum narrowed to their sites would disagree with what admission enforces.
+    const siteRestricted = normalizeSiteAllowlist(auth.allowedSiteIds) !== undefined;
+    const spendToday = siteRestricted ? null : await loadAgentSpendToday(auth.orgCondition, agentIds);
     // #4170: one query for the whole page, same convention as loadLastRuns
     // above — never one per row. Reported both per-row (`hasPartnerBaseline`,
     // so the list can flag an org row the resolver would treat as inert) and
@@ -499,6 +545,8 @@ aiAgentsRoutes.get(
           lastRunStatus: last?.lastRunStatus ?? null,
           lastRunFindingsToReview: last?.lastRunFindingsToReview ?? null,
           nextOccurrenceAt: nextOccurrences.get(row.id) ?? null,
+          openCircuits: openCircuits.get(row.id) ?? [],
+          ...(spendToday ? { spendToday: spendToday.get(row.id) ?? [] } : {}),
         };
       }),
       partnerBaselineKinds: Array.from(partnerBaselineKinds),
@@ -536,11 +584,7 @@ aiAgentsRoutes.get(
  * never be policy-decided; see registryCheck in policyDecide.ts).
  */
 aiAgentsRoutes.get('/policy-decidable-keys', scopes, requireAiRead, async (c) => {
-  return c.json({
-    data: POLICY_DECIDABLE_TIER3
-      .filter((entry) => entry.headlessCompatible)
-      .map((entry) => ({ key: entry.key, toolName: entry.toolName, action: entry.action, note: entry.note })),
-  });
+  return c.json({ data: listPolicyDecidableKeyEntries() });
 });
 
 /**
@@ -842,6 +886,26 @@ aiAgentsRoutes.get(
  * approve; the MFA/assurance bar belongs to that approval (riskTier 'high'
  * floors it at L3), not to asking for it.
  *
+ * #12956 W03a (plan D7, D8) — `lane: 'wisp'` raises a WISP promotion instead:
+ * the same four-eyes intent, whose arguments carry `lane: 'wisp'` (and so
+ * does its argument digest), and whose release records a row in
+ * `wisp_operation_promotions` and arms nothing. It is gated by
+ * `BREEZE_WISP_EVIDENCE_ENABLED` (409 `wisp_evidence_disabled`), NOT by the
+ * policy-decide flag, and only the pilot — `manage_services:restart` on the
+ * triage agent Wisp's assessments run as — can be raised (400 `not_pilot`).
+ * The sole-operator self-approval exception does NOT apply to it
+ * (`selfApprovalPolicy.ts`): it needs two different people. A request without
+ * `lane` is the ordinary lane and its intent arguments are exactly what they
+ * were before the lane existed.
+ *
+ * This route is the ONLY way to file a Wisp promotion (review B-1). Its Wisp
+ * lane needs an interactive user session (a personal API key or an MCP/OAuth
+ * bearer gets 403 `Interactive user session required`, the acknowledgement
+ * route's rule), and it marks its own intent `wispPromotionRoute: true`;
+ * createActionIntent refuses a Wisp-lane `manage_ai_agents` call from every
+ * other carrier (`wisp_promotion_route_only`), and the tool does not advertise
+ * `lane` to models or MCP clients.
+ *
  * A key the org ALREADY holds is not rejected here: eligibility is
  * re-established at RELEASE time, not at request time, and a pre-check would
  * be TOCTOU comfort rather than a guarantee. A duplicate therefore surfaces
@@ -857,9 +921,22 @@ aiAgentsRoutes.post(
   zValidator('json', promoteSupervisedKeyRequestSchema),
   async (c) => {
     const auth = c.get('auth');
-    const { orgId, kind, opKey } = c.req.valid('json');
+    const { orgId, kind, opKey, lane } = c.req.valid('json');
 
-    if (!policyDecideEnabled()) {
+    if (lane === 'wisp') {
+      // A person requests a promotion, in a session (same rule and answer as
+      // `requireInteractiveSession`, applied to this lane only so the
+      // ordinary lane is unchanged).
+      if (!isInteractiveUserSession(auth)) {
+        return c.json({ error: 'Interactive user session required' }, 403);
+      }
+      if (!wispEvidenceEnabled()) {
+        return c.json({ error: 'wisp_evidence_disabled' }, 409);
+      }
+      if (opKey !== WISP_PILOT_OP_KEY || kind !== WISP_BASELINE_AGENT_KIND) {
+        return c.json({ error: 'not_pilot' }, 400);
+      }
+    } else if (!policyDecideEnabled()) {
       return c.json({ error: 'policy_decide_disabled' }, 409);
     }
     if (!auth.canAccessOrg(orgId)) {
@@ -906,11 +983,28 @@ aiAgentsRoutes.post(
         // this org's authorized-key list from it. createActionIntent rejects
         // an `orgId` argument that disagrees with the intent's own resolved
         // org, so it can only ever name the org this caller is authorized for.
-        input: { action: 'authorize_supervised_key', kind, opKey, orgId },
+        //
+        // `lane` is added for the Wisp lane ONLY: an ordinary request's
+        // arguments, and so its argument digest, are byte-identical to what
+        // they were before the lane existed.
+        input: lane === 'wisp'
+          ? { action: 'authorize_supervised_key', kind, opKey, orgId, lane: 'wisp' }
+          : { action: 'authorize_supervised_key', kind, opKey, orgId },
         source: 'mcp_api',
         orgId,
         requestingClientLabel: 'Breeze',
+        // The server-side mark that this Wisp-lane intent came from this
+        // route; createActionIntent refuses a Wisp lane without it.
+        ...(lane === 'wisp' ? { wispPromotionRoute: true as const } : {}),
       }));
+      // A Wisp promotion needs a second person: the lane has no sole-operator
+      // fallback, so an org where nobody else can approve gets an intent that
+      // is already cancelled (`no_eligible_approvers`, or its site-ceiling
+      // variant). That is "not requested", never "requested, waiting", so the
+      // caller is told so instead of being handed an id that will never move.
+      if (lane === 'wisp' && intent.status === 'cancelled') {
+        return c.json({ error: intent.errorCode ?? 'cancelled' }, 409);
+      }
       return c.json({ intentId: intent.id }, 201);
     } catch (err) {
       // Every ActionIntentError is a caller-fixable refusal (tool blocked or
@@ -926,32 +1020,15 @@ aiAgentsRoutes.post(
 );
 
 /**
- * Body of `POST /graduation/revoke`. Kept local to this route rather than
- * added beside `promoteSupervisedKeyRequestSchema` in `@breeze/shared`: the
- * promote body crosses the wire into an action intent's ARGUMENTS (the
- * effect-digest resolver re-reads it), so it has to be canonical in a package
- * both ends import. A revoke is a plain request body that never leaves this
- * handler.
- *
- * `opKey` carries promote's colon-form restriction verbatim: a dot-form
- * act-op key is outcome evidence and was never grantable, so it can never be
- * revocable either — rejecting it at the schema is what keeps a typo from
- * reading as "no such grant".
- *
- * `kind` is OPTIONAL and exists only to disambiguate. Policy-decidable keys
- * are not kind-scoped (`POLICY_DECIDABLE_TIER3` is one flat registry), and
- * `ai_agent_graduation` is unique on `(org_id, agent_id, op_key)` — so one
- * org CAN hold the same key under two agents of different kinds. The panel
- * always knows the kind it is rendering; a caller that omits it gets served
- * only while the answer is unambiguous.
+ * Body of `POST /graduation/revoke`: the shared
+ * `revokeSupervisedKeyRequestSchema` (`@breeze/shared`), so the web client and
+ * this route validate one shape. `opKey` carries promote's colon-form
+ * restriction verbatim: a dot-form act-op key is outcome evidence and was
+ * never grantable, so it can never be revocable either. `kind` is OPTIONAL and
+ * exists only to disambiguate: one org CAN hold the same key under two agents
+ * of different kinds. `lane: 'wisp'` (#12956 W03a) names a Wisp promotion by
+ * its `promotionId`; the ordinary lane takes no `promotionId`.
  */
-const revokeSupervisedKeyRequestSchema = z.object({
-  orgId: z.string().guid(),
-  opKey: z.string().min(3).max(120).regex(/^[a-z0-9_]+:[a-z0-9_]+$/),
-  kind: z.enum(AI_AGENT_KINDS).optional(),
-  /** Operator-authored note. Recorded on the audit row, never on the agent policy. */
-  reason: z.string().trim().min(1).max(500).optional(),
-}).strict();
 
 /**
  * How many graduation rows the precondition read pulls for one
@@ -1001,6 +1078,19 @@ const GRADUATION_REVOKE_CANDIDATE_LIMIT = 5;
  *                              state is stale-promoted. Reporting 200 here
  *                              would claim a `demoted` row that does not
  *                              exist.
+ *
+ * WISP LANE (#12956 W03a, plan D2, A17): `lane: 'wisp'` with `promotionId`
+ * removes ONE Wisp promotion, named by its id — never "whatever is current
+ * for (org, op)", so a revoke aimed at an older promotion cannot touch a newer
+ * one. It runs in the caller's own request context, so the table's guard
+ * checks `revoked_by_user_id` against the signed-in person
+ * (`breeze_current_user_id()`). Same `requireAiWrite` and org access as the
+ * ordinary lane, plus the org-wide-governance site ceiling promote applies (a
+ * promotion is org-wide). Not gated by either flag: removing a record must
+ * always be possible.
+ *   403 `person_required`    — a machine credential has no person to record;
+ *   404 `no_promotion`       — no promotion with that id in this org;
+ *   409 `already_revoked`    — that promotion was already revoked.
  */
 aiAgentsRoutes.post(
   '/graduation/revoke',
@@ -1009,10 +1099,40 @@ aiAgentsRoutes.post(
   zValidator('json', revokeSupervisedKeyRequestSchema),
   async (c) => {
     const auth = c.get('auth');
-    const { orgId, opKey, kind, reason } = c.req.valid('json');
+    const { orgId, opKey, kind, reason, lane, promotionId } = c.req.valid('json');
 
     if (!auth.canAccessOrg(orgId)) {
       return c.json({ error: 'Organization not accessible' }, 403);
+    }
+
+    if (lane === 'wisp') {
+      if (!canMutateOrgWideGovernance(auth)) {
+        return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+      }
+      const userId = auth.user?.id;
+      if (isPartnerServicePrincipal(auth) || !userId) {
+        return c.json({ error: 'person_required' }, 403);
+      }
+      if (opKey !== WISP_PILOT_OP_KEY) {
+        return c.json({ error: 'no_promotion' }, 404);
+      }
+      const outcome = await revokeWispPromotionByOperator(
+        { orgId, promotionId: promotionId!, reason: reason ?? null },
+        { userId },
+      );
+      if (outcome === 'not_found') return c.json({ error: 'no_promotion' }, 404);
+      if (outcome === 'already_revoked') return c.json({ error: 'already_revoked' }, 409);
+
+      writeRouteAudit(c, {
+        orgId,
+        action: 'ai_agent.wisp_promotion.revoke',
+        resourceType: 'wisp_operation_promotion',
+        resourceId: promotionId!,
+        // The operator's own note, as on the ordinary revoke's audit row.
+        details: { promotionId: promotionId!, opKey, reason: reason ?? null },
+        result: 'success',
+      });
+      return c.json({ revoked: true, promotionId: promotionId! });
     }
 
     const rows = await db
@@ -1275,7 +1395,7 @@ aiAgentsRoutes.get(
         // full outcome (which is where the SAFE-projection risk lives) has
         // no business leaving Postgres for a row that isn't the one the
         // caller asked to see in detail.
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
         // Same posture, one step further: `runVerdict` alone UNDERSTATES the
         // run (a sweep that found six problems and was allowed to execute
         // none of them still rolls up `no_action`), so the list needs the
@@ -1392,6 +1512,12 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       // Execution plane W04 (#5715) — the settled sandbox charge the
       // run-detail DTO surfaces beside the analysis outcome.
       computeCents: aiAgentRuns.computeCents,
+      // Wisp analysis sessions W06 — lineage and the frozen scope, for the
+      // chain list and scope line below. All null/0 on an unchained run.
+      continuedFromRunId: aiAgentRuns.continuedFromRunId,
+      chainRootRunId: aiAgentRuns.chainRootRunId,
+      chainDepth: aiAgentRuns.chainDepth,
+      stagedInputs: aiAgentRuns.stagedInputs,
       // Fleet Designer W01 (#5651), Task 9 — gates the fleet design artifact
       // read below; `undefined`/absent for a row read back through an older
       // mock/fixture simply never matches `'design'`.
@@ -1407,6 +1533,15 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       agentName: aiAgents.name,
       agentKind: aiAgents.kind,
       deviceHostname: devices.hostname,
+      // W07 "Wisp for <user>" provenance. Joined under the REQUEST db context:
+      // if RLS hides the grant row, grantorUserId is null and the DTO's `wisp`
+      // is null (we cannot name a grantor we cannot see). The partner SELECT
+      // branch on wisp_grants admits the partner's own users.
+      grantId: aiAgentRuns.grantId,
+      requestedByRunId: aiAgentRuns.requestedByRunId,
+      depth: aiAgentRuns.depth,
+      grantorUserId: wispGrants.grantorUserId,
+      grantorName: users.name,
     })
     .from(aiAgentRuns)
     // LEFT, not INNER — same residual RLS-visibility gap as `GET /runs` above.
@@ -1417,6 +1552,8 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
     // 404ing (see buildRunTrace's `agent: RunTraceAgentInput | null` param).
     .leftJoin(aiAgents, eq(aiAgentRuns.agentId, aiAgents.id))
     .leftJoin(devices, eq(aiAgentRuns.deviceId, devices.id))
+    .leftJoin(wispGrants, eq(aiAgentRuns.grantId, wispGrants.id))
+    .leftJoin(users, eq(wispGrants.grantorUserId, users.id))
     .where(and(
       eq(aiAgentRuns.id, runId),
       auth.orgCondition(aiAgentRuns.orgId),
@@ -1460,20 +1597,15 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
   // it. TWO org predicates: the run's OWN org pins the read, and the caller's
   // condition stays as defence-in-depth beside RLS — same posture as the
   // batched hostname read below.
-  const intentRows = await db
-    .select({
-      id: actionIntents.id,
-      status: actionIntents.status,
-      actionName: actionIntents.actionName,
-      approvalScope: actionIntents.approvalScope,
-      decidedVia: actionIntents.decidedVia,
-    })
-    .from(actionIntents)
-    .where(and(
-      eq(actionIntents.requestingAgentRunId, run.id),
-      eq(actionIntents.orgId, run.orgId),
-      auth.orgCondition(actionIntents.orgId),
-    ));
+  //
+  // W2 #11085: plus the caller's own pending approval row per intent
+  // (selectRunIntentsForCaller's header).
+  const intentRows = await selectRunIntentsForCaller({
+    runId: run.id,
+    runOrgId: run.orgId,
+    userId: auth.user.id,
+    orgCondition: auth.orgCondition(actionIntents.orgId),
+  });
 
   // Phase 2 wave P2-2 (scheduled sweeps), Task A7 — a sweep run is
   // device-less but its findings each name one device, so the detail needs
@@ -1701,6 +1833,56 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       .limit(1)
     : [];
 
+  // Wisp analysis sessions W06 — the analysis chain this run belongs to.
+  // Keyed on `chainRootRunId ?? id`: a root run has no lineage of its own
+  // (`chain_root_run_id` is null on it even after it was continued), so its
+  // own id is the key that finds its continuations. Pinned to `run.orgId` as
+  // well as `auth.orgCondition` for the same reason as the reads above (a
+  // partner-scoped caller's accessible set spans sibling orgs); the site
+  // ceiling applies as it does to the run lookup, so a site-restricted caller
+  // never sees a step it could not open. `goal` is projected in SQL rather
+  // than reading `trigger_ref` whole: a continuation stores a seed of up to
+  // 4 KB there. Ordered and capped in SQL; `projectRunChain` re-sorts anyway.
+  const chainRootId = run.chainRootRunId ?? run.id;
+  const chainRows = isAnalysisRun
+    ? await db
+      .select({
+        id: aiAgentRuns.id,
+        continuedFromRunId: aiAgentRuns.continuedFromRunId,
+        chainDepth: aiAgentRuns.chainDepth,
+        status: aiAgentRuns.status,
+        costCents: aiAgentRuns.costCents,
+        computeCents: aiAgentRuns.computeCents,
+        goal: sql<string | null>`${aiAgentRuns.triggerRef}->>'goal'`,
+        queuedAt: aiAgentRuns.queuedAt,
+      })
+      .from(aiAgentRuns)
+      .where(and(
+        eq(aiAgentRuns.orgId, run.orgId),
+        auth.orgCondition(aiAgentRuns.orgId),
+        runSiteScopeCondition(auth),
+        eq(aiAgentRuns.profile, 'analysis'),
+        or(eq(aiAgentRuns.id, chainRootId), eq(aiAgentRuns.chainRootRunId, chainRootId)),
+      ))
+      .orderBy(asc(aiAgentRuns.chainDepth), asc(aiAgentRuns.queuedAt), asc(aiAgentRuns.id))
+      .limit(AI_AGENT_RUN_CHAIN_MAX_STEPS)
+    : [];
+
+  // The site a `site`-scope run was frozen to, by name. Org-pinned like every
+  // read above; a missing or invisible site reads as an unnamed site.
+  const frozenScope = isAnalysisRun ? run.stagedInputs?.scope : undefined;
+  const [siteRow] = frozenScope?.kind === 'site' && frozenScope.siteId
+    ? await db
+      .select({ name: sites.name })
+      .from(sites)
+      .where(and(
+        eq(sites.id, frozenScope.siteId),
+        eq(sites.orgId, run.orgId),
+        auth.orgCondition(sites.orgId),
+      ))
+      .limit(1)
+    : [];
+
   // Both fields come from the same left-joined ai_agents row, so they are
   // either both present or both null together.
   const agent = run.agentName !== null && run.agentKind !== null
@@ -1720,6 +1902,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
     // `toArtifactDto` is what keeps `blobKey` inside the API (W01).
     artifactRows.map(toArtifactDto),
     workspaceRow ?? null,
+    isAnalysisRun ? { chainRows, siteName: siteRow?.name ?? null } : null,
   );
   return c.json({
     data: {
@@ -1861,6 +2044,39 @@ aiAgentsRoutes.get(
     // caller whose authority we could not establish.
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const data = await loadMeasuredImpact(auth, permissions, query);
+    return c.json({ data });
+  },
+);
+
+/**
+ * AI-run helpdesk loop W01 (#4176, #12384) —
+ * `GET /ai/agents/impact/helpdesk?window=7|30|90[&orgId]`.
+ *
+ * How AI reply drafts ended and how many approval cards ticket-linked runs
+ * raised. Same gate and org rules as `/impact/measured`; a site-restricted
+ * caller gets the band omitted (not a 403) inside `loadHelpdeskImpact`.
+ */
+aiAgentsRoutes.get(
+  '/impact/helpdesk',
+  scopes,
+  requireAiRead,
+  zValidator('query', impactMeasuredQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+
+    if (query.orgId !== undefined) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'system') {
+      return c.json({
+        error: 'org_id_required',
+        message: 'A system-scoped impact query must name one organization.',
+      }, 400);
+    }
+
+    const data = await loadHelpdeskImpact(auth, query);
     return c.json({ data });
   },
 );
@@ -2029,7 +2245,7 @@ aiAgentsRoutes.get(
         status: aiAgentRuns.status,
         triggerKind: aiAgentRuns.triggerKind,
         profile: aiAgentRuns.profile,
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
         // Shares `mapRunListItem` with the org-wide list above, so it shares
         // its wire shape too — including the findings count and the summary
         // excerpt. Counted in Postgres for the same reason: never select the
@@ -2055,6 +2271,62 @@ aiAgentsRoutes.get(
   },
 );
 
+/**
+ * #12951 — a person stops a run that is queued, running or parked
+ * `awaiting_approval`.
+ *
+ * Gated like the manual trigger below (`ai_agents:write` and MFA; the run's
+ * org via `auth.orgCondition`, its device's site via `runSiteScopeCondition`,
+ * the same predicates `GET /runs/:runId` reads it through), and only by a
+ * person: `requireInteractiveSession` refuses an AI agent, an API key and an
+ * MCP OAuth grant before any lookup, whatever the MFA configuration.
+ *
+ * The stop is a compare-and-set on the run row (`stopAgentRun`); a running
+ * loop notices it on its next message, tool call or poll and aborts. An
+ * `awaiting_approval` run's pending steps are left to their own decision or
+ * expiry. A run that already ended answers 409 `run_not_live` with its status,
+ * and nothing is audited for it, so stopping twice is harmless.
+ */
+aiAgentsRoutes.post(
+  '/runs/:runId/cancel',
+  scopes,
+  requireInteractiveSession(),
+  requireAiWrite,
+  requireMfa(),
+  async (c) => {
+    const runId = uuidParam(c, 'runId');
+    if (!runId) return c.json({ error: 'Run not found' }, 404);
+    const auth = c.get('auth');
+
+    const [run] = await db
+      .select({ id: aiAgentRuns.id, orgId: aiAgentRuns.orgId, agentId: aiAgentRuns.agentId })
+      .from(aiAgentRuns)
+      .where(and(
+        eq(aiAgentRuns.id, runId),
+        auth.orgCondition(aiAgentRuns.orgId),
+        runSiteScopeCondition(auth),
+      ))
+      .limit(1);
+    if (!run) return c.json({ error: 'Run not found' }, 404);
+
+    const result = await stopAgentRun(run.id, 'stopped_by_user');
+    if (result.kind === 'not_found') return c.json({ error: 'Run not found' }, 404);
+    if (result.kind === 'not_live') {
+      return c.json({ error: 'Run is not live', code: 'run_not_live', status: result.status }, 409);
+    }
+
+    writeRouteAudit(c, {
+      orgId: run.orgId,
+      action: RUN_STOP_AUDIT_ACTION,
+      resourceType: 'ai_agent_run',
+      resourceId: run.id,
+      details: { reason: 'stopped_by_user', previousStatus: result.from, agentId: run.agentId },
+      result: 'success',
+    });
+    return c.json({ data: { runId: run.id, status: 'cancelled', previousStatus: result.from } });
+  },
+);
+
 // Triggering autonomous work on a customer machine is at least as consequential
 // as editing the policy, so it carries the same write-permission and MFA gates as
 // every mutating route in this file.
@@ -2069,19 +2341,34 @@ aiAgentsRoutes.post(
     const id = uuidParam(c, 'id');
     if (!id) return c.json({ error: 'Agent not found' }, 404);
 
-    const agent = await getAgent(auth, id);
-    if (!agent) return c.json({ error: 'Agent not found' }, 404);
-
     const { deviceId } = c.req.valid('json');
-    const access = await verifyDeviceAccess(deviceId, auth);
-    if ('error' in access) return c.json({ error: access.error }, 404);
+
+    // #7943 — self-managed DB context (SELF_MANAGED_DB_CONTEXT_ROUTES): no
+    // request transaction is held. `createAndEnqueueAgentRun` opens its own
+    // system transaction(s) and enqueues after they commit; under the ambient
+    // request transaction every manual run pinned a second pooled connection
+    // for the whole admission (#2417 / #6671). So the phases are sequential,
+    // never nested: both authorization reads run in ONE short caller-scoped
+    // context (dbAccessContextFromAuth: the same tenant scope the request
+    // transaction carried — a foreign agent or device is simply not found;
+    // only the user id is withheld for ai_agent / service-principal callers),
+    // it commits, and only then does admission run with nothing held.
+    const authz = await withAuthDbAccessContext(auth, async () => {
+      const agent = await getAgent(auth, id);
+      if (!agent) return { error: 'Agent not found' } as const;
+      const access = await verifyDeviceAccess(deviceId, auth);
+      if ('error' in access) return { error: access.error } as const;
+      return { agent, device: access.device } as const;
+    });
+    if ('error' in authz) return c.json({ error: authz.error }, 404);
+    const { agent, device } = authz;
 
     // Every outcome below is audited: `createAndEnqueueAgentRun` writes no audit
     // row of its own, so this closure is the only record of which human asked
     // for autonomous work on this device — including when the answer was "no".
     const auditTrigger = (result: 'success' | 'failure', details: Record<string, unknown>) => {
       writeRouteAudit(c, {
-        orgId: access.device.orgId,
+        orgId: device.orgId,
         action: 'ai_agent.run.manual_trigger',
         resourceType: 'ai_agent',
         resourceId: agent.id,
@@ -2109,7 +2396,7 @@ aiAgentsRoutes.post(
     // Runs belong to the device's organization, never the agent's: a visible
     // partner-wide agent has no orgId of its own.
     const result = await createAndEnqueueAgentRun({
-      orgId: access.device.orgId,
+      orgId: device.orgId,
       kind: agent.kind,
       triggerKind: 'manual',
       deviceId,
@@ -2151,6 +2438,8 @@ aiAgentsRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
+    const partnerGroupIds = await findPartnerOwnedGroupIds(body.triggers?.deviceGroupIds ?? []);
+    if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
     let owner: { orgId: string | null; partnerId: string | null };
 
     if (body.ownerScope === 'partner') {
@@ -2171,7 +2460,7 @@ aiAgentsRoutes.post(
 
     try {
       const row = await createAgent(auth, owner, body);
-      return c.json({ data: mapRow(row) }, 201);
+      return c.json({ data: mapRow(row), ...(await flowToolSaveWarnings(row)) }, 201);
     } catch (err) {
       return mapError(c, err);
     }
@@ -2190,8 +2479,10 @@ aiAgentsRoutes.patch(
     const id = uuidParam(c, 'id');
     if (!id) return c.json({ error: 'Agent not found' }, 404);
     try {
+      const partnerGroupIds = await findPartnerOwnedGroupIds(body.triggers?.deviceGroupIds ?? []);
+      if (partnerGroupIds.length > 0) return c.json(partnerGroupTargetRefusal(partnerGroupIds), 400);
       const row = await updateAgent(auth, id, body);
-      return c.json({ data: mapRow(row) });
+      return c.json({ data: mapRow(row), ...(await flowToolSaveWarnings(row)) });
     } catch (err) {
       return mapError(c, err);
     }
@@ -2375,7 +2666,8 @@ aiAgentsRoutes.get(
  * The ONLY way an open circuit closes (wave-6 quorum: "manual MFA reset
  * only" — never automatic, and a config edit on the agent must never touch
  * this row, see `agentService.test.ts`'s coverage). Same write-permission +
- * MFA gate as every other mutating route in this file.
+ * MFA gate as every other mutating route in this file, plus
+ * `assertAgentWriteAllowed` (site/device ceiling, automation principals).
  */
 aiAgentsRoutes.post(
   '/:id/circuit/reset',
@@ -2397,6 +2689,23 @@ aiAgentsRoutes.post(
     const orgResult = resolveOrgId(auth, body.orgId, true);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     if (!orgResult.orgId) return c.json({ error: 'orgId is required' }, 400);
+
+    // #12347 (Strix round 2): an open circuit stops this agent on EVERY site
+    // in the org, so clearing it is an org-wide governance write and gets the
+    // same gate as every other agent write — a caller with a site or
+    // exact-device ceiling is refused (403), an automation principal cannot
+    // re-arm an agent, and the org must be reachable. Authorized against the
+    // CIRCUIT's owner (the resolved org), not the agent row: a circuit is
+    // per-(org, agent), so an unrestricted org admin may reset their own org's
+    // circuit on a partner-wide baseline agent without partner-wide rights —
+    // the same org-owner shape `scheduleService` uses for an org override.
+    // Only the synchronous assert sits in the try; `resetCircuit` stays
+    // outside it (a catch around a query would mask a rethrow at COMMIT).
+    try {
+      assertAgentWriteAllowed(auth, { orgId: orgResult.orgId, partnerId: null });
+    } catch (err) {
+      return mapError(c, err);
+    }
 
     const snapshot = await resetCircuit(orgResult.orgId, id, auth.user.id);
     writeRouteAudit(c, {

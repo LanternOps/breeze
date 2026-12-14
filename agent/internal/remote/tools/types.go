@@ -2,12 +2,16 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/systemrestore"
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 // Command types
@@ -51,7 +55,25 @@ const (
 	CmdShutdown       = "shutdown"
 	CmdLock           = "lock"
 	CmdRebootSafeMode = "reboot_safe_mode"
-	CmdWakeOnLan      = "wake_on_lan"
+	// CmdForceReboot (#8729) is an immediate reboot that force-closes running
+	// apps (`/f` on Windows). A separate type, not a flag on `reboot`: older
+	// agents keep reading `reboot`'s wire shape, and an agent that predates this
+	// type fails it visibly as "unknown command type" instead of rebooting unforced.
+	CmdForceReboot = "force_reboot"
+	CmdWakeOnLan   = "wake_on_lan"
+	// CmdOemUpdateRun (#11065) runs one hardware vendor's own update tool
+	// (Dell Command Update first). The API is its only sender, through one gated
+	// dispatch seam; the agent decides alone which tools and hosts it trusts.
+	CmdOemUpdateRun = "oem_update_run"
+	// CmdOemUpdateRelease (#11065 W06) asks the agent to hand a vendor tool's
+	// own update schedule back. No lane takes one over any more (#12267), so the
+	// agent answers nothing_to_restore and the API clears any takeover state an
+	// older agent reported.
+	CmdOemUpdateRelease = "oem_update_release"
+	// CmdOemObserve (#11065 observe-first amendment) reports what a Surface, HP
+	// or Lenovo machine has, read-only: its own command and package, so it
+	// cannot reach the runner's fetch, install, marker or reboot paths.
+	CmdOemObserve = "oem_observe"
 	// On-demand re-run of all inventory collectors. Triggers the same set of
 	// send*Inventory submissions the heartbeat fires periodically, so the API
 	// sees fresh hardware/software/network/etc. without waiting for the next
@@ -190,6 +212,11 @@ const (
 	CmdBackupTestRestore = "backup_test_restore"
 	CmdBackupCleanup     = "backup_cleanup"
 
+	// Local vault (backup helper)
+	CmdVaultSync      = "vault_sync"
+	CmdVaultStatus    = "vault_status"
+	CmdVaultConfigure = "vault_configure"
+
 	// VSS backup management
 	CmdVSSStatus     = "vss_status"
 	CmdVSSWriterList = "vss_writer_list"
@@ -261,6 +288,7 @@ const (
 	// Incident response
 	CmdCollectEvidence    = "collect_evidence"
 	CmdExecuteContainment = "execute_containment"
+	CmdReleaseContainment = "release_containment"
 
 	// TCP tunnel relay (VNC + network proxy)
 	CmdTunnelOpen  = "tunnel_open"
@@ -277,7 +305,17 @@ const (
 	CmdActuateElevation = "actuate_elevation"
 	CmdPamApplyV2       = "pam_apply_v2"
 	CmdPamCleanupV2     = "pam_cleanup_v2"
+	CmdPamReconcileV2   = "pam_reconcile_v2"
+
+	// #8928: fire-and-forget outcome notice (denied / expired) for an
+	// elevation request the user handed to IT. Claimable only by agents that
+	// report pamUserNotifyProtocolVersion 1.
+	CmdPamRequestNotify = "pam_request_notify"
 )
+
+// StatusResultHandedOff is the internal marker for a result another process
+// will report; see wire.ResultStatusHandedOff. Delivery paths drop it.
+const StatusResultHandedOff = wire.ResultStatusHandedOff
 
 // CommandResult represents the result of a command execution
 type CommandResult struct {
@@ -292,6 +330,13 @@ type CommandResult struct {
 	Stdout   string `json:"stdout,omitempty"`
 	Stderr   string `json:"stderr,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// ErrorCode is the typed reason for a deterministic refusal (#4026), set
+	// by NewErrorResult from an error tagged with withErrorCode. The server
+	// classifies on it in preference to matching Error's prose; empty means
+	// "unclassified" and the server falls back to the prose. Must also be
+	// copied by toWSCommandResult (heartbeat.go) — the WebSocket leg builds
+	// its frame field-by-field.
+	ErrorCode wire.CommandErrorCode `json:"errorCode,omitempty"`
 	// Result carries structured output for the HTTP command-result transport.
 	// Most handlers leave it nil, in which case WebSocket conversion
 	// (toWSCommandResult, agent/internal/heartbeat/heartbeat.go) independently
@@ -316,6 +361,13 @@ type CommandResult struct {
 	// primary work began. Set by command handlers that care about the server-
 	// side reconstruction (e.g. software_install). Empty when not applicable.
 	StartedAt string `json:"startedAt,omitempty"`
+	// RestorePoint is the Windows System Restore checkpoint outcome for this
+	// command, when the server asked for one (#4609). A DEDICATED top-level
+	// field rather than a key inside Result/Stdout: script and software-install
+	// results already use Stdout for their own payloads with type-specific
+	// server-side parsers. The REST transport marshals this struct directly;
+	// toWSCommandResult (heartbeat.go) must copy it onto the WebSocket frame.
+	RestorePoint *systemrestore.Outcome `json:"restorePoint,omitempty"`
 }
 
 // NewSuccessResult creates a successful command result with data
@@ -337,14 +389,46 @@ func NewSuccessResult(data any, durationMs int64) CommandResult {
 	}
 }
 
-// NewErrorResult creates a failed command result
+// NewErrorResult creates a failed command result. When err (or anything it
+// wraps) carries a typed code from withErrorCode, the code rides on the result
+// as ErrorCode (#4026); the outermost code in the chain wins.
 func NewErrorResult(err error, durationMs int64) CommandResult {
 	return CommandResult{
 		Status:     "failed",
 		ExitCode:   1,
 		Error:      err.Error(),
+		ErrorCode:  errorCodeOf(err),
 		DurationMs: durationMs,
 	}
+}
+
+// codedError attaches a wire.CommandErrorCode to an error without changing its
+// message — the prose is what pre-#4026 servers still classify on, so it must
+// stay byte-identical.
+type codedError struct {
+	code wire.CommandErrorCode
+	err  error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+func (e *codedError) Unwrap() error { return e.err }
+
+// withErrorCode tags err with a typed code for NewErrorResult to carry.
+func withErrorCode(code wire.CommandErrorCode, err error) error {
+	return &codedError{code: code, err: err}
+}
+
+// errorCodef is fmt.Errorf plus a typed code.
+func errorCodef(code wire.CommandErrorCode, format string, args ...any) error {
+	return withErrorCode(code, fmt.Errorf(format, args...))
+}
+
+func errorCodeOf(err error) wire.CommandErrorCode {
+	var coded *codedError
+	if errors.As(err, &coded) {
+		return coded.code
+	}
+	return ""
 }
 
 // Process information types
@@ -392,9 +476,11 @@ type ServiceListResponse struct {
 
 // Event log types
 type EventLog struct {
-	Name         string `json:"name"`
-	DisplayName  string `json:"displayName"`
-	RecordCount  int64  `json:"recordCount"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	// RecordCount is nil, and omitted on the wire, when the count was not
+	// read; 0 means the log is empty (#11975).
+	RecordCount  *int64 `json:"recordCount,omitempty"`
 	MaxSizeBytes int64  `json:"maxSizeBytes,omitempty"`
 	Retention    string `json:"retention,omitempty"`
 }

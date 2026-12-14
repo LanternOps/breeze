@@ -15,18 +15,18 @@
  *
  * A real fleet has thousands of (device, patch) pairs; 40 rows at 24 KiB
  * would truncate it into nonsense. So the bundle leads with a SCALAR rollup
- * (device/patch/severity counts, oldest outstanding age, the latest compliance
- * snapshot's scalars), then per-ring posture, then the worst devices with a
- * small per-device sample of their outstanding patches, then the reboot
- * backlog. Counts are real (`COUNT(*) OVER ()` / aggregates); rows are samples.
+ * (device/patch/severity counts, oldest outstanding age), then per-ring
+ * posture, then the worst devices with a small per-device sample of their
+ * outstanding patches, then the reboot backlog. Counts are real
+ * (`COUNT(*) OVER ()` / aggregates); rows are samples.
  *
  * ## The properties this module holds (copied from sweepEvidence.ts)
  *
  *  - **Display scalars only, off named columns.** No jsonb/bytea/free-text
  *    column reaches the bundle: `patch_policies.targets/schedule/
  *    reboot_policy/category_rules`, `patch_jobs.patches/targets`,
- *    `patch_job_results.output`, `patch_compliance_snapshots.
- *    details_by_category`, `patches.description/metadata/install_command`,
+ *    `patch_job_results.output`,
+ *    `patches.description/metadata/install_command`,
  *    `device_patches.last_error` are never selected. The ONE jsonb read is
  *    `patch_policies.auto_approve`, parsed server-side through the canonical
  *    `parseRingAutoApprove` into a short summary string — the raw object is
@@ -104,6 +104,7 @@ import {
 import * as dbModule from '../../db';
 import { OUTSTANDING_DEVICE_PATCH_STATUSES } from '../../db/schema';
 import { isCategoryAllowed, parseRingAutoApprove } from '../patchApprovalEvaluator';
+import { effectivePatchCategoryFor, effectivePatchSeverityFor } from '../patchSeverityOverlay';
 import { isInMaintenanceWindow, resolveMaintenanceConfigForDevice, resolvePatchConfigForDevice } from '../featureConfigResolver';
 import { resolveNextMaintenanceWindows } from '../maintenanceWindowProjection';
 import { classifyPatchFailure } from '../patchFailureClass';
@@ -169,18 +170,6 @@ export interface PatchEvidenceSection {
   truncated: boolean;
 }
 
-export interface PatchComplianceSnapshotScalars {
-  date: string | null;
-  totalDevices: number | null;
-  compliantDevices: number | null;
-  nonCompliantDevices: number | null;
-  criticalMissing: number | null;
-  importantMissing: number | null;
-  patchesPendingApproval: number | null;
-  patchesInstalled24h: number | null;
-  failedInstalls24h: number | null;
-}
-
 export interface PatchEvidenceRollup {
   devicesTotal: number;
   devicesNonCompliant: number;
@@ -190,8 +179,6 @@ export interface PatchEvidenceRollup {
   /** Outstanding (device, patch) pairs by vendor severity. */
   outstandingBySeverity: { critical: number; important: number; moderate: number; low: number; unrated: number };
   oldestOutstandingDays: number | null;
-  /** Latest org-wide `patch_compliance_snapshots` scalars, when recent. */
-  snapshot: PatchComplianceSnapshotScalars | null;
 }
 
 export interface PatchEvidence {
@@ -408,10 +395,6 @@ function iso(value: unknown): string | null {
   }
   return null;
 }
-function dateOnly(value: unknown): string | null {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
-  return typeof value === 'string' ? value.slice(0, 10) : null;
-}
 const str = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const bool = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 const strArray = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
@@ -442,23 +425,29 @@ function orgPinnedOutstanding(orgId: string): SQL {
       AND ${outstandingStatus()}`;
 }
 
-/** Vendor release date when known, else first seen on the device. */
-const OUTSTANDING_SINCE = sql`COALESCE(p.release_date::timestamp, dp.created_at)`;
+/** This device's reported release date when known, else first seen on the device. */
+// The shared release date only where the source's agent sends one (Windows
+// Update), as EFFECTIVE_PATCH_RELEASE_DATE_SQL in services/patchReportedAttributes.ts.
+const OUTSTANDING_SINCE = sql`COALESCE(COALESCE(dp.reported_release_date, CASE WHEN p.source = 'microsoft' THEN p.release_date END)::timestamp, dp.created_at)`;
 /** Most severe first; unrated last. */
-const SEVERITY_RANK = sql`CASE p.severity WHEN 'critical' THEN 0 WHEN 'important' THEN 1 WHEN 'moderate' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`;
+// The effective classification (services/patchSeverityOverlay.ts): the trusted
+// shared value, else this device's own report.
+const EFFECTIVE_SEVERITY = effectivePatchSeverityFor(sql`p.source`, sql`p.severity`, sql`dp.reported_severity`);
+const EFFECTIVE_CATEGORY = effectivePatchCategoryFor(sql`p.source`, sql`p.category`, sql`dp.reported_category`);
+const SEVERITY_RANK = sql`CASE ${EFFECTIVE_SEVERITY}::text WHEN 'critical' THEN 0 WHEN 'important' THEN 1 WHEN 'moderate' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`;
 
 // ---------------------------------------------------------------------------
 // Loaders
 // ---------------------------------------------------------------------------
 
-async function loadRollup(orgId: string): Promise<Omit<PatchEvidenceRollup, 'snapshot'>> {
+async function loadRollup(orgId: string): Promise<PatchEvidenceRollup> {
   const rows = await dbModule.db.execute<{
     devices_total: unknown; devices_non_compliant: unknown; outstanding_patches: unknown;
     critical: unknown; important: unknown; moderate: unknown; low: unknown; unrated: unknown;
     oldest_since_days: unknown;
   }>(sql`
     WITH outstanding AS (
-      SELECT dp.device_id, dp.patch_id, p.severity, ${OUTSTANDING_SINCE} AS since
+      SELECT dp.device_id, dp.patch_id, ${EFFECTIVE_SEVERITY}::text AS severity, ${OUTSTANDING_SINCE} AS since
       FROM device_patches dp
       JOIN devices d ON d.id = dp.device_id
       JOIN patches p ON p.id = dp.patch_id
@@ -490,35 +479,6 @@ async function loadRollup(orgId: string): Promise<Omit<PatchEvidenceRollup, 'sna
       low: int(row.low), unrated: int(row.unrated),
     },
     oldestOutstandingDays: num(row.oldest_since_days),
-  };
-}
-
-async function loadSnapshot(orgId: string): Promise<PatchComplianceSnapshotScalars | null> {
-  // The org-wide (ring_id IS NULL) snapshot from today or yesterday only — a
-  // stale snapshot would contradict the live rollup above.
-  const rows = await dbModule.db.execute<Record<string, unknown>>(sql`
-    SELECT snapshot_date, total_devices, compliant_devices, non_compliant_devices,
-           critical_missing, important_missing, patches_pending_approval,
-           patches_installed_24h, failed_installs_24h
-    FROM patch_compliance_snapshots
-    WHERE org_id = ${orgId}
-      AND ring_id IS NULL
-      AND snapshot_date >= current_date - 1
-    ORDER BY snapshot_date DESC, created_at DESC
-    LIMIT 1
-  `);
-  const row = [...rows][0];
-  if (!row) return null;
-  return {
-    date: dateOnly(row.snapshot_date),
-    totalDevices: num(row.total_devices),
-    compliantDevices: num(row.compliant_devices),
-    nonCompliantDevices: num(row.non_compliant_devices),
-    criticalMissing: num(row.critical_missing),
-    importantMissing: num(row.important_missing),
-    patchesPendingApproval: num(row.patches_pending_approval),
-    patchesInstalled24h: num(row.patches_installed_24h),
-    failedInstalls24h: num(row.failed_installs_24h),
   };
 }
 
@@ -558,12 +518,12 @@ async function loadRingPosture(orgId: string, partnerId: string): Promise<{ rows
   // Distinct outstanding org patches per category — the input to the
   // evaluator's own `isCategoryAllowed`, never a re-implementation of it.
   const histogram = [...await dbModule.db.execute<{ category: unknown; n: unknown }>(sql`
-    SELECT p.category, COUNT(DISTINCT p.id)::int AS n
+    SELECT ${EFFECTIVE_CATEGORY} AS category, COUNT(DISTINCT p.id)::int AS n
     FROM device_patches dp
     JOIN devices d ON d.id = dp.device_id
     JOIN patches p ON p.id = dp.patch_id
     WHERE ${orgPinnedOutstanding(orgId)}
-    GROUP BY p.category
+    GROUP BY 1
   `)];
 
   // Distinct outstanding org patches with no APPROVED approval row for this
@@ -628,19 +588,19 @@ async function loadTopNonCompliant(orgId: string): Promise<{ rows: PatchEvidence
   }>(sql`
     SELECT d.id AS device_id, d.hostname, d.os_type, d.os_version, d.pending_reboot, d.last_seen_at,
            COUNT(*)::int AS outstanding_count,
-           COUNT(*) FILTER (WHERE p.severity = 'critical')::int AS critical_count,
-           COUNT(*) FILTER (WHERE p.severity = 'important')::int AS important_count,
-           COUNT(*) FILTER (WHERE p.severity = 'moderate')::int AS moderate_count,
-           COUNT(*) FILTER (WHERE p.severity = 'low')::int AS low_count,
-           COUNT(*) FILTER (WHERE p.severity IS NULL OR p.severity = 'unknown')::int AS unrated_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'critical')::int AS critical_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'important')::int AS important_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'moderate')::int AS moderate_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'low')::int AS low_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'unknown')::int AS unrated_count,
            COUNT(*) OVER () AS total_count
     FROM device_patches dp
     JOIN devices d ON d.id = dp.device_id
     JOIN patches p ON p.id = dp.patch_id
     WHERE ${orgPinnedOutstanding(orgId)}
     GROUP BY d.id, d.hostname, d.os_type, d.os_version, d.pending_reboot, d.last_seen_at
-    ORDER BY (COUNT(*) FILTER (WHERE p.severity = 'critical')) DESC,
-             (COUNT(*) FILTER (WHERE p.severity = 'important')) DESC,
+    ORDER BY (COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'critical')) DESC,
+             (COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'important')) DESC,
              COUNT(*) DESC, d.id ASC
     LIMIT ${FETCH_LIMIT}
   `)];
@@ -654,7 +614,13 @@ async function loadTopNonCompliant(orgId: string): Promise<{ rows: PatchEvidence
   }>(sql`
     SELECT x.device_id, x.patch_id, x.title, x.vendor, x.severity, x.requires_reboot, x.age_days
     FROM (
-      SELECT dp.device_id, p.id AS patch_id, p.title, p.vendor, p.severity, p.requires_reboot,
+      SELECT dp.device_id, p.id AS patch_id,
+             -- This device's own identity unless the curated catalog names
+             -- the row (services/patchReportedAttributes.ts).
+             CASE WHEN p.curated_catalog_id IS NOT NULL THEN p.title ELSE COALESCE(dp.reported_title, p.title) END AS title,
+             CASE WHEN p.curated_catalog_id IS NOT NULL THEN p.vendor ELSE COALESCE(dp.reported_vendor, p.vendor) END AS vendor,
+             ${EFFECTIVE_SEVERITY}::text AS severity,
+             COALESCE(dp.reported_requires_reboot, p.requires_reboot) AS requires_reboot,
              FLOOR(EXTRACT(EPOCH FROM (now() - ${OUTSTANDING_SINCE})) / 86400)::int AS age_days,
              row_number() OVER (
                PARTITION BY dp.device_id ORDER BY ${SEVERITY_RANK}, ${OUTSTANDING_SINCE} ASC, p.id ASC
@@ -777,11 +743,18 @@ async function loadFailedWork(orgId: string): Promise<{ rows: PatchEvidenceRow[]
     id: string; device_id: string; hostname: unknown; patch_id: string; title: unknown; status: unknown;
     error_message: unknown; exit_code: unknown; created_at: unknown; completed_at: unknown; total_count: unknown;
   }>(sql`
-    SELECT r.id, r.device_id, d.hostname, r.patch_id, p.title, r.status, r.error_message, r.exit_code,
+    SELECT r.id, r.device_id, d.hostname, r.patch_id,
+           -- The curated catalog entry's own name, else this device's own
+           -- report (services/patchReportedAttributes.ts). Never the shared
+           -- patches.title: any device of any tenant may have written it.
+           -- NULL when neither names the patch.
+           CASE WHEN p.curated_catalog_id IS NOT NULL THEN (SELECT tpc.friendly_name FROM third_party_package_catalog tpc WHERE tpc.id = p.curated_catalog_id) ELSE dp.reported_title END AS title,
+           r.status, r.error_message, r.exit_code,
            r.created_at, r.completed_at, COUNT(*) OVER () AS total_count
     FROM patch_job_results r
     ${orgPinnedJobResults(orgId)}
     JOIN patches p ON p.id = r.patch_id
+    LEFT JOIN device_patches dp ON dp.device_id = r.device_id AND dp.patch_id = r.patch_id AND dp.org_id = ${orgId}
     WHERE r.status = 'failed'
       AND r.patch_id IS NOT NULL
       AND r.created_at >= ${failedWorkCutoffIso()}::timestamp
@@ -1034,14 +1007,13 @@ async function settled<T>(orgId: string, loader: string, load: () => Promise<T>)
  * read allowed to fail the run.
  */
 export async function loadPatchEvidence(orgId: string, partnerId: string | null): Promise<PatchEvidence> {
-  let rollup: Omit<PatchEvidenceRollup, 'snapshot'>;
+  let rollup: PatchEvidenceRollup;
   try {
     rollup = await loadRollup(orgId);
   } catch (error) {
     reportLoaderFailure(orgId, 'rollup', error);
     throw error instanceof PatchEvidenceUnavailableError ? error : new PatchEvidenceUnavailableError();
   }
-  const snapshot = await settled(orgId, 'snapshot', () => loadSnapshot(orgId));
 
   const rings: RawSection = partnerId === null
     ? { unavailable: 'no_partner' }
@@ -1055,7 +1027,7 @@ export async function loadPatchEvidence(orgId: string, partnerId: string | null)
   if (reboot) await enrichRebootBacklog(orgId, reboot.rows);
 
   return assemblePatchEvidence({
-    rollup: { ...rollup, snapshot },
+    rollup,
     sections: {
       ringPosture: rings,
       topNonCompliant: top ?? { unavailable: 'loader_failed' },

@@ -33,9 +33,14 @@ Related skills, not repeated here: `feature-pipeline` (intake and gates),
 2. `claude agents` and `claude-dispatch ls` — other orchestrators' sessions count
    against the host. Cap **~8 heavy fixers** machine-wide (13 sonnet fixers → load 66;
    36 parallel tsc → load 48 + 6 GB swap). Load 2.5 with 3 live sessions = room for 5.
-3. `claude-dispatch pick` — which account profile `auto` will choose (a breezermm,
-   b lanternops, c olivetech, d pressless; skips ≥80% 5h). If it prints nothing, pass
-   `--account <letter>` explicitly; do not fall back to in-session Agent for waves.
+   Run heavy commands through
+   `scripts/dev/heavy -- <command>` across worktrees. Exit 75 means retry later.
+3. `claude-dispatch usage` — pick the account yourself and always pass
+   `--account <letter>`: b, c or d (separate Max subscriptions;
+   burn the soonest-reset first, skip ≥80% 5h). **Never a** (breezermm — retired
+   2026-10-23, login expired) and **never e** (lanternops2 — API pay-per-token).
+   ~60 s after launch grep the session log for "Not logged in": a logged-out fixer
+   looks launched and writes nothing. Do not fall back to in-session Agent for waves.
 4. Re-verify the item is still open, unclaimed, and has no PR (`gh pr list --search
    "<N> in:title"`). Pools decay ~25% per 60 merges.
 5. Parallel fixers that add migrations each get a **distinct migration slot** in the
@@ -48,9 +53,11 @@ Related skills, not repeated here: `feature-pipeline` (intake and gates),
 ## Dispatch
 
 ```bash
-claude-dispatch run --slug wave-<sub#> --prompt-file <brief.md> --agent issue-fixer --model <tier> --account auto
+claude-dispatch run --slug wave-<sub#> --prompt-file <brief.md> --agent issue-fixer --model <tier> --account <letter> --mcp none
 # issue: same, slug fix-<issue#>
 ```
+
+Use `--mcp none` for workers without browser tasks and `--mcp all` for browser workers.
 
 Default mode is `claude --bg -w <slug>`: the worktree is claude-managed and
 `--branch` is ignored there, so the brief must name the branch the fixer creates —
@@ -62,11 +69,43 @@ radius: **opus** for tenancy/RLS, auth, billing, agent-shipped Go, permission ga
 **sonnet** for everything else; never Fable for workers. Under an Opus outage, run
 sonnet with pre-decided design points and an abort clause (round 4, 09-03: 11/11).
 
-A brief is self-contained: absolute paths, the plan doc path, the wave's file
-ownership (parallel waves must be file-disjoint), the migration slot, the exact test
-commands, `Closes #<sub-issue>` in the PR body, and these three lines verbatim:
+### Parallelism and cost (Todd, 2026-10-23: "do all that, exactly")
 
-- "Open the PR, run `/pr-review-toolkit:review-pr`, post the review summary, STOP.
+Wave-level parallelism alone leaves the host mostly idle: a dependency chain runs one
+or two sessions at a time. Three levers, applied to every multi-wave feature from the
+plan stage onward:
+
+1. **Split long waves on the API / web / mobile seam.** A wave with more than ~8
+   tasks or any mix of `apps/api` and `apps/web`/`apps/mobile` work becomes two or
+   three sub-issues (`add_wave`, titles `W05a — …`, `W05b — …`) that run **in
+   parallel**, every part based on `main` and targeting `main` (never stacked). The
+   w00/orchestrator contracts are the oracle, so web/mobile parts build against the
+   API's interfaces with mocked `fetchWithAuth` before the API merges. The API part
+   owns `packages/shared`; a web/mobile part that needs an unmerged type copies the
+   file **verbatim** from the API branch (`git show origin/<api-branch>:<path>`) so
+   the later rebase resolves byte-identical. An engine-vs-services seam inside the API
+   (W05) works the same way: the second part cherry-picks the listed schema/service
+   SHAs first. The part landing last owns whole-wave verification.
+2. **In-wave fan-out.** The plan names PARALLEL GROUPS of file-disjoint tasks; the
+   fixer runs each group as concurrent subagents in one worktree. Concurrent subagents
+   never `git commit`; the fixer commits once per group. Groups run in order.
+3. **Sonnet for mechanical tasks only.** The session and every tenancy / auth /
+   permission / migration task stay Opus. The plan marks **Sonnet** tasks (locale
+   fan-out, page scaffolds, pure helpers, docs, DTO plumbing); they run on Sonnet
+   subagents with an Opus reviewer. Accounts b/c/d are Max subscriptions, so cost is
+   quota, not dollars; account e bills per token and account a is retired.
+
+Write the three levers into the plan doc (an "Execution split and parallelism"
+section per wave, the task allocation and groups spelled out) and into each brief.
+Example: Wisp (#9906) W04–W08.
+
+A brief is self-contained: absolute paths, the plan doc path, the wave's file
+ownership (parallel waves must be file-disjoint), the PARALLEL GROUPS and Sonnet task
+list from the plan, the migration slot, the exact test commands, `Closes #<sub-issue>`
+in the PR body, and these three lines verbatim:
+
+- "Implement, get `pnpm pre-pr` green, run `/pr-review-toolkit:review-pr` on the local
+  branch diff, fix findings, push, open the PR with its final title and body, post the review summary, STOP.
   Do not merge, do not close the issue."
 - "If the premise does not hold, ABORT and report — do not improvise."
 - "Do not start background CI pollers and never `pkill -f`; watching CI is the
@@ -79,10 +118,10 @@ commands, `Closes #<sub-issue>` in the PR body, and these three lines verbatim:
 
 | Event | Action |
 |---|---|
-| Fixer died on `session limit` 429 | Its branch and transcript persist. Resume: `claude-dispatch run --resume <sid> …` or `SendMessage` to the same agent with "resume where you stopped + remaining steps". Re-dispatch fresh only if the transcript is gone. If only the review step is missing and the code is pushed, run `/pr-review-toolkit:review-pr` on the PR yourself and post the summary. |
+| Fixer died on `session limit` 429 | Its branch and transcript persist. Resume: `claude-dispatch run --resume <sid> …` or `SendMessage` to the same agent with "resume where you stopped + remaining steps". Re-dispatch fresh only if the transcript is gone. Resume at the first unfinished step in the brief. If only the review step is missing and the code is pushed, run `/pr-review-toolkit:review-pr` on the PR yourself and post the summary. |
 | Fixer idle with nothing committed | It backgrounded codex or a poller and "waited". Resume with "run it in the foreground". |
 | PR `CONFLICTING` with a huge conflict count | Stacked on a squash-merged parent. `git rebase --onto origin/main <last-parent-commit>`, never hand-resolve. |
-| Fixer reports "done" | Verify: branch pushed, PR exists, commits on the right branch, review comment posted, CI actually ran. A PR based on a sibling branch gets NO CI (`ci.yml` triggers on `main` only); dispatch it: `gh workflow run CI --ref <branch>`. |
+| Fixer reports "done" | Verify: branch pushed, PR exists, commits on the right branch, review comment posted, CI actually ran. A plain sibling-based PR outside a native stack gets NO CI (`ci.yml` triggers on `main` only); dispatch it: `gh workflow run CI --ref <branch>`. |
 
 ## Land — the merge gate
 
@@ -99,8 +138,7 @@ Merge yourself when **all** of these hold. No board ask, no second review round.
    Cancelled ≠ green. `gh pr checks` and `mergeStateStatus` are not the signal
    (admin bypass makes them meaningless). Trivy exemptions apply to Security Scanning
    only, never to CI.
-3. Base is `main` (stacked PR → retarget or merge the parent first; its green was
-   never CI).
+3. Base is `main`, or the PR is a layer of a native stack (`docs/agents/stacked-prs.md`). A plain sibling-based PR → retarget or merge the parent first; its green was never CI. Wave PRs stay based on `main` until a code stack has been through the queue.
 4. Not on the hold list.
 
 **Hold and put on the board instead when:** an unresolved review finding touches
@@ -108,7 +146,8 @@ tenancy/RLS, auth, billing, migrations, or agent-shipped code; the wave is marke
 Todd gate in the plan; the PR belongs to another session; or the change needs a prod
 preflight before it is safe on main.
 
-Then, in order:
+For a native stack, merge with `gh stack merge <top-pr> --yes` (see `docs/agents/stacked-prs.md`).
+For a standalone PR:
 
 ```bash
 gh pr merge <N> --repo LanternOps/breeze        # enqueues; NEVER --admin, no strategy flag
@@ -182,7 +221,7 @@ sessions (account health, a new trap), never the procedure.
 | "Tenancy PR, I'll add one more review to be safe" | One review round per change. review-pr ran and CI is green → merge. Hold only on an unresolved finding. |
 | "I'll ask Todd whether to merge" | Todd delegated the merge. Asking costs six hours. Merge or hold per the gate. |
 | "`gh pr checks` is all green" | Per-job colour merged two red PRs on 08-28. Use the head-SHA `CI` workflow conclusion. |
-| "Two at a time to be careful" | Host cap is ~8 heavy fixers; under-dispatching wastes the day. Read the load. |
+| "Two at a time to be careful" | Host cap is ~8 heavy fixers; under-dispatching wastes the day. Read the load; heavy commands queue on the shared slots. |
 | "I'll use in-session Agent for the waves" | Waves run as `claude-dispatch --bg` issue-fixers in their own worktrees and account profiles; Agent inherits one account and one context. |
 | "The fixer died, dispatch a fresh one" | Its branch and transcript persist. Resume first. |
 | "I'll tag `p` in a batch later" | Batch passes miss shipped items (7 closed features were unlabelled on 09-05 and never appeared in Shipped). Tag at register, move at promote. |

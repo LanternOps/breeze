@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import TicketFeed from './TicketFeed';
+import { parseQueueHash } from './ticketsPageHash';
 import type { TicketComment } from './ticketConfig';
 
 let seq = 0;
@@ -18,6 +20,59 @@ const makeComment = (overrides: Partial<TicketComment> = {}): TicketComment => (
   newValue: null,
   createdAt: '2026-06-01T10:00:00.000Z',
   ...overrides
+});
+
+describe('TicketFeed requester attribution', () => {
+  it('tags a requester-authored comment "Requester", offers Delete but not Edit', () => {
+    render(
+      <TicketFeed
+        comments={[
+          makeComment({ id: 'req-portal', authorName: 'Dana', authorType: 'portal', portalUserId: null, userId: null }),
+          makeComment({ id: 'req-email', authorName: 'Dana', authorType: 'email', userId: null }),
+          makeComment({ id: 'req-pu', authorName: 'Dana', authorType: null, portalUserId: 'pu-1', userId: null }),
+          makeComment({ id: 'tech', authorName: 'Sam', authorType: 'internal' }),
+        ]}
+        onEditComment={vi.fn()}
+        onDeleteComment={vi.fn()}
+        canManageComment={() => true}
+      />
+    );
+    for (const id of ['req-portal', 'req-email', 'req-pu']) {
+      expect(screen.getByTestId(`ticket-comment-requester-${id}`)).toHaveTextContent('Requester');
+      expect(screen.queryByTestId(`ticket-comment-edit-${id}`)).toBeNull();
+      expect(screen.getByTestId(`ticket-comment-delete-${id}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId('ticket-comment-requester-tech')).toBeNull();
+    expect(screen.getByTestId('ticket-comment-edit-tech')).toBeInTheDocument();
+  });
+
+  it('shows an Assist comment on the requester side', () => {
+    render(<TicketFeed
+      comments={[makeComment({ id: 'assist', authorType: 'assist', userId: null })]}
+      onEditComment={vi.fn()} canManageComment={() => true}
+    />);
+    expect(screen.getByTestId('ticket-comment-requester-assist')).toHaveTextContent('Requester');
+    expect(screen.queryByTestId('ticket-comment-edit-assist')).toBeNull();
+  });
+
+  it('reveals Edit/Delete on hover and keyboard focus, and keeps them visible on touch', () => {
+    render(
+      <TicketFeed
+        comments={[makeComment({ id: 'tech-2', authorType: 'internal' })]}
+        onEditComment={vi.fn()}
+        onDeleteComment={vi.fn()}
+        canManageComment={() => true}
+      />
+    );
+    expect(screen.getByTestId('ticket-comment-tech-2').className).toContain('group');
+    for (const id of ['ticket-comment-edit-tech-2', 'ticket-comment-delete-tech-2']) {
+      const cls = screen.getByTestId(id).className;
+      expect(cls).toContain('opacity-0');
+      expect(cls).toContain('group-hover:opacity-100');
+      expect(cls).toContain('group-focus-within:opacity-100');
+      expect(cls).toContain('[@media(hover:none)]:opacity-100');
+    }
+  });
 });
 
 describe('TicketFeed', () => {
@@ -191,6 +246,56 @@ describe('TicketFeed', () => {
     );
     expect(screen.queryByTestId('ticket-comment-edit-ctrl-3')).toBeNull();
     expect(screen.queryByTestId('ticket-comment-delete-ctrl-3')).toBeNull();
+  });
+
+  // #9960: the deliverable notes Breeze posts are commentType 'internal', so they
+  // render as a comment card — but nobody wrote them, so no Edit/Delete, even
+  // for a caller whose canManageComment says yes (tickets:manage).
+  it('never offers edit or delete on a system-authored note', () => {
+    render(
+      <TicketFeed
+        comments={[
+          makeComment({
+            id: 'sys-note', userId: null, authorName: 'Breeze', authorType: 'system',
+            originPrincipalKind: 'system', commentType: 'internal', isPublic: false,
+            content: 'Internal instructions for this deliverable:',
+          }),
+          makeComment({ id: 'sys-origin', userId: null, authorType: 'internal', originPrincipalKind: 'system', commentType: 'internal' }),
+          makeComment({
+            id: 'sys-author', userId: null, authorType: 'system', originPrincipalKind: null, commentType: 'internal',
+            attachments: [{
+              id: 'sys-att', commentId: 'sys-author', contentType: 'application/pdf',
+              byteSize: 10, originalFilename: 'evidence.pdf', createdAt: '2026-08-30T10:00:00.000Z',
+            }],
+          }),
+          makeComment({
+            id: 'human', content: 'mine',
+            attachments: [{
+              id: 'human-att', commentId: 'human', contentType: 'application/pdf',
+              byteSize: 10, originalFilename: 'mine.pdf', createdAt: '2026-08-30T10:00:00.000Z',
+            }],
+          }),
+        ]}
+        ticketId="t-1"
+        onEditComment={vi.fn()}
+        onDeleteComment={vi.fn()}
+        onDeleteAttachment={vi.fn()}
+        canManageComment={() => true}
+      />
+    );
+    expect(screen.getByTestId('ticket-comment-sys-note')).toHaveTextContent('Internal instructions');
+    expect(screen.queryByTestId('ticket-comment-edit-sys-note')).toBeNull();
+    expect(screen.queryByTestId('ticket-comment-delete-sys-note')).toBeNull();
+    expect(screen.queryByTestId('ticket-comment-edit-sys-origin')).toBeNull();
+    expect(screen.queryByTestId('ticket-comment-delete-sys-origin')).toBeNull();
+    expect(screen.queryByTestId('ticket-comment-edit-sys-author')).toBeNull();
+    expect(screen.queryByTestId('ticket-comment-delete-sys-author')).toBeNull();
+    // Its attachment renders, but without a delete control.
+    expect(screen.getByTestId('ticket-attachment-file-sys-att')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-attachment-delete-sys-att')).toBeNull();
+    expect(screen.getByTestId('ticket-comment-edit-human')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-comment-delete-human')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-attachment-delete-human-att')).toBeInTheDocument();
   });
 });
 
@@ -396,4 +501,272 @@ describe('TicketFeed attachments (W08 #3902)', () => {
 
     expect(screen.queryByTestId('ticket-attachment-file-a-2')).toBeNull();
   });
+});
+
+describe('TicketFeed — comments moved by a merge (#8972)', () => {
+  it('marks a moved comment "from <number>" using the resolved number', () => {
+    render(
+      <TicketFeed
+        comments={[
+          makeComment({ id: 'moved-1', mergedFromTicketId: 'tk-src' }),
+          makeComment({ id: 'native-1', mergedFromTicketId: null }),
+        ]}
+        mergedFromNumbers={{ 'tk-src': 'T-2026-0007' }}
+      />
+    );
+    expect(screen.getByTestId('ticket-comment-merged-from-moved-1')).toHaveTextContent('from T-2026-0007');
+    expect(screen.queryByTestId('ticket-comment-merged-from-native-1')).toBeNull();
+  });
+
+  it('falls back to "from a merged ticket" while the number is unresolved', () => {
+    render(<TicketFeed comments={[makeComment({ id: 'moved-2', mergedFromTicketId: 'tk-unknown' })]} />);
+    expect(screen.getByTestId('ticket-comment-merged-from-moved-2')).toHaveTextContent('from a merged ticket');
+  });
+});
+
+describe('TicketFeed AI reply badge', () => {
+  it('staff feed shows approved by', () => {
+    render(
+      <TicketFeed
+        comments={[
+          makeComment({ id: 'ai-1', authorName: 'Breeze', userId: null, authorType: 'ai_agent', originPrincipalKind: 'ai_agent', replyApprovedByName: 'Tess Tech' }),
+          makeComment({ id: 'human-1', authorName: 'Sam', replyApprovedByName: null }),
+        ]}
+      />
+    );
+    expect(screen.getByTestId('ticket-feed-ai-reply-badge')).toHaveTextContent('AI assistant · approved by Tess Tech');
+    expect(screen.getAllByTestId('ticket-feed-ai-reply-badge')).toHaveLength(1);
+  });
+});
+
+describe('TicketFeed compact thread', () => {
+  const mixed = [
+    makeComment({ id: 'public', content: 'Public reply', attachments: [{
+      id: 'file', commentId: 'public', contentType: 'application/pdf', byteSize: 10,
+      originalFilename: 'reply.pdf', createdAt: '2026-08-30T10:00:00.000Z',
+    }] }),
+    makeComment({ id: 'note', isPublic: false, content: 'Internal note' }),
+    makeComment({ id: 'internal', commentType: 'internal' }),
+    makeComment({ id: 'auto', originPrincipalKind: 'system' }),
+    makeComment({ id: 'event', commentType: 'system', content: 'Ticket event' }),
+  ];
+  const props = {
+    ticketId: 't1', comments: mixed, canManageComment: () => true,
+    onEditComment: vi.fn(), onDeleteComment: vi.fn(), onDeleteAttachment: vi.fn(),
+  };
+
+  it('keeps the full feed structure and controls by default', () => {
+    const { container, rerender } = render(<TicketFeed {...props} />);
+    const html = container.innerHTML;
+    expect(screen.getByTestId('ticket-feed').children).toHaveLength(5);
+    expect(screen.getByText('Internal note')).toBeInTheDocument();
+    expect(screen.getByText('Ticket event')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-comment-edit-public')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-comment-delete-public')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-attachment-delete-file')).toBeInTheDocument();
+    rerender(<TicketFeed {...props} compact={false} />);
+    expect(container.innerHTML).toBe(html);
+  });
+
+  it('shows only public messages and their attachments without any edit or delete controls', () => {
+    render(<TicketFeed {...props} compact />);
+    expect(screen.getByTestId('ticket-feed').children).toHaveLength(1);
+    expect(screen.getByText('Public reply')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-attachment-file-file')).toBeInTheDocument();
+    expect(screen.queryByTestId(/ticket-(comment|attachment)-(edit|delete)-/)).toBeNull();
+  });
+
+  it('shows the empty state when all rows are hidden', () => {
+    render(<TicketFeed compact comments={mixed.slice(1)} />);
+    expect(screen.getByTestId('ticket-feed-empty')).toBeInTheDocument();
+  });
+
+  it.each([40, 41])('reveals %i public messages in groups of 20, newest group first', (count) => {
+    const messages = Array.from({ length: count }, (_, i) => makeComment({ content: 'Reply ' + (i + 1) }));
+    const comments = [...messages, ...mixed.slice(1)];
+    const { rerender } = render(<TicketFeed compact ticketId="t1" comments={comments} />);
+    const shown = () => screen.getAllByText(/^Reply /).map(el => el.textContent);
+    expect(shown()).toEqual(messages.slice(-20).map(c => c.content));
+    const earlier = screen.getByTestId('ticket-feed-show-earlier');
+    expect(earlier).toHaveTextContent('Show earlier');
+    fireEvent.click(earlier);
+    expect(shown()).toEqual(messages.slice(-40).map(c => c.content));
+    if (count > 40) fireEvent.click(screen.getByTestId('ticket-feed-show-earlier'));
+    expect(shown()).toHaveLength(count);
+    expect(screen.queryByTestId('ticket-feed-show-earlier')).toBeNull();
+    rerender(<TicketFeed compact ticketId="t2" comments={comments} />);
+    expect(shown()).toHaveLength(20);
+  });
+});
+
+// jsdom has no layout. The thread starts 100px down the screen, is 400px tall
+// and 3000px deep; message n sits 300 + n * 100px into it. The app frame
+// around it hides overflow, as DashboardLayout's root does.
+const THREAD_TOP = 100;
+const THREAD_HEIGHT = 400;
+const THREAD_DEPTH = 3000;
+const ROW_HEIGHT = 80;
+
+function inThread(node: ReactNode) {
+  return (
+    <div data-testid="app-frame" style={{ overflow: 'hidden', overflowY: 'hidden' }}>
+      <div data-testid="thread" style={{ overflowY: 'auto' }}>{node}</div>
+    </div>
+  );
+}
+
+function installThreadGeometry() {
+  let thread: HTMLElement | null = null;
+  let scrollTop = 0;
+  const rowOffset = (el: Element) => {
+    const rows = [...(thread?.querySelectorAll('[data-testid^="ticket-comment-"]') ?? [])]
+      .filter(r => /^ticket-comment-[^-]+$/.test(r.getAttribute('data-testid') ?? '') || r === el);
+    return 300 + rows.indexOf(el) * 100;
+  };
+  const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const at = (top: number, height: number) =>
+      ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    if (this === thread) return at(THREAD_TOP, THREAD_HEIGHT);
+    if (thread?.contains(this) && this.dataset.testid?.startsWith('ticket-comment-')) {
+      return at(THREAD_TOP + rowOffset(this) - scrollTop, ROW_HEIGHT);
+    }
+    return at(0, 0);
+  });
+  // jsdom lays nothing out; every element counts as rendered here.
+  const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  });
+  return {
+    attach(el: HTMLElement, frame: HTMLElement) {
+      thread = el;
+      const sets: number[] = [];
+      const frameSets: number[] = [];
+      Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => THREAD_HEIGHT });
+      Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => THREAD_DEPTH });
+      Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => { sets.push(v); scrollTop = v; } });
+      Object.defineProperty(frame, 'clientHeight', { configurable: true, get: () => 900 });
+      Object.defineProperty(frame, 'scrollHeight', { configurable: true, get: () => 1200 });
+      Object.defineProperty(frame, 'scrollTop', { configurable: true, get: () => 0, set: (v: number) => { frameSets.push(v); } });
+      return { el, sets, frameSets };
+    },
+    /** Where the thread must land to center `row`, whatever it shows now. */
+    centeredFor(row: Element) {
+      return Math.min(THREAD_DEPTH - THREAD_HEIGHT, Math.max(0, rowOffset(row) - (THREAD_HEIGHT - ROW_HEIGHT) / 2));
+    },
+    restore: () => { spy.mockRestore(); rects.mockRestore(); },
+  };
+}
+
+describe.each([false, true])('conversation metadata (compact=%s)', compact => {
+  it('shows the channel as muted text with the time only for external channels', () => {
+    const channels = ['email', 'assist', 'portal', 'console', null, undefined] as const;
+    render(<TicketFeed compact={compact} comments={channels.map((channel, i) =>
+      makeComment({ id: String(i), channel, authorName: 'Dana', createdAt: '2026-06-01T10:38:00' })
+    )} />);
+    for (const [i, label] of ['Email', 'Breeze Assist', 'Portal'].entries()) {
+      const header = screen.getByTestId(`ticket-comment-${i}`).firstElementChild!;
+      expect(header).toHaveTextContent('Dana');
+      expect(header.querySelector('[title]')).toHaveTextContent(new RegExp(`^${label} · .*10:38`));
+      expect(header).toHaveClass('text-muted-foreground');
+      expect(header.querySelector('[title]')?.className).not.toContain('text-');
+    }
+    for (const i of [3, 4, 5]) expect(screen.getByTestId(`ticket-comment-${i}`)).not.toHaveTextContent('·');
+  });
+
+  it('centers and briefly marks a hash target once when it arrives, including older messages', () => {
+    vi.useFakeTimers();
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const geometry = installThreadGeometry();
+    try {
+      const comments = Array.from({ length: 21 }, (_, i) => makeComment({ id: String(i) }));
+      const focusCommentId = parseQueueHash('T-1&comment=older').comment;
+      const feed = (id: string | null) => inThread(<TicketFeed compact={compact} comments={[...comments]} focusCommentId={id} />);
+      const { rerender } = render(feed(null));
+      const thread = geometry.attach(screen.getByTestId('thread'), screen.getByTestId('app-frame'));
+      rerender(feed(focusCommentId));
+      expect(thread.sets).toHaveLength(0);
+      comments.unshift(makeComment({ id: 'older' }));
+      rerender(feed(focusCommentId));
+      const target = screen.getByTestId('ticket-comment-older');
+      expect(thread.sets).toEqual([geometry.centeredFor(target)]);
+      expect(target).toHaveAttribute('data-focused', 'true');
+      act(() => vi.advanceTimersByTime(3000));
+      rerender(feed(focusCommentId));
+      expect(target).not.toHaveAttribute('data-focused');
+      expect(thread.sets).toHaveLength(1);
+      rerender(feed('20'));
+      const second = screen.getByTestId('ticket-comment-20');
+      expect(second).toHaveAttribute('data-focused', 'true');
+      expect(thread.sets).toHaveLength(2);
+      expect(thread.sets[1]).toBe(geometry.centeredFor(second));
+
+      thread.sets.length = 0;
+      rerender(feed('19'));
+      comments.push(makeComment({ id: 'new' }));
+      rerender(feed('19'));
+      expect(thread.sets).toHaveLength(1);
+      rerender(feed(null));
+      rerender(feed('19'));
+      expect(thread.sets).toHaveLength(2);
+      expect(thread.frameSets).toHaveLength(0);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      geometry.restore();
+      HTMLElement.prototype.scrollIntoView = original;
+      vi.useRealTimers();
+    }
+  });
+
+  it('brings a linked message into view inside the thread only, never by scrollIntoView (#14036)', () => {
+    // scrollIntoView also scrolls overflow-hidden ancestors: the app frame
+    // (DashboardLayout's h-screen overflow-hidden root) moved by 152px.
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    const geometry = installThreadGeometry();
+    try {
+      const comments = Array.from({ length: 12 }, (_, i) => makeComment({ id: `m${i}` }));
+      const feed = (id: string | null) => inThread(<TicketFeed compact={compact} comments={comments} focusCommentId={id} />);
+      const { rerender } = render(feed(null));
+      const thread = geometry.attach(screen.getByTestId('thread'), screen.getByTestId('app-frame'));
+
+      rerender(feed('m9'));
+      const target = screen.getByTestId('ticket-comment-m9');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(thread.sets).toEqual([geometry.centeredFor(target)]);
+      expect(thread.el.scrollTop).toBeGreaterThan(0);
+      expect(thread.frameSets).toHaveLength(0);
+      const top = target.getBoundingClientRect().top - thread.el.getBoundingClientRect().top;
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top + ROW_HEIGHT).toBeLessThanOrEqual(THREAD_HEIGHT);
+      expect(target).toHaveAttribute('data-focused', 'true');
+
+      // A second link on the same open ticket moves to the new message.
+      rerender(feed('m2'));
+      expect(thread.sets).toEqual([geometry.centeredFor(target), geometry.centeredFor(screen.getByTestId('ticket-comment-m2'))]);
+      expect(screen.getByTestId('ticket-comment-m2')).toHaveAttribute('data-focused', 'true');
+    } finally {
+      geometry.restore();
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+});
+
+it('uses explicit roles for attribution and protects customer words from edits', () => {
+  const roles = ['requester', 'participant', 'technician', 'ai_assistant', 'system'] as const;
+  const comments = roles.map((authorRole, i) =>
+    makeComment({ id: authorRole, authorRole, authorType: i < 3 ? 'user' : 'assist' })
+  );
+  comments.push(makeComment({ id: 'assist-tech', authorRole: 'technician', authorType: 'assist' }));
+  render(<TicketFeed comments={comments} canManageComment={() => true} onEditComment={vi.fn()} />);
+  for (const role of roles.slice(0, 2)) expect(screen.queryByTestId(`ticket-comment-edit-${role}`)).toBeNull();
+  // Only the requester is tagged Requester; another person at the customer is named, not tagged.
+  expect(screen.getByTestId('ticket-comment-requester-requester')).toBeInTheDocument();
+  expect(screen.queryByTestId('ticket-comment-requester-participant')).toBeNull();
+  for (const role of roles.slice(2)) expect(screen.queryByTestId(`ticket-comment-requester-${role}`)).toBeNull();
+  expect(screen.queryByTestId('ticket-comment-requester-assist-tech')).toBeNull();
+  expect(screen.getByTestId('ticket-comment-edit-technician')).toBeInTheDocument();
+  expect(screen.queryByTestId('ticket-comment-edit-ai_assistant')).toBeNull();
 });

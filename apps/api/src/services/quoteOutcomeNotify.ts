@@ -1,10 +1,12 @@
-import { eq } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { and, eq } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext, withDbTransaction } from '../db';
 import { quotes } from '../db/schema/quotes';
 import { invoices } from '../db/schema/invoices';
+import { contracts } from '../db/schema/contracts';
 import { organizations, partners } from '../db/schema/orgs';
-import { users } from '../db/schema/users';
 import { getEmailService, buildQuoteOutcomeTemplate } from './email';
+import { resolveCreatorNotifyEmail } from './documentCreatorRecipient';
+import { PERMISSIONS } from './permissions';
 import { emitQuoteEvent } from './quoteEvents';
 import { captureException } from './sentry';
 
@@ -20,7 +22,8 @@ import { captureException } from './sentry';
  * an internal route) must NOT be misattributed to the customer, so it emits
  * the bus event but sends no email (the actor already knows — they did it).
  *
- * Recipient: the quote creator's email; fallback the partner billing email.
+ * Recipient: the quote creator's email while they could still open the quote
+ * (resolveCreatorNotifyEmail); otherwise the partner billing email.
  * Callers dispatch this UNAWAITED (post-commit, fire-and-forget) — failures
  * are logged + captured, never surfaced to the customer whose accept/decline
  * already committed. The DB reads run in a short system context; the SMTP
@@ -42,7 +45,7 @@ export async function notifyQuoteOutcome(input: {
     const prepared = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
       const [q] = await db.select({
         quoteNumber: quotes.quoteNumber, orgId: quotes.orgId, partnerId: quotes.partnerId,
-        createdBy: quotes.createdBy, declineReason: quotes.declineReason,
+        siteId: quotes.siteId, createdBy: quotes.createdBy, declineReason: quotes.declineReason,
         convertedInvoiceId: quotes.convertedInvoiceId,
       }).from(quotes).where(eq(quotes.id, input.quoteId)).limit(1);
       if (!q) return null;
@@ -55,13 +58,13 @@ export async function notifyQuoteOutcome(input: {
       });
       if (input.source !== 'customer') return null; // event only — no email for a self-inflicted outcome
 
-      // Creator first; partner billing inbox as the fallback so the news lands
-      // somewhere even when the creator is gone/system-created.
-      let recipient: string | null = null;
-      if (q.createdBy) {
-        const [creator] = await db.select({ email: users.email }).from(users).where(eq(users.id, q.createdBy)).limit(1);
-        recipient = creator?.email?.trim() || null;
-      }
+      // Creator first, but only while they could still open this quote (active,
+      // still on this partner with access to its org); otherwise, or when the
+      // quote was system-created, the partner billing inbox.
+      let recipient = await resolveCreatorNotifyEmail({
+        userId: q.createdBy, partnerId: q.partnerId, orgId: q.orgId, siteId: q.siteId,
+        permission: PERMISSIONS.QUOTES_READ, scopes: ['partner'],
+      });
       const [partner] = await db.select({ billingEmail: partners.billingEmail }).from(partners).where(eq(partners.id, q.partnerId)).limit(1);
       recipient = recipient || partner?.billingEmail?.trim() || null;
       if (!recipient) {
@@ -75,7 +78,25 @@ export async function notifyQuoteOutcome(input: {
         const [inv] = await db.select({ invoiceNumber: invoices.invoiceNumber }).from(invoices).where(eq(invoices.id, q.convertedInvoiceId)).limit(1);
         invoiceNumber = inv?.invoiceNumber ?? null;
       }
-      return { recipient, quoteNumber: q.quoteNumber ?? 'Quote', orgName: org?.name ?? 'A customer', declineReason: q.declineReason, invoiceNumber };
+      // #10361: the draft contracts this accept created. System context, so the
+      // org predicate is explicit; the composite FK already pins them to q.orgId.
+      // An extra line, not the point of the email: a failed count is reported
+      // and the line omitted, never the accept notification itself.
+      let draftContractCount = 0;
+      if (input.outcome === 'accepted') {
+        try {
+          const drafts = await withDbTransaction(() => db.select({ id: contracts.id }).from(contracts).where(and(
+            eq(contracts.sourceQuoteId, input.quoteId),
+            eq(contracts.orgId, q.orgId),
+            eq(contracts.status, 'draft'),
+          )));
+          draftContractCount = drafts.length;
+        } catch (err) {
+          console.error('[quoteOutcomeNotify] draft-contract count failed', { quoteId: input.quoteId }, err instanceof Error ? err.message : err);
+          captureException(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+      return { recipient, quoteNumber: q.quoteNumber ?? 'Quote', orgName: org?.name ?? 'A customer', declineReason: q.declineReason, invoiceNumber, draftContractCount };
     }));
     if (!prepared) return;
 
@@ -95,6 +116,7 @@ export async function notifyQuoteOutcome(input: {
       signerName: input.signerName ?? null,
       declineReason: input.outcome === 'declined' ? prepared.declineReason : null,
       invoiceNumber: prepared.invoiceNumber,
+      draftContractCount: prepared.draftContractCount,
       quoteUrl,
     });
     // The INTERNAL notification to the MSP tech who sent the quote, not the

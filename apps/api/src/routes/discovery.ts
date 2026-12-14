@@ -3,6 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, desc, sql, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { findOversizedDiscoverySubnet, discoverySubnetTooLargeMessage } from '@breeze/shared';
 import type { SQL } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { db } from '../db';
@@ -32,6 +33,12 @@ import { isCronDue } from '../services/automationRuntime';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { DiscoveredAssetSiteMoveError, moveDiscoveredAssetsToSite } from '../services/discoveredAssetSiteMove';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
+import {
+  findLinkPlacementConflict,
+  PlacementConcurrentUpdateError,
+  PlacementLinkConflictError,
+  reconcilePlacementOnLinkOrThrow,
+} from '../services/assetPlacement';
 import { maskOidShapedModel, nicVendorFromMac } from '../services/assetIdentity';
 import { reachabilityToListStatus } from '../services/assetReachability';
 import { loadReachability } from '../services/assetReachabilityLoader';
@@ -44,6 +51,28 @@ import {
   mergeEncryptSnmpCredentials,
   subnetChangeWouldRetainSnmpSecrets,
 } from '../services/snmpSecrets';
+import { lockSitesForNetworkGate } from '../services/learnedNetworks/siteLock';
+import { lockProfileForSave } from '../services/learnedNetworks/profileSaveLock';
+import {
+  EMPTY_SNMP_SECRET_STATE,
+  ProfileNetworkNotAssignableError,
+  applySnmpGrantRulesOnSave,
+  assertProfileNetworkAssignable,
+  isFullSnmpReentry,
+  profileWillHoldSnmpSecrets,
+  snmpPatchSuppliesSecret,
+} from '../services/learnedNetworks/snmpGrants';
+
+// The worker stores the agent's OS string as `{ os: '<name>' }` in jsonb;
+// the API contract is a plain string (#9645).
+function normalizeOsFingerprint(value: unknown): string | null {
+  if (typeof value === 'string') return value || null;
+  if (value && typeof value === 'object') {
+    const os = (value as { os?: unknown }).os;
+    return typeof os === 'string' && os ? os : null;
+  }
+  return null;
+}
 
 export const discoveryRoutes = new Hono();
 const requireDiscoveryRead = requirePermission(
@@ -145,13 +174,16 @@ async function validateRequestedDiscoveryAgent(
       orgId: devices.orgId,
       siteId: devices.siteId,
       agentId: devices.agentId,
-      status: devices.status
+      status: devices.status,
+      isEphemeral: devices.isEphemeral
     })
     .from(devices)
     .where(eq(devices.agentId, agentId))
     .limit(1);
 
-  if (!agentDevice) {
+  // Same rule as the pinned scan agent below: a Quick Support session machine
+  // is never a scan source.
+  if (!agentDevice || agentDevice.isEphemeral) {
     return { ok: false, error: 'Requested agent not found', status: 404 } as const;
   }
 
@@ -168,6 +200,67 @@ async function validateRequestedDiscoveryAgent(
   }
 
   return { ok: true } as const;
+}
+
+/**
+ * #7969: a profile's pinned scan agent must be a real, agent-backed device in
+ * the profile's own org and site. Checked on every write that sets a pin or
+ * moves a pinned profile's site; online status is deliberately NOT required
+ * here — an offline pin fails the run visibly instead (worker
+ * resolvePinnedDiscoveryAgent).
+ *
+ * The lookup runs under the caller's RLS context, so another tenant's device
+ * reads as not found; the explicit org comparison is defence in depth (and
+ * the composite FK (pinned_device_id, org_id) -> devices(id, org_id) refuses
+ * it at the database). Parked and Quick Support devices live in their
+ * partner's holding / quick_support org, so the org check excludes them too;
+ * isEphemeral is checked anyway.
+ */
+async function validatePinnedDiscoveryDevice(
+  pinnedDeviceId: string,
+  profile: { orgId: string; siteId: string }
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [device] = await db
+    .select({
+      id: devices.id,
+      orgId: devices.orgId,
+      siteId: devices.siteId,
+      agentId: devices.agentId,
+      isEphemeral: devices.isEphemeral,
+    })
+    .from(devices)
+    .where(eq(devices.id, pinnedDeviceId))
+    .limit(1);
+
+  if (!device || device.isEphemeral) {
+    return { ok: false, error: 'Scan agent device not found' };
+  }
+  if (device.orgId !== profile.orgId) {
+    return { ok: false, error: 'Scan agent must belong to the same organization as this profile' };
+  }
+  if (device.siteId !== profile.siteId) {
+    return { ok: false, error: "Scan agent must be in this profile's site" };
+  }
+  if (!device.agentId) {
+    return { ok: false, error: 'Scan agent device has no Breeze agent' };
+  }
+  return { ok: true };
+}
+
+/**
+ * Learned networks (spec 8.3): the 400 body when `networkId` is not a network assigned to the profile's site as
+ * saved; null when it is (or is null). The check's query succeeds and the refusal is an application error, so this
+ * catch needs no savepoint; any other error is rethrown.
+ */
+async function refuseUnassignableNetwork(input: { orgId: string; siteId: string; networkId: string | null }):
+  Promise<{ error: string; code: ProfileNetworkNotAssignableError['code'] } | null> {
+  try {
+    await assertProfileNetworkAssignable(input);
+    return null;
+  } catch (err) {
+    if (err instanceof ProfileNetworkNotAssignableError) return { error: err.message, code: err.code };
+    throw err;
+  }
 }
 
 function serializeDiscoveryProfile(profile: typeof discoveryProfiles.$inferSelect) {
@@ -352,7 +445,13 @@ const createProfileSchema = z.object({
   identifyOS: z.boolean().optional(),
   resolveHostnames: z.boolean().optional(),
   timeout: z.number().int().positive().optional(),
-  concurrency: z.number().int().positive().optional()
+  concurrency: z.number().int().positive().optional(),
+  alertSettings: alertSettingsSchema,
+  // #7969: devices.id of the agent that must run this profile's scans; null
+  // or absent = automatic selection.
+  pinnedDeviceId: z.string().guid().nullable().optional(),
+  // Learned networks (#12369, spec 8.3): narrow the profile to one network assigned to its site; null or absent = all.
+  networkId: z.string().guid().nullable().optional()
 });
 
 const updateProfileSchema = z.object({
@@ -377,7 +476,11 @@ const updateProfileSchema = z.object({
   resolveHostnames: z.boolean().optional(),
   timeout: z.number().int().positive().optional(),
   concurrency: z.number().int().positive().optional(),
-  alertSettings: alertSettingsSchema
+  alertSettings: alertSettingsSchema,
+  // #7969: null clears the pin (automatic selection).
+  pinnedDeviceId: z.string().guid().nullable().optional(),
+  // Learned networks (#12369, spec 8.3): null clears the narrowing. A stored value is re-checked on every save.
+  networkId: z.string().guid().nullable().optional()
 });
 
 const scanSchema = z.object({
@@ -525,21 +628,37 @@ discoveryRoutes.get(
       conditions.push(inArray(discoveryProfiles.siteId, permissions.allowedSiteIds));
     }
     const where = conditions.length > 0 ? and(...conditions) : undefined;
-    const results = await db.select({
-      profile: discoveryProfiles,
-      lastRunAt: sql<string | null>`(
-        select max(${discoveryJobs.completedAt})
-        from ${discoveryJobs}
-        where ${discoveryJobs.profileId} = ${discoveryProfiles.id}
-          and ${discoveryJobs.status} = 'completed'
-      )`.as('last_run_at')
-    }).from(discoveryProfiles)
+    const allResults = await db.select({ profile: discoveryProfiles })
+      .from(discoveryProfiles)
       .where(where)
       .orderBy(desc(discoveryProfiles.createdAt));
+    const results = allResults.filter((row) => canAccessRecordSite(permissions, row.profile.siteId));
+
+    // Last run = newest completed job per profile. Deliberately a separate
+    // grouped query, not a correlated subquery in the select above: a
+    // single-table drizzle select strips table qualifiers from `sql` chunks,
+    // which made `profile_id = id` bind to discovery_jobs.id and always
+    // yield NULL (#9644). Scoped to the profiles the caller may access.
+    const lastRunByProfile = new Map<string, string | Date | null>();
+    if (results.length > 0) {
+      const lastRuns = await db.select({
+        profileId: discoveryJobs.profileId,
+        lastRunAt: sql<string | null>`max(${discoveryJobs.completedAt})`
+      }).from(discoveryJobs)
+        .where(and(
+          inArray(discoveryJobs.profileId, results.map((row) => row.profile.id)),
+          eq(discoveryJobs.status, 'completed')
+        ))
+        .groupBy(discoveryJobs.profileId);
+      for (const run of lastRuns) {
+        if (run.profileId) lastRunByProfile.set(run.profileId, run.lastRunAt);
+      }
+    }
 
     return c.json({
-      data: results.filter((row) => canAccessRecordSite(permissions, row.profile.siteId)).map((row) => {
+      data: results.map((row) => {
         const p = row.profile;
+        const lastRun = lastRunByProfile.get(p.id);
         return {
           id: p.id,
           orgId: p.orgId,
@@ -553,9 +672,10 @@ discoveryRoutes.get(
           deepScan: p.deepScan,
           resolveHostnames: p.resolveHostnames,
           alertSettings: p.alertSettings ?? null,
+          pinnedDeviceId: p.pinnedDeviceId ?? null,
           createdAt: p.createdAt.toISOString(),
           updatedAt: p.updatedAt.toISOString(),
-          lastRunAt: row.lastRunAt ? dateFromSqlValue(row.lastRunAt).toISOString() : null
+          lastRunAt: lastRun ? dateFromSqlValue(lastRun).toISOString() : null
         };
       })
     });
@@ -572,6 +692,8 @@ discoveryRoutes.post(
     const auth = c.get('auth');
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const body = c.req.valid('json');
+    const oversizedSubnet = body.deepScan ? null : findOversizedDiscoverySubnet(body.subnets);
+    if (oversizedSubnet) return c.json({ error: discoverySubnetTooLargeMessage(oversizedSubnet) }, 400);
     const orgResult = resolveOrgId(auth, body.orgId, true);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
     const siteAuthorization = await authorizeRequestedSite(
@@ -582,6 +704,18 @@ discoveryRoutes.post(
     if (!siteAuthorization.ok) {
       return c.json({ error: siteAuthorization.error }, siteAuthorization.status);
     }
+    if (body.pinnedDeviceId) {
+      const pin = await validatePinnedDiscoveryDevice(body.pinnedDeviceId, { orgId: orgResult.orgId!, siteId: body.siteId });
+      if (!pin.ok) return c.json({ error: pin.error }, 400);
+    }
+
+    // Learned networks (spec 8.3): the shared site lock, then the insert; the profile, its secrets, mode and grants
+    // commit together in this request transaction.
+    await lockSitesForNetworkGate([body.siteId], 'shared');
+    const networkRefusal = await refuseUnassignableNetwork({
+      orgId: orgResult.orgId!, siteId: body.siteId, networkId: body.networkId ?? null,
+    });
+    if (networkRefusal) return c.json(networkRefusal, 400);
 
     const [profile] = await db.insert(discoveryProfiles).values({
       orgId: orgResult.orgId!,
@@ -600,8 +734,26 @@ discoveryRoutes.post(
       resolveHostnames: body.resolveHostnames ?? false,
       timeout: body.timeout ?? null,
       concurrency: body.concurrency ?? null,
+      alertSettings: body.alertSettings ?? null,
+      pinnedDeviceId: body.pinnedDeviceId ?? null,
+      networkId: body.networkId ?? null,
       createdBy: auth.user?.id ?? null
     }).returning();
+
+    if (profile) {
+      // Creating a profile with secrets is a full re-entry (rule 1).
+      const incoming = { communities: body.snmpCommunities, credentials: body.snmpCredentials };
+      await applySnmpGrantRulesOnSave({
+        orgId: profile.orgId,
+        profileId: profile.id,
+        siteId: profile.siteId,
+        networkId: profile.networkId ?? null,
+        fullReentry: isFullSnmpReentry({ existing: EMPTY_SNMP_SECRET_STATE, incoming }),
+        suppliedAnySecret: snmpPatchSuppliesSecret(incoming),
+        willHoldSecrets: profileWillHoldSnmpSecrets({ communities: profile.snmpCommunities ?? [], credentials: profile.snmpCredentials }),
+        actorUserId: auth.user.id,
+      });
+    }
 
     writeRouteAudit(c, {
       orgId: profile?.orgId ?? orgResult.orgId,
@@ -702,6 +854,8 @@ discoveryRoutes.patch(
       excludeIps: discoveryProfiles.excludeIps,
       snmpCommunities: discoveryProfiles.snmpCommunities,
       snmpCredentials: discoveryProfiles.snmpCredentials,
+      deepScan: discoveryProfiles.deepScan,
+      pinnedDeviceId: discoveryProfiles.pinnedDeviceId,
     }).from(discoveryProfiles)
       .where(and(...conditions)).limit(1);
     if (!existing) return c.json({ error: 'Profile not found' }, 404);
@@ -709,7 +863,35 @@ discoveryRoutes.patch(
       return c.json({ error: 'Access to this site denied' }, 403);
     }
 
-    const siteChanged = updates.siteId !== undefined && updates.siteId !== existing.siteId;
+    // Learned networks (spec 8.3): the unlocked read above serves the 404, the site-access check and the lock set
+    // only. Shared site locks (both sites on a move), then the profile row FOR UPDATE; every read of the stored
+    // profile from here on, retained secrets included, uses the locked row. The destination, secrets, mode and
+    // grants then commit together in this request transaction.
+    const locked = await lockProfileForSave({
+      orgId: existing.orgId,
+      profileId,
+      siteIds: [existing.siteId, ...(updates.siteId ? [updates.siteId] : [])],
+    });
+    if (!locked) return c.json({ error: 'Profile not found' }, 404);
+    if (locked.siteId !== existing.siteId) {
+      // The locks were taken for the site this request saw; a profile moved in between cannot be saved under them.
+      return c.json({
+        error: 'This profile changed while it was being saved. Reload it and try again.',
+        code: 'PROFILE_CHANGED',
+      }, 409);
+    }
+
+    // The agent skips subnets over the host limit unless DeepScan is on.
+    // Re-check whenever the update touches either input to that rule.
+    if (updates.subnets !== undefined || updates.deepScan !== undefined) {
+      const effectiveDeepScan = updates.deepScan ?? locked.deepScan ?? false;
+      const oversizedSubnet = effectiveDeepScan
+        ? null
+        : findOversizedDiscoverySubnet(updates.subnets ?? locked.subnets ?? []);
+      if (oversizedSubnet) return c.json({ error: discoverySubnetTooLargeMessage(oversizedSubnet) }, 400);
+    }
+
+    const siteChanged = updates.siteId !== undefined && updates.siteId !== locked.siteId;
 
     // Same origin-binding contract as credentialOriginBinding.ts: a masked or simply omitted
     // snmpCommunities/snmpCredentials field must not carry the org's live
@@ -720,14 +902,14 @@ discoveryRoutes.patch(
     // the site picks the physical LAN they're probed on).
     if (
       subnetChangeWouldRetainSnmpSecrets({
-        existingSubnets: existing.subnets,
+        existingSubnets: locked.subnets,
         nextSubnets: updates.subnets,
-        existingExcludeIps: existing.excludeIps,
+        existingExcludeIps: locked.excludeIps,
         nextExcludeIps: updates.excludeIps,
         siteChanged,
-        existingCommunities: existing.snmpCommunities,
+        existingCommunities: locked.snmpCommunities,
         nextCommunities: updates.snmpCommunities,
-        existingCredentials: existing.snmpCredentials,
+        existingCredentials: locked.snmpCredentials,
         nextCredentials: updates.snmpCredentials,
       })
     ) {
@@ -741,11 +923,11 @@ discoveryRoutes.patch(
     // to place the profile INTO it — the source-site check above does not
     // cover the destination.
     let siteMoveTarget: { fromSiteId: string; toSiteId: string } | null = null;
-    if (updates.siteId !== undefined && updates.siteId !== existing.siteId) {
+    if (updates.siteId !== undefined && updates.siteId !== locked.siteId) {
       const [targetSite] = await db
         .select({ id: sites.id })
         .from(sites)
-        .where(and(eq(sites.id, updates.siteId), eq(sites.orgId, existing.orgId)))
+        .where(and(eq(sites.id, updates.siteId), eq(sites.orgId, locked.orgId)))
         .limit(1);
       if (!targetSite) {
         return c.json({ error: 'Target site not found or belongs to a different organization' }, 400);
@@ -753,9 +935,38 @@ discoveryRoutes.patch(
       if (permissions?.allowedSiteIds && !canAccessSite(permissions, updates.siteId)) {
         return c.json({ error: 'Access to this site denied' }, 403);
       }
-      siteMoveTarget = { fromSiteId: existing.siteId, toSiteId: updates.siteId };
+      siteMoveTarget = { fromSiteId: locked.siteId, toSiteId: updates.siteId };
     }
     const moveAssets = siteMoveTarget !== null && updates.moveDiscoveredAssets === true;
+
+    // #7969: the pin is checked against the site the profile will have AFTER
+    // this update. A site move that leaves a stored pin behind is refused
+    // rather than silently carried (it could never run) or silently cleared.
+    // An unchanged pin re-sent by the form on an unrelated edit (rename,
+    // schedule) is NOT re-validated: a pin gone stale since it was set fails
+    // the scan visibly at run time, and must not lock the rest of the profile.
+    const effectiveSiteId = siteMoveTarget?.toSiteId ?? locked.siteId;
+    const nextPin = updates.pinnedDeviceId !== undefined ? updates.pinnedDeviceId : locked.pinnedDeviceId;
+    const pinChanged = updates.pinnedDeviceId !== undefined && updates.pinnedDeviceId !== locked.pinnedDeviceId;
+    if (nextPin && (pinChanged || siteMoveTarget)) {
+      const pin = await validatePinnedDiscoveryDevice(nextPin, { orgId: locked.orgId, siteId: effectiveSiteId });
+      if (!pin.ok) {
+        return c.json({
+          error: pinChanged
+            ? pin.error
+            : "This profile's pinned scan agent is not in the new site. Choose a scan agent in that site, or set it to automatic.",
+        }, 400);
+      }
+    }
+
+    // Learned networks (spec 8.3): every save whose resulting network_id is non-null is checked against the site the
+    // profile will have after it, including a save that does not mention networkId (a site move leaving it behind).
+    const networkRefusal = await refuseUnassignableNetwork({
+      orgId: locked.orgId,
+      siteId: effectiveSiteId,
+      networkId: updates.networkId !== undefined ? updates.networkId : locked.networkId,
+    });
+    if (networkRefusal) return c.json(networkRefusal, 400);
 
     const setValues: Record<string, unknown> = { updatedAt: new Date() };
     if (siteMoveTarget) setValues.siteId = siteMoveTarget.toSiteId;
@@ -765,8 +976,8 @@ discoveryRoutes.patch(
     if (updates.excludeIps !== undefined) setValues.excludeIps = updates.excludeIps;
     if (updates.methods !== undefined) setValues.methods = updates.methods;
     if (updates.portRanges !== undefined) setValues.portRanges = updates.portRanges;
-    if (updates.snmpCommunities !== undefined) setValues.snmpCommunities = mergeEncryptSnmpCommunities(updates.snmpCommunities, existing.snmpCommunities);
-    if (updates.snmpCredentials !== undefined) setValues.snmpCredentials = mergeEncryptSnmpCredentials(updates.snmpCredentials, existing.snmpCredentials);
+    if (updates.snmpCommunities !== undefined) setValues.snmpCommunities = mergeEncryptSnmpCommunities(updates.snmpCommunities, locked.snmpCommunities);
+    if (updates.snmpCredentials !== undefined) setValues.snmpCredentials = mergeEncryptSnmpCredentials(updates.snmpCredentials, locked.snmpCredentials);
     if (updates.schedule !== undefined) setValues.schedule = updates.schedule;
     if (updates.enabled !== undefined) setValues.enabled = updates.enabled;
     if (updates.deepScan !== undefined) setValues.deepScan = updates.deepScan;
@@ -775,6 +986,8 @@ discoveryRoutes.patch(
     if (updates.timeout !== undefined) setValues.timeout = updates.timeout;
     if (updates.concurrency !== undefined) setValues.concurrency = updates.concurrency;
     if (updates.alertSettings !== undefined) setValues.alertSettings = updates.alertSettings;
+    if (updates.pinnedDeviceId !== undefined) setValues.pinnedDeviceId = updates.pinnedDeviceId;
+    if (updates.networkId !== undefined) setValues.networkId = updates.networkId;
 
     const applyProfileUpdate = (executor: Pick<typeof db, 'update'>) => executor
       .update(discoveryProfiles)
@@ -789,9 +1002,9 @@ discoveryRoutes.patch(
       // triggers) and the profile's new site stand or fall together. The
       // candidates are selected on the tx so a concurrent scan cannot slip an
       // asset between the count and the move.
-      const moveOrgId = existing.orgId;
+      const moveOrgId = locked.orgId;
       const moveTarget = siteMoveTarget;
-      const source = { id: existing.id, orgId: existing.orgId, siteId: existing.siteId };
+      const source = { id: locked.id, orgId: locked.orgId, siteId: locked.siteId };
       try {
         ({ updated, assetMove } = await db.transaction(async (tx) => {
           const candidates = await selectMovableProfileAssets(tx, source);
@@ -828,6 +1041,23 @@ discoveryRoutes.patch(
     if (!updated) {
       return c.json({ error: 'Failed to update discovery profile' }, 500);
     }
+
+    // Learned networks (spec 8.3): grants follow the profile as saved. After every early return, so a grant write
+    // never precedes a response that leaves the profile row unchanged.
+    const incoming = { communities: updates.snmpCommunities, credentials: updates.snmpCredentials };
+    await applySnmpGrantRulesOnSave({
+      orgId: updated.orgId,
+      profileId: updated.id,
+      siteId: updated.siteId,
+      networkId: updated.networkId ?? null,
+      fullReentry: isFullSnmpReentry({
+        existing: { communities: locked.snmpCommunities ?? [], credentials: locked.snmpCredentials },
+        incoming,
+      }),
+      suppliedAnySecret: snmpPatchSuppliesSecret(incoming),
+      willHoldSecrets: profileWillHoldSnmpSecrets({ communities: updated.snmpCommunities ?? [], credentials: updated.snmpCredentials }),
+      actorUserId: auth.user.id,
+    });
 
     writeRouteAudit(c, {
       orgId: updated.orgId,
@@ -998,7 +1228,7 @@ discoveryRoutes.get(
         id: discoveryJobs.id,
         orgId: discoveryJobs.orgId,
         siteId: discoveryJobs.siteId,
-        profileId: discoveryJobs.profileId,
+        profileId: discoveryProfiles.id,
         profileName: discoveryProfiles.name,
         agentId: discoveryJobs.agentId,
         status: discoveryJobs.status,
@@ -1012,7 +1242,12 @@ discoveryRoutes.get(
         createdAt: discoveryJobs.createdAt
       })
       .from(discoveryJobs)
-      .leftJoin(discoveryProfiles, eq(discoveryJobs.profileId, discoveryProfiles.id))
+      // Profile details only while the profile is in the job's org and site.
+      .leftJoin(discoveryProfiles, and(
+        eq(discoveryJobs.profileId, discoveryProfiles.id),
+        eq(discoveryProfiles.orgId, discoveryJobs.orgId),
+        eq(discoveryProfiles.siteId, discoveryJobs.siteId),
+      ))
       .where(where)
       .orderBy(desc(discoveryJobs.createdAt));
 
@@ -1298,7 +1533,12 @@ discoveryRoutes.get(
         eq(discoveredAssets.siteId, devices.siteId),
       ))
       .leftJoin(discoveryJobs, eq(discoveredAssets.lastJobId, discoveryJobs.id))
-      .leftJoin(discoveryProfiles, eq(discoveryJobs.profileId, discoveryProfiles.id))
+      // Profile details only while the profile is in the asset's org and site.
+      .leftJoin(discoveryProfiles, and(
+        eq(discoveryJobs.profileId, discoveryProfiles.id),
+        eq(discoveryProfiles.orgId, discoveredAssets.orgId),
+        eq(discoveryProfiles.siteId, discoveredAssets.siteId),
+      ))
       .where(where)
       .orderBy(desc(discoveredAssets.lastSeenAt));
 
@@ -1326,6 +1566,7 @@ discoveryRoutes.get(
           model: maskOidShapedModel(a.model),
           nicVendor: nicVendorFromMac(a.macAddress),
           openPorts: a.openPorts,
+          osFingerprint: normalizeOsFingerprint(a.osFingerprint),
           snmpData: a.snmpData,
           responseTimeMs: a.responseTimeMs,
           linkedDeviceId: row.linkedDeviceId ?? null,
@@ -1418,10 +1659,16 @@ discoveryRoutes.get(
         eq(discoveredAssets.siteId, devices.siteId),
       ))
       .leftJoin(discoveryJobs, eq(discoveredAssets.lastJobId, discoveryJobs.id))
-      .leftJoin(discoveryProfiles, eq(discoveryJobs.profileId, discoveryProfiles.id))
+      // Profile details only while the profile is in the asset's org and site.
+      .leftJoin(discoveryProfiles, and(
+        eq(discoveryJobs.profileId, discoveryProfiles.id),
+        eq(discoveryProfiles.orgId, discoveredAssets.orgId),
+        eq(discoveryProfiles.siteId, discoveredAssets.siteId),
+      ))
       .leftJoin(bridgeDevices, and(
         eq(discoveryJobs.agentId, bridgeDevices.agentId),
         eq(bridgeDevices.orgId, discoveredAssets.orgId),
+        eq(bridgeDevices.siteId, discoveredAssets.siteId),
       ))
       .leftJoin(sites, eq(discoveredAssets.siteId, sites.id))
       .where(and(...conditions))
@@ -1464,7 +1711,7 @@ discoveryRoutes.get(
         model: maskOidShapedModel(a.model),
         nicVendor: nicVendorFromMac(a.macAddress),
         openPorts: a.openPorts,
-        osFingerprint: a.osFingerprint,
+        osFingerprint: normalizeOsFingerprint(a.osFingerprint),
         snmpData: a.snmpData,
         responseTimeMs: a.responseTimeMs,
         linkedDeviceId: row.linkedDeviceId ?? null,
@@ -1759,18 +2006,78 @@ discoveryRoutes.post(
       return c.json({ error: 'Device does not belong to the same site as this asset' }, 403);
     }
 
-    const [updated] = await db.update(discoveredAssets)
-      .set({
-        approvalStatus: 'approved',
-        linkedDeviceId: body.deviceId,
-        linkSource: 'manual',
-        // An explicit human link outranks a past unlink — resume auto-linking
-        // eligibility (spec §A2/A4).
-        autoLinkSuppressedAt: null,
-        updatedAt: new Date()
-      })
-      .where(eq(discoveredAssets.id, assetId))
-      .returning();
+    // One physical box has one authoritative placement (spec §5.1). When both the
+    // asset and the device already hold DIFFERENT placements, the operator must
+    // pick which values survive before the link can be made.
+    const placementConflict = await findLinkPlacementConflict(assetId, body.deviceId);
+    if (placementConflict) {
+      return c.json(
+        {
+          error: 'The asset and the device have different physical placements; resolve them before linking.',
+          code: 'PLACEMENT_CONFLICT',
+          conflict: placementConflict,
+        },
+        409,
+      );
+    }
+
+    // The link write and the placement reconciliation are one unit: a savepoint
+    // under the request transaction. A request handler that returns an error
+    // response still commits the ambient transaction, so a placement conflict
+    // that appears after the pre-check above (a concurrent placement edit) must
+    // throw out of THIS callback to roll the link back instead of committing it.
+    let linkResult: {
+      updated: typeof discoveredAssets.$inferSelect | undefined;
+      placementOutcome: Awaited<ReturnType<typeof reconcilePlacementOnLinkOrThrow>> | null;
+    };
+    try {
+      linkResult = await db.transaction(async (tx) => {
+        const [row] = await tx.update(discoveredAssets)
+          .set({
+            approvalStatus: 'approved',
+            linkedDeviceId: body.deviceId,
+            linkSource: 'manual',
+            // An explicit human link outranks a past unlink — resume auto-linking
+            // eligibility (spec §A2/A4).
+            autoLinkSuppressedAt: null,
+            updatedAt: new Date()
+          })
+          .where(eq(discoveredAssets.id, assetId))
+          .returning();
+        if (!row) return { updated: undefined, placementOutcome: null };
+        const outcome = await reconcilePlacementOnLinkOrThrow({
+          discoveredAssetId: assetId,
+          deviceId: body.deviceId,
+          mode: 'manual',
+          executor: tx,
+        });
+        return { updated: row, placementOutcome: outcome };
+      });
+    } catch (err) {
+      if (err instanceof PlacementLinkConflictError) {
+        return c.json(
+          {
+            error: 'The asset and the device have different physical placements; resolve them before linking.',
+            code: 'PLACEMENT_CONFLICT',
+            conflict: err.conflict,
+          },
+          409,
+        );
+      }
+      if (err instanceof PlacementConcurrentUpdateError) {
+        // A concurrent placement PUT committed first (unique index on the
+        // device's placement). The link tx rolled back; nothing was written.
+        return c.json(
+          {
+            error: 'The device placement was changed by a concurrent update; reload and try again.',
+            code: 'PLACEMENT_CONCURRENT_UPDATE',
+          },
+          409,
+        );
+      }
+      throw err;
+    }
+    const { updated, placementOutcome } = linkResult;
 
     // 0-row write despite the prior access-checked SELECT => RLS rejection or a
     // race. Surface it rather than returning 200 + null (a silent failure).
@@ -1784,7 +2091,7 @@ discoveryRoutes.post(
       resourceType: 'discovered_asset',
       resourceId: updated.id,
       resourceName: updated.hostname ?? updated.ipAddress ?? undefined,
-      details: { linkedDeviceId: body.deviceId }
+      details: { linkedDeviceId: body.deviceId, placement: placementOutcome }
     });
 
     return c.json(updated);

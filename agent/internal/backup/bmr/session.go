@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,22 +18,22 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/httputil"
+	"github.com/breeze-rmm/agent/pkg/httpguard"
 )
 
 // newHTTPClient backs every core BMR trust-boundary request (authenticate,
 // exchange, progress, completion) — see certpin.go. VerifyPeerCertificate
 // runs alongside (never instead of) Go's normal certificate-chain
 // validation, so with no pin configured this is exactly the client that
-// existed before certificate pinning did.
+// existed before certificate pinning did. These requests carry the recovery
+// code or token in their bodies, so redirects follow the shared
+// credentialed-request policy.
 var newHTTPClient = func() *http.Client {
-	return &http.Client{
-		Timeout: 30 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				VerifyPeerCertificate: verifyPinnedServerCert,
-			},
+	return httpguard.NewClient(&http.Transport{
+		TLSClientConfig: &tls.Config{
+			VerifyPeerCertificate: verifyPinnedServerCert,
 		},
-	}
+	}, 30*time.Second)
 }
 
 var runRecovery = RunRecoveryContext
@@ -80,7 +80,9 @@ func RunRecoveryWithTokenContext(ctx context.Context, cfg RecoveryConfig) (*Reco
 
 	var provider providers.BackupProvider
 	if bootstrap.Download != nil {
-		provider = newRecoveryDownloadProvider(ctx, cfg.ServerURL, cfg.RecoveryToken, bootstrap.Download)
+		downloadProvider := newRecoveryDownloadProvider(ctx, cfg.ServerURL, cfg.RecoveryToken, bootstrap.Download)
+		downloadProvider.setSessionRenewal(bootstrap.SessionRenewal)
+		provider = downloadProvider
 	} else {
 		provider, err = providerFromAuthenticatedConfig(authConfig)
 		if err != nil {
@@ -98,8 +100,25 @@ func RunRecoveryWithTokenContext(ctx context.Context, cfg RecoveryConfig) (*Reco
 	} else if bootstrap.SnapshotID != "" {
 		effectiveCfg.SnapshotID = bootstrap.SnapshotID
 	}
-	if len(effectiveCfg.TargetPaths) == 0 {
-		effectiveCfg.TargetPaths = targetPathsFromConfig(bootstrap.TargetConfig)
+	// Mappings given on the command line (or in the bmr_recover payload)
+	// replace the token's; otherwise the token's are used, and a token
+	// whose targetPaths has a shape this helper cannot read refuses the
+	// recovery before anything is downloaded (#12650).
+	var tokenPathsNotUsed string
+	tokenPaths, tokenPathsErr := targetPathsFromConfig(bootstrap.TargetConfig)
+	switch {
+	case len(effectiveCfg.TargetPaths) == 0 && tokenPathsErr != nil:
+		result.Error = fmt.Sprintf("recovery token target configuration refused: %s", tokenPathsErr.Error())
+		return completeAndReturn(tokenPathsErr)
+	case len(effectiveCfg.TargetPaths) == 0:
+		effectiveCfg.TargetPaths = tokenPaths
+	case tokenPathsErr != nil:
+		tokenPathsNotUsed = fmt.Sprintf("the recovery token's targetPaths could not be read (%s) and were not used; this run's own path mappings were used instead", tokenPathsErr.Error())
+	case len(tokenPaths) > 0:
+		tokenPathsNotUsed = "the recovery token's targetPaths were not used; this run's own path mappings replace them"
+	}
+	if tokenPathsNotUsed != "" {
+		slog.Warn("bmr: " + tokenPathsNotUsed)
 	}
 	if bootstrap.Snapshot != nil {
 		effectiveCfg.ExpectSystemState = SnapshotExpectsSystemState(bootstrap.Snapshot)
@@ -123,6 +142,10 @@ func RunRecoveryWithTokenContext(ctx context.Context, cfg RecoveryConfig) (*Reco
 	runResult, runErr := runRecovery(ctx, effectiveCfg, provider)
 	if runResult != nil {
 		result = runResult
+	}
+	if tokenPathsNotUsed != "" {
+		// First, so a bounded warnings list never drops this run-level note.
+		result.Warnings = append([]string{tokenPathsNotUsed}, result.Warnings...)
 	}
 	return completeAndReturn(runErr)
 }
@@ -311,7 +334,9 @@ func NewRecoveryProvider(ctx context.Context, serverURL, token string, bs *Boots
 	if bs == nil || bs.Download == nil {
 		return nil, fmt.Errorf("bmr: bootstrap has no download descriptor")
 	}
-	return newRecoveryDownloadProvider(ctx, serverURL, token, bs.Download), nil
+	p := newRecoveryDownloadProvider(ctx, serverURL, token, bs.Download)
+	p.setSessionRenewal(bs.SessionRenewal)
+	return p, nil
 }
 
 // authenticateStatusError is a non-2xx answer from /bmr/recover/authenticate,
@@ -338,10 +363,24 @@ type authenticateRequest struct {
 	Capabilities []string `json:"capabilities,omitempty"`
 	// IntegrityProtocolVersion: see exchangeCodeRequest.
 	IntegrityProtocolVersion int `json:"integrityProtocolVersion"`
+	// SessionRenewal: see BootstrapResponse.SessionRenewal. Omitted on a
+	// first sign-in.
+	SessionRenewal string `json:"sessionRenewal,omitempty"`
 }
 
 func authenticateRecoverySessionContext(ctx context.Context, serverURL, token string) (*BootstrapResponse, error) {
-	payload, err := json.Marshal(authenticateRequest{Token: token, Capabilities: ClientCapabilities(), IntegrityProtocolVersion: integrity.ProtocolVersion})
+	return authenticateRecoverySessionRenewal(ctx, serverURL, token, "")
+}
+
+// authenticateRecoverySessionRenewal is authenticate carrying the session
+// renewal credential a previous sign-in returned ("" for none).
+func authenticateRecoverySessionRenewal(ctx context.Context, serverURL, token, sessionRenewal string) (*BootstrapResponse, error) {
+	payload, err := json.Marshal(authenticateRequest{
+		Token:                    token,
+		Capabilities:             ClientCapabilities(),
+		IntegrityProtocolVersion: integrity.ProtocolVersion,
+		SessionRenewal:           sessionRenewal,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("bmr: marshal authenticate request: %w", err)
 	}
@@ -445,15 +484,12 @@ func providerFromAuthenticatedConfig(targetConfig map[string]any) (providers.Bac
 			provider = "local"
 		case details["bucket"] != nil || details["bucketName"] != nil:
 			provider = "s3"
-		case details["container"] != nil || details["containerName"] != nil:
-			provider = "azure_blob"
-		case details["credentialsJson"] != nil || details["credentials"] != nil:
-			provider = "google_cloud"
-		case details["appKey"] != nil || details["applicationKey"] != nil || details["keyId"] != nil || details["keyID"] != nil:
-			provider = "backblaze"
 		}
 	}
 
+	// A backup destination is a local path or S3-compatible storage
+	// (Backblaze B2 and other S3-compatible services go through "s3" with an
+	// endpoint). Any other provider name is refused here.
 	switch provider {
 	case "local":
 		basePath := firstString(details["path"], details["basePath"])
@@ -472,59 +508,70 @@ func providerFromAuthenticatedConfig(targetConfig map[string]any) (providers.Bac
 			return nil, fmt.Errorf("s3 bucket and region are required")
 		}
 		return providers.NewS3ProviderWithEndpoint(bucket, region, endpoint, accessKey, secretKey, sessionToken), nil
-	case "azure_blob", "azure":
-		accountName := firstString(details["accountName"], details["account"])
-		accountKey := firstString(details["accountKey"], details["key"])
-		container := firstString(details["container"], details["containerName"])
-		return providers.NewAzureProvider(accountName, accountKey, container)
-	case "google_cloud", "gcs":
-		bucket := firstString(details["bucket"], details["bucketName"])
-		credentialsJSON, err := bytesFromConfig(details["credentialsJson"], details["credentials"])
-		if err != nil {
-			return nil, err
-		}
-		return providers.NewGCSProvider(bucket, credentialsJSON)
-	case "backblaze", "b2":
-		keyID := firstString(details["keyId"], details["keyID"])
-		appKey := firstString(details["applicationKey"], details["appKey"])
-		bucket := firstString(details["bucket"], details["bucketName"])
-		return providers.NewB2Provider(keyID, appKey, bucket)
 	default:
 		return nil, fmt.Errorf("unsupported backup provider %q", provider)
 	}
 }
 
-func targetPathsFromConfig(targetConfig map[string]any) map[string]string {
-	extract := func(raw any) map[string]string {
+// targetPathsFromConfig reads the recovery token's targetPaths: an object
+// mapping original paths to targets ({"/home": "/restore/home"}), at the top
+// level of targetConfig or under providerConfig (top level wins when it has
+// any). Absent or null means no mappings. Any other shape — a list, a
+// string, a non-string or empty target — is an error (#12650): helpers
+// before it ignored such a value and restored everything in place.
+func targetPathsFromConfig(targetConfig map[string]any) (map[string]string, error) {
+	extract := func(where string, raw any) (map[string]string, error) {
+		if raw == nil {
+			return nil, nil
+		}
 		record, ok := raw.(map[string]any)
 		if !ok {
-			return nil
+			return nil, fmt.Errorf("bmr: %s must be an object mapping original paths to target paths, such as {\"/home\": \"/restore/home\"}; got %s", where, jsonKind(raw))
 		}
 		paths := make(map[string]string, len(record))
 		for key, value := range record {
-			if target, ok := value.(string); ok && target != "" {
-				paths[key] = target
+			target, isString := value.(string)
+			if strings.TrimSpace(key) == "" || !isString || strings.TrimSpace(target) == "" {
+				return nil, fmt.Errorf("bmr: %s entry %q must map a non-empty original path to a non-empty target path string", where, key)
 			}
+			paths[key] = target
 		}
 		if len(paths) == 0 {
-			return nil
+			return nil, nil
 		}
-		return paths
+		return paths, nil
 	}
 
-	if raw, ok := targetConfig["targetPaths"]; ok && raw != nil {
-		if paths := extract(raw); len(paths) > 0 {
-			return paths
+	top, err := extract("targetConfig.targetPaths", targetConfig["targetPaths"])
+	if err != nil {
+		return nil, err
+	}
+	var nested map[string]string
+	if providerConfig, ok := targetConfig["providerConfig"].(map[string]any); ok {
+		if nested, err = extract("targetConfig.providerConfig.targetPaths", providerConfig["targetPaths"]); err != nil {
+			return nil, err
 		}
 	}
-	if raw, ok := targetConfig["providerConfig"]; ok && raw != nil {
-		if nested, ok := raw.(map[string]any); ok {
-			if paths := extract(nested["targetPaths"]); len(paths) > 0 {
-				return paths
-			}
-		}
+	if len(top) > 0 {
+		return top, nil
 	}
-	return nil
+	return nested, nil
+}
+
+// jsonKind names the JSON type of a decoded value for an error message.
+func jsonKind(v any) string {
+	switch v.(type) {
+	case []any:
+		return "a list"
+	case string:
+		return "a string"
+	case float64, json.Number:
+		return "a number"
+	case bool:
+		return "a boolean"
+	default:
+		return fmt.Sprintf("%T", v)
+	}
 }
 
 func firstString(values ...any) string {
@@ -534,31 +581,4 @@ func firstString(values ...any) string {
 		}
 	}
 	return ""
-}
-
-func bytesFromConfig(values ...any) ([]byte, error) {
-	for _, value := range values {
-		switch typed := value.(type) {
-		case string:
-			if strings.TrimSpace(typed) == "" {
-				continue
-			}
-			trimmed := strings.TrimSpace(typed)
-			if json.Valid([]byte(trimmed)) {
-				return []byte(trimmed), nil
-			}
-			decoded, err := base64.StdEncoding.DecodeString(trimmed)
-			if err != nil {
-				return nil, fmt.Errorf("invalid encoded credentials payload")
-			}
-			return decoded, nil
-		case map[string]any:
-			data, err := json.Marshal(typed)
-			if err != nil {
-				return nil, fmt.Errorf("invalid encoded credentials payload: %w", err)
-			}
-			return data, nil
-		}
-	}
-	return nil, nil
 }

@@ -59,9 +59,17 @@ import { getBullMQConnection } from '../services/redis';
 import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import { executeOrgMerge, type ExecuteOrgMergeInput, type OrgMergeResult } from '../services/orgMerge';
 import { enqueueTenantErasure } from './tenantErasure';
+import {
+  claimOrgJobRequest,
+  closeOrgJobRequest,
+  ensureSystemErasureRequest,
+  requesterEmail,
+} from '../services/orgJobRequests';
+import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
 import { createAuditLog, type CreateAuditLogParams } from '../services/auditService';
 import { removeOrgFromPartnerOrder } from '../services/orgOrdering';
 import { resolveMergePerformerRefusal } from '../services/orgMergePerformerAuthority';
+import { EVIDENCE_HOLD_DEFERRED_ACTION, findEvidenceHold } from '../services/orgEvidenceHold';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'org-merge';
@@ -71,7 +79,14 @@ export interface OrgMergeJobPayload {
   loserOrgId: string;
   survivorOrgId: string;
   partnerId: string;
-  performedBy: string;
+  /**
+   * The `org_job_requests` row the merge route wrote. The worker claims it
+   * for exactly this pair and partner before anything is fenced, and takes
+   * the performer from it. A job without one is refused.
+   */
+  requestId?: string;
+  /** Display only. Never read for authorization or attribution. */
+  performedBy?: string;
   performedByEmail?: string;
 }
 
@@ -142,45 +157,155 @@ export async function processOrgMergeJob(job: Pick<Job<OrgMergeJobPayload>, 'nam
     console.warn(`[OrgMerge] Ignoring unknown job name: ${job.name}`);
     return { skipped: true };
   }
-  const { loserOrgId, survivorOrgId, partnerId, performedBy, performedByEmail } = job.data;
-  const input: ExecuteOrgMergeInput = { loserOrgId, survivorOrgId, partnerId, performedBy, performedByEmail };
+  const { loserOrgId, survivorOrgId, partnerId, requestId } = job.data;
+  const jobId = job.id ?? `org-merge-${loserOrgId}`;
 
-  // The route authorized the requester when it enqueued this job; the job
-  // may run later. Re-check the stored performer against live rows (still
-  // active, still in this partner or a platform admin, still holding
-  // organizations:write over both orgs) before anything is fenced. A
-  // lookup failure throws out of here with nothing touched. A refusal is
-  // terminal: re-running the job cannot make the performer qualify again.
-  const refusal = await runOutsideDbContext(() =>
-    withSystemDbAccessContext(() => resolveMergePerformerRefusal(input)),
-  );
-  if (refusal) {
+  // The payload is not authority. The merge route recorded the request
+  // (pair, partner, requester, typed name) after its checks; claim that row
+  // for exactly this pair and partner before anything else. A retry of this
+  // same job re-uses its claim; no other job can. A job without a claimable
+  // row — including one queued before request rows existed — is refused with
+  // nothing touched; the requester re-submits the merge.
+  const claim = requestId
+    ? await claimOrgJobRequest({
+      requestId,
+      kind: 'org_merge',
+      subjectOrgId: loserOrgId,
+      survivorOrgId,
+      subjectPartnerId: partnerId,
+      jobId,
+    })
+    : ({ ok: false, reason: 'not_claimable' } as const);
+  if (!claim.ok || !claim.request.requestedBy) {
+    const reason = requestId ? 'request_not_claimable' : 'request_missing';
+    // A merge row always names its requester (table check); should one ever
+    // claim without it, close it rather than leave it claimable by this job.
+    if (claim.ok) {
+      await closeOrgJobRequest(claim.request.id, jobId, 'refused', 'request_missing_requester').catch((closeErr) => {
+        console.error(`[OrgMerge] closing request ${claim.request.id} failed`, closeErr);
+        captureException(closeErr);
+      });
+    }
     await writeAudit({
       orgId: null,
-      actorType: 'user',
-      actorId: performedBy,
-      actorEmail: performedByEmail,
+      actorType: 'system',
+      actorId: ANONYMOUS_ACTOR_ID,
       action: 'org.merge.failed',
       resourceType: 'organization',
       resourceId: loserOrgId,
-      details: {
-        survivorOrgId,
-        reason: 'performer_no_longer_authorized',
-        performerCheck: refusal,
-      },
+      details: { survivorOrgId, reason, jobId, requestId: requestId ?? null },
       result: 'failure',
     });
     throw new UnrecoverableError(
-      `Organization merge not run: the requesting user is no longer authorized to merge these organizations (${refusal})`,
+      `Organization merge not run: no claimable merge request record for this job (${reason})`,
     );
   }
+  const request = claim.request;
+  const performedBy: string = claim.request.requestedBy;
 
-  // Phase B. A throw here propagates untouched — see the failure-mode
-  // note in the module docstring. Nothing below this line may run for a
-  // merge that did not commit.
-  const result: OrgMergeResult = await executeOrgMerge(input);
+  // Every way this job ends after the claim closes the request with an
+  // outcome, so the same job id can never claim it again: a merge refused or
+  // failed here needs a new request (and a new second factor and typed name at
+  // the route). A worker that dies mid-run leaves the row claimed; the
+  // stalled-job re-run re-uses the claim within the claim window
+  // (services/orgJobRequests.ts). The merge itself is one transaction, so a
+  // re-run after a crash starts from an unmerged pair.
+  let closed = false;
+  const close = async (outcome: 'completed' | 'refused' | 'failed', reason: string | null = null) => {
+    closed = true;
+    if (outcome === 'failed') {
+      // The one error-level line for a request that died after its claim.
+      // The job also fails, so the worker's failed-job report fires too.
+      console.error(`[OrgMerge] request ${request.id} closed failed (${reason ?? 'unknown'}) for ${loserOrgId} into ${survivorOrgId}, job ${jobId}; asking again needs a new request`);
+    }
+    try {
+      await closeOrgJobRequest(request.id, jobId, outcome, reason);
+    } catch (closeErr) {
+      console.error(`[OrgMerge] closing request ${request.id} as ${outcome} failed; the claim window still bounds it`, closeErr);
+      captureException(closeErr);
+    }
+  };
 
-  // Phase C — dispose.
+  let input: ExecuteOrgMergeInput;
+  let result: OrgMergeResult;
+  // Which step a failure happened in, recorded on the closed request. The
+  // merge itself is one transaction: a failure at `merge` rolled it back.
+  let step: 'requester_read' | 'performer_check' | 'merge' = 'requester_read';
+  try {
+    const performedByEmail = (await requesterEmail(performedBy)) ?? undefined;
+    input = { loserOrgId, survivorOrgId, partnerId, performedBy, performedByEmail };
+
+    // The route authorized the requester when it enqueued this job; the job
+    // may run later. Re-check the stored performer against live rows (still
+    // active, still in this partner or a platform admin, still holding
+    // organizations:write over both orgs) before anything is fenced. A
+    // lookup failure throws out of here with nothing touched. A refusal is
+    // terminal: re-running the job cannot make the performer qualify again.
+    step = 'performer_check';
+    const refusal = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(() => resolveMergePerformerRefusal(input)),
+    );
+    if (refusal) {
+      await writeAudit({
+        orgId: null,
+        actorType: 'user',
+        actorId: performedBy,
+        actorEmail: performedByEmail,
+        action: 'org.merge.failed',
+        resourceType: 'organization',
+        resourceId: loserOrgId,
+        details: {
+          survivorOrgId,
+          requestId: request.id,
+          reason: 'performer_no_longer_authorized',
+          performerCheck: refusal,
+        },
+        result: 'failure',
+      });
+      await close('refused', 'performer_no_longer_authorized');
+      throw new UnrecoverableError(
+        `Organization merge not run: the requesting user is no longer authorized to merge these organizations (${refusal})`,
+      );
+    }
+
+    // Phase B. A throw here propagates untouched — see the failure-mode
+    // note in the module docstring. Nothing below this line may run for a
+    // merge that did not commit.
+    step = 'merge';
+    result = await executeOrgMerge(input);
+  } catch (err) {
+    if (!closed) await close('failed', `merge_error:${step}`);
+    throw err;
+  }
+
+  // The merge committed: the request is done. Phase C (the erasure hand-off
+  // of the merged-away shell) has its own request row and its own recovery
+  // in the offboarding sweeper, so a Phase C failure does not reopen this one.
+  await close('completed');
+  await runMergePhaseC(input, result);
+
+  return { ...result, jobId: job.id };
+}
+
+/**
+ * Phase C — dispose. Runs only after `executeOrgMerge` committed Phase B.
+ *
+ * Exported as the engine test hook for PAM ownership epochs W5 (#8207): until
+ * W6 the `blocks-merge` refusal keeps Phase B from ever committing a merge
+ * whose loser owns `pam_actuations`/`pam_actuation_results`, so the
+ * evidence-hold tests build the
+ * post-Phase-B state by hand and drive this directly.
+ *
+ * Every loser is handed to erasure. A loser kept as an evidence-hold shell is
+ * erased SCOPED by `cascadeDeleteOrg` itself (#8746): its PAM evidence and its
+ * organizations row stay, everything else goes. The deferral of the evidence
+ * is audited here (`tenant.erasure.deferred_evidence_hold`, org-less). The
+ * hold is re-read from the database only to word the audit: the scoping is
+ * decided by `cascadeDeleteOrg`'s own read, so no `result` built by another
+ * path can talk erasure out of it.
+ */
+export async function runMergePhaseC(input: ExecuteOrgMergeInput, result: OrgMergeResult): Promise<void> {
+  const { loserOrgId, survivorOrgId, partnerId, performedBy, performedByEmail } = input;
   await writeAudit({
     orgId: null,
     actorType: 'user',
@@ -198,7 +323,40 @@ export async function processOrgMergeJob(job: Pick<Job<OrgMergeJobPayload>, 'nam
     result: 'success',
   });
 
-  const erasureJob = await enqueueTenantErasure({ orgId: loserOrgId, performedBy, performedByEmail });
+  const hold = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() => findEvidenceHold(loserOrgId)),
+  );
+  // Enqueue first: both audits below claim the erasure is under way. The
+  // merge has committed and the loser is now a stamped shell in the database;
+  // record the erasure request for it (attributed to the merge's requester)
+  // and hand the erasure job only that record.
+  const erasureRequest = await ensureSystemErasureRequest(loserOrgId, 'merge_shell', performedBy);
+  const erasureJob = await enqueueTenantErasure({
+    orgId: loserOrgId,
+    requestId: erasureRequest.id,
+    performedBy,
+    performedByEmail,
+  });
+
+  if (hold) {
+    await writeAudit({
+      orgId: null,
+      actorType: 'user',
+      actorId: performedBy,
+      actorEmail: performedByEmail,
+      action: EVIDENCE_HOLD_DEFERRED_ACTION,
+      resourceType: 'organization',
+      resourceId: loserOrgId,
+      details: {
+        stage: 'merge_phase_c',
+        survivorOrgId: hold.survivorOrgId,
+        mergeEventId: hold.mergeEventId,
+        holdReason: hold.reason,
+        note: 'the merged-away organization still owns privileged-access evidence; erasure removes everything else now, and the evidence and the (deleted, non-operational) organization row are erased with the surviving organization or once retention empties the evidence',
+      },
+      result: 'success',
+    });
+  }
 
   await writeAudit({
     orgId: null,
@@ -208,7 +366,7 @@ export async function processOrgMergeJob(job: Pick<Job<OrgMergeJobPayload>, 'nam
     action: 'org.merge.erasure_enqueued',
     resourceType: 'organization',
     resourceId: loserOrgId,
-    details: { erasureJobId: erasureJob.id },
+    details: { erasureJobId: erasureJob.id, ...(hold ? { evidenceHoldScoped: true } : {}) },
     result: 'success',
   });
 
@@ -222,8 +380,6 @@ export async function processOrgMergeJob(job: Pick<Job<OrgMergeJobPayload>, 'nam
       err,
     );
   }
-
-  return { ...result, jobId: job.id };
 }
 
 export function createOrgMergeWorker(): Worker {

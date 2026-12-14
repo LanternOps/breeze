@@ -3,7 +3,8 @@
     "errors": {
       "fetch": "Impossibile recuperare l'automazione",
       "generic": "Si è verificato un errore",
-      "save": "Impossibile salvare l'automazione"
+      "save": "Impossibile salvare l'automazione",
+      "invalidTarget": "La destinazione dei dispositivi non è valida: {{detail}}"
     },
     "loading": "Caricamento automazione...",
     "breadcrumb": {
@@ -84,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Dispositivo online",
       "deviceOffline": "Dispositivo offline",
+      "deviceEnrolled": "Dispositivo registrato",
       "alertTriggered": "Avviso attivato",
       "alertResolved": "Avviso risolto",
       "scriptCompleted": "Script completato",
@@ -210,7 +212,9 @@
     },
     "empty": {
       "noActions": "Nessuna azione definita. Fai clic su \"Aggiungi azione\" per crearne una."
-    }
+    },
+    "partnerTargetBlocked": "Questa automazione a livello di partner ha come destinazione dispositivi specifici o gruppi di dispositivi di un'organizzazione, il che non è supportato. Rimuovili o cambia la destinazione in Tutti i dispositivi, nei gruppi di dispositivi del partner o in un filtro avanzato prima di salvare.",
+    "groupsTargetEmpty": "Seleziona almeno un gruppo di dispositivi o cambia la destinazione in Tutti i dispositivi o in un filtro avanzato prima di salvare."
   },
   "automationList": {
     "elevated": "Privilegi elevati",
@@ -259,7 +263,8 @@
       "running": "In esecuzione",
       "success": "Completata",
       "failed": "Non riuscita",
-      "partial": "Parziale"
+      "partial": "Parziale",
+      "skipped": "Saltata"
     }
   },
   "automationRunHistory": {
@@ -296,7 +301,8 @@
       "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
       "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
       "cancelRunSuccess_one": "Annullato — {{count}} esecuzione interrotta.",
-      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte."
+      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte.",
+      "loadMore": "Carica altro"
     },
     "timestamps": {
       "started": "Avviata: {{date}}",
@@ -345,8 +351,21 @@
       "truncated": "Output troncato: il testo completo non è mostrato in questa vista."
     },
     "errors": {
-      "cancelRun": "Impossibile annullare l'esecuzione."
-    }
+      "cancelRun": "Impossibile annullare l'esecuzione.",
+      "load": "Impossibile caricare la cronologia delle esecuzioni.",
+      "forbidden": "Non hai l'autorizzazione per visualizzare la cronologia delle esecuzioni."
+    },
+    "skipReason": {
+      "no_target_devices": "Nessun dispositivo era destinatario.",
+      "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
+      "policy_inactive": "Il criterio di configurazione non è attivo.",
+      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione."
+    },
+    "notAdmitted_one": "{{count}} proposta non ammessa",
+    "notAdmitted_other": "{{count}} proposte non ammesse",
+    "summaryMore": "Esecuzioni mostrate: {{shown}}. Sono disponibili esecuzioni precedenti.",
+    "loading": "Caricamento…",
+    "noMatch": "Nessuna esecuzione caricata ha questo stato."
   },
   "automationsPage": {
     "fallback": {
@@ -381,297 +400,11 @@
       "event-rules": "Flussi degli avvisi"
     }
   },
-  "complianceDashboard": {
-    "relativeTime": {
-      "justNow": "Adesso",
-      "minutesAgo": "{{count}} min fa",
-      "hoursAgo": "{{count}} h fa",
-      "daysAgo": "{{count}} g fa"
-    },
-    "noData": "Nessun dato",
-    "status": {
-      "compliant": "Conforme",
-      "nonCompliant": "Non conforme",
-      "unknown": "Sconosciuto"
-    },
-    "trend": {
-      "notEnoughData": "Dati insufficienti per la tendenza",
-      "noChange": "Nessuna variazione",
-      "vsLastPeriod": "rispetto al periodo precedente"
-    },
-    "overview": {
-      "overall": "Conformità complessiva",
-      "deviceRatio": "{{compliant}} di {{total}} dispositivi",
-      "passingAllPolicies": "dispositivi conformi a tutti i criteri",
-      "withViolations": "dispositivi con violazioni",
-      "pendingEvaluation": "dispositivi in attesa di valutazione"
-    },
-    "sections": {
-      "byStatus": "Conformità per stato",
-      "trend": "Tendenza conformità",
-      "policyBreakdown": "Dettaglio criteri",
-      "nonCompliantDevices": "Dispositivi non conformi"
-    },
-    "legend": {
-      "compliant": "Conforme ({{count}})",
-      "nonCompliant": "Non conforme ({{count}})",
-      "unknown": "Sconosciuto ({{count}})"
-    },
-    "empty": {
-      "noPolicies": "Nessun criterio configurato",
-      "allCompliant": "Tutti i dispositivi sono conformi!",
-      "noMatchingDevices": "Nessun dispositivo corrispondente trovato."
-    },
-    "policyComplianceRatio": "{{compliant}} / {{total}} conformi",
-    "searchDevices": "Cerca dispositivi...",
-    "violationCount": "{{count}} violazione",
-    "moreViolations": "+{{count}} altre violazioni",
-    "lastChecked": "Ultimo controllo: {{date}}",
-    "pagination": {
-      "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
-      "page": "Pagina {{page}} di {{total}}"
-    }
-  },
-  "compliancePage": {
-    "errors": {
-      "fetch": "Impossibile recuperare i dati di conformità",
-      "generic": "Si è verificato un errore"
-    },
-    "loading": "Caricamento dati di conformità...",
-    "backToPolicies": "Torna ai criteri",
-    "policyTitle": "Conformità: {{policy}}",
-    "policyFallback": "Criterio",
-    "title": "Dashboard conformità",
-    "description": {
-      "policy": "Visualizza lo stato di conformità per questo criterio.",
-      "overview": "Panoramica della conformità ai criteri su tutti i dispositivi."
-    }
-  },
-  "policiesPage": {
-    "errors": {
-      "fetch": "Impossibile recuperare i criteri",
-      "generic": "Si è verificato un errore",
-      "enable": "Impossibile abilitare il criterio",
-      "disable": "Impossibile disabilitare il criterio",
-      "delete": "Impossibile eliminare il criterio"
-    },
-    "loading": "Caricamento criteri...",
-    "title": "Criteri",
-    "description": "Definisci e applica criteri di conformità su tutti i dispositivi.",
-    "actions": {
-      "complianceDashboard": "Dashboard conformità",
-      "new": "Nuovo criterio",
-      "deleting": "Eliminazione..."
-    },
-    "stats": {
-      "activePolicies": "Criteri attivi",
-      "overallCompliance": "Conformità complessiva",
-      "devicesMonitored": "Dispositivi monitorati"
-    },
-    "deleteDialog": {
-      "title": "Elimina criterio",
-      "confirmPrefix": "Vuoi davvero eliminare",
-      "confirmSuffix": "Questa azione non può essere annullata."
-    }
-  },
-  "policyEditPage": {
-    "errors": {
-      "fetch": "Impossibile recuperare il criterio",
-      "generic": "Si è verificato un errore",
-      "save": "Impossibile salvare il criterio"
-    },
-    "loading": "Caricamento criterio...",
-    "breadcrumb": {
-      "policies": "Criteri",
-      "new": "Nuovo criterio",
-      "edit": "Modifica criterio"
-    },
-    "title": {
-      "create": "Crea criterio",
-      "edit": "Modifica criterio"
-    },
-    "description": {
-      "create": "Definisci regole di conformità e comportamento di applicazione.",
-      "edit": "Modifica la configurazione del criterio."
-    },
-    "actions": {
-      "create": "Crea criterio",
-      "saveChanges": "Salva modifiche",
-      "backToPolicies": "Torna ai criteri"
-    }
-  },
-  "policyForm": {
-    "validation": {
-      "softwareNameRequired": "Il nome del software è obbligatorio",
-      "versionRequired": "La versione è obbligatoria per gli operatori esatto/minimo/massimo",
-      "diskSpacePositive": "Lo spazio libero minimo deve essere maggiore di 0",
-      "registryPathRequired": "Il percorso del Registro di sistema è obbligatorio",
-      "registryValueRequired": "Il nome del valore del Registro di sistema è obbligatorio",
-      "configPathRequired": "Il percorso del file di configurazione è obbligatorio",
-      "configKeyRequired": "La chiave di configurazione è obbligatoria",
-      "nameRequired": "Il nome del criterio è obbligatorio",
-      "ruleRequired": "È richiesta almeno una regola",
-      "minimumInterval": "L'intervallo minimo è 5 minuti",
-      "maximumInterval": "L'intervallo massimo è 24 ore"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Monitora",
-        "description": "Traccia lo stato di conformità senza intervenire. Ideale per l'introduzione iniziale dei criteri."
-      },
-      "warn": {
-        "label": "Avvisa",
-        "description": "Genera avvisi quando vengono rilevate violazioni. Notifica gli amministratori ma non esegue correzioni automatiche."
-      },
-      "enforce": {
-        "label": "Applica",
-        "description": "Esegue automaticamente script di correzione quando vengono rilevate violazioni. Usare con cautela."
-      }
-    },
-    "ruleTypes": {
-      "requiredSoftware": "Software richiesto",
-      "prohibitedSoftware": "Software vietato",
-      "minimumDiskSpace": "Spazio disco minimo",
-      "osVersion": "Requisito versione OS",
-      "registryCheck": "Controllo Registro di sistema (Windows)",
-      "configFileCheck": "Controllo file di configurazione"
-    },
-    "targetTypes": {
-      "allDevices": "Tutti i dispositivi",
-      "specificSites": "Siti specifici",
-      "specificGroups": "Gruppi specifici",
-      "specificTags": "Tag specifici"
-    },
-    "versionOperators": {
-      "any": "Qualsiasi versione",
-      "exact": "Versione esatta",
-      "minimum": "Versione minima",
-      "maximum": "Versione massima"
-    },
-    "osTypes": {
-      "any": "Qualsiasi OS",
-      "windows": "Windows",
-      "macos": "macOS",
-      "linux": "Linux"
-    },
-    "actions": {
-      "savePolicy": "Salva criterio",
-      "addRule": "Aggiungi regola",
-      "removeRule": "Rimuovi regola"
-    },
-    "fields": {
-      "name": "Nome criterio",
-      "targetType": "Tipo di target",
-      "softwareName": "Nome software",
-      "versionCheck": "Controllo versione",
-      "version": "Versione",
-      "minimumFreeSpace": "Spazio libero minimo (GB)",
-      "diskPath": "Disco/percorso (facoltativo)",
-      "operatingSystem": "Sistema operativo",
-      "minimumVersion": "Versione minima",
-      "registryPath": "Percorso Registro di sistema",
-      "valueName": "Nome valore",
-      "expectedValue": "Valore previsto",
-      "configFilePath": "Percorso file di configurazione",
-      "configKey": "Chiave di configurazione",
-      "remediationScript": "Script di correzione",
-      "evaluateEvery": "Valuta ogni",
-      "ruleType": "Tipo di regola"
-    },
-    "placeholders": {
-      "name": "Criterio baseline di sicurezza",
-      "description": "Descrivi cosa applica questo criterio...",
-      "softwareNameRequired": "es. Google Chrome",
-      "version": "Versione",
-      "softwareNameProhibited": "es. BitTorrent",
-      "diskPath": "C: o /home",
-      "minimumVersion": "es. 10.0 o 22.04",
-      "registryPath": "HKLM\\SOFTWARE\\Policies\\...",
-      "remediationScript": "Seleziona uno script di correzione..."
-    },
-    "sections": {
-      "targetDevices": "Dispositivi target",
-      "targetDevicesDescription": "Seleziona i dispositivi a cui si applica questo criterio",
-      "rules": "Regole del criterio",
-      "rulesDescription": "Definisci cosa controlla questo criterio",
-      "enforcement": "Livello di applicazione",
-      "enforcementDescription": "Scegli come gestire le violazioni",
-      "checkInterval": "Intervallo di controllo"
-    },
-    "selectTargets": "Seleziona {{target}}",
-    "targetLabels": {
-      "sites": "Siti",
-      "groups": "Gruppi",
-      "tags": "Tag",
-      "sitesLower": "siti",
-      "groupsLower": "gruppi",
-      "tagsLower": "tag"
-    },
-    "empty": {
-      "noTargets": "Nessun {{target}} disponibile.",
-      "noRules": "Nessuna regola definita. Fai clic su \"Aggiungi regola\" per crearne una."
-    },
-    "hints": {
-      "prohibitedSoftware": "Violazione se questo software risulta installato",
-      "checkInterval": "Frequenza con cui controllare la conformità dei dispositivi"
-    },
-    "remediation": {
-      "title": "Correzione automatica",
-      "description": "Quando l'applicazione è abilitata, uno script di correzione viene eseguito automaticamente sui dispositivi non conformi."
-    }
-  },
-  "policyList": {
-    "relativeTime": {
-      "justNow": "Adesso",
-      "minutesAgo": "{{count}} min fa",
-      "hoursAgo": "{{count}} h fa",
-      "daysAgo": "{{count}} g fa"
-    },
-    "notAvailable": "N/D",
-    "title": "Criteri",
-    "summary": "{{shown}} di {{total}} criteri",
-    "searchPlaceholder": "Cerca criteri...",
-    "filters": {
-      "allEnforcement": "Tutti i livelli di applicazione",
-      "allStatus": "Tutti gli stati",
-      "enforcementLabel": "Applicazione",
-      "statusLabel": "Stato"
-    },
-    "enforcement": {
-      "monitor": {
-        "label": "Monitora"
-      },
-      "warn": {
-        "label": "Avvisa"
-      },
-      "enforce": {
-        "label": "Applica"
-      }
-    },
-    "headers": {
-      "enforcement": "Applicazione",
-      "compliance": "Conformità",
-      "lastEvaluated": "Ultima valutazione"
-    },
-    "empty": "Nessun criterio trovato. Prova a modificare la ricerca o i filtri.",
-    "partnerWideTitle": "Criterio a livello di partner - valuta i dispositivi in ogni organizzazione",
-    "allOrgs": "A livello di partner",
-    "ruleCount": "{{count}} regola",
-    "moreTargets": " +{{count}} altri",
-    "actions": {
-      "viewDetails": "Visualizza dettagli",
-      "viewCompliance": "Visualizza conformità"
-    },
-    "never": "Mai",
-    "pagination": {
-      "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
-      "page": "Pagina {{page}} di {{total}}"
-    }
-  },
   "executionDetails": {
     "output": {
       "emptyMarker": "(vuoto)",
       "noOutput": "Nessun output",
+      "purged": "Output rimosso dopo il periodo di conservazione ({{date}})",
       "title": "Output",
       "stdout": "Output standard (stdout)",
       "stderr": "Errore standard (stderr)"
@@ -712,12 +445,16 @@
       "timeout": "Esecuzione script scaduta",
       "pending": "Lo script è in attesa di essere eseguito",
       "queued": "Lo script è in coda per l'invio al dispositivo",
+      "queuedAwaitingPickup": "Nessuna sessione attiva dell'agente lo ha ancora preso in carico. Lo script verrà consegnato al prossimo contatto dell'agente del dispositivo.",
+      "deviceOffline": "Il dispositivo è offline. Lo script verrà consegnato quando si riconnetterà.",
       "cancelling": "Interruzione richiesta: in attesa di conferma dal dispositivo.",
-      "cancelled": "È stato interrotto sul dispositivo"
+      "cancelled": "È stato interrotto sul dispositivo",
+      "cancelledBeforeDelivery": "Annullato prima di raggiungere il dispositivo: non è stato eseguito nulla"
     },
     "fields": {
       "startedAt": "Avviato il",
       "duration": "Durata",
+      "durationNotRun": "Non eseguito",
       "exitCode": "Codice di uscita",
       "completedAt": "Completato il",
       "runAs": "Contesto di esecuzione"
@@ -735,7 +472,8 @@
       "failedCancelTooLate": "Non riuscito — la richiesta di interruzione è arrivata troppo tardi",
       "timeoutCancelTooLate": "Timeout — la richiesta di interruzione è arrivata troppo tardi",
       "cancelFailed": "Interruzione non riuscita — il dispositivo non è riuscito a interrompere il processo",
-      "queuedOffline": "In coda — dispositivo offline"
+      "queuedOffline": "In coda — dispositivo offline",
+      "queuedAwaitingPickup": "In coda — in attesa che il dispositivo lo prenda in carico"
     }
   },
   "executionHistory": {
@@ -766,7 +504,8 @@
       "failedCancelTooLate": "Non riuscito — la richiesta di interruzione è arrivata troppo tardi",
       "timeoutCancelTooLate": "Timeout — la richiesta di interruzione è arrivata troppo tardi",
       "cancelFailed": "Interruzione non riuscita — il dispositivo non è riuscito a interrompere il processo",
-      "queuedOffline": "In coda — dispositivo offline"
+      "queuedOffline": "In coda — dispositivo offline",
+      "queuedAwaitingPickup": "In coda — in attesa di presa in carico"
     },
     "summary": "{{shown}} di {{total}}",
     "headers": {
@@ -795,7 +534,7 @@
   "scriptAiInput": {
     "placeholder": {
       "ready": "Descrivi lo script di cui hai bisogno...",
-      "opening": "Apertura assistente IA..."
+      "opening": "Apertura di Breeze AI..."
     },
     "actions": {
       "stopGenerating": "Interrompi generazione",
@@ -811,15 +550,17 @@
     "approval": {
       "title": "Approvazione richiesta",
       "approve": "Approva",
-      "reject": "Rifiuta"
+      "reject": "Rifiuta",
+      "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
+      "openInApprovals": "Apri in Approvazioni"
     },
     "empty": {
-      "title": "Assistente IA per script",
-      "description": "Descrivi ciò di cui hai bisogno e scriverò lo script per te."
+      "title": "Breeze AI",
+      "description": "Chiedi a Breeze AI di scrivere o rivedere questo script."
     }
   },
   "scriptAiPanel": {
-    "title": "Assistente IA per script",
+    "title": "Breeze AI",
     "actions": {
       "redoTitle": "Riapplica modifica IA",
       "redo": "Ripeti",
@@ -958,11 +699,34 @@
       "allAdmitted": "Tutti i dispositivi selezionati sono stati ammessi e messi in coda.",
       "partiallyAdmitted": "Alcuni dispositivi sono stati ammessi e messi in coda. Esamina le destinazioni rimanenti.",
       "rejected": "Nessun dispositivo è stato ammesso. Esamina i motivi qui sotto.",
-      "queued": "In coda"
+      "queued": "In coda",
+      "reasons": {
+        "not_found_or_inaccessible": "Dispositivo non trovato o non accessibile",
+        "site_access_denied": "Non hai accesso al sito di questo dispositivo",
+        "script_org_mismatch": "Lo script appartiene a un'organizzazione diversa da quella del dispositivo",
+        "os_incompatible": "Lo script non è compatibile con il sistema operativo di questo dispositivo",
+        "device_decommissioned": "Il dispositivo è stato dismesso",
+        "maintenance_suppressed": "Saltato: il dispositivo è in una finestra di manutenzione",
+        "secret_delivery_unavailable": "La consegna dei segreti non è configurata su questo server (nessuna chiave di cifratura dei segreti attiva); script non eseguito",
+        "secrets_unsupported_run_as": "Questo script usa variabili segrete, che richiedono l'esecuzione nel contesto di sistema; è configurato per l'esecuzione come utente e non è stato eseguito",
+        "secret_gate_unavailable": "Il server non ha potuto verificare la capacità di consegna dei segreti di questo dispositivo e questo script usa variabili segrete; script non eseguito",
+        "agent_upgrade_required": "Aggiornamento dell'agente richiesto: questo script usa variabili segrete e l'agente del dispositivo non supporta la consegna sicura dei segreti; script non eseguito",
+        "agent_upgrade_required_recorded": "Aggiornamento dell'agente richiesto: questo script usa variabili segrete e l'agente del dispositivo non supporta la consegna sicura dei segreti; script non eseguito",
+        "unresolved_variables": "Questo script fa riferimento a variabili non definite per questo dispositivo; script non eseguito",
+        "unresolved_parameters": "Questo script ha parametri che non è stato possibile compilare; script non eseguito",
+        "unknown": "Il server ha rifiutato di eseguire questo script su questo dispositivo",
+        "device_offline": "Il dispositivo è offline; script non messo in coda",
+        "device_pending_assignment": "Il dispositivo è in attesa di assegnazione a un'organizzazione; script non messo in coda",
+        "maintenance_check_failed": "Il server non ha potuto controllare le finestre di manutenzione di questo dispositivo; script non messo in coda",
+        "insert_failed": "Il server non ha potuto registrare questa esecuzione dello script; script non messo in coda",
+        "delivery_cancelled_recorded": "Il dispositivo non è più idoneo a ricevere questo script; esecuzione annullata",
+        "requester_no_authority": "Il tuo account non ha alcuna appartenenza a un partner o a un’organizzazione che gli consenta di eseguire script su questo dispositivo"
+      }
     },
     "confirm": {
       "title": "Conferma esecuzione",
-      "description": "Esegui \"{{name}}\" su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati e iniziano l'esecuzione immediatamente."
+      "description": "Esegui \"{{name}}\" su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati e iniziano l'esecuzione immediatamente.",
+      "descriptionOffline": "Esegui “{{name}}” su {{count}} dispositivo/i come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online."
     },
     "selectedCount": "{{count}} dispositivo/i selezionato/i",
     "executeBlocked": "L’esecuzione non è disponibile: un dispositivo selezionato non può eseguire questo script qui (potrebbe appartenere a un’organizzazione diversa da quella mostrata o non essere più accessibile).",
@@ -979,6 +743,45 @@
     },
     "toasts": {
       "runsWhenOnline": "Viene eseguito quando il dispositivo è online"
+    },
+    "targetMode": {
+      "label": "Esegui su",
+      "devices": "Dispositivi",
+      "groups": "Gruppi di dispositivi"
+    },
+    "groups": {
+      "title": "Seleziona gruppi di dispositivi",
+      "searchPlaceholder": "Cerca gruppi",
+      "selectedCount": "{{count}} gruppo/i selezionato/i",
+      "dynamic": "Dinamico",
+      "deviceCount": "{{count}} dispositivo/i",
+      "loading": "Caricamento dei gruppi di dispositivi...",
+      "loadFailed": "Impossibile caricare i gruppi di dispositivi.",
+      "retry": "Riprova",
+      "empty": "Nessun gruppo di dispositivi trovato.",
+      "tooManyGroups": "Un'esecuzione può avere al massimo {{max}} gruppi come destinazione.",
+      "countingMembers": "Conteggio dei membri...",
+      "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite durante l'esecuzione.",
+      "summaryUnique": "{{count}} dispositivo/i univoco/i nei gruppi selezionati",
+      "summaryCompatible": "{{count}} possono eseguire questo script (sistema operativo compatibile)",
+      "summaryOffline": "{{count}} di questi sono offline e verranno eseguiti quando il dispositivo sarà online",
+      "membershipNote": "L'appartenenza ai gruppi dinamici è quella dell'ultima valutazione e viene riletta all'avvio dell'esecuzione.",
+      "overCap": "Questi gruppi contengono {{count}} dispositivi univoci, oltre il limite di {{max}} per esecuzione. Deseleziona un gruppo o suddividi l'esecuzione.",
+      "submitting": "Invio a {{count}} gruppo/i...",
+      "warningsTitle": "Note del server",
+      "confirmDescription": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono messi in coda e iniziano subito.",
+      "confirmDescriptionOffline": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online.",
+      "confirmMembers": "In questo momento {{count}} dispositivo/i univoco/i fanno parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
+      "confirmMembersUnknown": "Il numero di dispositivi non è ancora noto; l'appartenenza viene letta alla conferma.",
+      "errors": {
+        "selectGroup": "Seleziona almeno un gruppo di dispositivi",
+        "tooManyTargets": "Questi gruppi corrispondono a {{count}} dispositivi, oltre il limite di {{max}} per esecuzione. Deseleziona un gruppo o suddividi l'esecuzione.",
+        "perGroup": "Dispositivi per gruppo: {{groups}}.",
+        "groupNotFound": "{{count}} gruppo/i selezionato/i non esiste/esistono più o non è/sono accessibile/i. Ricarica l'elenco e riprova.",
+        "noTargets": "I gruppi selezionati non contengono dispositivi che questa esecuzione possa raggiungere; non è stato eseguito nulla.",
+        "partnerGroupNeedsAllOrgs": "Per eseguire uno script su un gruppo di dispositivi a livello di partner è necessario l'accesso a tutte le organizzazioni del partner.",
+        "partnerGroupNotForThisRun": "I gruppi di dispositivi a livello di partner non possono essere usati per questa esecuzione."
+      }
     }
   },
   "secretParameters": {
@@ -1077,8 +880,8 @@
       "exitCodeSeverity": "Gravità codice di uscita"
     },
     "ai": {
-      "toggleTitle": "Attiva/disattiva assistente IA per script (⌘⇧I)",
-      "button": "Assistente IA"
+      "toggleTitle": "Attiva/disattiva Breeze AI (⌘⇧I)",
+      "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Non ci sono ancora parametri. I parametri consentono agli utenti di fornire valori in fase di esecuzione - referenziali nello script come",
@@ -1163,6 +966,7 @@
       "notSecret": "\"{{key}}\" non è segreta. Scegli una variabile segreta oppure cambia l’origine in \"Da una variabile\".",
       "notSecretRow": "Non è segreta: usa \"Da una variabile\"",
       "secretHint": "Consegnata solo come variabile d’ambiente {{env}}: non viene mai scritta nello script. Richiede l’esecuzione nel contesto di sistema e un agent che supporti la consegna sicura dei segreti.",
+      "secretRequiredHelp": "Non selezionato: se questa variabile segreta non è definita per l’organizzazione del dispositivo, lo script viene comunque eseguito e {{env}} non viene impostata. Una variabile segreta che esiste ma non può essere letta fa comunque fallire l’esecuzione.",
       "hint": "Viene risolto per ogni dispositivo di destinazione all’esecuzione dello script: nessuno deve indicarlo."
     },
     "securityReview": {
@@ -1493,6 +1297,22 @@
     "riskLow": "Basso",
     "riskMedium": "Medio",
     "riskHigh": "Alto",
-    "riskCritical": "Critico"
+    "riskCritical": "Critico",
+    "reviewInApprovals": "Rivedi in Approvazioni",
+    "status": {
+      "proposed": "In attesa di revisione",
+      "scan_rejected": "Rifiutato dalla scansione di sicurezza",
+      "review_failed": "Revisione AI non riuscita",
+      "reviewed": "Revisionato",
+      "approved": "Approvato",
+      "rejected": "Rifiutato",
+      "changes_requested": "Modifiche richieste",
+      "expired": "Scaduto",
+      "superseded": "Sostituito",
+      "executed": "Eseguito",
+      "verified": "Verificato",
+      "verification_failed": "Verifica non riuscita",
+      "promoted": "Salvato nella libreria"
+    }
   }
 }

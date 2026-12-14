@@ -29,7 +29,13 @@ import (
 // checksum logic — see sha256File, the unexported alias every call site in
 // this package already uses.
 func SHA256File(path string) (string, error) {
-	f, err := os.Open(path)
+	return sha256WithOpener(path, openSourceFile)
+}
+
+func openSourceFile(path string) (io.ReadCloser, error) { return os.Open(path) }
+
+func sha256WithOpener(path string, open func(string) (io.ReadCloser, error)) (string, error) {
+	f, err := open(path)
 	if err != nil {
 		return "", err
 	}
@@ -46,9 +52,6 @@ func SHA256File(path string) (string, error) {
 // no change.
 func sha256File(path string) (string, error) { return SHA256File(path) }
 
-// checksumMatches reports whether the file at path hashes to want. A hashing
-// error counts as a mismatch (fail-closed) so verification never passes a file
-// it could not read.
 // plannedDecision is a dedupe decision made while planning uploads.
 type plannedDecision struct {
 	decided  bool
@@ -57,29 +60,13 @@ type plannedDecision struct {
 }
 
 // plannedOrDecide returns the planned decision for files[i], or decides now.
-func plannedOrDecide(planned []plannedDecision, i int, file backupFile, prevIndex map[string]SnapshotFile) (referenceDecision, SnapshotFile) {
+// hashed reports whether deciding now had to hash the file; a planned
+// decision was already counted when it was planned.
+func plannedOrDecide(planned []plannedDecision, i int, file backupFile, prevIndex map[string]SnapshotFile) (decision referenceDecision, ref SnapshotFile, hashed bool) {
 	if i < len(planned) && planned[i].decided {
-		return planned[i].decision, planned[i].ref
+		return planned[i].decision, planned[i].ref, false
 	}
-	return decideFile(file, prevIndex)
-}
-
-func checksumMatches(path, want string) bool {
-	got, err := sha256File(path)
-	return err == nil && got == want
-}
-
-// storedEntryMatches reports whether a journaled entry's object, stored under
-// this snapshot's own prefix, still holds exactly the recorded bytes. Only a
-// literal entry (never a reference into another snapshot) with a recorded
-// digest can match, and only through a provider that can read the stored
-// object back.
-func storedEntryMatches(ctx context.Context, digester providers.StoredObjectDigester, canVerify bool, entry SnapshotFile, snapshotID string) bool {
-	if !canVerify || entry.Checksum == "" || isReferenceEntry(entry, snapshotID) {
-		return false
-	}
-	stored, err := digester.StoredObjectDigest(ctx, entry.BackupPath)
-	return err == nil && stored.SHA256 == entry.Checksum && stored.Size == entry.Size
+	return decideFileHashed(file, prevIndex)
 }
 
 const (
@@ -124,6 +111,16 @@ const (
 // (journalMaxAge + 48h grace = 9 days) — backupAgentContract.test.ts
 // asserts this. A package-level var (not const) so tests can shrink it.
 var uploadLeaseInterval = 15 * time.Minute
+
+// newUploadLeaseTicker starts the clock that drives upload.lease refreshes
+// and returns its tick channel and stop func. It is a package var solely so
+// tests can deliver a tick at a chosen point in an upload instead of racing a
+// wall-clock interval against a loaded scheduler (#8828); production code
+// never reassigns it.
+var newUploadLeaseTicker = func(d time.Duration) (<-chan time.Time, func()) {
+	ticker := time.NewTicker(d)
+	return ticker.C, ticker.Stop
+}
 
 // leaseGate wraps a BackupProvider so publishing a snapshot manifest past
 // its server-granted publish lease (or, for a resumed run, past the
@@ -354,10 +351,10 @@ type SnapshotFile struct {
 	// (see uploadWithDigest), never a separate read of the source. Size is
 	// the length of those same bytes. Verify/restore compare it against the bytes returned by
 	// provider.Download(), which yields the original source bytes for every
-	// provider: the cloud providers (S3/B2/Azure/GCS) store the object verbatim,
+	// provider: the S3 provider stores the object verbatim,
 	// and LocalProvider stores it gzip-compressed (the .gz suffix) but
 	// decompresses on download. Do NOT assume the *stored* object equals the
-	// source bytes — that holds only for the cloud providers, not LocalProvider.
+	// source bytes — that holds only for the S3 provider, not LocalProvider.
 	Checksum string `json:"checksum,omitempty"`
 	// Mode is the file's Unix permission bits (os.FileMode.Perm(), low 9 bits
 	// only — setuid/setgid/sticky are intentionally NOT captured or restored),
@@ -482,20 +479,42 @@ type contextUploader interface {
 	UploadContext(ctx context.Context, localPath, remotePath string) error
 }
 
-// ProgressFn reports snapshot upload progress: files/bytes completed so far
-// out of the known totals. Called from the snapshot upload loop, throttled
-// (see progressThrottle) except for a final unconditional call after the
-// last file.
-//
-// snapshotID is the ID of the snapshot currently being written, or "" for
-// emissions that happen before a snapshot exists (the pre-scan whole-run
-// keepalive and the "scanning done" totals notice, both in backup.go). It is
-// carried on every progress emission so the SERVER learns the snapshot ID
-// while the run is still in flight, instead of only from the terminal result
-// (#3006): a dropped terminal result then still leaves backup_jobs.snapshot_id
-// pointing at the objects that were actually uploaded, so the snapshot can be
-// adopted into a restore point rather than orphaned in the bucket forever.
-type ProgressFn func(filesDone, filesTotal int, bytesDone, bytesTotal int64, snapshotID string)
+// RunProgress is one backup_run progress report. Every counter is cumulative
+// for the run and never decreases.
+type RunProgress struct {
+	// FilesDone/BytesDone are files and bytes completed so far (uploaded,
+	// resumed from the checkpoint journal, or referenced from the dedupe
+	// base) out of the known FilesTotal/BytesTotal. Their meaning is
+	// unchanged by the Verified counters below (#5410 accounting).
+	FilesDone, FilesTotal int
+	BytesDone, BytesTotal int64
+	// VerifiedFiles/VerifiedBytes count files, and their source sizes, that
+	// the run has finished CHECKING before deciding whether to upload them:
+	// the resume pass that re-reads every journaled file (and, for a
+	// snapshot continued from another job, the stored object) and the
+	// dedupe pre-pass that hashes a file whose modification time moved.
+	// Counted whether or not the check matched. These phases can read
+	// terabytes without completing a single upload, so without this counter
+	// a healthy resume looked wedged to the server's no-progress reaper
+	// (#11014).
+	VerifiedFiles int
+	VerifiedBytes int64
+	// SnapshotID is the ID of the snapshot currently being written, or ""
+	// for emissions that happen before a snapshot exists (the pre-scan
+	// whole-run keepalive and the "scanning done" totals notice, both in
+	// backup.go). It is carried on every progress emission so the SERVER
+	// learns the snapshot ID while the run is still in flight, instead of
+	// only from the terminal result (#3006): a dropped terminal result then
+	// still leaves backup_jobs.snapshot_id pointing at the objects that were
+	// actually uploaded, so the snapshot can be adopted into a restore point
+	// rather than orphaned in the bucket forever.
+	SnapshotID string
+}
+
+// ProgressFn reports snapshot progress (see RunProgress). Called from the
+// snapshot loop, throttled (see progressThrottle) except for a final
+// unconditional call after the last file.
+type ProgressFn func(RunProgress)
 
 // progressThrottle is the minimum interval between ProgressFn invocations
 // from the snapshot loop (the final call after the loop always fires
@@ -518,8 +537,10 @@ func setProgressThrottleForTest(d time.Duration) (restore func()) {
 // each COMPLETED file, so a single file whose upload (or 30s retry backoff)
 // takes longer than the server's stale-progress reaper window would look
 // dead server-side and get killed mid-upload — then resume from byte 0 next
-// run and get killed again, never completing. The keepalive keeps
-// last_progress_at fresh with unchanged counters instead.
+// run and get killed again, never completing. The keepalive re-sends the
+// counters, which keeps the job's liveness (last_keepalive_at) fresh; since
+// #2798 the server advances last_progress_at only when a counter (bytes,
+// files, or the #11014 verified counters) has actually grown.
 var progressKeepaliveInterval = 30 * time.Second
 
 // setProgressKeepaliveIntervalForTest overrides progressKeepaliveInterval so
@@ -621,6 +642,20 @@ func setShortUploadRetryDelayForTest(d time.Duration) (restore func()) {
 	return func() { shortUploadRetryDelay = old }
 }
 
+// SetUploadRetryDelaysForTest sets both per-file retry backoffs to d and
+// returns a restore func. Exported (test-only by convention, never called from
+// non-test code, like SetVolumeNameForTest) so the helper's end-to-end tests
+// in cmd/breeze-backup can run a whole backup against a failing store
+// without waiting out the real 30s backoff per file.
+func SetUploadRetryDelaysForTest(d time.Duration) (restore func()) {
+	restoreDefault := setUploadRetryDelayForTest(d)
+	restoreShort := setShortUploadRetryDelayForTest(d)
+	return func() {
+		restoreShort()
+		restoreDefault()
+	}
+}
+
 // retryDelayFor maps a retry policy to the wall-clock the upload loop spends
 // before its single retry.
 func retryDelayFor(policy uploadRetryPolicy) time.Duration {
@@ -658,6 +693,15 @@ type createSnapshotOptions struct {
 	systemStateManifest   *systemstate.SystemStateManifest
 	layoutManifest        *layout.Manifest
 	junctions             []SnapshotJunction
+	onWarning             func(string)
+}
+
+// withRunWarning receives non-fatal run warnings raised mid-pass (the window
+// forecast, #11014), called from the caller's goroutine. RunBackupContext
+// folds them into the job's Warning; they are delivered as they happen, so
+// a run that later fails still carries them.
+func withRunWarning(fn func(string)) createSnapshotOption {
+	return func(o *createSnapshotOptions) { o.onWarning = fn }
 }
 
 // withRunIdentity stamps identity onto the new snapshot's BackupIdentity —
@@ -715,9 +759,13 @@ func withLayout(manifest *layout.Manifest) createSnapshotOption {
 //   - Each walked file matching a journal entry on (sourcePath, size,
 //     modTime) is treated as already uploaded — skipped, but still carried
 //     into this run's manifest — with filesDone/bytesDone pre-seeded from
-//     the matched set before the loop starts, so the very first progress
-//     emission reflects the resume instead of a slow trickle of
-//     skip-iterations.
+//     the matched set before the loop starts, so the first emission that
+//     reports done work reflects the whole resume instead of a slow
+//     trickle of skip-iterations. Building the set re-reads each match
+//     (see the resume pass); emissions during it report verified progress
+//     only. A source hash or stored-object check an earlier pass recorded
+//     as passing, and still fresh, is not repeated, and that entry still
+//     counts as verified (see journal_verification.go).
 //   - Every freshly uploaded file is appended to the journal as it lands.
 //   - On a full success (manifest uploaded), the journal is completed
 //     (closed + removed) — the checkpoint is no longer needed. On every
@@ -900,6 +948,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	var progressMu sync.Mutex
 	var filesDone int
 	var bytesDone int64
+	// verifiedFiles/verifiedBytes: see RunProgress.VerifiedFiles.
+	var verifiedFiles int
+	var verifiedBytes int64
 	lastProgressAt := time.Now()
 	// inFlight adds the bytes read so far of the file being uploaded, so one
 	// large file advances the bar instead of freezing it (#5417). Reported
@@ -920,13 +971,37 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		}
 		lastProgressAt = time.Now()
 		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
-		onProgress(filesDone, filesTotal, reportedBytes, bytesTotal, snapshot.ID)
+		onProgress(RunProgress{
+			FilesDone: filesDone, FilesTotal: filesTotal,
+			BytesDone: reportedBytes, BytesTotal: bytesTotal,
+			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
+			SnapshotID: snapshot.ID,
+		})
 	}
 	markDone := func(fileCount int, byteCount int64) {
 		progressMu.Lock()
 		filesDone += fileCount
 		bytesDone += byteCount
-		inFlight.reset()
+		progressMu.Unlock()
+	}
+	// markVerified counts one file the run finished checking before deciding
+	// whether to upload it, and emits (throttled) so a long check pass is
+	// visibly moving server-side.
+	markVerified := func(byteCount int64) {
+		progressMu.Lock()
+		verifiedFiles++
+		verifiedBytes += max(byteCount, 0)
+		progressMu.Unlock()
+		emitProgress(false)
+	}
+	// markUploaded counts one uploaded file and drops its in-flight bytes
+	// under the same lock, so no emission sees the file counted twice (its
+	// in-flight bytes plus its full size) or not at all.
+	markUploaded := func(byteCount int64, slot inFlightSlot) {
+		progressMu.Lock()
+		filesDone++
+		bytesDone += byteCount
+		inFlight.release(slot)
 		progressMu.Unlock()
 	}
 
@@ -934,7 +1009,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// is in flight, the loop emits nothing — but the server-side stale reaper
 	// treats a silent running job as dead and cancels it. Re-emit the current
 	// counters every progressKeepaliveInterval so a long in-flight upload
-	// keeps the job's last_progress_at fresh. The same goroutine also emits
+	// keeps the job's liveness fresh. The same goroutine also emits
 	// (throttled) when inFlight signals that the current file's upload has
 	// read further, so provider read paths never block on onProgress. The
 	// goroutine is joined on
@@ -989,13 +1064,13 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	}
 	go func() {
 		defer close(leaseDone)
-		ticker := time.NewTicker(uploadLeaseInterval)
-		defer ticker.Stop()
+		ticks, stopTicker := newUploadLeaseTicker(uploadLeaseInterval)
+		defer stopTicker()
 		for {
 			select {
 			case <-leaseCtx.Done():
 				return
-			case <-ticker.C:
+			case <-ticks:
 				// Each refresh is bounded to 60s AND tied to leaseCtx, so
 				// stopLeaseRefresh's leaseCancel() unblocks it immediately
 				// instead of this goroutine sitting in a stalled PUT for up
@@ -1011,72 +1086,73 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// Resume matching: build the full matched set up front (rather than
 	// deciding file-by-file inside the loop below) so filesDone/bytesDone
 	// can be pre-seeded with the resumed totals and reported in one jump
-	// before any real upload work happens.
+	// before any real upload work happens. Building it re-reads every
+	// journaled file (and, for a continued snapshot, every stored object)
+	// that no earlier pass recorded as checked: on a large resume that is
+	// hours of work, reported as it goes through the verified counters and
+	// stoppable between files (#11014).
 	resumedFiles := make(map[string]SnapshotFile)
+	// resumeChecked holds every file the resume pass examined, so a later
+	// dedupe hash of the same file is not counted as verified a second time.
+	resumeChecked := make(map[string]struct{})
 	// keyClaims holds the folded form of every object key this snapshot has
 	// assigned so far (#5582 — see objectkey_casefold.go). Resumed entries'
 	// keys are claimed up front, before any new upload picks a key: their
 	// objects already exist in the store, and a not-yet-uploaded twin that
 	// walks earlier must not land on them.
 	keyClaims := objectKeyClaims{}
+	// verifier is nil without a journal.
+	var verifier *resumeVerifier
 	if journal != nil {
 		var resumedBytes int64
-		tainted := journal.foldCollidingKeys()
-		// A snapshot continued from another job also needs the stored
-		// object to still hold the recorded bytes (see ContinueRun).
-		verifyStored := journal.VerifyStoredEntries()
-		digester, canVerifyStored := storedObjectDigesterOf(provider)
-		if verifyStored && canVerifyStored {
-			// Each check reads the stored object back; let a batching
-			// provider authorize those reads in batches.
-			var keys []string
-			for _, file := range files {
-				if entry, ok := journal.Lookup(journalLookupKey(file), file.size, file.modTime); ok && entry.BackupPath != "" {
-					keys = append(keys, entry.BackupPath)
-				}
-			}
-			providers.PrepareDownloads(unwrapProvider(provider), keys)
-		}
+		// Every check an earlier job's pass already recorded is skipped, and
+		// every new result is recorded as it lands, so a pass longer than a
+		// job's session still ends: the next job carries on from where this
+		// one stopped (#11043, see journal_verification.go).
+		verifier = newResumeVerifier(journal, provider, snapshot.ID)
+		verifier.prepareReadBacks(provider, files)
 		for _, file := range files {
-			if entry, ok := journal.Lookup(journalLookupKey(file), file.size, file.modTime); ok {
-				// Size and modification time can match a file whose content
-				// changed. Reuse the entry only when the source still hashes
-				// to the recorded digest (the digest of the uploaded source
-				// bytes — the same quantity sha256File computes). This costs
-				// one full read of every resumable file, still far cheaper
-				// than uploading it again; a mismatch or read error uploads
-				// the file afresh and the recorded digest is never replaced
-				// by anything but a new upload's.
-				if entry.Checksum == "" || !checksumMatches(file.sourcePath, entry.Checksum) {
-					log.Info("journaled file changed since it was uploaded; uploading it again",
-						"path", file.sourcePath,
-						"snapshotId", snapshot.ID,
-					)
-					continue
-				}
-				if tainted[entry.BackupPath] {
-					// A pre-#5582 journal stored this file and a case twin at
-					// keys one object answers to; re-upload rather than
-					// resume a possibly-overwritten object.
-					log.Warn("not resuming journaled file whose object key collides with a case twin; re-uploading",
-						"path", file.sourcePath,
-						"backupPath", entry.BackupPath,
-						"snapshotId", snapshot.ID,
-					)
-					continue
-				}
-				if verifyStored && !storedEntryMatches(ctx, digester, canVerifyStored, entry, snapshot.ID) {
-					log.Info("journaled object from an earlier job does not match its record; uploading it again",
-						"path", file.sourcePath,
-						"backupPath", entry.BackupPath,
-						"snapshotId", snapshot.ID,
-					)
-					continue
-				}
-				resumedFiles[journalLookupKey(file)] = entry
-				resumedBytes += entry.Size
-				keyClaims.claim(entry.BackupPath)
+			key := journalLookupKey(file)
+			entry, ok := journal.Lookup(key, file.size, file.modTime)
+			if !ok {
+				// New, or changed since its upload. If changed, the upload
+				// ahead overwrites the object its record vouches for.
+				journal.clearVerification(key)
+				continue
 			}
+			// This pass can read every journaled source file back (and, for a
+			// continued snapshot, every stored object), which for a multi-TB
+			// resume takes hours before the first upload: honour a stop
+			// between files, like the upload loop does. Nothing has been
+			// uploaded by this run yet and the journal is kept, along with the
+			// records this pass wrote, so the next job carries on from here.
+			if ctx.Err() != nil {
+				return nil, errBackupStopped
+			}
+			reuse, checked, endRun := verifier.reusable(ctx, file, entry)
+			if endRun != nil {
+				log.Error("backup destination cannot serve this run; ending it before any upload",
+					"snapshotId", snapshot.ID,
+					"storeCode", providers.StoreErrorCode(endRun),
+					"error", endRun.Error(),
+				)
+				return nil, endRun
+			}
+			resumeChecked[key] = struct{}{}
+			// A completed check counts whether or not it matched: the read is
+			// the work (#11014), and an entry an earlier pass already proved
+			// counts too, or a resume made of those would report no progress.
+			// A failed read does not, so a broken read path cannot pass for
+			// steady progress while everything is re-uploaded.
+			if checked {
+				markVerified(file.size)
+			}
+			if !reuse {
+				continue
+			}
+			resumedFiles[key] = entry
+			resumedBytes += entry.Size
+			keyClaims.claim(entry.BackupPath)
 		}
 		if len(resumedFiles) > 0 {
 			markDone(len(resumedFiles), resumedBytes)
@@ -1090,49 +1166,166 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		}
 	}
 
+	// markDedupeHashed counts a dedupe decision that read and hashed file,
+	// unless the resume pass above already counted that file.
+	markDedupeHashed := func(file backupFile, hashed bool) {
+		if !hashed {
+			return
+		}
+		if _, done := resumeChecked[journalLookupKey(file)]; done {
+			return
+		}
+		markVerified(file.size)
+	}
+
 	// Register the snapshot ID with the server BEFORE the first byte is
-	// uploaded (#3006). Every later emission carries it too, but this forced
-	// one guarantees it is sent even if the run dies during the very first
-	// file — and it is the only emission not subject to the throttle window,
-	// so the server learns the ID immediately rather than up to
-	// progressThrottle later.
+	// uploaded (#3006). Every later emission carries it too (the resume
+	// pass's throttled verified-progress emissions included), but this
+	// forced one guarantees it is sent before the first upload even when
+	// nothing was emitted yet — and it is the only emission not subject to
+	// the throttle window, so the server learns the ID immediately rather
+	// than up to progressThrottle later.
 	//
-	// Placed AFTER the resume pre-seed on purpose: emitting first would report
-	// filesDone/bytesDone as 0 on a resumed run and then jump up, and progress
-	// that appears to go backwards is precisely what the counters are not
-	// allowed to do (see startRunKeepalive in backup.go).
+	// Placed AFTER the resume pre-seed on purpose: the done counters jump
+	// straight from 0 to the resumed totals and never report a partial
+	// resume. Emissions during the resume pass carry only verified progress,
+	// with filesDone/bytesDone still 0 (#11014); no counter ever goes
+	// backwards (see startRunKeepalive in backup.go).
 	emitProgress(true)
 
 	// A provider that authorizes uploads in batches (a brokered writer)
 	// learns the uploads ahead, in order, with the keys the loop below will
 	// assign. The dedupe decisions are made once, here, and reused below.
 	var plannedDecisions []plannedDecision
+	// plannedBytes is what the file pass plans to upload, known only when the
+	// decisions are made up front; it feeds the window forecast (#11014).
+	var plannedBytes int64
 	if planner, ok := unwrapProvider(provider).(providers.UploadPlanner); ok {
 		plannedDecisions = make([]plannedDecision, len(files))
 		claims := keyClaims.clone()
 		var entries []providers.PlannedUpload
 		for i, file := range files {
+			if ctx.Err() != nil {
+				// Stopped mid-plan (this pass can hash for hours): stop
+				// planning; the file pass below sees the stop before it
+				// admits anything and takes the normal stop exit.
+				break
+			}
 			if file.kind != "" {
 				continue
 			}
 			if _, resumed := resumedFiles[journalLookupKey(file)]; resumed {
 				continue
 			}
-			decision, refEntry := decideFile(file, prevIndex)
+			decision, refEntry, hashed := decideFileHashed(file, prevIndex)
+			markDedupeHashed(file, hashed)
 			plannedDecisions[i] = plannedDecision{decided: true, decision: decision, ref: refEntry}
 			if decision == decideReference {
 				continue
 			}
 			naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
 			entries = append(entries, providers.PlannedUpload{LocalPath: file.sourcePath, Key: claims.assign(prefix, file.snapshotPath, naturalKey)})
+			plannedBytes += max(file.size, 0)
 		}
-		planner.PrepareUploads(entries)
+		if ctx.Err() == nil {
+			planner.PrepareUploads(entries)
+		}
+	}
+	forecast := newWindowForecast(provider, journal != nil)
+	forecast.begin(plannedBytes)
+	// uploadedBytes/failedBytes: source bytes of files this pass uploaded or
+	// gave up on, for the forecast.
+	var uploadedBytes, failedBytes int64
+
+	// The upload pool's state (#8381; the loop below documents the split
+	// between the workers and this goroutine). workerCtx is cancelled only
+	// to stop the workers on an abort or return; the job's own cancel
+	// reaches them through ctx as before.
+	workers := max(uploadConcurrency, 1)
+	window := workers * uploadWindowPerWorker
+	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(ctx, provider))
+	uploader := &fileUploader{provider: provider, stagingDir: stagingDir, sourceLiveness: sourceLiveness, snapshotID: snapshot.ID}
+	// Buffered to the worker bound so a worker never blocks handing back its
+	// outcome, even while drainUploads is waiting for it.
+	doneCh := make(chan uploadDone, workers)
+	slots := make(map[int]*uploadSlot, window)
+	uploadsInFlight := 0
+	var stagedBytes int64
+	next, head := 0, 0
+	// runEnding is set once a worker hands back an outcome that ends the run
+	// (writer still active, source gone, end-run, stopped). Nothing is
+	// admitted after that: the run ends at that file whatever the files before
+	// it do (or earlier, for an end-run outcome: see runEndedBy), so a new
+	// upload could only run against a fence that will not open, a dead
+	// snapshot or a refusing destination and be discarded. The serial loop
+	// never started the file after its abort point either (#8490).
+	runEnding := false
+	// runEndedBy is the first endsRun outcome handed back (destination refused
+	// every request, storage session gone). Unlike the other run-ending
+	// outcomes it does not wait for its file to reach the head: the run ends
+	// at the first head still uploading, which may otherwise sit out a
+	// per-file retry backoff against the same dead destination (#11765).
+	var runEndedBy error
+	// drainUploads cancels every worker and waits until each has returned.
+	// Every exit runs it before anything else touches the snapshot's prefix:
+	// abortStopped's cleanup and abortSourceGone's partial publish call it
+	// first, so no upload can land after the prefix was emptied or the
+	// manifest was published, and the deferred call covers every other
+	// return. Outcomes it collects are discarded, like the files a serial
+	// run never reached. Idempotent.
+	drainUploads := func() {
+		cancelWorkers()
+		for uploadsInFlight > 0 {
+			<-doneCh
+			uploadsInFlight--
+		}
+		// Nothing past this point is accounted: drop every slot's in-flight
+		// bytes (release is idempotent), so no later emission counts them.
+		for _, s := range slots {
+			inFlight.release(s.progress)
+		}
+	}
+	defer drainUploads()
+	// receiveUpload files a worker's outcome on its slot. A finished upload
+	// holds no staging space or buffers, so its charge is returned now
+	// rather than when it reaches the head: a slow head file must not stop
+	// the budget refilling.
+	receiveUpload := func(d uploadDone) {
+		uploadsInFlight--
+		done := slots[d.index]
+		done.done, done.outcome = true, d.outcome
+		stagedBytes -= done.charged
+		done.charged = 0
+		if o := d.outcome; o.writerStillActive != nil || o.sourceGone != nil || o.endRun != nil || o.stopped {
+			runEnding = true
+		}
+		if d.outcome.endRun != nil && runEndedBy == nil {
+			runEndedBy = d.outcome.endRun
+		}
+	}
+
+	// endRunNow is the exit for an outcome that ends the run (endsRun): it is
+	// returned as is, one error for the whole run. Like writerStillActive it
+	// publishes nothing and deletes nothing: the destination can take
+	// neither, and with a journal the next job resumes from what is recorded.
+	endRunNow := func(cause error) (*Snapshot, error) {
+		drainUploads()
+		log.Error("backup destination cannot take this run's requests; ending the run",
+			"snapshotId", snapshot.ID,
+			"filesUploaded", len(snapshot.Files),
+			"filesFailed", len(errs),
+			"filesTotal", filesTotal,
+			"storeCode", providers.StoreErrorCode(cause),
+			"error", cause.Error(),
+		)
+		return nil, cause
 	}
 
 	// abortStopped is the single exit point for every errBackupStopped
 	// return. See the journal parameter doc above for why cleanup is
 	// conditional on journal == nil.
 	abortStopped := func() (*Snapshot, error) {
+		drainUploads()
 		if journal == nil {
 			// Stop the lease-refresh ticker BEFORE cleanup, not after (via
 			// the deferred stopLeaseRefresh() at the top of this function):
@@ -1168,6 +1361,10 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// The error carries the counts because #3260's whole complaint is that the
 	// operator-visible failure said nothing useful about what happened.
 	abortSourceGone := func(cause error) (*Snapshot, error) {
+		// Uploads after the abort point are cancelled and discarded: a
+		// partial manifest lists only the files before it, as the serial
+		// loop's did.
+		drainUploads()
 		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)",
 			cause, len(snapshot.Files), filesTotal, len(errs))
 		log.Error("backup source snapshot is gone mid-run, aborting the run",
@@ -1224,11 +1421,125 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		return snapshot, detail
 	}
 
-	for i, file := range files {
-		if err := ctx.Err(); err != nil {
+	// The file pass (#8381). Uploads run on up to uploadConcurrency worker
+	// goroutines (fileUploader.upload). EVERYTHING else runs here, on the
+	// caller's goroutine, in walk order, exactly as the serial loop did it:
+	// key assignment, the manifest entry and its SD slot, failure
+	// accounting, progress counters, the journal append, and every abort
+	// decision. A worker's outcome is acted on only when its file reaches
+	// the head of the window, so the manifest, UploadFailures and the
+	// journal come out in walk order whatever order the uploads finish in.
+	for head < len(files) {
+		// Admit files in walk order while the window, the worker bound and
+		// the staged-bytes budget allow.
+		for next < len(files) && next-head < window && uploadsInFlight < workers && ctx.Err() == nil && !runEnding {
+			i, file := next, files[next]
+			s := &uploadSlot{}
+			if file.kind != "" {
+				s.kind = slotContentless
+			} else if entry, ok := resumedFiles[journalLookupKey(file)]; ok {
+				s.kind, s.entry = slotResumed, entry
+			} else if decision, refEntry, hashed := plannedOrDecide(plannedDecisions, i, file, prevIndex); decision == decideReference {
+				markDedupeHashed(file, hashed)
+				s.kind, s.entry = slotReference, refEntry
+			} else {
+				charge := max(file.size, 0)
+				if stagedBytes > 0 && stagedBytes+charge > uploadStagedBytesBudget {
+					// Not admitted: the file is decided again on a later pass,
+					// so it is counted when it is admitted, not here.
+					break
+				}
+				markDedupeHashed(file, hashed)
+				naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
+				backupPath := keyClaims.assign(prefix, file.snapshotPath, naturalKey)
+				if backupPath != naturalKey && !objectKeyFitsStore(naturalKey) {
+					log.Info("object key exceeds a store's name limits; storing under a bounded key",
+						"path", file.sourcePath,
+						"naturalKeyBytes", len(naturalKey),
+						"backupPath", backupPath,
+						"snapshotId", snapshot.ID,
+					)
+				} else if backupPath != naturalKey {
+					log.Info("object key folds onto a case twin's; storing under a disambiguated key",
+						"path", file.sourcePath,
+						"naturalKey", naturalKey,
+						"backupPath", backupPath,
+						"snapshotId", snapshot.ID,
+					)
+				}
+				uploadCtx, progressSlot := inFlight.track(workerCtx, file.size)
+				s.kind, s.backupPath, s.charged, s.progress = slotUpload, backupPath, charge, progressSlot
+				stagedBytes += charge
+				uploadsInFlight++
+				go func(index int, task fileUploadTask) {
+					doneCh <- uploadDone{index: index, outcome: uploader.upload(uploadCtx, task)}
+				}(i, fileUploadTask{file: file, backupPath: backupPath})
+			}
+			slots[i] = s
+			next++
+		}
+
+		s := slots[head]
+		if s == nil {
+			// Nothing admitted at the head: admission stops only on cancel.
+			// (It also stops on runEnding, but the slot that set it was
+			// admitted, so head reaches that slot, or an earlier head still
+			// uploading ends the run through runEndedBy, and returns there
+			// first.)
 			return abortStopped()
 		}
-		if file.kind != "" {
+		if s.kind == slotUpload && !s.done {
+			if runEndedBy != nil && ctx.Err() == nil {
+				// A later file's upload already showed the run cannot go on.
+				// Do not wait for the head: it may be sitting out its
+				// per-file retry backoff against the same destination. A stop
+				// that came in meanwhile wins: it takes the select's stop
+				// exit below.
+				return endRunNow(runEndedBy)
+			}
+			select {
+			case d := <-doneCh:
+				receiveUpload(d)
+			case <-ctx.Done():
+				// The head's own outcome may already be waiting behind the
+				// cancel. Collect every outcome already handed back; if the
+				// head finished, account for it below rather than dropping
+				// an upload that landed (the serial loop journaled a file
+				// whose upload returned before it saw the stop).
+				for collected := true; collected; {
+					select {
+					case d := <-doneCh:
+						receiveUpload(d)
+					default:
+						collected = false
+					}
+				}
+				if !s.done {
+					return abortStopped()
+				}
+			}
+			continue
+		}
+
+		// The head entry is ready: account for it, in walk order. A stop
+		// ends the run here, except for an upload that already succeeded:
+		// like the serial loop, which checked for a stop before each file
+		// and never between a returned upload and its journal append, it is
+		// accounted (and journaled) first. Every other head, including an
+		// upload that failed, was refused, lost its source or ended the run,
+		// takes the stop exit, as the serial loop's stop did.
+		succeeded := s.kind == slotUpload && s.done &&
+			s.outcome.writerStillActive == nil && s.outcome.sourceGone == nil &&
+			s.outcome.endRun == nil && !s.outcome.stopped && s.outcome.err == nil
+		if err := ctx.Err(); err != nil && !succeeded {
+			return abortStopped()
+		}
+		delete(slots, head)
+		file := files[head]
+		head++
+
+		switch s.kind {
+		case slotContentless:
 			// Content-less entry (symlink/directory): nothing to upload,
 			// dedupe against, or checkpoint — see contentlessEntry's doc
 			// comment. Rebuilt from the live filesystem on every run.
@@ -1238,23 +1549,22 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			markDone(1, 0)
 			emitProgress(false)
 			continue
-		}
-		if entry, ok := resumedFiles[journalLookupKey(file)]; ok {
+		case slotResumed:
 			// Already uploaded in a prior (interrupted) run with identical
 			// (size, modTime) — filesDone/bytesDone already reflect this
 			// file via the pre-loop seed above; do not double count.
 			// The journaled SDIndex names a slot in the INTERRUPTED run's
 			// table, which this run does not have: re-stamp it from this
 			// run's capture.
+			entry := s.entry
 			entry.SDIndex = sdTbl.index(file.sd)
 			snapshot.Files = append(snapshot.Files, entry)
 			snapshot.Size += entry.Size
 			continue
-		}
-		decision, refEntry := plannedOrDecide(plannedDecisions, i, file, prevIndex)
-		if decision == decideReference {
+		case slotReference:
 			// A referenced file carries THIS run's descriptor, like the
 			// other current-stat fields referenceEntry documents.
+			refEntry := s.entry
 			refEntry.SDIndex = sdTbl.index(file.sd)
 			// Unchanged since prevSnapshot: no upload, no journal Record
 			// (there is nothing new to checkpoint — the bytes already live
@@ -1268,229 +1578,83 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			emitProgress(false)
 			continue
 		}
-		naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
-		backupPath := keyClaims.assign(prefix, file.snapshotPath, naturalKey)
-		if backupPath != naturalKey {
-			log.Info("object key folds onto a case twin's; storing under a disambiguated key",
-				"path", file.sourcePath,
-				"naturalKey", naturalKey,
-				"backupPath", backupPath,
-				"snapshotId", snapshot.ID,
-			)
+
+		out := s.outcome
+		if out.writerStillActive != nil || out.sourceGone != nil || out.endRun != nil || out.stopped {
+			// The run ends here and this file is not counted.
+			inFlight.release(s.progress)
 		}
-
-		// Measure (stat + hash) the source immediately before handing it to
-		// the upload, so the manifest entry can describe the SAME read that
-		// is about to be uploaded rather than a walk-time stat plus a
-		// separate post-upload hash from a third point in time (#5581). A
-		// measurement failure here (source vanished/unreadable since the
-		// walk) is not fatal on its own: fall through with the walk-time
-		// size/modTime and let the upload attempt itself surface (and
-		// classify) the failure the way it always has.
-		//
-		// Only uploadFile.size is adjusted (feeds uploadDeadline below) —
-		// the manifest entry's ModTime stays file.modTime (the walk-time
-		// value, unchanged) even when a measurement is available. The
-		// journal's resume matching (journal.Lookup) keys on that walk-time
-		// (sourcePath, size, modTime) triple; a live-mutating file's
-		// pre-upload modTime would never match on a later resumed run
-		// anyway (the file has moved on again), so there is nothing to gain
-		// by substituting it here — only Size/Checksum need to describe the
-		// uploaded bytes (#5581).
-		pre, preErr := statBeforeUpload(file.sourcePath)
-		uploadFile := file
-		haveMeasurement := preErr == nil
-		if haveMeasurement {
-			uploadFile.size = pre.size
-		}
-
-		// Log the file we are ABOUT to upload, at debug, before we block on it.
-		// This is the line that makes a wedged backup diagnosable: the deadline
-		// below scales with file size (capped at uploadTimeoutCeiling), so a
-		// large file whose upload stalls mid-body can hold the loop for hours with no other
-		// output. Without a start line the last thing in the log is the
-		// previous file's success and there is no way to tell which file is
-		// stuck (#2790, #2798).
-		deadline := uploadDeadline(uploadFile.size)
-		log.Debug("uploading file",
-			"path", file.sourcePath,
-			"backupPath", backupPath,
-			"bytes", uploadFile.size,
-			"deadlineMs", deadline.Milliseconds(),
-			"snapshotId", snapshot.ID,
-		)
-
-		uploadStart := time.Now()
-		uploadCtx := inFlight.track(ctx, file.size)
-		uploaded, uploadErr := attemptFileUploadFenced(uploadCtx, provider, stagingDir, uploadFile, backupPath)
-		if errors.Is(uploadErr, errWriterStillActive) {
+		switch {
+		case out.writerStillActive != nil:
 			// Not this file's fault: the snapshot cannot be written at all.
-			return nil, uploadErr
-		}
-		if uploadErr != nil && !errors.Is(uploadErr, errBackupStopped) {
-			// Before spending anything else on this failure, make sure the
-			// source we are reading from still exists. If the shadow copy died,
-			// this file is not bad and neither is any file after it — sleeping
-			// on a retry, and then blaming the file, is exactly the behaviour
-			// that turned 15 unreadable files into 40 lost ones (#3260).
-			if goneErr := sourceLiveness(file.sourcePath); goneErr != nil {
-				return abortSourceGone(goneErr)
-			}
-			policy, reason := classifyUploadFailure(uploadErr, file.sourcePath)
-			if policy == skipWithoutRetry {
-				// The source is locked by a live process, already gone, or an
-				// unhydratable cloud placeholder. A retry cannot change that,
-				// so skip immediately instead of burning uploadRetryDelay on a
-				// foregone conclusion — a real 123,600-file C:\Users run spent
-				// 2h38m of its 2h41m asleep here for 316 such files (#2997).
-				//
-				// This ONLY removes the sleep. The file falls through to the
-				// same skip-and-continue block below: counted in
-				// UploadFailures (and so job.ErrorCount), job carries on.
-				log.Warn("file upload failed permanently, skipping without retry",
-					"path", file.sourcePath,
-					"bytes", uploadFile.size,
-					"elapsedMs", time.Since(uploadStart).Milliseconds(),
-					"reason", reason,
-					"error", uploadErr.Error(),
-				)
-			} else {
-				// Exactly one retry, only for a non-cancel failure (including a
-				// per-file deadline expiry, which attemptFileUpload has already
-				// converted to a plain error). Job-context cancel during the
-				// backoff wait aborts immediately — never retried.
-				//
-				// retryDelayFor picks the wait: the full backoff for an
-				// unrecognised (probably transient) failure, or the short one
-				// for a source-permission denial, which is nearly always a
-				// structural ACL (#3259).
-				//
-				// Warn, not debug: a single retry is the first observable symptom
-				// of a stalling destination, and it is the point at which we have
-				// already burned the full per-file deadline.
-				retryDelay := retryDelayFor(policy)
-				if reason == "" {
-					// The failure was not attributable to the source file (a
-					// destination outage, a provider-side error, an
-					// unrecognised errno). Say so rather than logging an empty
-					// field, which reads like a dropped value.
-					reason = "unclassified"
-				}
-				log.Warn("file upload failed, retrying once",
-					"path", file.sourcePath,
-					"bytes", uploadFile.size,
-					"elapsedMs", time.Since(uploadStart).Milliseconds(),
-					"deadlineMs", deadline.Milliseconds(),
-					"retryDelayMs", retryDelay.Milliseconds(),
-					"reason", reason,
-					"error", uploadErr.Error(),
-				)
-				select {
-				case <-ctx.Done():
-					uploadErr = errBackupStopped
-				case <-time.After(retryDelay):
-					uploaded, uploadErr = attemptFileUploadFenced(uploadCtx, provider, stagingDir, uploadFile, backupPath)
-					if errors.Is(uploadErr, errWriterStillActive) {
-						return nil, uploadErr
-					}
-				}
-			}
-		}
-		if uploadErr != nil {
-			if errors.Is(uploadErr, errBackupStopped) {
-				return abortStopped()
-			}
-			// Probed a second time on purpose: the retry above is the window in
-			// which the snapshot most often dies, and #3260's own tell was a
-			// file whose error flipped from ACCESS_DENIED to PATH_NOT_FOUND
-			// between the first attempt and the retry. Costs one stat per
-			// failing file, and the very first one to see a dead root ends the
-			// run — so at most one extra stat beyond the abort itself.
-			if goneErr := sourceLiveness(file.sourcePath); goneErr != nil {
-				return abortSourceGone(goneErr)
-			}
-			err := fmt.Errorf("failed to upload %s: %w", file.sourcePath, uploadErr)
-			errs = append(errs, err)
+			// The deferred drainUploads stops the other workers.
+			return nil, out.writerStillActive
+		case out.endRun != nil:
+			return endRunNow(out.endRun)
+		case out.sourceGone != nil:
+			return abortSourceGone(out.sourceGone)
+		case out.stopped:
+			return abortStopped()
+		case out.err != nil:
+			inFlight.release(s.progress)
+			errs = append(errs, fmt.Errorf("failed to upload %s: %w", file.sourcePath, out.err))
 			failedSources = append(failedSources, file.sourcePath)
+			failedBytes += max(file.size, 0)
+			if out.reconcileFailed {
+				log.Warn("re-upload of a file that changed during its upload failed, skipping file",
+					"path", file.sourcePath,
+					"error", out.err.Error(),
+				)
+				continue
+			}
 			// This is skip-and-continue: the file is dropped from the backup
 			// but the job carries on. Warn so it is visible without debug
 			// shipping, and count it so the summary at the end is trustworthy.
 			log.Warn("file upload failed, skipping file",
 				"path", file.sourcePath,
-				"bytes", uploadFile.size,
-				"elapsedMs", time.Since(uploadStart).Milliseconds(),
+				"bytes", out.uploadSize,
+				"elapsedMs", out.elapsed.Milliseconds(),
 				"failedSoFar", len(errs),
-				"error", uploadErr.Error(),
+				"storeCode", providers.StoreErrorCode(out.err),
+				"error", out.err.Error(),
 			)
 			continue
 		}
-		uploadMs := time.Since(uploadStart).Milliseconds()
-
-		// The manifest's Size/Checksum describe the bytes the upload stored
-		// (the digest uploadWithDigest returned for the attempt that
-		// succeeded), never a separate read of a source that may have moved
-		// on. Volatile only says the source did not hold still while it was
-		// read (see reconcileAfterUpload). ModTime is deliberately NOT
-		// touched here — it stays file.modTime (the walk-time value) in
-		// every case; see the comment above the pre-measurement for why.
-		stored := uploaded
-		volatile := false
-		if haveMeasurement {
-			reconciled, isVolatile, reconcileErr := reconcileAfterUpload(uploadCtx, provider, stagingDir, file.sourcePath, backupPath, pre, uploaded)
-			if errors.Is(reconcileErr, errBackupStopped) {
-				return abortStopped()
-			}
-			if reconcileErr != nil {
-				// The re-upload of a changing file failed: what the key now
-				// holds is not known for certain, so the file is not in this
-				// snapshot.
-				errs = append(errs, fmt.Errorf("failed to upload %s: %w", file.sourcePath, reconcileErr))
-				failedSources = append(failedSources, file.sourcePath)
-				log.Warn("re-upload of a file that changed during its upload failed, skipping file",
-					"path", file.sourcePath,
-					"error", reconcileErr.Error(),
-				)
-				continue
-			}
-			stored = reconciled
-			volatile = isVolatile
-			if volatile {
-				volatileCount++
-				log.Warn("file was modified while being backed up, recorded as volatile",
-					"path", file.sourcePath,
-					"bytes", stored.Size,
-					"snapshotId", snapshot.ID,
-				)
-			}
+		if out.volatile {
+			volatileCount++
 		}
-		log.Debug("file uploaded",
-			"path", file.sourcePath,
-			"bytes", stored.Size,
-			"uploadMs", uploadMs,
-			"volatile", volatile,
-			"snapshotId", snapshot.ID,
-		)
-		finalSize := stored.Size
-		finalChecksum := stored.SHA256
 
 		entry := SnapshotFile{
 			SourcePath:   file.sourcePath,
 			OriginalPath: file.originalPath,
-			BackupPath:   backupPath,
-			Size:         finalSize,
+			BackupPath:   s.backupPath,
+			Size:         out.stored.Size,
 			ModTime:      file.modTime,
-			Checksum:     finalChecksum,
+			Checksum:     out.stored.SHA256,
 			Mode:         uint32(file.mode.Perm()),
 			ModeBits:     file.modeBits,
 			Owner:        file.owner,
-			Volatile:     volatile,
+			Volatile:     out.volatile,
 			WinAttrs:     file.winAttrs,
 			SDIndex:      sdTbl.index(file.sd),
 		}
 		snapshot.Files = append(snapshot.Files, entry)
 		snapshot.Size += entry.Size
-		markDone(1, file.size)
+		markUploaded(file.size, s.progress)
 		emitProgress(false)
+		uploadedBytes += max(file.size, 0)
+		// Bytes the other uploads in flight have already read count as moved:
+		// with several workers on large files, completed files alone would
+		// understate the rate.
+		if warning := forecast.check(uploadedBytes+inFlight.load(), failedBytes); warning != "" {
+			log.Warn("backup selection is unlikely to finish within its storage session",
+				"snapshotId", snapshot.ID,
+				"warning", warning,
+			)
+			if options.onWarning != nil {
+				options.onWarning(warning)
+			}
+		}
 		if journal != nil {
 			// Record logs and swallows its own write failures — a dead
 			// journal degrades resume for next time, it never fails this
@@ -1519,6 +1683,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 
 	if err := ctx.Err(); err != nil {
 		return abortStopped()
+	}
+
+	// Nothing has been published yet, and nothing is if a reused object is gone.
+	if err := verifier.confirmStoredBeforePublish(provider, snapshot); err != nil {
+		return nil, err
 	}
 
 	// A resumed snapshot id may already hold a layout or system-state
@@ -1670,7 +1839,7 @@ func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, 
 	// clutter, not a correctness issue worth surfacing.
 	defer func() { _ = os.Remove(tempPath) }()
 	if err := uploadSnapshotFile(ctx, provider, tempPath, leaseKey); err != nil {
-		log.Warn("failed to refresh upload lease", "key", leaseKey, "error", err.Error())
+		log.Warn("failed to refresh upload lease", "key", leaseKey, "storeCode", providers.StoreErrorCode(err), "error", err.Error())
 	}
 }
 
@@ -1870,7 +2039,7 @@ func attemptFileUploadFenced(ctx context.Context, provider providers.BackupProvi
 		if err == nil || !errors.Is(err, providers.ErrPreviousWriterActive) {
 			return d, err
 		}
-		fence, ok := writerFenceOf(provider)
+		fence, ok := writerFenceFor(ctx, provider)
 		if !ok || waits >= maxWriterFenceWaits {
 			return d, fmt.Errorf("%w: %w", errWriterStillActive, err)
 		}
@@ -2126,12 +2295,12 @@ func listSnapshotPrefixItems(provider providers.BackupProvider, snapshotID strin
 
 // ensureGzipExtension derives the stored object key for an uploaded file.
 // The ".gz" suffix is a key-namespace convention, NOT a promise that the
-// stored bytes are gzip: the cloud providers (S3/B2/Azure/GCS, legacy and
-// brokered write paths alike) store the original bytes verbatim under the
+// stored bytes are gzip: the S3 provider (legacy and
+// brokered write paths alike) stores the original bytes verbatim under the
 // ".gz" key, and only LocalProvider gzips on it (and gunzips on Download).
 // That layout is a cross-module contract — the BMR recovery client, API
 // presigned downloads, older agents and the stored-digest checks
-// (storedEntryMatches) all read cloud objects as raw bytes — so never add
+// (readBackStoredObject) all read cloud objects as raw bytes — so never add
 // or strip ".gz", and never start compressing cloud writes, without a
 // versioned per-entry encoding field shipped to every reader first (#7621).
 //

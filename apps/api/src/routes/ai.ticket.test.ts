@@ -150,7 +150,6 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   searchSessions: vi.fn(),
   listM365Connections: vi.fn(),
   resolveDefaultModel: vi.fn(() => 'claude-test'),
@@ -469,9 +468,24 @@ describe('POST /ai/sessions/:id/ticket-draft', () => {
     const res = await postDraft('s1', partnerAuth);
 
     expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: 'You are out of AI credits.', code: 'credits_exhausted' });
     expect(routeMocks.checkBudgetDetailedMock).toHaveBeenCalledWith('org1', 'platform');
     expect(routeMocks.reserveAiBudget).not.toHaveBeenCalled();
     expect(draftTicketFromTranscript).not.toHaveBeenCalled();
+  });
+
+  it('the plan gate refuses the ticket draft with 402 + plan_not_eligible', async () => {
+    routeMocks.resolveSessionTurnMock.mockResolvedValue(makeResolvedModel('platform'));
+    routeMocks.checkBudgetDetailedMock.mockResolvedValue({ message: 'AI assistant requires the Community plan.', reason: 'plan_gate', permanent: true });
+    vi.mocked(getSessionMessages).mockResolvedValueOnce({
+      session: { id: 's1', orgId: 'org1', deviceId: null, model: null, createdAt: new Date(), contextSnapshot: null },
+      messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'fixed' }],
+    } as any);
+
+    const res = await postDraft('s1', partnerAuth);
+
+    expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: 'AI assistant requires the Community plan.', code: 'plan_not_eligible' });
   });
 
   it('a failed draft that burned tokens still settles its attempts', async () => {
@@ -867,7 +881,11 @@ describe('POST /ai/sessions/:id/ticket', () => {
   it('creates a ticket with source ai and logs time for a partner-scope caller', async () => {
     const res = await postTicket('s1', partnerAuth, body);
     expect(res.status).toBe(201);
-    expect(createTicketMock).toHaveBeenCalledWith(expect.objectContaining({ source: 'ai', orgId: 'org1', deviceId: 'dev1' }), expect.any(Object));
+    // W03: a user actor, but the AI chose the device (W00 C5).
+    expect(createTicketMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'ai', orgId: 'org1', deviceId: 'dev1', deviceLinkSource: 'ai' }),
+      expect.objectContaining({ kind: 'user' }),
+    );
     expect(createTimeEntryMock).toHaveBeenCalledTimes(1);
     const json = await res.json();
     expect(json).toMatchObject({ resolved: false, timeLogged: true });

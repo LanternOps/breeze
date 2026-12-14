@@ -1,15 +1,16 @@
+import { isDeviceOwned } from '../../services/alertOwner';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { zValidator, formatZodError, isJsonContentType } from '../../lib/validation';
 import { z } from 'zod';
-import { and, or, eq, ne, sql, desc, gte, lte, inArray, isNull, notExists, type SQL } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { and, or, eq, ne, sql, desc, gte, lte, ilike, inArray, isNull, exists, notExists, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db, runOutsideDbContext, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import {
   aiAlertVerdicts,
   alertCorrelationGroups,
   alertCorrelationMembers,
   alertRules,
-  alertTemplates,
   alerts,
   notificationChannels,
   alertNotifications,
@@ -19,24 +20,32 @@ import {
   ticketAlertLinks,
 } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
+import { isAutomationPrincipal, isFlowPrincipal } from '../../middleware/principalKind';
 import { setCooldown } from '../../services/alertCooldown';
+import { lifecycleForAlert } from '../../services/alertLifecycle/resolve';
 import {
   ALERT_ACKNOWLEDGE_CAS_LOST_MESSAGE,
   ALERT_CAS_LOST_MESSAGE,
   ALERT_DISMISS_CAS_LOST_MESSAGE,
   ALERT_SUPPRESS_CAS_LOST_MESSAGE,
-  buildAcknowledgeAlertCas,
+  ALERT_UNSUPPRESS_CAS_LOST_MESSAGE,
   buildDismissAlertCas,
   buildResolveAlertCas,
   buildSuppressAlertCas,
+  publishAlertSuppressed,
+  buildUnsuppressAlertCas,
 } from '../../services/alertService';
+import { acknowledgeAlert } from '../../services/alertActions';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { publishEvent } from '../../services/eventBus';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { latestVerdictsForAlerts, projectAlertAiVerdictSummary } from '../../services/aiAgents/alertVerdicts';
-import { listAlertsSchema, resolveAlertSchema, suppressAlertSchema, bulkAlertActionSchema, type AlertStatusValue } from './schemas';
+import { listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
+import { escapeLikePattern, evaluateFilterInOrgs, FilterQueryTimeoutError, validateFilter, type FilterConditionGroup } from '../../services/filterEngine';
+import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../../services/filterPreviewTimeout';
 import { getPagination, ensureOrgAccess, getAlertWithOrgCheck, alertSiteScopeCondition } from './helpers';
 import { fillStoredAlertCopy } from './alertCopy';
+import { enrichAlertSubjects } from '../../services/alertSubject';
 import { withAlertActorNames } from './actorNames';
 import { canAccessSite, getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { createTicketFromAlert, TicketServiceError } from '../../services/ticketService';
@@ -231,6 +240,53 @@ export function correlationMetadataCondition(orgIds: string[], alertIds: string[
   )!;
 }
 
+// Hostname/display-name match for `search`. An org-pinned EXISTS rather than a
+// predicate on the joined `devices` row: the count query joins `devices` only
+// for site-restricted callers, so a predicate on the join would break it.
+const searchDevices = alias(devices, 'alert_search_devices');
+
+/** `GET /alerts?search=` predicate. Exported for the compiled-SQL test. */
+export function alertSearchCondition(search: string): SQL {
+  const pattern = `%${escapeLikePattern(search)}%`;
+  return or(
+    ilike(alerts.title, pattern),
+    ilike(alerts.message, pattern),
+    exists(
+      db.select({ one: sql`1` }).from(searchDevices).where(and(
+        eq(searchDevices.id, alerts.deviceId),
+        eq(searchDevices.orgId, alerts.orgId),
+        or(ilike(searchDevices.hostname, pattern), ilike(searchDevices.displayName, pattern)),
+      ))
+    ),
+  )!;
+}
+
+/**
+ * The resolved device filter as ONE bound `uuid[]` parameter. A device filter
+ * can match thousands of devices, and one parameter per id would run into the
+ * protocol's 65,535-parameter limit. The ids come from `devices.id`, so the
+ * array literal holds only UUIDs.
+ */
+function deviceIdsCondition(deviceIds: string[]): SQL {
+  if (deviceIds.length === 0) return sql`false`;
+  return sql`${alerts.deviceId} = ANY(${`{${deviceIds.join(',')}}`}::uuid[])`;
+}
+
+/**
+ * Orgs a device filter is evaluated in: the same org axis the list itself is
+ * narrowed to. A system-scope caller with no `orgId` gets none, matching
+ * `POST /filters/preview`, which the page used for this before #12324.
+ */
+function deviceFilterOrgIds(
+  auth: { scope: string; orgId?: string | null; accessibleOrgIds?: string[] | null },
+  queryOrgId: string | undefined,
+): string[] {
+  if (auth.scope === 'organization') return auth.orgId ? [auth.orgId] : [];
+  if (queryOrgId) return [queryOrgId];
+  if (auth.scope === 'partner') return auth.accessibleOrgIds ?? [];
+  return [];
+}
+
 // GET /alerts - List alerts with filters
 alertsRoutes.get(
   '/',
@@ -290,7 +346,46 @@ alertsRoutes.get(
     }
 
     if (query.severity) {
-      conditions.push(eq(alerts.severity, query.severity));
+      const severities = query.severity.split(',') as AlertSeverityValue[];
+      conditions.push(
+        severities.length === 1 ? eq(alerts.severity, severities[0]!) : inArray(alerts.severity, severities)
+      );
+    }
+
+    if (query.search) {
+      conditions.push(alertSearchCondition(query.search));
+    }
+
+    // #12324 — the advanced device filter, resolved to device ids here and
+    // applied in `conditions` so it filters before the limit. The web used to
+    // resolve it itself and filter the newest page in the browser, which in
+    // the All-organizations view dropped a device's current alerts behind
+    // newer alerts from other orgs.
+    if (query.deviceFilter) {
+      // Same gate as `POST /filters/preview`: a device filter can match on
+      // device attributes (software, hardware, network) an alerts-only role
+      // cannot otherwise read.
+      if (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action)) {
+        return c.json({ error: 'Permission denied' }, 403);
+      }
+      const filter = query.deviceFilter as unknown as FilterConditionGroup;
+      const validation = validateFilter(filter);
+      if (!validation.valid) {
+        return c.json({ error: 'Invalid filter', details: validation.errors }, 400);
+      }
+      // One statement across every org in scope: this runs on each page fetch,
+      // not once per filter change. Its own savepoint keeps a timeout from
+      // poisoning the request transaction.
+      const filterOrgIds = deviceFilterOrgIds(auth, query.orgId);
+      let deviceIds: string[];
+      try {
+        ({ deviceIds } = await evaluateFilterInOrgs(filter, { orgIds: filterOrgIds, allowedSiteIds: auth.allowedSiteIds }));
+      } catch (error) {
+        if (!(error instanceof FilterQueryTimeoutError)) throw error;
+        reportFilterPreviewTimeout(filterOrgIds.length === 1 ? filterOrgIds[0]! : null);
+        return c.json(FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS);
+      }
+      conditions.push(deviceIdsCondition(deviceIds));
     }
 
     if (query.deviceId) {
@@ -310,10 +405,8 @@ alertsRoutes.get(
         }
       }
 
-      // Org-wide alerts (deviceId null) are not site-bound, so keep them visible
-      // alongside in-scope device alerts (the leftJoin makes a device-less alert's
-      // siteId null, which inArray would otherwise drop). A caller restricted to
-      // zero sites still sees org-wide alerts — only device-bound alerts are hidden.
+      // Restricted callers see only alerts owned by allowed sites/devices;
+      // org-level alerts and empty site ceilings fail closed.
       conditions.push(alertSiteScopeCondition(perms.allowedSiteIds)!);
     }
 
@@ -353,6 +446,9 @@ alertsRoutes.get(
         // being named here.
         monitorId: alerts.monitorId,
         deviceId: alerts.deviceId,
+        ownerKind: alerts.ownerKind,
+        ownerRef: alerts.ownerRef,
+        topologySiteId: alerts.topologySiteId,
         orgId: alerts.orgId,
         status: alerts.status,
         severity: alerts.severity,
@@ -365,6 +461,8 @@ alertsRoutes.get(
         resolvedAt: alerts.resolvedAt,
         resolvedBy: alerts.resolvedBy,
         resolutionNote: alerts.resolutionNote,
+        // #13577 — lets the drawer say "Automatically" vs a person.
+        resolutionReason: alerts.resolutionReason,
         suppressedUntil: alerts.suppressedUntil,
         createdAt: alerts.createdAt,
         deviceHostname: devices.hostname,
@@ -375,7 +473,7 @@ alertsRoutes.get(
         orgName: organizations.name
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, and(eq(alerts.deviceId, devices.id), eq(alerts.orgId, devices.orgId)))
       .leftJoin(alertRules, eq(alerts.ruleId, alertRules.id))
       .leftJoin(organizations, eq(alerts.orgId, organizations.id))
       .where(whereCondition)
@@ -437,7 +535,10 @@ alertsRoutes.get(
       verdictFeedbackRows.map((row) => [row.id, row.feedbackByName ?? null])
     );
 
-    const correlatedAlerts = attachAlertCorrelationSummaries(alertsWithActorNames, correlationRows);
+    const alertsWithSubjects = await enrichAlertSubjects(alertsWithActorNames.map(alert => ({
+      ...alert, deviceName: alert.deviceDisplayName || alert.deviceHostname,
+    })));
+    const correlatedAlerts = attachAlertCorrelationSummaries(alertsWithSubjects, correlationRows);
     const data = correlatedAlerts.map((alert) => {
       const verdict = verdictMap.get(alert.id);
       const { deviceDisplayName, ...rest } = alert;
@@ -449,7 +550,7 @@ alertsRoutes.get(
             feedbackByName: feedbackByNameByVerdictId.get(verdict.id) ?? null,
           }
           : null,
-      }, deviceDisplayName || rest.deviceHostname);
+      }, deviceDisplayName || rest.deviceHostname || rest.subjectName);
     });
 
     return c.json({
@@ -488,6 +589,7 @@ alertsRoutes.get(
         if (orgIds.length === 0) {
           return c.json({
             bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+            openBySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
             byStatus: { active: 0, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
             total: 0
           });
@@ -529,6 +631,19 @@ alertsRoutes.get(
       .leftJoin(devices, eq(alerts.deviceId, devices.id))
       .where(visibleFilter);
 
+    // Open (active + acknowledged) counts by severity: the Alerts page's
+    // summary strip (#12324), which used to count the rows of its own capped
+    // page. `bySeverity` stays active-only for the dashboard KPIs that read it.
+    const openSeverityCounts = await db
+      .select({
+        severity: alerts.severity,
+        count: sql<number>`count(*)`
+      })
+      .from(alerts)
+      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .where(and(visibleFilter, inArray(alerts.status, ['active', 'acknowledged'])))
+      .groupBy(alerts.severity);
+
     // Format response
     const bySeverity = {
       critical: 0,
@@ -540,6 +655,11 @@ alertsRoutes.get(
 
     for (const row of severityCounts) {
       bySeverity[row.severity as keyof typeof bySeverity] = Number(row.count);
+    }
+
+    const openBySeverity = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    for (const row of openSeverityCounts) {
+      openBySeverity[row.severity as keyof typeof openBySeverity] = Number(row.count);
     }
 
     const byStatus = {
@@ -556,6 +676,7 @@ alertsRoutes.get(
 
     return c.json({
       bySeverity,
+      openBySeverity,
       byStatus,
       total: Number(totalResult[0]?.count ?? 0)
     });
@@ -622,10 +743,10 @@ alertsRoutes.post(
 
     // ONE route-level permission lookup, after the body. Reproduces what
     // `requirePermission` middleware would have done on this route and would
-    // otherwise be lost: the ai_agent rejection, and `c.set('permissions')`,
+    // otherwise be lost: the automation-principal rejection, and `c.set('permissions')`,
     // which the list handler's comment notes is set ONLY by requirePermission.
-    if (auth.principal?.kind === 'ai_agent') {
-      throw new HTTPException(403, { message: 'AI agents cannot call HTTP routes' });
+    if (isAutomationPrincipal(auth)) {
+      throw new HTTPException(403, { message: isFlowPrincipal(auth) ? 'Flows cannot call HTTP routes' : 'AI agents cannot call HTTP routes' });
     }
     //
     const bulkPerms = await getUserPermissions(auth.user.id, {
@@ -704,7 +825,7 @@ alertsRoutes.post(
       );
 
     // Site axis (RLS does NOT enforce it): drop alerts on devices outside the
-    // caller's allowed sites before mutating. Deviceless (org-wide) alerts stay,
+    // caller's allowed sites and org-level alerts before mutating,
     // matching the GET /alerts narrowing. No-op for unrestricted callers.
     const accessible = await filterAlertsBySiteScope(auth, orgScoped);
 
@@ -737,7 +858,8 @@ alertsRoutes.post(
             skippedIds.push(alert.id);
             continue;
           }
-          written = await db
+          // Savepoint so a failed UPDATE rolls back and later iterations still run (#11203).
+          written = await withDbTransaction(async () => db
             .update(alerts)
             .set({
               status: 'acknowledged',
@@ -745,7 +867,7 @@ alertsRoutes.post(
               acknowledgedBy: auth.user.id,
             })
             .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
-            .returning({ id: alerts.id });
+            .returning({ id: alerts.id }));
         } else if (action === 'suppress') {
           // A resolved or dismissed alert can't be suppressed (matches the single endpoint).
           if (alert.status === 'resolved' || alert.status === 'dismissed') {
@@ -753,14 +875,14 @@ alertsRoutes.post(
             skippedIds.push(alert.id);
             continue;
           }
-          written = await db
+          written = await withDbTransaction(async () => db
             .update(alerts)
             .set({
               status: 'suppressed',
               suppressedUntil,
             })
             .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
-            .returning({ id: alerts.id });
+            .returning({ id: alerts.id }));
         } else if (action === 'dismiss') {
           // Dismiss is terminal and valid from ANY other status — it exists
           // precisely so already-resolved alerts can be cleared for good.
@@ -769,7 +891,7 @@ alertsRoutes.post(
             skippedIds.push(alert.id);
             continue;
           }
-          written = await db
+          written = await withDbTransaction(async () => db
             .update(alerts)
             .set({
               status: 'dismissed',
@@ -777,22 +899,23 @@ alertsRoutes.post(
               dismissedBy: auth.user.id,
             })
             .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
-            .returning({ id: alerts.id });
+            .returning({ id: alerts.id }));
         } else {
           if (alert.status === 'resolved' || alert.status === 'dismissed') {
             results.skipped++;
             skippedIds.push(alert.id);
             continue;
           }
-          written = await db
+          written = await withDbTransaction(async () => db
             .update(alerts)
             .set({
               status: 'resolved',
               resolvedAt: now,
               resolvedBy: auth.user.id,
+              resolutionReason: 'manual',
             })
             .where(and(eq(alerts.id, alert.id), eq(alerts.status, alert.status)))
-            .returning({ id: alerts.id });
+            .returning({ id: alerts.id }));
         }
         if (written.length === 0) {
           // Status changed between our snapshot and the write — don't emit
@@ -804,9 +927,14 @@ alertsRoutes.post(
         results.updated++;
         updatedIds.push(alert.id);
 
-        // The single suppress/dismiss endpoints don't publish an event-bus event,
-        // only ML feedback — mirror that here and keep publishEvent for ack/resolve.
-        if (action === 'acknowledge' || action === 'resolve') {
+        // Dismiss publishes no event-bus event, only ML feedback (no
+        // `alert.dismissed` event type exists). Suppress goes through the shared
+        // producer so its payload matches the single route and the AI tool.
+        if (action === 'suppress') {
+          await publishAlertSuppressed({
+            alert, suppressedBy: auth.user.id, suppressedUntil, source: 'alerts-route', now,
+          });
+        } else if (action === 'acknowledge' || action === 'resolve') {
           try {
             await publishEvent(
               action === 'acknowledge' ? 'alert.acknowledged' : 'alert.resolved',
@@ -942,57 +1070,12 @@ alertsRoutes.post(
       return c.json({ error: `Cannot acknowledge alert with status: ${alert.status}` }, 400);
     }
 
-    const acknowledgedAt = new Date();
-    // Winner-takes-all (#4101). Updating by id alone let a stale client acknowledge
-    // an alert another tech had just resolved — stamping `status='acknowledged'`
-    // over the resolution, leaving `resolvedAt`/`resolvedBy` populated on a
-    // "reopened" alert whose escalation was already cancelled — and still publish
-    // `alert.acknowledged` for a transition that never legitimately happened.
-    const [updated] = await db
-      .update(alerts)
-      .set({
-        status: 'acknowledged',
-        acknowledgedAt,
-        acknowledgedBy: auth.user.id
-      })
-      .where(buildAcknowledgeAlertCas(alertId))
-      .returning();
-    if (!updated) {
-      // The CAS matched nothing between the read above and this write: the alert
-      // left `active` first. Everything below (event, ML feedback, audit) belongs
-      // to whoever performed that transition, not to this caller.
+    const result = await acknowledgeAlert(alertId, { kind: 'user', userId: auth.user.id });
+    if (!result.changed) {
+      // Another transition won the CAS; it owns the event, feedback and audit.
       return c.json({ error: ALERT_ACKNOWLEDGE_CAS_LOST_MESSAGE }, 409);
     }
-
-    try {
-      await publishEvent(
-        'alert.acknowledged',
-        alert.orgId,
-        {
-          alertId: updated.id,
-          ruleId: alert.ruleId,
-          deviceId: alert.deviceId,
-          acknowledgedBy: auth.user.id
-        },
-        'alerts-route',
-        { userId: auth.user.id }
-      );
-    } catch (error) {
-      console.error('[AlertsRoute] Failed to publish alert.acknowledged event:', error);
-    }
-
-    await emitAlertStateFeedback({
-      orgId: alert.orgId,
-      alertId: updated.id,
-      eventType: 'alert.acknowledged',
-      outcome: 'acknowledged',
-      actorUserId: auth.user.id,
-      occurredAt: acknowledgedAt,
-      metadata: {
-        source: 'alerts.route',
-        previousStatus: alert.status,
-      },
-    });
+    const updated = result.alert;
 
     writeRouteAudit(c, {
       orgId: alert.orgId,
@@ -1049,6 +1132,7 @@ alertsRoutes.post(
         status: 'resolved',
         resolvedAt,
         resolvedBy: auth.user.id,
+        resolutionReason: 'manual',
         resolutionNote: data.note
       })
       .where(buildResolveAlertCas(alertId))
@@ -1062,26 +1146,21 @@ alertsRoutes.post(
       return c.json({ error: ALERT_CAS_LOST_MESSAGE }, 409);
     }
 
-    // Set cooldown to prevent immediate re-trigger by the evaluation worker
-    if (alert.ruleId) {
-      const [rule] = await db
-        .select()
-        .from(alertRules)
-        .where(eq(alertRules.id, alert.ruleId))
-        .limit(1);
-
-      if (rule) {
-        const [template] = await db
-          .select()
-          .from(alertTemplates)
-          .where(eq(alertTemplates.id, rule.templateId))
-          .limit(1);
-
-        const overrides = rule.overrideSettings as Record<string, unknown> | null;
-        const cooldownMinutes = (overrides?.cooldownMinutes as number) ??
-          template?.cooldownMinutes ?? 15;
-        await setCooldown(alert.ruleId, alert.deviceId, cooldownMinutes, alert.subjectKey ?? undefined);
+    // Cooldowns are keyed by device; a skip must preserve the resolve fan-out.
+    if (alert.ruleId && !isDeviceOwned(alert)) {
+      console.warn('[AlertsRoute] Skipping device cooldown on resolve', {
+        alertId: alert.id, orgId: alert.orgId, ownerKind: alert.ownerKind, reason: 'alert_has_no_device',
+      });
+    }
+    try {
+      if (alert.ruleId && isDeviceOwned(alert)) {
+        const lifecycle = await lifecycleForAlert(alert);
+        if (lifecycle) {
+          await setCooldown(alert.ruleId, alert.deviceId, lifecycle.cooldownMinutes, alert.subjectKey ?? undefined);
+        }
       }
+    } catch (error) {
+      console.error('[AlertsRoute] Failed to set alert cooldown on resolve:', error);
     }
 
     try {
@@ -1179,6 +1258,10 @@ alertsRoutes.post(
       return c.json({ error: ALERT_SUPPRESS_CAS_LOST_MESSAGE }, 409);
     }
 
+    await publishAlertSuppressed({
+      alert, suppressedBy: auth.user.id, suppressedUntil, source: 'alerts-route',
+    });
+
     await emitAlertStateFeedback({
       orgId: alert.orgId,
       alertId: updated.id,
@@ -1205,6 +1288,65 @@ alertsRoutes.post(
         nextStatus: updated.status,
         suppressedUntil: suppressedUntil ? suppressedUntil.toISOString() : null,
       },
+    });
+
+    return c.json(updated);
+  }
+);
+
+// POST /alerts/:id/unsuppress - Lift a mute (server half of the Mute toast "Undo", #8966)
+//
+// Restores the caller-supplied pre-mute status, falling back to 'acknowledged' when
+// acknowledgedAt is set, else 'active'. Compare-and-swap on
+// status = 'suppressed' so a stale undo can never reopen a resolved/dismissed alert.
+alertsRoutes.post(
+  '/:id/unsuppress',
+  requireScope('organization', 'partner', 'system'),
+  requireAlertWrite,
+  zValidator('param', alertIdParamSchema),
+  zValidator('json', unsuppressAlertSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id: alertId } = c.req.valid('param');
+    const { restoreStatus: requestedStatus } = c.req.valid('json');
+
+    const alert = await getAlertWithOrgCheck(alertId, auth);
+    if (!alert) {
+      return c.json({ error: 'Alert not found' }, 404);
+    }
+    if (alert.status !== 'suppressed') {
+      return c.json({ error: ALERT_UNSUPPRESS_CAS_LOST_MESSAGE }, 409);
+    }
+
+    // The caller knows the pre-mute status; acknowledgedAt alone is only a fallback
+    // (the expiry reaper returns muted alerts to 'active' without clearing it).
+    const restoredStatus = requestedStatus ?? (alert.acknowledgedAt ? 'acknowledged' : 'active');
+    const [updated] = await db
+      .update(alerts)
+      .set({ status: restoredStatus, suppressedUntil: null })
+      .where(buildUnsuppressAlertCas(alertId))
+      .returning();
+    if (!updated) {
+      return c.json({ error: ALERT_UNSUPPRESS_CAS_LOST_MESSAGE }, 409);
+    }
+
+    await emitAlertStateFeedback({
+      orgId: alert.orgId,
+      alertId: updated.id,
+      eventType: 'alert.reopened',
+      outcome: 'reopened',
+      actorUserId: auth.user.id,
+      occurredAt: new Date(),
+      metadata: { source: 'alerts.route', restoredStatus },
+    });
+
+    writeRouteAudit(c, {
+      orgId: alert.orgId,
+      action: 'alert.unsuppress',
+      resourceType: 'alert',
+      resourceId: updated.id,
+      resourceName: updated.title,
+      details: { previousStatus: alert.status, nextStatus: updated.status },
     });
 
     return c.json(updated);
@@ -1319,10 +1461,10 @@ alertsRoutes.get(
     }
 
     // Get related information
-    const [device] = await db
+    const [device] = alert.deviceId === null ? [] : await db
       .select()
       .from(devices)
-      .where(eq(devices.id, alert.deviceId))
+      .where(and(eq(devices.id, alert.deviceId), eq(devices.orgId, alert.orgId)))
       .limit(1);
 
     const [rule] = alert.ruleId ? await db
@@ -1374,8 +1516,13 @@ alertsRoutes.get(
       ? await withAlertActorNames([{ id: verdict.id, feedbackBy: verdict.feedbackBy }])
       : [];
 
+    const [alertWithSubject] = await enrichAlertSubjects([{
+      ...alertWithActorNames, deviceName: device?.displayName || device?.hostname,
+    }]);
+
     return c.json(withMlAlertContext(fillStoredAlertCopy({
       ...alertWithActorNames,
+      ...alertWithSubject,
       device: device ? {
         id: device.id,
         hostname: device.hostname,
@@ -1397,7 +1544,7 @@ alertsRoutes.get(
           feedbackByName: feedbackByNameRow?.feedbackByName ?? null,
         }
         : null,
-    }, device?.displayName || device?.hostname)));
+    }, device?.displayName || device?.hostname || alertWithSubject?.subjectName)));
   }
 );
 

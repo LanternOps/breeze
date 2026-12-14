@@ -29,9 +29,21 @@ export function isAccessDenied(error: unknown): boolean {
 }
 
 /**
+ * True for `AuthRefreshUnavailableError` (stores/auth): the session could not
+ * be renewed because refresh gave no verdict, and the person is still signed
+ * in (#13507). Matched by name so this module does not import the auth store.
+ */
+function isRefreshUnavailable(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AuthRefreshUnavailableError';
+}
+
+/**
  * Maps fetch errors to user-friendly messages based on error type.
  */
 export function getErrorMessage(error: unknown): string {
+  if (isRefreshUnavailable(error)) {
+    return "Couldn't reach the server to renew your session. You're still signed in; try again in a moment.";
+  }
   if (error instanceof TypeError && error.message.includes('fetch')) {
     return 'Unable to reach the server. Check your connection and try again.';
   }
@@ -41,6 +53,8 @@ export function getErrorMessage(error: unknown): string {
     // so we don't tell a validly-signed-in user to "sign in again."
     if (status === 403) return "You don't have permission to view this.";
     if (status === 401) return 'Your session has expired. Please sign in again.';
+    // A 429 clears on its own — a wait, not a failure (#11195).
+    if (status === 429) return 'Too many requests right now. Please try again in a moment.';
     if (status >= 500) return "Something went wrong on our end. We're looking into it.";
   }
   const msg = error instanceof Error ? error.message : String(error);
@@ -58,6 +72,7 @@ export function getErrorMessage(error: unknown): string {
  * Extracts a short title from a fetch error for the error UI header.
  */
 export function getErrorTitle(error: unknown): string {
+  if (isRefreshUnavailable(error)) return 'Reconnecting';
   if (error instanceof TypeError && error.message.includes('fetch')) {
     return 'Connection error';
   }
@@ -65,6 +80,7 @@ export function getErrorTitle(error: unknown): string {
   if (status !== undefined) {
     if (status === 403) return 'Access denied';
     if (status === 401) return 'Session expired';
+    if (status === 429) return 'Please wait';
     if (status >= 500) return 'Server error';
   }
   const msg = error instanceof Error ? error.message : String(error);

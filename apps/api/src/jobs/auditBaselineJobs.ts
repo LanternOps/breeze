@@ -6,7 +6,7 @@ import { queueCommandForExecution } from '../services/commandQueue';
 import { getBullMQConnection } from '../services/redis';
 import { evaluateAuditBaselineDrift } from '../services/auditBaselineService';
 import { captureException } from '../services/sentry';
-import { isReusableState } from '../services/bullmqUtils';
+import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
@@ -46,7 +46,7 @@ export function getAuditBaselineQueue(): Queue<AuditBaselineJobData> {
   return auditBaselineQueue;
 }
 
-async function processCollectAuditPolicy(
+export async function processCollectAuditPolicy(
   data: CollectAuditPolicyJobData
 ): Promise<{ attempted: number; queued: number; skipped: number }> {
   // Quick Support exclusion (both sweeps in this file): ephemeral devices
@@ -83,7 +83,12 @@ async function processCollectAuditPolicy(
     if (result.command) {
       queued++;
     } else {
-      console.warn(`[AuditBaselineJobs] skipped device ${row.id}: ${result.error ?? 'unknown reason'}`);
+      // A tenant that is not active is an expected skip on every run.
+      if (result.refusal === 'tenant_inactive') {
+        console.debug(`[AuditBaselineJobs] skipped device ${row.id}: organization or partner not active`);
+      } else {
+        console.warn(`[AuditBaselineJobs] skipped device ${row.id}: ${result.error ?? 'unknown reason'}`);
+      }
       skipped++;
     }
   }
@@ -184,7 +189,7 @@ export async function shutdownAuditBaselineJobs(): Promise<void> {
 export async function enqueueAuditPolicyCollection(orgId?: string): Promise<string> {
   const queue = getAuditBaselineQueue();
   const slot = Math.floor(Date.now() / ON_DEMAND_AUDIT_BASELINE_DEDUPE_WINDOW_MS).toString(36);
-  const jobId = `audit-policy-collection:${orgId ?? 'all'}:${slot}`;
+  const jobId = bullmqJobId('audit-policy-collection', orgId ?? 'all', slot);
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
@@ -215,7 +220,7 @@ export async function enqueueAuditPolicyCollection(orgId?: string): Promise<stri
 export async function enqueueAuditDriftEvaluation(orgId?: string): Promise<string> {
   const queue = getAuditBaselineQueue();
   const slot = Math.floor(Date.now() / ON_DEMAND_AUDIT_BASELINE_DEDUPE_WINDOW_MS).toString(36);
-  const jobId = `audit-drift-evaluator:${orgId ?? 'all'}:${slot}`;
+  const jobId = bullmqJobId('audit-drift-evaluator', orgId ?? 'all', slot);
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();

@@ -1,15 +1,3 @@
 ---
-import DashboardLayout from '../../layouts/DashboardLayout.astro';
-import CompliancePage from '../../components/automations/CompliancePage';
-import Breadcrumbs from '../../components/layout/Breadcrumbs';
-
-const policyId = Astro.url.searchParams.get('policyId') ?? undefined;
+return Astro.redirect('/configuration-policies', 301);
 ---
-
-<DashboardLayout titleKey="titles.policiesCompliance">
-  <Breadcrumbs client:load items={[
-    { label: 'Policies', href: '/policies' },
-    { label: 'Compliance' }
-  ]} />
-  <CompliancePage policyId={policyId} client:load />
-</DashboardLayout>

@@ -4,8 +4,9 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 
 import { db } from '../../db';
-import { devices, deviceRecoveryKeys, recoveryKeyAccessEvents } from '../../db/schema';
+import { devices, deviceRecoveryKeys, recoveryKeyAccessEvents, users } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { checkProvenSecondFactor, spendProvenSecondFactor } from '../../middleware/provenSecondFactor';
 import type { AuthContext } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import { decryptForColumn } from '../../services/secretCrypto';
@@ -91,10 +92,14 @@ recoveryKeysRoutes.get(
             id: recoveryKeyAccessEvents.id,
             keyId: recoveryKeyAccessEvents.keyId,
             userEmail: recoveryKeyAccessEvents.userEmail,
+            // Display name for the panel; null when the user row is gone or
+            // not visible, in which case the UI falls back to the email.
+            userName: users.name,
             action: recoveryKeyAccessEvents.action,
             createdAt: recoveryKeyAccessEvents.createdAt,
           })
           .from(recoveryKeyAccessEvents)
+          .leftJoin(users, eq(users.id, recoveryKeyAccessEvents.userId))
           .where(inArray(recoveryKeyAccessEvents.keyId, keyIds))
           .orderBy(desc(recoveryKeyAccessEvents.createdAt))
           .limit(25)
@@ -117,6 +122,12 @@ recoveryKeysRoutes.get(
  * the cap spans every device and org the user can reach.
  */
 export const RECOVERY_KEY_REVEAL_LIMIT = 20;
+/**
+ * Per-device cap on reveals, across every user. A device holds a handful of
+ * escrowed volumes; more reveals than this in an hour for one device is not a
+ * technician unlocking it.
+ */
+export const RECOVERY_KEY_REVEAL_DEVICE_LIMIT = 10;
 export const RECOVERY_KEY_REVEAL_WINDOW_SECONDS = 60 * 60;
 
 // Audited fetch-on-demand reveal: ledger row + route audit; plaintext returned once.
@@ -124,10 +135,6 @@ recoveryKeysRoutes.post(
   '/encryption/devices/:deviceId/recovery-keys/:keyId/reveal',
   requireScope('organization', 'partner', 'system'),
   requirePermission('devices', 'read'),
-  // Plaintext disk-encryption key material — require a fresh MFA-satisfied
-  // session on top of the read permission, matching the step-up gate used
-  // elsewhere for secret-bearing operations (e.g. backup/vault.ts writes,
-  // enrollmentKeys.ts token issuance).
   requireMfa(),
   zValidator('param', recoveryKeyRevealParamSchema),
   async (c) => {
@@ -135,6 +142,20 @@ recoveryKeysRoutes.post(
     const { deviceId, keyId } = c.req.valid('param');
     const { device, denied } = await loadAccessibleDevice(c, deviceId);
     if (!device) return denied;
+    // The path accepts any letter case of the UUID; the per-device limit and
+    // the records below use the stored id, so every spelling is one device.
+    const canonicalDeviceId = device.id.toLowerCase();
+
+    // Plaintext disk-encryption key material: a second factor the caller has
+    // proven, whatever the tenant's MFA policy. Checked once the caller is
+    // known to reach this device (so no code is spent on a device they
+    // cannot), and before the rate limits (so a refused caller spends no
+    // one's reveal budget). A step-up grant is spent just before decrypting.
+    const factorRefusal = await checkProvenSecondFactor(c, {
+      operation: 'recovery_key_reveal',
+      resource: { deviceId: device.id, keyId },
+    });
+    if (factorRefusal) return factorRefusal;
 
     // Checked before the key is read or decrypted. Fails closed: without
     // Redis there is no cap, so no reveal.
@@ -156,7 +177,7 @@ recoveryKeysRoutes.post(
         orgId: device.orgId,
         action: 'device.recovery_key.reveal',
         resourceType: 'device',
-        resourceId: deviceId,
+        resourceId: canonicalDeviceId,
         result: 'denied',
         details: { keyId, reason: 'rate_limited' },
       });
@@ -175,6 +196,39 @@ recoveryKeysRoutes.post(
       .limit(1);
     if (!key) return c.json({ error: 'Recovery key not found' }, 404);
 
+    // Spent only once a key this device holds is about to be decrypted, so a
+    // request for a key the device does not hold costs the device nothing.
+    const deviceRate = await rateLimiter(
+      redis,
+      `recovery-key-reveal:device:${canonicalDeviceId}`,
+      RECOVERY_KEY_REVEAL_DEVICE_LIMIT,
+      RECOVERY_KEY_REVEAL_WINDOW_SECONDS,
+      1,
+      { refundOnReject: true },
+    );
+    if (!deviceRate.allowed) {
+      writeRouteAudit(c, {
+        orgId: device.orgId,
+        action: 'device.recovery_key.reveal',
+        resourceType: 'device',
+        resourceId: canonicalDeviceId,
+        result: 'denied',
+        details: { keyId, reason: 'device_rate_limited' },
+      });
+      const retryAfterSeconds = Math.max(1, Math.ceil((deviceRate.resetAt.getTime() - Date.now()) / 1000));
+      c.header('Retry-After', String(retryAfterSeconds));
+      return c.json(
+        {
+          error: 'Recovery key reveal limit reached for this device. Try again later.',
+          retryAfter: deviceRate.resetAt.toISOString(),
+        },
+        429,
+      );
+    }
+
+    const notSpent = await spendProvenSecondFactor(c);
+    if (notSpent) return notSpent;
+
     let plaintext: string | null;
     try {
       plaintext = decryptForColumn('device_recovery_keys', 'encrypted_key', key.encryptedKey);
@@ -186,7 +240,7 @@ recoveryKeysRoutes.post(
 
     await db.insert(recoveryKeyAccessEvents).values({
       keyId: key.id,
-      deviceId,
+      deviceId: canonicalDeviceId,
       orgId: key.orgId,
       userId: auth.user.id,
       userEmail: auth.user.email ?? '',
@@ -198,7 +252,7 @@ recoveryKeysRoutes.post(
       orgId: key.orgId,
       action: 'device.recovery_key.reveal',
       resourceType: 'device',
-      resourceId: deviceId,
+      resourceId: canonicalDeviceId,
       details: { keyId: key.id, keyType: key.keyType, volumeMount: key.volumeMount, keyStatus: key.status },
     });
 
@@ -208,7 +262,8 @@ recoveryKeysRoutes.post(
   }
 );
 
-// Rotate: Windows needs nothing (defaults volumeMount C:); macOS needs a
+// Rotate: Windows takes a volumeMount (defaulted only when exactly one volume
+// is escrowed; otherwise required); macOS needs a
 // FileVault user's credentials or the current recovery key (encrypted into
 // the command payload; see sensitiveCommandPayload.ts).
 recoveryKeysRoutes.post(
@@ -226,8 +281,27 @@ recoveryKeysRoutes.post(
 
     const os = (device.osType ?? '').toLowerCase();
     let payload: Record<string, unknown>;
+    let rotatedVolume: string | null = null;
     if (os === 'windows') {
-      payload = { volumeMount: body.volumeMount ?? 'C:' };
+      rotatedVolume = body.volumeMount ?? null;
+      if (!rotatedVolume) {
+        // Only default when the choice is unambiguous: exactly one escrowed
+        // volume. Otherwise a silent C: default would rotate the wrong one.
+        const escrowed = await db
+          .select({ volumeMount: deviceRecoveryKeys.volumeMount })
+          .from(deviceRecoveryKeys)
+          .where(and(eq(deviceRecoveryKeys.deviceId, device.id), eq(deviceRecoveryKeys.status, 'active')));
+        const mounts = [...new Set(escrowed.map((r) => r.volumeMount).filter((m): m is string => !!m))];
+        if (mounts.length !== 1) {
+          return c.json({
+            error: mounts.length === 0
+              ? 'volumeMount is required: no escrowed volume was found for this device'
+              : `volumeMount is required: this device has several escrowed volumes (${mounts.join(', ')})`,
+          }, 400);
+        }
+        rotatedVolume = mounts[0]!;
+      }
+      payload = { volumeMount: rotatedVolume };
     } else if (os === 'macos' || os === 'darwin') {
       const hasCreds = (body.username && body.password) || body.currentRecoveryKey;
       if (!hasCreds) {
@@ -249,7 +323,7 @@ recoveryKeysRoutes.post(
       action: 'device.recovery_key.rotate',
       resourceType: 'device',
       resourceId: deviceId,
-      details: { os, volumeMount: os === 'windows' ? (body.volumeMount ?? 'C:') : null },
+      details: { os, volumeMount: os === 'windows' ? rotatedVolume : null },
     });
 
     return c.json({ data: { commandId: command.id, status: 'queued' } }, 202);

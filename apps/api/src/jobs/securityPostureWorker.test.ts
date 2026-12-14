@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { addBulkMock, selectMock, fromMock, whereMock, groupByMock, workerProcessors, dbCtx } = vi.hoisted(() => ({
   addBulkMock: vi.fn(),
@@ -46,6 +46,19 @@ vi.mock('../db', () => ({
   // worker now constructs through). No-op here — no held context under test.
   assertOutsideHeldDbContext: vi.fn()
 }));
+
+// Per-org jobs select only live tenants: the shared predicate is mocked to a
+// sentinel so the test can prove the org-selection WHERE carries it.
+const LIVE_TENANT = vi.hoisted(() => ({ marker: 'live-tenant-predicate' }));
+// A per-org child rechecks its tenant's liveness itself; tests choose the answer.
+const isLiveTenantOrgMock = vi.hoisted(() => vi.fn(async (_executor: unknown, _orgId: string) => true));
+vi.mock('../services/partnerFanoutOrgs', () => ({ orgIsLiveTenant: vi.fn(() => LIVE_TENANT), isLiveTenantOrg: isLiveTenantOrgMock }));
+function carriesLiveTenant(node: unknown, seen = new Set<unknown>()): boolean {
+  if (node === LIVE_TENANT) return true;
+  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+  seen.add(node);
+  return Object.values(node as Record<string, unknown>).some((value) => carriesLiveTenant(value, seen));
+}
 
 vi.mock('../db/schema', () => ({
   devices: {
@@ -188,5 +201,98 @@ describe('scan-orgs enqueue context (#1105, BREEZE-K class)', () => {
     expect(result).toEqual({ queued: 1 });
     expect(depthAtRead).toBe(1);
     expect(depthAtEnqueue).toEqual([0]);
+  });
+
+  it('selects only orgs that are live under a live partner', async () => {
+    createSecurityPostureWorker();
+    groupByMock.mockResolvedValue([]);
+    await workerProcessors[0]!({ data: { type: 'scan-orgs', queuedAt: '2026-02-22T00:00:00.000Z' } });
+    expect(whereMock).toHaveBeenCalled();
+    expect(whereMock.mock.calls.every(([where]) => carriesLiveTenant(where))).toBe(true);
+  });
+
+  it('a compute-org job for a tenant that is no longer live computes nothing, checked inside its system context', async () => {
+    const { computeAndPersistOrgSecurityPosture } = await import('../services/securityPosture');
+    const ORG = '11111111-1111-1111-1111-111111111111';
+    let depthAtCheck = -1;
+    isLiveTenantOrgMock.mockImplementationOnce(async () => { depthAtCheck = dbCtx.depth; return false; });
+    createSecurityPostureWorker();
+
+    const result = await workerProcessors[0]!({ data: { type: 'compute-org', orgId: ORG, queuedAt: '2026-02-22T00:00:00.000Z' } });
+
+    expect(isLiveTenantOrgMock).toHaveBeenCalledWith(expect.anything(), ORG);
+    expect(depthAtCheck).toBe(1);
+    expect(computeAndPersistOrgSecurityPosture).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      orgId: ORG, devicesAudited: 0, changedEventsPublished: 0, changedEventsFailed: 0, skipped: 'tenant_inactive',
+    });
+  });
+});
+
+describe('scan-orgs repeatable tick slots compute-org jobs on the wall clock (#10478)', () => {
+  // BullMQ hands every repeat of a repeatable job the data it was registered
+  // with, so `queuedAt` is boot time forever. A jobId slotted from it repeats
+  // every hour, and BullMQ drops the add while the old job is still retained.
+  const REGISTERED = { type: 'scan-orgs', queuedAt: '2026-09-18T01:58:00.000Z' } as const;
+  const ORG = '11111111-1111-1111-1111-111111111111';
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    workerProcessors.length = 0;
+    dbCtx.depth = 0;
+    selectMock.mockReturnValue({ from: fromMock });
+    fromMock.mockReturnValue({ where: whereMock });
+    whereMock.mockReturnValue({ groupBy: groupByMock });
+    groupByMock.mockResolvedValue([{ orgId: ORG }]);
+    addBulkMock.mockResolvedValue([]);
+    await shutdownSecurityPostureWorker();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('two hourly ticks of the same registration enqueue compute-org jobs under different ids', async () => {
+    createSecurityPostureWorker();
+    const tick = () => workerProcessors[0]!({ data: REGISTERED });
+
+    vi.setSystemTime(new Date('2026-09-18T02:15:00.000Z'));
+    await expect(tick()).resolves.toEqual({ queued: 1 });
+    vi.setSystemTime(new Date('2026-09-18T03:15:00.000Z'));
+    await expect(tick()).resolves.toEqual({ queued: 1 });
+
+    expect(addBulkMock).toHaveBeenCalledTimes(2);
+    const jobIds = addBulkMock.mock.calls.map(
+      ([jobs]) => (jobs as Array<{ opts: { jobId: string } }>)[0]!.opts.jobId
+    );
+    expect(jobIds).toEqual([
+      `security-posture-${ORG}-2026-09-18T02`,
+      `security-posture-${ORG}-2026-09-18T03`,
+    ]);
+    expect(addBulkMock.mock.calls[1]![0]).toEqual([
+      expect.objectContaining({
+        data: { type: 'compute-org', orgId: ORG, queuedAt: '2026-09-18T03:15:00.000Z' },
+      }),
+    ]);
+  });
+
+  it('a double-fired tick within the same hour reuses the slot, so BullMQ still dedupes it', async () => {
+    createSecurityPostureWorker();
+    const tick = () => workerProcessors[0]!({ data: REGISTERED });
+
+    vi.setSystemTime(new Date('2026-09-18T03:15:00.000Z'));
+    await tick();
+    vi.setSystemTime(new Date('2026-09-18T03:45:00.000Z'));
+    await tick();
+
+    const jobIds = addBulkMock.mock.calls.map(
+      ([jobs]) => (jobs as Array<{ opts: { jobId: string } }>)[0]!.opts.jobId
+    );
+    expect(jobIds).toEqual([
+      `security-posture-${ORG}-2026-09-18T03`,
+      `security-posture-${ORG}-2026-09-18T03`,
+    ]);
   });
 });

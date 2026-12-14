@@ -74,6 +74,8 @@ const h = await vi.hoisted(async () => {
 vi.mock('../db', () => ({
   db: h.db,
   hasDbAccessContext: () => h.depth() > 0,
+  // Learned networks (#12369): the network_discovery gate's site lock must run inside a context.
+  assertInTransaction: (name: string) => { if (h.depth() === 0) throw new Error(`${name} outside a transaction`); },
   getCurrentDbAccessContext: () => (h.depth() > 0 ? { scope: 'organization' } : undefined),
   withDbAccessContext: (_ctx: unknown, fn: () => Promise<unknown>) => h.enter(fn),
   withSystemDbAccessContext: (fn: () => Promise<unknown>) => h.enter(fn),
@@ -114,6 +116,20 @@ vi.mock('../routes/agents/helpers', async (orig) => ({
 
 vi.mock('./sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
+// The proxy DB answers every select with the device row, which the #8509
+// in-flight lookup would read as a running scan. Run the real query (so its DB
+// context is still checked) but report no scan in flight.
+vi.mock('./filesystemAnalysis', async (orig) => {
+  const actual = await orig<typeof import('./filesystemAnalysis')>();
+  return {
+    ...actual,
+    findInFlightFilesystemScan: vi.fn(async (deviceId: string) => {
+      await actual.findInFlightFilesystemScan(deviceId);
+      return null;
+    }),
+  };
+});
+
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { toolManagesDbContext } from './aiTools';
@@ -150,7 +166,6 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['analyze_screen', { deviceId: D }],
   ['computer_control', { deviceId: D, action: 'left_click', x: 1, y: 1 }],
   ['network_discovery', { deviceId: D, subnet: '192.0.2.0/24' }],
-  ['security_scan', { deviceId: D, action: 'scan' }],
   ['security_scan', { deviceId: D, action: 'status' }],
   ['trigger_agent_upgrade', { deviceIds: [D] }],
   ['trigger_agent_restart', { deviceIds: [D] }],

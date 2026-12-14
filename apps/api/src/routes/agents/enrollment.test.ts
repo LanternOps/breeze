@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { Hono } from 'hono';
 import { createHash } from 'node:crypto';
+import { SQL } from 'drizzle-orm';
 
 const { admitPartnerDeviceCapacityMock } = vi.hoisted(() => ({
   admitPartnerDeviceCapacityMock: vi.fn(),
 }));
 
+const revokePrincipalTokens = vi.hoisted(() => vi.fn());
+vi.mock('../../services/helperPrincipalTokens', () => ({ revokePrincipalTokens }));
+
 vi.mock('../../services/topology/identityDirty', () => ({ markTopologyIdentityDirty: vi.fn() }));
+// The enroll route fires the partner-wide reinstall search after commit (#8318).
+// It has its own suite; here the mocked db would make it report to Sentry and
+// trip the captureException assertions.
+vi.mock('../../services/reinstallCandidates', () => ({
+  detectReinstallCandidates: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../../services/partnerDeviceCapacity', () => ({
   admitPartnerDeviceCapacity: admitPartnerDeviceCapacityMock,
   PartnerDeviceCapacityError: class PartnerDeviceCapacityError extends Error {},
@@ -75,6 +85,8 @@ vi.mock('../../db/schema', () => ({
     previousTokenHash: 'previousTokenHash',
     previousTokenExpiresAt: 'previousTokenExpiresAt',
     agentTokenSuspendedAt: 'agentTokenSuspendedAt',
+    deviceRole: 'deviceRole',
+    deviceRoleSource: 'deviceRoleSource',
     possibleReplacementOfDeviceId: 'possibleReplacementOfDeviceId',
     enrollmentIp: 'enrollment_ip',
     createdAt: 'createdAt',
@@ -99,6 +111,10 @@ vi.mock('../../db/schema', () => ({
 
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
+}));
+
+vi.mock('../../services/refusalAuditAggregator', () => ({
+  recordAggregatedRefusal: vi.fn(),
 }));
 
 vi.mock('../../services/enrollmentKeySecurity', async () => {
@@ -172,16 +188,36 @@ vi.mock('../../services/partnerTrust', () => ({
   })),
 }));
 
+// #9511 — device.enrolled is published after the enrollment commits.
+const publishEventMock = vi.hoisted(() => vi.fn().mockResolvedValue('evt-1'));
+vi.mock('../../services/eventBus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/eventBus')>()),
+  publishEvent: publishEventMock,
+}));
+
 // #4630 — dynamic device group re-evaluation ENQUEUE on enrollment.
 const requestDeviceGroupReevaluationMock = vi.hoisted(() => vi.fn().mockResolvedValue('job-1'));
 vi.mock('../../jobs/deviceGroupJobs', () => ({
   requestDeviceGroupReevaluation: requestDeviceGroupReevaluationMock,
 }));
 
+// #9617 — org default device group applied inside the enrollment transaction.
+const applyOrgDefaultDeviceGroupMock = vi.hoisted(() => vi.fn().mockResolvedValue('added'));
+vi.mock('../../services/enrollmentDefaultGroup', () => ({
+  applyOrgDefaultDeviceGroup: applyOrgDefaultDeviceGroupMock,
+}));
+
+// #9521 — the org's partner-export lock, taken at the top of the device transaction.
+const lockPartnerExportOrgMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('../../db/partnerExportLock', () => ({
+  lockPartnerExportOrg: lockPartnerExportOrgMock,
+}));
+
 // ---------- imports after mocks ----------
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { captureException } from '../../services/sentry';
 import { recordAgentEnrollment } from '../../services/anomalyMetrics';
 import { getActiveOrgTenant } from '../../services/tenantStatus';
 import * as manifestSigning from '../../services/manifestSigning';
@@ -193,8 +229,10 @@ import { partnerTrustMode } from '../../config/partnerTrustMode';
 import { evaluateCapability, unresolvedPartnerDecision } from '../../services/partnerTrust';
 import { issueMtlsCertForDevice } from './helpers';
 import { rateLimiter } from '../../services/rate-limit';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import {
   devices as devicesTable,
+  deviceHardware as deviceHardwareTable,
   enrollmentKeys as enrollmentKeysTable,
   partners as partnersTable,
   supportSessions as supportSessionsTable,
@@ -254,6 +292,10 @@ interface TxSpy {
   updatedTables: unknown[];
   /** set() payloads passed to tx.update(devices) — asserts in-place re-enrollment. */
   deviceUpdateValues: Record<string, unknown>[];
+  /** values() passed to tx.insert(deviceHardware). */
+  hardwareInsertValues: Record<string, unknown>[];
+  /** onConflictDoUpdate() `set` for tx.insert(deviceHardware). */
+  hardwareConflictSets: Record<string, unknown>[];
 }
 
 /**
@@ -261,13 +303,19 @@ interface TxSpy {
  * tx.update()/tx.insert() and returns `insertedDevice` from the first
  * tx.insert(devices).values().returning().
  */
-function mockTransaction(insertedDevice: Record<string, unknown>, keyId = 'key-x'): TxSpy {
+function mockTransaction(
+  insertedDevice: Record<string, unknown>,
+  keyId = 'key-x',
+  opts: { deviceUpdateRows?: Record<string, unknown>[] } = {},
+): TxSpy {
   const spy: TxSpy = {
     update: vi.fn(),
     insert: vi.fn(),
     deviceInsertValues: [],
     updatedTables: [],
     deviceUpdateValues: [],
+    hardwareInsertValues: [],
+    hardwareConflictSets: [],
   };
 
   vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
@@ -282,14 +330,16 @@ function mockTransaction(insertedDevice: Record<string, unknown>, keyId = 'key-x
         spy.updatedTables.push(table);
         // The in-place re-enroll UPDATE(devices) returns the device row; the
         // enrollment-key consume returns the claimed key id.
-        const returned = table === devicesTable ? insertedDevice : { id: keyId };
+        const returned = table === devicesTable
+          ? (opts.deviceUpdateRows ?? [insertedDevice])
+          : [{ id: keyId }];
         return {
           set: vi.fn((values: Record<string, unknown>) => {
             if (table === devicesTable) spy.deviceUpdateValues.push(values);
             return {
               where: vi.fn(() => Object.assign(
                 Promise.resolve(undefined) as any,
-                { returning: vi.fn().mockResolvedValue([returned]) },
+                { returning: vi.fn().mockResolvedValue(returned) },
               )),
             };
           }),
@@ -300,9 +350,13 @@ function mockTransaction(insertedDevice: Record<string, unknown>, keyId = 'key-x
         return {
           values: vi.fn((values: Record<string, unknown>) => {
             if (table === devicesTable) spy.deviceInsertValues.push(values);
+            if (table === deviceHardwareTable) spy.hardwareInsertValues.push(values);
             return {
               returning: vi.fn().mockResolvedValue([insertedDevice]),
-              onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+              onConflictDoUpdate: vi.fn((config: { set: Record<string, unknown> }) => {
+                if (table === deviceHardwareTable) spy.hardwareConflictSets.push(config.set);
+                return Promise.resolve(undefined);
+              }),
             };
           }),
         };
@@ -401,6 +455,28 @@ describe('POST /agents/enroll — backup server URL delivery (#2288)', () => {
   });
 });
 
+describe('POST /agents/enroll — org default device group (#9617)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requestDeviceGroupReevaluationMock.mockResolvedValue('job-1');
+    applyOrgDefaultDeviceGroupMock.mockResolvedValue('added');
+    delete process.env.AGENT_ENROLLMENT_SECRET;
+    delete process.env.AGENT_BACKUP_SERVER_URL;
+    process.env.NODE_ENV = 'test';
+  });
+
+  it('applies the default group to the freshly inserted device, inside the transaction', async () => {
+    await enrollOk();
+
+    expect(applyOrgDefaultDeviceGroupMock).toHaveBeenCalledTimes(1);
+    expect(applyOrgDefaultDeviceGroupMock).toHaveBeenCalledWith(
+      // the transaction handle, never the bare pool
+      expect.objectContaining({ insert: expect.any(Function), delete: expect.any(Function) }),
+      { orgId: 'org-backup-url', deviceId: 'device-backup-url', siteId: 'site-backup-url' },
+    );
+  });
+});
+
 describe('POST /agents/enroll — dynamic device group re-evaluation enqueue (#4630)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -432,6 +508,49 @@ describe('POST /agents/enroll — dynamic device group re-evaluation enqueue (#4
     await enrollOk();
 
     expect(requestDeviceGroupReevaluationMock).toHaveBeenCalled();
+  });
+});
+
+describe('POST /agents/enroll — device.enrolled event (#9511)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    publishEventMock.mockResolvedValue('evt-1');
+    delete process.env.AGENT_ENROLLMENT_SECRET;
+    delete process.env.AGENT_BACKUP_SERVER_URL;
+    process.env.NODE_ENV = 'test';
+  });
+
+  it('publishes device.enrolled for the committed device with org + site scope', async () => {
+    await enrollOk();
+
+    expect(publishEventMock).toHaveBeenCalledTimes(1);
+    expect(publishEventMock).toHaveBeenCalledWith(
+      'device.enrolled',
+      'org-backup-url',
+      { deviceId: 'device-backup-url', hostname: 'host-1', agentVersion: '0.62.24', reenrollment: false },
+      'agent-enrollment',
+      { siteId: 'site-backup-url' },
+    );
+  });
+
+  it('a rejected publish is logged + captured and never fails an otherwise successful enrollment', async () => {
+    publishEventMock.mockRejectedValue(new Error('redis down'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await enrollOk();
+    await new Promise((r) => setImmediate(r));
+    expect(errSpy).toHaveBeenCalledWith('[Enrollment] Failed to publish device.enrolled:', 'redis down');
+    expect(captureException).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('does not publish when enrollment is refused', async () => {
+    mockKeyLookup(undefined);
+    const resp = await buildApp().request('/agents/enroll', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(baseEnrollBody),
+    });
+    expect(resp.status).toBeGreaterThanOrEqual(400);
+    expect(publishEventMock).not.toHaveBeenCalled();
   });
 });
 
@@ -723,12 +842,18 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
       error: 'Enrollment key not recognized',
       reason: 'enrollment_key_not_found',
     });
-    expect(writeAuditEvent).toHaveBeenCalledWith(
+    // An unknown key is refused before any tenant is known: counted per
+    // source and written once per interval, never one audit row per request.
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusal).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        details: { reason: 'enrollment_key_not_found' },
-        result: 'denied',
-      })
+      {
+        action: 'agent.enroll',
+        reason: 'enrollment_key_not_found',
+        resourceType: 'device',
+        errorMessage: 'Enrollment key not recognized',
+        sample: { hostname: 'host-1' },
+      },
     );
   });
 
@@ -990,6 +1115,31 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
     const body = (await resp.json()) as Record<string, unknown>;
     expect(body.deviceId).toBe('device-hw-match-fresh');
     expect(tx.updatedTables).not.toContain(devicesTable);
+  });
+
+  it('stores the product number from enrollment on insert and on conflict (#9593)', async () => {
+    mockKeyLookup({
+      id: 'key-sku',
+      orgId: 'org-sku',
+      siteId: 'site-sku',
+      keySecretHash: null,
+      expiresAt: new Date(Date.now() + 3600_000),
+      maxUsage: 10,
+      usageCount: 0,
+    });
+    mockSelectRows([{ partnerId: 'partner-sku' }]);
+    mockSelectRows([]);
+    const tx = mockTransaction({ id: 'device-sku', orgId: 'org-sku', siteId: 'site-sku', hostname: 'host-1' }, 'key-sku');
+
+    const resp = await buildApp().request('/agents/enroll', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...baseEnrollBody, hardwareInfo: { serialNumber: 'S-1', productSku: '5S3F8EA#ABB' } }),
+    });
+
+    expect(resp.status).toBe(201);
+    expect(tx.hardwareInsertValues[0]).toMatchObject({ productSku: '5S3F8EA#ABB' });
+    expect(tx.hardwareConflictSets[0]).toMatchObject({ productSku: '5S3F8EA#ABB' });
   });
 
   it('raises the identity-collision alert only when the colliding row is currently online', async () => {
@@ -1309,6 +1459,9 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
     expect(resp.status).toBe(201);
     const body = (await resp.json()) as Record<string, unknown>;
     expect(body.deviceId).toBe('device-inplace');
+    expect(revokePrincipalTokens).toHaveBeenCalledWith('device-inplace', { reason: 'reenrolled' }, expect.anything());
+    expect(tx.deviceUpdateValues[0]).toMatchObject({ assistPrincipalProtocolVersion: 0 });
+    expect(tx.deviceUpdateValues[0]).not.toHaveProperty('assistIdentityEnforcedAt');
     // In-place re-enroll: the devices UPDATE is the known, allowed write.
     expect(tx.updatedTables).toContain(devicesTable);
     expect(tx.deviceInsertValues).toHaveLength(0);
@@ -1321,6 +1474,16 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
       backupReadProtocolVersion: null,
       backupIntegrityProtocolVersion: null,
       backupWriteProtocolVersion: null,
+      // #8318 §6.2: a re-enroll is a new install; its rebind capability is
+      // rewritten from this enrollment (none declared here → 0).
+      rebindProtocolVersion: 0,
+    });
+    // #8318 §6.4 / §5.7: the claims the previous install stamped are cleared
+    // in the same UPDATE (the once-per-install edition-migration claim, and
+    // its uninstall intent), as at a reattach confirm's boundary.
+    expect(tx.deviceUpdateValues[0]).toMatchObject({
+      editionMigrationDispatchedAt: null,
+      uninstallIntentAt: null,
     });
     expect(disconnectAgentCredentialGenerationMock).toHaveBeenCalledWith(
       'agent-id-before-reenroll',
@@ -1333,6 +1496,129 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
     });
     expect(admitPartnerDeviceCapacityMock).not.toHaveBeenCalled();
     expect(raiseDeviceIdentityCollisionAlert).not.toHaveBeenCalled();
+    // #9617: an in-place re-enrollment must not re-apply the org default group.
+    expect(applyOrgDefaultDeviceGroupMock).not.toHaveBeenCalled();
+    // #9511: same row re-enrolled in place -> reenrollment:true.
+    expect(publishEventMock).toHaveBeenCalledWith(
+      'device.enrolled', 'org-inplace',
+      expect.objectContaining({ deviceId: 'device-inplace', reenrollment: true }),
+      'agent-enrollment', { siteId: expect.anything() },
+    );
+  });
+
+  describe('re-enrollment keeps the role the agent does not decide', () => {
+    async function reenroll(stored: { deviceRole: string; deviceRoleSource: string }, reportedRole: string) {
+      const validToken = `valid-reenroll-role-${stored.deviceRole}-${stored.deviceRoleSource}-${reportedRole}`;
+      const validHash = createHash('sha256').update(validToken).digest('hex');
+      mockKeyLookup({
+        id: 'key-role', orgId: 'org-role', siteId: 'site-role', keySecretHash: null,
+        expiresAt: new Date(Date.now() + 3600_000), maxUsage: 10, usageCount: 0,
+      });
+      mockSelectRows([{ partnerId: 'partner-role' }]);
+      mockSelectRows([{
+        id: 'device-role', agentId: 'agent-id-role', status: 'offline', agentTokenHash: validHash,
+        previousTokenHash: null, previousTokenExpiresAt: null, agentTokenSuspendedAt: null,
+        ...stored,
+      }]);
+      const tx = mockTransaction({ id: 'device-role', orgId: 'org-role', siteId: 'site-role', hostname: 'host-1' }, 'key-role');
+      const resp = await buildApp().request('/agents/enroll', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-agent-reenrollment-token': validToken },
+        body: JSON.stringify({ ...baseEnrollBody, deviceRole: reportedRole }),
+      });
+      expect(resp.status).toBe(201);
+      expect(tx.deviceInsertValues).toHaveLength(0);
+      expect(tx.deviceUpdateValues).toHaveLength(1);
+      return tx.deviceUpdateValues[0]!;
+    }
+
+    // Recorded through the refusal aggregator: one row per change, not per report.
+    const withheldAudits = () => vi.mocked(recordAggregatedRefusal).mock.calls
+      .filter(([, event]) => (event as { action?: string }).action === 'device.role.self_reported_privileged_flip_blocked');
+
+    it('a device in the server role stays there when the new install reports another role, and the report is audited', async () => {
+      const set = await reenroll({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'workstation');
+      expect(set).not.toHaveProperty('deviceRole');
+      expect(set).not.toHaveProperty('deviceRoleSource');
+      expect(withheldAudits()).toHaveLength(1);
+      expect(withheldAudits()[0]![1]).toMatchObject({
+        resourceType: 'device',
+        subject: { orgId: 'org-role', resourceId: 'device-role', actorType: 'agent' },
+        sample: { from: 'server', reported: 'workstation' },
+      });
+    });
+
+    it('a re-enrollment does not move a device into the server role on its own report', async () => {
+      const set = await reenroll({ deviceRole: 'workstation', deviceRoleSource: 'auto' }, 'server');
+      expect(set).not.toHaveProperty('deviceRole');
+      expect(withheldAudits()).toHaveLength(1);
+    });
+
+    it('an operator-set role survives a re-enrollment, and no withheld report is audited', async () => {
+      const set = await reenroll({ deviceRole: 'workstation', deviceRoleSource: 'manual' }, 'nas');
+      expect(set).not.toHaveProperty('deviceRole');
+      expect(set).not.toHaveProperty('deviceRoleSource');
+      expect(withheldAudits()).toHaveLength(0);
+    });
+
+    it('a change between roles outside the server role still applies', async () => {
+      const set = await reenroll({ deviceRole: 'workstation', deviceRoleSource: 'auto' }, 'nas');
+      // Written by a SQL guard: only while the row still holds the role read
+      // before the transaction (rendered in enrollmentDeviceWrite.test.ts).
+      expect(set.deviceRole).toBeInstanceOf(SQL);
+      expect(set).not.toHaveProperty('deviceRoleSource');
+      expect(withheldAudits()).toHaveLength(0);
+    });
+
+    it('a server re-enrolling as a server keeps its role', async () => {
+      const set = await reenroll({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'server');
+      expect(set.deviceRole ?? 'server').toBe('server');
+      expect(withheldAudits()).toHaveLength(0);
+    });
+  });
+
+  it('#8318 §6.4: refuses 409 reenrollment_conflict (audited, counted, no fresh row) when the matched row changed hands before the UPDATE', async () => {
+    const validToken = 'valid-reenroll-token-conflict';
+    const validHash = createHash('sha256').update(validToken).digest('hex');
+    mockKeyLookup({
+      id: 'key-conflict', orgId: 'org-conflict', siteId: 'site-conflict', keySecretHash: null,
+      expiresAt: new Date(Date.now() + 3600_000), maxUsage: 10, usageCount: 0,
+    });
+    mockSelectRows([{ partnerId: 'partner-conflict' }]);
+    mockSelectRows([{
+      id: 'device-conflict', agentId: 'agent-id-matched', status: 'offline', agentTokenHash: validHash,
+      previousTokenHash: null, previousTokenExpiresAt: null, agentTokenSuspendedAt: null,
+    }]);
+    // The UPDATE carries `agent_id = <matched>`; a confirm or another
+    // re-enroll changed it in between, so it matches 0 rows.
+    const tx = mockTransaction({ id: 'device-conflict' }, 'key-conflict', { deviceUpdateRows: [] });
+
+    const resp = await buildApp().request('/agents/enroll', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-reenrollment-token': validToken },
+      body: JSON.stringify(baseEnrollBody),
+    });
+
+    expect(resp.status).toBe(409);
+    expect(await resp.json()).toEqual({
+      error: 'The device row changed during re-enrollment; retry the enrollment',
+      code: 'reenrollment_conflict',
+    });
+    expect(tx.deviceUpdateValues).toHaveLength(1);
+    expect(tx.deviceInsertValues).toHaveLength(0);
+    // The enrollment key is not consumed: the transaction stops at the refusal.
+    expect(tx.updatedTables).not.toContain(enrollmentKeysTable);
+    expect(recordAgentEnrollment).toHaveBeenCalledWith('error', 'partner-conflict');
+    expect(recordAgentEnrollment).not.toHaveBeenCalledWith('success', expect.anything());
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: 'org-conflict',
+      action: 'agent.enroll',
+      resourceType: 'device',
+      resourceId: 'device-conflict',
+      result: 'denied',
+      details: expect.objectContaining({ reason: 'reenrollment_conflict', enrollmentKeyId: 'key-conflict' }),
+    }));
+    expect(publishAgentCredentialRevocationMock).not.toHaveBeenCalled();
   });
 
   it('idempotency: a token matching a LATER colliding row re-enrolls that row instead of stacking another fresh row', async () => {
@@ -1762,6 +2048,12 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
     // #914: response carries the FRESH device.id, NOT the prior one.
     expect(body.deviceId).toBe('device-decom-fresh-id');
     expect(body.deviceId).not.toBe('device-decom-existing');
+    // #9511: decom-bypass mints a brand-new row -> a new device, not a re-enrollment.
+    expect(publishEventMock).toHaveBeenCalledWith(
+      'device.enrolled', 'org-decom',
+      expect.objectContaining({ deviceId: 'device-decom-fresh-id', reenrollment: false }),
+      'agent-enrollment', expect.anything(),
+    );
     // Importantly: no 409 audit event was written for hostname_collision
     expect(writeAuditEvent).not.toHaveBeenCalledWith(
       expect.anything(),
@@ -2968,6 +3260,24 @@ describe('POST /agents/enroll — virtualization attribute persistence (#1387)',
     expect(deviceValues.virtualizationPlatform).toBe('hyperv');
   });
 
+  it('#8318 §6.2: records the declared rebind capability (exactly 1; anything else is 0)', async () => {
+    for (const [declared, recorded] of [[1, 1], [2, 0], ['1', 0], [undefined, 0]] as const) {
+      vi.clearAllMocks();
+      const deviceInsertValues = arrangeFreshEnroll();
+      const body = declared === undefined
+        ? baseEnrollBody
+        : { ...baseEnrollBody, securityCapabilities: { rebindProtocolVersion: declared } };
+      const resp = await buildApp().request('/agents/enroll', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(resp.status, String(declared)).toBe(201);
+      const deviceValues = (deviceInsertValues.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+      expect(deviceValues.rebindProtocolVersion, String(declared)).toBe(recorded);
+    }
+  });
+
   it('persists a fresh enrollment as pending without fabricating a last-seen timestamp', async () => {
     const deviceInsertValues = arrangeFreshEnroll();
     const resp = await buildApp().request('/agents/enroll', {
@@ -3188,7 +3498,15 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
     countWhere: unknown[];
   }
 
-  function mockSupportTransaction(countAtCap = 0): SupportTxSpy {
+  /**
+   * `sessionBindRows`: what the guarded session bind (`... WHERE status =
+   * 'claimed' RETURNING`) matches. `[]` stands in for a session a technician
+   * ended (or the reaper expired) after the claim check and before the bind.
+   */
+  function mockSupportTransaction(
+    countAtCap = 0,
+    sessionBindRows: Array<{ id: string }> = [{ id: 'session-1' }],
+  ): SupportTxSpy {
     const spy: SupportTxSpy = { deviceInsertValues: [], updates: [], countWhere: [] };
 
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
@@ -3218,7 +3536,11 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
             return {
               where: vi.fn(() => Object.assign(
                 Promise.resolve(undefined) as any,
-                { returning: vi.fn().mockResolvedValue([{ id: 'key-support' }]) },
+                {
+                  returning: vi.fn().mockResolvedValue(
+                    table === supportSessionsTable ? sessionBindRows : [{ id: 'key-support' }],
+                  ),
+                },
               )),
             };
           }),
@@ -3285,6 +3607,34 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
     });
   });
 
+  it('a session ended while the enrollment was in flight refuses the enrollment and keeps the key unused', async () => {
+    // The claim check passed (status 'claimed'), then the technician ended the
+    // session before the bind ran: the bind matches no row. The device row
+    // must not commit, or it would be an ephemeral device with live
+    // credentials that no session links and no purge reaches.
+    arrangeSupportEnroll({ status: 'claimed', hardExpiresAt: new Date(Date.now() + 3600_000) });
+    const spy = mockSupportTransaction(0, []);
+
+    const resp = await enroll();
+
+    expect(resp.status).toBe(401);
+    const body = (await resp.json()) as Record<string, unknown>;
+    expect(body.reason).toBe('enrollment_key_expired');
+    expect(body).not.toHaveProperty('authToken');
+    // Refused inside the transaction, before the key is consumed.
+    expect(spy.updates.some((u) => u.table === enrollmentKeysTable)).toBe(false);
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        result: 'denied',
+        details: expect.objectContaining({
+          reason: 'support_session_ended_during_enrollment',
+          supportSessionId: 'session-1',
+        }),
+      }),
+    );
+  });
+
   it.each(['ended', 'expired', 'pending'])(
     'rejects a support key whose session is %s, with the generic expired-key shape',
     async (status) => {
@@ -3340,6 +3690,8 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
     expect(resp.status).toBe(201);
     // Ephemeral support devices never enter licensed-device admission.
     expect(admitPartnerDeviceCapacityMock).not.toHaveBeenCalled();
+    // ...and never land in a customer's default device group (#9617).
+    expect(applyOrgDefaultDeviceGroupMock).not.toHaveBeenCalled();
     expect(spy.countWhere).toHaveLength(0);
     expect(spy.deviceInsertValues[0]).toEqual(
       expect.objectContaining({ isEphemeral: true }),
@@ -3435,5 +3787,146 @@ describe('POST /agents/enroll — configurable per-IP rate limit (#7472)', () =>
     const resp = await post();
     expect(resp.status).toBe(429);
     expect(Number(resp.headers.get('Retry-After'))).toBeGreaterThan(0);
+  });
+
+  it('a refused request costs no database write: no audit row, no lookup, only an in-memory count', async () => {
+    (rateLimiter as Mock).mockResolvedValueOnce({ allowed: false, resetAt: new Date(Date.now() + 45000) });
+    const resp = await post();
+    expect(resp.status).toBe(429);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
+    expect(withSystemDbAccessContext).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusal).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        action: 'agent.enroll',
+        reason: 'rate_limit',
+        resourceType: 'device',
+        errorMessage: 'Agent enrollment rate limit exceeded',
+        sample: { hostname: 'host-1' },
+      },
+    );
+  });
+});
+
+describe('POST /agents/enroll — lock order and lost lock races (#9521)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    admitPartnerDeviceCapacityMock.mockResolvedValue({
+      allowed: true,
+      partnerId: 'partner-9521',
+      maxDevices: null,
+      activeCount: null,
+    });
+    lockPartnerExportOrgMock.mockResolvedValue(undefined);
+    delete process.env.AGENT_ENROLLMENT_SECRET;
+    delete process.env.AGENT_BACKUP_SERVER_URL;
+    process.env.NODE_ENV = 'test';
+  });
+
+  function mockFreshEnrollmentLookups() {
+    vi.mocked(manifestSigning.getActiveTrustKeyset).mockResolvedValue([]);
+    vi.mocked(manifestSigning.getActiveManifestKeyDelegations).mockResolvedValue([]);
+    mockKeyLookup({
+      id: 'key-9521',
+      orgId: 'org-9521',
+      siteId: 'site-9521',
+      keySecretHash: null,
+      expiresAt: new Date(Date.now() + 3600_000),
+      maxUsage: 10,
+      usageCount: 0,
+    });
+    mockSelectRows([{ partnerId: 'partner-9521' }]);
+    mockSelectRows([]); // no colliding device: a fresh row
+  }
+
+  const deadlock = () => Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  const lostRaceWarnings = (warn: Mock, attempt: string) =>
+    warn.mock.calls.filter(([m]) => String(m).includes(`[enrollment] transient lock error 40P01 on attempt ${attempt}`));
+
+  function post(): Promise<Response> {
+    return Promise.resolve(buildApp().request('/agents/enroll', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(baseEnrollBody),
+    }));
+  }
+
+  it('takes the org export lock on the transaction handle, after admission and before the devices INSERT', async () => {
+    mockFreshEnrollmentLookups();
+    const spy = mockTransaction({ id: 'device-9521', orgId: 'org-9521', siteId: 'site-9521', hostname: 'host-1' }, 'key-9521');
+
+    const resp = await post();
+
+    expect(resp.status).toBe(201);
+    expect(lockPartnerExportOrgMock).toHaveBeenCalledTimes(1);
+    expect(lockPartnerExportOrgMock).toHaveBeenCalledWith(
+      expect.objectContaining({ insert: expect.any(Function), update: expect.any(Function) }),
+      'org-9521',
+    );
+    const lockOrder = lockPartnerExportOrgMock.mock.invocationCallOrder[0]!;
+    expect(admitPartnerDeviceCapacityMock.mock.invocationCallOrder[0]!).toBeLessThan(lockOrder);
+    const firstDevicesInsert = spy.insert.mock.calls.findIndex(([table]) => table === devicesTable);
+    expect(firstDevicesInsert).toBeGreaterThanOrEqual(0);
+    expect(lockOrder).toBeLessThan(spy.insert.mock.invocationCallOrder[firstDevicesInsert]!);
+  });
+
+  it('re-runs the device transaction once after a deadlock and enrolls (201)', async () => {
+    mockFreshEnrollmentLookups();
+    mockTransaction({ id: 'device-9521', orgId: 'org-9521', siteId: 'site-9521', hostname: 'host-1' }, 'key-9521');
+    const realAttempt = vi.mocked(db.transaction).getMockImplementation()!;
+    vi.mocked(db.transaction)
+      .mockImplementationOnce(async () => { throw deadlock(); })
+      .mockImplementation(realAttempt);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const resp = await post();
+
+    expect(resp.status).toBe(201);
+    expect((await resp.json()).deviceId).toBe('device-9521');
+    expect(db.transaction).toHaveBeenCalledTimes(2);
+    expect(lostRaceWarnings(warn as unknown as Mock, '1/3')).toHaveLength(1);
+    expect(captureException).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('answers 503 + Retry-After (never 500) when every attempt loses its lock race, and reports it', async () => {
+    mockFreshEnrollmentLookups();
+    vi.mocked(db.transaction).mockImplementation(async () => { throw deadlock(); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const resp = await post();
+
+    expect(resp.status).toBe(503);
+    expect(resp.headers.get('Retry-After')).toBe('2');
+    expect(await resp.json()).toMatchObject({ reason: 'enrollment_contended' });
+    expect(db.transaction).toHaveBeenCalledTimes(3);
+    expect(lostRaceWarnings(warn as unknown as Mock, '3/3')).toHaveLength(1);
+    expect(captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ code: '40P01' }),
+      expect.anything(),
+      expect.objectContaining({ route: 'agent_enroll', reason: 'enrollment_contended', org_id: 'org-9521' }),
+      { fingerprint: ['agent-enroll', 'enrollment_contended', '40P01'] },
+    );
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: 'org-9521',
+      action: 'agent.enroll',
+      result: 'failure',
+      details: expect.objectContaining({ reason: 'enrollment_contended', enrollmentKeyId: 'key-9521', sqlState: '40P01' }),
+    }));
+    expect(recordAgentEnrollment).toHaveBeenCalledWith('error', 'partner-9521');
+    warn.mockRestore();
+  });
+
+  it('does not retry an ordinary failure: one attempt, then the normal error path', async () => {
+    mockFreshEnrollmentLookups();
+    vi.mocked(db.transaction).mockImplementation(async () => {
+      throw Object.assign(new Error('duplicate key'), { code: '23505' });
+    });
+
+    const resp = await post();
+
+    expect(resp.status).toBe(500);
+    expect(db.transaction).toHaveBeenCalledTimes(1);
   });
 });

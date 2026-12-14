@@ -4,6 +4,8 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type RemoteAccessSettings = {
@@ -30,6 +32,9 @@ type RemoteAccessSettings = {
   consentUnavailableBehavior: "proceed" | "block";
   notifyOnSessionEnd: boolean;
   showActiveIndicator: boolean;
+  // The person at the device can end the session from the on-screen
+  // indicator (after a confirmation). Server default true.
+  allowUserEndSession: boolean;
   technicianIdentityLevel: "name_email" | "name" | "generic";
 };
 const defaults: RemoteAccessSettings = {
@@ -42,12 +47,15 @@ const defaults: RemoteAccessSettings = {
   defaultAllowedPorts: [80, 443, 8080, 8443],
   autoEnableProxy: false,
   maxConcurrentTunnels: 5,
-  idleTimeoutMinutes: 5,
+  // Matches the API's no-policy baseline (policyBaselineDefaults.ts, #10422).
+  idleTimeoutMinutes: 30,
   maxSessionDurationHours: 8,
   sessionPromptMode: "notify",
-  consentUnavailableBehavior: "proceed",
+  // No answer blocks by default; proceeding is an explicit choice.
+  consentUnavailableBehavior: "block",
   notifyOnSessionEnd: true,
   showActiveIndicator: true,
+  allowUserEndSession: true,
   technicianIdentityLevel: "name_email",
 };
 const idleTimeoutOptions = [1, 2, 5, 10, 15, 30];
@@ -82,11 +90,13 @@ function ToggleRow({
   description,
   checked,
   onChange,
+  disabled = false,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
@@ -97,7 +107,9 @@ function ToggleRow({
       <button
         type="button"
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${checked ? "bg-emerald-500/80" : "bg-muted"}`}
+        disabled={disabled}
+        aria-pressed={checked}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${disabled ? "opacity-50 cursor-not-allowed " : ""}${checked ? "bg-emerald-500/80" : "bg-muted"}`}
       >
         <span
           className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? "translate-x-5" : "translate-x-1"}`}
@@ -119,6 +131,7 @@ export default function RemoteAccessTab({
   // own; FeatureTabShell renders the form read-only (opacity + pointer-events)
   // whenever isInherited is true.
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [settings, setSettings] = useState<RemoteAccessSettings>(() => {
     const stored = effectiveLink?.inlineSettings as
@@ -174,10 +187,20 @@ export default function RemoteAccessTab({
     );
   const handleSave = async () => {
     clearError();
+    // Editing a saved policy sends the no-answer behaviour only when it was
+    // changed here; the API keeps the stored value otherwise, and a stored
+    // value nobody chose stays recorded as such.
+    const storedNoAnswer = (existingLink?.inlineSettings as Partial<RemoteAccessSettings> | undefined)
+      ?.consentUnavailableBehavior;
+    const { consentUnavailableBehavior, ...rest } = settings;
+    const inlineSettings =
+      existingLink && storedNoAnswer !== undefined && consentUnavailableBehavior === storedNoAnswer
+        ? rest
+        : settings;
     const result = await save(existingLink?.id ?? null, {
       featureType: "remote_access",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: settings,
+      inlineSettings,
     });
     if (result) onLinkChanged(result, "remote_access");
   };
@@ -203,16 +226,9 @@ export default function RemoteAccessTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      // Gated on THIS FEATURE's own parentLink, not the policy-level
-      // linkedPolicyId the older inline tabs use — see SecurityTab.tsx for the
-      // rationale (a policy-level gate would show "Revert to Parent" when the
-      // parent has no link for this feature, reverting to nothing).
-      onRemove={!parentLink ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleSave : undefined}
-      onRevert={
-        !isInherited && !!parentLink && !!existingLink ? handleRevert : undefined
-      }
+      {...change.shellProps}
     >
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Desktop Access */}
@@ -547,6 +563,17 @@ export default function RemoteAccessTab({
             description={i18n.t("policies:configurationPolicies.featureTabs.remoteAccessTab.showIndicatorHelp")}
             checked={settings.showActiveIndicator}
             onChange={(v) => update("showActiveIndicator", v)}
+          />
+          <ToggleRow
+            label={i18n.t("policies:configurationPolicies.featureTabs.remoteAccessTab.allowUserEnd")}
+            description={
+              settings.showActiveIndicator
+                ? i18n.t("policies:configurationPolicies.featureTabs.remoteAccessTab.allowUserEndHelp")
+                : i18n.t("policies:configurationPolicies.featureTabs.remoteAccessTab.allowUserEndNeedsIndicator")
+            }
+            checked={settings.allowUserEndSession && settings.showActiveIndicator}
+            disabled={!settings.showActiveIndicator}
+            onChange={(v) => update("allowUserEndSession", v)}
           />
           <ToggleRow
             label={i18n.t("policies:configurationPolicies.featureTabs.remoteAccessTab.notifyOnEnd")}

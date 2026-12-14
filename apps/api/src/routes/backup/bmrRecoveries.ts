@@ -3,6 +3,7 @@
 // and public token-authed phase-progress routes. See spec
 // docs/superpowers/specs/backup/2026-09-10-bare-metal-boot-media-recovery-design.md
 // Sec8.1 and plan docs/superpowers/plans/backup/2026-09-10-bare-metal-w04a-recovery-codes-state-machine-checkin.md.
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
@@ -16,7 +17,10 @@ import {
   type BareMetalRecoveryStatus,
 } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { checkProvenSecondFactor, spendProvenSecondFactor } from '../../middleware/provenSecondFactor';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
+import { refreshReadinessAfterRecovery } from '../../services/bareMetalReadinessRefresh';
 import { PERMISSIONS } from '../../services/permissions';
 import { resolveScopedOrgId } from './helpers';
 import { authorizeRouteResilienceResources, resolveRouteAuthorizedDeviceIds } from './resilienceAuthorization';
@@ -38,11 +42,14 @@ import {
 import {
   asRecord,
   BMR_MIN_HELPER_VERSION,
+  bootstrapServesKeyLayout,
   buildAuthenticatedBootstrapPayload,
   isHelperVersionAtLeast,
+  RECOVERY_REQUIRES_TOKEN_MODE,
   generateRecoveryToken,
   hashRecoveryToken,
   isValidRecoveryTokenFormat,
+  issueRecoverySessionRenewal,
   resolveSnapshotProviderConfig,
 } from '../../services/recoveryBootstrap';
 import { negotiateRecoveryCapabilities } from '../../services/recoveryCapabilities';
@@ -127,6 +134,9 @@ bmrRecoveryRoutes.post(
   '/bmr/recoveries',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.BACKUP_WRITE.resource, PERMISSIONS.BACKUP_WRITE.action),
+  // The recovery code is exchanged for a recovery token: the same execute
+  // permission as every other restore lane (restore.ts, vmrestore.ts).
+  requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
   zValidator('json', bmrRecoveryCreateSchema),
   async (c) => {
@@ -144,6 +154,16 @@ bmrRecoveryRoutes.post(
       'token'
     );
     if (!authorization.ok) return authorization.response;
+
+    // The response carries the one-time recovery code: a second factor the
+    // caller has proven, whatever the tenant's MFA policy. Checked once the
+    // snapshot is known to be reachable; a step-up grant is spent after the
+    // integrity decision, just before the recovery is created.
+    const factorRefusal = await checkProvenSecondFactor(c, {
+      operation: 'recovery_credential_mint',
+      resource: { kind: 'bmr_recovery', snapshotId: payload.snapshotId },
+    });
+    if (factorRefusal) return factorRefusal;
 
     // W05a: the body lives in bareMetalRecoveryService so DR and Restore-as-VM
     // create recoveries without HTTP; the service audits `bmr.recovery.create`.
@@ -168,6 +188,8 @@ bmrRecoveryRoutes.post(
           };
           const check = await checkRestoreIntegrityRequest(c, request);
           if (!check.ok) return check;
+          const notSpent = await spendProvenSecondFactor(c);
+          if (notSpent) return { ok: false, status: 403, body: await notSpent.json() as Record<string, unknown> };
           if (!check.authorizationReason) return { ok: true };
           const reason = check.authorizationReason;
           const confirmationMethod = check.confirmationMethod;
@@ -257,6 +279,8 @@ bmrRecoveryRoutes.post(
   '/bmr/recoveries/:id/reissue-code',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.BACKUP_WRITE.resource, PERMISSIONS.BACKUP_WRITE.action),
+  // A fresh code is a fresh credential: gated like creating the recovery.
+  requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
   zValidator('param', idParamSchema),
   async (c) => {
@@ -270,10 +294,22 @@ bmrRecoveryRoutes.post(
     const loaded = await loadAuthorizedRecovery(c, orgId, id, 'token');
     if (!loaded.ok) return loaded.response;
 
+    // A fresh code is a fresh credential: a second factor the caller has
+    // proven, checked once the recovery is known to be reachable and before
+    // the per-recovery budget; a step-up grant is spent just before rotating.
+    const factorRefusal = await checkProvenSecondFactor(c, {
+      operation: 'recovery_credential_mint',
+      resource: { kind: 'bmr_recovery_code', recoveryId: loaded.row.id },
+    });
+    if (factorRefusal) return factorRefusal;
+
     // Codes are never stored in plaintext anywhere; each reveal rotates the
     // hash, so a reveal loop is bounded per recovery.
     const limited = await enforceTokenRateLimit(c, 'reissue', id, 5, 3600);
     if (limited) return limited;
+
+    const notSpent = await spendProvenSecondFactor(c);
+    if (notSpent) return notSpent;
 
     try {
       const { row, code } = await reissueRecoveryCode({ recoveryId: id, orgId, userId: auth.user?.id ?? null });
@@ -379,7 +415,9 @@ async function buildRecoveryExchangeBootstrap(
   // W09 (#6464) Task 5: the exchange handler already resolved this once for
   // capability negotiation — pass it through so this function doesn't issue
   // a SECOND resolveSnapshotProviderConfig call for the same snapshot.
-  preResolvedSnapshot?: Awaited<ReturnType<typeof resolveSnapshotProviderConfig>>
+  preResolvedSnapshot?: Awaited<ReturnType<typeof resolveSnapshotProviderConfig>>,
+  /** hashRecoveryToken of the token just minted, for its session renewal credential (#12566). */
+  tokenHash?: string
 ) {
   const resolvedSnapshot = preResolvedSnapshot !== undefined ? preResolvedSnapshot : await resolveSnapshotProviderConfig(tokenRow.snapshotId);
   const snapshot = resolvedSnapshot?.snapshot ?? null;
@@ -400,7 +438,7 @@ async function buildRecoveryExchangeBootstrap(
     .where(eq(devices.id, tokenRow.deviceId))
     .limit(1);
 
-  return buildAuthenticatedBootstrapPayload({
+  const payload = buildAuthenticatedBootstrapPayload({
     tokenId: tokenRow.id,
     deviceId: tokenRow.deviceId,
     snapshotId: snapshot.id,
@@ -454,7 +492,27 @@ async function buildRecoveryExchangeBootstrap(
     grantedCapabilities: negotiated?.grantedCapabilities,
     fileIndex: negotiated?.fileIndex,
     integrity,
+    // #12566: the exchange starts the helper's download session, so it hands
+    // out the renewal credential exactly as authenticate does.
+    sessionRenewal: tokenHash ? issueRecoverySessionRenewal(tokenHash) : null,
   });
+  // #7081 R19: a prefixed snapshot is recoverable only through the
+  // token-mode download; never hand out a bootstrap without one.
+  if (!bootstrapServesKeyLayout(snapshot.keyLayout, payload)) {
+    console.error('[bmrRecoveries] refused an exchange bootstrap: the snapshot uses a key prefix and no token-mode download was issued', {
+      tokenId: tokenRow.id,
+      recoveryId: recovery.id,
+      snapshotId: snapshot.snapshotId,
+      keyLayout: snapshot.keyLayout,
+    });
+    // The one-time code is already claimed by the time the bootstrap is
+    // built, so the operator also needs a new code.
+    return {
+      ...RECOVERY_REQUIRES_TOKEN_MODE,
+      message: `${RECOVERY_REQUIRES_TOKEN_MODE.message.replace(/\.$/, '')}, then reissue the recovery code.`,
+    };
+  }
+  return payload;
 }
 
 bmrRecoveryPublicRoutes.post(
@@ -489,14 +547,24 @@ bmrRecoveryPublicRoutes.post(
     );
 
     const now = new Date();
-    if (!rec || rec.codeUsedAt || rec.codeExpiresAt.getTime() < now.getTime() || rec.status !== 'created') {
+    if (!rec) {
+      // No recovery matches: no org is known, so the refusal is counted per
+      // source (services/refusalAuditAggregator.ts), not written per request.
+      recordAggregatedRefusal(c, {
+        action: 'bmr.recovery.exchange',
+        reason: 'unknown',
+        resourceType: 'bare_metal_recovery',
+      });
+      return c.json({ error: 'code_invalid' }, 404);
+    }
+    if (rec.codeUsedAt || rec.codeExpiresAt.getTime() < now.getTime() || rec.status !== 'created') {
       writeAuditEvent(c, {
-        orgId: rec?.orgId ?? null,
+        orgId: rec.orgId,
         action: 'bmr.recovery.exchange',
         resourceType: 'bare_metal_recovery',
-        resourceId: rec?.id ?? null,
+        resourceId: rec.id,
         result: 'failure',
-        details: { reason: !rec ? 'unknown' : rec.codeUsedAt ? 'used' : rec.status !== 'created' ? 'wrong_status' : 'expired' },
+        details: { reason: rec.codeUsedAt ? 'used' : rec.status !== 'created' ? 'wrong_status' : 'expired' },
       });
       return c.json({ error: 'code_invalid' }, 404);
     }
@@ -590,6 +658,18 @@ bmrRecoveryPublicRoutes.post(
       // and before any recoveryTokens row is minted.
       const indexState = rec.snapshotId ? await readSnapshotFileIndexState(rec.snapshotId) : null;
       const resolvedSnapshot = rec.snapshotId ? await resolveSnapshotProviderConfig(rec.snapshotId) : null;
+      if (resolvedSnapshot?.snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(resolvedSnapshot.snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: rec.orgId,
+          action: 'bmr.recovery.exchange',
+          resourceType: 'bare_metal_recovery',
+          resourceId: rec.id,
+          result: 'failure',
+          details: { reason: refusal.code },
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
+      }
       // Same rationale as bmr.ts's authenticate handler: use
       // resolvedSnapshot.providerConfig directly, not a second independent
       // read through resolvedSnapshot.config?.providerConfig — the two
@@ -725,9 +805,21 @@ bmrRecoveryPublicRoutes.post(
         },
         integrityOutcome.integrity,
         { grantedCapabilities: negotiation.granted, fileIndex: negotiation.fileIndex },
-        resolvedSnapshot
+        resolvedSnapshot,
+        tokenHash
       );
       if ('error' in bootstrap) {
+        if (bootstrap.error === RECOVERY_REQUIRES_TOKEN_MODE.error) {
+          writeAuditEvent(c, {
+            orgId: rec.orgId,
+            action: 'bmr.recovery.bootstrap_refused',
+            resourceType: 'bare_metal_recovery',
+            resourceId: rec.id,
+            result: 'failure',
+            details: { tokenId: tokenRow!.id, snapshotId: rec.snapshotId, reason: RECOVERY_REQUIRES_TOKEN_MODE.code },
+            errorMessage: bootstrap.message,
+          });
+        }
         return c.json(bootstrap, 409);
       }
 
@@ -829,6 +921,9 @@ bmrRecoveryPublicRoutes.post(
       }
 
       await db.update(bareMetalRecoveries).set(set).where(eq(bareMetalRecoveries.id, rec.id));
+      if (targetStatus === 'completed' || targetStatus === 'failed') {
+        refreshReadinessAfterRecovery(rec.orgId, rec.deviceId);
+      }
 
       writeAuditEvent(c, {
         orgId: rec.orgId,

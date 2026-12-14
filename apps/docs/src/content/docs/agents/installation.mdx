@@ -7,6 +7,7 @@ sidebar:
 ---
 
 import { Tabs, TabItem, Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 The Breeze agent is a single Go binary (~8 MB) with no runtime dependencies. It runs as a system service and communicates with your Breeze server over HTTPS/WSS. Deploying to a whole fleet with GPO, Intune, or JAMF? See the [Mass Deployment guide](/migration/mass-deployment/).
 
@@ -61,6 +62,8 @@ clear message instead of installing a binary that can't run.
 </Aside>
 
 ### Supported Linux Distributions
+
+<BetaNote feature="linux_agent" detail="The Linux agent runs as a systemd service on amd64 and arm64. The table below lists what works on each distribution, and remote desktop needs an X11 session." />
 
 The Linux agent is a statically linked binary, so it runs on any amd64 or
 arm64 distribution, and it is installed as a **systemd** service. What works
@@ -125,6 +128,13 @@ for the script-based fleet install.
     ```
   </TabItem>
   <TabItem label="Windows">
+    1. Open **Add Device**, select **CLI Commands**, and generate an enrollment token.
+    2. Copy the Windows command and run it in PowerShell 5.1 or later as Administrator.
+
+    The copied command downloads the PowerShell installer from the API URL returned during onboarding. It checks for HTTP 200, disables redirects, and verifies that the first line defines `Install-BreezeAgent` before running the script. HTTPS relies on a certificate trusted by the target machine. Plain HTTP is supported for self-hosted LAN deployments, where the network must be trusted. The installer pins the download to one release version, verifies its SHA-256 checksum, checks Authenticode when available, and enforces the operating system requirement.
+
+    To enroll manually instead:
+
     ```powershell
     # Check the minimum supported OS before downloading anything
     $osv = [System.Environment]::OSVersion.Version
@@ -175,9 +185,9 @@ Instead of running manual enrollment commands, you can download a ready-to-run i
 
 <Steps>
 1. Open the **Add Device** dialog from the Devices page.
-2. Select **Download Installer** and choose **Windows MSI** or **macOS**.
+2. Stay on the **Download Installer** tab, choose the platform (**Windows (.msi)** or **macOS (.zip)**) and the **Site**.
 3. Set a **device count** to control how many devices can enroll with this installer.
-4. Run the installer on the target machine. The agent enrolls automatically with the correct organization and site -- no enrollment commands needed.
+4. Click **Download Installer** (or **Generate Link** to get a shareable download link), then run the installer on the target machine. The agent enrolls automatically with the correct organization and site -- no enrollment commands needed.
 </Steps>
 
 <Aside type="tip">
@@ -227,13 +237,17 @@ The installer parses this block at runtime using a regex search anywhere in the 
 There is no downloadable pre-configured installer for Linux, so the **Add Device** dialog's **CLI Commands** tab generates a copy-paste install command instead.
 
 <Steps>
-1. Open **Add Device** from the Devices page and switch to the **CLI Commands** tab (this is the default tab when Linux is the detected platform).
+1. Open **Add Device** from the Devices page and switch to the **CLI Commands** tab (the dialog opens on it by default when Linux is the detected platform).
 2. Pick the **Site** the new devices should join. Under **Step 1 — Copy your installation token**, set **Number of devices** and **Link expires in**, then click **Generate token**. Opening the tab does not create a key — nothing is minted until you click. Use **Generate new token** if you change any of the three afterwards; the line under the token names the site it enrolls into.
 3. Under **Step 2 — Run the install command**, copy the one-liner shown for the Linux/macOS tab. The command and its copy button appear only after a token exists; until then the box reads **Generate a token first**.
 4. Paste and run it on the target machine.
 </Steps>
 
 The generated command downloads and runs the same `install.sh` used by [Quick Install](#quick-install) above, with `--token` and `--server` filled in for you. Generating a token requires MFA on your account. Behind the scenes, the token is a short-lived **enrollment key** minted specifically for this dialog (`POST /devices/onboarding-token`) — not the same bootstrap-token mechanism the macOS GUI installer uses above — scoped to the site, device count and expiry you chose, up to 1000 devices and 365 days. API callers that omit `siteId` get the organization's oldest site they can access (by creation time).
+
+The same tab also shows a **Windows** command for an elevated PowerShell. It downloads the agent into a private temporary folder, checks its checksum and signature, enrolls the device, then installs the service, which starts it. Since v0.122.1 it enrolls before installing the service and no longer ends with a separate `service start`.
+
+The `--server` address in these commands comes from the API's `PUBLIC_API_URL` setting (or `API_URL` when that is unset). If your dashboard and API are served from different hosts, set `PUBLIC_API_URL` on the API so the command points agents at the API.
 
 ---
 
@@ -242,6 +256,8 @@ The generated command downloads and runs the same `install.sh` used by [Quick In
 For deployments where you want a device row to exist in the dashboard before the agent has ever talked to the server — for example, building out an asset list ahead of a hardware shipment — admins can pre-create the row with `POST /devices/provision`. The endpoint accepts the device's hostname, target organization, and site, and returns a single-use enrollment payload that can be baked into the installer.
 
 Pre-provisioned devices land in `status: 'pending'` and stay there until the agent's first heartbeat arrives. They show up in the device list with a "Pending enrollment" indicator so it's clear which rows are placeholders versus active devices.
+
+The payload is fetched once from the `fetch_url` in the response (`GET /devices/provision/fetch/:token`). Only the user who made the provision call can fetch it, with the same `devices:write` permission and the same MFA (when your MFA policy requires it), and the link expires a few minutes after it is issued. A link that is never fetched is removed once it expires, and the pending device's credentials are retired with it; delete that device row and provision it again. If the fetch fails after the link was used (for example, its response never arrives), the link cannot be fetched again: delete the device row and provision it again as well. The device's audit log records this as `device.provision.credentials_retired`, so a pending device that can no longer connect shows why. A pre-provisioned device counts toward the same partner device limit as an agent that enrolls with a key, and toward the same partner trust rules where they are enabled.
 
 ---
 
@@ -272,9 +288,42 @@ When running `breeze-agent service install` manually, the agent fetches the matc
   </TabItem>
 </Tabs>
 
+`--no-watchdog` is remembered. It writes a marker file named `watchdog.disabled` in the agent's config directory (`/etc/breeze` on Linux, `/Library/Application Support/Breeze` on macOS, `C:\ProgramData\Breeze` on Windows). A later plain `service install`, for example from an upgrade script, keeps honouring the opt-out and prints `watchdog install skipped: opted out (use --watchdog to re-enable)`. The agent's automatic watchdog repair (below) also stays off while the marker exists.
+
+To re-enable the watchdog, run `service install --watchdog`. It removes the marker, resets the retry state, and installs the watchdog. `--watchdog` and `--no-watchdog` cannot be combined.
+
+<Tabs>
+  <TabItem label="Linux / macOS">
+    ```bash
+    sudo ./breeze-agent service install --watchdog
+    ```
+  </TabItem>
+  <TabItem label="Windows">
+    ```powershell
+    .\breeze-agent.exe service install --watchdog
+    ```
+  </TabItem>
+</Tabs>
+
+<Aside type="note">
+Hosts that ran `--no-watchdog` with an agent version older than this behaviour have no marker file. On air-gapped fleets that deliberately run without a watchdog, re-run `service install --no-watchdog` once after upgrading so the opt-out is recorded.
+</Aside>
+
 On macOS the desktop helper is resolved the same way: `breeze-agent service install` uses a `breeze-desktop-helper` binary staged next to the agent if there is one, and otherwise downloads the matching-version signed binary from GitHub releases. If neither is available (for example on an air-gapped host), the install prints a warning and continues -- the agent service is still installed and running, and only the helper's features are unavailable until you place the binary next to `breeze-agent` and re-run `service install`. The agent binary is never installed under the helper's name: doing so would give the helper the agent's code-signing identity, and macOS would drop the Screen Recording and Accessibility grants once a real helper replaced it. The macOS `.pkg` always ships the signed helper, so this only affects raw-binary installs.
 
-If a previously agent-only install needs the watchdog added, re-run `breeze-agent service install`. It records whether the agent service was running before the install, rewrites and re-enables the unit, and starts the service again if it was running before or the host is already enrolled -- a fresh, unenrolled host is left stopped until you enroll it. If the service was stopped for the install and can't be started again, the command now fails with recovery instructions instead of exiting successfully. It also registers the missing watchdog, which is always restarted so a newly staged binary takes over. To add *only* the watchdog without touching the agent service, run `breeze-watchdog service install` directly.
+When a macOS agent updates itself (v0.122.1+), it downloads the installer package from your own Breeze server first and falls back to the GitHub release only if that fails. Either way, the package must match the signed release checksum before it is installed.
+
+If the watchdog could not be installed during `service install` (for example because the download failed), you no longer need to re-run the command on an enrolled host. The running agent installs the watchdog later by itself when the Breeze server offers a watchdog version for the device. See [Automatic repair of a missing watchdog](/features/watchdog#automatic-repair-of-a-missing-watchdog) for what it does, when it stays off, and the retry schedule.
+
+`service install` still exits `0` when the watchdog bootstrap fails, because the agent itself installed. It prints a machine-readable `BREEZE_WATCHDOG_INSTALL=deferred reason=<class>` line on stdout so scripts can detect the deferral. Pass `--strict-watchdog` to make it exit `78` instead. See [`service install` exit codes](/agents/advanced-install#service-install-exit-codes).
+
+Air-gapped hosts, and any host that should run without a watchdog, must use `--no-watchdog`. Without it, the agent keeps trying to install the watchdog on its bounded schedule, and the device page reports that it gave up once the attempts are used.
+
+The Linux and macOS install scripts (`install-linux.sh`, `install-darwin.sh`) copy and register a watchdog only when the package bundles one. When the package has no watchdog binary and none is installed yet, they print `Warning: no watchdog bundled; the agent installs one after enrollment when the control plane offers a watchdog build for this platform` and continue. They do not install the watchdog themselves; the enrolled agent does.
+
+Re-running `install-linux.sh` to upgrade works while a user is signed in to the desktop. The script copies each new binary next to the old one and renames it into place, so it no longer fails with `Text file busy` when the signed-in user's helper is still running the old binary. The old agent keeps running until the script restarts the service at the end. If the script stops part-way, the host still has a running agent. The script then restarts each signed-in user's helper on the new version without signing anyone out. A helper run by a Breeze systemd user unit, including the unit systemd creates from the autostart entry on some desktops, is restarted through that unit. A helper that the desktop started outside any such unit is stopped and started again in the same user's systemd user manager, as a transient unit named `breeze-agent-user-relaunch-<pid>`; it returns to its usual autostart at the next sign-in. If the script cannot reach the user's systemd user manager (systemd older than 248, for example), it prints a notice and leaves the helper alone, and that helper switches to the new version the next time the user signs in. If the agent fails to start, the script leaves the helpers alone.
+
+You can still re-run `breeze-agent service install` yourself to add the watchdog immediately. It records whether the agent service was running before the install, rewrites and re-enables the unit, and starts the service again if it was running before or the host is already enrolled -- a fresh, unenrolled host is left stopped until you enroll it. If the service was stopped for the install and can't be started again, the command now fails with recovery instructions instead of exiting successfully. It also registers the missing watchdog, which is always restarted so a newly staged binary takes over. To add *only* the watchdog without touching the agent service, run `breeze-watchdog service install` directly.
 
 <Aside type="note">
 On agent v0.110.0 and earlier, `service install` stopped the service and did not start it again. On those versions, follow it with `sudo systemctl restart breeze-agent breeze-watchdog` (Linux), or prefer the in-band auto-update instead.
@@ -345,4 +394,12 @@ auth_token: "brz_..."
 
 <Aside type="danger">
   The `secrets.yaml` file contains the agent's bearer token and is restricted to `0600` (owner-only read/write). The `auth_token` is intentionally duplicated in `agent.yaml` (which uses `0644` permissions) so the Breeze Helper process can discover the token without needing root access to `secrets.yaml`. Do not change these permissions.
+</Aside>
+
+<Aside type="note" title="Redirects and the server URL">
+  The agent, the watchdog and the helper processes send their token only to the `server_url` host and the configured backup server. A redirect on those requests is followed only to another path on the same host and port, or from `http://` to `https://` on the same host. A redirect to a different host (subdomains included), to another port on the same host, or from `https://` to `http://` is not followed; the request fails instead. If you move the API to a new hostname, update `server_url` or re-enroll the agents rather than redirecting the old hostname. Agent update files hosted on another origin, such as GitHub releases, are downloaded without the token.
+</Aside>
+
+<Aside type="caution" title="An http:// server URL is not encrypted">
+  An agent whose `server_url` starts with `http://` connects to the server over a plain, unencrypted WebSocket. Anyone on the network path between the device and the server can read and change that traffic, including the agent's token. The agent still connects, but it logs a warning once each time it starts, and the device's **Details** tab shows a notice. To clear it, serve the API at an `https://` address, then update `server_url` to that address or re-enroll the agent. Loopback addresses (`localhost`, `127.0.0.0/8` such as `127.0.0.1`, and `::1`) do not trigger the warning, because that traffic does not leave the device. A private network address, or the device's own network name or address, does.
 </Aside>

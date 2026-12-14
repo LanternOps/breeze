@@ -1,15 +1,16 @@
 import { Hono } from 'hono';
+import { acquireMembershipExportOrgLock, PARTNER_GROUP_READ_ONLY_BODY } from '../../services/deviceGroupOwnership';
 import { zValidator } from '../../lib/validation';
 import { and, eq, sql, asc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { devices, deviceGroups, deviceGroupMemberships, sites } from '../../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../../services/permissions';
 import { getPagination, ensureOrgAccess } from './helpers';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import { createGroupSchema, updateGroupSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { pruneGroupMembershipsOutsideSite } from '../../services/groupMembership';
+import { applyOrgGroupUpdate, createOrgDeviceGroup, planOrgGroupUpdate } from '../../services/deviceGroupSave';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../../services/deviceGroupDelete';
 
@@ -159,17 +160,19 @@ groupsRoutes.post(
       }
     }
 
-    const [group] = await db
-      .insert(deviceGroups)
-      .values({
-        orgId: data.orgId,
-        name: data.name,
-        siteId: data.siteId,
-        type: data.type,
-        rules: data.rules,
-        parentId: data.parentId
-      })
-      .returning();
+    // The one save path (services/deviceGroupSave.ts); this route's own
+    // access, site and parent checks ran above.
+    const saved = await createOrgDeviceGroup({
+      orgId: data.orgId,
+      name: data.name,
+      siteId: data.siteId,
+      type: data.type,
+      rules: data.rules,
+      parentId: data.parentId,
+      createdBy: auth.user.id,
+    }, { parent: async () => null });
+    if (!saved.ok) return c.json(saved.refusal.body, saved.refusal.status);
+    const group = saved.group;
 
     writeRouteAudit(c, {
       orgId: group?.orgId ?? data.orgId,
@@ -193,7 +196,7 @@ groupsRoutes.patch(
   async (c) => {
     const auth = c.get('auth');
     const groupId = c.req.param('id')!;
-    const data = c.req.valid('json');
+    const { confirmReviewChange, ...data } = c.req.valid('json');
     const perms = c.get('permissions') as UserPermissions | undefined;
 
     if (Object.keys(data).length === 0) {
@@ -205,6 +208,7 @@ groupsRoutes.patch(
     if (!group) {
       return c.json({ error: 'Group not found' }, 404);
     }
+    if (group.orgId === null) return c.json(PARTNER_GROUP_READ_ONLY_BODY, 400);
 
     if (!groupSiteAllowed(group, perms)) {
       return c.json({ error: 'Access to this site denied' }, 403);
@@ -261,42 +265,32 @@ groupsRoutes.patch(
       }
     }
 
-    const siteChanged = data.siteId !== undefined && data.siteId !== group.siteId;
-
-    let prunedDeviceIds: string[] = [];
-    const updated = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(deviceGroups)
-        .set({ ...data, updatedAt: new Date() })
-        .where(eq(deviceGroups.id, groupId))
-        .returning();
-
-      if (siteChanged && row?.siteId) {
-        const pruned = await pruneGroupMembershipsOutsideSite(
-          groupId,
-          row.siteId,
-          group.orgId,
-          tx,
-          { deferPeripheralReconciliation: true },
-        );
-        prunedDeviceIds = pruned.deviceIds ?? [];
-      }
-
-      return row;
+    // The save path's definition checks and membership (services/deviceGroupSave.ts):
+    // a type change that puts the stored rule into effect checks and evaluates
+    // it, a change to static keeps pinned and hand-added devices, and a site change
+    // prunes members outside the new site.
+    const orgGroup = { ...group, orgId: group.orgId };
+    const planned = await planOrgGroupUpdate(orgGroup, data);
+    if (!planned.ok) return c.json(planned.refusal.body, planned.refusal.status);
+    const applied = await applyOrgGroupUpdate(orgGroup, planned.plan, {
+      groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
+      // Review changes the save causes are confirmed per group (#13824 C7).
+      review: {
+        confirm: confirmReviewChange ?? [],
+        interactive: isInteractiveUserSession(auth),
+        actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+        consumerReader: { auth, permissions: async () => perms },
+      },
     });
-
-    await Promise.all(prunedDeviceIds.map((deviceId) =>
-      schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {
-        console.error(`[deviceGroups] failed to schedule peripheral reconciliation for ${deviceId}:`, error);
-      })
-    ));
+    if (!applied.ok) return c.json(applied.refusal.body, applied.refusal.status);
+    const updated = applied.group;
 
     writeRouteAudit(c, {
       orgId: group.orgId,
       action: 'device_group.update',
       resourceType: 'device_group',
-      resourceId: updated?.id ?? groupId,
-      resourceName: updated?.name ?? group.name,
+      resourceId: updated.id,
+      resourceName: updated.name,
       details: { changedFields: Object.keys(data) }
     });
 
@@ -319,6 +313,7 @@ groupsRoutes.delete(
     if (!group) {
       return c.json({ error: 'Group not found' }, 404);
     }
+    if (group.orgId === null) return c.json(PARTNER_GROUP_READ_ONLY_BODY, 400);
 
     if (!groupSiteAllowed(group, c.get('permissions') as UserPermissions | undefined)) {
       return c.json({ error: 'Access to this site denied' }, 403);
@@ -331,7 +326,7 @@ groupsRoutes.delete(
 
     let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
     try {
-      result = await deleteDeviceGroup(groupId, group.orgId);
+      result = await deleteDeviceGroup(groupId, { orgId: group.orgId });
     } catch (err) {
       if (err instanceof DeviceGroupDeleteError) {
         if (err.code === 'NOT_FOUND') return c.json({ error: 'Group not found' }, 404);
@@ -391,6 +386,7 @@ groupsRoutes.post(
     if (!group) {
       return c.json({ error: 'Group not found' }, 404);
     }
+    if (group.orgId === null) return c.json(PARTNER_GROUP_READ_ONLY_BODY, 400);
 
     if (!groupSiteAllowed(group, c.get('permissions') as UserPermissions | undefined)) {
       return c.json({ error: 'Access to this site denied' }, 403);
@@ -426,6 +422,10 @@ groupsRoutes.post(
     if (siteDenied) return c.json({ error: 'Access to these device sites denied' }, 403);
     const validDeviceIds = validDevices.map(d => d.id);
 
+    const orgId = group.orgId;
+    // Export admission before the first membership row, the order every membership
+    // writer uses (services/groupMembership.ts evaluateGroupMembership).
+    await acquireMembershipExportOrgLock(orgId);
     // Insert memberships (ignore duplicates)
     const insertedMemberships = await db
       .insert(deviceGroupMemberships)
@@ -433,7 +433,7 @@ groupsRoutes.post(
         validDeviceIds.map(deviceId => ({
           deviceId,
           groupId,
-          orgId: group.orgId,
+          orgId,
           addedBy: 'manual' as const
         }))
       )
@@ -485,6 +485,7 @@ groupsRoutes.delete(
     if (!group) {
       return c.json({ error: 'Group not found' }, 404);
     }
+    if (group.orgId === null) return c.json(PARTNER_GROUP_READ_ONLY_BODY, 400);
 
     if (!groupSiteAllowed(group, c.get('permissions') as UserPermissions | undefined)) {
       return c.json({ error: 'Access to this site denied' }, 403);
@@ -519,6 +520,9 @@ groupsRoutes.delete(
       targetDeviceIds = uniqueDeviceIds;
     }
 
+    // Export admission before the first membership row, the order every membership
+    // writer uses (services/groupMembership.ts evaluateGroupMembership).
+    await acquireMembershipExportOrgLock(group.orgId);
     const removedMemberships = await db
       .delete(deviceGroupMemberships)
       .where(

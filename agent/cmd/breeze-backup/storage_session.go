@@ -14,6 +14,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
+	"github.com/breeze-rmm/agent/internal/backup/mssql"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 	"github.com/breeze-rmm/agent/internal/backupipc"
@@ -55,6 +56,8 @@ func printProtocolInfo(w io.Writer) error {
 		BackupReadProtocolVersion:      storagesession.ProtocolVersion,
 		BackupIntegrityProtocolVersion: backup.IntegrityProtocolVersion,
 		BackupWriteProtocolVersion:     storagesession.WriteProtocolVersion,
+		// Advertised only by a build that restores what it backs up.
+		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
 	})
 }
 
@@ -130,9 +133,9 @@ func executeBrokeredRead(req backupipc.BackupCommandRequest, mgr *backup.BackupM
 	case "backup_restore":
 		return execBackupRestoreWithProgress(ctx, req.CommandID, req.Payload, nil, nil, conn), true
 	case "backup_verify":
-		return execBackupVerifyContext(ctx, req.CommandID, req.Payload, nil, nil, conn), true
+		return execBackupVerifyContext(ctx, req.CommandID, req.Payload, nil, nil, conn, verifyRunBudgetFor(req.TimeoutMs)), true
 	case "backup_test_restore":
-		return execBackupTestRestoreContext(ctx, req.CommandID, req.Payload, nil, nil, conn), true
+		return execBackupTestRestoreContext(ctx, req.CommandID, req.Payload, nil, nil, conn, verifyRunBudgetFor(req.TimeoutMs)), true
 	}
 
 	provider, err := storageSessionProvider(ctx, req.Payload)
@@ -156,7 +159,11 @@ func executeBrokeredRead(req backupipc.BackupCommandRequest, mgr *backup.BackupM
 	case "mssql_verify":
 		return execMSSQLVerify(req.Payload, brokered), true
 	case "hyperv_restore":
-		return execHypervRestore(req.Payload, brokered), true
+		// ctx is this command's tracked context; runTrackedHyperv reuses it
+		// and adds the job-id aliases backup_stop names.
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervRestore(ctx, req.Payload, brokered)
+		}), true
 	case "vm_restore_from_backup":
 		return execVMRestoreFromBackup(ctx, req.Payload, brokered), true
 	case "vm_instant_boot":
@@ -227,7 +234,9 @@ func executeBrokeredWrite(req backupipc.BackupCommandRequest, conn *ipc.Conn, co
 		if req.CommandType == "mssql_backup" {
 			return execMSSQLBackup(req.Payload, brokered), true
 		}
-		return execHypervBackup(req.Payload, brokered), true
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervBackup(ctx, req.Payload, brokered)
+		}), true
 	}
 	return fail(fmt.Sprintf("storage session: command %s is not a brokered write", req.CommandType)), true
 }
@@ -255,6 +264,11 @@ func isBrokeredProvider(provider providers.BackupProvider) bool {
 // expectation: then the file always comes from the snapshot and is checked
 // against its manifest entry before its path is returned).
 func resolveBrokeredMSSQLArtifact(instance string, provider providers.BackupProvider, snapshotID, backupFile string, expect *integrity.Expectation) (string, func(), []string, error) {
+	if backupFile != "" {
+		if err := mssql.ValidateBackupArtifactPath(backupFile); err != nil {
+			return "", nil, nil, err
+		}
+	}
 	if snapshotID == "" {
 		trimmed := strings.TrimSpace(backupFile)
 		if trimmed != "" && filepath.IsAbs(trimmed) && !expect.Present() {

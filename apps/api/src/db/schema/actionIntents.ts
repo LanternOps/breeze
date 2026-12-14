@@ -19,8 +19,11 @@ import {
 import {
   AI_APPROVAL_SCOPES,
   type AiApprovalScope,
+  type AssessmentAutonomyLevel,
   type AssuranceLevel,
   type ScriptReviewerEvidence,
+  type WispDispatchDisposition,
+  type WispVerificationVerdict,
 } from '@breeze/shared';
 import { organizations, partners } from './orgs';
 import { users } from './users';
@@ -30,6 +33,7 @@ import { aiAgentRuns } from './aiAgents';
 import { devices } from './devices';
 import { pamActuations } from './elevations';
 import { tickets } from './portal';
+import { flowRuns } from './flowRuns';
 
 // Action intents & durable approval layer (spec
 // docs/superpowers/specs/ai-mcp/2026-07-18-action-intents-approval-layer-design.md).
@@ -66,7 +70,11 @@ export type ActionIntentStatus = (typeof actionIntentStatusEnum)[number];
 // notified. computeExpiresAt (intentService.ts) gives it an explicit
 // AGENT_INTENT_EXPIRY_MS branch (wave 3b) — deliberately 24h, no longer
 // inherited from the MCP window by accident.
-export const actionIntentSourceEnum = ['chat', 'mcp_api', 'ai_agent'] as const;
+// 'flow' (tool catalog W04, #5219): a Tier-3 flow step parked for approval.
+// Paired with origin_principal_kind = 'flow' (action_intents_flow_source_chk)
+// and requesting_flow_run_id (action_intents_flow_origin_chk) —
+// migrations/2027-01-06-130000-flow-runs.sql.
+export const actionIntentSourceEnum = ['chat', 'mcp_api', 'ai_agent', 'flow'] as const;
 export type ActionIntentSource = (typeof actionIntentSourceEnum)[number];
 
 /**
@@ -86,6 +94,9 @@ export const actionIntentOriginPrincipalKindEnum = [
   'helper',
   'system',
   'unknown',
+  // The flow run principal (tool catalog W04, #5219): the run is the single
+  // actor root (requesting_flow_run_id); no human requester.
+  'flow',
 ] as const;
 export type ActionIntentOriginPrincipalKind =
   (typeof actionIntentOriginPrincipalKindEnum)[number];
@@ -200,6 +211,20 @@ export const actionIntents = pgTable(
      * Immutable, covered by action_intents_immutable_trg.
      */
     requestingAgentRunId: uuid('requesting_agent_run_id'),
+    /**
+     * Tool catalog W04 (#5219): the flow_runs row whose Tier-3 step this
+     * intent parks. Set iff origin_principal_kind = 'flow'
+     * (action_intents_flow_origin_chk) and source = 'flow'
+     * (action_intents_flow_source_chk); one of the four actor roots counted by
+     * action_intents_one_actor_chk.
+     *
+     * Composite FK (requesting_flow_run_id, org_id) → flow_runs(id, org_id),
+     * ON DELETE RESTRICT, DEFERRABLE INITIALLY IMMEDIATE in SQL (table-options
+     * block below): an intent can never be filed under another org's run.
+     * Immutable (action_intents_block_content_update(),
+     * migrations/2027-01-06-130000-flow-runs.sql).
+     */
+    requestingFlowRunId: uuid('requesting_flow_run_id'),
     /** Creation-time cause, distinct from the initiator/execution lane.
      * refId identifies the occurrence (sweep run, alert, monitor, fleet finding),
      * deliberately without a FK. Build stable keys with @breeze/shared helpers.
@@ -208,6 +233,70 @@ export const actionIntents = pgTable(
     triggerKind: text('trigger_kind').$type<RemediationTriggerKind>(),
     triggerRefId: uuid('trigger_ref_id'),
     triggerKey: varchar('trigger_key', { length: 200 }),
+    /** Wisp autonomy ladder (#12956, migrations/2027-02-02-120000-wisp-
+     * assessment-trigger-kind.sql): the level a `wisp_assessment` proposal was
+     * decided at, and the resolver's machine-readable reason (at most
+     * ASSESSMENT_AUTONOMY_REASON_MAX). Both NULL on every other row and both
+     * set on a `wisp_assessment` row (action_intents_assessment_autonomy_
+     * origin_chk); level values checked by action_intents_assessment_autonomy_
+     * chk, reason length by action_intents_assessment_autonomy_reason_chk (SQL
+     * only, like every other CHECK on this table). Immutable
+     * (action_intents_block_content_update()).
+     */
+    assessmentAutonomy: text('assessment_autonomy').$type<AssessmentAutonomyLevel>(),
+    assessmentAutonomyReason: text('assessment_autonomy_reason'),
+    /**
+     * Wisp autonomy ladder W02 (#12956, wave map C7/C10,
+     * migrations/2027-02-02-130000-action-intents-wisp-lifecycle.sql): the
+     * lifecycle of a Wisp attempt. All eight are NULL on every non-Wisp row
+     * (action_intents_wisp_columns_origin_chk); text + CHECK, never pgEnum.
+     *
+     * Identity, immutable (action_intents_block_content_update()), written at
+     * insert by both Wisp writers; NULL on Wisp rows that predate W02:
+     *   - wispOpKey: canonicalPolicyKey(tool, full arguments), 1..200.
+     *   - wispEffectKey: 'sha256:' + 64 hex (services/wisp/effectIdentity.ts).
+     *
+     * Write-once, enforced by action_intents_wisp_lifecycle_guard() (BEFORE
+     * INSERT OR UPDATE): NULL at insert, then written once by its own writer.
+     *   - wispDispatch (WISP_DISPATCH_DISPOSITIONS): system scope, in the
+     *     statement that moves the row executing -> completed/failed.
+     *   - wispVerification (WISP_VERIFICATION_VERDICTS) + wispVerifiedAt:
+     *     system scope, on a completed row whose fix watch holds the matching
+     *     state; the trigger stamps wispVerifiedAt with clock_timestamp().
+     *   - wispAckAt / wispAckByUserId / wispAckReason: the session's own user
+     *     (never system scope) on an adverse attempt; the trigger stamps
+     *     wispAckAt. wispAckByUserId deliberately has NO FK: a historical
+     *     copy (the audit row names the person).
+     * The same trigger freezes executed_at / execution_started_at on a
+     * terminal Wisp row; action_intents_wisp_attempt_no_delete() lets only
+     * system scope (tenant erasure) delete a Wisp row that may have run.
+     */
+    wispOpKey: text('wisp_op_key'),
+    wispEffectKey: text('wisp_effect_key'),
+    wispDispatch: text('wisp_dispatch').$type<WispDispatchDisposition>(),
+    wispVerification: text('wisp_verification').$type<WispVerificationVerdict>(),
+    wispVerifiedAt: timestamp('wisp_verified_at', { withTimezone: true }),
+    wispAckAt: timestamp('wisp_ack_at', { withTimezone: true }),
+    wispAckByUserId: uuid('wisp_ack_by_user_id'),
+    wispAckReason: text('wisp_ack_reason'),
+    /**
+     * Wisp autonomy ladder W03b (#12956, wave map C13,
+     * migrations/2027-02-02-160000-action-intents-wisp-unattended.sql): the
+     * unattended decision, claim and report. NULL on every non-Wisp row
+     * (action_intents_wisp_unattended_origin_chk) and at insert; written only
+     * by system scope, enforced by action_intents_wisp_lifecycle_guard():
+     *   - wispUnattendedReason: once, while `pending_approval`. `authorized`
+     *     (same statement: `approved`, decided_via `policy`, a promotion id),
+     *     `person:<reason>` or `sample:<reason>` (status unchanged); ≤ 200.
+     *   - wispDecisionPromotionId: once, only with `authorized`. No FK.
+     *   - wispCommandId: once, in the claim (approved → executing) of a
+     *     policy-authorized attempt. No FK: commands are deleted by retention.
+     *   - wispReported: NULL → attempt → final, or NULL → final.
+     */
+    wispUnattendedReason: text('wisp_unattended_reason'),
+    wispDecisionPromotionId: uuid('wisp_decision_promotion_id'),
+    wispCommandId: uuid('wisp_command_id'),
+    wispReported: text('wisp_reported').$type<'attempt' | 'final'>(),
     // P2-2 typed target scope. `scopeKind` is immutable; `scopeDeviceId` may
     // only tombstone (non-null -> NULL), never retarget — enforced by
     // action_intents_block_content_update() (migrations/2026-09-23-ai-agents-
@@ -295,6 +384,14 @@ export const actionIntents = pgTable(
      */
     toolSourceToolId: uuid('tool_source_tool_id'),
     toolRevision: text('tool_revision'),
+    /**
+     * Tool Catalog W05 (#5220, plan Decision 8): the flow a chat Tier-3
+     * `flow__<slug>` call approved, bound with tool_revision
+     * 'flowpub:<publicationId>'. Mutually exclusive with toolSourceToolId
+     * (action_intents_external_tool_chk); immutable content. Bare uuid, no FK:
+     * intents are retained history and a flow can be deleted.
+     */
+    invokedFlowId: uuid('invoked_flow_id'),
     source: text('source').notNull().$type<ActionIntentSource>(),
     /**
      * The KIND of principal that created this intent, recorded as a durable
@@ -320,6 +417,17 @@ export const actionIntents = pgTable(
       .$type<ActionIntentOriginPrincipalKind>(),
     /** Key/grant id when the origin was an api_key or oauth_grant. Immutable. */
     originPrincipalId: text('origin_principal_id'),
+    /**
+     * #9758: the requester's `users.auth_epoch` the OAuth bearer middleware
+     * verified on the MCP call that filed this intent. Set iff the intent is
+     * MCP-origin with an `oauth_grant` principal
+     * (action_intents_origin_auth_epoch_chk allows it on no other kind);
+     * NULL for every other intent. Release refuses when the live epoch has
+     * moved (password change/reset, status change, membership removal, global
+     * logout…) — the exact check, not the best-effort post-commit grant sweep.
+     * Immutable (action_intents_block_content_update()).
+     */
+    originAuthEpoch: integer('origin_auth_epoch'),
     // --- AI origin attribution (#5022 W01) -------------------------------
     // The serializable AiOriginRef, so a chat-minted origin survives
     // intentReleaseWorker's from-scratch AuthContext rebuild. Distinct from
@@ -412,6 +520,24 @@ export const actionIntents = pgTable(
     // execution start when approval->execution lags.
     executionStartedAt: timestamp('execution_started_at', { withTimezone: true }),
     executedAt: timestamp('executed_at', { withTimezone: true }),
+    // Caller verification W05 (#6354): the canonical Entra subject and the
+    // Microsoft connection a protected M365 identity action (m365_disable_user,
+    // m365_reset_password) was resolved through at creation. Immutable after
+    // INSERT (action_intents_caller_target_immutable) and all-or-none.
+    // `targetConnectionRef` is a snapshot WITHOUT an FK. Migration:
+    // 2026-12-30-220000-action-intents-caller-target.sql.
+    targetEntraTenantId: varchar('target_entra_tenant_id', { length: 64 }),
+    targetEntraOid: varchar('target_entra_oid', { length: 64 }),
+    targetConnectionRef: uuid('target_connection_ref'),
+    // Committed under the requester+target subject locks immediately before
+    // the outbound mutation (prepareCallerDispatch). Mutable lifecycle marker.
+    dispatchStartedAt: timestamp('dispatch_started_at', { withTimezone: true }),
+    // B-W06 (#6160, D-B50): the time of the last status change. Stamped ONLY
+    // by the BEFORE UPDATE trigger action_intents_stamp_status_changed_at
+    // (clock_timestamp() when status changes, else the old value — an app
+    // write can neither forge nor clear it) and by the insert default. NULL
+    // for rows that predate 2027-01-04-121000-action-intents-status-changed-at.sql.
+    statusChangedAt: timestamp('status_changed_at', { withTimezone: true }).defaultNow(),
     result: jsonb('result').$type<Record<string, unknown> | null>(),
     errorCode: text('error_code'),
 
@@ -469,10 +595,47 @@ export const actionIntents = pgTable(
       foreignColumns: [aiAgentRuns.id, aiAgentRuns.orgId],
       name: 'action_intents_requesting_agent_run_id_org_id_fkey',
     }).onDelete('restrict'),
+    // W04 (#5219): see requestingFlowRunId. DEFERRABLE in SQL only (drizzle's
+    // foreignKey() has no deferrable option).
+    requestingFlowRunOrgFk: foreignKey({
+      columns: [table.requestingFlowRunId, table.orgId],
+      foreignColumns: [flowRuns.id, flowRuns.orgId],
+      name: 'action_intents_requesting_flow_run_fk',
+    }).onDelete('restrict'),
+    requestingFlowRunIdx: index('action_intents_requesting_flow_run_id_idx')
+      .on(table.requestingFlowRunId).where(sql`${table.requestingFlowRunId} IS NOT NULL`),
+    invokedFlowIdx: index('action_intents_invoked_flow_id_idx')
+      .on(table.invokedFlowId).where(sql`${table.invokedFlowId} IS NOT NULL`),
     // P2-2: mirrors migrations/2026-09-23-ai-agents-scheduled-sweeps.sql's
     // action_intents_scope_device_idx.
     scopeDeviceIdx: index('action_intents_scope_device_idx')
       .on(table.scopeDeviceId).where(sql`${table.scopeDeviceId} IS NOT NULL`),
+    // #12956 (wave map C1): one row per Wisp proposal, (run, ordinal) keyed
+    // 'wisp-proposal:<run>:<ordinal>', in EVERY status — unlike the live-only
+    // action_intents_org_idem_uniq above. Wisp writers name it as their
+    // ON CONFLICT arbiter with this same predicate. Mirrors
+    // migrations/2027-02-02-120000-wisp-assessment-trigger-kind.sql.
+    wispProposalUq: uniqueIndex('action_intents_wisp_proposal_uq')
+      .on(table.orgId, table.requestingAgentRunId, table.idempotencyKey)
+      .where(sql`${table.triggerKind} = 'wisp_assessment'`),
+    // #12956 W02 (wave map C10): built CONCURRENTLY by
+    // migrations/2027-02-02-130200-action-intents-wisp-idx.sql. The effect
+    // guard's same-effect holder lookup, and derived suspension's
+    // unacknowledged-adverse lookup (a superset of plan D8's adverse rule; the
+    // query applies the disposition part).
+    wispEffectIdx: index('action_intents_wisp_effect_idx')
+      .on(table.orgId, table.scopeDeviceId, table.wispEffectKey)
+      .where(sql`${table.wispEffectKey} IS NOT NULL`),
+    wispAdverseIdx: index('action_intents_wisp_adverse_idx')
+      .on(table.orgId, table.wispOpKey)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.wispAckAt} IS NULL AND (${table.status} = 'failed' OR ${table.wispVerification} = 'did_not_hold')`),
+    // #12956 W03b (plan D12): built CONCURRENTLY by
+    // migrations/2027-02-02-160500-action-intents-wisp-report-owed-idx.sql.
+    // The unattended-report reconciler's keyset page over policy-authorised
+    // Wisp attempts, keyed on its own ORDER BY expression.
+    wispReportOwedIdx: index('action_intents_wisp_report_owed_idx')
+      .on(sql`(COALESCE(${table.statusChangedAt}, ${table.createdAt}))`, table.id)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.decidedVia} = 'policy' AND ${table.wispUnattendedReason} = 'authorized'`),
     // P2-4: composite-FK target for ticket_drafts.intent_id
     // (ticketDrafts.ts) — action_intents had no unique(id, org_id) before
     // this (ai_agent_runs already got one, as a named UNIQUE CONSTRAINT, in

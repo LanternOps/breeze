@@ -4,15 +4,17 @@
  * Tools for network change monitoring, baseline configuration, IP history, and discovery.
  * - get_network_changes (Tier 1): Query network change events
  * - acknowledge_network_device (Tier 2): Acknowledge a network change event
- * - configure_network_baseline (Tier 2): Create/update network baseline configuration
+ * - configure_network_baseline (Tier 3 supervised, W04): Create/update network baseline configuration
  * - get_ip_history (Tier 1): Query historical IP assignments
  * - network_discovery (Tier 3): Initiate a network discovery scan
  * - get_network_asset_reachability (Tier 1): Sourced, dated reachability for a discovered asset
  */
 
+import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { maskOidShapedModel, nicVendorFromMac } from './assetIdentity';
+import { readPlacement, resolvePlacementAuthority } from './assetPlacement';
 import { db } from '../db';
 import {
   devices,
@@ -27,7 +29,7 @@ import { loadReachability } from './assetReachabilityLoader';
 import { deviceSiteDenied, siteScopeCondition, SITE_SCOPE_EMPTY_NOTE, deviceScopeCondition, filterToDeviceScope } from './aiToolsSiteScope';
 import { eq, and, desc, gte, inArray, lte, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
-import { isAiAgentPrincipal } from '../middleware/auth';
+import { isAutomationPrincipal } from '../middleware/principalKind';
 import type { AiTool } from './aiTools';
 
 /**
@@ -41,7 +43,7 @@ import type { AiTool } from './aiTools';
  * 23503. Mirrors `aiToolsFleet.ts`'s `isAgentPrincipalCaller` (#6206).
  */
 function isAgentPrincipalCaller(auth: AuthContext): boolean {
-  return isAiAgentPrincipal(auth);
+  return isAutomationPrincipal(auth);
 }
 
 /** #6911: the refusal `acknowledge_network_device` returns to an agent principal. */
@@ -62,6 +64,13 @@ import {
 import { aiExecuteCommand } from './aiDispatch';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { inToolDbPhase } from './aiToolDbContext';
+import { evaluateDiscoveryGate } from './learnedNetworks/gate';
+import { explainGuardedAgent } from './learnedNetworks/eligibility';
+import { lockSitesForNetworkGate } from './learnedNetworks/siteLock';
+import { buildDiscoveryScanCommand, DISCOVERY_SCAN_FAMILY } from './learnedNetworks/scanCommand';
+import { loadCommandAttempt } from './learnedNetworks/attempt';
+import { verifyDiscoveryResult } from './learnedNetworks/verify';
+import { agentNotEligibleMessage, GATE_FAILURE_MESSAGES } from './learnedNetworks/messages';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -81,6 +90,33 @@ function normalizeIpLiteral(value: string): string | null {
   if (parsed === 0) return null;
   return parsed === 6 ? withoutZone.toLowerCase() : withoutZone;
 }
+
+// network_discovery scanType -> the agent's scan methods. `full` is the
+// agent's own default set (agent/internal/discovery/scanner.go normalizeConfig).
+const DISCOVERY_SCAN_METHODS: Record<string, string[]> = {
+  ping: ['ping'],
+  arp: ['arp'],
+  full: ['arp', 'ping', 'port_scan', 'snmp'],
+};
+
+/**
+ * The fingerprint a guarded scan result proves it ran behind (#12369). The stored `stdout` is the JSON of the
+ * agent's result body (routes/agentWs.ts); anything unreadable is no proof, which the verifier refuses.
+ */
+function verifiedNetworkFromStdout(stdout: string | undefined): unknown {
+  if (!stdout) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  return parsed && typeof parsed === 'object' ? (parsed as { verifiedNetwork?: unknown }).verifiedNetwork : undefined;
+}
+
+/** The agent's guard refusals (raw strings: AGENT_COMMAND_ERROR_CODES is pinned to the Go list, W02c). */
+const isDiscoveryRefusalCode = (code: string | undefined): code is 'network_mismatch' | 'network_changed' =>
+  code === 'network_mismatch' || code === 'network_changed';
 
 async function verifyDeviceAccess(
   deviceId: string,
@@ -245,7 +281,7 @@ export function registerNetworkTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: [],
     definition: {
       name: 'get_network_asset',
-      description: 'Get a discovered network asset by UUID with its model, IP, MAC, linked device and last-seen time.',
+      description: 'Get a discovered network asset by UUID with its model, IP, MAC, linked device, last-seen time and physical placement (room, rack, rack unit).',
       input_schema: {
         type: 'object', properties: { assetId: { type: 'string', description: 'Discovered asset UUID' } }, required: ['assetId'],
       },
@@ -265,7 +301,16 @@ export function registerNetworkTools(aiTools: Map<string, AiTool>): void {
         || (auth.scope === 'organization' && row.orgId !== auth.orgId)
         || (auth.scope === 'partner' && !(auth.accessibleOrgIds ?? []).includes(row.orgId))
         || deviceSiteDenied(auth, row.siteId, row.linkedDeviceId)) return jsonError('Asset not found');
-      return JSON.stringify({ asset: { ...row, model: maskOidShapedModel(row.model), nicVendor: nicVendorFromMac(row.macAddress) } });
+      // #8134: a linked asset's placement is its managed device's (the sole authority for that box).
+      const { authority, linked } = await resolvePlacementAuthority({ kind: 'discovered', id: row.id, orgId: row.orgId, siteId: row.siteId });
+      // Same rule as GET /discovery/assets/:id/placement: a linked device's
+      // placement is withheld when that device's site is outside the caller's.
+      const placementDenied = linked && deviceSiteDenied(auth, authority.siteId, authority.id);
+      return JSON.stringify({
+        asset: { ...row, model: maskOidShapedModel(row.model), nicVendor: nicVendorFromMac(row.macAddress) },
+        placement: placementDenied ? null : await readPlacement(authority.kind, authority.id, authority.orgId),
+        placementAuthority: { kind: authority.kind, id: authority.id, linked },
+      });
     },
   });
 
@@ -450,11 +495,13 @@ export function registerNetworkTools(aiTools: Map<string, AiTool>): void {
   });
 
   // ============================================
-  // 3. configure_network_baseline - Tier 2 (mutating)
+  // 3. configure_network_baseline - Tier 3 supervised (arms recurring scans, W04-D7)
   // ============================================
 
   registerTool({
-    tier: 2,
+    // Full-control W04 (#6758, W04-D7): 2 → 3 supervised. Creating a baseline
+    // arms a recurring on-site discovery scan; aiGuardrails TIER3_SUPERVISED_TOOLS.
+    tier: 3,
     domain: 'network',
     searchHint: 'network baseline configuration, scheduled scan cadence and change alerts',
     definition: {
@@ -935,7 +982,7 @@ export function registerNetworkTools(aiTools: Map<string, AiTool>): void {
           subnet: { type: 'string', description: 'CIDR subnet to scan (e.g., "192.168.1.0/24")' },
           scanType: { type: 'string', enum: ['ping', 'arp', 'full'], description: 'Type of scan (default: ping)' }
         },
-        required: ['deviceId']
+        required: ['deviceId', 'subnet']
       }
     },
     handler: async (input, auth) => {
@@ -943,11 +990,77 @@ export function registerNetworkTools(aiTools: Map<string, AiTool>): void {
 
       const access = await inToolDbPhase(auth, () => verifyDeviceAccess(deviceId, auth, true));
       if ('error' in access) return JSON.stringify({ error: access.error });
+      // Same rule as the discovery-profile worker's agent selection: a Quick
+      // Support session machine is never a scan source.
+      if (access.device.isEphemeral) {
+        return JSON.stringify({ error: 'Network discovery cannot run from a Quick Support device.' });
+      }
 
-      const result = await aiExecuteCommand(auth, 'network_discovery', deviceId, 'network_discovery', {
-        subnet: input.subnet,
-        scanType: input.scanType ?? 'ping'
-      }, { userId: auth.user.id, timeoutMs: 120000 });
+      // The agent's handleNetworkDiscovery reads `subnets` and `methods`
+      // (agent/internal/heartbeat/handlers_network.go), the same shape the
+      // discovery-profile worker sends. A singular `subnet` / `scanType` left
+      // Subnets empty and every scan failed with "no valid subnets provided"
+      // (#8799).
+      const scanType = (input.scanType as string | undefined) ?? 'ping';
+      const { orgId, siteId } = access.device;
+
+      // Learned networks (#12369, spec §8.2): the same gate as the discovery worker, under the shared site lock.
+      // The lock is released when this phase commits: the 120 s wait below holds no lock and no DB context
+      // (the persisted device_commands row is the attempt, checked against the current state on return).
+      const gated = await inToolDbPhase(auth, async () => {
+        await lockSitesForNetworkGate([siteId], 'shared');
+        const decision = await evaluateDiscoveryGate({ orgId, siteId, profile: null });
+        if (decision.kind === 'fail') {
+          return { refusal: { error: decision.error.message, code: decision.error.code } };
+        }
+        if (decision.kind === 'unrestricted') return { decision };
+        const target = await explainGuardedAgent({
+          orgId, siteId, deviceId,
+          allowedGatewayIds: decision.allowed.map((g) => g.gatewayId),
+          commandType: DISCOVERY_SCAN_FAMILY,
+        });
+        if (!target.eligible) {
+          return {
+            refusal: {
+              error: agentNotEligibleMessage(target.label, target.reason),
+              code: 'agent_not_eligible' as const,
+              reason: target.reason,
+            },
+          };
+        }
+        return { decision, agentGatewayIds: target.agent.gatewayIds };
+      });
+      if ('refusal' in gated) return JSON.stringify(gated.refusal);
+
+      // The builder is the only place a discovery scan command is constructed (scanCommand.contract.test.ts).
+      // aiExecuteCommand writes its own command row id, so the builder's id is unused (contract note 4).
+      const command = buildDiscoveryScanCommand({
+        commandId: randomUUID(),
+        payload: {
+          subnets: [input.subnet as string],
+          methods: DISCOVERY_SCAN_METHODS[scanType] ?? DISCOVERY_SCAN_METHODS.ping,
+        },
+        decision: gated.decision,
+        agentGatewayIds: gated.agentGatewayIds,
+      });
+      const result = await aiExecuteCommand(auth, 'network_discovery', deviceId, command.type, command.payload, { userId: auth.user.id, timeoutMs: 120000 });
+
+      if (result.status === 'failed' && isDiscoveryRefusalCode(result.errorCode)) {
+        return JSON.stringify({ error: GATE_FAILURE_MESSAGES[result.errorCode], code: result.errorCode });
+      }
+
+      if (result.status === 'completed') {
+        // No host leaves this tool until the result is matched to the attempt and to the site's state now.
+        const outcome = await inToolDbPhase(auth, async () => {
+          await lockSitesForNetworkGate([siteId], 'shared');
+          const attempt = result.commandId ? await loadCommandAttempt(result.commandId, deviceId) : null;
+          return verifyDiscoveryResult({
+            orgId, siteId, profileId: null, attempt,
+            verifiedNetwork: verifiedNetworkFromStdout(result.stdout),
+          });
+        });
+        if (!outcome.ok) return JSON.stringify({ error: outcome.error.message, code: 'network_unverified' });
+      }
 
       return JSON.stringify(result);
     }

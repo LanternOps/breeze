@@ -130,6 +130,7 @@ export const DEFAULT_PERMISSIONS = [
   { resource: 'devices', action: 'write', description: 'Create and update devices' },
   { resource: 'devices', action: 'delete', description: 'Delete/decommission devices' },
   { resource: 'devices', action: 'execute', description: 'Execute commands on devices' },
+  { resource: 'devices', action: 'recover_agent', description: 'Restart or start the agent through the watchdog' },
 
   { resource: 'agent_rollback', action: 'create', description: 'Authorize a signed agent rollback' },
 
@@ -165,6 +166,8 @@ export const DEFAULT_PERMISSIONS = [
   { resource: 'tickets', action: 'read', description: 'View tickets, comments, and categories' },
   { resource: 'tickets', action: 'write', description: 'Create and update tickets, comments, and categories' },
   { resource: 'tickets', action: 'manage', description: 'Edit or delete any comment and reassign ticket organization' },
+  { resource: 'tickets', action: 'record_approval', description: 'Record a customer approval or denial of held ticket work on their behalf' },
+  { resource: 'tickets', action: 'email_review', description: 'Review the inbound email queue: list, convert to a ticket, and dismiss quarantined or failed emails' },
 
   // Time entries (#4251). Seeded because Partner Technician grants them: the
   // mobile start/stop timer (#3206 W05) calls routes gated on
@@ -203,6 +206,9 @@ export const DEFAULT_PERMISSIONS = [
   // Agreement templates + signed agreements (agreements vocabulary & IA split, W02).
   { resource: 'agreements', action: 'read', description: 'View agreement templates and signed agreements' },
   { resource: 'agreements', action: 'write', description: 'Create, edit, publish and archive agreement templates; link signed agreements' },
+  // #9075 W2a (OD7 B): send / copy link / void / remind / record-signed. Byte-identical
+  // to 2027-01-05-110000-agreements-send-permission.sql (seed.test.ts asserts it).
+  { resource: 'agreements', action: 'send', description: 'Send agreements for signature, copy signing links, void requests, and record agreements signed elsewhere' },
 
   // Quotes / Proposals (billing program)
   { resource: 'quotes', action: 'read', description: 'View quotes and proposals' },
@@ -221,6 +227,9 @@ export const DEFAULT_PERMISSIONS = [
   { resource: 'organizations', action: 'write', description: 'Create and edit organizations' },
   { resource: 'organizations', action: 'delete', description: 'Delete organizations' },
 
+  // Outbound webhooks. Managing them stays on organizations:write.
+  { resource: 'webhooks', action: 'read', description: 'View webhook configuration and delivery history' },
+
   // Partner-wide OAuth/MCP connected applications. Partner Admin satisfies
   // these through its wildcard; custom roles must be granted them explicitly.
   { resource: 'connected_apps', action: 'read', description: 'View partner connected OAuth applications' },
@@ -230,6 +239,11 @@ export const DEFAULT_PERMISSIONS = [
   { resource: 'sites', action: 'read', description: 'View sites' },
   { resource: 'sites', action: 'write', description: 'Create and edit sites' },
   { resource: 'sites', action: 'delete', description: 'Delete sites' },
+  { resource: 'sites', action: 'set_location', description: "Pin a site's map location from the field" },
+
+  // Endpoint messaging (#8741)
+  { resource: 'endpoint_messages', action: 'send', description: "Send messages to end users' desktops" },
+  { resource: 'endpoint_messages', action: 'read', description: 'View sent endpoint messages and delivery receipts' },
 
   // Remote access
   { resource: 'remote', action: 'access', description: 'Remote access to devices' },
@@ -268,6 +282,10 @@ export const DEFAULT_PERMISSIONS = [
   // it. Granted to no system role; partners grant it deliberately.
   { resource: 'ai_models', action: 'premium',
     description: 'Use AI model offerings that require the premium-model permission' },
+  // Wisp W02 (spec §4.6): execute-class gate on the sandbox workspace tools.
+  // Granted to no system role by name; Partner Admin matches it via `*:*`.
+  { resource: 'ai_workspace', action: 'execute',
+    description: 'Stage, run and collect code in AI sandbox workspaces' },
 
   // Tool sources (BYO MCP/OpenAPI tool catalog, #5215/#5216, spec 2026-09-07 §5):
   // managing the registrations is an admin task; calling the tools they expose
@@ -281,6 +299,12 @@ export const DEFAULT_PERMISSIONS = [
     description: 'Call Tier 1 (read-only) external tools from AI' },
   { resource: 'external_tools', action: 'write',
     description: 'Call Tier 2/3 (mutating) external tools from AI' },
+
+  // AI for Office prompt-template manager
+  { resource: 'client_ai_templates', action: 'read',
+    description: 'View AI for Office prompt templates' },
+  { resource: 'client_ai_templates', action: 'write',
+    description: 'Create, edit, and delete AI for Office prompt templates' },
 
   // Action intents / durable approvals
   { resource: 'approvals', action: 'decide',
@@ -338,7 +362,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     forceMfa: false,
     permissions: [
       'backup:read', 'backup:write',
-      'devices:read', 'devices:execute',
+      'devices:read', 'devices:execute', 'devices:recover_agent',
+      'endpoint_messages:send', 'endpoint_messages:read',
       'scripts:read', 'scripts:execute',
       'alerts:read', 'alerts:acknowledge',
       // #4251: a technician works tickets — comments, status, assignment — and
@@ -350,9 +375,12 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'billing_profiles:read',
       'ticket_mailbox:read',
       'reports:read', 'reports:write',
-      'sites:read',
+      'sites:read', 'sites:set_location',
       'topology:read',
       'organizations:read',
+      // AI for Office prompt templates: view only; authoring is an admin action.
+      'client_ai_templates:read',
+      'webhooks:read',
       // AI chat (#6396): same reasoning as Org Technician.
       'ai_sessions:use',
       // Tier 1 (read-only) external tools only (#5216).
@@ -374,7 +402,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'ticket_mailbox:read',
       'reports:read',
       'sites:read',
-      'organizations:read'
+      'organizations:read',
+      'client_ai_templates:read'
     ]
   },
   {
@@ -387,7 +416,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'quotes:read', 'quotes:write', 'quotes:send', 'quotes:accept',
       'invoices:read', 'invoices:write', 'invoices:send', 'invoices:export',
       'contracts:read', 'contracts:write', 'contracts:manage',
-      'agreements:read', 'agreements:write'
+      'agreements:read', 'agreements:write', 'agreements:send'
     ]
   },
   {
@@ -410,13 +439,14 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     forceMfa: false,
     permissions: [
       'backup:read', 'backup:write', 'backup:cross_site_restore',
-      'devices:read', 'devices:write', 'devices:delete', 'devices:execute',
+      'devices:read', 'devices:write', 'devices:delete', 'devices:execute', 'devices:recover_agent',
+      'endpoint_messages:send', 'endpoint_messages:read',
       'scripts:read', 'scripts:write', 'scripts:delete', 'scripts:execute',
       'alerts:read', 'alerts:write', 'alerts:acknowledge',
-      'tickets:read', 'tickets:write', 'tickets:manage',
+      'tickets:read', 'tickets:write', 'tickets:manage', 'tickets:record_approval',
       'reports:read', 'reports:write', 'reports:delete', 'reports:export',
       'users:read', 'users:write', 'users:delete', 'users:invite',
-      'sites:read', 'sites:write', 'sites:delete',
+      'sites:read', 'sites:write', 'sites:delete', 'sites:set_location',
       'topology:read', 'topology:write', 'topology:execute',
       'remote:access',
       'audit:read',
@@ -458,7 +488,14 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'workspace:read', 'workspace:write', 'workspace:credentials', 'workspace:execute',
       'connected_apps:read', 'connected_apps:manage',
       // Org document library (service deliverables W03).
-      'documents:read', 'documents:write'
+      'documents:read', 'documents:write',
+      // AI for Office prompt templates. A PARTNER-WIDE template additionally
+      // requires partner scope with org_access='all'
+      // (canManagePartnerWidePolicies), so this grant reaches the caller's own
+      // org's templates only.
+      'client_ai_templates:read', 'client_ai_templates:write',
+      // Webhook configuration and delivery history (managing them is organizations:write).
+      'webhooks:read'
     ]
   },
   {
@@ -467,12 +504,13 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description: 'Execute scripts and manage devices',
     forceMfa: false,
     permissions: [
-      'devices:read', 'devices:write', 'devices:execute',
+      'devices:read', 'devices:write', 'devices:execute', 'devices:recover_agent',
+      'endpoint_messages:send', 'endpoint_messages:read',
       'scripts:read', 'scripts:execute',
       'alerts:read', 'alerts:acknowledge',
       'tickets:read',
       'reports:read', 'reports:write',
-      'sites:read',
+      'sites:read', 'sites:set_location',
       'topology:read', 'topology:write', 'topology:execute',
       'remote:access',
       // AI chat (#6396): a technician can run scripts and manage devices over
@@ -485,7 +523,9 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       // and calling mutating external tools stay admin actions.
       'external_tools:use',
       // Org document library (service deliverables W03).
-      'documents:read', 'documents:write'
+      'documents:read', 'documents:write',
+      // Webhook configuration and delivery history (managing them is organizations:write).
+      'webhooks:read'
     ]
   },
   {
@@ -521,6 +561,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     permissions: [
       'devices:read',
       'organizations:read',
+      'client_ai_templates:read',
       'vulnerabilities:accept_risk'
     ]
   }
@@ -1403,10 +1444,11 @@ export async function seedDefaultAdmin() {
       name: admin.name,
       passwordHash,
       status: 'active',
-      // Dev/E2E seed only: pre-verify the bootstrap admin's email so dev/E2E
-      // flows that require a verified recipient (e.g. sending-domain test
-      // sends) aren't blocked on a manual verification step for a seeded
-      // account. Production signup paths are untouched.
+      // Pre-verify the bootstrap admin's email (dev, E2E and the production
+      // first-boot seed alike): the operator chose this address in the
+      // environment, so it needs no e-mailed proof. Flows that require a
+      // verified recipient (sending-domain test sends) and the
+      // BREEZE_PLATFORM_ADMINS bootstrap rely on it. Signup paths are untouched.
       emailVerifiedAt: new Date(),
       preferences: { bootstrapSetupRequired: true },
     })

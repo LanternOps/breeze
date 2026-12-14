@@ -9,8 +9,6 @@ import {
   accessReviewItems,
   users,
   roles,
-  permissions,
-  rolePermissions,
   partnerUsers,
   organizationUsers
 } from '../db/schema';
@@ -20,10 +18,13 @@ import { buildAccessReviewNotifyEmail } from '../services/accessReviewNotifyEmai
 import { PERMISSIONS } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from '../services/authLifecycle';
+import { cancelPendingEmailChange } from '../services/pendingEmailCancellation';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { neutralizeUserIfOrphaned } from '../services/userNeutralization';
+import { assertNoMembershipOutsideScope, MembershipOutsideScopeError } from '../services/membershipOutsideScope';
 import { sweepPendingFactorArtifacts } from '../services/mfaFactorReset';
 import { assertCanManageTarget } from '../services/roleAssignment';
+import { getRolesPermissionGrants, type PermissionGrant } from '../services/roleInheritance';
 import { canSelfDecideAccessReviewItem } from '../services/accessReviewSelfDecision';
 import { jsonError } from '../lib/jsonError';
 import { ERROR_CODES } from '@breeze/shared';
@@ -264,24 +265,13 @@ accessReviewRoutes.get(
       .where(eq(accessReviewItems.reviewId, reviewId));
 
     const roleIds = Array.from(new Set(items.map((item) => item.roleId)));
+    // Runtime grants: the role's own rows plus every ancestor's (#9600/#11702).
+    const grantsByRole = roleIds.length > 0
+      ? await getRolesPermissionGrants(roleIds)
+      : new Map<string, PermissionGrant[]>();
     const permissionsByRole = new Map<string, string[]>();
-
-    if (roleIds.length > 0) {
-      const rolePermissionRows = await db
-        .select({
-          roleId: rolePermissions.roleId,
-          resource: permissions.resource,
-          action: permissions.action
-        })
-        .from(rolePermissions)
-        .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
-        .where(inArray(rolePermissions.roleId, roleIds));
-
-      rolePermissionRows.forEach((row) => {
-        const list = permissionsByRole.get(row.roleId) ?? [];
-        list.push(`${row.resource}:${row.action}`);
-        permissionsByRole.set(row.roleId, list);
-      });
+    for (const [roleId, grants] of grantsByRole) {
+      permissionsByRole.set(roleId, grants.map((g) => `${g.resource}:${g.action}`));
     }
 
     const itemsWithPermissions = items.map((item) => ({
@@ -405,10 +395,15 @@ accessReviewRoutes.patch(
       );
     }
 
+    // Row lock held until this request's transaction commits: completion
+    // takes the same lock before it reads the decisions it applies, so a
+    // decision either lands before completion reads it or sees the review
+    // completed.
     const [review] = await db
       .select({ id: accessReviews.id, status: accessReviews.status })
       .from(accessReviews)
       .where(whereClause)
+      .for('update')
       .limit(1);
 
     if (!review) {
@@ -664,34 +659,81 @@ accessReviewRoutes.post(
     // Run the whole apply transaction under a system context so the epoch
     // bump + family revoke are visible/effective for every revoked user —
     // otherwise this is the classic RLS silent-zero-row-write trap.
-    const result = await runOutsideDbContext(() =>
+    const applyCompletion = () => runOutsideDbContext(() =>
       withSystemDbAccessContext(() =>
         db.transaction(async (tx) => {
+          // Lock the review, then re-read its decisions inside this
+          // transaction. The revocations applied below must be exactly the
+          // decisions the review holds when it is marked completed; if a
+          // decision changed after the checks above, or another completion
+          // got here first, nothing is applied and the caller reloads.
+          const [lockedReview] = await tx
+            .select({ id: accessReviews.id, status: accessReviews.status })
+            .from(accessReviews)
+            .where(whereClause)
+            .for('update')
+            .limit(1);
+          if (!lockedReview || lockedReview.status === 'completed') {
+            throw new HTTPException(409, { message: 'Review changed. Reload it before completing.' });
+          }
+          const currentItems = await tx
+            .select({ userId: accessReviewItems.userId, decision: accessReviewItems.decision })
+            .from(accessReviewItems)
+            .where(eq(accessReviewItems.reviewId, reviewId));
+          const currentRevoked = currentItems
+            .filter((item) => item.decision === 'revoked')
+            .map((item) => item.userId)
+            .sort();
+          const checkedRevoked = [...revokedUserIds].sort();
+          if (
+            currentItems.some((item) => item.decision === 'pending') ||
+            currentRevoked.length !== checkedRevoked.length ||
+            currentRevoked.some((userId, index) => userId !== checkedRevoked[index])
+          ) {
+            throw new HTTPException(409, { message: 'Review decisions changed. Reload it before completing.' });
+          }
+
           const neutralizedUserIds: string[] = [];
+          let removedUserIds: string[] = [];
 
           // Apply revocations - remove users from the scope
           if (revokedUserIds.length > 0) {
-            if (scopeContext.scope === 'partner') {
-              await tx
+            const removed = scopeContext.scope === 'partner'
+              ? await tx
                 .delete(partnerUsers)
                 .where(
                   and(
                     eq(partnerUsers.partnerId, scopeContext.partnerId),
                     inArray(partnerUsers.userId, revokedUserIds)
                   )
-                );
-            } else {
-              await tx
+                )
+                .returning({ userId: partnerUsers.userId })
+              : await tx
                 .delete(organizationUsers)
                 .where(
                   and(
                     eq(organizationUsers.orgId, scopeContext.orgId),
                     inArray(organizationUsers.userId, revokedUserIds)
                   )
-                );
+                )
+                .returning({ userId: organizationUsers.userId });
+
+            // Only users whose membership was actually removed here are
+            // revoked. A reviewed user who already left this tenant has
+            // nothing to revoke, and their sessions are not this tenant's to
+            // end.
+            removedUserIds = [...new Set(removed.map((row) => row.userId))].sort();
+
+            // Each revocation below ends every session of the account, so the
+            // caller needs authority over all of the user's memberships. Gate
+            // every removed user before any of them is touched (sorted, so
+            // concurrent completions lock `users` rows in one order); one
+            // refusal rolls the whole completion back.
+            for (const userId of removedUserIds) {
+              await assertNoMembershipOutsideScope(tx, userId, scopeContext);
             }
 
-            for (const userId of uniqueRevokedUserIds) {
+            for (const userId of removedUserIds) {
               // D3/D5 (RMM-QA-166): epochs {auth, mfa} → families → neutralize.
               // A user whose LAST membership anywhere was just revoked is an
               // orphan and is neutralized exactly as DELETE /users/:id does —
@@ -701,6 +743,7 @@ accessReviewRoutes.post(
               // is untouched.
               await advanceUserEpochs(tx, userId, { auth: true, mfa: true });
               await revokeAllRefreshFamilies(tx, userId, 'membership-removed');
+              await cancelPendingEmailChange(tx, userId);
               const { neutralized } = await neutralizeUserIfOrphaned(tx, userId);
               if (neutralized) neutralizedUserIds.push(userId);
             }
@@ -728,11 +771,21 @@ accessReviewRoutes.post(
           return {
             review: updatedReview,
             revokedCount: revokedItems.length,
+            removedUserIds,
             neutralizedUserIds
           };
         })
       )
     );
+    let result: Awaited<ReturnType<typeof applyCompletion>>;
+    try {
+      result = await applyCompletion();
+    } catch (err) {
+      if (err instanceof MembershipOutsideScopeError) {
+        return c.json({ error: `Cannot complete review: ${err.message}` }, 403);
+      }
+      throw err;
+    }
 
     // Hot-path cleanup after the durable commit above: Redis token cutoff,
     // permission-cache clear, and per-user OAuth-artifact revocation. Never
@@ -740,15 +793,15 @@ accessReviewRoutes.post(
     // + family revoke already committed) but the existing JWT would be
     // honoured until natural expiry; logged, not surfaced, so the review
     // still completes successfully.
-    await Promise.all(uniqueRevokedUserIds.map((userId) => runPostCommitCleanup(userId)));
-    await Promise.all(uniqueRevokedUserIds.map((userId) => sweepPendingFactorArtifacts(userId)));
+    await Promise.all(result.removedUserIds.map((userId) => runPostCommitCleanup(userId)));
+    await Promise.all(result.removedUserIds.map((userId) => sweepPendingFactorArtifacts(userId)));
 
     writeRouteAudit(c, {
       orgId: scopeContext.scope === 'organization' ? scopeContext.orgId : null,
       action: 'access_review.complete',
       resourceType: 'access_review',
       resourceId: result.review.id,
-      details: { revokedCount: result.revokedCount, revokedUserIds: uniqueRevokedUserIds, neutralizedUserIds: result.neutralizedUserIds }
+      details: { revokedCount: result.revokedCount, revokedUserIds: uniqueRevokedUserIds, removedUserIds: result.removedUserIds, neutralizedUserIds: result.neutralizedUserIds }
     });
 
     return c.json({

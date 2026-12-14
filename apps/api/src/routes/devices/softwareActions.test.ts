@@ -85,6 +85,8 @@ vi.mock('../../services/commandAudit', () => ({
 
 import { softwareActionsRoutes } from './softwareActions';
 import { getDeviceWithOrgCheck } from './helpers';
+import { writeRouteAudit } from '../../services/auditEvents';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 describe('device software actions routes', () => {
   let app: Hono;
@@ -386,6 +388,114 @@ describe('device software actions routes', () => {
       expect(res.status).toBe(403);
       expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
     });
+
+    it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 'device-1',
+        orgId: 'org-123',
+        siteId: null,
+        hostname: 'host-1',
+        status: 'online',
+      });
+      queueCommandForExecutionMock.mockResolvedValue({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/devices/device-1/software/update', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Chrome' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('keeps answering 503 with the refusal text for a device waiting to be assigned', async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 'device-1',
+        orgId: 'org-123',
+        siteId: null,
+        hostname: 'host-1',
+        status: 'online',
+      });
+      queueCommandForExecutionMock.mockResolvedValue({
+        error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+        refusal: 'device_pending_assignment',
+      });
+
+      const res = await app.request('/devices/device-1/software/update', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Chrome' }),
+      });
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+      });
+    });
+
+    it('keeps answering 403 for a caller without devices.execute when the tenant is not active', async () => {
+      queueCommandForExecutionMock.mockResolvedValue({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/devices/device-1/software/update', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-deny-devices-execute': 'true' },
+        body: JSON.stringify({ name: 'Chrome' }),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Permission denied' });
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps answering 404 for a device outside the caller\'s organizations when the tenant is not active', async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+      queueCommandForExecutionMock.mockResolvedValue({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/devices/device-1/software/update', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Chrome' }),
+      });
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Device not found' });
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps answering 403 for a device on a site the caller cannot access when the tenant is not active', async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 'device-1',
+        orgId: 'org-123',
+        siteId: 'site-other',
+        hostname: 'host-1',
+        status: 'online',
+      });
+      queueCommandForExecutionMock.mockResolvedValue({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/devices/device-1/software/update', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-site-restricted': 'true' },
+        body: JSON.stringify({ name: 'Chrome' }),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /devices/:id/software/uninstall', () => {
@@ -440,6 +550,30 @@ describe('device software actions routes', () => {
 
       expect(res.status).toBe(403);
       expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 'device-1',
+        orgId: 'org-123',
+        siteId: null,
+        hostname: 'host-1',
+        status: 'online',
+      });
+      queueCommandForExecutionMock.mockResolvedValue({
+        error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+        refusal: 'tenant_inactive',
+      });
+
+      const res = await app.request('/devices/device-1/software/uninstall', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Slack' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
     });
   });
 });

@@ -32,15 +32,39 @@ vi.mock("../services/enrollmentDefaults", () => ({
   clampTtlToCap: (...args: [string, number]) => clampTtlToCapMock(...args),
 }));
 
+// Tenant status is read before a child key is minted. Permissive default (an
+// active org and partner) so the tests that predate the gate stage nothing.
+const getActiveOrgTenantMock = vi.fn(async (orgId: string) => ({ orgId, partnerId: "partner-1" }) as { orgId: string; partnerId: string } | null);
+vi.mock("../services/tenantStatus", () => ({
+  getActiveOrgTenant: (orgId: string) => getActiveOrgTenantMock(orgId),
+}));
+
+// Installer distribution is re-checked at redemption, as on the other
+// anonymous installer paths. Permissive default (distribution allowed).
+const anonymousInstallerDistributionAllowedMock = vi.fn(async (_orgId: string, _route: string) => true);
+vi.mock("./enrollmentKeys", () => ({
+  anonymousInstallerDistributionAllowed: (orgId: string, route: string) =>
+    anonymousInstallerDistributionAllowedMock(orgId, route),
+}));
+
+// Audit writes are asserted at the helper boundary (#7973); the real helper
+// would open its own system-scope transaction against the mocked db.
+vi.mock("../services/auditEvents", () => ({
+  ANONYMOUS_ACTOR_ID: "00000000-0000-0000-0000-000000000000",
+  writeAuditEvent: vi.fn(),
+}));
+
 // ============================================================
 // Imports after mocks
 // ============================================================
 
 import { Hono } from "hono";
+import { createHash } from "node:crypto";
 import { installerRoutes, childEnrollmentKeyTtlMinutes } from "./installer";
 import { db } from "../db";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { hashBootstrapToken } from "../services/installerBootstrapToken";
+import { writeAuditEvent } from "../services/auditEvents";
 
 function makeApp() {
   const app = new Hono();
@@ -62,6 +86,10 @@ beforeEach(() => {
   // the permissive default every test.
   clampTtlToCapMock.mockReset();
   clampTtlToCapMock.mockImplementation(async (_orgId: string, ttlMinutes: number) => ttlMinutes);
+  getActiveOrgTenantMock.mockReset();
+  getActiveOrgTenantMock.mockImplementation(async (orgId: string) => ({ orgId, partnerId: "partner-1" }));
+  anonymousInstallerDistributionAllowedMock.mockReset();
+  anonymousInstallerDistributionAllowedMock.mockImplementation(async () => true);
   delete process.env.MACOS_INSTALLER_ALLOW_LEGACY_GET_BOOTSTRAP;
   delete process.env.AGENT_BACKUP_SERVER_URL;
 });
@@ -122,7 +150,11 @@ async function redeemBootstrapOk(): Promise<Record<string, unknown>> {
   vi.mocked(db.update).mockReturnValue({
     set: () => ({
       where: () => ({
-        returning: () => Promise.resolve([{ ...tokenRow, consumedAt: new Date() }]),
+        returning: () => Promise.resolve([{
+          ...tokenRow,
+          consumedCount: tokenRow.consumedCount + 1,
+          consumedAt: new Date(),
+        }]),
       }),
     }),
   } as any);
@@ -198,6 +230,7 @@ describe("POST /api/v1/installer/bootstrap", () => {
     });
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
+    expect(writeAuditEvent).not.toHaveBeenCalled();
   });
 
   it("includes backupServerUrl when AGENT_BACKUP_SERVER_URL is set", async () => {
@@ -259,6 +292,7 @@ describe("POST /api/v1/installer/bootstrap", () => {
       headers: { "X-Breeze-Bootstrap-Token": "AAAAAAAAAA" },
     });
     expect(res.status).toBe(404);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
     expect(await res.json()).toEqual({
       error: "token invalid, expired, or already used",
     });
@@ -349,6 +383,7 @@ describe("POST /api/v1/installer/bootstrap", () => {
       headers: { "X-Breeze-Bootstrap-Token": "BBBBBBBBBB" },
     });
     expect(res.status).toBe(404);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
   });
 
   it("returns 404 for expired token", async () => {
@@ -379,6 +414,7 @@ describe("POST /api/v1/installer/bootstrap", () => {
       headers: { "X-Breeze-Bootstrap-Token": "CCCCCCCCCC" },
     });
     expect(res.status).toBe(404);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
   });
 
   it("consumes a live token whose parent key has already expired (#2775)", async () => {
@@ -683,7 +719,7 @@ describe("POST /api/v1/installer/bootstrap", () => {
       set: () => ({
         where: () => ({
           returning: () =>
-            Promise.resolve([{ ...tokenRow, consumedAt: new Date() }]),
+            Promise.resolve([{ ...tokenRow, consumedCount: 2, consumedAt: new Date() }]),
         }),
       }),
     } as any);
@@ -712,6 +748,10 @@ describe("POST /api/v1/installer/bootstrap", () => {
       (capturedChildKeyValues as unknown as Record<string, unknown>)
         .bootstrapTokenId,
     ).toBe(tokenRow.id);
+    // Usage counts come from the post-increment row, not the pre-read (#7973).
+    expect(vi.mocked(writeAuditEvent).mock.calls[0]![1].details).toEqual(
+      expect.objectContaining({ consumedCount: 2, maxUsage: 3, remainingUsage: 1 }),
+    );
   });
 
   it("lost race / exhausted-on-consume: deletes the pre-inserted child key and 404s", async () => {
@@ -784,6 +824,52 @@ describe("POST /api/v1/installer/bootstrap", () => {
     });
     expect(res.status).toBe(404);
     expect(deleteCalled).toBe(true);
+    // A redemption that lost the consume race never happened — no audit row.
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it("writes an installer.bootstrap_redeemed audit event on success (#7973)", async () => {
+    const body = await redeemBootstrapOk();
+
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    const [, event] = vi.mocked(writeAuditEvent).mock.calls[0]!;
+    expect(event).toEqual(expect.objectContaining({
+      orgId: "backup-url-org",
+      action: "installer.bootstrap_redeemed",
+      resourceType: "installer_bootstrap_token",
+      resourceId: "backup-url-token",
+      actorType: "system",
+      actorId: "00000000-0000-0000-0000-000000000000",
+      initiatedBy: "agent",
+      result: "success",
+    }));
+    // Exact allowlist: a new details field (e.g. a token hash) must be a
+    // deliberate change to this test, not a silent addition.
+    expect(Object.keys(event.details ?? {}).sort()).toEqual([
+      "childEnrollmentKeyId", "consumedCount", "enrollmentKeyId", "ip",
+      "maxUsage", "platform", "remainingUsage", "siteId", "tokenId",
+    ]);
+    expect(event.details).toEqual(expect.objectContaining({
+      tokenId: "backup-url-token",
+      enrollmentKeyId: "backup-url-parent-key",
+      childEnrollmentKeyId: "backup-url-child-key",
+      siteId: "backup-url-site",
+      consumedCount: 1,
+      maxUsage: 1,
+      remainingUsage: 0,
+    }));
+    // No resolvable client IP: the "unknown" sentinel is never audited as an IP.
+    expect(event.ipAddress).toBeUndefined();
+    expect(event.details?.ip).toBeNull();
+    // The bearer token (and its log hash) must never reach the audit trail.
+    const serialized = JSON.stringify(event);
+    expect(serialized).not.toContain("HHHHHHHHHH");
+    // Same 16-hex log-correlation hash installer.ts writes to the process log.
+    expect(serialized).not.toContain(
+      createHash("sha256").update("HHHHHHHHHH").digest("hex").slice(0, 16),
+    );
+    expect(typeof body.enrollmentKey).toBe("string");
+    expect(serialized).not.toContain(body.enrollmentKey as string);
   });
 
   it("propagates installer_platform from token to child enrollment key", async () => {
@@ -880,6 +966,22 @@ describe("POST /api/v1/installer/bootstrap", () => {
     expect(res.status).toBe(404);
     expect(db.select).toHaveBeenCalled();
   });
+
+  // #13820: HEAD runs the GET handler in Hono, so a HEAD on the legacy route
+  // would redeem the token and drop the child key with the body.
+  it("never redeems a token on HEAD of the legacy GET bootstrap", async () => {
+    process.env.MACOS_INSTALLER_ALLOW_LEGACY_GET_BOOTSTRAP = "true";
+    vi.mocked(db.select).mockReturnValue({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }),
+    } as any);
+
+    const app = makeApp();
+    const res = await app.request("/api/v1/installer/bootstrap/EEEEEEEEEE", { method: "HEAD" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("GET");
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/v1/installer/bootstrap — trusted client IP (SR2-16)", () => {
@@ -952,6 +1054,10 @@ describe("POST /api/v1/installer/bootstrap — trusted client IP (SR2-16)", () =
     // socket fallback.
     expect((capturedSet as any).consumedFromIp).not.toBe("203.0.113.5");
     expect((capturedSet as any).consumedFromIp).toBe("198.51.100.77");
+    // The audit row records the same trusted IP, never the spoof (#7973).
+    const [, event] = vi.mocked(writeAuditEvent).mock.calls[0]!;
+    expect(event.ipAddress).toBe("198.51.100.77");
+    expect(event.details?.ip).toBe("198.51.100.77");
   });
 
   it("records the real cf-connecting-ip when the peer is a trusted proxy (SR2-16)", async () => {
@@ -990,6 +1096,9 @@ describe("POST /api/v1/installer/bootstrap — trusted client IP (SR2-16)", () =
 
     expect(res.status).toBe(200);
     expect((capturedSet as any).consumedFromIp).toBe("203.0.113.5");
+    const [, event] = vi.mocked(writeAuditEvent).mock.calls[0]!;
+    expect(event.ipAddress).toBe("203.0.113.5");
+    expect(event.details?.ip).toBe("203.0.113.5");
   });
 });
 
@@ -1002,6 +1111,136 @@ describe("POST /api/v1/installer/bootstrap — trusted client IP (SR2-16)", () =
 //     the looked-up child's id) AND `usage_count = 0` — a column reference
 //     has no `.queryChunks`/`.value` array, so it's pinned by `.name`
 //     instead (the underlying Column object itself is not asserted).
+describe("POST /installer/bootstrap — inactive tenant", () => {
+  it("mints no child key for a token whose org or partner is suspended, and answers like an unknown token", async () => {
+    getActiveOrgTenantMock.mockResolvedValue(null);
+    const tokenRow = {
+      id: "susp-token",
+      token: "SSSSSSSSSS",
+      orgId: "susp-org",
+      parentEnrollmentKeyId: "susp-parent-key",
+      parentCredentialGeneration: 1,
+      siteId: "susp-site",
+      maxUsage: 2,
+      consumedCount: 0,
+      createdBy: "susp-user",
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([tokenRow]) }) }),
+    } as any);
+
+    const res = await makeApp().request("/api/v1/installer/bootstrap", {
+      method: "POST",
+      headers: { "X-Breeze-Bootstrap-Token": "SSSSSSSSSS" },
+    });
+
+    expect(res.status).toBe(404);
+    expect(getActiveOrgTenantMock).toHaveBeenCalledWith("susp-org");
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /installer/bootstrap — installer distribution", () => {
+  it("mints no child key when installer distribution is not allowed for the org, and answers like an unknown token", async () => {
+    anonymousInstallerDistributionAllowedMock.mockResolvedValue(false);
+    const tokenRow = {
+      id: "nodist-token",
+      token: "DDDDDDDDDD",
+      orgId: "nodist-org",
+      parentEnrollmentKeyId: "nodist-parent-key",
+      parentCredentialGeneration: 1,
+      siteId: "nodist-site",
+      maxUsage: 2,
+      consumedCount: 0,
+      createdBy: "nodist-user",
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([tokenRow]) }) }),
+    } as any);
+
+    const res = await makeApp().request("/api/v1/installer/bootstrap", {
+      method: "POST",
+      headers: { "X-Breeze-Bootstrap-Token": "DDDDDDDDDD" },
+    });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "token invalid, expired, or already used" });
+    expect(anonymousInstallerDistributionAllowedMock).toHaveBeenCalledWith("nodist-org", "installer-bootstrap");
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("still redeems when installer distribution is allowed, after checking it for the token's org", async () => {
+    const body = await redeemBootstrapOk();
+
+    expect(anonymousInstallerDistributionAllowedMock).toHaveBeenCalledWith("backup-url-org", "installer-bootstrap");
+    expect(typeof body.enrollmentKey).toBe("string");
+  });
+});
+
+describe("POST /installer/bootstrap — consume re-checks the token's own expiry", () => {
+  it("refuses at the consume step a token expired after it was read (suspension or merge in between)", async () => {
+    const tokenRow = {
+      id: "race-token",
+      token: "RRRRRRRRRR",
+      orgId: "race-org",
+      parentEnrollmentKeyId: "race-parent-key",
+      parentCredentialGeneration: 1,
+      siteId: "race-site",
+      maxUsage: 2,
+      consumedCount: 0,
+      createdBy: "race-user",
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: () => ({ where: () => ({ limit: () => Promise.resolve([tokenRow]) }) }),
+      } as any)
+      .mockReturnValueOnce({
+        from: () => ({
+          where: () => ({
+            limit: () => shareLockedRows([{
+              id: "race-parent-key", name: "Race parent", orgId: "race-org", siteId: "race-site",
+              credentialGeneration: 1, keySecretHash: "parent-secret-hash", expiresAt: new Date(Date.now() + 60_000),
+            }]),
+          }),
+        }),
+      } as any);
+    vi.mocked(db.insert).mockReturnValue({
+      values: () => ({ returning: () => Promise.resolve([{ id: "race-child", orgId: "race-org", siteId: "race-site" }]) }),
+    } as any);
+    let consumeWhere: unknown = null;
+    vi.mocked(db.update).mockReturnValue({
+      set: () => ({
+        where: (arg: unknown) => {
+          consumeWhere = arg;
+          // The expiry written by a concurrent revocation makes the re-check fail.
+          return { returning: () => Promise.resolve([]) };
+        },
+      }),
+    } as any);
+    vi.mocked(db.delete).mockReturnValue({ where: () => Promise.resolve([]) } as any);
+
+    const res = await makeApp().request("/api/v1/installer/bootstrap", {
+      method: "POST",
+      headers: { "X-Breeze-Bootstrap-Token": "RRRRRRRRRR" },
+    });
+
+    expect(res.status).toBe(404);
+    expect(db.delete).toHaveBeenCalled(); // the minted child key is removed
+    const whereText = collectSqlLeafStrings(consumeWhere).join("");
+    // Evaluated when the row lock is granted, so an expiry committed while the
+    // redemption waited on it is seen.
+    expect(whereText).toMatch(/>\s*clock_timestamp\(\)/);
+  });
+});
+
 function collectSqlLeafStrings(node: unknown, seen = new Set<unknown>(), acc: string[] = []): string[] {
   if (typeof node === "string") {
     acc.push(node);

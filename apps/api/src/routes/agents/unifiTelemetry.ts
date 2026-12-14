@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
-import { parseUnifiTopologyV1 } from '@breeze/shared';
+import { parseUnifiTopologyV1, parseUnifiTopologyV2 } from '@breeze/shared';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   agentCollectorAbsenceCache,
@@ -11,6 +11,7 @@ import {
   listCollectorsForDevice,
 } from '../../services/unifi/unifiCollectorService';
 import { enqueueUnifiTelemetry } from '../../jobs/unifiTelemetryWorker';
+import { unifiTelemetryPollShape } from '../../services/unifi/unifiTelemetrySchemas';
 import { redactOptionalSecretText } from '../../services/secretRedaction';
 import { captureException } from '../../services/sentry';
 import { adaptUnifiTopology, type UnifiTopologyReceipt } from '../../services/topology/unifiAdapter';
@@ -31,50 +32,14 @@ export const unifiTelemetryRoutes = new Hono();
 unifiTelemetryRoutes.use('/:id/unifi-collectors', requireAgentRole);
 unifiTelemetryRoutes.use('/:id/unifi-telemetry', requireAgentRole);
 
-const deviceDto = z.object({
-  // Non-empty: the telemetry upsert key is (collectorId, unifiDeviceId); an empty
-  // id would collapse multiple devices to one row, last-write-wins.
-  unifiDeviceId: z.string().min(1),
-  unifiSiteId: z.string().nullable().optional(),
-  mac: z.string().nullable().optional(),
-  name: z.string().nullable().optional(),
-  uptimeSeconds: z.number().nullable().optional(),
-  cpuPct: z.number().nullable().optional(),
-  memPct: z.number().nullable().optional(),
-  txBytes: z.number().nullable().optional(),
-  rxBytes: z.number().nullable().optional(),
-  numClients: z.number().nullable().optional(),
-  poePorts: z.unknown().optional(),
-  raw: z.unknown(),
-});
-const clientDto = z.object({
-  mac: z.string(),
-  unifiSiteId: z.string().nullable().optional(),
-  hostname: z.string().nullable().optional(),
-  ip: z.string().nullable().optional(),
-  connectedDeviceId: z.string().nullable().optional(),
-  uplinkPortIdx: z.number().nullable().optional(),
-  isWired: z.boolean().nullable().optional(),
-  ssid: z.string().nullable().optional(),
-  vlan: z.number().nullable().optional(),
-  signalDbm: z.number().nullable().optional(),
-  txBytes: z.number().nullable().optional(),
-  rxBytes: z.number().nullable().optional(),
-  uptimeSeconds: z.number().nullable().optional(),
-  raw: z.unknown(),
-});
 const telemetrySchema = z.object({
-  collectorId: z.string().min(1),
-  polledAt: z.string(),
-  firmwareOk: z.boolean(),
-  devices: z.array(deviceDto),
-  clients: z.array(clientDto),
-  sites: z.array(z.object({ id: z.string().min(1), name: z.string().nullable().optional() })).optional(),
-  error: z.string().optional(),
+  ...unifiTelemetryPollShape,
   // Optional typed companion (M2 Task 5). Validated separately with the shared
   // unifiTopologyV1 wire schema (size-bounded) so a malformed companion is
   // rejected in its own receipt and never costs the legacy telemetry.
   topologyV1: z.unknown().optional(),
+  // Wi-Fi monitoring companion (v2). Same rules; an agent sends AT MOST ONE companion per poll.
+  topologyV2: z.unknown().optional(),
 });
 
 type AgentContext = { deviceId?: string; orgId?: string; siteId?: string };
@@ -108,11 +73,11 @@ async function resolveAgentTopologyFlags(agent: AgentContext): Promise<{ orgId: 
  * failure is reported in the receipt; the caller always continues to the
  * legacy enqueue.
  */
-async function ingestTopologyCompanion(agent: AgentContext & { deviceId: string }, collectorId: string, value: unknown): Promise<UnifiTopologyReceipt> {
+async function ingestTopologyCompanion(agent: AgentContext & { deviceId: string }, collectorId: string, value: unknown, version: 1 | 2 = 1): Promise<UnifiTopologyReceipt> {
   const deviceId = agent.deviceId;
   const claimed = value && typeof value === 'object' && 'sequence' in value ? (value as { sequence: unknown }).sequence : undefined;
   const reportSequence = typeof claimed === 'string' && /^(0|[1-9]\d{0,19})$/.test(claimed) ? { reportSequence: claimed } : {};
-  const parsed = parseUnifiTopologyV1(value);
+  const parsed = version === 2 ? parseUnifiTopologyV2(value) : parseUnifiTopologyV1(value);
   if (!parsed.accepted) return { accepted: false, reason: parsed.reason, ...reportSequence, resources: [] };
   const resolved = await resolveAgentTopologyFlags(agent);
   if (!resolved) return { accepted: false, reason: 'collection_unavailable', ...reportSequence, resources: [] };
@@ -166,8 +131,15 @@ unifiTelemetryRoutes.get('/:id/unifi-collectors', async (c) => {
 unifiTelemetryRoutes.post('/:id/unifi-telemetry', zValidator('json', telemetrySchema), async (c) => {
   const agent = c.get('agent') as AgentContext | undefined;
   if (!agent?.deviceId) return c.json({ error: 'agent device context missing' }, 403);
-  const { topologyV1, ...payload } = c.req.valid('json');
-  const topology = topologyV1 === undefined ? undefined : await ingestTopologyCompanion({ ...agent, deviceId: agent.deviceId }, payload.collectorId, topologyV1);
+  const { topologyV1, topologyV2, ...payload } = c.req.valid('json');
+  const companionAgent = { ...agent, deviceId: agent.deviceId };
+  // Both companions in one request have no defined precedence: reject the topology companion, keep the legacy telemetry.
+  const ambiguous = topologyV1 !== undefined && topologyV2 !== undefined;
+  const topology: UnifiTopologyReceipt | undefined = ambiguous
+    ? { accepted: false, reason: 'ambiguous_topology_companion', resources: [] }
+    : topologyV2 !== undefined ? await ingestTopologyCompanion(companionAgent, payload.collectorId, topologyV2, 2)
+      : topologyV1 !== undefined ? await ingestTopologyCompanion(companionAgent, payload.collectorId, topologyV1, 1)
+        : undefined;
   // Stamp the token-resolved deviceId server-side (never trust a client value);
   // the worker enforces it matches the collector's owner before any write.
   //
@@ -175,10 +147,17 @@ unifiTelemetryRoutes.post('/:id/unifi-telemetry', zValidator('json', telemetrySc
   // unifi_collectors.lastPollError and rendered in the collectors UI — a
   // controller HTTP error can embed the controller API key / bearer token, so
   // redact at this trust boundary before it is enqueued.
+  //
+  // #7271: per-port PoE comes from the device-detail endpoint, which the agent
+  // reads only alongside a topology companion and in a window that rotates
+  // across polls. Derived here from the companion's presence (the schema strips
+  // any client-sent value) so the worker keeps a device's stored PoE when this
+  // poll did not visit it.
   await enqueueUnifiTelemetry({
     ...payload,
     error: redactOptionalSecretText(payload.error),
     deviceId: agent.deviceId,
+    poeDetailWindow: topologyV1 !== undefined || topologyV2 !== undefined,
   });
   return c.json({ accepted: true, ...(topology ? { topology } : {}) }, 202);
 });

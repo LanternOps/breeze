@@ -1,10 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { ShieldCheck, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { DEVICE_WARRANTY_SECTION_ID } from './revealDeviceTab';
+import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
+import { parseDateOnly } from '@/lib/dateOnly';
 import { loginPathWithNext } from '../../lib/authScope';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -17,7 +19,7 @@ type WarrantyEntitlement = {
   endDate: string;
 };
 
-type WarrantyData = {
+export type WarrantyData = {
   id: string;
   deviceId: string;
   manufacturer: string;
@@ -34,13 +36,21 @@ type WarrantyData = {
 
 type DeviceWarrantyCardProps = {
   deviceId: string;
-  compact?: boolean;
+  /** The device's purchase date. A coverage start on the same day is not
+   *  repeated: the purchase date row already says it. */
+  purchaseDate?: string | null;
+  /** The editable purchase-date row, rendered first in the section. */
+  purchase?: ReactNode;
+  /** A lookup or refresh produced a new result (the device header shows warranty too). */
+  onChanged?: () => void;
   /** Override the refresh poll timeout (ms). Test seam only — defaults to
    *  REFRESH_POLL_TIMEOUT_MS in production. */
   pollTimeoutMs?: number;
 };
 
-const statusConfig: Record<string, { label: string; color: string }> = {
+// Shared with the device list's Warranty column (#9863) so a status reads the
+// same in both places.
+export const WARRANTY_STATUS_BADGE: Record<string, { label: string; color: string }> = {
   active: { label: 'active', color: 'bg-success/15 text-success border-success/30' },
   expiring: { label: 'expiring', color: 'bg-warning/15 text-warning border-warning/30' },
   expired: { label: 'expired', color: 'bg-destructive/15 text-destructive border-destructive/30' },
@@ -52,18 +62,49 @@ const statusConfig: Record<string, { label: string; color: string }> = {
 
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return '\u2014';
-  const d = new Date(dateStr);
+  // A bare YYYY-MM-DD is a calendar date: parseDateOnly keeps it on its own day
+  // west of UTC (new Date() would read it as UTC midnight and render the day before).
+  const d = parseDateOnly(dateStr);
   if (isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function dataSourceLabel(source: string | null): string {
-  if (!source) return '';
-  switch (source) {
-    case 'agent_plist': return 'Agent (macOS plist)';
-    case 'provider': return 'Vendor API';
-    default: return source;
-  }
+// Stored `device_warranty.data_source` tokens → locale keys (#9862). The column
+// has no enum, so an unknown token still prints as stored rather than blank.
+const DATA_SOURCE_LABEL_KEYS: Record<string, string> = {
+  agent_cmsl: 'deviceWarrantyCard.sources.agentCmsl',
+  agent_plist: 'deviceWarrantyCard.sources.agentPlist',
+  import: 'deviceWarrantyCard.sources.import',
+  provider: 'deviceWarrantyCard.sources.provider',
+};
+
+// #9862 — a vendor hit whose end date is earlier than an imported row's does
+// not replace the import; the sync keeps the imported dates and records the
+// vendor's entitlements beside them. Say so, rather than plain "Imported".
+
+function vendorReportsEarlierEnd(warranty: Pick<WarrantyData, 'dataSource' | 'warrantyEndDate' | 'entitlements'>): boolean {
+  if (warranty.dataSource !== 'import' || !warranty.warrantyEndDate) return false;
+  const vendorEnds = (warranty.entitlements ?? [])
+    .map((e) => e.endDate)
+    .filter((d): d is string => typeof d === 'string' && d.length > 0);
+  if (vendorEnds.length === 0) return false;
+  // YYYY-MM-DD on both sides, so string order is date order.
+  const latestVendorEnd = vendorEnds.reduce((a, b) => (b > a ? b : a));
+  return latestVendorEnd.slice(0, 10) < warranty.warrantyEndDate.slice(0, 10);
+}
+
+// The refresh route's 409 `reason` (WARRANTY_REFRESH_NOT_AVAILABLE) → toast copy.
+// Both are expected outcomes, not failures, so they are warnings.
+const REFRESH_REFUSAL_TOAST_KEYS: Record<string, string> = {
+  agent_collected: 'deviceWarrantyCard.toasts.agentCollected',
+  no_vendor_lookup: 'deviceWarrantyCard.toasts.noVendorLookupKept',
+};
+
+function refreshRefusalReason(body: unknown): string | null {
+  if (!body || typeof body !== 'object') return null;
+  const { code, reason } = body as { code?: unknown; reason?: unknown };
+  if (code !== 'WARRANTY_REFRESH_NOT_AVAILABLE' || typeof reason !== 'string') return null;
+  return reason in REFRESH_REFUSAL_TOAST_KEYS ? reason : null;
 }
 
 function timeAgo(dateStr: string | null): string {
@@ -100,7 +141,9 @@ function isProviderNotConfigured(err: string | null): boolean {
 
 export default function DeviceWarrantyCard({
   deviceId,
-  compact = false,
+  purchaseDate = null,
+  purchase,
+  onChanged,
   pollTimeoutMs = REFRESH_POLL_TIMEOUT_MS,
 }: DeviceWarrantyCardProps) {
   const { t } = useTranslation('devices');
@@ -165,9 +208,17 @@ export default function DeviceWarrantyCard({
         errorFallback: t('deviceWarrantyCard.toasts.queueFailed'),
         successMessage: t('deviceWarrantyCard.toasts.refreshing'),
         onUnauthorized: UNAUTHORIZED,
+        // A refusal with a known reason is an expected outcome; the catch
+        // below shows it as a warning instead of an error toast.
+        suppressErrorToast: (status, _code, body) => status === 409 && refreshRefusalReason(body) !== null,
       });
     } catch (err) {
-      handleActionError(err, t('deviceWarrantyCard.toasts.queueFailed'));
+      const reason = err instanceof ActionError && err.status === 409 ? refreshRefusalReason(err.body) : null;
+      if (reason) {
+        showToast({ message: t(/* i18n-dynamic */ REFRESH_REFUSAL_TOAST_KEYS[reason]!), type: 'warning' });
+      } else {
+        handleActionError(err, t('deviceWarrantyCard.toasts.queueFailed'));
+      }
       if (mountedRef.current) setRefreshing(false);
       return;
     }
@@ -181,6 +232,7 @@ export default function DeviceWarrantyCard({
       const next = await fetchWarranty();
       const advanced = !!next?.lastSyncAt && next.lastSyncAt !== previousSyncAt;
       if (advanced) {
+        onChanged?.();
         if (mountedRef.current) {
           setRefreshing(false);
           if (next?.lastSyncError && !isProviderNotConfigured(next.lastSyncError)) {
@@ -213,137 +265,120 @@ export default function DeviceWarrantyCard({
     pollTimerRef.current = setTimeout(poll, REFRESH_POLL_INTERVAL_MS);
   };
 
-  if (loading) {
+  if (!warranty || loading) {
     return (
-      <div className="rounded-lg border bg-card p-4 shadow-xs animate-pulse">
-        <div className="h-4 w-24 rounded bg-muted" />
-        <div className="mt-3 h-6 w-48 rounded bg-muted" />
-      </div>
+      <WarrantySection
+        title={t('deviceWarrantyCard.sectionTitle')}
+        badge={null}
+        action={null}
+      >
+        <dl className="divide-y">
+          {purchase}
+          {loading ? (
+            <div className="py-2" aria-hidden="true">
+              <div className="ml-auto h-4 w-40 animate-pulse rounded bg-muted" />
+            </div>
+          ) : (
+            <WarrantyRow label={t('deviceWarrantyCard.compactTitle')}>
+              {error ? (
+                <span data-testid="device-warranty-error" className="font-normal text-muted-foreground">
+                  {t('deviceWarrantyCard.loadFailed')}{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setError(false); setLoading(true); fetchWarranty(); }}
+                    className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+                  >
+                    {t('common:actions.retry')}
+                  </button>
+                </span>
+              ) : (
+                <span data-testid="device-warranty-empty" className="font-normal text-muted-foreground">
+                  {t('deviceWarrantyCard.noInformation')}
+                  <span aria-hidden="true"> · </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRefresh()}
+                    disabled={refreshing}
+                    className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground disabled:cursor-progress disabled:no-underline"
+                  >
+                    {refreshing ? t('deviceWarrantyCard.checking') : t('deviceWarrantyCard.lookUp')}
+                  </button>
+                </span>
+              )}
+            </WarrantyRow>
+          )}
+        </dl>
+      </WarrantySection>
     );
   }
 
-  if (!warranty) {
-    if (compact) {
-      return (
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <ShieldCheck className="h-4 w-4" />
-            {t('deviceWarrantyCard.compactTitle')}
-          </div>
-          {error ? (
-            // A fetch failure is distinct from a device that genuinely has no
-            // warranty record — surface it with a retry rather than the
-            // identical "No warranty information" empty state.
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('deviceWarrantyCard.loadFailed')}{' '}
-              <button
-                type="button"
-                onClick={() => { setError(false); setLoading(true); fetchWarranty(); }}
-                className="font-medium text-primary hover:underline"
-              >
-                {t('common:actions.retry')}
-              </button>
-            </p>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">{t('deviceWarrantyCard.noInformation')}</p>
-          )}
-        </div>
-      );
-    }
-    return null;
-  }
-
-  const cfg = statusConfig[warranty.status] ?? statusConfig.unknown;
-  const primaryEntitlement = warranty.entitlements?.[0];
+  const cfg = WARRANTY_STATUS_BADGE[warranty.status] ?? WARRANTY_STATUS_BADGE.unknown;
+  const vendorEarlier = vendorReportsEarlierEnd(warranty);
+  // The vendor's service level describes the vendor's (shorter) coverage, not
+  // the imported end date shown beside it, so it is not paired with it.
+  const primaryEntitlement = vendorEarlier ? undefined : warranty.entitlements?.[0];
   // For a renewing subscription the stored end date is the next renewal, not an expiry.
   const isSubscription = warranty.isSubscription || warranty.status === 'subscription_active';
-  const endDateLabel = isSubscription ? t('deviceWarrantyCard.renews') : t('deviceWarrantyCard.expires');
 
-  if (compact) {
-    return (
-      <div className="rounded-lg border bg-card p-4 shadow-xs">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <ShieldCheck className="h-4 w-4" />
-            {t('deviceWarrantyCard.compactTitle')}
-          </div>
-          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cfg.color}`}>
-            {t(/* i18n-dynamic */ `deviceWarrantyCard.status.${cfg.label}`)}
-          </span>
-        </div>
-        <p className="mt-2 text-sm font-medium">
-          {primaryEntitlement
-            ? `${warranty.manufacturer?.toUpperCase()} ${primaryEntitlement.serviceLevelDescription}`
-            : warranty.manufacturer?.toUpperCase() ?? t('deviceWarrantyCard.status.unknown')}
-        </p>
-        {warranty.warrantyEndDate && (
-          <p className="text-xs text-muted-foreground">
-            {endDateLabel} {formatDate(warranty.warrantyEndDate)}
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  // Full expanded view
+  // Details tab: "Warranty & purchase". Manufacturer and serial are not
+  // repeated here — the System section above shows them. Nor is a coverage
+  // start on the same calendar day as the purchase date (date part only): the
+  // purchase row already says it.
+  const startIsPurchase =
+    !!warranty.warrantyStartDate && !!purchaseDate &&
+    warranty.warrantyStartDate.slice(0, 10) === purchaseDate.slice(0, 10);
+  const entitlements = warranty.entitlements ?? [];
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <ShieldCheck className="h-5 w-5 text-muted-foreground" />
-          <h3 className="text-lg font-semibold">{t('deviceWarrantyCard.title')}</h3>
-          <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.color}`}>
-            {t(/* i18n-dynamic */ `deviceWarrantyCard.status.${cfg.label}`)}
-          </span>
-        </div>
+    <WarrantySection
+      title={t('deviceWarrantyCard.sectionTitle')}
+      badge={
+        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cfg.color}`}>
+          {t(/* i18n-dynamic */ `deviceWarrantyCard.status.${cfg.label}`)}
+        </span>
+      }
+      action={
         <button
           type="button"
           onClick={handleRefresh}
           disabled={refreshing}
-          className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition hover:bg-muted disabled:opacity-50"
         >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
           {refreshing ? t('deviceWarrantyCard.checking') : t('common:actions.refresh')}
         </button>
-      </div>
+      }
+    >
+      <dl className="divide-y">
+        {purchase}
+        {primaryEntitlement?.serviceLevelDescription && (
+          <WarrantyRow label={t('deviceWarrantyCard.coverage')}>{primaryEntitlement.serviceLevelDescription}</WarrantyRow>
+        )}
+        {warranty.warrantyStartDate && !startIsPurchase && (
+          <WarrantyRow label={t('deviceWarrantyCard.coverageStarts')}>{formatDate(warranty.warrantyStartDate)}</WarrantyRow>
+        )}
+        <WarrantyRow label={isSubscription ? t('deviceWarrantyCard.renews') : t('deviceWarrantyCard.coverageEnds')}>
+          {formatDate(warranty.warrantyEndDate)}
+        </WarrantyRow>
+      </dl>
 
-      <div className="grid gap-4 sm:grid-cols-4">
-        <div>
-          <p className="text-xs text-muted-foreground">{t('deviceWarrantyCard.manufacturer')}</p>
-          <p className="text-sm font-medium">{warranty.manufacturer?.toUpperCase() ?? '\u2014'}</p>
-        </div>
-        <div>
-          <p className="text-xs text-muted-foreground">{t('deviceWarrantyCard.serialNumber')}</p>
-          <p className="text-sm font-medium font-mono">{warranty.serialNumber ?? '\u2014'}</p>
-        </div>
-        <div>
-          <p className="text-xs text-muted-foreground">{t('deviceWarrantyCard.startDate')}</p>
-          <p className="text-sm font-medium">{formatDate(warranty.warrantyStartDate)}</p>
-        </div>
-        <div>
-          <p className="text-xs text-muted-foreground">{isSubscription ? t('deviceWarrantyCard.renews') : t('deviceWarrantyCard.endDate')}</p>
-          <p className="text-sm font-medium">{formatDate(warranty.warrantyEndDate)}</p>
-        </div>
-      </div>
-
-      {warranty.entitlements && warranty.entitlements.length > 0 && (
-        <div className="rounded-lg border">
+      {entitlements.length > 1 && (
+        <div className="mt-4 overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2">{t('deviceWarrantyCard.table.serviceLevel')}</th>
-                <th className="px-4 py-2">{t('deviceWarrantyCard.table.type')}</th>
-                <th className="px-4 py-2">{t('deviceWarrantyCard.table.startDate')}</th>
-                <th className="px-4 py-2">{t('deviceWarrantyCard.table.endDate')}</th>
+              <tr className="text-left text-xs font-medium text-muted-foreground">
+                <th className="px-3 py-2">{t('deviceWarrantyCard.table.serviceLevel')}</th>
+                <th className="px-3 py-2">{t('deviceWarrantyCard.table.type')}</th>
+                <th className="px-3 py-2">{t('deviceWarrantyCard.table.startDate')}</th>
+                <th className="px-3 py-2">{t('deviceWarrantyCard.table.endDate')}</th>
               </tr>
             </thead>
             <tbody>
-              {warranty.entitlements.map((e, i) => (
-                <tr key={i} className="border-b last:border-0">
-                  <td className="px-4 py-2">{e.serviceLevelDescription}</td>
-                  <td className="px-4 py-2">{e.entitlementType}</td>
-                  <td className="px-4 py-2">{formatDate(e.startDate)}</td>
-                  <td className="px-4 py-2">{formatDate(e.endDate)}</td>
+              {entitlements.map((e, i) => (
+                <tr key={i} className="border-t">
+                  <td className="px-3 py-2">{e.serviceLevelDescription}</td>
+                  <td className="px-3 py-2">{e.entitlementType}</td>
+                  <td className="px-3 py-2">{formatDate(e.startDate)}</td>
+                  <td className="px-3 py-2">{formatDate(e.endDate)}</td>
                 </tr>
               ))}
             </tbody>
@@ -351,19 +386,65 @@ export default function DeviceWarrantyCard({
         </div>
       )}
 
-      <div className="flex items-center gap-4 text-xs text-muted-foreground">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>{t('deviceWarrantyCard.lastChecked', { time: timeAgo(warranty.lastSyncAt) })}</span>
         {warranty.dataSource && (
-          <span>{t('deviceWarrantyCard.source', { source: dataSourceLabel(warranty.dataSource) })}</span>
+          <span>
+            {t('deviceWarrantyCard.source', {
+              source: vendorEarlier
+                ? t('deviceWarrantyCard.sources.importVendorEarlier')
+                // Own-property check: data_source is agent-writable free text, and
+                // a token such as 'constructor' must not resolve up the prototype chain.
+                : Object.prototype.hasOwnProperty.call(DATA_SOURCE_LABEL_KEYS, warranty.dataSource)
+                  ? t(/* i18n-dynamic */ DATA_SOURCE_LABEL_KEYS[warranty.dataSource]!)
+                  : warranty.dataSource,
+            })}
+          </span>
         )}
         {/* Legacy: pre-v0.13.9 syncs stored "No configured provider..." as lastSyncError.
             Post-v0.13.9, lastSyncError is null for no-provider cases. Remove after re-sync cycle. */}
         {warranty.lastSyncError && (
           warranty.lastSyncError.includes('No configured provider')
-            ? <span className="text-muted-foreground">{t('deviceWarrantyCard.lookupUnavailable')}</span>
-            : <span className="text-red-500">{t('deviceWarrantyCard.error', { error: warranty.lastSyncError })}</span>
+            ? <span>{t('deviceWarrantyCard.lookupUnavailable')}</span>
+            : <span className="text-destructive">{t('deviceWarrantyCard.error', { error: warranty.lastSyncError })}</span>
         )}
       </div>
+    </WarrantySection>
+  );
+}
+
+function WarrantySection({ title, badge, action, children }: {
+  title: string;
+  badge: ReactNode;
+  action: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    // id + tabIndex: the header's "Warranty details" link scrolls here and
+    // moves focus to it (revealDeviceTab).
+    <section
+      id={DEVICE_WARRANTY_SECTION_ID}
+      tabIndex={-1}
+      data-testid="device-warranty"
+      aria-labelledby="device-warranty-title"
+      className="rounded-lg border bg-card p-6 shadow-xs focus:outline-hidden"
+    >
+      <div className="mb-4 flex items-center gap-2">
+        <ShieldCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        <h2 id="device-warranty-title" className="text-sm font-semibold">{title}</h2>
+        {badge}
+        {action && <div className="ml-auto">{action}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function WarrantyRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-2">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-right text-sm font-medium">{children}</dd>
     </div>
   );
 }

@@ -39,6 +39,9 @@ vi.mock('../../stores/orgStore', () => ({
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
+// W08 (#9921): the partner "Wisp enabled" card has its own suite; stubbed here so its reads stay out of these fetch assertions.
+vi.mock('./WispPartnerSettingsCard', () => ({ default: () => <div data-testid="wisp-partner-switch-card-mock" /> }));
+
 import AiAgentsPage from './AiAgentsPage';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -255,6 +258,215 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
     const button = await screen.findByTestId('ai-agent-run-now-p-agent');
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12347 — the circuit breaker on the agent card.
+//
+// An open circuit refuses every run for that (org, agent) until a human resets
+// it — by design, never automatically. Nothing on this page used to say so:
+// "Run now" toasted a generic failure and scheduled runs were skipped for
+// weeks. The list route now reports `openCircuits`; the card shows each one
+// with its reason and a Reset that goes through the existing MFA-gated route.
+// ---------------------------------------------------------------------------
+describe('AiAgentsPage — circuit breaker (#12347)', () => {
+  const CIRCUIT_A = {
+    orgId: 'org-1',
+    orgName: 'Acme',
+    openedAt: '2026-11-17T07:03:02.000Z',
+    openedReason: '3 consecutive terminal failures (threshold 3); last failure: llm_unavailable',
+    consecutiveFailures: 3,
+  };
+  const CIRCUIT_B = { ...CIRCUIT_A, orgId: 'org-2', orgName: 'Globex', openedReason: null };
+  const TRIPPED = { ...PARTNER_AGENT, openCircuits: [CIRCUIT_A, CIRCUIT_B] };
+
+  function routes(
+    overrides: (url: string) => Response | undefined,
+    agents: unknown[] = [TRIPPED],
+  ) {
+    fetchMock.mockImplementation((url: string) => {
+      const hit = overrides(url);
+      if (hit) return Promise.resolve(hit);
+      if (url === '/ai/agents/policy-decidable-keys') return Promise.resolve(json({ data: [] }));
+      if (url.startsWith('/ai/agents/schedules')) return Promise.resolve(json({ data: [] }));
+      if (url.startsWith('/ai/agents')) return Promise.resolve(json({ data: agents, system: SYSTEM_ENABLED }));
+      return Promise.resolve(json({ data: [] }));
+    });
+  }
+  const listCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/ai/agents?includeDisabled=1').length;
+
+  it('shows each open circuit with its org, reason and a Reset control', async () => {
+    mockEndpoints([TRIPPED]);
+    render(<AiAgentsPage />);
+
+    const a = await screen.findByTestId('ai-agent-circuit-open-a1-org-1');
+    expect(a).toHaveTextContent('Acme');
+    expect(a).toHaveTextContent('last failure: llm_unavailable');
+    expect(screen.getByTestId('ai-agent-circuit-open-a1-org-2')).toHaveTextContent('Globex');
+    expect(screen.getByTestId('ai-agent-circuit-reset-a1-org-1')).toBeInTheDocument();
+  });
+
+  it('shows nothing for an agent with no open circuit, or a server that did not report it', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, openCircuits: [] }, { ...ORG_AGENT }]);
+    render(<AiAgentsPage />);
+
+    await screen.findByTestId('ai-agent-row-a1');
+    expect(screen.queryByTestId(/^ai-agent-circuit-open-/)).toBeNull();
+  });
+
+  it('narrows to the selected org when one is selected', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-2', allOrgs: false };
+    mockEndpoints([TRIPPED]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agent-circuit-open-a1-org-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agent-circuit-open-a1-org-1')).toBeNull();
+  });
+
+  it('resets through the existing route with the circuit org and a reason, then reloads the list', async () => {
+    routes((url) => (url === '/ai/agents/a1/circuit/reset'
+      ? json({ data: { state: 'closed' } }, true, 200)
+      : undefined));
+    render(<AiAgentsPage />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-circuit-reset-a1-org-2'));
+    const confirm = await screen.findByTestId('ai-agent-circuit-reset-confirm');
+    // The route requires a reason (3+ characters) for the audit row.
+    // ConfirmDialog keeps the button focusable and gates it with aria-disabled.
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(screen.getByTestId('ai-agent-circuit-reset-reason'), {
+      target: { value: 'gateway is back' },
+    });
+    expect(confirm).toHaveAttribute('aria-disabled', 'false');
+    const before = listCalls();
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/ai/agents/a1/circuit/reset',
+      expect.objectContaining({
+        method: 'POST',
+        // The CIRCUIT's org, never the page's selected org.
+        body: JSON.stringify({ orgId: 'org-2', reason: 'gateway is back' }),
+      }),
+    ));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+  });
+
+  it('keeps Confirm gated on a reason the route would refuse (under 3 characters once trimmed)', async () => {
+    mockEndpoints([TRIPPED]);
+    render(<AiAgentsPage />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-circuit-reset-a1-org-1'));
+    const confirm = await screen.findByTestId('ai-agent-circuit-reset-confirm');
+    const reason = screen.getByTestId('ai-agent-circuit-reset-reason');
+    for (const value of ['ok', '     ', '  ab  ']) {
+      fireEvent.change(reason, { target: { value } });
+      expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    }
+    fireEvent.change(reason, { target: { value: ' abc ' } });
+    expect(confirm).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  // A dialog left open on a circuit that then disappears from the list (an
+  // other admin reset it) must not linger in state and pop back open, still
+  // holding the old reason, the next time that circuit opens.
+  it('drops a pending reset when its circuit leaves the list, and never reopens it by itself', async () => {
+    let agents: unknown[] = [TRIPPED];
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/ai/agents/policy-decidable-keys') return Promise.resolve(json({ data: [] }));
+      if (url.startsWith('/ai/agents/schedules')) return Promise.resolve(json({ data: [] }));
+      if (url === '/ai/patch-plan/runs') {
+        return Promise.resolve(json({ success: false, skipped: 'circuit_open', code: 'circuit_open' }, true, 200));
+      }
+      if (url.startsWith('/ai/agents')) return Promise.resolve(json({ data: agents, system: SYSTEM_ENABLED }));
+      return Promise.resolve(json({ data: [] }));
+    });
+    const patchTripped = { ...TRIPPED, id: 'p-agent', kind: 'patch' as const };
+    agents = [patchTripped];
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
+    const { rerender } = render(<AiAgentsPage />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-circuit-reset-p-agent-org-1'));
+    fireEvent.change(await screen.findByTestId('ai-agent-circuit-reset-reason'), {
+      target: { value: 'stale reason' },
+    });
+    // The circuit is gone on the next reload (Run now's circuit_open reload).
+    agents = [{ ...patchTripped, openCircuits: [] }];
+    fireEvent.click(screen.getByTestId('ai-agent-run-now-p-agent'));
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-circuit-open-p-agent-org-1')).toBeNull());
+    expect(screen.queryByTestId('ai-agent-circuit-reset-confirm')).toBeNull();
+
+    // It opens again later: the row is back, the dialog is not.
+    agents = [patchTripped];
+    fireEvent.click(screen.getByTestId('ai-agent-run-now-p-agent'));
+    expect(await screen.findByTestId('ai-agent-circuit-open-p-agent-org-1')).toBeInTheDocument();
+    rerender(<AiAgentsPage />);
+    expect(screen.queryByTestId('ai-agent-circuit-reset-confirm')).toBeNull();
+  });
+
+  it('names the two-factor requirement when the session has not satisfied MFA', async () => {
+    routes((url) => (url === '/ai/agents/a1/circuit/reset'
+      ? json({ error: 'MFA required', code: 'MFA_REQUIRED' }, false, 403)
+      : undefined));
+    render(<AiAgentsPage />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-circuit-reset-a1-org-1'));
+    fireEvent.change(await screen.findByTestId('ai-agent-circuit-reset-reason'), {
+      target: { value: 'gateway is back' },
+    });
+    fireEvent.click(screen.getByTestId('ai-agent-circuit-reset-confirm'));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: expect.stringMatching(/two-factor/i),
+    })));
+  });
+
+  // #12347 Strix round 2: the reset route refuses a site-restricted caller.
+  // The page carries no ceiling data (its other write controls are not gated
+  // on it either), so the refusal is the server's own words, toasted as-is,
+  // and the dialog stays open rather than reporting a reset that did not
+  // happen.
+  it('shows the server refusal when a site-restricted caller tries to reset', async () => {
+    const refusal = 'Site-restricted users cannot modify organization-wide settings. Ask an unrestricted administrator.';
+    routes((url) => (url === '/ai/agents/a1/circuit/reset'
+      ? json({ error: refusal }, false, 403)
+      : undefined));
+    render(<AiAgentsPage />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-circuit-reset-a1-org-1'));
+    fireEvent.change(await screen.findByTestId('ai-agent-circuit-reset-reason'), {
+      target: { value: 'gateway is back' },
+    });
+    fireEvent.click(screen.getByTestId('ai-agent-circuit-reset-confirm'));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: refusal,
+    })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.getByTestId('ai-agent-circuit-reset-confirm')).toBeInTheDocument();
+  });
+
+  it('Run now on an open circuit says so, and reloads the list so the badge appears', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
+    const patchAgent = { ...PARTNER_AGENT, id: 'p-agent', kind: 'patch' as const, name: 'Patcher' };
+    routes((url) => (url === '/ai/patch-plan/runs'
+      ? json({ success: false, skipped: 'circuit_open', code: 'circuit_open' }, true, 200)
+      : undefined), [patchAgent]);
+    render(<AiAgentsPage />);
+
+    const button = await screen.findByTestId('ai-agent-run-now-p-agent');
+    const before = listCalls();
+    fireEvent.click(button);
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: expect.stringMatching(/circuit breaker is open/i),
+    })));
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
   });
 });
 
@@ -927,6 +1139,11 @@ describe('AiAgentsPage first run and drawer (#4187 UI critique)', () => {
     // trailing paragraph under it.
     const glossary = within(empty).getByTestId('ai-agents-kind-glossary');
     expect(glossary.tagName).toBe('DL');
+
+    // Only the help desk term carries the ai_helpdesk Beta badge.
+    const badges = within(glossary).getAllByTestId(/^maturity-badge-/);
+    expect(badges.map((el) => el.getAttribute('data-testid'))).toEqual(['maturity-badge-ai_helpdesk']);
+    expect(badges[0].closest('dt')).toHaveTextContent(/^Help desk/);
 
     // One create affordance while the empty state is showing, not two.
     expect(screen.queryByTestId('ai-agent-create-button')).toBeNull();
@@ -1847,5 +2064,163 @@ describe('AiAgentsPage — subsystem disabled (#5380)', () => {
     await screen.findByTestId('ai-agents-list');
     expect(screen.queryByTestId('ai-agents-subsystem-disabled')).toBeNull();
     expect(screen.getByTestId(`ai-agent-running-badge-${PARTNER_AGENT.id}`).textContent).toBe('Running');
+  });
+});
+
+describe('AiAgentsPage — Wisp card (W08 #9921)', () => {
+  it('hosts the partner "Wisp enabled" switch (settings rule 9: its one home)', async () => {
+    mockEndpoints([PARTNER_AGENT]);
+    render(<AiAgentsPage />);
+    expect(await screen.findByTestId('wisp-partner-switch-card-mock')).toBeInTheDocument();
+  });
+});
+
+describe('AiAgentsPage report links (#10135)', () => {
+  it('links research to fix memory and designer to fleet design in the kind glossary only', async () => {
+    mockEndpoints([]);
+    render(<AiAgentsPage />);
+    const glossary = await screen.findByTestId('ai-agents-kind-glossary');
+
+    const research = within(glossary).getByTestId('ai-agents-kind-link-research');
+    expect(research).toHaveAttribute('href', '/ai-agents/fix-memory');
+    expect(research).toHaveTextContent('Open fix memory');
+    const designer = within(glossary).getByTestId('ai-agents-kind-link-designer');
+    expect(designer).toHaveAttribute('href', '/ai-agents/fleet-design');
+    expect(designer).toHaveTextContent('Open fleet design');
+
+    // triage / patch / helpdesk rows carry no report link
+    expect(within(glossary).getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('shows the same links beside research and designer agent rows, none on other kinds', async () => {
+    mockEndpoints([
+      PARTNER_AGENT,
+      { ...PARTNER_AGENT, id: 'r1', kind: 'research', name: 'Researcher' },
+      { ...PARTNER_AGENT, id: 'd1', kind: 'designer', name: 'Designer' },
+    ]);
+    render(<AiAgentsPage />);
+    const researchRow = await screen.findByTestId('ai-agent-row-r1');
+    expect(within(researchRow).getByTestId('ai-agents-kind-link-research')).toHaveAttribute('href', '/ai-agents/fix-memory');
+    expect(within(screen.getByTestId('ai-agent-row-d1')).getByTestId('ai-agents-kind-link-designer')).toHaveAttribute(
+      'href',
+      '/ai-agents/fleet-design',
+    );
+    const triageRow = within(screen.getByTestId('ai-agent-row-a1'));
+    expect(triageRow.queryByTestId('ai-agents-kind-link-research')).toBeNull();
+    expect(triageRow.queryByTestId('ai-agents-kind-link-designer')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12950 — which run type used the day's budget. The list route reports each
+// agent's spend today per org, split by the three capped shares; the card says
+// it so a refused run can be explained.
+// ---------------------------------------------------------------------------
+describe('AiAgentsPage — spend today (#12950)', () => {
+  const SPENT_A = {
+    orgId: 'org-1', orgName: 'Acme', totalCents: 57,
+    byShare: { verdict: 15, alert_triage: 25, assessment: 7, other: 10 },
+  };
+  const SPENT_B = {
+    orgId: 'org-2', orgName: 'Globex', totalCents: 30,
+    byShare: { verdict: 0, alert_triage: 0, assessment: 0, other: 30 },
+  };
+
+  it("shows each org's spend today split by run type, with the share rule", async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_A] }]);
+    render(<AiAgentsPage />);
+
+    const line = await screen.findByTestId('ai-agent-spend-today-a1-org-1');
+    expect(line).toHaveTextContent('Acme');
+    expect(line).toHaveTextContent('$0.57');
+    expect(line).toHaveTextContent('alert verdicts $0.15');
+    expect(line).toHaveTextContent('alert triage $0.25');
+    expect(line).toHaveTextContent('Wisp assessments $0.07');
+    expect(line).toHaveTextContent('other runs $0.10');
+    expect(screen.getByTestId('ai-agent-spend-today-a1')).toHaveTextContent('40%');
+  });
+
+  it('says only the total when no capped run type spent anything', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_B] }]);
+    render(<AiAgentsPage />);
+
+    const line = await screen.findByTestId('ai-agent-spend-today-a1-org-2');
+    expect(line).toHaveTextContent('Globex');
+    expect(line).toHaveTextContent('$0.30');
+    expect(line).not.toHaveTextContent('alert verdicts');
+    expect(screen.getByTestId('ai-agent-spend-today-a1')).not.toHaveTextContent('40%');
+  });
+
+  it('shows nothing when nothing was spent, or the server did not report it', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [] }, { ...ORG_AGENT }]);
+    render(<AiAgentsPage />);
+
+    await screen.findByTestId('ai-agent-row-a1');
+    expect(screen.queryByTestId(/^ai-agent-spend-today-/)).toBeNull();
+  });
+
+  it('narrows to the selected org when one is selected', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-2', allOrgs: false };
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_A, SPENT_B] }]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agent-spend-today-a1-org-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agent-spend-today-a1-org-1')).toBeNull();
+  });
+});
+
+// #13237 W1.6 — the high-impact header confirmation opens inside the editor
+// drawer, which owns Escape (AiAgentsPage.tsx). Escape must close the
+// confirmation only; the drawer closes on the next Escape.
+describe('AiAgentsPage — high-impact confirmation inside the editor drawer (#13237)', () => {
+  const op = (key: string, action: string, readOnly = false) => ({
+    key,
+    action,
+    tier: readOnly ? 1 : 3,
+    readOnly,
+    policyDecidable: false,
+    actEligible: false,
+    actRequiresAuthorizedScripts: false,
+  });
+  const TOOL_CATALOG = {
+    capabilities: [
+      { id: 'services_startup', tone: 'high' as const },
+      { id: 'scripts_commands', tone: 'standard' as const },
+    ],
+    tools: [
+      {
+        name: 'manage_services',
+        capability: 'services_startup',
+        tier: 3,
+        readOnly: false,
+        operations: [op('manage_services:list', 'list', true), op('manage_services:restart', 'restart'), op('manage_services:stop', 'stop')],
+      },
+    ],
+    presets: { triage: ['manage_services:restart'], patch: [], helpdesk: [], designer: [], research: [], troubleshoot: [] },
+    unreachableTools: [],
+  };
+
+  it('Escape closes the confirmation and leaves the drawer open; a second Escape closes the drawer', async () => {
+    mockEndpoints([PARTNER_AGENT]);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/ai/agents/tool-catalog' ? Promise.resolve(json({ data: TOOL_CATALOG })) : base(url, init));
+    render(<AiAgentsPage />);
+
+    await waitFor(() => screen.getByTestId('ai-agent-edit-a1'));
+    fireEvent.click(screen.getByTestId('ai-agent-edit-a1'));
+
+    const highCap = TOOL_CATALOG.capabilities.find((c) => c.tone === 'high')!.id;
+    const headerBox = (await screen.findByTestId(`capability-checkbox-${highCap}`)) as HTMLInputElement;
+    fireEvent.click(headerBox);
+    const confirmation = await screen.findByTestId('capability-high-impact-confirm');
+
+    fireEvent.keyDown(confirmation, { key: 'Escape' });
+    expect(screen.queryByTestId('capability-high-impact-confirm')).toBeNull();
+    expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
+    expect((screen.getByTestId(`capability-checkbox-${highCap}`) as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.keyDown(screen.getByTestId('ai-agent-editor-drawer'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
   });
 });

@@ -11,7 +11,7 @@ import { join, relative, resolve } from 'path';
 import { MCP_COVERAGE } from '../services/mcpCoverage';
 import { aiTools } from '../services/aiToolNames';
 import '../services/aiTools';
-import { getAllRegisteredToolNames } from '../services/aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from '../services/aiTools';
 
 const ROUTES_DIR = resolve(__dirname, '../routes');
 const ROUTE_REGISTRATION = /\.(get|post|put|patch|delete)\(\s*['"`]/;
@@ -27,111 +27,13 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Gap entries as of this wave. This list only SHRINKS. Adding a route module with no tool means writing the tool or a real exemption. */
 const FROZEN_GAPS: ReadonlySet<string> = new Set([
-  'accessReviews.ts',
-  'accounting/index.ts',
-  'aiAgentSchedules.ts',
-  'aiOperatorTasks.ts',
-  'alerts/correlations.ts',
-  'alertTemplates/correlations.ts',
-  'auditBaselines.ts',
-  'backup/bmr.ts',
-  'backup/bmrRecoveries.ts',
-  'backup/encryption.ts',
-  'backup/health.ts',
-  'backup/reconcile.ts',
-  'backup/verification.ts',
-  'backup/vss.ts',
-  'billingProfiles.ts',
-  'c2c/configs.ts',
-  'catalog/enrich.ts',
-  'contracts/documents.ts',
-  'contracts/generate.ts',
-  'contracts/periods.ts',
-  'contracts/reports.ts',
-  'contracts/templates.ts',
-  'devices/actuateElevation.ts',
-  'devices/aiOrigin.ts',
-  'devices/anomalies.ts',
-  'devices/billing.ts',
-  'devices/events.ts',
-  'devices/function.ts',
-  'devices/health.ts',
-  'devices/homebrewBootstrap.ts',
-  'devices/links.ts',
-  'devices/manual.ts',
-  'devices/posture.ts',
-  'devices/processSamples.ts',
-  'devices/software.ts',
-  'devices/softwareActions.ts',
-  'devices/stats.ts',
-  'devices/warranty.ts',
-  'devices/watchdogLogs.ts',
-  'discoveryAssetProbe.ts',
-  'fleetDesign.ts',
-  'invoices/evidence.ts',
-  'invoices/pdf.ts',
-  'invoices/settings.ts',
-  'monitoringAssetMetrics.ts',
-  'networkKnownGuests.ts',
-  'notifications.ts',
-  'onedrive.ts',
-  'orgAccountReadiness.ts',
-  'orgAuditRetentionSettings.ts',
-  'orgBillingProfile.ts',
-  'orgPortalSettings.ts',
-  'orgPortalUsers.ts',
-  'orgSummary.ts',
-  'orgTicketSettings.ts',
-  'packageSearch.ts',
-  'partner.ts',
-  'partnerLoginBranding.ts',
-  'partnerSendingDomains.ts',
-  'patchPlan.ts',
-  'patchPolicies.ts',
-  'pax8.ts',
-  'pax8Orders.ts',
-  'plugins.ts',
-  'policyManagement/actions.ts',
-  'reliability.ts',
-  'remote/supportSessions.ts',
-  'reports/recipients.ts',
-  'roles.ts',
-  'scriptBundle.ts',
-  'security/compliance.ts',
-  'security/dashboard.ts',
-  'security/policies.ts',
-  'security/recommendations.ts',
-  'security/recoveryKeys.ts',
-  'security/status.ts',
-  'snmp.ts',
-  'software.ts',
-  'softwareInstallMethods.ts',
-  'softwareInventory.ts',
-  'system.ts',
-  'systemTools/eventLogs.ts',
-  'tenantVariables.ts',
-  'ticketCategories.ts',
-  'ticketChecklistTemplates.ts',
-  'ticketConfig.ts',
-  'tickets/attachments.ts',
-  'tickets/bulk.ts',
   'tickets/export.ts',
-  'tickets/forms.ts',
-  'tickets/ticketResponseTemplates.ts',
-  'timeEntries/suggestions.ts',
-  'topology/manual.ts',
-  'topology/policies.ts',
-  'topology/settings.ts',
-  'topology/targets.ts',
-  'topology/templateApplications.ts',
-  'topology/templates.ts',
   'unifi/index.ts',
-  'users.ts',
 ]);
 
 describe('MCP_COVERAGE (route module → tool surface)', () => {
   const modules = walk(ROUTES_DIR);
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
 
   it('enumerates a realistic number of route modules', () => { expect(modules.length).toBeGreaterThan(120); });
 
@@ -142,12 +44,30 @@ describe('MCP_COVERAGE (route module → tool surface)', () => {
     const set = new Set(modules);
     expect(Object.keys(MCP_COVERAGE).filter((k) => !set.has(k)), 'entries for files that do not exist / register no routes').toEqual([]);
   });
+  it('pins devices/bulkSite.ts as human_only_bulk_destructive (#9796; an MFA-gated bulk write stays off the AI surface)', () => {
+    expect(MCP_COVERAGE['devices/bulkSite.ts']).toMatchObject({ exempt: 'human_only_bulk_destructive' });
+  });
+  it('pins orgPortalPreview.ts as a permanent staff_ui_render exemption (#11129; a staff-only rendering that adds no capability over the per-domain read tools)', () => {
+    expect(MCP_COVERAGE['orgPortalPreview.ts']).toMatchObject({ exempt: 'staff_ui_render' });
+    expect((MCP_COVERAGE['orgPortalPreview.ts'] as { note?: string }).note).toMatch(/#11129/);
+  });
+  it('pins partnerSettingsInheritance.ts to its read tool (#9763; the tool_in_later_wave exemption is burned down)', () => {
+    expect(MCP_COVERAGE['partnerSettingsInheritance.ts']).toEqual({ tools: ['get_partner_settings_inheritance'] });
+  });
   it('every tool named exists in the registry, and tool entries are non-empty', () => {
     const bad: string[] = [];
     for (const [k, e] of Object.entries(MCP_COVERAGE)) if ('tools' in e) {
       if (e.tools.length === 0) bad.push(`${k}: empty tools[]`);
       for (const t of e.tools) if (!registered.has(t)) bad.push(`${k}: unknown tool ${t}`);
     }
+    expect(bad).toEqual([]);
+  });
+  it('tool_in_later_wave entries name the issue that ships the tool', () => {
+    // Not a parking lot: an entry without the shipping wave's issue would be a
+    // gap under another name, escaping FROZEN_GAPS.
+    const bad = Object.entries(MCP_COVERAGE)
+      .filter(([, e]) => 'exempt' in e && e.exempt === 'tool_in_later_wave' && !/#\d+/.test(e.note ?? ''))
+      .map(([k]) => k);
     expect(bad).toEqual([]);
   });
   it('gap entries are frozen: none outside FROZEN_GAPS, and FROZEN_GAPS has no stale entry', () => {
@@ -162,4 +82,15 @@ describe('MCP_COVERAGE (route module → tool surface)', () => {
     expect((MCP_COVERAGE['discovery.ts'] as { tools: string[] }).tools).toEqual(expect.arrayContaining(['list_network_assets', 'get_network_asset', 'network_discovery']));
     expect(aiTools.size).toBeGreaterThan(150);
   });
+  it('the W04 flow tools cover the flows route module', () => {
+    expect((MCP_COVERAGE['flows.ts'] as { tools: string[] }).tools).toEqual(
+      expect.arrayContaining(['list_flows', 'get_flow', 'run_flow', 'list_flow_runs', 'get_flow_run', 'cancel_flow_run']),
+    );
+  });
+});
+
+
+it('W15 burns down both Pax8 route gaps with the PR A surface', () => {
+  expect(MCP_COVERAGE['pax8.ts']).toEqual({ tools: ['get_pax8_status', 'manage_pax8_subscriptions'] });
+  expect(MCP_COVERAGE['pax8Orders.ts']).toEqual({ tools: ['manage_pax8_orders', 'search_pax8_products', 'manage_pax8_subscriptions'] });
 });

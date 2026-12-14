@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { deleteDeviceCascade, type DeviceDeletionTx } from './deviceDeletion';
 
@@ -9,6 +11,17 @@ const sentry = { captureMessage: vi.fn() };
 vi.mock('./sentry', () => ({
   captureMessage: (...a: unknown[]) => sentry.captureMessage(...a),
 }));
+
+// The fix-memory side of the cascade (#7278) is unit-tested in
+// fixMemory/store.test.ts; here it only has to run in THIS transaction, at the
+// right point. The stand-in records a marker statement through the same tx.
+const fixMemoryStore = vi.hoisted(() => ({
+  deleteDeviceFixOutcomes: vi.fn(async (tx: { execute(q: unknown): Promise<unknown> }, deviceId: string) => {
+    await tx.execute(`__FIX_OUTCOMES_DELETE_AND_STALE_MARK__:${deviceId}`);
+    return { deleted: 0, identitiesMarked: 0 };
+  }),
+}));
+vi.mock('./fixMemory/store', () => fixMemoryStore);
 
 /**
  * Captures the SQL this cascade issues, in order, so the lock-ordering
@@ -47,6 +60,7 @@ function captureTx(lockedRowCount = 1) {
     execute: vi.fn().mockImplementation((query: unknown) => {
       const text = JSON.stringify(query);
       statements.push(text);
+      if (text.includes('FROM device_network_isolations')) return Promise.resolve([]);
       if (text.includes('SELECT component_key FROM device_hardware_components')) {
         return Promise.resolve([]);
       }
@@ -61,7 +75,7 @@ function captureTx(lockedRowCount = 1) {
         Object.defineProperty(row, 'count', { value: 1, enumerable: false });
         return Promise.resolve(row);
       }
-      return Promise.resolve(undefined);
+      return Promise.resolve(pgResult(0));
     }),
     delete: vi.fn().mockImplementation(() => {
       statements.push('__DELETE_DEVICES_ROW__');
@@ -84,6 +98,20 @@ describe('deleteDeviceCascade lock ordering', () => {
       statements.indexOf(matches[0]!),
     );
   });
+  it("removes only the device's own device-level config policy assignments, before the device row (#12293)", async () => {
+    const { tx, statements } = captureTx();
+    await deleteDeviceCascade(tx, 'device-1');
+    const matches = statements.filter((s) => s.includes('config_policy_assignments'));
+    expect(matches).toHaveLength(1);
+    const statement = matches[0]!;
+    expect(statement).toContain('DELETE FROM config_policy_assignments');
+    // Scoped to the device level: a group, site or org row must never match.
+    expect(statement).toContain("level = 'device' AND target_id = ");
+    expect(statement).toContain('"device-1"');
+    expect(statements.findIndex((s) => s.includes('FOR UPDATE'))).toBeLessThan(statements.indexOf(statement));
+    expect(statements.indexOf(statement)).toBeLessThan(statements.indexOf('__DELETE_DEVICES_ROW__'));
+  });
+
   it('locks the devices row BEFORE touching any child table (40P01, cf. #3739)', async () => {
     // FK constraints force children-before-parent for the DELETEs, so the
     // order cannot be inverted to match the rest of the codebase. Every other
@@ -130,11 +158,22 @@ describe('deleteDeviceCascade lock ordering', () => {
     expect(statements.filter(statement => statement.includes('breeze_detach_topology_inventory_binding'))).toHaveLength(1);
     expect(statements[detach]).toContain("'device', d.id, d.org_id, d.site_id");
     expect(statements[detach]).toContain('FROM devices d WHERE d.id = ');
-    const assetDetach = statements.findIndex(statement => statement.includes('UPDATE') && statement.includes('discovered_assets') && statement.includes('linked_device_id'));
+    const assetDetach = statements.findIndex(statement => statement.includes('UPDATE') && statement.includes('discovered_assets') && statement.includes('linked_device_id') && !statement.includes('FOR UPDATE'));
     expect(assetDetach).toBeGreaterThan(2);
     expect(detach).toBeGreaterThan(assetDetach);
     const bindingDelete = statements.findIndex(statement => statement.includes('DELETE FROM') && statement.includes('topology_node_bindings'));
     expect(bindingDelete).toBeGreaterThan(detach); // Required registry entry remains as a no-op.
+  });
+
+  it('locks the discovered assets linking the device in ascending id, after the device and before the detach', async () => {
+    const { tx, statements } = captureTx();
+    await deleteDeviceCascade(tx, 'device-1');
+    const lock = statements.findIndex((s) => s.includes('SELECT id FROM discovered_assets WHERE linked_device_id = ')
+      && s.includes(' ORDER BY id FOR UPDATE'));
+    const detach = statements.findIndex((s) => s.includes('UPDATE') && s.includes('discovered_assets') && s.includes('linked_device_id')
+      && !s.includes('FOR UPDATE'));
+    expect(lock).toBeGreaterThan(1); // the device lock is statement 1
+    expect(detach).toBeGreaterThan(lock);
   });
 
   it('restores the caller lock_timeout immediately after taking the lock', async () => {
@@ -175,6 +214,7 @@ describe('deleteDeviceCascade lock ordering', () => {
       execute: vi.fn().mockImplementation((query: unknown) => {
         const text = JSON.stringify(query);
         statements.push(text);
+        if (text.includes('FROM device_network_isolations')) return Promise.resolve([]);
         if (text.includes('SELECT component_key FROM device_hardware_components')) {
           return Promise.resolve([]);
         }
@@ -189,6 +229,9 @@ describe('deleteDeviceCascade lock ordering', () => {
         if (text.includes('pg_settings')) {
           return Promise.resolve({ unexpected: 'shape' });
         }
+        if (text.includes('UPDATE alerts SET device_id = NULL')) {
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }
         // Other statements stay in a readable node-postgres shape: the point
         // here is one undecodable prior value, not a broken driver.
         return Promise.resolve({ rows: [{ id: 'device-1' }], rowCount: 1 });
@@ -200,13 +243,14 @@ describe('deleteDeviceCascade lock ordering', () => {
     };
 
     sentry.captureMessage.mockClear();
-    await expect(deleteDeviceCascade(tx, 'device-1')).resolves.toEqual({ removedTopologyAlerts: 0 });
+    await expect(deleteDeviceCascade(tx, 'device-1')).resolves.toEqual({ detachedTopologyAlerts: 0 });
 
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
     expect(String(sentry.captureMessage.mock.calls[0]?.[0])).toContain('lock_timeout');
-    // The bound WAS applied (it rides on the same statement), so exactly one
-    // set_config was issued and none afterwards to undo it.
-    expect(statements.filter((t) => t.includes('set_config') && t.includes('lock_timeout')).length).toBe(1);
+    // The bound WAS applied (it rides on the same statement), so each bounded
+    // window (the parent-row lock and the fix-memory step, #7278) issued its one
+    // tightening set_config and none afterwards to undo it.
+    expect(statements.filter((t) => t.includes('set_config') && t.includes('lock_timeout')).length).toBe(2);
     expect(statements[0]).toContain('pg_settings');
     expect(statements.some((t) => t.includes('FOR UPDATE'))).toBe(true);
     expect(statements).toContain('__DELETE_DEVICES_ROW__');
@@ -222,6 +266,7 @@ describe('deleteDeviceCascade lock ordering', () => {
       execute: vi.fn().mockImplementation((query: unknown) => {
         const text = JSON.stringify(query);
         statements.push(text);
+        if (text.includes('FROM device_network_isolations')) return Promise.resolve([]);
         if (text.includes('SELECT component_key FROM device_hardware_components')) {
           return Promise.resolve([]);
         }
@@ -243,8 +288,9 @@ describe('deleteDeviceCascade lock ordering', () => {
     await deleteDeviceCascade(tx, 'device-1');
 
     // The SQL CASE keeps the caller's 500ms, and because nothing changed there
-    // is no restore statement afterwards — one set_config total, not two.
-    expect(statements.filter((t) => t.includes('set_config') && t.includes('lock_timeout')).length).toBe(1);
+    // is no restore statement afterwards — one set_config per bounded window
+    // (the parent-row lock and the fix-memory step, #7278), no restores.
+    expect(statements.filter((t) => t.includes('set_config') && t.includes('lock_timeout')).length).toBe(2);
 
     // Assert the CONDITIONAL is actually in the generated SQL. The mock returns
     // prior_ms=500 whatever it is handed, so a count of set_config calls proves
@@ -274,9 +320,42 @@ describe('deleteDeviceCascade lock ordering', () => {
     // must be applied — then restored to the caller's ORIGINAL value, not to a
     // hard-coded default.
     const sets = statements.filter((t) => t.includes('set_config') && t.includes('lock_timeout'));
-    expect(sets.length).toBe(2);
+    // Two bounded windows, each tightened then restored: the parent-row lock
+    // and the fix-memory identity locks (#7278).
+    expect(sets.length).toBe(4);
     expect(sets[0]).toContain('3000');
     expect(sets[1]).toContain('7000ms');
+    expect(sets[2]).toContain('3000');
+    expect(sets[3]).toContain('7000ms');
+  });
+
+  it('deletes fix_outcomes through the fix-memory store, which stale-marks their aggregates, before the generic child deletes (#7278)', async () => {
+    const { tx, statements } = captureTx();
+    await deleteDeviceCascade(tx, 'device-1');
+    expect(fixMemoryStore.deleteDeviceFixOutcomes).toHaveBeenCalledWith(tx, 'device-1');
+    const marker = statements.indexOf('"__FIX_OUTCOMES_DELETE_AND_STALE_MARK__:device-1"');
+    expect(marker).toBeGreaterThan(statements.findIndex((s) => s.includes('FOR UPDATE')));
+    // A bare DELETE would drop the proof without marking fix_memory stale; the
+    // generic loop's statement must come after (and find nothing left).
+    const generic = statements.findIndex((s) => s.includes('DELETE FROM') && s.includes('"fix_outcomes"'));
+    expect(generic === -1 || generic > marker).toBe(true);
+    expect(marker).toBeLessThan(statements.indexOf('__DELETE_DEVICES_ROW__'));
+  });
+
+  it('bounds the fix-memory identity-lock wait with lock_timeout and restores the caller value right after (#7278 review)', async () => {
+    // The identity locks can queue behind a whole-partner rebuild while this
+    // transaction holds the devices row; unbounded, that pins the connection
+    // and every writer of the row. Bounded, it fails fast with a retryable 55P03.
+    const { tx, statements } = captureTx();
+    await deleteDeviceCascade(tx, 'device-1');
+    const marker = statements.indexOf('"__FIX_OUTCOMES_DELETE_AND_STALE_MARK__:device-1"');
+    const tightens = statements.map((s, i) => (s.includes('pg_settings') ? i : -1)).filter((i) => i >= 0);
+    expect(tightens).toHaveLength(2); // the parent-row lock, then the fix-memory step
+    expect(tightens[1]!).toBeLessThan(marker);
+    expect(tightens[1]!).toBeGreaterThan(statements.findIndex((s) => s.includes('FOR UPDATE')));
+    const restore = statements[marker + 1]!;
+    expect(restore).toContain("set_config('lock_timeout'");
+    expect(restore).toContain('7000ms');
   });
 
   it('deletes the devices row last, after the child tables', async () => {
@@ -384,7 +463,7 @@ describe('deleteDeviceCascade link detach (#3952)', () => {
   /** The UPDATE this cascade issues for one linked_device_id table. */
   function detachStatementFor(statements: string[], table: string): string {
     const match = statements.filter(
-      (s) => s.includes(table) && s.includes('linked_device_id')
+      (s) => s.includes(table) && s.includes('linked_device_id') && !s.includes('FOR UPDATE')
     );
     // Exactly one, or the assertions below could be reading the wrong statement.
     expect(match, `expected one detach UPDATE for ${table}`).toHaveLength(1);
@@ -498,7 +577,7 @@ describe('deleteDeviceCascade when the parent lock is not acquired', () => {
     sentry.captureMessage.mockClear();
     const { tx, statements } = captureTx(0);
 
-    await expect(deleteDeviceCascade(tx, 'device-gone')).resolves.toEqual({ removedTopologyAlerts: 0 });
+    await expect(deleteDeviceCascade(tx, 'device-gone')).resolves.toEqual({ detachedTopologyAlerts: 0 });
 
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
     expect(String(sentry.captureMessage.mock.calls[0]?.[0])).toContain('without holding');
@@ -513,5 +592,61 @@ describe('deleteDeviceCascade when the parent lock is not acquired', () => {
     await deleteDeviceCascade(tx, 'device-1');
 
     expect(sentry.captureMessage).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('deleteDeviceCascade topology alert history (#7269)', () => {
+  it('detaches topology alerts before deleting device-owned alert children and returns the count', async () => {
+    const { tx } = captureTx();
+    const execute = tx.execute;
+    const queries: { sql: string; params: unknown[] }[] = [];
+    tx.execute = vi.fn(async (query: unknown) => {
+      if (typeof query !== 'string') {
+        const compiled = new PgDialect().sqlToQuery(query as SQL);
+        queries.push(compiled);
+        if (compiled.sql.startsWith('UPDATE alerts SET device_id = NULL')) return pgResult(2);
+      }
+      return execute(query);
+    });
+
+    await expect(deleteDeviceCascade(tx, 'device-1')).resolves.toEqual({ detachedTopologyAlerts: 2 });
+
+    const detach = queries.findIndex(q => q.sql.startsWith('UPDATE alerts SET device_id = NULL'));
+    expect(detach).toBeGreaterThan(queries.findIndex(q => q.sql.includes('FOR UPDATE')));
+    expect(queries[detach]).toMatchObject({
+      sql: "UPDATE alerts SET device_id = NULL WHERE owner_kind = 'topology_site' AND device_id = $1::uuid RETURNING id",
+      params: ['device-1'],
+    });
+    // The generic alerts delete must also follow the detach, or the topology rows would go with the device.
+    const alertsDelete = queries.findIndex(q => q.sql.startsWith('DELETE FROM "alerts" WHERE device_id ='));
+    expect(alertsDelete).toBeGreaterThan(detach);
+    for (const table of ['alert_notifications', 'alert_correlations', 'psa_ticket_mappings']) {
+      const childDelete = queries.findIndex(q => q.sql.startsWith(`DELETE FROM ${table}`));
+      expect(childDelete, table).toBeGreaterThan(detach);
+      expect(queries[childDelete]?.sql, table).toContain("owner_kind = 'device'");
+    }
+    expect(queries.some(q => q.sql.startsWith('DELETE FROM alerts'))).toBe(false);
+    expect(queries.some(q => q.sql.startsWith('DELETE FROM "alerts" WHERE device_id ='))).toBe(true);
+  });
+
+  it('detaches the device pointer on preserved PSA mappings before either device delete sweep', async () => {
+    const { tx } = captureTx();
+    const execute = tx.execute;
+    const queries: { sql: string; params: unknown[] }[] = [];
+    tx.execute = vi.fn(async (query: unknown) => {
+      if (typeof query !== 'string') queries.push(new PgDialect().sqlToQuery(query as SQL));
+      return execute(query);
+    });
+    await deleteDeviceCascade(tx, 'device-1');
+
+    const detach = queries.findIndex(q => q.sql.startsWith('UPDATE psa_ticket_mappings SET device_id = NULL'));
+    expect(detach).toBeGreaterThan(queries.findIndex(q => q.sql.includes('FOR UPDATE')));
+    expect(queries[detach]?.sql).toContain("owner_kind = 'topology_site'");
+    expect(queries[detach]?.sql).toContain('WHERE device_id =');
+    expect(queries[detach]?.params).toContain('device-1');
+    const deletes = queries.map((q, i) => /DELETE FROM "?psa_ticket_mappings/.test(q.sql) ? i : -1).filter(i => i >= 0);
+    expect(deletes).toHaveLength(2);
+    for (const index of deletes) expect(index).toBeGreaterThan(detach);
   });
 });

@@ -19,6 +19,7 @@ import { sendCommandToAgent, type AgentCommand } from './agentWs';
 import { PERMISSIONS } from '../services/permissions';
 import { canAccessDeviceSite, resolvePrincipalSitePermissions, type DeviceSitePermissions } from '../services/deviceSiteAccess';
 import { writeAuditEvent } from '../services/auditEvents';
+import { DEFAULT_PATCH_REPORT_STORAGE_PATH } from '../services/patchReportFiles';
 import { PARKED_DEVICE_REFUSAL } from '../middleware/agentAuthParked';
 import {
   isParkedDevice,
@@ -26,6 +27,7 @@ import {
   PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE,
 } from '../services/unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
+import { findUnresolvedIsolations } from '../services/networkIsolation/lifecycle';
 
 // #6621: staged uploads must never live under os.tmpdir() — the container's
 // /tmp is a small tmpfs shared with tsx's compile cache, so a ~34 MB Windows
@@ -35,7 +37,7 @@ import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 function resolveWorkDir(): string {
   const override = process.env.DEV_PUSH_WORK_DIR?.trim();
   if (override) return override;
-  const patchReportPath = process.env.PATCH_REPORT_STORAGE_PATH || './data/patch-reports';
+  const patchReportPath = process.env.PATCH_REPORT_STORAGE_PATH || DEFAULT_PATCH_REPORT_STORAGE_PATH;
   return join(dirname(patchReportPath), 'dev-push');
 }
 
@@ -273,6 +275,16 @@ devPushRoutes.post('/push', bodyLimit({ maxSize: 150 * 1024 * 1024, onError: (c)
     );
   }
 
+  // #10919: this route sends dev_update straight down the agent socket, so the
+  // claim-time upgrade floor never sees it. Its binary is caller-supplied and
+  // self-checksummed and its version label proves nothing, so while the device
+  // has an unresolved isolation episode no agent binary is pushed at all (helper
+  // binaries cannot replace the agent that must release the rules). Read in the
+  // request's own context, which is what just made the device visible.
+  if (component === 'agent' && (await findUnresolvedIsolations(db, { deviceId: device.id })).length > 0) {
+    return c.json({ error: 'Release network isolation first', code: 'isolation_unresolved' }, 409);
+  }
+
   // Stage the binary under the work dir (never os.tmpdir()).
   const workDir = resolveWorkDir();
   await mkdir(workDir, { recursive: true });
@@ -332,6 +344,13 @@ devPushRoutes.post('/push', bodyLimit({ maxSize: 150 * 1024 * 1024, onError: (c)
     return c.json({ error: 'PUBLIC_API_URL or BREEZE_SERVER must be set for dev push' }, 500);
   }
   const downloadUrl = `${downloadBaseUrl}/api/v1/dev/push/download/${downloadToken}`;
+
+  // Re-checked just before the send: an isolation started while the binary was
+  // uploading must still stop it. The window left is the send itself.
+  if (component === 'agent' && (await findUnresolvedIsolations(db, { deviceId: device.id })).length > 0) {
+    cleanupDownload(downloadToken);
+    return c.json({ error: 'Release network isolation first', code: 'isolation_unresolved' }, 409);
+  }
 
   // Send dev_update command to agent via WebSocket
   const commandId = `dev-push-${downloadToken}`;

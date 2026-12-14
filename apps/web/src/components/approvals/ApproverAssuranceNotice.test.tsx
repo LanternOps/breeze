@@ -1,13 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getPolicyMock, orgState } = vi.hoisted(() => ({
+const { getPolicyMock, listDevicesMock, orgState } = vi.hoisted(() => ({
   getPolicyMock: vi.fn(),
+  listDevicesMock: vi.fn(),
   orgState: { currentOrgId: 'org-1' as string | null },
 }));
 
 vi.mock('../../stores/authenticatorPolicy', () => ({
   getAuthenticatorPolicyState: getPolicyMock,
+}));
+vi.mock('../../stores/authenticator', () => ({
+  listApproverDevices: listDevicesMock,
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: () => orgState,
@@ -32,10 +36,31 @@ function state(defaultNotice: 'upcoming' | 'active' | null) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  listDevicesMock.mockResolvedValue([]);
   orgState.currentOrgId = 'org-1';
 });
 
 describe('ApproverAssuranceNotice', () => {
+  it('hides once the viewer has an approver device', async () => {
+    getPolicyMock.mockResolvedValue(state('active'));
+    listDevicesMock.mockResolvedValue([{ id: 'd1' }]);
+    render(<ApproverAssuranceNotice />);
+    const { container } = render(<ApproverAssuranceNotice />);
+    const seen: boolean[] = [];
+    new MutationObserver(() => seen.push(Boolean(container.querySelector('[data-testid="approver-assurance-default-notice"]')))).observe(container, { childList: true, subtree: true });
+    await waitFor(() => expect(listDevicesMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(seen).not.toContain(true);
+    expect(screen.queryByTestId('approver-assurance-default-notice')).toBeNull();
+  });
+
+  it('keeps the notice when the device lookup fails', async () => {
+    getPolicyMock.mockResolvedValue(state('active'));
+    listDevicesMock.mockRejectedValue(new Error('boom'));
+    render(<ApproverAssuranceNotice />);
+    expect(await screen.findByTestId('approver-assurance-default-notice')).toBeTruthy();
+  });
+
   it('before the platform date: says when default enforcement starts and links to the setting and device registration', async () => {
     getPolicyMock.mockResolvedValue(state('upcoming'));
     render(<ApproverAssuranceNotice />);

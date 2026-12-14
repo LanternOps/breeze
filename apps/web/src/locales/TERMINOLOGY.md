@@ -21,6 +21,20 @@ template variables (`{{name}}`), and code values remain unchanged.
 | agreement template (legal doc attached to a quote) | modelo de acordo | plantilla de acuerdo | modèle de convention | modèle d'entente | Vereinbarungsvorlage | modello di accordo |
 | signed agreement (frozen, customer-signed instance) | acordo assinado | acuerdo firmado | convention signée | entente signée | unterzeichnete Vereinbarung | accordo firmato |
 | smoke test | teste de verificação | prueba de verificación | test de vérification | test de vérification | Smoke-Test | smoke test |
+| recipe (an AI Operator workflow in the Recipe Library) | receita | receta | recette | recette | Rezept | ricetta |
+| checklist item (ticket checklist) | item do checklist | elemento de la lista de verificación | élément de la liste de contrôle | élément de la liste de vérification | Checklisten-Punkt | voce della checklist |
+| onboarding (bringing a new person's accounts online) | admissão | alta | intégration | intégration | Onboarding | inserimento |
+| temporary password | senha temporária | contraseña temporal | mot de passe temporaire | mot de passe temporaire | temporäres Passwort | password temporanea |
+| organizational unit (Google Workspace OU) | unidade organizacional | unidad organizativa | unité d'organisation | unité organisationnelle | Organisationseinheit | unità organizzativa |
+| licence seat | assento de licença | puesto de licencia | siège de licence | siège de licence | Lizenzplatz | posto licenza |
+| Threats (the malware and threat detections page) | Ameaças | Amenazas | Menaces | Menaces | Bedrohungen | Minacce |
+| AI governance (page for tool tiers, guardrails, approval history) | Governança de IA | Gobernanza de IA | Gouvernance de l'IA | Gouvernance de l'IA | KI-Governance | Governance dell'IA |
+| Security Response (the incident workflow) | Resposta de segurança | Respuesta de seguridad | Réponse de sécurité | Réponse de sécurité | Sicherheitsreaktion | Risposta di sicurezza |
+| Change Requests (Service Desk ticket type) | Solicitações de mudança | Solicitudes de cambio | Demandes de changement | Demandes de changement | Änderungsanfragen | Richieste di modifica |
+| Network changes (Discovery tab) | Alterações de rede | Cambios de red | Changements réseau | Changements réseau | Netzwerkänderungen | Modifiche di rete |
+| Action approvals (AI actions and other high-impact requests) | Aprovações de ações | Aprobaciones de acciones | Approbations d'actions | Approbations d'actions | Aktionsfreigaben | Approvazioni di azioni |
+| Knowledge connector (file and email index extension) | Conector de conhecimento | Conector de conocimiento | Connecteur de connaissances | Connecteur de connaissances | Wissensconnector | Connettore di conoscenza |
+| Breeze Assist (the end-user app; brand name, never translated) | Breeze Assist | Breeze Assist | Breeze Assist | Breeze Assist | Breeze Assist | Breeze Assist |
 
 ## Context rules
 
@@ -42,6 +56,14 @@ template variables (`{{name}}`), and code values remain unchanged.
   Never translate both concepts with the same noun — telling them apart is the whole
   point of the vocabulary split. tr-TR is not in the table above: use
   `anlaşma şablonu` and `imzalı anlaşma`, keeping `sözleşme` for the billing contract.
-- `Invoice note` is the contract's free-text `terms` field, which is appended to the
+- `Invoice note` is the contract's free-text `terms` field, which is printed as the
   Notes block on generated invoices. Translate it as a note on an invoice, never as
   legal terms.
+- A contract's `Internal notes` (the `notes` field) are staff-only and never printed on
+  an invoice or shown to the customer (#9347). Translate "internal" as internal to the
+  MSP, never as "private to the customer".
+- `Recipe` (an AI Operator workflow in the Recipe Library) and `checklist item` (an item on a
+  ticket checklist) are listed in the table above. tr-TR is not in the table: use `tarif` for
+  recipe and `kontrol listesi öğesi` for checklist item.
+- `Onboarding` (bringing a new person's accounts online), `temporary password`, `organizational unit` (Google Workspace OU) and `licence seat` are listed in the table above. tr-TR is not in the table: use `işe giriş işlemleri` for onboarding, `geçici şifre` for temporary password, `kuruluş birimi` for organizational unit (Google's own term) and `lisans hakkı` for licence seat. Never translate onboarding with a word meaning hiring or recruiting.
+- `Threats`, `AI governance`, `Security Response`, `Change Requests`, `Network changes`, `Action approvals` and `Knowledge connector` are listed in the table above. tr-TR is not in the table: use `Tehditler`, `Yapay Zeka Yönetişimi`, `Güvenlik Müdahalesi`, `Değişiklik Talepleri`, `Ağ değişiklikleri`, `Eylem Onayları`. `Breeze Assist` is a product name and stays unchanged in every locale. `Security Response` is not the Service Desk `Incident` ticket type; never translate both with the same noun.

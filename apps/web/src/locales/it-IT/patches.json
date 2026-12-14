@@ -39,9 +39,10 @@
     },
     "confirm": {
       "title": "Conferma approvazione patch",
-      "selectedOrganization": "l'organizzazione selezionata",
-      "messageOne": "Approvare la patch su {{count}} dispositivo in {{org}}?",
-      "messageMany": "Approvare la patch su {{count}} dispositivi in {{org}}?"
+      "selectedRing": "(senza nome)",
+      "messageRingOne": "Approvare la patch su {{count}} dispositivo in tutte le organizzazioni nell'anello {{ring}}?",
+      "messageRingMany": "Approvare la patch su {{count}} dispositivi in tutte le organizzazioni nell'anello {{ring}}?",
+      "messagePartnerWide": "Approvare la patch per tutte le organizzazioni del tuo partner?"
     },
     "checkingAccess": "Verifica dell’accesso in corso..."
   },
@@ -72,7 +73,9 @@
       "queued": "Report di conformità {{reportId}} in coda. Preparazione del download...",
       "ready": "Il report di conformità {{reportId}} è pronto. Avvio del download...",
       "failed": "Report di conformità {{reportId}} non riuscito",
+      "expired": "Il report di conformità {{reportId}} è scaduto. Genera un nuovo report per scaricarlo.",
       "checkFailed": "Impossibile verificare lo stato del report",
+      "downloadFailed": "Impossibile scaricare il report di conformità {{reportId}}",
       "noReportId": "Il report è stato messo in coda, ma non è stato restituito alcun ID report"
     },
     "summary": {
@@ -81,14 +84,19 @@
       "pendingDevices": "{{count}} con patch in sospeso",
       "approved": "{{count}} approvate",
       "pendingApproval": "{{count}} in attesa di approvazione",
+      "failedInstalls_one": "{{count}} installazione non riuscita",
+      "failedInstalls_other": "{{count}} installazioni non riuscite",
       "critical": "{{count}} critiche",
-      "reboot": "{{count}} riavvii"
+      "reboot": "{{count}} riavvii",
+      "imagesNotChecked_one": "{{count}} immagine container non verificata",
+      "imagesNotChecked_other": "{{count}} immagini container non verificate"
     },
     "filters": {
       "allDevices": "Tutti i dispositivi ({{count}})",
       "statusFilterLabel": "Filtra per stato di conformità",
       "pendingPatches": "Patch in sospeso ({{count}})",
       "critical": "Critiche ({{count}})",
+      "failed": "Installazioni non riuscite ({{count}})",
       "pendingReboot": "Riavvio in sospeso ({{count}})",
       "thirdPartyPending": "Terze parti in sospeso ({{count}})",
       "compliant": "Conformi ({{count}})"
@@ -107,6 +115,8 @@
       "approvedTitle": "Patch in sospeso approvate per l'installazione",
       "pendingApproval": "In attesa di approvazione",
       "pendingApprovalTitle": "Patch in sospeso ancora in attesa di approvazione",
+      "failed": "Non riuscite",
+      "failedTitle": "Patch in sospeso il cui ultimo tentativo di installazione non è riuscito",
       "osPatches": "Patch OS",
       "osPatchesTitle": "Aggiornamenti in sospeso da Windows Update, Apple o gestori di pacchetti Linux",
       "thirdParty": "Terze parti",
@@ -151,6 +161,11 @@
       "messageOne": "{{action}} su {{count}} dispositivo in {{org}}?",
       "messageMany": "{{action}} su {{count}} dispositivi in {{org}}?",
       "messageMultiOrg": "{{action}} su {{count}} dispositivi in {{orgCount}} organizzazioni ({{orgNames}})?"
+    },
+    "pager": {
+      "range": "{{from}}–{{to}} di {{total}}",
+      "previous": "Pagina precedente",
+      "next": "Pagina successiva"
     }
   },
   "patchInstallHistory": {
@@ -251,7 +266,9 @@
       "moderate": "Moderata",
       "low": "Bassa",
       "unrated": "Non valutata",
-      "unratedNote": "Non verrà approvata automaticamente"
+      "unratedNote": "Non verrà approvata automaticamente",
+      "derivedNote": "Valutazione derivata",
+      "derivedTooltip": "Il fornitore non ha pubblicato una valutazione per questo aggiornamento. Questa gravità è stata derivata dalla classificazione e dal titolo."
     },
     "approval": {
       "pending": "In sospeso",
@@ -299,6 +316,7 @@
       "os": "OS",
       "release": "Rilascio",
       "approval": "Approvazione",
+      "devices": "Dispositivi",
       "actions": "Azioni"
     },
     "releaseUnknown": "Sconosciuta",
@@ -311,6 +329,23 @@
       "badgeDevices_other": "Installazione non riuscita su {{count}} dispositivi",
       "noReason": "Nessun motivo segnalato dall'agente",
       "failedAt": "Ultimo tentativo di installazione non riuscito: {{when}}"
+    },
+    "outstandingDevices": {
+      "badge_one": "{{count}} dispositivo",
+      "badge_other": "{{count}} dispositivi",
+      "none": "Nessun dispositivo nell’ambito ha ancora bisogno di questa patch",
+      "open": "Mostra i dispositivi che hanno ancora bisogno di {{title}}",
+      "heading": "Dispositivi che hanno ancora bisogno di {{title}}",
+      "loading": "Caricamento dei dispositivi…",
+      "error": "Impossibile caricare l’elenco dei dispositivi.",
+      "showing": "{{shown}} di {{total}} visualizzati",
+      "loadMore": "Carica altri",
+      "lastChecked": "Ultimo controllo: {{when}}"
+    },
+    "disambiguator": {
+      "version": "Versione del pacchetto {{version}}",
+      "id": "ID catalogo {{id}}",
+      "title": "Un’altra voce del catalogo ha lo stesso titolo. Ognuna viene approvata separatamente."
     }
   },
   "patchesPage": {
@@ -321,6 +356,7 @@
     "tabs": {
       "compliance": "Conformità",
       "patches": "Patch",
+      "vendorUpdates": "Aggiornamenti del produttore",
       "jobs": "Job",
       "updateRings": "Anelli di aggiornamento"
     },
@@ -351,7 +387,8 @@
       "createRing": "Impossibile creare l'anello di aggiornamento",
       "deleteRing": "Impossibile eliminare l'anello",
       "approveUnknown": "Stato di approvazione sconosciuto: non è stato possibile leggere la risposta del server. Aggiorna per verificare quali patch sono state approvate.",
-      "approveAbortedWithFailures": "{{message}} (Il server aveva inoltre rifiutato {{count}} patch in precedenza.)"
+      "approveAbortedWithFailures": "{{message}} (Il server aveva inoltre rifiutato {{count}} patch in precedenza.)",
+      "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla"
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",
@@ -381,10 +418,18 @@
       "createTitle": "Crea anello di aggiornamento"
     },
     "truncatedNotice": "Vengono mostrate {{shown}} patch su {{total}}. I filtri qui restringono solo ciò che è già caricato, quindi il resto non è raggiungibile da questa vista: usa l'API delle patch per consultare il catalogo completo.",
-    "shiftedNotice": "Vengono mostrate {{shown}} patch su {{total}}: il catalogo è cambiato durante il caricamento. Ricarica per vedere il resto."
+    "emptyRingSeverityNotice": "Nessun dispositivo in questo anello. La gravità segnalata dai dispositivi compare dopo l’assegnazione dei dispositivi, quindi fino ad allora la maggior parte delle patch risulta Non valutata.",
+    "shiftedNotice": "Vengono mostrate {{shown}} patch su {{total}}: il catalogo è cambiato durante il caricamento. Ricarica per vedere il resto.",
+    "ringDelete": {
+      "messageNone": "Nessun criterio usa questo anello. Le sue regole di approvazione e le impostazioni di pianificazione verranno eliminate e non potranno essere ripristinate.",
+      "title": "Eliminare {{name}}?",
+      "messageOne": "1 criterio smetterà di applicare le patch pianificate finché non sceglierai un altro anello.",
+      "messageMany": "{{count}} criteri smetteranno di applicare le patch pianificate finché non sceglierai un altro anello.",
+      "confirm": "Elimina anello"
+    }
   },
   "patchJobsList": {
-    "empty": "Nessun job di patch ancora. I job creati da criteri, anelli di aggiornamento o dall'assistente IA appariranno qui.",
+    "empty": "Nessun job di patch ancora. I job creati da criteri, anelli di aggiornamento o da Breeze AI appariranno qui.",
     "loading": "Caricamento dei job di patch...",
     "columns": {
       "name": "Job",
@@ -441,6 +486,16 @@
     "rebootRequired": "Richiesto",
     "rebootDone": "Completato",
     "rebootNotRequired": "—",
+    "skipReasons": {
+      "no_approved_patches": "Saltato: nessuno degli aggiornamenti in sospeso su questo dispositivo è approvato.",
+      "ring_deleted": "Annullato prima dell’invio: l’anello di aggiornamento è stato eliminato.",
+      "ring_disabled": "Annullato prima dell’invio: l’anello di aggiornamento è stato disattivato.",
+      "ring_unavailable": "Saltato: l’anello di aggiornamento è stato eliminato o disattivato prima dell’invio a questo dispositivo.",
+      "all_managed_by_vendor_updates": "Saltato: tutti gli aggiornamenti in sospeso su questo dispositivo sono gestiti dagli aggiornamenti del produttore, quindi non serve alcuna approvazione.",
+      "requested_patches_not_eligible": "Saltato: nessuno degli aggiornamenti selezionati per questo job può essere installato su questo dispositivo con il criterio di aggiornamento attuale.",
+      "invalid_patch_ids": "Saltato: l'elenco degli aggiornamenti selezionati per questo job non era valido, quindi non è stato installato nulla.",
+      "requested_patches_no_longer_eligible": "Annullato prima della consegna: almeno uno degli aggiornamenti selezionati per questo job non è più idoneo su questo dispositivo. Esegui di nuovo l’installazione per installare quelli ancora idonei."
+    },
     "errors": {
       "load": "Impossibile caricare il job di patch"
     }
@@ -460,6 +515,11 @@
     }
   },
   "updateRingForm": {
+    "discardChanges": {
+      "title": "Scartare le modifiche non salvate?",
+      "message": "Questo anello ha modifiche non salvate. Chiudendo l’editor verranno scartate.",
+      "confirm": "Scarta"
+    },
     "validation": {
       "selectCategory": "Seleziona una categoria",
       "selectSeverity": "Seleziona almeno una gravità per l'approvazione automatica.",
@@ -506,6 +566,23 @@
     "installEnforcement": {
       "title": "Applicazione installazione",
       "description": "Quanto tempo hanno i dispositivi per installare le patch approvate e per quanto tempo un utente può rimandare il riavvio. Il comportamento di riavvio è configurato per criterio nella scheda Patch."
+    },
+    "featureUpdates": {
+      "title": "Aggiornamenti delle funzionalità di Windows",
+      "description": "Se i dispositivi di questo anello ricevono le versioni delle funzionalità di Windows (ad esempio 25H2). Breeze le installa solo tramite le regole di approvazione seguenti; aggiungi un override Aggiornamenti funzionalità per approvarle automaticamente.",
+      "windowsOnly": "Queste impostazioni si applicano a Windows. Gli aggiornamenti di versione principale di macOS richiedono sempre l'approvazione manuale.",
+      "modeBlock": "Blocca",
+      "modeAllow": "Consenti la versione più recente",
+      "modePin": "Blocca su una versione",
+      "productLabel": "Versione di Windows",
+      "productWindows11": "Windows 11",
+      "productWindows10": "Windows 10",
+      "releaseLabel": "Versione",
+      "releasePlaceholder": "25H2",
+      "pinNote": "Windows Update su ciascun dispositivo viene impostato per puntare a questa versione (criterio versione di destinazione di Windows Update for Business). A meno che l'impostazione del criterio \"Breeze è l'unica origine di Windows Update\" sia attiva, Windows può scaricare e installare la versione secondo la propria pianificazione, al di fuori dell'approvazione di Breeze.",
+      "validation": {
+        "release": "Inserisci una versione come 25H2."
+      }
     },
     "approvalPolicy": {
       "title": "Criterio di approvazione",
@@ -562,7 +639,84 @@
     "badges": {
       "manual": "Manuale",
       "os": "SO: {{severities}}",
-      "thirdParty": "App di terze parti"
+      "thirdParty": "App di terze parti",
+      "appRules_one": "{{count}} regola app",
+      "appRules_other": "{{count}} regole app",
+      "featureUpdatesNewest": "Aggiornamenti funzionalità: più recente",
+      "featureUpdatesPinned": "Aggiornamenti funzionalità: {{release}}"
     }
+  },
+  "ringAppRules": {
+    "applicationRules": "Regole applicazioni",
+    "blockSpecificApplicationsFromAutomatedPatchingOr": "Blocca applicazioni specifiche dalla gestione automatica delle patch oppure fissale a una versione massima.",
+    "blocked": "Bloccata",
+    "pinned": "Bloccata a versione",
+    "maxVersion": "Versione massima",
+    "pinnedApplicationsNeedAVersion": "Le applicazioni bloccate a versione richiedono una versione.",
+    "addApplication": "Aggiungi applicazione",
+    "searchCatalogAndDetectedApplications": "Cerca nel catalogo e tra le applicazioni rilevate...",
+    "searching": "Ricerca in corso...",
+    "catalog": "catalogo",
+    "couldnTLoadApplicationsYouCanStill": "Impossibile caricare le applicazioni: puoi comunque aggiungerle sotto tramite ID pacchetto.",
+    "noMatches": "Nessuna corrispondenza.",
+    "orEnterAPackageIDManually": "Oppure inserisci manualmente un ID pacchetto",
+    "removeRuleFor": "Rimuovi regola per {{application}}",
+    "scopeNote": "Queste regole si applicano a ogni dispositivo il cui criterio di configurazione è collegato a questo anello.",
+    "linuxPackage": "Pacchetto Linux",
+    "appPackage": "Pacchetto app",
+    "manualRuleType": "Tipo di regola",
+    "linuxPinHint": "Inserisci la versione completa dall’elenco delle patch, inclusa l’eventuale epoch (es. 5:24.0.7-1)."
+  },
+  "patchDetails": {
+    "unknown": "Sconosciuto",
+    "source": "Origine",
+    "packageId": "KB / ID pacchetto",
+    "severity": "Gravità",
+    "releaseDate": "Data di rilascio",
+    "firstSeen": "Prima rilevazione nel catalogo",
+    "rings": {
+      "title": "Anelli di aggiornamento",
+      "note": "Quando ogni anello approva automaticamente questa patch (regola a livello di anello; le eccezioni per categoria non sono mostrate).",
+      "none": "Nessun anello di aggiornamento configurato.",
+      "manual": "Nessuna approvazione automatica — richiede approvazione manuale",
+      "immediate": "Approvata automaticamente subito",
+      "needsDate": "In attesa — nessuna data di rilascio per avviare la finestra di {{count}} giorni",
+      "autoApproves": "Approvata automaticamente il {{date}}",
+      "hold_one": "Ritardo di {{count}} giorno",
+      "hold_other": "Ritardo di {{count}} giorni"
+    }
+  },
+  "vendorUpdates": {
+    "description": "Lo strumento di aggiornamento di ciascun produttore, mantenuto in esecuzione con una pianificazione tramite un criterio di configurazione. I dispositivi che nessun criterio di questo tipo raggiunge risultano Non gestiti.",
+    "loadError": "Impossibile caricare gli aggiornamenti del produttore.",
+    "retry": "Riprova",
+    "pickOrganization": "Seleziona un’organizzazione per vedere i suoi aggiornamenti del produttore.",
+    "loading": "Caricamento degli aggiornamenti del produttore",
+    "empty": "Nessun dispositivo corrisponde a questo filtro.",
+    "vendorFilter": "Produttore",
+    "allVendors": "Tutti i produttori",
+    "state": {
+      "upToDate": "Aggiornato",
+      "overdue": "In ritardo",
+      "failing": "In errore",
+      "notSupported": "Non supportato",
+      "notManaged": "Non gestito",
+      "waitingForReboot": "In attesa del riavvio",
+      "rebootOverdue": "Riavvio in ritardo"
+    },
+    "columns": {
+      "device": "Dispositivo",
+      "organization": "Organizzazione",
+      "site": "Sede",
+      "vendor": "Produttore",
+      "state": "Stato",
+      "lastRun": "Ultima esecuzione",
+      "lastSuccess": "Ultimo successo"
+    },
+    "never": "Mai",
+    "scheduleNotHandedBack": "Breeze non è riuscito a restituire la pianificazione dello strumento del produttore",
+    "range": "{{from}}–{{to}} di {{total}}",
+    "previous": "Precedente",
+    "next": "Avanti"
   }
 }

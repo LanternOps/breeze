@@ -1,15 +1,16 @@
 import { defineMiddleware } from 'astro:middleware';
 import { randomBytes } from 'node:crypto';
-import { hasPortalSessionCookie } from './lib/session';
+import { hasPortalSessionCookie, redirectToLoginAfter401 } from './lib/session';
+import { rememberSsrClientPeer } from './lib/ssrClient';
 import { isOutsideBase, stripBase, withBase } from './lib/basePath';
-import { buildFallbackCspDirectives, resolvePortalCspHeader } from './lib/csp';
+import { buildFallbackCspDirectives, resolvePortalCspHeader, withFrameAncestors } from './lib/csp';
 import { prefixDevAssetUrls, shouldPrefixDevAssetUrls } from './lib/devAssetBase';
 import { loadPortalBrandingWithStatus } from './lib/server';
 import { resolveAuthenticatedLanding } from './lib/landing';
 import { isProtectedPath, requiresAccountStatusGuard } from './lib/protectedPaths';
 import { redirectToAccountDisabled } from './lib/accountStatus';
 
-const authOnlyPaths = new Set(['/login', '/forgot-password']);
+const authOnlyPaths = new Set(['/login', '/forgot-password', '/request-access']);
 
 /** Build `/login?next=<path>` so an emailed deep link survives the auth wall. */
 function loginWithNext(pathname: string, search: string): string {
@@ -27,6 +28,14 @@ function loginWithNext(pathname: string, search: string): string {
 async function authenticatedLanding(request: Request): Promise<'/dashboard' | '/quotes' | '/account-disabled'> {
   const { branding, accountDisabled } = await loadPortalBrandingWithStatus(request);
   return resolveAuthenticatedLanding({ accountDisabled, branding });
+}
+
+function readClientAddress(context: { clientAddress?: string }): string | undefined {
+  try {
+    return context.clientAddress;
+  } catch {
+    return undefined;
+  }
 }
 
 /** True for env flags set to `1`/`true`. Mirrors apps/web/src/middleware.ts. */
@@ -54,6 +63,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (isOutsideBase(rawPathname)) {
     return new Response('Not Found', { status: 404 });
   }
+
+  // Record the socket peer before any API call, so the server-side calls made
+  // for this request carry the end client (lib/ssrClient.ts). Astro throws when
+  // the adapter has no client address; the calls then simply carry none.
+  rememberSsrClientPeer(context.request, readClientAddress(context));
 
   // context.url.pathname includes the configured base (e.g. /portal/login); strip it
   // so the route checks below stay base-agnostic, and re-apply withBase on redirect.
@@ -97,14 +111,26 @@ export const onRequest = defineMiddleware(async (context, next) => {
     // "Account disabled" during a branding blip, which is the worse lie.
     // middleware.test.ts locks both halves of that choice in.
     if (requiresAccountStatusGuard(pathname)) {
-      const { accountDisabled } = await loadPortalBrandingWithStatus(context.request);
+      const { accountDisabled, sessionRejected } = await loadPortalBrandingWithStatus(context.request);
       if (accountDisabled) {
         return redirectToAccountDisabled(context);
+      }
+      // The API already refused this cookie as a session. Every page would get
+      // the same 401 on its own calls and then redirect here anyway, so stop
+      // now: one refused cookie costs one round of API calls, not one per call
+      // the page makes.
+      if (sessionRejected) {
+        return redirectToLoginAfter401(context);
       }
     }
   }
 
-  if (hasSession && authOnlyPaths.has(pathname)) {
+  // The Microsoft sign-in callback (W4 #11381, D3) sets the session cookie and
+  // lands here on /login?sso=signed_in. That page must render: its island reads
+  // the `next` path kept in sessionStorage (which the server cannot see) and
+  // navigates there through safeNextPath. Every other signed-in /login bounces.
+  const oidcSignedInLanding = pathname === '/login' && context.url.searchParams.get('sso') === 'signed_in';
+  if (hasSession && authOnlyPaths.has(pathname) && !oidcSignedInLanding) {
     return context.redirect(
       withBase(await authenticatedLanding(context.request)),
       302
@@ -129,22 +155,77 @@ export const onRequest = defineMiddleware(async (context, next) => {
     fallback: buildFallbackCspDirectives({ isDev }),
     styleNonce: context.locals.cspNonce
   });
+  // Trust Center W03a: the embed card is the ONE framable surface. Only a loaded 200 whose page set a non-empty
+  // live allowlist gets `frame-ancestors <origins>`, and X-Frame-Options is dropped only when that enforced CSP was
+  // actually emitted — in dev without CSP_STRICT_DEV the CSP is deleted, and dropping XFO there would leave the card
+  // with no framing control at all (quorum A4). Every other case keeps 'none' + DENY.
+  const isEmbed = pathname.startsWith('/trust/embed/');
+  const embedOrigins = isEmbed && response.status === 200 ? (context.locals.trustEmbedOrigins ?? []) : [];
+  let framable = false;
   if (decision.action === 'delete') {
     headers.delete('Content-Security-Policy');
+  } else if (embedOrigins.length > 0) {
+    try {
+      headers.set('Content-Security-Policy', withFrameAncestors(decision.value, embedOrigins));
+      framable = true;
+    } catch (err) {
+      // Fail closed: an origin that is not a normalized https origin never reaches a header.
+      console.error('[portal] refusing an invalid trust embed origin; keeping frame-ancestors none', { pathname, err });
+      headers.set('Content-Security-Policy', withFrameAncestors(decision.value, []));
+    }
   } else {
-    headers.set('Content-Security-Policy', decision.value);
+    headers.set('Content-Security-Policy', isEmbed ? withFrameAncestors(decision.value, []) : decision.value);
   }
   applyBaseSecurityHeaders(headers);
+  if (framable) headers.delete('X-Frame-Options');
 
   // Token-bearing public document pages (/quote/<token>, /invoice/<token> and
   // its checkout-return trampoline): the URL itself is the capability, so it
   // must never land in referrer headers, shared caches, or search indexes.
   // strict-origin-when-cross-origin (the base policy) still sends the full
   // token url on same-origin navigation — no-referrer does not.
-  if (pathname.startsWith('/quote/') || pathname.startsWith('/invoice/') || pathname.startsWith('/autopay/')) {
+  //
+  // Self-registration (W6 plan D9): /request-access/verify carries its token in
+  // the fragment, and /accept-invite carries an invite token in the query
+  // (the instant-mode handoff lands there too). Neither may be cached, indexed
+  // or leaked through a referrer.
+  if (
+    pathname.startsWith('/quote/') || pathname.startsWith('/agreement/') || pathname.startsWith('/invoice/') || pathname.startsWith('/autopay/')
+    || pathname === '/request-access/verify' || pathname === '/accept-invite'
+  ) {
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
     headers.set('Cache-Control', 'no-store');
+  }
+
+  // Public trust pages (spec trust-center §8): shareable and cacheable, unlike token pages. The
+  // layout owns the robots meta from the page's search_indexable flag; the header mirrors the
+  // conservative default so a crawler that ignores meta still gets noindex unless the page opted in
+  // (the API sets X-Robots-Tag on the data itself). Previews are drafts: never cached, never indexed.
+  if (isEmbed) {
+    // The embed's framing policy is live (an origin removed from the allowlist must stop framing on the next load),
+    // so neither the card nor its 404 is ever cached; an embed is never a search result of its own.
+    headers.set('Cache-Control', 'no-store');
+    headers.set('X-Robots-Tag', 'noindex');
+  } else if (pathname.startsWith('/trust/preview/')) {
+    headers.set('Cache-Control', 'no-store');
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    headers.set('Referrer-Policy', 'no-referrer');
+  } else if (pathname.startsWith('/trust/access/')) {
+    // Gated-document token pages (Trust Center W2, amendment 32): the token rides in the URL fragment, so
+    // never cache, never index, and never leak the page URL to a third party.
+    headers.set('Cache-Control', 'no-store');
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    headers.set('Referrer-Policy', 'no-referrer');
+  } else if (pathname.startsWith('/trust/')) {
+    // Only a fully loaded card page is shareable-cacheable; 404s and the degraded
+    // shell (card fetch failed) must not be pinned in shared caches.
+    headers.set(
+      'Cache-Control',
+      response.status === 200 && context.locals.trustCacheable === true
+        ? 'public, max-age=300, stale-while-revalidate=600'
+        : 'no-store'
+    );
   }
 
   // #3906 — dev only: Astro hardcodes a few dev-server URLs straight into the

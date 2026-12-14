@@ -13,14 +13,26 @@ const authState: { value: any } = {
   },
 };
 
+const authContext = vi.hoisted(() => ({ depth: 0, readDepths: [] as number[] }));
+
 vi.mock('../middleware/auth', () => ({
   authMiddleware: async (c: any, next: any) => {
     c.set('auth', authState.value);
     await next();
   },
+  withAuthDbAccessContext: async (_auth: unknown, fn: () => Promise<unknown>) => {
+    authContext.depth += 1;
+    try { return await fn(); } finally { authContext.depth -= 1; }
+  },
   requirePermission: vi.fn(() => async (c: any, next: any) => {
     if (authGates.permissionDenied) {
       return c.json({ error: 'Permission denied' }, 403);
+    }
+    await next();
+  }),
+  requireScope: vi.fn((...scopes: string[]) => async (c: any, next: any) => {
+    if (!scopes.includes(c.get('auth')?.scope)) {
+      return c.json({ error: 'Insufficient scope' }, 403);
     }
     await next();
   }),
@@ -44,7 +56,7 @@ vi.mock('../services/auditEvents', () => ({
 
 vi.mock('../db', () => ({
   db: {
-    select: () => ({
+    select: () => (authContext.readDepths.push(authContext.depth), {
       from: () => ({
         where: () => ({
           limit: () => Promise.resolve([{ email: 'u@example.com', name: 'U' }]),
@@ -102,7 +114,18 @@ describe('externalServicesRoutes', () => {
     authState.value = {
       user: { id: 'user-1', email: 'u@example.com', name: 'U' },
       partnerId: 'partner-1',
+      scope: 'partner',
+      orgId: null,
     };
+    vi.mocked(writeRouteAudit).mockClear();
+  });
+
+  // An organization-scope session can carry its organization's partner id.
+  const orgSession = () => ({
+    user: { id: 'user-2', email: 'o@example.com', name: 'O' },
+    partnerId: 'partner-1',
+    scope: 'organization',
+    orgId: 'org-1',
   });
 
   afterEach(() => {
@@ -299,6 +322,18 @@ describe('externalServicesRoutes', () => {
       expect(res.status).toBe(403);
     });
 
+    it('403 for an organization-scope session that carries a partner id, before calling upstream', async () => {
+      process.env.BREEZE_BILLING_URL = 'http://billing';
+      authState.value = orgSession();
+      const res = await app().request('/billing/portal', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ returnUrl: 'https://app.example.com/back' }),
+      });
+      expect(res.status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('429 when rate limit exceeded', async () => {
       process.env.BREEZE_BILLING_URL = 'http://billing';
       rateLimiterMock.mockResolvedValueOnce({
@@ -317,6 +352,38 @@ describe('externalServicesRoutes', () => {
       expect(body.retryAfter).toBeGreaterThan(0);
       expect(body.retryAfter).toBeLessThanOrEqual(42);
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the billing service is called with no transaction held, and not waited on forever', () => {
+    it('/support reads the user in a short context and bounds the upstream call', async () => {
+      process.env.BREEZE_BILLING_URL = 'http://billing';
+      authContext.readDepths.length = 0;
+      let depthAtFetch = -1;
+      fetchMock.mockImplementationOnce(async () => {
+        depthAtFetch = authContext.depth;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      });
+      const res = await app().request('/support', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ subject: 'hi', message: 'help' }),
+      });
+      expect(res.status).toBe(200);
+      expect(authContext.readDepths).toEqual([1]);
+      expect(depthAtFetch).toBe(0);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('/billing/portal bounds the upstream call', async () => {
+      process.env.BREEZE_BILLING_URL = 'http://billing';
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://x' }), { status: 200 }));
+      await app().request('/billing/portal', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ returnUrl: 'https://app.example.com/settings' }),
+      });
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
     });
   });
 
@@ -356,6 +423,36 @@ describe('externalServicesRoutes', () => {
         5,
         3600
       );
+    });
+
+    it('records the organization of an organization-scope caller in the request and the audit log', async () => {
+      process.env.BREEZE_BILLING_URL = 'http://billing';
+      authState.value = orgSession();
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const res = await app().request('/support', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ subject: 'hi', message: 'help' }),
+      });
+      expect(res.status).toBe(200);
+      expect(parseFetchJsonBody()).toMatchObject({ partner_id: 'partner-1', org_id: 'org-1' });
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        orgId: 'org-1', action: 'support.request.create',
+      }));
+    });
+
+    it('records a partner-scope request against the partner, with no organization', async () => {
+      process.env.BREEZE_BILLING_URL = 'http://billing';
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      await app().request('/support', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ subject: 'hi', message: 'help' }),
+      });
+      expect(parseFetchJsonBody()).not.toHaveProperty('org_id');
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        orgId: null, action: 'support.request.create', resourceType: 'partner', resourceId: 'partner-1',
+      }));
     });
 
     it('400 on missing fields', async () => {

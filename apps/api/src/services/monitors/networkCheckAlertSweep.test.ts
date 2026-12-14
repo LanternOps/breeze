@@ -50,7 +50,11 @@ vi.mock('drizzle-orm', () => ({
   ),
 }));
 
-vi.mock('../../db', () => ({ db: { select: selectMock } }));
+vi.mock('../../db', () => ({
+  db: { select: selectMock },
+  withDbTransaction: (fn: () => unknown) => fn(),
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
+}));
 vi.mock('../../db/schema', () => ({
   networkMonitors: {
     id: 'network_monitors.id',
@@ -203,6 +207,34 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     expect(evaluateForDeviceMock).not.toHaveBeenCalled();
     // Nothing to detach against either: no monitor got an alert device.
     expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('one failing detach is reported and does not cost the others theirs (#11225, #13081)', async () => {
+    pushOrgAndChecks([{ id: 'nm-1', assetId: null, monitorId: 'mon-1' }]);
+    selectResults.push([
+      { monitorId: 'mon-1', deviceId: 'device-old-1' },
+      { monitorId: 'mon-1', deviceId: 'device-old-2' },
+      { monitorId: 'mon-1', deviceId: 'device-old-3' },
+    ]);
+    resolveAlertDeviceMock.mockResolvedValue('device-new');
+    detachMock
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('detach failed'))
+      .mockResolvedValueOnce(undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await evaluateNetworkCheckAlertsForOrg(ORG);
+
+    expect(detachMock).toHaveBeenCalledTimes(3);
+    expect(detachMock).toHaveBeenLastCalledWith('mon-1', 'device-old-3');
+    // Only the committed detaches count.
+    expect(result.staleEpisodesDetached).toBe(2);
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    expect(captureExceptionMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      undefined,
+      expect.objectContaining({ issue: 'network_check_sweep_detach_failed', monitorId: 'mon-1', deviceId: 'device-old-2' }),
+    );
   });
 
   it('detaches the stale open episode on a device that is no longer the alert device, and keeps the current one', async () => {

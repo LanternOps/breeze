@@ -249,3 +249,139 @@ describe('ExecutionDetails empty stdout (sweep E5)', () => {
     expect(screen.getByText('(empty)')).toBeInTheDocument();
   });
 });
+
+describe('ExecutionDetails purged output (#4342 W2)', () => {
+  it('shows the retention note instead of "No output" when outputPurgedAt is set', () => {
+    renderExecution({ stdout: undefined, stderr: undefined, outputPurgedAt: '2026-01-01T00:00:00Z' });
+
+    expect(screen.getAllByText(/Output removed after the retention window \([^{}]*\d[^{}]*\)/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('No output')).toBeNull();
+  });
+
+  it('keeps the existing "No output" copy when outputPurgedAt is null', () => {
+    renderExecution({ stdout: undefined, stderr: 'a warning', outputPurgedAt: null });
+
+    expect(screen.getByText('No output')).toBeInTheDocument();
+    expect(screen.queryByText(/Output removed after the retention window/)).toBeNull();
+  });
+});
+
+describe('ExecutionDetails restore-point badge (#4759)', () => {
+  it('renders the restore-point badge when the execution carries an outcome', () => {
+    renderExecution({
+      restorePoint: {
+        status: 'created',
+        requestId: 'r-1',
+        attemptedAt: '2026-09-02T14:03:00Z',
+        durationMs: 900,
+        message: null,
+        existingPointAgeMinutes: null,
+        frequencyMinutes: null
+      }
+    });
+
+    expect(screen.getByTestId('restore-point-badge').textContent).toMatch(
+      /restore point creation confirmed/i
+    );
+  });
+
+  it('shows a requested-but-unreported execution as pending, not as success', () => {
+    renderExecution({
+      restorePoint: {
+        status: 'requested',
+        requestId: 'r-2',
+        attemptedAt: null,
+        durationMs: null,
+        message: null,
+        existingPointAgeMinutes: null,
+        frequencyMinutes: null
+      }
+    });
+
+    expect(screen.getByTestId('restore-point-badge').textContent).toMatch(/awaiting the device/i);
+  });
+
+  it('renders nothing when there is no outcome (null from the API, or absent)', () => {
+    const { unmount } = renderExecution({ restorePoint: null });
+    expect(screen.queryByTestId('restore-point-badge')).toBeNull();
+    unmount();
+    renderExecution({});
+    expect(screen.queryByTestId('restore-point-badge')).toBeNull();
+  });
+});
+
+describe('ExecutionDetails queued/pending delivery copy (#9563)', () => {
+  const queued: Partial<ScriptExecution> = {
+    status: 'queued',
+    startedAt: null,
+    completedAt: undefined,
+    exitCode: undefined,
+    stdout: undefined
+  };
+
+  it('a queued run on an ONLINE device says it is awaiting pickup, never "device offline"', () => {
+    renderExecution({ ...queued, deviceStatus: 'online' });
+    expect(screen.getByText('Queued — waiting for the device to pick it up')).toBeInTheDocument();
+    expect(screen.getByText(/no active agent session/i)).toBeInTheDocument();
+    expect(screen.queryByText(/device offline/i)).toBeNull();
+    expect(screen.queryByText(/device is offline/i)).toBeNull();
+  });
+
+  it('a queued run with an unknown device status gets the same neutral copy', () => {
+    renderExecution({ ...queued });
+    expect(screen.getByText('Queued — waiting for the device to pick it up')).toBeInTheDocument();
+    expect(screen.queryByText(/device offline/i)).toBeNull();
+  });
+
+  it('a queued run on an OFFLINE device keeps a distinct offline message', () => {
+    renderExecution({ ...queued, deviceStatus: 'offline' });
+    expect(screen.getByText('Queued — device offline')).toBeInTheDocument();
+    expect(screen.getByText(/device is offline/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no active agent session/i)).toBeNull();
+  });
+
+  it('a pending run on an offline device says the device is offline', () => {
+    renderExecution({ ...queued, status: 'pending', deviceStatus: 'offline' });
+    expect(screen.getByText(/device is offline/i)).toBeInTheDocument();
+  });
+});
+
+// #13159 — Execution Details for a run that was cancelled in Breeze before it
+// was ever delivered must not read as though it ran and was killed.
+describe('ExecutionDetails cancelled runs (#13159)', () => {
+  it('cancelled while queued: says it never reached the device, no duration, no exit code', () => {
+    renderExecution({
+      status: 'cancelled',
+      cancelState: 'confirmed',
+      cancelPrevStatus: 'queued',
+      deviceStatus: 'offline',
+      startedAt: '2026-12-04T09:00:00.000Z', // queue time
+      completedAt: '2026-12-04T09:00:23.000Z', // cancel time
+      exitCode: undefined,
+      stdout: undefined,
+    });
+
+    expect(screen.getByText('Cancelled before it reached the device — nothing ran')).toBeInTheDocument();
+    expect(screen.queryByText('Script was stopped on the device')).not.toBeInTheDocument();
+    expect(screen.getByText('Did not run')).toBeInTheDocument();
+    expect(screen.queryByText('23s')).not.toBeInTheDocument();
+  });
+
+  it('cancelled while running: keeps "stopped on the device" and the real duration/exit code', () => {
+    renderExecution({
+      status: 'cancelled',
+      cancelState: 'confirmed',
+      cancelPrevStatus: 'running',
+      deviceStatus: 'online',
+      startedAt: '2026-12-04T10:00:00.000Z',
+      completedAt: '2026-12-04T10:02:05.000Z',
+      exitCode: 137,
+    });
+
+    expect(screen.getByText('Script was stopped on the device')).toBeInTheDocument();
+    expect(screen.queryByText(/before it reached the device/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Did not run')).not.toBeInTheDocument();
+    expect(screen.getByText('2m 5s')).toBeInTheDocument();
+    expect(screen.getByText('137')).toBeInTheDocument();
+  });
+});

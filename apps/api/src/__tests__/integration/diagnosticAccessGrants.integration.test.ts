@@ -44,6 +44,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { getTestDb } from './setup';
+import { reapExpiredApprovals } from '../../jobs/approvalExpiryReaper';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -517,7 +518,7 @@ describe('diagnostic access grants: requester never approves their own request',
 });
 
 describe('diagnostic access grants: deletion', () => {
-  runDb('deleting a grant expires its pending approvals and keeps decided ones, unlinked', async () => {
+  runDb('deleting a grant closes its pending approvals and keeps decided ones, unlinked and marked', async () => {
     const f = await seedFixture();
     const grant = await insertGrant(f);
     const pending = await insertApproval(f.approver1.id, grant.id);
@@ -531,12 +532,18 @@ describe('diagnostic access grants: deletion', () => {
       db.delete(diagnosticAccessGrants).where(eq(diagnosticAccessGrants.id, grant.id)),
     );
 
+    // The pending row's window ends at the removal; the expiry reaper then
+    // closes it with its usual audit event.
     const p = await readApproval(pending.id);
-    expect(p?.status).toBe('expired');
     expect(p?.diagnosticAccessGrantId).toBeNull();
+    expect(p?.removedTargetKind).toBe('diagnostic_access_grant');
+    expect(p!.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    await withSystemDbAccessContext(() => reapExpiredApprovals());
+    expect((await readApproval(pending.id))?.status).toBe('expired');
     const d = await readApproval(decided.id);
     expect(d?.status).toBe('denied');
     expect(d?.diagnosticAccessGrantId).toBeNull();
+    expect(d?.removedTargetKind).toBe('diagnostic_access_grant');
   });
 });
 

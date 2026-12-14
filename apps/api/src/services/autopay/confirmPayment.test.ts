@@ -1,10 +1,20 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-const h=vi.hoisted(()=>({rows:new Map<unknown,any[]>(),writes:[] as unknown[],depth:0,
+// Partner billing master switch: tests flip billingSwitch.enabled to simulate billing_enabled=false.
+const billingSwitch = vi.hoisted(() => ({ enabled: true }));
+vi.mock('../billingEnabled', () => {
+  const assertOn = async (_id: unknown, make: (m: string, s: 404, c: 'BILLING_DISABLED') => Error) => {
+    if (!billingSwitch.enabled) throw make('Not found', 404, 'BILLING_DISABLED');
+  };
+  return { assertBillingEnabledForOrg: assertOn, assertBillingEnabledForPartner: assertOn };
+});
+beforeEach(() => { billingSwitch.enabled = true; });
+const h=vi.hoisted(()=>({rows:new Map<unknown,any[]>(),writes:[] as unknown[],depth:0,events:[] as string[],
  resolve:vi.fn(),resume:vi.fn(),history:vi.fn(),mint:vi.fn()}));
 vi.mock('../../db',()=>{
  const query=(table?:unknown,values?:unknown)=>{const c:any={};
  c.from=(t:unknown)=>{table=t;return c;};
- for(const op of ['where','limit','for','orderBy','returning'])c[op]=()=>c;
+ for(const op of ['where','limit','orderBy','returning'])c[op]=()=>c;
+ c.for=(mode:string)=>{h.events.push(`lock:${mode}`);return c;};
  c.then=(resolve:any)=>{if(values){h.writes.push({table,values});return Promise.resolve([{id:'token'}]).then(resolve);}
  return Promise.resolve(h.rows.get(table)??[]).then(resolve);};return c;};
  return {db:{select:()=>query(),update:(t:unknown)=>({set:(v:unknown)=>query(t,v)})},
@@ -19,7 +29,7 @@ import { billingNoticeOutbox,invoices,orgAutopayEnrollments,invoiceAutopaySchedu
 const invoice={id:'invoice',orgId:'org',partnerId:'partner',status:'sent',balance:'100.00',currencyCode:'USD',autopayExcluded:false};
 const attempt={id:'attempt',invoiceId:invoice.id,orgId:invoice.orgId,scheduleId:'schedule',attemptNo:1,stripePaymentIntentId:'pi_original',state:'requires_action',principalAmount:'100.00',currency:'USD'};
 const link={id:'token',invoiceId:invoice.id,orgId:invoice.orgId,enrollmentId:'enrollment',generation:1};
-beforeEach(()=>{vi.clearAllMocks();h.rows.clear();h.writes.length=0;h.depth=0;
+beforeEach(()=>{vi.clearAllMocks();h.rows.clear();h.writes.length=0;h.depth=0;h.events.length=0;
  h.resolve.mockResolvedValue(link);h.mint.mockResolvedValue({token:'token'});
  h.resume.mockImplementation(async()=>{expect(h.depth).toBe(0);h.rows.set(invoiceCollectionAttempts,[{...attempt,state:'canceled'}]);
   Object.assign(h.rows.get(invoiceAutopaySchedules)![0],{state:'cancelled',stateReason:'provider_canceled'});});
@@ -33,6 +43,12 @@ it('GET resolves the frozen attempt without provider or mutation work',async()=>
  expect(await getConfirmPaymentView('token')).toEqual({state:'requires_action',amount:'100.00',fee:'0.00',currency:'USD',invoiceNumber:null,invoiceStatus:'sent',balance:'100.00',
   methodLabel:null,partnerName:'',logoUrl:null,supportEmail:null,invoiceUrl:'https://portal.example.test/invoice/token'});
  expect(h.resume).not.toHaveBeenCalled();expect(h.writes).toEqual([]);
+});
+it('billing off: confirm answers 404 BILLING_DISABLED before any provider work; GET stays open',async()=>{
+ billingSwitch.enabled=false;
+ await expect(confirmInvoicePayment('token')).rejects.toMatchObject({status:404,code:'BILLING_DISABLED',message:'Not found'});
+ expect(h.resume).not.toHaveBeenCalled();expect(h.writes).toEqual([]);expect(h.mint).not.toHaveBeenCalled();
+ await expect(getConfirmPaymentView('token')).resolves.toMatchObject({state:'requires_action'});
 });
 it('cancels the exact original before consuming once and returning the invoice URL',async()=>{
  expect(await confirmInvoicePayment('token')).toEqual({url:'https://portal.example.test/invoice/token'});
@@ -97,6 +113,17 @@ it('invoice pages refuse another organization\'s invoice before provider work',a
  await expect(releaseInvoiceConfirmation({invoiceId:invoice.id,orgId:'other'})).rejects.toMatchObject({status:404});
  expect(h.resume).not.toHaveBeenCalled();
 });
+// #8254: a draft is MSP-internal. The portal must not be able to tell it from a
+// missing invoice, so the lookup refuses it with the same error, before any provider work.
+it('invoice pages refuse a draft exactly like a missing invoice, before provider work',async()=>{
+ h.rows.set(invoices,[]);
+ const missing=await releaseInvoiceConfirmation({invoiceId:invoice.id,orgId:invoice.orgId}).catch((e:unknown)=>e);
+ h.rows.set(invoices,[{...invoice,status:'draft'}]);
+ const draft=await releaseInvoiceConfirmation({invoiceId:invoice.id,orgId:invoice.orgId}).catch((e:unknown)=>e);
+ expect(missing).toMatchObject({status:404,code:'INVOICE_NOT_FOUND',message:'Invoice not found'});
+ expect(draft).toMatchObject({status:404,code:'INVOICE_NOT_FOUND',message:'Invoice not found'});
+ expect(h.resume).not.toHaveBeenCalled();
+});
 it('invoice pages surface a cancellation that did not land',async()=>{
  h.resume.mockResolvedValue(undefined);
  h.history.mockResolvedValue({attempt:{...attempt,state:'requires_action'},mapping:{invoicePaymentId:null}});
@@ -134,4 +161,24 @@ it.each([['unapplied','needs_review'],['processing_late','processing']] as const
 it('the confirm view carries the attempt fee',async()=>{
  h.rows.set(invoiceCollectionAttempts,[{...attempt,principalAmount:'90.00',feeAmount:'2.70'}]);
  expect(await getConfirmPaymentView('token')).toMatchObject({amount:'90.00',fee:'2.70'});
+});
+
+it('resolves the confirm token under the invoice lock before cancelling',async()=>{
+ const resume=h.resume.getMockImplementation()!;
+ h.resume.mockImplementation(async(...args:unknown[])=>{h.events.push('cancel');return resume(...args);});
+ await expect(confirmInvoicePayment('raw')).resolves.toMatchObject({url:expect.any(String)});
+ const cancel=h.events.indexOf('cancel');
+ expect(cancel).toBeGreaterThan(0);
+ expect(h.events.slice(0,cancel)).toContain('lock:update');
+});
+it('a token revoked before the confirm link is used cancels nothing',async()=>{
+ h.resolve.mockResolvedValue(null);
+ await expect(confirmInvoicePayment('raw')).rejects.toMatchObject({status:404});
+ expect(h.resume).not.toHaveBeenCalled();
+});
+it('a token revoked while the confirm link waited for the invoice lock cancels nothing',async()=>{
+ // The first read sees the token; the reset that held the invoice lock revokes it before the lock is granted.
+ h.resolve.mockResolvedValueOnce(link).mockResolvedValue(null);
+ await expect(confirmInvoicePayment('raw')).rejects.toMatchObject({status:404});
+ expect(h.resume).not.toHaveBeenCalled();
 });

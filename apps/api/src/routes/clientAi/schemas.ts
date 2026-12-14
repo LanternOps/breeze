@@ -20,6 +20,12 @@ const WB_TEXT_MAX_CHARS = 2_000_000;
 /** Add-in sessions are 24h Redis-backed bearer tokens, org-bound (spec §3). */
 export const CLIENT_AI_SESSION_TTL_MS = 1000 * 60 * 60 * 24;
 export const CLIENT_AI_SESSION_TTL_SECONDS = Math.floor(CLIENT_AI_SESSION_TTL_MS / 1000);
+/**
+ * Absolute add-in session lifetime from its stored `createdAt`, on top of the
+ * sliding 24 h (portal registration W4, plan D9 / OD1; spec §5.11). The add-in
+ * re-exchanges silently on a 401, so a leaver's Entra disable bites within 12 h.
+ */
+export const CLIENT_AI_SESSION_MAX_AGE_SECONDS = 12 * 3600;
 
 export const CLIENT_AI_REDIS_KEYS = {
   session: (token: string) => `clientai:session:${token}`,
@@ -52,10 +58,9 @@ export const putTenantMappingSchema = z.object({
 // DLP config (spec §6) — THE cross-plan contract shape.
 // Plan 3 shipped the canonical schema in @breeze/shared/validators
 // (dlpConfigSchema, DEFAULT_DLP_CONFIG). That schema's pattern gate
-// (validateDlpPattern/validateRegexSafety) is a JS-only heuristic —
-// deliberately so, since it also runs in the browser-side policy editor's
-// live regex test box for instant feedback (see that module's header). It
-// cannot depend on `re2-wasm`.
+// (validateDlpPattern/validateRegexSafety) is engine-independent —
+// deliberately so, since the shared package is also bundled for the
+// browser (see that module's header). It cannot depend on `re2-wasm`.
 //
 // This layer adds the authoritative check on top, server-side only: every
 // custom rule pattern must also compile under RE2, the engine

@@ -28,8 +28,9 @@ vi.mock('nodemailer', () => ({
   createTransport: createTransportMock,
 }));
 
-const DEFAULT_FROM = 'Breeze <no-reply@2breeze.app>';
-const BRANDED_FROM = '"Acme MSP via Breeze" <no-reply@2breeze.app>';
+// Bare address (the shipped default); a named EMAIL_FROM keeps its own name (senderResolution.test.ts).
+const DEFAULT_FROM = 'no-reply@2breeze.app';
+const BRANDED_FROM = '"Acme MSP" <no-reply@2breeze.app>';
 const PARTNER_ID = '11111111-1111-1111-1111-111111111111';
 
 const MESSAGE: SendEmailBase = {
@@ -57,30 +58,58 @@ const GOLDEN: Array<{ name: string; params: SendEmailParams; expectedFrom: strin
   { name: 'account.deletion_requested', params: { ...MESSAGE, purpose: 'account.deletion_requested' }, expectedFrom: DEFAULT_FROM },
   { name: 'account.deletion_declined', params: { ...MESSAGE, purpose: 'account.deletion_declined' }, expectedFrom: DEFAULT_FROM },
   { name: 'account.purge_warning', params: { ...MESSAGE, purpose: 'account.purge_warning' }, expectedFrom: DEFAULT_FROM },
+  { name: 'account.trust_review_received', params: { ...MESSAGE, purpose: 'account.trust_review_received' }, expectedFrom: DEFAULT_FROM },
+  { name: 'account.trust_approved', params: { ...MESSAGE, purpose: 'account.trust_approved' }, expectedFrom: DEFAULT_FROM },
   { name: 'ops.alert', params: { ...MESSAGE, purpose: 'ops.alert' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.ai_budget_alert', params: { ...MESSAGE, purpose: 'staff.ai_budget_alert' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.autopay', params: { ...MESSAGE, purpose: 'staff.autopay' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.contract_renewal', params: { ...MESSAGE, purpose: 'staff.contract_renewal' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.trust_declaration_reminder', params: { ...MESSAGE, purpose: 'staff.trust_declaration_reminder' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.quote_outcome', params: { ...MESSAGE, purpose: 'staff.quote_outcome' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.agreement_outcome', params: { ...MESSAGE, purpose: 'staff.agreement_outcome' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.audit_retention_reduction', params: { ...MESSAGE, purpose: 'staff.audit_retention_reduction' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.alert_notification', params: { ...MESSAGE, purpose: 'staff.alert_notification' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.workspace_drift_report', params: { ...MESSAGE, purpose: 'staff.workspace_drift_report' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.report_failure', params: { ...MESSAGE, purpose: 'staff.report_failure' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.access_review_notice', params: { ...MESSAGE, purpose: 'staff.access_review_notice' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.trust_access_request', params: { ...MESSAGE, purpose: 'staff.trust_access_request' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.pam_elevation_request', params: { ...MESSAGE, purpose: 'staff.pam_elevation_request' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.connection_health_digest', params: { ...MESSAGE, purpose: 'staff.connection_health_digest' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.sending_domain_status', params: { ...MESSAGE, purpose: 'staff.sending_domain_status' }, expectedFrom: DEFAULT_FROM },
+  // Portal registration W4 (#11381): Breeze tells the displaced partner's admins
+  // that another org proved their customer's Microsoft tenant. Platform lane.
+  { name: 'partner.portal_entra_tenant.displaced', params: { ...MESSAGE, purpose: 'partner.portal_entra_tenant.displaced' }, expectedFrom: DEFAULT_FROM },
+  // Portal registration W5 (#11382): domain verification lost notice. Platform lane.
+  { name: 'partner.portal_domain_verification.lost', params: { ...MESSAGE, purpose: 'partner.portal_domain_verification.lost' }, expectedFrom: DEFAULT_FROM },
+  // Portal registration W8 (#11385): a directory deprovisioning run was held for the MSP. Platform lane.
+  { name: 'partner.portal_directory.held', params: { ...MESSAGE, purpose: 'partner.portal_directory.held' }, expectedFrom: DEFAULT_FROM },
   { name: 'deployment.invite', params: { ...MESSAGE, purpose: 'deployment.invite' }, expectedFrom: DEFAULT_FROM },
   { name: 'ticket.staff_notification', params: { ...MESSAGE, purpose: 'ticket.staff_notification' }, expectedFrom: DEFAULT_FROM },
-  { name: 'ticket.customer_notification (with partner)', params: { ...MESSAGE, purpose: 'ticket.customer_notification', partnerId: PARTNER_ID }, expectedFrom: DEFAULT_FROM },
-  { name: 'ticket.customer_notification (no partner)', params: { ...MESSAGE, purpose: 'ticket.customer_notification', partnerId: null }, expectedFrom: DEFAULT_FROM },
-  { name: 'portal.invite', params: { ...MESSAGE, purpose: 'portal.invite', partnerId: PARTNER_ID }, expectedFrom: DEFAULT_FROM },
-  { name: 'portal.password_reset', params: { ...MESSAGE, purpose: 'portal.password_reset', partnerId: null }, expectedFrom: DEFAULT_FROM },
-  { name: 'report.delivery', params: { ...MESSAGE, purpose: 'report.delivery', partnerId: null }, expectedFrom: DEFAULT_FROM },
-  { name: 'quote.sent (partner named)', params: { ...MESSAGE, purpose: 'quote.sent', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
-  { name: 'quote.sent (no partner name)', params: { ...MESSAGE, purpose: 'quote.sent', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
-  { name: 'quote.acceptance_recorded (partner named)', params: { ...MESSAGE, purpose: 'quote.acceptance_recorded', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
-  { name: 'quote.acceptance_recorded (no partner name)', params: { ...MESSAGE, purpose: 'quote.acceptance_recorded', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
-  { name: 'invoice.sent (partner named)', params: { ...MESSAGE, purpose: 'invoice.sent', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
-  { name: 'invoice.sent (no partner name)', params: { ...MESSAGE, purpose: 'invoice.sent', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
-  { name: 'billing.notice', params: { ...MESSAGE, purpose: 'billing.notice', partnerId: PARTNER_ID }, expectedFrom: DEFAULT_FROM },
+  { name: 'ticket.customer_notification (with partner)', params: { ...MESSAGE, purpose: 'ticket.customer_notification', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'ticket.customer_notification (no partner)', params: { ...MESSAGE, purpose: 'ticket.customer_notification', trigger: 'internal', partnerId: null }, expectedFrom: DEFAULT_FROM },
+  { name: 'portal.invite', params: { ...MESSAGE, purpose: 'portal.invite', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'security.caller_verification_link', params: { ...MESSAGE, purpose: 'security.caller_verification_link', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'portal.password_reset', params: { ...MESSAGE, purpose: 'portal.password_reset', trigger: 'external', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'portal.access_request.approved', params: { ...MESSAGE, purpose: 'portal.access_request.approved', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'portal.access_request.declined', params: { ...MESSAGE, purpose: 'portal.access_request.declined', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'portal.self_registration.verify', params: { ...MESSAGE, purpose: 'portal.self_registration.verify', trigger: 'external', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'portal.self_registration.existing_account', params: { ...MESSAGE, purpose: 'portal.self_registration.existing_account', trigger: 'external', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'report.delivery', params: { ...MESSAGE, purpose: 'report.delivery', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'customer.connection_health_digest', params: { ...MESSAGE, purpose: 'customer.connection_health_digest', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'trust.access_verification', params: { ...MESSAGE, purpose: 'trust.access_verification', trigger: 'external', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'trust.access_granted', params: { ...MESSAGE, purpose: 'trust.access_granted', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'trust.access_denied', params: { ...MESSAGE, purpose: 'trust.access_denied', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'quote.sent (partner named)', params: { ...MESSAGE, purpose: 'quote.sent', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'quote.sent (no partner name)', params: { ...MESSAGE, purpose: 'quote.sent', trigger: 'internal', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
+  { name: 'quote.acceptance_recorded (partner named)', params: { ...MESSAGE, purpose: 'quote.acceptance_recorded', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'quote.acceptance_recorded (no partner name)', params: { ...MESSAGE, purpose: 'quote.acceptance_recorded', trigger: 'internal', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
+  { name: 'agreement.sent (partner named)', params: { ...MESSAGE, purpose: 'agreement.sent', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'agreement.sent (no partner name)', params: { ...MESSAGE, purpose: 'agreement.sent', trigger: 'internal', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
+  { name: 'agreement.signed_copy (partner named)', params: { ...MESSAGE, purpose: 'agreement.signed_copy', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'agreement.signed_copy (no partner name)', params: { ...MESSAGE, purpose: 'agreement.signed_copy', trigger: 'internal', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
+  { name: 'invoice.sent (partner named)', params: { ...MESSAGE, purpose: 'invoice.sent', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP' }, expectedFrom: BRANDED_FROM },
+  { name: 'invoice.sent (no partner name)', params: { ...MESSAGE, purpose: 'invoice.sent', trigger: 'internal', partnerId: PARTNER_ID, partnerName: null }, expectedFrom: DEFAULT_FROM },
+  { name: 'billing.notice', params: { ...MESSAGE, purpose: 'billing.notice', trigger: 'internal', partnerId: PARTNER_ID }, expectedFrom: DEFAULT_FROM },
 ];
 
 // GOLDEN is hand-written, so a purpose added to the registry with no matching
@@ -200,11 +229,9 @@ describe('golden: every purpose renders today\'s envelope on EMAIL_PROVIDER=mail
       expect(body.getAll('h:Reply-To')).toEqual([MESSAGE.replyTo]);
       expect(body.get('h:Message-ID')).toBe('<ticket-t1@tickets.example.test>');
       expect(body.get('h:Auto-Submitted')).toBe('auto-replied');
-      // PINNED AS-IS, not fixed (plan index amendment 6): sendEmail's Mailgun
-      // branch has never passed `cc` through to sendViaMailgun, which does
-      // support it. Fixing that changes what recipients see, so it is a
-      // separate issue, not part of a byte-identical wave.
-      expect(body.getAll('cc')).toEqual([]);
+      // Mailgun carries cc like Resend and SMTP do (the W01 pin that kept it
+      // dropped, plan index amendment 6, is retired).
+      expect(body.getAll('cc')).toEqual(MESSAGE.cc);
     });
   }
 });
@@ -229,9 +256,12 @@ describe('named helpers carry their purpose to the transport (spec §8.1)', () =
     const spy = vi.spyOn(svc, 'sendEmail');
     await svc.sendPasswordReset({
       to: 'buyer@customer.test', resetUrl: 'https://portal.test/r',
-      purpose: 'portal.password_reset', partnerId: PARTNER_ID,
+      purpose: 'portal.password_reset', trigger: 'external', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
     });
-    expect(spy.mock.calls[0]![0]).toMatchObject({ purpose: 'portal.password_reset', partnerId: PARTNER_ID });
+    expect(spy.mock.calls[0]![0]).toMatchObject({
+      purpose: 'portal.password_reset', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+    });
+    expect(resendSendMock.mock.calls[0]![0].from).toBe(BRANDED_FROM);
   });
 
   it('sendVerificationEmail carries whichever verification purpose it was given', async () => {
@@ -244,8 +274,81 @@ describe('named helpers carry their purpose to the transport (spec §8.1)', () =
   it('sendPortalInvite is a partner-stream send carrying the partner', async () => {
     const svc = await service();
     const spy = vi.spyOn(svc, 'sendEmail');
-    await svc.sendPortalInvite({ to: 'buyer@customer.test', inviteUrl: 'https://portal.test/i', partnerId: PARTNER_ID });
-    expect(spy.mock.calls[0]![0]).toMatchObject({ purpose: 'portal.invite', partnerId: PARTNER_ID });
+    await svc.sendPortalInvite({
+      to: 'buyer@customer.test', inviteUrl: 'https://portal.test/i', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+      passwordAllowed: true,
+    });
+    expect(spy.mock.calls[0]![0]).toMatchObject({
+      purpose: 'portal.invite', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+    });
+    expect(resendSendMock.mock.calls[0]![0].from).toBe(BRANDED_FROM);
+  });
+
+  it('sendPortalInvite offering Google (W7) keeps the partner stream, sender and subject', async () => {
+    const svc = await service();
+    const spy = vi.spyOn(svc, 'sendEmail');
+    const invite = {
+      to: 'buyer@customer.test', inviteUrl: 'https://portal.test/i', orgName: 'Contoso', trigger: 'internal' as const, partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+    };
+    await svc.sendPortalInvite({ ...invite, passwordAllowed: true });
+    await svc.sendPortalInvite({
+      ...invite, microsoftUrl: 'https://portal.test/i&method=microsoft', googleUrl: 'https://portal.test/i&method=google', passwordAllowed: false,
+    });
+    const [plain, google] = spy.mock.calls.map((call) => call[0] as { purpose: string; subject: string; html: string });
+    expect(google).toMatchObject({ purpose: 'portal.invite', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP', subject: plain!.subject });
+    expect(google!.html).toContain('Sign in with Google');
+    expect(resendSendMock.mock.calls.map((call) => call[0].from)).toEqual([BRANDED_FROM, BRANDED_FROM]);
+  });
+
+  it('sendPortalAccessApproved / sendPortalAccessDeclined are partner-stream sends carrying the partner', async () => {
+    const svc = await service();
+    const spy = vi.spyOn(svc, 'sendEmail');
+    await svc.sendPortalAccessApproved({
+      to: 'buyer@customer.test', loginUrl: 'https://portal.test/login', orgName: 'Contoso',
+      trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+    });
+    await svc.sendPortalAccessDeclined({
+      to: 'buyer@customer.test', orgName: 'Contoso', trigger: 'internal', partnerId: PARTNER_ID, partnerName: 'Acme MSP',
+    });
+    expect(spy.mock.calls.map((c) => c[0])).toMatchObject([
+      { purpose: 'portal.access_request.approved', partnerId: PARTNER_ID, partnerName: 'Acme MSP', to: 'buyer@customer.test' },
+      { purpose: 'portal.access_request.declined', partnerId: PARTNER_ID, partnerName: 'Acme MSP', to: 'buyer@customer.test' },
+    ]);
+    expect(resendSendMock.mock.calls.map((c) => c[0].from)).toEqual([BRANDED_FROM, BRANDED_FROM]);
+  });
+
+  it('sendPortalEntraTenantDisplaced is a platform send to the partner admins, never partner-branded', async () => {
+    const svc = await service();
+    const spy = vi.spyOn(svc, 'sendEmail');
+    await svc.sendPortalEntraTenantDisplaced({
+      to: ['admin@msp.test'], partnerName: 'Acme MSP', orgName: 'Contoso', tenantId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    });
+    expect(spy.mock.calls[0]![0]).toMatchObject({ purpose: 'partner.portal_entra_tenant.displaced', to: ['admin@msp.test'] });
+    expect(spy.mock.calls[0]![0]).not.toHaveProperty('partnerId');
+    expect(resendSendMock.mock.calls[0]![0].from).toBe(DEFAULT_FROM);
+  });
+
+  it('sendPortalDomainVerificationLost is a platform send to the partner admins, never partner-branded', async () => {
+    const svc = await service();
+    const spy = vi.spyOn(svc, 'sendEmail');
+    await svc.sendPortalDomainVerificationLost({
+      to: ['admin@msp.test'], partnerName: 'Acme MSP', orgName: 'Contoso', domain: 'contoso.test', reason: 'stale',
+    });
+    expect(spy.mock.calls[0]![0]).toMatchObject({ purpose: 'partner.portal_domain_verification.lost', to: ['admin@msp.test'] });
+    expect(spy.mock.calls[0]![0]).not.toHaveProperty('partnerId');
+    expect(resendSendMock.mock.calls[0]![0].from).toBe(DEFAULT_FROM);
+  });
+
+  it('sendPortalDirectoryHeld is a platform send to the partner admins, never partner-branded', async () => {
+    const svc = await service();
+    const spy = vi.spyOn(svc, 'sendEmail');
+    await svc.sendPortalDirectoryHeld({
+      to: ['admin@msp.test'], partnerName: 'Acme MSP', orgName: 'Contoso', source: 'entra', affected: 3,
+      portalTabUrl: 'https://app.example.com/settings/organizations/o-1#portal',
+    });
+    expect(spy.mock.calls[0]![0]).toMatchObject({ purpose: 'partner.portal_directory.held', to: ['admin@msp.test'] });
+    expect(spy.mock.calls[0]![0]).not.toHaveProperty('partnerId');
+    expect(resendSendMock.mock.calls[0]![0].from).toBe(DEFAULT_FROM);
   });
 
   it('the single-audience helpers hard-code their purpose', async () => {

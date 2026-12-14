@@ -258,7 +258,7 @@ type PendingFailureAlert = {
   patchJobId: string;
   deviceId: string;
   failedCount: number;
-  errorExcerpt: string | null;
+  errorMessage: string | null;
 };
 
 export type FinalizePatchJobDeviceInput = {
@@ -375,7 +375,9 @@ async function applyDeviceTransition(
         : { devicesFailed: sql`${patchJobs.devicesFailed} + 1` }),
       ...(wasQueued
         ? { devicesQueued: sql`${patchJobs.devicesQueued} - 1` }
-        : { devicesPending: sql`${patchJobs.devicesPending} - 1` }),
+        // Floored at zero: the completion check zeroes devices_pending when it
+        // times a job out, and a result that lands after that still arrives here.
+        : { devicesPending: sql`GREATEST(${patchJobs.devicesPending} - 1, 0)` }),
     })
     .where(eq(patchJobs.id, patchJobId));
 
@@ -420,7 +422,7 @@ async function applyDeviceTransition(
           // summary row (patchId null) carrying `status: 'failed'` is exactly
           // one row.
           failedCount: failedRows.length,
-          errorExcerpt: firstFailedRow?.errorMessage ? firstFailedRow.errorMessage.slice(0, 200) : null,
+          errorMessage: firstFailedRow?.errorMessage ?? null,
         }
       : null,
   };

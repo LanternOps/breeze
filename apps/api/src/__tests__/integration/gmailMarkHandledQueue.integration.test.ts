@@ -61,6 +61,8 @@ function gmailMsg(id: string, from: string, mailbox: string): gmail_v1.Schema$Me
         { name: 'To', value: mailbox },
         { name: 'Subject', value: `Printer down ${id}` },
         { name: 'Message-ID', value: `<${id}@known.test>` },
+        // Gmail adds Return-Path at delivery.
+        { name: 'Return-Path', value: '<bounce@mail.example.net>' },
         { name: 'Authentication-Results', value: 'mx.google.com; spf=pass; dkim=pass; dmarc=pass' },
       ],
       body: { data: Buffer.from('printer down', 'utf8').toString('base64url') },
@@ -75,7 +77,7 @@ async function seed(opts: { label?: string | null } = {}) {
   return withSystemDbAccessContext(async () => {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner.id });
-    await db.insert(portalUsers).values({ orgId: org.id, email: customer, name: 'Customer' });
+    await db.insert(portalUsers).values({ browserAccess: 'granted', orgId: org.id, email: customer, name: 'Customer' });
     const saKey = JSON.stringify({ client_email: 'sa@x.iam.gserviceaccount.com', private_key: 'k' });
     await db.insert(googleWorkspaceConnections).values({
       orgId: org.id, customerDomain: 'example.test', adminEmail: 'admin@example.test',

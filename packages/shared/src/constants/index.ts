@@ -1,10 +1,17 @@
 export * from './errorCodes';
+// Partner service principal scope registry + task-named presets (#8173), shared
+// by the API validation layer and the web create dialog so they cannot drift.
+export * from './partnerServicePrincipalScopes';
 // Permission registry (resource:action grants) + derived literal-union types.
 export * from './permissions';
 
 // Canonical configuration-policy feature types (single source of truth shared
 // by api, agent helpers, and the web layer). See ./configFeatureTypes.ts (#2004).
 export * from './configFeatureTypes';
+
+// Event types a policy automation (and the AI tool that authors one) may offer;
+// published-only, contract-tested against the API publishers (#12710).
+export * from './policyAutomationEventTypes';
 
 // Canonical in-app notification types shared by API filters and web UI.
 export * from './notificationTypes';
@@ -24,12 +31,28 @@ export * from './googleDwdScopes';
 // alert resolution reasons. Leaf module, no imports.
 export * from './fixMemory';
 
+// The reason an approval decide's expiry answer names when the request's
+// target was removed. Leaf module, no imports.
+export * from './approvalDecideRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
+
+// Why an automation run was recorded as skipped (#9900 A1a): the API run
+// writers and the web run history both import it. Leaf module, no imports.
+export * from './automationRunSkipReasons';
 
 // Backup recovery-readiness score bands shared by the API summary/alerts and
 // the web readiness views. Leaf module, no imports.
 export * from './backupReadiness';
+
+// AI budget platform defaults: the single owner the API merge, the web and the
+// partner settings catalog all import. Leaf module, no imports.
+export * from './aiBudgetDefaults';
+
+// AI chat session lifetime (#11430): the API's expiry rule and the web's resume
+// check both import it. Leaf module, no imports.
+export * from './aiSessionLimits';
 
 // OS Types
 export const OS_TYPES = ['windows', 'macos', 'linux'] as const;
@@ -86,7 +109,7 @@ export const AUDIT_RESULTS = ['success', 'failure', 'denied', 'dispatched'] as c
 export const REMOTE_SESSION_TYPES = ['terminal', 'desktop', 'file_transfer'] as const;
 
 // Partner Plans
-export const PARTNER_PLANS = ['free', 'pro', 'enterprise', 'unlimited'] as const;
+export const PARTNER_PLANS = ['free', 'starter', 'community', 'pro', 'enterprise', 'unlimited'] as const;
 
 // Built-in Permissions
 export const PERMISSIONS = {
@@ -183,9 +206,27 @@ export * from './ticketAttachments';
 // Hardware & RAID monitoring (W01 #6856)
 export * from './hardwareHealth';
 export * from './timeSync';
+export * from './workloads';
 
 // Software-install time budgets, mirrored from the Go agent (#3578)
 export * from './softwareInstallTimeouts';
 
 // AI model registry W01 (#7599): AI surfaces and roles. Leaf module.
 export * from './aiSurfaces';
+
+// Alert lifecycle cooldown fallback
+export * from './alertLifecycle';
+// OAuth authorization-server error page reasons (#9938), shared by the API
+// renderError hook and the web /oauth/consent/error page. Leaf module, no imports.
+export * from './oauthErrorPage';
+// DR plan group step types + case-insensitive normaliser, shared by the plan
+// editor and the execution dispatcher (#11856). Leaf module, no imports.
+export * from './drStepTypes';
+// Headers the portal adds to its server-side API calls so the API can charge
+// them to the end client's address. Leaf module, no imports.
+export * from './ssrClientHeaders';
+export * from './deviceListColumns';
+export * from './deviceBulkActions';
+
+// Per-request device cap of the device group membership routes. Leaf module.
+export * from './groupMembership';

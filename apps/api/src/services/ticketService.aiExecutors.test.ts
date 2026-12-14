@@ -31,6 +31,14 @@ const { emitMock, auditMock, dbState } = vi.hoisted(() => ({
 vi.mock('./ticketEvents', () => ({ emitTicketEvent: emitMock }));
 vi.mock('./auditService', () => ({ createAuditLogAsync: auditMock }));
 
+// #8972 W0: writers lock the ticket row first; the lock helper has its own tests, so
+// here it echoes the ticket back (same org as the fixtures) and records the id.
+const { lockMock } = vi.hoisted(() => ({
+  lockMock: vi.fn(async (_tx: unknown, id: string) => ({
+    id, orgId: '22222222-2222-2222-2222-222222222222', partnerId: 'p-1', status: 'open', deletedAt: null, workKind: 'support',
+  })),
+}));
+vi.mock('./ticketRowLock', () => ({ lockTicketForWrite: lockMock, lockTicketsForWrite: vi.fn(async () => new Map()) }));
 const setMock = vi.fn();
 const updateWhereMock = vi.fn();
 const insertValuesMock = vi.fn();
@@ -92,6 +100,7 @@ vi.mock('../db', () => {
 
 import { tickets, ticketComments, ticketCategories } from '../db/schema';
 import {
+  addAiTicketNote,
   addAiTriageNote,
   applyAiFieldUpdates,
   updateTicketFields,
@@ -414,6 +423,7 @@ describe('addAiTriageNote — AI-origin internal comment (P2-4, #4191)', () => {
     const result = await addAiTriageNote(TICKET_ID, RUN_ID, 'The disk is at 95% capacity.', ORG_ID);
 
     expect(result).toEqual({ comment: { id: 'comment-1' } });
+    expect(lockMock).toHaveBeenCalledWith(expect.anything(), TICKET_ID); // #8972 W0: ticket locked first
     const insertArg = insertValuesMock.mock.calls[0]![0] as Record<string, unknown>;
     expect(insertArg).toMatchObject({
       ticketId: TICKET_ID,
@@ -451,6 +461,40 @@ describe('addAiTriageNote — AI-origin internal comment (P2-4, #4191)', () => {
   it('404s when the ticket does not belong to the given org (tenancy guard)', async () => {
     queueSelect(tickets, [{ id: TICKET_ID, orgId: 'some-other-org', partnerId: PARTNER_ID }]);
     await expect(addAiTriageNote(TICKET_ID, RUN_ID, 'note', ORG_ID)).rejects.toThrow(TicketServiceError);
+  });
+});
+
+describe('addAiTicketNote — one AI note per run per purpose (#4176 W04)', () => {
+  it('stamps the purpose on the row and in the audit details, and reports created', async () => {
+    queueSelect(tickets, [{ id: TICKET_ID, orgId: ORG_ID, partnerId: PARTNER_ID }]);
+    dbState.insertReturningQueue.push([{ id: 'comment-f' }]);
+
+    const result = await addAiTicketNote({ ticketId: TICKET_ID, runId: RUN_ID, orgId: ORG_ID, content: 'findings', purpose: 'findings' });
+
+    expect(result).toEqual({ comment: { id: 'comment-f' }, created: true });
+    expect(insertValuesMock.mock.calls[0]![0]).toMatchObject({ aiNotePurpose: 'findings', agentRunId: RUN_ID, isPublic: false });
+  });
+
+  it('a retry recovers ITS OWN purpose only: the recovery select is keyed on (run, purpose)', async () => {
+    queueSelect(tickets, [{ id: TICKET_ID, orgId: ORG_ID, partnerId: PARTNER_ID }]);
+    dbState.insertReturningQueue.push(Object.assign(new Error('duplicate key'), { code: '23505' }));
+    queueSelect(ticketComments, [{ id: 'existing-findings' }]);
+
+    const result = await addAiTicketNote({ ticketId: TICKET_ID, runId: RUN_ID, orgId: ORG_ID, content: 'again', purpose: 'findings' });
+
+    expect(result).toEqual({ comment: { id: 'existing-findings' }, created: false });
+    expect(emitMock).not.toHaveBeenCalled();
+    const recovery = sqlOf(selectWhereMock.mock.calls.at(-1)![0]);
+    expect(recovery.sql).toContain('coalesce("ticket_comments"."ai_note_purpose", \'triage\') =');
+    expect(recovery.params).toEqual(expect.arrayContaining([RUN_ID, 'ai_agent', 'findings']));
+  });
+
+  it('addAiTriageNote delegates with purpose triage and keeps its old return shape', async () => {
+    queueSelect(tickets, [{ id: TICKET_ID, orgId: ORG_ID, partnerId: PARTNER_ID }]);
+    dbState.insertReturningQueue.push([{ id: 'comment-t' }]);
+
+    expect(await addAiTriageNote(TICKET_ID, RUN_ID, 'note', ORG_ID)).toEqual({ comment: { id: 'comment-t' } });
+    expect(insertValuesMock.mock.calls[0]![0]).toMatchObject({ aiNotePurpose: 'triage' });
   });
 });
 

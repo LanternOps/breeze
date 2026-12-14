@@ -1,8 +1,10 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared';
 import DRPlanEditor from './DRPlanEditor';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -16,6 +18,17 @@ const deviceOptionsPayload = {
   ],
   page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
 };
+
+// Two DR step types belong to hidden features in the feature maturity registry
+// (vm_restore_from_backup, vm_instant_boot); these tests preview both so every
+// step type stays selectable.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 describe('DRPlanEditor device options', () => {
   beforeEach(() => {
@@ -192,7 +205,8 @@ describe('DRPlanEditor step type', () => {
 
     render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} />);
     const select = (await screen.findByTestId('dr-group-step-type')) as HTMLSelectElement;
-    expect(select.value).toBe('MSSQL_RESTORE');
+    // The stored upper-case spelling (#11856) loads as the canonical step type.
+    expect(select.value).toBe('mssql_restore');
 
     const save = screen.getByText('Save plan').closest('button')!;
     await waitFor(() => expect(save).not.toBeDisabled());
@@ -203,7 +217,42 @@ describe('DRPlanEditor step type', () => {
       ([url, init]) => String(url) === '/dr/plans/plan-1/groups/group-1' && (init as RequestInit | undefined)?.method === 'PATCH'
     );
     const body = JSON.parse(String((groupCall![1] as RequestInit).body));
-    expect(body.restoreConfig).toEqual({ commandType: 'MSSQL_RESTORE', payload: { databaseName: 'erp' } });
+    // ...and is re-saved in the canonical spelling dispatch accepts.
+    expect(body.restoreConfig).toEqual({ commandType: 'mssql_restore', payload: { databaseName: 'erp' } });
+  });
+
+  // #11856: the editor saved step types that execution refused. Every step type
+  // the selector offers must be saved in a spelling the shared normaliser (the
+  // one dispatch uses) maps to itself.
+  it.each(DR_STEP_TYPES)('saves step type %s in the canonical spelling dispatch accepts (#11856)', async (stepType) => {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
+      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
+      if (url === '/dr/plans/plan-1/groups' && method === 'POST') return makeJsonResponse({ data: { id: 'group-1' } });
+      return makeJsonResponse({}, false, 404);
+    });
+    const onSaved = vi.fn();
+
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={onSaved} />);
+    fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Plan A' } });
+    fireEvent.change(screen.getByPlaceholderText('Core services'), { target: { value: 'Tier 1' } });
+    fireEvent.change(screen.getByTestId('dr-group-step-type'), { target: { value: stepType } });
+    const deviceRows = await screen.findAllByText('zzz-dr-device');
+    fireEvent.click(deviceRows[0]!.closest('label')!.querySelector('input')!);
+
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+
+    const groupCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/dr/plans/plan-1/groups' && (init as RequestInit | undefined)?.method === 'POST'
+    );
+    const { commandType } = JSON.parse(String((groupCall![1] as RequestInit).body)).restoreConfig;
+    expect(commandType).toBe(stepType);
+    expect(normalizeDrStepType(commandType)).toBe(commandType);
   });
 });
 
@@ -499,5 +548,69 @@ describe('DRPlanEditor rebuild output dir platforms (W06d)', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(groupPatchBody()?.restoreConfig.outputDir).toBe('/var/lib/breeze/rebuild/out');
+  });
+});
+
+// #12860: with many recovery groups the body grew past the panel and the
+// footer (Cancel / Save plan) was clipped; the empty-name error scrolled
+// before its banner existed and never pointed at the name field.
+describe('DRPlanEditor layout and name validation (#12860)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
+  });
+
+  const renderNewPlan = async () => {
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
+    // Let the Dialog's initial focus land first so it cannot steal focus later.
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    return save;
+  };
+
+  it('scrolls the body between a fixed header and footer, with the save buttons outside the scroll region', async () => {
+    const save = await renderNewPlan();
+    const panel = screen.getByRole('dialog');
+    const body = screen.getByLabelText('Plan name').closest('.overflow-y-auto') as HTMLElement;
+
+    // jsdom has no layout, so assert the flex contract that bounds the body.
+    expect(panel).toHaveClass('flex', 'flex-col', 'max-h-[92vh]', 'overflow-hidden');
+    expect(body.parentElement).toBe(panel);
+    expect(body).toHaveClass('min-h-0', 'flex-1');
+    expect(body).not.toContainElement(save);
+    expect(body).not.toContainElement(screen.getByText('Cancel').closest('button'));
+    expect(save.closest('.border-t')).toHaveClass('shrink-0');
+    expect(screen.getByText('Create Recovery Plan', { selector: 'h2' }).closest('.border-b')).toHaveClass('shrink-0');
+  });
+
+  it('marks the empty plan name invalid, focuses it, and scrolls to the banner without a null-ref warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    try {
+      const save = await renderNewPlan();
+      const nameInput = screen.getByLabelText('Plan name');
+      expect(nameInput).not.toHaveAttribute('aria-invalid');
+
+      fireEvent.click(save);
+      expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
+      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+      expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+      await waitFor(() => expect(document.activeElement).toBe(nameInput));
+
+      // A repeat of the same failure still scrolls and refocuses the field (#6494).
+      save.focus();
+      fireEvent.click(save);
+      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(document.activeElement).toBe(nameInput));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+
+      fireEvent.change(nameInput, { target: { value: 'Plan A' } });
+      expect(nameInput).not.toHaveAttribute('aria-invalid');
+    } finally {
+      // @ts-expect-error restoring jsdom's actual lack of scrollIntoView
+      delete HTMLElement.prototype.scrollIntoView;
+    }
   });
 });

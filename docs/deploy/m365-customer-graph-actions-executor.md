@@ -2,11 +2,11 @@
 
 This runbook deploys the isolated `@breeze/m365-graph-actions-executor` and enables the Breeze **Customer Graph Actions** (Tier-3 mutation) path. It mirrors the [Customer Graph Read runbook](./m365-customer-graph-read-executor.md); read that first for the shared trust-boundary and identity model. This executor owns a **separate** reusable Microsoft application certificate and app-only Graph tokens with **write** scope; the browser, general API, web app, database, and audit pipeline must never receive them.
 
-The actions executor serves the consent operations as well as mutations. Behind the same internal EdDSA request authentication as the read executor it exposes `POST /v1/verify-identity` (identity phase of consent), `POST /v1/retest` (application-token proof and grant reconciliation, used to finish consent and by Retest), `POST /v1/execute-action` (the mutations), and `GET /healthz`. `POST /v1/complete-consent` is still served for one release for an API older than the identity-first flow; the current API never calls it. The executor never redirects a browser and is not a general Graph proxy.
+The actions executor serves the consent operations as well as mutations. Behind the same internal EdDSA request authentication as the read executor it exposes `POST /v1/verify-identity` (identity phase of consent), `POST /v1/retest` (application-token proof and grant reconciliation, used to finish consent and by Retest), `POST /v1/execute-action` (the mutations), and `GET /healthz`. The pre-identity-first `POST /v1/complete-consent` operation has been removed (#7910); the executor answers it with 404. The executor never redirects a browser and is not a general Graph proxy.
 
 ## Scope and trust boundary
 
-Customer Graph Actions uses one dedicated multitenant Entra application, the fixed `customer-graph-actions` profile (manifest version 1), certificate client authentication, and app-only (application-permission) tokens. It is **separate** from — and must not reuse the application, certificate, vault secret, or signing key of — the Customer Graph Read executor, the legacy direct M365 connector, delegated communications, or PowerShell.
+Customer Graph Actions uses one dedicated multitenant Entra application, the fixed `customer-graph-actions` profile (manifest version 2), certificate client authentication, and app-only (application-permission) tokens. It is **separate** from — and must not reuse the application, certificate, vault secret, or signing key of — the Customer Graph Read executor, the legacy direct M365 connector, delegated communications, or PowerShell.
 
 Only the actions-executor deployment receives its vault's data-plane access. The Breeze API owns authorization, org→tenant mapping, the durable approval layer, lifecycle, and audit. It calls only the private operations `POST /v1/verify-identity`, `POST /v1/retest`, and `POST /v1/execute-action`. `GET /healthz` proves process health, not Key Vault or Microsoft Graph access.
 
@@ -42,12 +42,12 @@ Because mutations use **app-only** authentication (certificate client-credential
 
 ## Entra application and permission manifest
 
-Create one dedicated multitenant application for Customer Graph Actions. Do not reuse the read application or any other. The authoritative manifest is the shared code profile `customer-graph-actions` (manifest version 1) in `packages/shared/src/m365/profiles.ts`; configure exactly these Microsoft Graph **application** permissions and grant customer-admin consent through Breeze:
+Create one dedicated multitenant application for Customer Graph Actions. Do not reuse the read application or any other. The authoritative manifest is the shared code profile `customer-graph-actions` (manifest version 2) in `packages/shared/src/m365/profiles.ts`; configure exactly these Microsoft Graph **application** permissions and grant customer-admin consent through Breeze:
 
 | Permission | App role ID | Purpose |
 |---|---|---|
-| `User.ReadWrite.All` | `204e0828-b5ca-4ad8-b9f3-f32a958e7cc4` | Disable a user (`accountEnabled=false`); base for user mutations. |
-| `User-PasswordProfile.ReadWrite.All` | `56760768-b641-451f-8906-e1b8ab31bca7` | Reset a user's password (`passwordProfile` with `forceChangePasswordNextSignIn`). |
+| `User.ReadWrite.All` | `741f803b-c850-494e-b5df-cde7c675a1ca` | Disable a user (`accountEnabled=false`); base for user mutations. |
+| `User-PasswordProfile.ReadWrite.All` | `cc117bb9-00cf-4eb8-b580-ea2a878fe8f7` | Reset a user's password (`passwordProfile` with `forceChangePasswordNextSignIn`). |
 
 Both belong to the Microsoft Graph resource application `00000003-0000-0000-c000-000000000000`. This is the **complete, exact** current manifest — `applicationPermissionAssignments` in `profiles.ts` carries exactly these two app-role GUIDs, and a real-tenant consent must reconcile to exactly these two grants, no more and no fewer (see the [real-tenant runbook](../runbooks/m365-customer-graph-actions-real-tenant.md)). The only mutations currently shipped are `m365.user.disable` (`m365_disable_user`, needs `User.ReadWrite.All`) and `m365.user.reset_password` (`m365_reset_password`, needs `User-PasswordProfile.ReadWrite.All`).
 
@@ -114,6 +114,8 @@ Unlike the read profile, the API has **no** `M365_CUSTOMER_GRAPH_ACTIONS_CALLBAC
 
 Managed identity may use `AZURE_CLIENT_ID` to select a user-assigned identity. Workload identity requires `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_FEDERATED_TOKEN_FILE`.
 
+**Internal request tokens and replicas.** Each executor process records the id of every internal request token it accepts until the token expires (tokens live at most 60 s and are bound to one operation and one request body), and refuses the same token a second time. The record lives in that process's memory. With one replica, a token is accepted once. With N replicas behind a load balancer, a token can be accepted once **per replica** within its lifetime, because replicas do not share the record; a restarted replica starts with an empty record. The record holds at most 50 000 ids and only ever drops expired ones; if it fills with unexpired ids the executor refuses new requests with 401 and logs `internal request token store is full` until recorded tokens expire. At the control plane's request rates that limit is not reached; if the log line appears, look for a caller sending far more requests than the API does.
+
 ### Reveal-path prerequisite (temporary passwords)
 
 `m365.user.reset_password` returns a temporary password that Breeze seals at rest and reveals once through `POST /action-intents/:id/reveal-secret`. Sealing uses the Breeze API's own secret encryption (**not** Key Vault). It requires **both**:
@@ -165,7 +167,7 @@ Three deploy-time traps were found while wiring this task's compose plumbing. Ea
 1. Deploy the API release carrying the M365 actions control-plane and the reset-password reveal path (PR #2693) to every API instance; verify the running revision.
 2. Provision the dedicated actions Entra application, certificate, Key Vault version, executor identity, private ingress, and controlled egress.
 3. Verify the exact executor tuple against the signed release inventory as described above, then deploy it **dark** by that `sha256` digest (never a mutable tag); verify `GET /healthz` returns only `{"status":"ok"}` and that identity, Key Vault, and Microsoft connectivity succeed from a non-customer test path.
-4. Keep `M365_GRAPH_ACTIONS_TOOLS_ENABLED=false`. Confirm no public route reaches `/v1/verify-identity`, `/v1/complete-consent`, `/v1/retest`, `/v1/execute-action`, or `/healthz`, and that only the actions-executor identity can read the pinned vault secret.
+4. Keep `M365_GRAPH_ACTIONS_TOOLS_ENABLED=false`. Confirm no public route reaches `/v1/verify-identity`, `/v1/retest`, `/v1/execute-action`, or `/healthz`, and that only the actions-executor identity can read the pinned vault secret.
 5. Consent one disposable internal Breeze org so it has an `active` `customer-graph-actions` connection, then enable only that org UUID via `M365_GRAPH_ACTIONS_TOOLS_ORG_IDS`, flip `M365_GRAPH_ACTIONS_TOOLS_ENABLED=true`, and exercise a `disable` and a `reset_password` through the full approve → headless-execute → reveal path.
 6. Expand the org allowlist gradually. Use `*` only after limited rollout is accepted.
 

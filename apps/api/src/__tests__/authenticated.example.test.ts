@@ -21,38 +21,41 @@ import {
 import { authMiddleware, requireScope } from '../middleware/auth';
 
 // Mock only the database - NOT the auth middleware or JWT services
-vi.mock('../db', () => ({
-  db: {
-    select: vi.fn(() => ({
-      from: vi.fn(() => ({
-        where: vi.fn(() => Object.assign(Promise.resolve([]), {
-          limit: vi.fn(() => Promise.resolve([]))
+vi.mock('../db', () => {
+  const dbMock = {
+    db: {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => Object.assign(Promise.resolve([]), {
+            limit: vi.fn(() => Promise.resolve([]))
+          }))
         }))
-      }))
-    })),
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        returning: vi.fn(() => Promise.resolve([]))
-      }))
-    })),
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn(() => ({
+      })),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({
           returning: vi.fn(() => Promise.resolve([]))
         }))
+      })),
+      update: vi.fn(() => ({
+        set: vi.fn(() => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(() => Promise.resolve([]))
+          }))
+        }))
+      })),
+      delete: vi.fn(() => ({
+        where: vi.fn(() => Promise.resolve())
       }))
-    })),
-    delete: vi.fn(() => ({
-      where: vi.fn(() => Promise.resolve())
-    }))
-  },
-  hasDbAccessContext: vi.fn(() => true),
-  getCurrentDbAccessContext: vi.fn(() => undefined),
-  withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
-  runOutsideDbContext: vi.fn((fn: any) => fn()),
-  SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
-}));
+    },
+    hasDbAccessContext: vi.fn(() => true),
+    getCurrentDbAccessContext: vi.fn(() => undefined),
+    withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
+    runOutsideDbContext: vi.fn((fn: any) => fn()),
+    SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('../db/schema', () => ({
   users: { id: 'id', email: 'email', name: 'name', status: 'status', mfaEnabled: 'mfaEnabled' },

@@ -33,6 +33,13 @@ const { routeAuth } = vi.hoisted(() => ({
   routeAuth: { current: null as Record<string, unknown> | null },
 }));
 
+// The generic key mint routes refuse an org Breeze manages; these tests
+// target ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock("../services/partnerTrust", () => ({ evaluateCapability, requireCapability }));
 vi.mock("../config/partnerTrustMode", () => ({ partnerTrustMode }));
 
@@ -72,8 +79,9 @@ vi.mock("../db/schema/installerBootstrapTokens", () => ({
 
 vi.mock("../services/installerBootstrapToken", () => ({
   generateBootstrapToken: vi.fn(() => "ABC1234567"),
-  bootstrapTokenExpiresAt: vi.fn(() => new Date("2026-04-20T00:00:00.000Z")),
   hashBootstrapToken: vi.fn((t: string) => `hmac:${t}`),
+  bootstrapTokenTtlMinutes: vi.fn(() => 10080),
+  clampBootstrapTokenTtlMinutes: vi.fn((m: number) => Math.max(1, Math.min(Math.floor(m), 43200))),
   BOOTSTRAP_TOKEN_PATTERN: /^[A-Z0-9]{10}$/,
 }));
 
@@ -197,6 +205,13 @@ vi.mock("../services/enrollmentDefaults", () => ({
   assertTtlWithinCap: (...args: [string, number | undefined]) =>
     assertTtlWithinCapMock(...args),
   clampTtlToCap: (...args: [string, number]) => clampTtlToCapMock(...args),
+  getEnrollmentDefaultsForOrg: async () => ({
+    ttlMinutes: 43200,
+    deviceCount: 50,
+    maxTtlMinutes: 525600,
+    ttlConfigured: false,
+    deviceCountConfigured: false,
+  }),
 }));
 
 // ============================================================
@@ -441,6 +456,40 @@ describe("POST /enrollment-keys/:id/installer-link", () => {
     expect(db.insert).not.toHaveBeenCalled();
     expect(issueDownloadHandleMock).not.toHaveBeenCalled();
     expect(createAuditLogAsync).not.toHaveBeenCalled();
+  });
+
+  // An installer link is not an installer: it keeps the lifetime the admin
+  // picked (up to a year). Each download from it carries a bootstrap token
+  // bounded separately, at issuance.
+  it("keeps an installer link's own lifetime above 30 days", async () => {
+    const parentRow = makeKeyRow();
+    const childRow = makeChildKeyRow();
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([parentRow]) }),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+        }),
+      } as any);
+    const values = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([childRow]),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
+
+    const before = Date.now();
+    const res = await app.request(`/enrollment-keys/${KEY_ID}/installer-link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "windows", ttlMinutes: 525_600 }),
+    });
+
+    expect(res.status).toBe(200);
+    const linkExpiry = (values.mock.calls[0]![0] as { expiresAt: Date }).expiresAt.getTime();
+    expect(linkExpiry).toBeGreaterThanOrEqual(before + 525_600 * 60_000 - 50);
   });
 
   it("returns shortUrl in response", async () => {
@@ -2435,9 +2484,38 @@ describe("POST /:id/bootstrap-token", () => {
       .mockResolvedValue({
         id: "token-row-uuid-2",
         token: "ABCDE12345",
-        expiresAt: new Date(Date.now() + 129_600 * 60 * 1000),
+        expiresAt: new Date(Date.now() + 43_200 * 60 * 1000),
         parentKeyName: "Test Key",
       } as any);
+
+    const res = await app.request(
+      `/enrollment-keys/${KEY_ID}/bootstrap-token`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ maxUsage: 3, ttlMinutes: 43_200 }),
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(issueSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ ttlMinutes: 43_200 }),
+    );
+
+    issueSpy.mockRestore();
+  });
+
+  // A bootstrap token lives at most 30 days. An explicit longer request is
+  // refused, never silently shortened.
+  it("rejects (400) a ttlMinutes above the 30-day bootstrap-token maximum", async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([makeKeyRow()]),
+        }),
+      }),
+    } as any);
+    const issueSpy = vi.spyOn(installerBootstrapTokenIssuance, "issueBootstrapTokenForKey");
 
     const res = await app.request(
       `/enrollment-keys/${KEY_ID}/bootstrap-token`,
@@ -2448,11 +2526,12 @@ describe("POST /:id/bootstrap-token", () => {
       },
     );
 
-    expect(res.status).toBe(200);
-    expect(issueSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ ttlMinutes: 129_600 }),
-    );
-
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toContain("43200");
+    expect(body.error).toContain("30 days");
+    expect(issueSpy).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
     issueSpy.mockRestore();
   });
 
@@ -3079,5 +3158,98 @@ describe("POST / - partner cap enforcement (fix round 1, #2776)", () => {
 
     expect(res.status).toBe(201);
     expect(assertTtlWithinCapMock).toHaveBeenCalledWith(orgId, undefined);
+  });
+});
+
+describe("installers derived from a key in an org Breeze manages", () => {
+  let app: Hono;
+  let issueSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.PUBLIC_API_URL = "https://api.example.com";
+    app = new Hono();
+    app.route("/enrollment-keys", enrollmentKeyRoutes);
+    issueSpy = vi
+      .spyOn(installerBootstrapTokenIssuance, "issueBootstrapTokenForKey")
+      .mockResolvedValue({
+        id: "token-row-uuid-1",
+        token: "ABC1234567",
+        expiresAt: new Date(Date.now() + 3_600_000),
+        parentKeyName: "Test Key",
+      });
+  });
+
+  afterEach(() => {
+    issueSpy.mockRestore();
+  });
+
+  function mockParent(row: Record<string, unknown>) {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }),
+      }),
+    } as any);
+  }
+
+  const managedBody = {
+    error: "The Quick Support organization is managed by Breeze and cannot be changed here",
+    code: "ORG_PROTECTED",
+  };
+
+  const routes: Array<[string, () => Response | Promise<Response>]> = [
+    [
+      "POST /:id/installer-link",
+      () =>
+        app.request(`/enrollment-keys/${KEY_ID}/installer-link`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ platform: "windows" }),
+        }),
+    ],
+    [
+      "GET /:id/installer/windows",
+      () => app.request(`/enrollment-keys/${KEY_ID}/installer/windows`, { headers: { authorization: "Bearer jwt" } }),
+    ],
+    [
+      "GET /:id/installer/macos",
+      () => app.request(`/enrollment-keys/${KEY_ID}/installer/macos`, { headers: { authorization: "Bearer jwt" } }),
+    ],
+    [
+      "POST /:id/bootstrap-token",
+      () =>
+        app.request(`/enrollment-keys/${KEY_ID}/bootstrap-token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ maxUsage: 5 }),
+        }),
+    ],
+  ];
+
+  describe.each(routes)("%s", (_label, send) => {
+    it("returns 409 when the parent key's org is managed by Breeze", async () => {
+      const { managedOrgRefusal } = await import("../services/unassignedPool/protectedOrg");
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(managedBody as any);
+      mockParent(makeKeyRow({ supportSessionId: null }));
+
+      const res = await send();
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toEqual(managedBody);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(issueSpy).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 when the parent key belongs to a support session", async () => {
+      mockParent(makeKeyRow({ supportSessionId: randomUUID() }));
+
+      const res = await send();
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toEqual(managedBody);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(issueSpy).not.toHaveBeenCalled();
+    });
   });
 });

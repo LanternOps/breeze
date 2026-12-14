@@ -24,44 +24,120 @@ import { z } from 'zod';
 import { breezeRegion, MCP_OAUTH_ENABLED, OAUTH_ISSUER } from '../config/env';
 import { apiKeyAuthMiddleware, requireApiKeyScope } from '../middleware/apiKeyAuth';
 import { isPartnerServicePrincipalKeyFormat } from '../services/partnerServicePrincipalCredential';
+import { conversionSummarySql } from '../services/flows/conversion/ledger';
 import { partnerServicePrincipalMcpAuthMiddleware } from '../middleware/partnerServicePrincipalMcpAuth';
-import { bearerTokenAuthMiddleware, resolvePartnerAccessibleOrgIds } from '../middleware/bearerTokenAuth';
-import { getToolDefinitions, executeTool, getToolTier, getToolDomain, aiTools, toolManagesDbContext } from '../services/aiTools';
+import { bearerTokenAuthMiddleware, filterBlockedOAuthClientOrgIds } from '../middleware/bearerTokenAuth';
+import { getToolDefinitions, executeTool, getToolTier, getToolDomain, getToolSearchHint, aiTools, toolManagesDbContext } from '../services/aiTools';
+import { unattendedNoteWriteContext } from '../services/deviceNoteBounds';
 import { isTopologyAiToolName } from '../services/topology/aiToolGate';
-import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirement, checkPermissionRequirements, TIER3_ACTIONS } from '../services/aiGuardrails';
+import { isNetworkIsolationCommand } from '../services/networkIsolation/bypass';
+import { loadProposalGuardrailContextForCaller, mcpUnattendedProposalDecision } from '../services/scriptProposals';
+import type { ToolExecutionContext } from '../services/toolExecutionContext';
+import { type GuardrailContext, checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirement, checkPermissionRequirements, isReadOnlyResolution, TIER1_ACTIONS, TIER2_ACTIONS, TIER3_ACTIONS, TOOL_ACTION_INPUT_KEYS } from '../services/aiGuardrails';
 import { isTenantToolName } from '@breeze/shared/validators';
 import type { TenantToolDescriptor } from '../services/toolSources/resolver';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from '../middleware/mcpTenantToolSelfManagedContext';
 import { tenantToolPermissionRequirement, checkTenantToolRateLimit } from '../services/toolSources/guardrails';
-import { db } from '../db';
+import { db, runOutsideDbContext } from '../db';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { devices, alerts, scripts, automations, partners, organizations } from '../db/schema';
 import { eq, and, asc, desc, inArray, isNull, or, getTableColumns, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { AuthContext, PrincipalKind } from '../middleware/auth';
-import { siteAccessCheck } from '../middleware/auth';
-import { getUserPermissions } from '../services/permissions';
-import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from '../services/apiKeyAuthorization';
-import { getActiveOrgTenant } from '../services/tenantStatus';
+import type { AuthContext } from '../middleware/auth';
+import { buildAuthFromApiKey, isExecuteToolAllowedInProd, shouldRequireExecuteAdminInProd, type McpApiKeyContext } from '../services/mcpPrincipalAuth';
 import { resolveServerUrl } from '../services/recoveryBootstrap';
 import { resolveSiteAllowedDeviceIds, deviceSiteDenied } from '../services/aiToolsSiteScope';
 import { alertSiteScopeByDeviceIds } from './alerts/helpers';
 import { writeAuditEvent } from '../services/auditEvents';
-import { sanitizeAuditPayload, summarizePayload, summarizeToolResult } from '../services/auditPayloadSanitizer';
 import { compactToolResultForChat, redactAiToolOutputText } from '../services/aiToolOutput';
 import { redactToolOutputFields } from '../services/logRedaction';
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
+import { callerRefusal } from '../services/callerVerification/refusal';
 import { resolveDeprecatedToolAlias } from '../services/aiToolAliases';
-import { MCP_SERVER_INSTRUCTIONS, listMcpPrompts, getMcpPrompt, hasMcpPrompt } from '../services/mcpGuidance';
+import { buildMcpServerInstructions, listMcpPrompts, getMcpPrompt, hasMcpPrompt, type McpProgressiveGuidance } from '../services/mcpGuidance';
+import {
+  MCP_TOOL_LIST_HEADER,
+  MCP_TOOL_LIST_META_KEY,
+  mcpToolListDefault,
+  parseStoredMcpToolListMode,
+  readRequestedToolListMode,
+  resolveMcpToolListMode,
+  type ResolvedMcpToolListMode,
+} from '../services/mcpToolListMode';
 import { API_VERSION } from '../version';
 import { buildMcpToolPresentation } from '../services/mcpToolPresentation';
-import { computeToolsListCatalogFingerprint, decodeToolsListCursor, encodeToolsListCursor, mcpToolsListPageSize, negotiateMcpProtocolVersion, parseMcpProtocolVersionHeader } from '../services/mcpProtocol';
 import {
-  beginMcpToolExecutionLedger,
-  completeMcpToolExecutionLedger,
-  type McpToolExecutionLedgerHandle,
-} from '../services/mcpToolExecutionLedger';
-import { McpExecutionOrgError, resolveMcpExecutionContext, resolveMcpExecutionOrgId } from './mcpExecutionOrg';
+  boundDeniedName,
+  buildDomainNotGrantedError,
+  isDomainGranted,
+  isMcpToolGranted,
+  MCP_TENANT_TOOL_DOMAIN,
+  mcpResourceDomain,
+  mcpToolDomain,
+  parseStoredMcpDomains,
+  type McpDomainGrant,
+} from '../services/mcpDomains';
+import { AI_TOOL_DOMAINS, isAiToolDomain, type AiToolDomain } from '@breeze/shared';
+import { isAlwaysLoadedToolName, MCP_GET_TOOL_DETAILS_TOOL_NAME, MCP_META_TOOL_NAMES, MCP_SEARCH_TOOLS_TOOL_NAME, MCP_WHOAMI_TOOL_NAME } from '../services/aiToolNames';
+import { handleGetToolDetails, handleSearchTools, MCP_META_TOOL_LIST_ENTRIES, unwrapCallToolRequest, type McpCatalogSource, type McpToolListEntry } from '../services/mcpMetaTools';
+import { isToolEnvGatedOff } from '../services/aiToolEnvGates';
+import { isFlowToolName } from '../services/flows/toolNames';
+import { callMcpFlowTool, listMcpFlowTools } from '../services/flows/mcpFlowTools';
+import { buildWhoamiResult, MCP_WHOAMI_TOOL_LIST_ENTRY } from '../services/mcpWhoami';
+import { applyInsufficientScopeChallenge, buildBearerChallenge } from '../services/mcpAuthChallenge';
+import { isMfaGatedToolAction, isToolWhollyMfaGated, mfaGateRefusesCaller, mfaGatedActionsForTool } from '../services/aiToolMfaGate';
+import {
+  canManagePartnerWidePolicies,
+  PARTNER_SCOPE_REQUIRED_OVER_MCP_MESSAGE,
+  partnerScopeGateRefusesTool,
+  partnerWideGateRefusesCall,
+  partnerWideGateRefusesTool,
+  partnerWideOverMcpRefusalMessage,
+  PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE,
+} from '../services/partnerWideAccess';
+import { mcpAppBaseUrl, mcpApprovalWaitMs, mcpApprovalWaitsPerPrincipal, mcpMessageRateLimitPerMinute, mcpTaskPendingPollIntervalMs, mcpTaskPollIntervalMs, mcpTaskTtlGraceMs, mcpTasksEffective, mcpTier3IntentsEnabled } from '../services/mcpIntentConfig';
+import { mcpAppsEnabled, mcpAppsServerExtensions } from '../services/mcpAppsConfig';
+import {
+  NO_MCP_CLIENT_EXTENSIONS,
+  parseMcpClientExtensions,
+  readLegacySessionExtensions,
+  toLegacyClientExtensions,
+  writeLegacySessionExtensions,
+  type McpClientExtensions,
+} from '../services/mcpClientExtensions';
+import { MCP_TASK_ID_MAX_CHARS, MCP_TASK_NOT_FOUND, buildCreateTaskResult, buildTasksExtensionRequiredData, toMcpTask, type McpTask, type McpTaskIntentRow } from '../services/mcpTasks';
+import {
+  MCP_APPS,
+  findMcpAppByTool,
+  findMcpAppByUri,
+  isMcpAppAvailable,
+  mcpAppResourceContents,
+  mcpAppToolMeta,
+  type McpAppDefinition,
+} from '../services/mcpApps/registry';
+import { mcpRequestStateKey, openMcpRequestState, sealMcpRequestState } from '../services/mcpRequestState';
+import { canonicalizeArguments, computeArgumentDigest } from '@breeze/shared/canonicalize';
+import { isMcpIntentEligible, mcpOriginRef, type McpIntentIneligibleReason } from '../services/mcpIntentEligibility';
+import type * as McpIntentCreation from '../services/mcpIntentCreation';
+import {
+  buildApprovalInputRequiredResult,
+  buildPendingApprovalResult,
+  buildTerminalActionResult,
+  MCP_CANCEL_ACTION_TOOL_LIST_ENTRY,
+  MCP_CANCEL_ACTION_TOOL_NAME,
+  MCP_GET_ACTION_STATUS_TOOL_LIST_ENTRY,
+  MCP_GET_ACTION_STATUS_TOOL_NAME,
+  toMcpActionStatus,
+  type McpActionStatus,
+} from '../services/mcpActionStatus';
+import { computeToolsListCatalogFingerprint, decodeToolsListCursor, encodeToolsListCursor, isModernMcpProtocolVersion, mcpStatelessEnabled, mcpToolsListPageSize, negotiateMcpProtocolVersion, parseMcpProtocolVersionHeader, type McpProtocolVersion } from '../services/mcpProtocol';
+import { MCP_CAPABILITY_REQUIRED, classifyMcpRequest, validateJsonRpcEnvelope, type McpRejection, type ModernRequestMeta } from '../services/mcpModernEnvelope';
+import { buildDiscoverResult, decorateModernResult, recordMcpEraRejection, resolveMcpHttpStatus } from '../services/mcpModernResult';
+import { buildMcpRequestCorrelation, correlationAuditDetails, type McpRequestCorrelation } from '../services/mcpRequestCorrelation';
+import { requestAuditSink, runMcpTier3Lifecycle, writeMcpToolAuditEvent, type McpTier3ExecutionOutcome } from '../services/mcpTier3Lifecycle';
+import { checkMcpOrigin } from '../services/corsPolicy';
+import { type McpToolExecutionLedgerHandle } from '../services/mcpToolExecutionLedger';
+import { McpExecutionOrgError, mcpExecutionOrgRpcError, resolveMcpExecutionContext, resolveMcpExecutionOrgId } from './mcpExecutionOrg';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp } from '../services/clientIp';
@@ -75,34 +151,11 @@ import { notHiddenOrgType } from '../services/unassignedPool/visibility';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 export const mcpServerRoutes = new Hono();
 
-function parseCsvSet(raw: string | undefined): Set<string> {
-  if (!raw) return new Set();
-  return new Set(raw.split(',').map((s) => s.trim()).filter((s) => s.length > 0));
-}
-
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function envFlag(name: string, fallback: boolean): boolean {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const normalized = raw.trim().toLowerCase();
-  return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on';
-}
-
-const mcpExecuteToolAllowlist = parseCsvSet(process.env.MCP_EXECUTE_TOOL_ALLOWLIST);
-
-function isExecuteToolAllowedInProd(toolName: string): boolean {
-  if (mcpExecuteToolAllowlist.size === 0) return false;
-  return mcpExecuteToolAllowlist.has('*') || mcpExecuteToolAllowlist.has(toolName);
-}
-
-function shouldRequireExecuteAdminInProd(): boolean {
-  return process.env.NODE_ENV === 'production' && envFlag('MCP_REQUIRE_EXECUTE_ADMIN', true);
 }
 
 /**
@@ -150,8 +203,8 @@ const MCP_MESSAGE_MAX_BODY_BYTES = envInt('MCP_MESSAGE_MAX_BODY_BYTES', 64 * 102
 
 function setWwwAuthenticate(c: Context) {
   if (!MCP_OAUTH_ENABLED) return;
-  const resourceUrl = `${OAUTH_ISSUER}/.well-known/oauth-protected-resource`;
-  c.header('WWW-Authenticate', `Bearer realm="breeze", resource_metadata="${resourceUrl}"`);
+  // B-W02 (#6156, D-B7): the challenge also names the mcp scopes.
+  c.header('WWW-Authenticate', buildBearerChallenge());
 }
 
 function requestIp(c: Context | undefined): string | null {
@@ -226,12 +279,24 @@ async function isMcpTenantToolCallRequest(c: Context): Promise<boolean> {
     if (parsed.tooLarge || parsed.parseError || !parsed.body || typeof parsed.body !== 'object') {
       return false;
     }
-    const body = parsed.body as { method?: unknown; params?: { name?: unknown; arguments?: unknown } };
+    const body = parsed.body as { method?: unknown; params?: unknown };
     if (body.method !== 'tools/call') return false;
-    const name = body.params?.name;
+    const outer = body.params !== null && typeof body.params === 'object' && !Array.isArray(body.params)
+      ? body.params as Record<string, unknown>
+      : undefined;
+    // #12427: call_tool is unwrapped here exactly as handleJsonRpc unwraps it,
+    // so a wrapped tenant or self-managed call leaves the ambient transaction
+    // the same way a direct one does. A malformed wrapper is a safe false.
+    const unwrapped = unwrapCallToolRequest(outer);
+    if ('invalid' in unwrapped) return false;
+    const params = unwrapped.params;
+    const name = params?.name;
     if (typeof name !== 'string') return false;
+    // Also true for a flow tool (`flow__<slug>` has the tenant shape), on
+    // purpose: handleFlowToolCall's reads and the run insert open their own
+    // system contexts, exactly like the tenant path (W5 PR C, #5220).
     if (isTenantToolName(name)) return true;
-    const input = body.params?.arguments;
+    const input = params?.arguments;
     if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
     return toolManagesDbContext(aiTools.get(resolveDeprecatedToolAlias(name)), input as Record<string, unknown>);
   } catch {
@@ -351,21 +416,6 @@ interface JsonRpcResponse {
   error?: { code: number; message: string; data?: unknown };
 }
 
-type McpApiKeyContext = {
-  id: string;
-  orgId: string | null;
-  partnerId?: string | null;
-  oauthGrantId?: string | null;
-  // Set by bearerTokenAuth for OAuth callers (the token's client_id claim).
-  oauthClientId?: string | null;
-  // API key creator, the signed `sub` (user id) for OAuth bearers, or the
-  // principal's owner for a partner service principal key.
-  createdBy?: string;
-  // Partner service principal (`brz_sp_` key) this request authenticated as;
-  // `id` is then its partner_service_principal_keys row id.
-  partnerServicePrincipalId?: string | null;
-};
-
 type McpApiKeyWithAuthFields = McpApiKeyContext & {
   scopes: string[];
   name: string;
@@ -418,11 +468,29 @@ function mcpPrincipalKey(apiKey: {
 
 const sseSessionQueues = new Map<string, { queue: Array<JsonRpcResponse>; principalKey: string; createdAt: number }>();
 
+/**
+ * B-W03 (#6157, D-B22): the 2024-11-05 HTTP+SSE transport (`GET /sse` +
+ * `POST /message`) is announced for removal. Deprecated by the spec since
+ * protocol 2025-03-26 (RFC 9745 `@<epoch>`); the Sunset (RFC 8594) is
+ * PROVISIONAL — recompute at release as the latest of release+90d,
+ * SEP-2596 Final+3 months, and this date. Legacy *Streamable HTTP*
+ * (`POST /sse`) is not deprecated and gets neither header.
+ */
+export const MCP_HTTP_SSE_DEPRECATION = '@1742947200';
+export const MCP_HTTP_SSE_SUNSET = 'Sun, 31 Jan 2027 23:59:59 GMT';
+
+function setHttpSseDeprecationHeaders(c: Context): void {
+  c.header('Deprecation', MCP_HTTP_SSE_DEPRECATION);
+  c.header('Sunset', MCP_HTTP_SSE_SUNSET);
+}
+
 mcpServerRoutes.get(
   '/sse',
   requireApiKeyScope('ai:read'),
   async (c) => {
-    const apiKey = c.get('apiKey');
+    setHttpSseDeprecationHeaders(c);
+    checkMcpOrigin(c, 'legacy');
+    const apiKey = c.get('apiKey') as McpApiKeyWithAuthFields;
     const principalKey = mcpPrincipalKey(apiKey);
 
     // Rate limit SSE connections in production
@@ -463,6 +531,31 @@ mcpServerRoutes.get(
 
     // Initialize queue for this session with ownership info
     sseSessionQueues.set(sessionId, { queue: [], principalKey, createdAt: Date.now() });
+
+    // D-B22: count usage at stream establishment — an idle legacy client
+    // never reaches dispatch, so per-request rows alone would miss it. The
+    // removal gate is 30 consecutive days of zero of these rows.
+    // No AuthContext is built for the stream itself, so an OAuth client's
+    // organization blocks are applied to the default here: a blocking
+    // organization is never the attribution org (the row keeps its partner).
+    const defaultAuditOrgId = apiKey.orgId ?? (apiKey.partnerId ? await resolveDefaultOrgId(apiKey.partnerId) : null);
+    const openAuditOrgId = defaultAuditOrgId && !apiKey.orgId && apiKey.oauthClientId
+      ? (await filterBlockedOAuthClientOrgIds([defaultAuditOrgId], apiKey.oauthClientId))[0] ?? null
+      : defaultAuditOrgId;
+    writeAuditEvent(c, {
+      orgId: openAuditOrgId,
+      // Explicit: this route runs no auth-context middleware, so the audit
+      // writer could not derive the partner, and a partner-scoped key whose
+      // default org fails to resolve would otherwise write an unattributed row.
+      partnerId: apiKey.partnerId ?? null,
+      actorType: 'api_key',
+      actorId: apiKey.id,
+      action: 'mcp.transport.http_sse.open',
+      resourceType: 'mcp_transport',
+      resourceId: sessionId,
+      details: { transport: 'http_sse', principalKey, sunset: MCP_HTTP_SSE_SUNSET },
+      result: 'success',
+    });
 
     return streamSSE(c, async (stream) => {
       let alive = true;
@@ -566,7 +659,7 @@ async function preflightMcpRequest(
     if (!redis) {
       return { kind: 'response', status: 503, body: { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Service temporarily unavailable' } } };
     }
-    const limit = envInt('MCP_MESSAGE_RATE_LIMIT_PER_MINUTE', 120);
+    const limit = mcpMessageRateLimitPerMinute();
     const rate = await rateLimiter(redis, `mcp:msg:${principalKey}`, limit, 60);
     if (!rate.allowed) {
       const retryAfter = Math.max(1, Math.ceil((rate.resetAt.getTime() - Date.now()) / 1000));
@@ -582,13 +675,21 @@ async function preflightMcpRequest(
   if (parsedBody.parseError) {
     return { kind: 'response', status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: invalid JSON' } } };
   }
-  const body = parsedBody.body as JsonRpcRequest;
-
-  if (!body.jsonrpc || body.jsonrpc !== '2.0' || !body.method) {
-    return { kind: 'response', status: 400, body: { jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32600, message: 'Invalid JSON-RPC request' } } satisfies JsonRpcResponse };
+  // B-W03 (#6157, D-B15): full envelope check before any field is
+  // dereferenced. JSON `null`, arrays, non-string/empty methods, object/null
+  // ids and non-object params used to throw (500) or slip through.
+  const envelope = validateJsonRpcEnvelope(parsedBody.body);
+  if (!envelope.ok) {
+    return { kind: 'response', status: 400, body: { jsonrpc: '2.0', id: envelope.id, error: { code: -32600, message: 'Invalid JSON-RPC request' } } satisfies JsonRpcResponse };
   }
+  const body = envelope.body as JsonRpcRequest;
 
   if (!apiKey || !apiKey.scopes.includes('ai:read')) {
+    // B-W02 (#6156, D-B7): a bearer learns which scope to re-authorize for.
+    // Additive (the status was already 403) and independent of the step-up flag.
+    if (apiKey?.oauthGrantId) {
+      c.header('WWW-Authenticate', buildBearerChallenge({ error: 'insufficient_scope', scope: ['mcp:read'] }));
+    }
     return { kind: 'response', status: 403, body: { jsonrpc: '2.0', id: body.id ?? null, error: { code: -32001, message: 'API key missing required scope: ai:read' } } satisfies JsonRpcResponse };
   }
 
@@ -609,6 +710,7 @@ async function buildCheckedAuthFromApiKey(
     principalType: apiKey.principalType,
     principalId: apiKey.principalId ?? null,
     oauthGrantId: apiKey.oauthGrantId ?? null,
+    oauthClientId: apiKey.oauthClientId ?? null,
     partnerServicePrincipalId: apiKey.partnerServicePrincipalId ?? null,
   });
 
@@ -649,35 +751,142 @@ async function buildCheckedAuthFromApiKey(
   return auth;
 }
 
+/**
+ * B-W02 (#6156, D-B11): a domain denial records WHAT was refused — the
+ * canonical tool (after alias resolution) or the resource URI — and its
+ * domain, so "who keeps hitting a domain they were not granted" is a query.
+ */
+function domainDenialAuditDetails(body: JsonRpcRequest, response: JsonRpcResponse, auditExtras: McpAuditExtras): Record<string, unknown> {
+  const data = response.error?.data as { reason?: unknown; domain?: unknown } | undefined;
+  if (data?.reason !== 'domain_not_granted') return {};
+  const params = body.params ?? {};
+  // #12427: a call_tool denial names the inner tool (already canonical and bounded).
+  const target = body.method === 'resources/read'
+    ? { resourceUri: typeof params.uri === 'string' ? boundDeniedName(params.uri) : null }
+    : auditExtras.metaTool === 'call_tool' && auditExtras.toolName !== undefined
+      ? { canonicalTool: auditExtras.toolName }
+      : { canonicalTool: typeof params.name === 'string' ? boundDeniedName(resolveDeprecatedToolAlias(params.name)) : null };
+  return { ...target, domain: data.domain, deniedReason: 'domain_not_granted' };
+}
+
+/**
+ * B-W03 (#6157, D-B19): per-request dispatch context. `correlation` replaces
+ * the bare transport session id: it carries a server-minted request UUID
+ * (the audit `resourceId`) plus the verified legacy session, if any.
+ */
+type McpDispatchContext = {
+  era: 'legacy' | 'modern';
+  correlation: McpRequestCorrelation;
+  /** B-W04 (#6158, D-B32): the modern request's declared client capabilities; null/absent in the legacy era. */
+  clientCapabilities?: Record<string, unknown> | null;
+  /**
+   * B-W05 (#6159, D-B40): the HTTP transport. `http_sse` (the deprecated
+   * HTTP+SSE `/message` endpoint, always era `legacy`) never advertises or
+   * resolves MCP Apps; `streamable` (era `legacy` or `modern`) may. Modern is
+   * always `streamable`.
+   */
+  transport: 'http_sse' | 'streamable';
+  /**
+   * B-W05 (#6159, D-B42): the client's negotiated extensions for THIS request —
+   * memoised (at most one side-key read per request) and never throwing.
+   * Handlers receive the resolved value, never the thunk.
+   */
+  resolveClientExtensions: () => Promise<McpClientExtensions>;
+  /** B-W05 (#6159, D-B44): per-request audit additions, read by dispatchAndAudit after dispatch. */
+  auditExtras: McpAuditExtras;
+};
+
+/**
+ * B-W05 (#6159, D-B44): bounded, server-chosen audit additions. #12427's
+ * `toolName` / `requestedToolName` are the one exception: caller-supplied tool
+ * names, bounded by boundDeniedName before they are stored.
+ * B-W06 (#6160, D-B53): `taskId` only when it is a UUID; `taskResult` on a
+ * tools/call that returned a CreateTaskResult.
+ */
+type McpAuditExtras = {
+  mcpApp?: string;
+  taskId?: string;
+  taskResult?: true;
+  /**
+   * #12427: a tools/call that arrived through call_tool, the canonical inner
+   * tool and (when an alias was used) the inner name as sent; both bounded.
+   * `toolIsError` marks any tools/call result with isError: true, direct or
+   * wrapped (a tool failure is not a JSON-RPC error, so `result` cannot).
+   */
+  metaTool?: 'call_tool';
+  toolName?: string;
+  requestedToolName?: string;
+  toolIsError?: true;
+};
+
+/** Legacy-era methods that may read the negotiated-extension side key (D-B42). */
+const MCP_SIDE_KEY_METHODS: ReadonlySet<string> = new Set(['tools/list', 'resources/read', 'tools/call']);
+
+/**
+ * B-W05 (#6159): memoise a resolver and degrade any failure to "nothing
+ * declared". Today's resolvers cannot reject, so a rejection here is a code
+ * defect — reported, not swallowed silently.
+ */
+function memoizeClientExtensions(resolve: () => Promise<McpClientExtensions>): () => Promise<McpClientExtensions> {
+  let pending: Promise<McpClientExtensions> | undefined;
+  return () => (pending ??= resolve().catch((err: unknown) => {
+    console.error('[MCP] Client-extension resolution failed; treating as undeclared:', err);
+    captureException(err);
+    return NO_MCP_CLIENT_EXTENSIONS;
+  }));
+}
+
 async function dispatchAndAudit(
   c: Context,
   body: JsonRpcRequest,
-  sessionId: string | undefined,
+  ctx: McpDispatchContext,
   auth: AuthContext,
   apiKey: McpApiKeyWithAuthFields,
 ): Promise<JsonRpcResponse> {
-  const response = await handleJsonRpc(body, auth, apiKey.scopes, apiKey, c, sessionId);
+  const response = await handleJsonRpc(body, auth, apiKey.scopes, apiKey, c, ctx);
+  const sessionId = ctx.correlation.sessionId;
+  // B-W05 (#6159, D-B44): memoised, so a handler's read is reused here.
+  const clientExtensions = await ctx.resolveClientExtensions();
 
   // OAuth-bearer callers carry partner-scope tokens with apiKey.orgId=null
   // by design (partner admins span every org). Without the fallback, every
   // authed MCP audit event would lose org attribution.
   const auditOrgId =
     apiKey.orgId ??
-    (auth.partnerId ? await resolveDefaultOrgId(auth.partnerId) : null);
+    (auth.partnerId ? await resolveDefaultOrgId(auth.partnerId, auth.accessibleOrgIds) : null);
   writeAuditEvent(c, {
     orgId: auditOrgId,
     actorType: 'api_key',
     actorId: apiKey.id,
     action: buildMcpAuditAction(body.method),
     resourceType: 'mcp_request',
-    resourceId: sessionId,
+    resourceId: ctx.correlation.requestId,
     details: {
       method: body.method,
       hasSession: Boolean(sessionId),
-      hasParams: Boolean(body.params),
+      // Kept for legacy triage queries; the modern era never has one.
+      ...(sessionId ? { sessionId } : {}),
+      // The stateless era always sends `params._meta`; count only real params
+      // there so the field means the same thing in both eras (D-B16 parity).
+      hasParams: ctx.era === 'modern'
+        ? Object.keys(body.params ?? {}).some((key) => key !== '_meta')
+        : Boolean(body.params),
       ...(apiKey.partnerServicePrincipalId
         ? { principalType: 'partner_service_principal', partnerServicePrincipalId: apiKey.partnerServicePrincipalId }
         : {}),
+      ...domainDenialAuditDetails(body, response, ctx.auditExtras),
+      // B-W05 (#6159, D-B44): both keys absent unless set, so pre-W05 rows and
+      // queries are unchanged. `mcpApp` is a registry key, never caller text.
+      ...(clientExtensions.ui ? { uiExtension: true } : {}),
+      ...(ctx.auditExtras.mcpApp ? { mcpApp: ctx.auditExtras.mcpApp } : {}),
+      ...(ctx.auditExtras.taskId ? { taskId: ctx.auditExtras.taskId } : {}),
+      ...(ctx.auditExtras.taskResult ? { taskResult: true } : {}),
+      // #12427: absent unless set, so a direct call's row is unchanged.
+      ...(ctx.auditExtras.metaTool ? { metaTool: ctx.auditExtras.metaTool } : {}),
+      ...(ctx.auditExtras.toolName !== undefined ? { toolName: ctx.auditExtras.toolName } : {}),
+      ...(ctx.auditExtras.requestedToolName !== undefined ? { requestedToolName: ctx.auditExtras.requestedToolName } : {}),
+      ...(ctx.auditExtras.toolIsError ? { toolIsError: true } : {}),
+      ...correlationAuditDetails(ctx.correlation),
     },
     result: response.error ? 'failure' : 'success',
     errorMessage: response.error?.message,
@@ -686,12 +895,51 @@ async function dispatchAndAudit(
   return response;
 }
 
+/** SEP-2243 routing headers, raw (decoding happens in the classifier). */
+function readMcpRequestHeaders(c: Context) {
+  return {
+    protocolVersion: c.req.header('MCP-Protocol-Version'),
+    method: c.req.header('Mcp-Method'),
+    name: c.req.header('Mcp-Name'),
+  };
+}
+
+/** Body carries the stateless `_meta` version, or the header names a modern version. */
+function presentsAsStateless(c: Context, body: JsonRpcRequest): boolean {
+  const meta = body.params?._meta;
+  const metaHasVersion = typeof meta === 'object' && meta !== null && !Array.isArray(meta)
+    && (meta as Record<string, unknown>)['io.modelcontextprotocol/protocolVersion'] !== undefined;
+  return metaHasVersion || isModernMcpProtocolVersion(c.req.header('MCP-Protocol-Version'));
+}
+
+/** A pre-dispatch era rejection (D-B13/D-B15): its own status, never dispatched. */
+function mcpRejectionResponse(c: Context, body: JsonRpcRequest, rejection: McpRejection): Response {
+  recordMcpEraRejection(rejection.reason);
+  return c.json({ jsonrpc: '2.0', id: body.id ?? null, error: rejection.error }, rejection.status);
+}
+
 mcpServerRoutes.post(
   '/message',
   async (c) => {
+    setHttpSseDeprecationHeaders(c);
+    checkMcpOrigin(c, 'legacy');
     const sessionIdFromQuery = c.req.query('sessionId');
     const pre = await preflightMcpRequest(c, sessionIdFromQuery);
     if (pre.kind === 'response') return c.json(pre.body, pre.status as 400 | 403 | 413 | 429 | 503);
+
+    // B-W03 (#6157): the legacy HTTP+SSE endpoint never serves a stateless
+    // envelope (D-B13 row 3); before this, one would dispatch unvalidated.
+    const decision = classifyMcpRequest({
+      body: pre.body,
+      headers: readMcpRequestHeaders(c),
+      statelessEnabled: mcpStatelessEnabled(),
+      endpoint: 'legacy_message',
+    });
+    if (decision.era === 'reject') return mcpRejectionResponse(c, pre.body, decision.rejection);
+    if (decision.era !== 'legacy') {
+      // Unreachable by the decision table; fail closed rather than dispatch.
+      return c.json({ jsonrpc: '2.0', id: pre.body.id ?? null, error: { code: -32600, message: 'Invalid request for this endpoint' } }, 400);
+    }
 
     const apiKey = c.get('apiKey') as McpApiKeyWithAuthFields;
     const principalKey = mcpPrincipalKey(apiKey);
@@ -737,7 +985,24 @@ mcpServerRoutes.post(
     const auth = await buildCheckedAuthFromApiKey(c, apiKey);
     if (auth instanceof Response) return auth;
 
-    const response = await dispatchAndAudit(c, pre.body, trustedSessionId, auth, apiKey);
+    const headerVersion = parseMcpProtocolVersionHeader(c.req.header('MCP-Protocol-Version'));
+    const correlation = buildMcpRequestCorrelation({
+      era: 'legacy',
+      // HTTP+SSE is the 2024-11-05 transport; honour an explicit header only.
+      protocolVersion: headerVersion.ok && !headerVersion.assumed ? headerVersion.version : '2024-11-05',
+      transport: 'http_sse',
+      sessionId: trustedSessionId ?? null,
+      principalKey,
+      apiKeyId: apiKey.id,
+    });
+    // B-W05 (#6159, D-B42): the deprecated HTTP+SSE transport never negotiates MCP Apps.
+    const response = await dispatchAndAudit(c, pre.body, {
+      era: 'legacy',
+      correlation,
+      transport: 'http_sse',
+      resolveClientExtensions: async () => NO_MCP_CLIENT_EXTENSIONS,
+      auditExtras: {},
+    }, auth, apiKey);
 
     // Legacy SSE transport: if the request carries a verified-owned sessionId
     // pointing at an active SSE stream, push the response into that stream
@@ -746,12 +1011,15 @@ mcpServerRoutes.post(
     if (trustedSessionId) {
       const session = sseSessionQueues.get(trustedSessionId);
       if (session && session.principalKey === principalKey) {
+        // The 2024-11-05 HTTP+SSE transport predates MCP authorization: the
+        // error is delivered on the stream and the POST stays 202, never a
+        // step-up 403 (plan Open Decision 2, default A).
         session.queue.push(response);
         return c.json({ status: 'accepted' }, 202);
       }
     }
 
-    return c.json(response);
+    return c.json(response, applyInsufficientScopeChallenge(c, apiKey, response));
   }
 );
 
@@ -856,6 +1124,27 @@ mcpServerRoutes.post(
     const pre = await preflightMcpRequest(c, undefined);
     if (pre.kind === 'response') return c.json(pre.body, pre.status as 400 | 403 | 413 | 429 | 503);
 
+    // D-B23: an invalid Origin is 403 for anything that presents as the
+    // stateless era — checked BEFORE classification so a malformed stateless
+    // request from a bad Origin still gets 403, not a 400. Legacy-looking
+    // requests are log-only (Open Decision 4, default A).
+    const originDenied = checkMcpOrigin(c, presentsAsStateless(c, pre.body) ? 'modern' : 'legacy');
+    if (originDenied) return originDenied;
+
+    // B-W03 (#6157, D-B13): one era decision per request. The flag is read
+    // once here and that snapshot drives both classification and every
+    // advertised version list.
+    const decision = classifyMcpRequest({
+      body: pre.body,
+      headers: readMcpRequestHeaders(c),
+      statelessEnabled: mcpStatelessEnabled(),
+      endpoint: 'streamable',
+      // B-W06 (#6160, D-B51): tasks/* mirror Mcp-Name only while effective.
+      tasksEffective: mcpTasksEffective(),
+    });
+    if (decision.era === 'reject') return mcpRejectionResponse(c, pre.body, decision.rejection);
+    if (decision.era === 'modern') return handleModernStreamableRequest(c, pre.body, decision.meta);
+
     const apiKey = c.get('apiKey') as McpApiKeyWithAuthFields;
     const principalKey = mcpPrincipalKey(apiKey);
     const isInitialize = pre.body.method === 'initialize';
@@ -863,7 +1152,10 @@ mcpServerRoutes.post(
     // on every request after initialize; an unsupported value is a 400. Absent
     // = assume 2025-03-26 (backwards compatibility). Initialize itself carries
     // the version in params, so the header is not checked there.
-    if (!isInitialize) {
+    let legacyProtocolVersion: McpProtocolVersion;
+    if (isInitialize) {
+      legacyProtocolVersion = negotiateMcpProtocolVersion(pre.body.params?.protocolVersion);
+    } else {
       const parsed = parseMcpProtocolVersionHeader(c.req.header('MCP-Protocol-Version'));
       if (!parsed.ok) {
         return c.json(
@@ -871,8 +1163,16 @@ mcpServerRoutes.post(
           400,
         );
       }
+      legacyProtocolVersion = parsed.version;
     }
     const redis = getRedis();
+
+    // B-W05 (#6159, D-B42): the legacy era declares extensions once, on
+    // initialize. Parsed only while the flag is on; otherwise nothing is kept.
+    // B-W06 (#6160): legacy keeps `ui` only (Tasks are modern-only, D-B47).
+    const initializeExtensions = isInitialize && mcpAppsEnabled()
+      ? toLegacyClientExtensions(parseMcpClientExtensions(pre.body.params?.capabilities))
+      : NO_MCP_CLIENT_EXTENSIONS;
 
     let trustedSessionId: string | undefined;
     if (isInitialize) {
@@ -886,6 +1186,9 @@ mcpServerRoutes.post(
             MCP_SESSION_TTL_SECONDS,
             principalKey,
           );
+          // B-W05: side key with the SAME absolute, never-refreshed lifetime.
+          // No-op unless ui was declared; never throws.
+          await writeLegacySessionExtensions(redis, trustedSessionId, initializeExtensions, MCP_SESSION_TTL_SECONDS);
         } catch (err) {
           // We still mint and return the id. Either way the next call fails
           // closed, but WHICH way depends on the failure, so don't promise one:
@@ -994,17 +1297,100 @@ mcpServerRoutes.post(
     const auth = await buildCheckedAuthFromApiKey(c, apiKey);
     if (auth instanceof Response) return auth;
 
+    const correlation = buildMcpRequestCorrelation({
+      era: 'legacy',
+      protocolVersion: legacyProtocolVersion,
+      transport: 'streamable_http',
+      sessionId: trustedSessionId ?? null,
+      principalKey,
+      apiKeyId: apiKey.id,
+      rawClientInfo: isInitialize ? pre.body.params?.clientInfo : undefined,
+    });
+    const dispatchCtx: McpDispatchContext = {
+      era: 'legacy',
+      correlation,
+      transport: 'streamable',
+      // B-W05 (#6159, D-B42): built only after the ownership check above
+      // passed. Resolved once per request (memoised; dispatchAndAudit always
+      // resolves it for the audit row). The Redis side key is read only with
+      // the flag on and only for tools/list, resources/read and tools/call.
+      resolveClientExtensions: memoizeClientExtensions(async () => {
+        if (!mcpAppsEnabled()) return NO_MCP_CLIENT_EXTENSIONS;
+        if (isInitialize) return initializeExtensions;
+        if (!MCP_SIDE_KEY_METHODS.has(pre.body.method)) return NO_MCP_CLIENT_EXTENSIONS;
+        return readLegacySessionExtensions(redis, trustedSessionId);
+      }),
+      auditExtras: {},
+    };
+
     if (pre.body.id === undefined) {
-      void dispatchAndAudit(c, pre.body, trustedSessionId, auth, apiKey).catch((err) => {
+      void dispatchAndAudit(c, pre.body, dispatchCtx, auth, apiKey).catch((err) => {
         console.error('[MCP] notification handler error:', err);
       });
       return c.body(null, 202);
     }
 
-    const response = await dispatchAndAudit(c, pre.body, trustedSessionId, auth, apiKey);
-    return c.json(response);
+    const response = await dispatchAndAudit(c, pre.body, dispatchCtx, auth, apiKey);
+    return c.json(response, applyInsufficientScopeChallenge(c, apiKey, response));
   }
 );
+
+/**
+ * B-W03 (#6157): the stateless `2026-07-28` era on `POST /sse`.
+ *
+ * Same gates as legacy — `buildCheckedAuthFromApiKey` (creator authority,
+ * partner IP allowlist) and the audited dispatcher — so every denial is
+ * byte-identical across eras (D-B16). It never reads, mints or echoes
+ * `Mcp-Session-Id` and never touches the session store; correlation is the
+ * principal plus a server-minted request id (D-B19).
+ */
+async function handleModernStreamableRequest(
+  c: Context,
+  body: JsonRpcRequest,
+  meta: ModernRequestMeta,
+): Promise<Response> {
+  const apiKey = c.get('apiKey') as McpApiKeyWithAuthFields;
+  const correlation = buildMcpRequestCorrelation({
+    era: 'modern',
+    protocolVersion: meta.protocolVersion,
+    transport: 'streamable_http',
+    sessionId: null,
+    principalKey: mcpPrincipalKey(apiKey),
+    apiKeyId: apiKey.id,
+    rawClientInfo: meta.clientInfo,
+  });
+
+  const auth = await buildCheckedAuthFromApiKey(c, apiKey);
+  if (auth instanceof Response) return auth;
+
+  // A notification has no response; nothing in the modern method set has a
+  // side effect worth dispatching one for (D-B17).
+  if (body.id === undefined) return c.body(null, 202);
+
+  const response = await dispatchAndAudit(c, body, {
+    era: 'modern',
+    correlation,
+    clientCapabilities: meta.clientCapabilities,
+    transport: 'streamable',
+    // B-W05 (#6159, D-B42): declared per request; nothing is stored.
+    // B-W06 (#6160): each extension counts only while its own flag is on, so
+    // a flag-off server sees exactly what it saw before.
+    resolveClientExtensions: memoizeClientExtensions(async () => {
+      const apps = mcpAppsEnabled();
+      const tasks = mcpTasksEffective();
+      if (!apps && !tasks) return NO_MCP_CLIENT_EXTENSIONS;
+      const declared = parseMcpClientExtensions(meta.clientCapabilities);
+      if (!(apps && declared.ui) && !(tasks && declared.tasks)) return NO_MCP_CLIENT_EXTENSIONS;
+      return { ui: apps && declared.ui, tasks: tasks && declared.tasks };
+    }),
+    auditExtras: {},
+  }, auth, apiKey);
+  const status = resolveMcpHttpStatus('modern', response, applyInsufficientScopeChallenge(c, apiKey, response));
+  const decorated: JsonRpcResponse = response.result !== undefined
+    ? { ...response, result: decorateModernResult(body.method, response.result as Record<string, unknown>) }
+    : response;
+  return c.json(decorated, status);
+}
 
 mcpServerRoutes.delete('/sse', (c) => {
   // Streamable HTTP DELETE — terminate session. Stateless server, so 204.
@@ -1015,51 +1401,154 @@ mcpServerRoutes.delete('/sse', (c) => {
 // JSON-RPC Method Dispatcher
 // ============================================
 
-export function buildInitializeResult(requestedProtocolVersion?: unknown) {
+/**
+ * `advertiseApps` (B-W05 #6159, D-B40): true only for the streamable
+ * transport. HTTP+SSE `/message` shares this builder and never gets Apps, so
+ * the default is false and existing one-argument callers are unchanged.
+ */
+export function buildInitializeResult(
+  requestedProtocolVersion?: unknown,
+  opts: { advertiseApps?: boolean; toolListMode?: ResolvedMcpToolListMode; progressive?: McpProgressiveGuidance } = {},
+) {
+  const extensions = opts.advertiseApps ? mcpAppsServerExtensions() : undefined;
   return {
     protocolVersion: negotiateMcpProtocolVersion(requestedProtocolVersion),
     capabilities: {
       tools: { listChanged: false },
       resources: { subscribe: false, listChanged: false },
       prompts: { listChanged: false },
+      ...(extensions ? { extensions } : {}),
     },
     serverInfo: {
       name: 'breeze-rmm',
       title: 'Breeze RMM',
       version: API_VERSION,
     },
-    instructions: MCP_SERVER_INSTRUCTIONS,
+    // B-W04 (#6158, D-B34): the approval rules follow MCP_TIER3_INTENTS_ENABLED.
+    instructions: buildMcpServerInstructions(mcpTier3IntentsEnabled(), opts.progressive),
+    // #12427 (plan Decision 2): reported only in progressive, so a `full`
+    // result stays byte-identical to what it was before modes existed.
+    ...(opts.toolListMode?.mode === 'progressive' ? { toolListMode: { ...opts.toolListMode } } : {}),
   };
+}
+
+/**
+ * #12427: the request's own tool-list override. `_meta` is read only in the
+ * stateless era (the legacy envelope has no per-request `_meta` contract);
+ * the header is read on both.
+ */
+function readToolListModeOverride(req: JsonRpcRequest, c: Context | undefined, era: McpDispatchContext['era']) {
+  const meta = req.params?._meta;
+  const metaValue = era === 'modern' && meta !== null && typeof meta === 'object' && !Array.isArray(meta)
+    && Object.hasOwn(meta, MCP_TOOL_LIST_META_KEY)
+    ? (meta as Record<string, unknown>)[MCP_TOOL_LIST_META_KEY]
+    : undefined;
+  return readRequestedToolListMode({ header: c?.req.header(MCP_TOOL_LIST_HEADER), meta: metaValue });
 }
 
 async function handleJsonRpc(
   req: JsonRpcRequest,
   auth: AuthContext,
   scopes: string[],
-  apiKey?: McpApiKeyContext,
-  c?: Context,
-  sessionId?: string,
+  apiKey: McpApiKeyContext | undefined,
+  c: Context | undefined,
+  ctx: McpDispatchContext,
 ): Promise<JsonRpcResponse> {
   try {
+    // #12427: one tool list mode per request, resolved from the ORIGINAL
+    // envelope before anything is dispatched, so initialize, server/discover,
+    // tools/list and tools/call all read the same value. A contradictory or
+    // misspelt override is refused (and audited by the caller), never guessed.
+    const requestedMode = readToolListModeOverride(req, c, ctx.era);
+    if (!requestedMode.ok) return jsonRpcError(req.id, -32602, 'Invalid params', { reason: requestedMode.reason });
+    const toolListMode = resolveMcpToolListMode({
+      requestOverride: requestedMode.mode,
+      // The authenticated principal's own row, read by its auth middleware
+      // (#12429). A partner service principal key stores no mode.
+      credential: apiKey
+        ? apiKey.partnerServicePrincipalId
+          ? { mcpToolListMode: null, partnerServicePrincipal: true }
+          : { mcpToolListMode: parseStoredMcpToolListMode(apiKey.mcpToolListMode), partnerServicePrincipal: false }
+        : null,
+      deploymentDefault: mcpToolListDefault(),
+    });
+    // The progressive instructions' inputs, from the caller's own catalog
+    // (registry + intrinsics; tenant and flow tools are never named there).
+    const progressiveGuidance = async (): Promise<McpProgressiveGuidance | undefined> => (toolListMode.mode === 'progressive'
+      ? progressiveGuidanceFor((await buildToolsListEntries({
+        scopes, auth, apiKey, clientExtensions: NO_MCP_CLIENT_EXTENSIONS, dynamicTools: false,
+      })).entries)
+      : undefined);
+
+    // B-W03 (#6157, D-B17): lifecycle methods are per era. In the stateless
+    // era `initialize` / `notifications/initialized` do not exist and
+    // `server/discover` replaces them; each falls through to -32601 in the
+    // other era (still audited by the caller).
+    if (ctx.era === 'legacy' && req.method === 'initialize') {
+      return jsonRpcResult(req.id, buildInitializeResult(
+        (req.params as { protocolVersion?: unknown } | undefined)?.protocolVersion,
+        { advertiseApps: ctx.transport === 'streamable', toolListMode, progressive: await progressiveGuidance() },
+      ));
+    }
+    if (ctx.era === 'legacy' && req.method === 'notifications/initialized') {
+      // Client acknowledgment — no response needed but return empty result
+      return jsonRpcResult(req.id, {});
+    }
+    if (ctx.era === 'modern' && req.method === 'server/discover') {
+      return jsonRpcResult(req.id, buildDiscoverResult({ toolListMode, progressive: await progressiveGuidance() }));
+    }
+
     switch (req.method) {
-      case 'initialize':
-        return jsonRpcResult(req.id, buildInitializeResult((req.params as { protocolVersion?: unknown } | undefined)?.protocolVersion));
-
-      case 'notifications/initialized':
-        // Client acknowledgment — no response needed but return empty result
-        return jsonRpcResult(req.id, {});
-
       case 'tools/list':
-        return await handleToolsList(req.id, scopes, auth, req.params, apiKey);
+        return await handleToolsList(req.id, scopes, auth, req.params, apiKey, await ctx.resolveClientExtensions(), toolListMode);
 
-      case 'tools/call':
-        return await handleToolsCall(req.id, req.params ?? {}, auth, scopes, apiKey, c, sessionId);
+      case 'tools/call': {
+        // #12427: call_tool is unwrapped ONCE, here (and in the pre-auth
+        // classifier), so every reader below — the Apps counter, every gate in
+        // handleToolsCall, the rate limit, the ledger and the audit — sees the
+        // inner name. Mode and protocol classification already ran on the
+        // original envelope.
+        const unwrapped = unwrapCallToolRequest(req.params);
+        if (unwrapped.wrapped) ctx.auditExtras.metaTool = 'call_tool';
+        if ('invalid' in unwrapped) return jsonRpcError(req.id, -32602, 'Invalid params', { reason: unwrapped.invalid });
+        const params = unwrapped.params ?? {};
+        if (unwrapped.wrapped) {
+          const canonical = resolveDeprecatedToolAlias(unwrapped.params.name);
+          if (isToolEnvGatedOff(canonical)) {
+            // A switched-off or hidden tool is recorded exactly as an unknown name: the submitted
+            // name only, never its canonical name (feature maturity registry, no existence oracle).
+            ctx.auditExtras.toolName = boundDeniedName(unwrapped.params.name);
+          } else {
+            ctx.auditExtras.toolName = boundDeniedName(canonical);
+            if (canonical !== unwrapped.params.name) ctx.auditExtras.requestedToolName = boundDeniedName(unwrapped.params.name);
+          }
+        }
+        noteMcpAppToolCall(params, ctx.auditExtras);
+        // B-W06 (#6160, D-B47): Tasks are modern-only and declared per request.
+        const tasksDeclared = ctx.era === 'modern' && (await ctx.resolveClientExtensions()).tasks;
+        const response = await handleToolsCall(req.id, params, auth, scopes, apiKey, c, ctx.correlation, ctx.clientCapabilities ?? null, tasksDeclared, {
+          surface: unwrapped.wrapped ? 'call_tool' : 'direct',
+          toolListMode,
+          clientExtensions: await ctx.resolveClientExtensions(),
+        });
+        if (tasksDeclared && isCreateTaskResponse(response)) ctx.auditExtras.taskResult = true;
+        if ((response.result as { isError?: unknown } | undefined)?.isError === true) ctx.auditExtras.toolIsError = true;
+        return response;
+      }
 
       case 'resources/list':
-        return handleResourcesList(req.id);
+        return handleResourcesList(req.id, parseStoredMcpDomains(apiKey?.mcpDomains));
+
+      case 'resources/templates/list':
+        return handleResourceTemplatesList(req.id, parseStoredMcpDomains(apiKey?.mcpDomains));
 
       case 'resources/read':
-        return await handleResourcesRead(req.id, req.params ?? {}, auth);
+        return await handleResourcesRead(req.id, req.params ?? {}, auth, parseStoredMcpDomains(apiKey?.mcpDomains), {
+          clientExtensions: await ctx.resolveClientExtensions(),
+          scopes,
+          apiKey,
+          auditExtras: ctx.auditExtras,
+        });
 
       case 'prompts/list':
         return handlePromptsList(req.id);
@@ -1067,6 +1556,15 @@ async function handleJsonRpc(
       case 'prompts/get':
         return handlePromptsGet(req.id, req.params ?? {});
 
+      // B-W06 (#6160, D-B47/D-B51): Tasks are modern-only and exist only
+      // while effective; otherwise these are exactly the default below.
+      case 'tasks/get':
+      case 'tasks/update':
+      case 'tasks/cancel':
+        if (ctx.era === 'modern' && mcpTasksEffective()) {
+          return await handleTasksRequest(req.method, req.id, req.params ?? {}, auth, scopes, apiKey, ctx);
+        }
+      // falls through
       default:
         return jsonRpcError(req.id, -32601, `Method not found: ${req.method}`);
     }
@@ -1117,7 +1615,8 @@ async function handleJsonRpc(
 // around normal tier design — fix the tier in aiGuardrails.ts instead if a
 // tool's tier is simply wrong; this constant is a narrow, documented
 // exception, not a second gating mechanism.
-const MCP_APPROVAL_REQUIRED_EXTRA_TOOLS: Record<string, true> = {
+// Exported read-only for the MCP App registry contract (B-W05 #6159, D-B46).
+export const MCP_APPROVAL_REQUIRED_EXTRA_TOOLS: Readonly<Record<string, true>> = {
   collect_evidence: true,
 };
 
@@ -1125,6 +1624,57 @@ const MCP_APPROVAL_REQUIRED_ERROR = {
   error: 'This action requires interactive approval and cannot be executed over MCP. Run it from the Breeze web app AI assistant, where it goes through the approval workflow.',
   code: 'MCP_APPROVAL_REQUIRED',
 } as const;
+
+// B-W04 (#6158, D-B34) — Tier-3 over MCP via action intents.
+
+// Lazy for the same reason as liveResolveTenantTools below: the intent
+// service touches the db/schema barrel at module-evaluation time, and a dozen
+// sibling mcpServer.*.test.ts files replace `../db/schema` with a narrow
+// object literal. Loaded only when a Tier-3 call is filed or an action-status
+// tool is called.
+async function liveMcpIntentCreation(): Promise<typeof McpIntentCreation> {
+  return import('../services/mcpIntentCreation');
+}
+
+/** True when this credential can own an `mcp_api` intent (human API key or OAuth grant). */
+/**
+ * The reviewed risk and the MCP ceiling in force when a reviewed proposal may
+ * run without approval for a principal on MCP_UNATTENDED_TIER3_PRINCIPALS
+ * (`mcpUnattendedProposalDecision`: the reviewer lane's rules plus the
+ * partner's MCP ceiling), for the audit row. Null for anything unresolved or
+ * refused, which leaves the call on the approval gate.
+ */
+async function proposalRunsUnattended(
+  context: GuardrailContext | undefined,
+  proposalId: unknown,
+  proposalOrgId: string | null,
+  deviceIds: readonly string[],
+): Promise<{ riskTier: string; ceiling: string } | null> {
+  const riskTier = context?.proposal?.riskTier;
+  if (!riskTier || !proposalOrgId || typeof proposalId !== 'string') return null;
+  const decision = await mcpUnattendedProposalDecision(proposalId, proposalOrgId, deviceIds);
+  if (decision.refusal !== null || decision.ceiling === null) return null;
+  return { riskTier, ceiling: decision.ceiling };
+}
+
+function canOwnMcpIntents(auth: AuthContext, apiKey: McpApiKeyContext | undefined): boolean {
+  return mcpOriginRef(auth.principal) !== null
+    && (apiKey as { principalType?: string } | undefined)?.principalType !== 'service'
+    && !apiKey?.partnerServicePrincipalId;
+}
+
+const MCP_INTENT_FLAT_SUFFIX = ' (Requires approval in the Breeze mobile or web app: the call returns a pending action — use get_action_status.)';
+
+/** A get_action_status / cancel_action / continuation status body. */
+function mcpActionStatusResult(id: string | number, status: McpActionStatus, extra: Record<string, unknown> = {}): JsonRpcResponse {
+  const structured = { ...status, ...extra };
+  return jsonRpcResult(id, {
+    content: [{ type: 'text', text: JSON.stringify(structured) }],
+    structuredContent: structured,
+  });
+}
+
+const MCP_ACTION_NOT_FOUND = { reason: 'not_found' } as const;
 
 // Bootstrap auth tools are destructive tenant mutations (send invites /
 // configure defaults). They live outside the main aiTools registry, so they
@@ -1141,8 +1691,10 @@ const BOOTSTRAP_TOOL_TIER = 3;
 function isMcpApprovalRequired(
   toolName: string,
   effectiveTier: number,
-  opts: { unattendedPrincipal: boolean } = { unattendedPrincipal: false },
+  opts: { unattendedPrincipal: boolean; toolInput?: unknown } = { unattendedPrincipal: false },
 ): boolean {
+  // Isolation always uses the dedicated service; an unattended opt-in cannot lift it.
+  if (isNetworkIsolationCommand(toolName, opts.toolInput)) return true;
   // Only Tier 3 is ever lifted (see MCP_UNATTENDED_TIER3_PRINCIPALS); Tier 4
   // has no approval path and stays denied for everyone.
   if (opts.unattendedPrincipal && effectiveTier === 3) return false;
@@ -1201,6 +1753,32 @@ function extractActionEnum(inputSchema: unknown): string[] | null {
   const actionProp = properties?.action as { enum?: unknown[] } | undefined;
   if (!actionProp || !Array.isArray(actionProp.enum)) return null;
   return actionProp.enum.filter((v): v is string => typeof v === 'string');
+}
+
+/**
+ * #10027: the read-only actions of a registry-Tier-3 tool that `tools/call`
+ * runs directly with MCP_TIER3_INTENTS_ENABLED on (see `readBelowIntentTier`).
+ * Classified by the real checkGuardrails, so the description cannot claim a
+ * lift the gate does not grant. Empty for an approval extra (floored to 3).
+ */
+function mcpDirectReadActionsForTool(toolName: string): string[] {
+  if (getToolTier(toolName) !== 3 || mcpTierFloor(toolName) >= 3) return [];
+  const key = TOOL_ACTION_INPUT_KEYS[toolName] ?? 'action';
+  const candidates = new Set([...(TIER1_ACTIONS[toolName] ?? []), ...(TIER2_ACTIONS[toolName] ?? [])]);
+  return [...candidates].filter((action) => {
+    const check = checkGuardrails(toolName, { [key]: action });
+    return check.allowed && check.tier < 3 && isReadOnlyResolution(toolName, check);
+  }).sort();
+}
+
+function mcpIntentFlatSuffix(toolName: string): string {
+  const reads = mcpDirectReadActionsForTool(toolName);
+  if (reads.length === 0) return MCP_INTENT_FLAT_SUFFIX;
+  const key = TOOL_ACTION_INPUT_KEYS[toolName] ?? 'action';
+  const noun = key === 'action' ? 'actions' : `${key} values`;
+  // Built from the flat suffix so the two wordings cannot drift.
+  return `${MCP_INTENT_FLAT_SUFFIX.slice(0, -1)} `
+    + `Read-only ${noun} ${reads.map((a) => `"${a}"`).join(', ')} run directly without approval.)`;
 }
 
 /**
@@ -1301,15 +1879,38 @@ async function liveExecuteTenantToolDetailed(
 // tools/list
 // ============================================
 
-async function handleToolsList(
-  id: string | number,
+/**
+ * B-W05 (#6159, D-B43): the per-caller inputs of the core-registry tools/list
+ * filter, computed once per request. Extracted from handleToolsList without
+ * behaviour change so the MCP App gate in resources/read asks exactly the
+ * same "is this tool listed for this caller?" question.
+ */
+type McpListingContext = {
+  domainGrant: McpDomainGrant;
+  hasExecute: boolean;
+  requireExecuteAdmin: boolean;
+  hasExecuteAdmin: boolean;
+  hasWrite: boolean;
+  callerFailsMfaGate: boolean;
+  /** #10930: true when the tool's handler refuses this caller on every call (partner-wide gate). */
+  partnerWideRefused: (toolName: string) => boolean;
+  /** True for a PARTNER_SCOPE_ONLY_TOOLS tool and an org-scoped caller (#11287). */
+  partnerScopeRefused: (toolName: string) => boolean;
+  ownsIntents: boolean;
+  canRunTier3Unattended: (toolName: string) => boolean;
+  canFileTier3Intent: (toolName: string) => boolean;
+};
+
+function buildMcpListingContext(
   scopes: string[],
   auth: AuthContext,
-  params?: Record<string, unknown>,
-  apiKey?: McpApiKeyContext,
-): Promise<JsonRpcResponse> {
+  apiKey: McpApiKeyContext | undefined,
+): McpListingContext {
   const unattendedPrincipal = isUnattendedTier3PrincipalOverMcp(apiKey);
-  const allTools = getToolDefinitions();
+  // B-W02 (#6156): per-grant tool domains — a second axis on the SAME filter,
+  // applied after every existing gate. Listed ⇒ callable: handleToolsCall
+  // applies the identical predicate to the canonical name.
+  const domainGrant = parseStoredMcpDomains(apiKey?.mcpDomains);
   const hasExecute = scopes.includes('ai:execute');
   const requireExecuteAdmin = shouldRequireExecuteAdminInProd();
   const hasExecuteAdmin = scopes.includes('ai:execute_admin');
@@ -1320,52 +1921,229 @@ async function handleToolsList(
   const canRunTier3Unattended = (toolName: string) => unattendedPrincipal
     && hasExecute && (!requireExecuteAdmin || hasExecuteAdmin)
     && (process.env.NODE_ENV !== 'production' || isExecuteToolAllowedInProd(toolName));
+  // #8340: some tool actions are refused in their handler unless the session
+  // carries the live MFA claim (services/aiToolMfaGate.ts). API-key and OAuth
+  // callers carry token:{}, so with ENABLE_2FA on they can never clear it —
+  // advertise those actions as unavailable, independent of the approval gate
+  // (a designated unattended principal still has no MFA claim).
+  const callerFailsMfaGate = mfaGateRefusesCaller(auth);
+  // B-W04 (#6158, D-B34): with MCP_TIER3_INTENTS_ENABLED on, a Tier-3 tool this
+  // caller could file for approval is listed (listed ⇒ callable: the call
+  // returns pending_approval). Same scope/admin/allowlist conditions as the
+  // call; approval extras (collect_evidence) are never liftable.
+  const intentsOn = mcpTier3IntentsEnabled();
+  const ownsIntents = canOwnMcpIntents(auth, apiKey);
+  const canFileTier3Intent = (toolName: string) => intentsOn && ownsIntents
+    && MCP_APPROVAL_REQUIRED_EXTRA_TOOLS[toolName] !== true
+    && hasExecute && (!requireExecuteAdmin || hasExecuteAdmin)
+    && (process.env.NODE_ENV !== 'production' || isExecuteToolAllowedInProd(toolName));
+
+  return {
+    domainGrant,
+    hasExecute,
+    requireExecuteAdmin,
+    hasExecuteAdmin,
+    hasWrite,
+    callerFailsMfaGate,
+    // #10930: an MCP credential's context never carries partnerOrgAccess
+    // (buildAuthFromApiKey), so canManagePartnerWidePolicies is false for it and
+    // the PARTNER_WIDE_ONLY_TOOLS handlers refuse every call. The gate stays
+    // fail-closed; this only stops advertising what it refuses.
+    partnerWideRefused: (toolName: string) => partnerWideGateRefusesTool(toolName, auth),
+    // #11287: PARTNER_SCOPE_ONLY_TOOLS handlers answer PARTNER_SCOPE_REQUIRED to every org-scoped caller.
+    partnerScopeRefused: (toolName: string) => partnerScopeGateRefusesTool(toolName, auth),
+    ownsIntents,
+    canRunTier3Unattended,
+    canFileTier3Intent,
+  };
+}
+
+/** B-W05 (#6159): the per-tool filter body of handleToolsList, moved verbatim. */
+function isToolListedForCaller(
+  tool: ReturnType<typeof getToolDefinitions>[number],
+  ctx: McpListingContext,
+): boolean {
+  const {
+    domainGrant, hasExecute, requireExecuteAdmin, hasExecuteAdmin, hasWrite,
+    callerFailsMfaGate, canRunTier3Unattended, canFileTier3Intent,
+  } = ctx;
+  // Deployment kill switch (e.g. FLOWS_ENABLED): never listed when off.
+  if (isToolEnvGatedOff(tool.name)) return false;
+  // A wholly-gated tool (every possible invocation resolves to a gated
+  // tier — see isToolWhollyGatedOverMcp) is never advertised: every call to
+  // it would be denied by the tools/call gate below, so listing it is
+  // exactly the advertised-but-dead pattern this payoff eliminates.
+  if (isToolWhollyGatedOverMcp(tool.name, tool.input_schema, getToolTier, canRunTier3Unattended(tool.name) || canFileTier3Intent(tool.name))) return false;
+  // Same invariant for the MFA gate: every call would be refused by the handler.
+  if (callerFailsMfaGate && isToolWhollyMfaGated(tool.name, extractActionEnum(tool.input_schema))) return false;
+  // And for the partner-wide gate (#10930) and the partner-scope check (#11287).
+  if (ctx.partnerWideRefused(tool.name)) return false;
+  if (ctx.partnerScopeRefused(tool.name)) return false;
+
+  const registryTier = getToolTier(tool.name);
+  if (registryTier === undefined) return false;
+  const tier = Math.max(registryTier, mcpTierFloor(tool.name));
+
+  if (!isMcpToolGranted(domainGrant, tool.name)) return false;
+
+  // Tier 1 (read-only) = ai:read is enough
+  if (tier <= 1) return true;
+  // Tier 2 (low-risk mutations) = ai:write
+  if (tier === 2) return hasWrite;
+  // Tier 3+ (destructive) = ai:execute. (A FLAT Tier 3 tool never reaches
+  // here — isToolWhollyGatedOverMcp already suppressed it above — but a
+  // multiplexer whose base tier is <3 can still surface here if only SOME
+  // of its actions escalate to Tier 3, and those callers need ai:execute
+  // to reach the tools/call gate at all, same as before this payoff.)
+  return hasExecute && (!requireExecuteAdmin || hasExecuteAdmin)
+    // Listed ⇒ callable: tools/call rejects a Tier 3 tool missing from the
+    // production allowlist, so don't advertise it. Only a whole-tool Tier 3
+    // (flat Tier 3 or an approval extra) is filtered here; a mixed
+    // multiplexer keeps its lower-tier actions.
+    && (tier < 3 || process.env.NODE_ENV !== 'production' || isExecuteToolAllowedInProd(tool.name));
+}
+
+/**
+ * B-W05 (#6159, D-B43): the one MCP App gate, shared by tools/list (`_meta.ui`)
+ * and resources/read (the view). Flag and declaration are checked first so
+ * flag-off and non-declaring callers pay nothing; the RBAC check runs only for
+ * a listed tool, and a thrown check fails closed (not available).
+ */
+async function isMcpAppAvailableForCaller(
+  app: McpAppDefinition,
+  auth: AuthContext,
+  clientExtensions: McpClientExtensions,
+  listedForCaller: () => boolean,
+): Promise<boolean> {
+  const flagOn = mcpAppsEnabled();
+  const declared = clientExtensions.ui;
+  if (!flagOn || !declared) return false;
+  const listed = listedForCaller();
+  if (!listed) return false;
+  let permissionGranted = false;
+  try {
+    permissionGranted = !(await checkPermissionRequirement(auth, app.permission));
+  } catch (err) {
+    console.error('[MCP] Permission check failed for MCP App:', app.key, err);
+    captureException(err);
+  }
+  return isMcpAppAvailable({ flagOn, declared, listedForCaller: listed, permissionGranted });
+}
+
+/** B-W05 (#6159, D-B44): a tools/call of an app's tool is counted for the go/no-go. */
+function noteMcpAppToolCall(params: Record<string, unknown> | undefined, auditExtras: McpAuditExtras): void {
+  if (!mcpAppsEnabled() || typeof params?.name !== 'string') return;
+  const app = findMcpAppByTool(resolveDeprecatedToolAlias(params.name));
+  if (app) auditExtras.mcpApp = app.key;
+}
+
+/**
+ * #12427: the caller's `full` catalog — exactly what tools/list has always
+ * listed, in the same order: registry tools and intrinsics, then tenant, then
+ * flow tools, each block sorted by name. The one catalog every surface reads:
+ * the `full` and `progressive` lists, search_tools, get_tool_details and the
+ * progressive instructions, so discovery can never name a tool this caller
+ * could not list.
+ *
+ * `approvalNotes` maps a registry tool to the parenthetical sentences the list
+ * appended to its description (approval, MFA), for search_tools rows.
+ * `dynamicTools: false` skips tenant and flow resolution (both read the
+ * database): the instructions and the measurement script name neither.
+ */
+export async function buildToolsListEntries(input: {
+  scopes: string[];
+  auth: AuthContext;
+  apiKey?: McpApiKeyContext;
+  clientExtensions: McpClientExtensions;
+  dynamicTools?: boolean;
+}): Promise<{
+  entries: McpToolListEntry[];
+  listing: McpListingContext;
+  approvalNotes: ReadonlyMap<string, string>;
+  /** Dynamic sources that failed to resolve (the catalog degrades to without them). */
+  incomplete: McpCatalogSource[];
+}> {
+  const { scopes, auth, apiKey, clientExtensions } = input;
+  const dynamicTools = input.dynamicTools ?? true;
+  const listing = buildMcpListingContext(scopes, auth, apiKey);
+  const { domainGrant, hasWrite, callerFailsMfaGate, ownsIntents, canRunTier3Unattended, canFileTier3Intent } = listing;
+  const allTools = getToolDefinitions();
 
   // Filter tools based on API key scopes.
-  const scopedTools = allTools.filter((tool) => {
-    // A wholly-gated tool (every possible invocation resolves to a gated
-    // tier — see isToolWhollyGatedOverMcp) is never advertised: every call to
-    // it would be denied by the tools/call gate below, so listing it is
-    // exactly the advertised-but-dead pattern this payoff eliminates.
-    if (isToolWhollyGatedOverMcp(tool.name, tool.input_schema, getToolTier, canRunTier3Unattended(tool.name))) return false;
+  const scopedTools = allTools.filter((tool) => isToolListedForCaller(tool, listing));
 
-    const registryTier = getToolTier(tool.name);
-    if (registryTier === undefined) return false;
-    const tier = Math.max(registryTier, mcpTierFloor(tool.name));
+  // B-W05 (#6159, D-B43): `_meta.ui` for each app whose tool is listed here
+  // and whose gate holds for this caller. Empty unless flag on + declared.
+  const appToolMeta = new Map<string, ReturnType<typeof mcpAppToolMeta>>();
+  if (mcpAppsEnabled() && clientExtensions.ui) {
+    for (const app of MCP_APPS) {
+      const listed = scopedTools.some((tool) => tool.name === app.toolName);
+      if (await isMcpAppAvailableForCaller(app, auth, clientExtensions, () => listed)) {
+        appToolMeta.set(app.toolName, mcpAppToolMeta(app));
+      }
+    }
+  }
 
-    // Tier 1 (read-only) = ai:read is enough
-    if (tier <= 1) return true;
-    // Tier 2 (low-risk mutations) = ai:write
-    if (tier === 2) return hasWrite;
-    // Tier 3+ (destructive) = ai:execute. (A FLAT Tier 3 tool never reaches
-    // here — isToolWhollyGatedOverMcp already suppressed it above — but a
-    // multiplexer whose base tier is <3 can still surface here if only SOME
-    // of its actions escalate to Tier 3, and those callers need ai:execute
-    // to reach the tools/call gate at all, same as before this payoff.)
-    return hasExecute && (!requireExecuteAdmin || hasExecuteAdmin)
-      // Listed ⇒ callable: tools/call rejects a Tier 3 tool missing from the
-      // production allowlist, so don't advertise it. Only a whole-tool Tier 3
-      // (flat Tier 3 or an approval extra) is filtered here; a mixed
-      // multiplexer keeps its lower-tier actions.
-      && (tier < 3 || process.env.NODE_ENV !== 'production' || isExecuteToolAllowedInProd(tool.name));
-  });
-
+  const approvalNotes = new Map<string, string>();
+  const incomplete: McpCatalogSource[] = [];
   const result = scopedTools.map((tool) => {
     // A mixed multiplexer (some but not all actions gated over MCP) stays
     // listed — its ungated actions (typically reads/drafts) still work —
     // but its MCP-visible description gains a note about which don't.
     const gatedActions = gatedActionsForTool(tool.name, tool.input_schema, canRunTier3Unattended(tool.name));
-    const description = gatedActions.length > 0
-      ? `${tool.description ?? ''} (Actions ${gatedActions.map((a) => `"${a}"`).join(', ')} require interactive approval and are not available over MCP — use the Breeze web app AI assistant for those.)`
-      : tool.description ?? '';
+    // An action behind both gates is reported once, under approval.
+    const mfaGatedActions = callerFailsMfaGate
+      ? mfaGatedActionsForTool(tool.name, extractActionEnum(tool.input_schema)).filter((a) => !gatedActions.includes(a))
+      : [];
+    const quote = (actions: string[]) => actions.map((a) => `"${a}"`).join(', ');
+    let description = tool.description ?? '';
+    // B-W04: actions this caller can file for approval get the approval
+    // wording; anything still ineligible (MFA-gated) keeps today's sentence.
+    // A FLAT Tier-3 tool (base tier >= 3) is approval-gated on every action,
+    // so it gets the one flat suffix below rather than a partial action list.
+    const flatIntentTool = canFileTier3Intent(tool.name) && !canRunTier3Unattended(tool.name)
+      && (getToolTier(tool.name) ?? 0) >= 3;
+    const intentActions = canFileTier3Intent(tool.name)
+      ? gatedActions.filter((a) => !(callerFailsMfaGate && isMfaGatedToolAction(tool.name, a)))
+      : [];
+    const webAppOnlyActions = gatedActions.filter((a) => !intentActions.includes(a));
+    if (webAppOnlyActions.length > 0) {
+      description += ` (Actions ${quote(webAppOnlyActions)} require interactive approval and are not available over MCP — use the Breeze web app AI assistant for those.)`;
+    }
+    if (intentActions.length > 0 && !flatIntentTool) {
+      description += ` (Actions ${quote(intentActions)} require approval in the Breeze mobile or web app: the call returns a pending action — use get_action_status.)`;
+    }
+    if (flatIntentTool) {
+      description += mcpIntentFlatSuffix(tool.name);
+    }
+    if (mfaGatedActions.length > 0) {
+      description += ` (Actions ${quote(mfaGatedActions)} require a multi-factor-authenticated session and are not available over MCP — use the Breeze web app AI assistant, signed in with MFA, for those.)`;
+    }
+    const note = description.slice((tool.description ?? '').length).trim();
+    if (note) approvalNotes.set(tool.name, note);
     const presentation = buildMcpToolPresentation(tool, getToolTier(tool.name), getToolDomain(tool.name));
+    // B-W05: merged, so `app.breeze/domain` survives and `_meta` keeps its position.
+    const appMeta = appToolMeta.get(tool.name);
     return {
       ...presentation,
+      ...(appMeta ? { _meta: { ...presentation._meta, ...appMeta } } : {}),
       name: tool.name,
       description,
       inputSchema: tool.input_schema,
     };
   });
+
+  // B-W02 (#6156, #2550): `whoami` is server-intrinsic, tier 1 and domain
+  // `core` — listed for every principal (including a core-only grant) and
+  // sorted with the registry tools below.
+  result.push({ ...MCP_WHOAMI_TOOL_LIST_ENTRY });
+  // B-W04 (#6158, D-B31): the two action-status intrinsics, for every
+  // credential that can own an mcp_api intent — also with the flag off, so
+  // queued intents can still be read and cancelled.
+  if (ownsIntents) {
+    result.push({ ...MCP_GET_ACTION_STATUS_TOOL_LIST_ENTRY } as (typeof result)[number]);
+    if (hasWrite) result.push({ ...MCP_CANCEL_ACTION_TOOL_LIST_ENTRY } as (typeof result)[number]);
+  }
 
   // Bootstrap auth tools (send_deployment_invites, configure_defaults) live
   // outside the main registry and carry a FIXED Tier 3 classification, so
@@ -1382,7 +2160,7 @@ async function handleToolsList(
   // resolution failure (DB hiccup, etc.) degrades to no tenant tools rather
   // than failing tools/list for the entire core registry.
   let tenantResult: Array<Omit<(typeof result)[number], 'inputSchema'> & { inputSchema: Record<string, unknown> }> = [];
-  try {
+  if (dynamicTools) try {
     // #6046: the same access-checked default org tools/call falls back to when
     // the caller supplies no `orgId` (no tool input exists at list time), so
     // every org-owned tool listed here resolves on a bare tools/call.
@@ -1398,6 +2176,8 @@ async function handleToolsList(
       // (MCP_UNATTENDED_TIER3_PRINCIPALS does not apply to tenant tools — see
       // handleTenantToolCall.)
       .filter((d) => d.tier <= 1 || (d.tier === 2 && hasWrite))
+      // B-W02 (#6156): tenant (BYO MCP) tools are the `integrations` domain.
+      .filter(() => isDomainGranted(domainGrant, MCP_TENANT_TOOL_DOMAIN))
       .map((d) => ({
         ...buildMcpToolPresentation(d.definition, d.tier, 'integrations', { external: true }),
         name: d.definition.name,
@@ -1405,11 +2185,95 @@ async function handleToolsList(
         inputSchema: d.definition.input_schema,
       }));
   } catch (err) {
-    console.error('[MCP] Failed to resolve tenant tools for tools/list:', err);
+    console.error('[MCP] Failed to resolve tenant tools for the tool catalog:', err);
+    captureException(err);
+    incomplete.push('tenant');
   }
 
-  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en');
-  const all = [...result.sort(byName), ...tenantResult.sort(byName)];
+  // W5 PR C (#5220): flow tools (`flow__<slug>`), listed only when callable
+  // right now (tier 1; tier 2 with ai:write; tier 3 never) under the domain
+  // the flow tools live in. Same degrade-to-none rule as tenant tools.
+  // listMcpFlowTools answers [] with FLOWS_ENABLED off before any read.
+  let flowResult: typeof tenantResult = [];
+  if (dynamicTools) try {
+    const flowDomain = mcpToolDomain('list_flows');
+    if (isDomainGranted(domainGrant, flowDomain)) {
+      const flowTools = await listMcpFlowTools(auth, resolveMcpExecutionOrgId(apiKey, auth, {}), { hasWrite });
+      flowResult = flowTools.map((t) => ({
+        ...buildMcpToolPresentation({ name: t.name, input_schema: t.inputSchema }, t.tier, flowDomain),
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+      }));
+    }
+  } catch (err) {
+    console.error('[MCP] Failed to resolve flow tools for the tool catalog:', err);
+    captureException(err);
+    incomplete.push('flow');
+    flowResult = [];
+  }
+
+  const entries: McpToolListEntry[] = [...result.sort(byToolName), ...tenantResult.sort(byToolName), ...flowResult.sort(byToolName)];
+  return { entries, listing, approvalNotes, incomplete };
+}
+
+const byToolName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en');
+
+/** #12427: the intrinsics tools/list already lists (each under its own condition). */
+const MCP_LISTED_INTRINSICS: ReadonlySet<string> = new Set([
+  MCP_WHOAMI_TOOL_NAME, MCP_GET_ACTION_STATUS_TOOL_NAME, MCP_CANCEL_ACTION_TOOL_NAME,
+]);
+
+/**
+ * #12427: the `progressive` list — the caller's `full` entries for the
+ * registry's alwaysLoad tools and the intrinsics (each exactly as `full`
+ * emits it), plus the three meta-tools, in name order. Registry entries gain
+ * the Agent SDK hint keys (OD-7); `full` never carries them.
+ */
+export function presentProgressiveList(entries: readonly McpToolListEntry[]): McpToolListEntry[] {
+  const core = entries.flatMap((entry): McpToolListEntry[] => {
+    if (MCP_LISTED_INTRINSICS.has(entry.name)) return [entry];
+    if (isTenantToolName(entry.name) || !isAlwaysLoadedToolName(entry.name)) return [];
+    const hint = getToolSearchHint(entry.name);
+    return [{
+      ...entry,
+      _meta: { ...entry._meta, ...(hint ? { 'anthropic/searchHint': hint } : {}), 'anthropic/alwaysLoad': true },
+    }];
+  });
+  const meta = MCP_META_TOOL_LIST_ENTRIES.map((entry) => ({ ...entry, _meta: { ...entry._meta } }));
+  return [...core, ...meta].sort(byToolName);
+}
+
+/**
+ * #12427: what the progressive instructions may name — the domains of the
+ * caller's listable registry tools (intrinsics, tenant and flow tools have no
+ * index line) and every name in the caller's `full` catalog plus the
+ * meta-tools.
+ */
+export function progressiveGuidanceFor(entries: readonly McpToolListEntry[]): McpProgressiveGuidance {
+  const present = new Set<AiToolDomain>();
+  for (const entry of entries) {
+    if (MCP_LISTED_INTRINSICS.has(entry.name) || isTenantToolName(entry.name)) continue;
+    const domain = entry._meta['app.breeze/domain'];
+    if (isAiToolDomain(domain)) present.add(domain);
+  }
+  return {
+    domains: AI_TOOL_DOMAINS.filter((domain) => present.has(domain)),
+    listableNames: new Set([...entries.map((entry) => entry.name), ...MCP_META_TOOL_NAMES]),
+  };
+}
+
+async function handleToolsList(
+  id: string | number,
+  scopes: string[],
+  auth: AuthContext,
+  params: Record<string, unknown> | undefined,
+  apiKey: McpApiKeyContext | undefined,
+  clientExtensions: McpClientExtensions,
+  toolListMode: ResolvedMcpToolListMode,
+): Promise<JsonRpcResponse> {
+  const { entries } = await buildToolsListEntries({ scopes, auth, apiKey, clientExtensions });
+  const all = toolListMode.mode === 'progressive' ? presentProgressiveList(entries) : entries;
   const pageSize = mcpToolsListPageSize();
   if (pageSize <= 0) return jsonRpcResult(id, { tools: all });
 
@@ -1449,8 +2313,8 @@ async function handleToolsList(
  * #6408: core AI tools overwhelmingly signal failure by RETURNING
  * `JSON.stringify({ error: '…' })` rather than throwing, so the thrown-error
  * path below never sees them. Returns the error message when `safeText` is a
- * PURE returned error — a top-level string `error` and no other key except the
- * `_chat` compaction marker — and undefined otherwise.
+ * PURE returned error — a top-level string `error` and no other key except a
+ * string `code` and the `_chat` compaction marker — and undefined otherwise.
  *
  * The predicate is deliberately narrow: plenty of tools return an `error`
  * field ALONGSIDE real data (partial results, `error: null`), and those are
@@ -1467,8 +2331,40 @@ function pureReturnedToolError(safeText: string): string | undefined {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
   const object = parsed as Record<string, unknown>;
   if (typeof object.error !== 'string') return undefined;
-  if (!Object.keys(object).every((key) => key === 'error' || key === '_chat')) return undefined;
+  // A string `code` is part of the refusal (e.g. MFA_REQUIRED, #8340), not
+  // data returned alongside an error.
+  if (object.code !== undefined && typeof object.code !== 'string') return undefined;
+  if (!Object.keys(object).every((key) => key === 'error' || key === 'code' || key === '_chat')) return undefined;
   return object.error;
+}
+
+const MCP_PARTNER_WIDE_UNAVAILABLE_ERROR = {
+  error: PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE,
+  code: 'ACCESS_DENIED',
+} as const;
+
+const MCP_PARTNER_SCOPE_REQUIRED_ERROR = {
+  error: PARTNER_SCOPE_REQUIRED_OVER_MCP_MESSAGE,
+  code: 'PARTNER_SCOPE_REQUIRED',
+} as const;
+
+// The partner-wide refusals handlers return, in their several per-tool
+// wordings ("orgAccess must be \"all\"", "Full partner organization access is
+// required", "Full partner scope is required ...").
+const PARTNER_WIDE_REFUSAL_PATTERN = /full partner (?:org(?:anization)? access|scope)|orgAccess must be "all"/i;
+
+/**
+ * #10930: a mixed tool (only some actions or rows are partner-wide) stays
+ * listed, and its handler refuses the partner-wide part. For a caller without
+ * full partner org access, which is every MCP credential, swap that refusal's
+ * text for the one MCP wording; the code and the handler's decision are kept.
+ * Only a pure returned error is touched, never data that mentions the phrase.
+ */
+function rewritePartnerWideRefusalForMcp(result: string, auth: AuthContext): string {
+  if (canManagePartnerWidePolicies(auth)) return result;
+  const error = pureReturnedToolError(result);
+  if (error === undefined || !PARTNER_WIDE_REFUSAL_PATTERN.test(error)) return result;
+  return JSON.stringify({ ...(JSON.parse(result) as Record<string, unknown>), error: PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE });
 }
 
 function structuredFromSafeText(safeText: string): Record<string, unknown> | undefined {
@@ -1485,14 +2381,35 @@ function structuredFromSafeText(safeText: string): Record<string, unknown> | und
   }
 }
 
+// B-W02 (#6156, D-B7): ONLY the two tier-scope denials carry this reason —
+// the one thing a client can fix by re-authorizing with a wider mcp scope.
+// ai:execute_admin, approval, MFA, RBAC, allowlist and domain denials never do.
+/**
+ * #12427: per-call options. `surface` is how the call arrived: `direct` is a
+ * plain tools/call, `call_tool` is the inner call of the call_tool meta-tool.
+ */
+type McpCallOptions = {
+  surface: 'direct' | 'call_tool';
+  toolListMode: ResolvedMcpToolListMode;
+  clientExtensions: McpClientExtensions;
+};
+
+const INSUFFICIENT_SCOPE_EXECUTE = { reason: 'insufficient_scope', requiredScope: 'ai:execute' } as const;
+const INSUFFICIENT_SCOPE_WRITE = { reason: 'insufficient_scope', requiredScope: 'ai:write' } as const;
+
 async function handleToolsCall(
   id: string | number,
   params: Record<string, unknown>,
   auth: AuthContext,
   scopes: string[],
-  apiKey?: McpApiKeyContext,
-  c?: Context,
-  sessionId?: string,
+  apiKey: McpApiKeyContext | undefined,
+  c: Context | undefined,
+  correlation: McpRequestCorrelation,
+  clientCapabilities: Record<string, unknown> | null,
+  /** B-W06 (#6160): this modern request declared the Tasks extension (and Tasks are effective). */
+  tasksDeclared: boolean,
+  /** #12427: how this call arrived and the request's resolved tool list mode. No defaults: every caller says. */
+  options: McpCallOptions,
 ): Promise<JsonRpcResponse> {
   const requestedToolName = params.name as string;
   const toolInput = (params.arguments ?? {}) as Record<string, unknown>;
@@ -1501,13 +2418,40 @@ async function handleToolsCall(
     return jsonRpcError(id, -32602, 'Missing required parameter: name');
   }
 
+  // #12427: call_tool never targets a meta-tool (no recursion, no wrapped
+  // discovery), checked on the CANONICAL name and before the continuation
+  // branch, so neither an alias nor a requestState can slip one through.
+  // Direct search_tools / get_tool_details calls stay callable.
+  if (options.surface === 'call_tool' && typeof requestedToolName === 'string'
+    && MCP_META_TOOL_NAMES.has(resolveDeprecatedToolAlias(requestedToolName))) {
+    return jsonRpcError(id, -32602, 'Invalid params', { reason: 'meta_tool_target' });
+  }
+
+  // B-W04 (#6158, D-B32): a 2026-07-28 MRTR retry of an approval elicitation.
+  // It never files or executes anything; the only gates it needs are the
+  // ai:read preflight (already passed) and the always-granted core domain —
+  // `decline` additionally needs ai:write, checked inside.
+  if (correlation.era === 'modern' && params.requestState !== undefined) {
+    return handleToolsCallContinuation(id, params, auth, scopes, apiKey, c, resolveDeprecatedToolAlias(requestedToolName), tasksDeclared, options.surface);
+  }
+
+  // B-W02 (#6156): parsed once per call; a missing value fails closed.
+  const domainGrant = parseStoredMcpDomains(apiKey?.mcpDomains);
+
+  // W5 PR C (#5220): flow tools FIRST — `isTenantToolName('flow__x')` is true
+  // (the name parses as tenant slug `flow`), so a flow tool must never fall
+  // into the tenant branch below.
+  if (isFlowToolName(requestedToolName)) {
+    return handleFlowToolCall(id, requestedToolName, toolInput, auth, scopes, domainGrant, apiKey, c, correlation);
+  }
+
   // Tenant (BYO MCP) tools — Task A10. Named `<slug>__<name>` (never true of
   // any core registry name — asserted by aiToolsRegistryParity.test.ts), so
   // the dispatch is unambiguous by name shape alone. Handled by its own path
   // entirely: it never touches getToolTier/checkGuardrails/checkToolPermission,
   // which know nothing about tenant tools.
   if (isTenantToolName(requestedToolName)) {
-    return handleTenantToolCall(id, requestedToolName, toolInput, auth, scopes, apiKey, c, sessionId);
+    return handleTenantToolCall(id, requestedToolName, toolInput, auth, scopes, domainGrant, apiKey, c, correlation);
   }
 
   // Resolve deprecated tool names ONCE, here, before any name-keyed gate below
@@ -1523,11 +2467,59 @@ async function handleToolsCall(
     );
   }
 
+  // Deployment kill switch (e.g. FLOWS_ENABLED) or a hidden feature's tool (feature maturity
+  // registry): answered exactly like an unknown tool, before the domain gate, so it is not an
+  // existence oracle. Echo the submitted name: naming the canonical tool of an alias would
+  // confirm that the gated tool exists.
+  if (isToolEnvGatedOff(toolName)) return jsonRpcError(id, -32602, `Unknown tool: ${requestedToolName}`);
+
+  // B-W02 (#6156, #2550): `whoami` is core (always domain-granted) and tier 1
+  // (any principal that got past the ai:read preflight may call it). Pure:
+  // it reports what the gates below would decide, it does not bypass them.
+  if (toolName === MCP_WHOAMI_TOOL_NAME) {
+    return handleWhoamiCall(id, auth, scopes, domainGrant, options.toolListMode, apiKey);
+  }
+  // B-W04 (#6158, D-B31): core, server-intrinsic; ownership-checked inside.
+  if (toolName === MCP_GET_ACTION_STATUS_TOOL_NAME) {
+    return handleActionStatusCall(id, auth, apiKey, toolInput);
+  }
+  if (toolName === MCP_CANCEL_ACTION_TOOL_NAME) {
+    return handleCancelActionCall(id, auth, scopes, apiKey, toolInput);
+  }
+  // #12427: core, server-intrinsic, read-only, callable in either mode. The
+  // catalog is this caller's own `full` list (whatever the mode), so neither
+  // can rank, describe or name a tool the caller could not list.
+  if (toolName === MCP_SEARCH_TOOLS_TOOL_NAME || toolName === MCP_GET_TOOL_DETAILS_TOOL_NAME) {
+    const { entries, approvalNotes, incomplete } = await buildToolsListEntries({ scopes, auth, apiKey, clientExtensions: options.clientExtensions });
+    const outcome = toolName === MCP_SEARCH_TOOLS_TOOL_NAME
+      ? handleSearchTools(entries, toolInput, approvalNotes, incomplete)
+      : handleGetToolDetails(entries, toolInput, incomplete);
+    return 'error' in outcome
+      ? jsonRpcError(id, outcome.error.code, outcome.error.message, outcome.error.data)
+      : jsonRpcResult(id, outcome.result);
+  }
+
   // Bootstrap auth tools (send_deployment_invites, configure_defaults) live
   // outside the main aiTools registry but dispatch through this authed path.
   const bootstrapAuthTool = bootstrapModule?.authTools.find(
     (t) => t.definition.name === toolName,
   );
+
+  // B-W02 (#6156) domain gate, on the CANONICAL name (so a deprecated alias
+  // cannot reach a domain its grant lacks) and BEFORE the bootstrap branch,
+  // guardrails and every other gate — a restricted principal learns nothing
+  // about a tool outside its grant. It only ever adds a denial; the approval,
+  // scope, allowlist, RBAC and rate-limit gates below still run for anything
+  // it lets through. A name no registry knows keeps today's "Unknown tool"
+  // answer, so the gate is never an oracle for which tool names exist.
+  if (domainGrant.restricted && (bootstrapAuthTool || getToolTier(toolName) !== undefined)) {
+    const domain = mcpToolDomain(toolName);
+    if (!isDomainGranted(domainGrant, domain)) {
+      const denial = buildDomainNotGrantedError(toolName, domain);
+      return jsonRpcError(id, denial.code, denial.message, denial.data);
+    }
+  }
+
   if (bootstrapAuthTool) {
     // Onboarding-only tools: the unattended opt-in does not apply (they are
     // never listed, so listed ⇒ callable holds).
@@ -1545,14 +2537,47 @@ async function handleToolsCall(
       scopes,
       apiKey,
       c,
-      sessionId,
+      correlation,
     );
+  }
+
+  // Isolation cannot become an MCP intent either. Check before registry lookup so
+  // release_containment stays denied by name even before its AI tool is registered.
+  if (isNetworkIsolationCommand(toolName, toolInput)) {
+    return jsonRpcResult(id, {
+      content: [{ type: 'text', text: JSON.stringify(MCP_APPROVAL_REQUIRED_ERROR) }],
+      isError: true,
+    });
   }
 
   // Check scope-based access
   const baseTier = getToolTier(toolName);
   if (baseTier === undefined) {
     return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`);
+  }
+
+  // Refused here with the one MCP wording, before any intent is filed (an
+  // mcp_api intent is released under buildAuthFromApiKey again, so it would be
+  // refused there too):
+  // - #10930: a tool whose handler refuses every call without full partner org
+  //   access (not listed for this caller either, isToolListedForCaller);
+  // - #11287: a listed mixed tool's call whose partner-wide target is in its
+  //   input (a partner baseline create).
+  if (partnerWideGateRefusesTool(toolName, auth) || partnerWideGateRefusesCall(toolName, toolInput, auth)) {
+    const refusal = { ...MCP_PARTNER_WIDE_UNAVAILABLE_ERROR, error: partnerWideOverMcpRefusalMessage(toolName) };
+    return jsonRpcResult(id, {
+      content: [{ type: 'text', text: JSON.stringify(refusal) }],
+      isError: true,
+    });
+  }
+  // #11287: the same for a tool whose handler refuses every org-scoped caller
+  // (not listed for one either): refused here, before an intent card is filed
+  // that its release could only fail.
+  if (partnerScopeGateRefusesTool(toolName, auth)) {
+    return jsonRpcResult(id, {
+      content: [{ type: 'text', text: JSON.stringify(MCP_PARTNER_SCOPE_REQUIRED_ERROR) }],
+      isError: true,
+    });
   }
 
   // Run guardrails BEFORE the scope gates so the EFFECTIVE tier (which a
@@ -1563,7 +2588,18 @@ async function handleToolsCall(
   // no auth-context or DB side effects), so reordering is safe. Without this,
   // a destructive sub-action on a low-base-tier tool would sail past the gates
   // on an ai:read-only key.
-  const guardrailCheck = checkGuardrails(toolName, toolInput);
+  // A proposal-backed run_script is tiered from the proposal's reviewed risk,
+  // so the guardrail needs that context; without it every such call is denied
+  // as proposal_context_missing. Looked up within the caller's org reach
+  // (propose_script files the proposal under the target device's org), the
+  // same lookup the chat gate uses. The handler still re-checks the proposal
+  // and every device under this auth.
+  const isProposalRun = toolName === 'run_script' && typeof toolInput.proposalId === 'string' && toolInput.proposalId.length > 0;
+  const proposalLookup = isProposalRun
+    ? await loadProposalGuardrailContextForCaller(toolInput, auth)
+    : null;
+  const guardrailContext = proposalLookup?.context;
+  const guardrailCheck = checkGuardrails(toolName, toolInput, guardrailContext);
   if (!guardrailCheck.allowed) {
     return jsonRpcResult(id, {
       content: [{ type: 'text', text: JSON.stringify({ error: guardrailCheck.reason }) }],
@@ -1601,15 +2637,92 @@ async function handleToolsCall(
   // distinctly). executeTool is never reached for a gated tool/action.
   // Only an effective Tier 3 call can be lifted (isMcpApprovalRequired re-checks
   // this too); checking it here keeps the intent readable at the call site.
-  const unattendedPrincipal = tier === 3 && isUnattendedTier3PrincipalOverMcp(apiKey);
-  if (isMcpApprovalRequired(toolName, tier, { unattendedPrincipal })) {
+  //
+  // A reviewed AI proposal is lifted only up to the risk ceiling the operator
+  // set for the proposal's partner (`mcp_unattended_proposal_max_risk`,
+  // default 'none'). Above it, the listed principal gets the normal approval
+  // gate like any other caller.
+  // A group target resolves only through an approved intent
+  // (aiToolsScripts `loadFrozenGroupTargetArguments`), so an unattended
+  // proposal run must name its devices; a groupId call keeps the gate.
+  const unattendedProposal = tier === 3 && isProposalRun && isUnattendedTier3PrincipalOverMcp(apiKey)
+    && Array.isArray(toolInput.deviceIds) && toolInput.deviceIds.length > 0
+    && (toolInput.groupId === undefined || toolInput.groupId === null)
+    ? await proposalRunsUnattended(
+      guardrailContext,
+      toolInput.proposalId,
+      proposalLookup?.proposalOrgId ?? null,
+      (toolInput.deviceIds as unknown[]).filter((v): v is string => typeof v === 'string'),
+    )
+    : null;
+  const unattendedPrincipal = tier === 3
+    && isUnattendedTier3PrincipalOverMcp(apiKey)
+    && (!isProposalRun || unattendedProposal !== null);
+  // #10027: with MCP_TIER3_INTENTS_ENABLED on, a READ-ONLY call whose own
+  // classification (checkGuardrails, floored for approval extras) is below
+  // Tier 3 is not filed for approval: createActionIntent refuses a read below
+  // Tier 3 (tool_not_tier3), and a read has nothing to approve. These are the
+  // TIER1_ACTIONS / TIER2_READONLY_ACTIONS reads on a static-Tier-3 tool
+  // (execute_command list_processes, manage_services list, ...), the same
+  // `isReadOnlyResolution` formula headless agents use. A below-Tier-3 action
+  // that is NOT read-only (edr_endpoint_action scan) keeps the intent path;
+  // createMcpActionIntent files it at the tool's Tier 3
+  // (needsRegistryTier3Approval). Only the approval decision follows the
+  // action: `tier` stays the Math.max above, so the ai:execute /
+  // ai:execute_admin / production-allowlist gates and the Tier-3 ledger below
+  // still apply. With the flag off the gate is unchanged (B-W04 D-B37).
+  // Only an effective Tier 3 is ever lifted: Tier 4 has no approval path, so a
+  // per-action table entry must never let a Tier-4 tool past this gate.
+  const readBelowIntentTier = tier === 3
+    && Math.max(guardrailCheck.tier, mcpTierFloor(toolName)) < 3
+    && isReadOnlyResolution(toolName, guardrailCheck);
+  const approvalRequired = isMcpApprovalRequired(toolName, tier, { unattendedPrincipal, toolInput })
+    && !(readBelowIntentTier && mcpTier3IntentsEnabled());
+  // B-W04 (#6158, D-B30): with MCP_TIER3_INTENTS_ENABLED OFF this gate is
+  // exactly today's (same position, same body). ON, a call this credential
+  // can file continues through every gate below into the intent branch; any
+  // other gated call keeps the refusal, its JSON gaining `reason`. The scope
+  // and allowlist conditions are left to the gates below, which report them
+  // as they always have.
+  let intentRefusal: McpIntentIneligibleReason | null = null;
+  if (approvalRequired && mcpTier3IntentsEnabled()) {
+    const action = typeof toolInput.action === 'string' ? toolInput.action : undefined;
+    const eligibility = isMcpIntentEligible({
+      flagOn: true,
+      ref: canOwnMcpIntents(auth, apiKey) ? mcpOriginRef(auth.principal) : null,
+      isServiceKey: !canOwnMcpIntents(auth, apiKey),
+      toolName,
+      registryTier: baseTier,
+      effectiveTier: tier,
+      isTenantTool: false,
+      isBootstrapTool: false,
+      isApprovalExtra: MCP_APPROVAL_REQUIRED_EXTRA_TOOLS[toolName] === true,
+      mfaRefused: isMfaGatedToolAction(toolName, action) && mfaGateRefusesCaller(auth),
+      scopes,
+      requireExecuteAdmin: shouldRequireExecuteAdminInProd(),
+      allowedInProd: isExecuteToolAllowedInProd(toolName),
+      isProduction: process.env.NODE_ENV === 'production',
+    });
+    if (!eligibility.ok && eligibility.reason !== 'scope' && eligibility.reason !== 'not_allowlisted') {
+      intentRefusal = eligibility.reason;
+    }
+  }
+  if (approvalRequired && (!mcpTier3IntentsEnabled() || intentRefusal)) {
     return jsonRpcResult(id, {
-      content: [{ type: 'text', text: JSON.stringify(MCP_APPROVAL_REQUIRED_ERROR) }],
+      content: [{
+        type: 'text',
+        text: JSON.stringify(intentRefusal ? { ...MCP_APPROVAL_REQUIRED_ERROR, reason: intentRefusal } : MCP_APPROVAL_REQUIRED_ERROR),
+      }],
       isError: true,
     });
   }
+  // Past the gate with approvalRequired ⇒ the flag is on and this call is
+  // filed for approval below, after scope, allowlist, RBAC, rate limit and
+  // execution-org resolution — never executed here.
+  const fileAsIntent = approvalRequired;
   // Past the gate with an effective Tier 3 call means approval was skipped for
-  // a named principal. Carried to the audit row so an unattended run is
+  // a named principal, or (#10027, flag on) the action itself is a read below Tier 3.
+  // Only the former is an approval bypass. Carried to the audit row so an unattended run is
   // distinguishable from every other Tier 3 row in an investigation.
   const approvalBypassPrincipal = unattendedPrincipal ? mcpPrincipalRef(apiKey) : null;
 
@@ -1619,13 +2732,13 @@ async function handleToolsCall(
   const hasWrite = hasExecute || scopes.includes('ai:write');
 
   if (tier >= 3 && !hasExecute) {
-    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:execute scope`);
+    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:execute scope`, INSUFFICIENT_SCOPE_EXECUTE);
   }
   if (tier >= 3 && requireExecuteAdmin && !hasExecuteAdmin) {
     return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:execute_admin scope in production`);
   }
   if (tier === 2 && !hasWrite) {
-    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:write scope`);
+    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:write scope`, INSUFFICIENT_SCOPE_WRITE);
   }
 
   // In production, enforce tool allowlist for tier 3+ (destructive) tools
@@ -1678,13 +2791,22 @@ async function handleToolsCall(
   // BEFORE any ledger or audit mutation. Non-device tools keep prior behavior.
   let executionOrgId: string | null;
   try {
-    ({ orgId: executionOrgId } = await resolveMcpExecutionContext({ auth, apiKey: apiKey ?? null, toolName, toolInput }));
+    ({ orgId: executionOrgId } = await resolveMcpExecutionContext({
+      auth, apiKey: apiKey ?? null, toolName, toolInput, proposalOrgId: proposalLookup?.proposalOrgId ?? null,
+    }));
   } catch (err) {
     if (err instanceof McpExecutionOrgError) {
-      return jsonRpcError(id, -32602, 'Invalid params');
+      const refusal = mcpExecutionOrgRpcError(err);
+      return jsonRpcError(id, -32602, refusal.message, refusal.data);
     }
     console.error('[MCP] Failed to resolve execution org for tool:', toolName, err);
     return jsonRpcError(id, -32000, 'Unable to resolve execution organization');
+  }
+  if (fileAsIntent) {
+    if (!executionOrgId || !apiKey) {
+      return jsonRpcError(id, -32000, 'Unable to resolve execution organization');
+    }
+    return fileMcpActionIntent(id, { auth, apiKey, toolName, toolInput, executionOrgId, correlation, clientCapabilities, surface: options.surface }, tasksDeclared);
   }
   // Shared Tier 3 lifecycle (MCP-OAUTH-12): ledger (fail closed) → handler →
   // complete + uniform audit. The callback owns executeTool + the MCP response
@@ -1714,9 +2836,31 @@ async function handleToolsCall(
       // is confined to the API key's OWN site restriction — exactly one site —
       // and refused for an org-wide or multi-site key. Name-gated so every
       // other tool keeps the three-argument call.
-      const result = isTopologyAiToolName(toolName)
+      // #12140: a device note runs here at Tier 2 with no approval card, so it
+      // takes the unattended-note bounds (deviceNoteBounds.ts). Name-gated the
+      // same way.
+      const noteContext = unattendedNoteWriteContext(toolName);
+      // An unattended proposal run has no intent: it claims the proposal with
+      // this ledger's id and records approval_method 'unattended_mcp_principal'.
+      // No ledger means nothing to attribute the run to, so it is refused.
+      let unattendedProposalRun: ToolExecutionContext['unattendedMcpProposalRun'];
+      if (isProposalRun && unattendedPrincipal) {
+        if (!ledger?.executionId || !approvalBypassPrincipal) {
+          return {
+            status: 'failure',
+            error: new Error('unattended proposal run has no execution ledger'),
+            response: jsonRpcError(id, -32000, 'Unable to record the unattended proposal run'),
+          };
+        }
+        unattendedProposalRun = { claimId: ledger.executionId, principalRef: approvalBypassPrincipal };
+      }
+      const result = rewritePartnerWideRefusalForMcp(isTopologyAiToolName(toolName)
         ? await executeTool(toolName, toolInput, toolAuth, { topologyBinding: { kind: 'mcp_site_key' } })
-        : await executeTool(toolName, toolInput, toolAuth);
+        : unattendedProposalRun
+          ? await executeTool(toolName, toolInput, toolAuth, { context: { unattendedMcpProposalRun: unattendedProposalRun } })
+          : noteContext
+            ? await executeTool(toolName, toolInput, toolAuth, { context: noteContext })
+          : await executeTool(toolName, toolInput, toolAuth), auth);
       const safeResult = compactToolResultForChat(toolName, result);
 
       // #6408: a pure returned `{error}` is a tool-execution error, not a
@@ -1778,8 +2922,11 @@ async function handleToolsCall(
 
       return { status: 'success', ledgerResult: safeResult, response };
     } catch (err) {
-      const message = sanitizeThrownToolError(toolName, err);
-      const safeError = compactToolResultForChat(toolName, JSON.stringify({ error: message }));
+      // Typed caller-verification refusal: emit the gate's payload intact (no
+      // message/stack, so nothing to sanitise) instead of a generic error.
+      const refusal = callerRefusal(err);
+      const message = refusal ? refusal.error : sanitizeThrownToolError(toolName, err);
+      const safeError = compactToolResultForChat(toolName, JSON.stringify(refusal ?? { error: message }));
       return {
         status: 'failure',
         error: err,
@@ -1788,22 +2935,448 @@ async function handleToolsCall(
     }
   };
 
-  return runTier3ToolLifecycle(
+  return runMcpTier3Lifecycle(
     {
-      id,
-      c,
+      audit: requestAuditSink(c),
       auth,
-      apiKey,
-      sessionId,
+      principal: apiKey,
+      correlation,
       orgId: executionOrgId,
       toolName,
       requestedToolName,
       tier,
       toolInput,
       approvalBypassPrincipal,
+      unattendedProposal,
     },
     execute,
+    tier3LifecycleResponses(id),
   );
+}
+
+/**
+ * B-W04 (#6158, D-B25/D-B31): files the call as an `mcp_api` action intent
+ * and answers with a NORMAL result (pending_approval). Nothing executes here.
+ */
+async function fileMcpActionIntent(
+  id: string | number,
+  args: {
+    auth: AuthContext;
+    apiKey: McpApiKeyContext;
+    toolName: string;
+    toolInput: Record<string, unknown>;
+    executionOrgId: string;
+    correlation: McpRequestCorrelation;
+    clientCapabilities?: Record<string, unknown> | null;
+    /** #12427: sealed into the state, which is then valid on this surface only. */
+    surface: McpCallOptions['surface'];
+  },
+  /** B-W06 (#6160, D-B47): a live intent is answered with a CreateTaskResult. */
+  tasksDeclared = false,
+): Promise<JsonRpcResponse> {
+  let outcome: Awaited<ReturnType<typeof McpIntentCreation.createMcpActionIntent>>;
+  try {
+    const { createMcpActionIntent, resolveMcpClientLabel } = await liveMcpIntentCreation();
+    outcome = await createMcpActionIntent({
+      auth: args.auth,
+      apiKey: args.apiKey,
+      toolName: args.toolName,
+      toolInput: args.toolInput,
+      executionOrgId: args.executionOrgId,
+      correlationRequestId: args.correlation.requestId,
+      clientLabel: await resolveMcpClientLabel(args.apiKey),
+      appBaseUrl: mcpAppBaseUrl(),
+    });
+  } catch (err) {
+    console.error('[MCP] Failed to file action intent for tool:', args.toolName, err);
+    captureException(err);
+    return jsonRpcError(id, -32000, 'Unable to file the action for approval');
+  }
+  if (outcome.kind === 'refused') {
+    if (outcome.code === 'invalid_params') return jsonRpcError(id, -32602, 'Invalid params');
+    return jsonRpcResult(id, {
+      content: [{ type: 'text', text: JSON.stringify({ error: outcome.message, code: outcome.code }) }],
+      isError: true,
+    });
+  }
+  if (outcome.kind === 'terminal_replay') return mcpActionStatusResult(id, outcome.status);
+  // B-W04 (#6158, D-B32): a modern client that declared URL-mode elicitation
+  // is pointed at the approval page through MRTR; everyone else polls.
+  // Only a request still waiting for a decision is elicited; an already
+  // approved / executing replay just reports its status.
+  const originRef = mcpOriginRef(args.auth.principal);
+  if (args.correlation.era === 'modern' && originRef && outcome.status.status === 'pending_approval'
+    && declaresUrlElicitation(args.clientCapabilities)) {
+    try {
+      const requestState = sealMcpRequestState({
+        a: outcome.status.actionId,
+        p: originRef,
+        m: 'tools/call',
+        t: args.toolName,
+        d: computeArgumentDigest(canonicalizeArguments(args.toolInput)),
+        w: args.surface === 'call_tool' ? 1 : 0,
+      }, mcpRequestStateKey(), Math.floor(Date.now() / 1000));
+      return jsonRpcResult(id, buildApprovalInputRequiredResult(outcome.status, requestState));
+    } catch (err) {
+      // The intent is already filed: never turn that into an error. The
+      // client still gets the pollable pending result (or its task).
+      console.error('[MCP] Failed to seal approval requestState; answering pending_approval:', err);
+      captureException(err);
+    }
+  }
+  // B-W06 (#6160, D-B51): a Tasks-declaring modern client gets a task handle
+  // for the live intent — no URL elicitation applies, an approved/executing
+  // replay, or a sealing failure. Built from the committed row (reloaded), so
+  // tasks/get already resolves; a failed or empty reload keeps the pending
+  // result: a filed intent never becomes an error.
+  if (tasksDeclared && args.correlation.era === 'modern') {
+    try {
+      const task = await loadOwnedMcpTask(args.auth, outcome.status.actionId);
+      if (task) return jsonRpcResult(id, buildCreateTaskResult(task));
+      // The intent was just filed or replayed by this credential, so a null
+      // reload means a read-your-writes or ownership-predicate defect.
+      captureMessage('MCP task reload found no owned intent right after filing; answered pending_approval', {
+        eventCode: 'mcp_task_reload_missing',
+        level: 'warning',
+      });
+    } catch (err) {
+      console.error('[MCP] Failed to build the task for a filed intent; answering pending_approval:', err);
+      captureException(err);
+    }
+  }
+  return jsonRpcResult(id, buildPendingApprovalResult(outcome.status));
+}
+
+/** B-W06 (#6160, D-B52): the knobs for one projection, budgeted on the caller's live count. */
+async function mcpTaskKnobsFor(auth: AuthContext): Promise<Parameters<typeof toMcpTask>[2]> {
+  const { countLiveMcpIntentsForOrigin } = await liveMcpIntentCreation();
+  // The live count only tunes pollIntervalMs. A failed count must not fail a
+  // read the ownership load already answered (get_action_status has no such
+  // dependency): degrade to the base intervals, and report it.
+  let liveCount = 0;
+  try {
+    liveCount = await countLiveMcpIntentsForOrigin(auth);
+  } catch (err) {
+    console.error('[MCP] Failed to count live intents for the task poll budget; using base intervals:', err);
+    captureException(err);
+  }
+  return {
+    pendingPollMs: mcpTaskPendingPollIntervalMs(),
+    runningPollMs: mcpTaskPollIntervalMs(),
+    ttlGraceMs: mcpTaskTtlGraceMs(),
+    liveCount,
+    perMinuteLimit: mcpMessageRateLimitPerMinute(),
+  };
+}
+
+/** B-W06 (#6160, D-B48): the caller's own task (ownership = loadOwnedMcpIntent), or null. */
+async function loadOwnedMcpTask(auth: AuthContext, taskId: unknown): Promise<McpTask | null> {
+  const { loadOwnedMcpIntent } = await liveMcpIntentCreation();
+  const intent = await loadOwnedMcpIntent(auth, taskId);
+  if (!intent) return null;
+  return toMcpTask(intent, mcpAppBaseUrl(), await mcpTaskKnobsFor(auth));
+}
+
+function isCreateTaskResponse(response: JsonRpcResponse): boolean {
+  const result = response.result as Record<string, unknown> | undefined;
+  return !!result && result.resultType === 'task';
+}
+
+/** URL mode only: `elicitation: {}` (form-only) or anything else never qualifies. */
+function declaresUrlElicitation(caps: Record<string, unknown> | null | undefined): boolean {
+  const elicitation = caps?.elicitation;
+  if (!elicitation || typeof elicitation !== 'object' || Array.isArray(elicitation)) return false;
+  const url = (elicitation as Record<string, unknown>).url;
+  return !!url && typeof url === 'object' && !Array.isArray(url);
+}
+
+/** In-process count of bounded approval waits per origin credential (D-B32). */
+const approvalWaitsByOrigin = new Map<string, number>();
+
+/**
+ * B-W04 (#6158, D-B32): the retry of a `tools/call` that answered
+ * `input_required`. Verifies the sealed `requestState` (size/shape,
+ * signature, bound credential, method, tool, argument digest, expiry), then
+ * ownership, then acts on `inputResponses.breeze_approval`: accept waits a
+ * bounded time for a terminal outcome, decline cancels, cancel/absent
+ * reports the current status. Never creates an intent, never charges the
+ * per-tool rate limit, and renders only through toMcpActionStatus.
+ */
+async function handleToolsCallContinuation(
+  id: string | number,
+  params: Record<string, unknown>,
+  auth: AuthContext,
+  scopes: string[],
+  apiKey: McpApiKeyContext | undefined,
+  c: Context | undefined,
+  toolName: string,
+  /** B-W06 (#6160, D-B51): a still-live outcome is answered with a CreateTaskResult. */
+  tasksDeclared: boolean,
+  /** #12427: how this retry arrived; a state opens only on the surface that issued it. */
+  surface: McpCallOptions['surface'],
+): Promise<JsonRpcResponse> {
+  const callerRef = canOwnMcpIntents(auth, apiKey) ? mcpOriginRef(auth.principal) : null;
+  const invalid = () => jsonRpcError(id, -32602, 'Invalid params', { reason: 'invalid_request_state' });
+  if (!callerRef) return invalid();
+
+  const opened = openMcpRequestState(params.requestState, mcpRequestStateKey(), Math.floor(Date.now() / 1000));
+  if (!opened.ok && opened.reason === 'invalid_request_state') return invalid();
+  const { payload } = opened;
+  const toolInput = (params.arguments ?? {}) as Record<string, unknown>;
+  // Every binding (credential, method, tool, arguments, surface) is checked
+  // before the payload's action id is ever exposed — an expired state reveals
+  // it only to the same credential, for the same call, on the same surface. A
+  // state sealed before the surface byte existed is a direct one (#12427).
+  if (payload.p !== callerRef || payload.m !== 'tools/call' || payload.t !== toolName
+    || payload.d !== computeArgumentDigest(canonicalizeArguments(toolInput))
+    || (payload.w ?? 0) !== (surface === 'call_tool' ? 1 : 0)) {
+    return invalid();
+  }
+  if (!opened.ok) {
+    return jsonRpcError(id, -32602, 'Invalid params', { reason: 'request_state_expired', actionId: payload.a });
+  }
+
+  const responses = params.inputResponses;
+  let action: 'accept' | 'decline' | 'cancel' | undefined;
+  if (responses !== undefined) {
+    if (!responses || typeof responses !== 'object' || Array.isArray(responses)) {
+      return jsonRpcError(id, -32602, 'Invalid params', { reason: 'invalid_input_responses' });
+    }
+    const answer = (responses as Record<string, unknown>).breeze_approval;
+    if (answer !== undefined) {
+      const a = answer && typeof answer === 'object' && !Array.isArray(answer)
+        ? (answer as Record<string, unknown>).action
+        : undefined;
+      if (a !== 'accept' && a !== 'decline' && a !== 'cancel') {
+        return jsonRpcError(id, -32602, 'Invalid params', { reason: 'invalid_input_responses' });
+      }
+      action = a;
+    }
+  }
+  if (action === 'decline' && !scopes.includes('ai:write') && !scopes.includes('ai:execute')) {
+    return jsonRpcError(id, -32603, `Tool "${MCP_CANCEL_ACTION_TOOL_NAME}" requires ai:write scope`, INSUFFICIENT_SCOPE_WRITE);
+  }
+
+  try {
+    const { loadOwnedMcpIntent, cancelOwnedMcpIntent } = await liveMcpIntentCreation();
+    const intent = await loadOwnedMcpIntent(auth, payload.a);
+    if (!intent) return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+    const base = mcpAppBaseUrl();
+
+    if (action === 'decline') {
+      const outcome = await cancelOwnedMcpIntent(auth, intent.id, base);
+      if (outcome.kind === 'not_found') return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+      return mcpActionStatusResult(id, outcome.status, { outcome: outcome.kind });
+    }
+
+    let row: McpTaskIntentRow = intent;
+    let current = toMcpActionStatus(intent, base);
+    if (action === 'accept' && (current.status === 'pending_approval' || current.status === 'in_progress')) {
+      const inFlight = approvalWaitsByOrigin.get(callerRef) ?? 0;
+      if (inFlight < mcpApprovalWaitsPerPrincipal()) {
+        approvalWaitsByOrigin.set(callerRef, inFlight + 1);
+        const signal = c?.req.raw.signal;
+        try {
+          const { waitForIntentTerminalOutcome } = await import('../services/actionIntents/intentService');
+          // Ownership was asserted above; no DB transaction is held across the wait.
+          await runOutsideDbContext(() => waitForIntentTerminalOutcome(intent.id, mcpApprovalWaitMs(), signal));
+        } catch (err) {
+          // A failed wait is not a failed action: fall through to the re-read
+          // so the caller still gets the real status.
+          console.error('[MCP] approval wait failed; re-reading the status:', err);
+          captureException(err);
+        } finally {
+          const left = (approvalWaitsByOrigin.get(callerRef) ?? 1) - 1;
+          if (left <= 0) approvalWaitsByOrigin.delete(callerRef);
+          else approvalWaitsByOrigin.set(callerRef, left);
+        }
+        if (!signal?.aborted) {
+          const fresh = await loadOwnedMcpIntent(auth, intent.id);
+          if (!fresh) return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+          row = fresh;
+          current = toMcpActionStatus(fresh, base);
+        }
+      }
+    }
+
+    if (current.status === 'pending_approval' || current.status === 'in_progress') {
+      // The MRTR cycle ends here: a Tasks-declaring client gets the task
+      // (built from the same row), everyone else polls get_action_status.
+      if (tasksDeclared) {
+        return jsonRpcResult(id, buildCreateTaskResult(toMcpTask(row, base, await mcpTaskKnobsFor(auth))));
+      }
+      return jsonRpcResult(id, buildPendingApprovalResult(current));
+    }
+    return jsonRpcResult(id, buildTerminalActionResult(current));
+  } catch (err) {
+    console.error('[MCP] approval continuation failed:', err);
+    captureException(err);
+    return jsonRpcError(id, -32000, 'Unable to read the action status');
+  }
+}
+
+/** get_action_status — tier 1 (the ai:read preflight already ran). */
+async function handleActionStatusCall(
+  id: string | number,
+  auth: AuthContext,
+  apiKey: McpApiKeyContext | undefined,
+  args: Record<string, unknown>,
+): Promise<JsonRpcResponse> {
+  if (!canOwnMcpIntents(auth, apiKey)) return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+  try {
+    const { loadOwnedMcpIntent } = await liveMcpIntentCreation();
+    const intent = await loadOwnedMcpIntent(auth, args.actionId);
+    if (!intent) return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+    return mcpActionStatusResult(id, toMcpActionStatus(intent, mcpAppBaseUrl()));
+  } catch (err) {
+    console.error('[MCP] get_action_status failed:', err);
+    return jsonRpcError(id, -32000, 'Unable to read the action status');
+  }
+}
+
+/** cancel_action — tier 2 (ai:write); reports the actual CAS outcome. */
+async function handleCancelActionCall(
+  id: string | number,
+  auth: AuthContext,
+  scopes: string[],
+  apiKey: McpApiKeyContext | undefined,
+  args: Record<string, unknown>,
+): Promise<JsonRpcResponse> {
+  if (!scopes.includes('ai:write') && !scopes.includes('ai:execute')) {
+    return jsonRpcError(id, -32603, `Tool "${MCP_CANCEL_ACTION_TOOL_NAME}" requires ai:write scope`, INSUFFICIENT_SCOPE_WRITE);
+  }
+  if (!canOwnMcpIntents(auth, apiKey)) return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+  try {
+    const { cancelOwnedMcpIntent } = await liveMcpIntentCreation();
+    const outcome = await cancelOwnedMcpIntent(auth, args.actionId, mcpAppBaseUrl());
+    if (outcome.kind === 'not_found') return jsonRpcError(id, -32602, 'Action not found', MCP_ACTION_NOT_FOUND);
+    return mcpActionStatusResult(id, outcome.status, { outcome: outcome.kind });
+  } catch (err) {
+    console.error('[MCP] cancel_action failed:', err);
+    return jsonRpcError(id, -32000, 'Unable to cancel the action');
+  }
+}
+
+/** The UUID shape loadOwnedMcpIntent accepts; the only taskId shape ever audited. */
+const MCP_TASK_ID_AUDIT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * B-W06 (#6160, D-B51): `tasks/get` / `tasks/update` / `tasks/cancel`. A task
+ * id is a name, never a capability: every call re-runs the same gates as
+ * get_action_status / cancel_action, in this order —
+ *   1. the ai:read preflight (already ran before dispatch);
+ *   2. this request declares the Tasks extension, else -32021 (no DB read);
+ *   3. taskId is a string of ≤ 64 chars, else not-found;
+ *   4. canOwnMcpIntents, else not-found;
+ *   5. tasks/cancel: ai:write or ai:execute (the exact cancel_action error);
+ *   6. tasks/update: inputResponses, when present, is a plain object;
+ *   7. loadOwnedMcpIntent / cancelOwnedMcpIntent — null → not-found;
+ *   8. act.
+ * Unknown, foreign and malformed ids all get the same not-found body. An
+ * infrastructure failure is the get_action_status / cancel_action -32000
+ * body, never an empty ack. The only intent write is cancelOwnedMcpIntent.
+ */
+async function handleTasksRequest(
+  method: 'tasks/get' | 'tasks/update' | 'tasks/cancel',
+  id: string | number,
+  params: Record<string, unknown>,
+  auth: AuthContext,
+  scopes: string[],
+  apiKey: McpApiKeyContext | undefined,
+  ctx: McpDispatchContext,
+): Promise<JsonRpcResponse> {
+  const taskNotFound = () => jsonRpcError(id, -32602, 'Task not found', MCP_TASK_NOT_FOUND);
+  const taskId = params.taskId;
+  // D-B53: bounded, server-validated — never arbitrary caller text.
+  if (typeof taskId === 'string' && MCP_TASK_ID_AUDIT_RE.test(taskId)) ctx.auditExtras.taskId = taskId.toLowerCase();
+
+  if (!(await ctx.resolveClientExtensions()).tasks) {
+    return jsonRpcError(id, MCP_CAPABILITY_REQUIRED, 'Tasks extension required', buildTasksExtensionRequiredData());
+  }
+  if (typeof taskId !== 'string' || taskId.length > MCP_TASK_ID_MAX_CHARS) return taskNotFound();
+  if (!canOwnMcpIntents(auth, apiKey)) return taskNotFound();
+  if (method === 'tasks/cancel' && !scopes.includes('ai:write') && !scopes.includes('ai:execute')) {
+    return jsonRpcError(id, -32603, `Tool "${MCP_CANCEL_ACTION_TOOL_NAME}" requires ai:write scope`, INSUFFICIENT_SCOPE_WRITE);
+  }
+  if (method === 'tasks/update') {
+    const responses = params.inputResponses;
+    if (responses !== undefined && (!responses || typeof responses !== 'object' || Array.isArray(responses))) {
+      return jsonRpcError(id, -32602, 'Invalid params', { reason: 'invalid_input_responses' });
+    }
+  }
+
+  if (method === 'tasks/cancel') {
+    try {
+      const { cancelOwnedMcpIntent } = await liveMcpIntentCreation();
+      // Cooperative (SEP-2663): cancelled and not_cancellable (already
+      // running or finished) both ack; tasks/get then reports the real end.
+      const outcome = await cancelOwnedMcpIntent(auth, taskId, mcpAppBaseUrl());
+      if (outcome.kind === 'not_found') return taskNotFound();
+      return jsonRpcResult(id, {});
+    } catch (err) {
+      console.error('[MCP] tasks/cancel failed:', err);
+      captureException(err);
+      return jsonRpcError(id, -32000, 'Unable to cancel the action');
+    }
+  }
+
+  try {
+    if (method === 'tasks/update') {
+      // No input request is ever outstanding (D-B49), so the keys are ignored
+      // once the caller has proved ownership.
+      const { loadOwnedMcpIntent } = await liveMcpIntentCreation();
+      if (!(await loadOwnedMcpIntent(auth, taskId))) return taskNotFound();
+      return jsonRpcResult(id, {});
+    }
+    const task = await loadOwnedMcpTask(auth, taskId);
+    if (!task) return taskNotFound();
+    return jsonRpcResult(id, task);
+  } catch (err) {
+    console.error(`[MCP] ${method} failed:`, err);
+    captureException(err);
+    return jsonRpcError(id, -32000, 'Unable to read the action status');
+  }
+}
+
+function handleWhoamiCall(
+  id: string | number,
+  auth: AuthContext,
+  scopes: string[],
+  domainGrant: McpDomainGrant,
+  toolListMode: ResolvedMcpToolListMode,
+  apiKey?: McpApiKeyContext,
+): JsonRpcResponse {
+  const name = (apiKey as { name?: unknown } | undefined)?.name;
+  const principal = apiKey?.oauthGrantId
+    ? { kind: 'oauth' as const, id: apiKey.oauthGrantId, clientId: apiKey.oauthClientId ?? null }
+    : apiKey?.partnerServicePrincipalId
+      ? { kind: 'partner_service_principal' as const, id: apiKey.partnerServicePrincipalId, clientId: null }
+      : { kind: 'api_key' as const, id: apiKey?.id ?? 'unknown', clientId: null };
+  const unattendedPrincipal = isUnattendedTier3PrincipalOverMcp(apiKey);
+  const result = buildWhoamiResult({
+    principal: { ...principal, name: typeof name === 'string' ? name : null },
+    tenant: {
+      scope: auth.scope === 'partner' ? 'partner' : 'organization',
+      partnerId: auth.partnerId ?? apiKey?.partnerId ?? null,
+      orgId: auth.orgId ?? apiKey?.orgId ?? null,
+    },
+    scopes: scopes.filter((scope) => scope.startsWith('ai:')),
+    domainGrant,
+    approvalGate: (() => {
+      // B-W04 (#6158, D-B34): tier3RequiresWebApp is kept one release as a
+      // deprecated mirror of tier3 === 'web_app_only'.
+      const tier3 = unattendedPrincipal
+        ? 'unattended' as const
+        : mcpTier3IntentsEnabled() && canOwnMcpIntents(auth, apiKey) ? 'approval_intent' as const : 'web_app_only' as const;
+      return { tier3, tier3RequiresWebApp: tier3 === 'web_app_only', unattendedPrincipal };
+    })(),
+    mfaGatedActionsUnavailable: mfaGateRefusesCaller(auth),
+    toolListMode,
+  });
+  return jsonRpcResult(id, {
+    content: [{ type: 'text', text: JSON.stringify(result) }],
+    structuredContent: result,
+  });
 }
 
 /**
@@ -1825,10 +3398,19 @@ async function handleTenantToolCall(
   toolInput: Record<string, unknown>,
   auth: AuthContext,
   scopes: string[],
-  apiKey?: McpApiKeyContext,
-  c?: Context,
-  sessionId?: string,
+  domainGrant: McpDomainGrant,
+  apiKey: McpApiKeyContext | undefined,
+  c: Context | undefined,
+  correlation: McpRequestCorrelation,
 ): Promise<JsonRpcResponse> {
+  // B-W02 (#6156): tenant tools are the `integrations` domain. Checked first,
+  // before any resolution: the answer depends only on the name SHAPE, so it
+  // reveals nothing about which tenant tools exist.
+  if (!isDomainGranted(domainGrant, MCP_TENANT_TOOL_DOMAIN)) {
+    const denial = buildDomainNotGrantedError(toolName, MCP_TENANT_TOOL_DOMAIN);
+    return jsonRpcError(id, denial.code, denial.message, denial.data);
+  }
+
   // Authoritative execution org — same resolver core tools use. Tenant tools
   // have no `deviceArgs` of their own, so device-target resolution is a no-op
   // and this always falls back to the attribution-only path. Resolved FIRST
@@ -1903,13 +3485,13 @@ async function handleTenantToolCall(
   const hasWrite = hasExecute || scopes.includes('ai:write');
 
   if (tier >= 3 && !hasExecute) {
-    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:execute scope`);
+    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:execute scope`, INSUFFICIENT_SCOPE_EXECUTE);
   }
   if (tier >= 3 && requireExecuteAdmin && !hasExecuteAdmin) {
     return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:execute_admin scope in production`);
   }
   if (tier === 2 && !hasWrite) {
-    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:write scope`);
+    return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:write scope`, INSUFFICIENT_SCOPE_WRITE);
   }
   // RBAC permission check
   try {
@@ -1940,10 +3522,10 @@ async function handleTenantToolCall(
     actor: apiKey ? { kind: 'api_key', id: apiKey.id } : undefined,
   });
 
-  writeMcpToolAuditEvent(c, {
-    apiKey,
+  writeMcpToolAuditEvent(requestAuditSink(c), {
+    principal: apiKey,
     auth,
-    sessionId,
+    correlation,
     orgId: executionOrgId,
     toolName,
     tier,
@@ -1963,6 +3545,101 @@ async function handleTenantToolCall(
 }
 
 /**
+ * W5 PR C (#5220): a `flow__<slug>` call (services/flows/mcpFlowTools.ts owns
+ * the live resolution, the tier gate and the run start; this maps it to
+ * JSON-RPC). Flag off / unknown / invisible ⇒ exactly the unknown-tool error
+ * (no existence oracle). Tier 3 ⇒ the standard approval-required result,
+ * never lifted by MCP_UNATTENDED_TIER3_PRINCIPALS. RBAC (automations
+ * read/write) and run_flow's rate-limit counter apply before any run exists.
+ */
+async function handleFlowToolCall(
+  id: string | number,
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  auth: AuthContext,
+  scopes: string[],
+  domainGrant: McpDomainGrant,
+  apiKey: McpApiKeyContext | undefined,
+  c: Context | undefined,
+  correlation: McpRequestCorrelation,
+): Promise<JsonRpcResponse> {
+  const unknown = () => jsonRpcError(id, -32602, `Unknown tool: ${toolName}`);
+  if (isToolEnvGatedOff(toolName)) return unknown();
+  const domain = mcpToolDomain('list_flows');
+  if (!isDomainGranted(domainGrant, domain)) {
+    const denial = buildDomainNotGrantedError(toolName, domain);
+    return jsonRpcError(id, denial.code, denial.message, denial.data);
+  }
+
+  let executionOrgId: string | null;
+  try {
+    ({ orgId: executionOrgId } = await resolveMcpExecutionContext({
+      auth,
+      apiKey: apiKey ?? null,
+      toolName,
+      toolInput,
+      deviceArgsForTool: async () => undefined,
+    }));
+  } catch (err) {
+    if (err instanceof McpExecutionOrgError) return jsonRpcError(id, -32602, 'Invalid params');
+    console.error('[MCP] Failed to resolve execution org for flow tool:', toolName, err);
+    return jsonRpcError(id, -32000, 'Unable to resolve execution organization');
+  }
+
+  const startTime = Date.now();
+  let outcome: Awaited<ReturnType<typeof callMcpFlowTool>>;
+  try {
+    outcome = await callMcpFlowTool(toolName, toolInput, auth, scopes, executionOrgId, async (tier) => {
+      const permError = await checkPermissionRequirements(auth, [{ resource: 'automations', action: tier === 1 ? 'read' : 'write' }]);
+      if (permError) return permError;
+      return checkToolRateLimit('run_flow', toolRateLimitIdentity(auth), {
+        orgId: apiKey?.orgId ?? auth.orgId ?? null,
+        partnerId: apiKey?.partnerId ?? auth.partnerId ?? null,
+      });
+    });
+  } catch (err) {
+    console.error('[MCP] Flow tool call failed:', toolName, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined,
+      { flow_site: 'mcp.flow_tool_call', ...(executionOrgId ? { org_id: executionOrgId } : {}) }, { fingerprint: ['flow', 'mcp.flow_tool_call'] });
+    return jsonRpcError(id, -32000, 'Unable to start the flow');
+  }
+
+  switch (outcome.kind) {
+    case 'unknown':
+      return unknown();
+    case 'approval_required':
+      return jsonRpcResult(id, {
+        content: [{ type: 'text', text: JSON.stringify(MCP_APPROVAL_REQUIRED_ERROR) }],
+        isError: true,
+      });
+    case 'scope_required':
+      return jsonRpcError(id, -32603, `Tool "${toolName}" requires ai:write scope`, INSUFFICIENT_SCOPE_WRITE);
+    case 'refused':
+      return jsonRpcError(id, -32603, outcome.message);
+    case 'result': {
+      writeMcpToolAuditEvent(requestAuditSink(c), {
+        principal: apiKey,
+        auth,
+        correlation,
+        orgId: executionOrgId,
+        toolName,
+        tier: outcome.tier,
+        toolInput,
+        durationMs: Date.now() - startTime,
+        status: outcome.isError ? 'failure' : 'success',
+        result: outcome.text,
+      });
+      const structured = outcome.isError ? undefined : structuredFromSafeText(outcome.text);
+      return jsonRpcResult(id, {
+        content: [{ type: 'text', text: outcome.text }],
+        ...(structured ? { structuredContent: structured } : {}),
+        ...(outcome.isError ? { isError: true } : {}),
+      });
+    }
+  }
+}
+
+/**
  * Test-only direct access to the JSON-RPC `tools/list` / `tools/call`
  * handlers, bypassing the HTTP + API-key/bearer transport layer entirely.
  * Lets Task 7b's org-install-gate tests inject a controlled `AuthContext`
@@ -1971,6 +3648,7 @@ async function handleTenantToolCall(
  */
 export const __handleToolsListForTests = handleToolsList;
 export const __handleToolsCallForTests = handleToolsCall;
+export const __isMcpApprovalRequiredForTests = isMcpApprovalRequired;
 /**
  * Test-only direct access to the bootstrap authTool dispatcher. `tools/call`
  * now returns MCP_APPROVAL_REQUIRED before reaching it (bootstrap tools are
@@ -1994,219 +3672,14 @@ export const __dispatchBootstrapAuthToolForTests = dispatchBootstrapAuthTool;
  */
 export const __handleJsonRpcForTests = handleJsonRpc;
 
-function writeMcpToolAuditEvent(
-  c: Context | undefined,
-  event: {
-    apiKey?: McpApiKeyContext;
-    auth: AuthContext;
-    sessionId?: string;
-    orgId?: string | null;
-    toolName: string;
-    /** Deprecated alias the client sent, when it differed from `toolName`. */
-    requestedToolName?: string;
-    tier: number;
-    toolInput: Record<string, unknown>;
-    durationMs: number;
-    status: 'success' | 'failure';
-    result?: string;
-    error?: unknown;
-    /** See Tier3LifecycleContext.approvalBypassPrincipal. */
-    approvalBypassPrincipal?: string | null;
-  },
-): void {
-  if (!c || !event.apiKey) return;
+type Tier3ExecutionOutcome = McpTier3ExecutionOutcome<JsonRpcResponse>;
 
-  const error = event.error instanceof Error ? event.error : undefined;
-  // event.orgId is the authoritative execution org (resolveMcpExecutionContext).
-  // NEVER fall back to a raw client-supplied toolInput.orgId here — doing so
-  // would let a partner-scoped caller forge cross-tenant audit_logs attribution
-  // (audit rows are written under the RLS-bypassed system context).
-  const orgId = event.orgId ?? event.apiKey.orgId ?? event.auth.orgId ?? null;
-  writeAuditEvent(c, {
-    orgId,
-    actorType: 'api_key',
-    actorId: event.apiKey.id,
-    action: `mcp.tool.${event.toolName}`.slice(0, 100),
-    resourceType: 'mcp_tool_execution',
-    resourceId: event.sessionId,
-    result: event.status === 'success' ? 'success' : 'failure',
-    errorMessage: error ? redactAiToolOutputText(error.message).slice(0, 1000) : undefined,
-    details: {
-      sessionId: event.sessionId ?? null,
-      approvalId: null,
-      ...(event.approvalBypassPrincipal
-        ? { approvalBypass: 'unattended_principal', approvalBypassPrincipal: event.approvalBypassPrincipal }
-        : {}),
-      oauthGrantId: event.apiKey.oauthGrantId ?? null,
-      ...(event.apiKey.partnerServicePrincipalId
-        ? { principalType: 'partner_service_principal', partnerServicePrincipalId: event.apiKey.partnerServicePrincipalId }
-        : {}),
-      partnerId: event.auth.partnerId ?? event.apiKey.partnerId ?? null,
-      orgId: orgId ?? null,
-      toolName: event.toolName,
-      ...(event.requestedToolName && event.requestedToolName !== event.toolName
-        ? { requestedToolName: event.requestedToolName, deprecatedToolAlias: true }
-        : {}),
-      tier: event.tier,
-      target: summarizePayload(event.toolInput, { maxStringLength: 512 }),
-      arguments: sanitizeAuditPayload(event.toolInput, { maxStringLength: 2048 }),
-      durationMs: event.durationMs,
-      ...(event.result ? { result: summarizeToolResult(event.result, { maxStringLength: 500 }) } : {}),
-      ...(error ? { errorClass: error.name } : {}),
-    },
-  });
-}
-
-// ============================================
-// Shared Tier 3 execution lifecycle (MCP-OAUTH-12)
-// ============================================
-
-interface Tier3LifecycleContext {
-  id: string | number;
-  c: Context | undefined;
-  auth: AuthContext;
-  apiKey: McpApiKeyContext | undefined;
-  sessionId: string | undefined;
-  /** Authoritative execution org (resolveMcpExecutionContext / bootstrap default). */
-  orgId: string | null;
-  toolName: string;
-  /**
-   * The name the CLIENT actually sent, when it was a deprecated alias that
-   * resolved to a different `toolName` (see services/aiToolAliases.ts). Audit
-   * records it so "is anyone still calling the old name?" is a query rather
-   * than a grep of ephemeral console output — that is the signal the alias is
-   * safe to delete. Undefined on the overwhelmingly common non-aliased call.
-   */
-  requestedToolName?: string;
-  tier: number;
-  toolInput: Record<string, unknown>;
-  /**
-   * Set only when the interactive-approval gate was lifted for this call by
-   * MCP_UNATTENDED_TIER3_PRINCIPALS: the principal ref that matched.
-   */
-  approvalBypassPrincipal?: string | null;
-}
-
-interface Tier3ExecutionOutcome {
-  status: 'success' | 'failure';
-  /**
-   * Summarized result string recorded on the ledger + uniform audit on SUCCESS.
-   * Mirrors the ordinary path, which records `result` on success and `error`
-   * (not result) on failure.
-   */
-  ledgerResult?: string;
-  /** On failure: an Error (thrown or a partial-failure marker) for errorClass/message. */
-  error?: unknown;
-  response: JsonRpcResponse;
-}
-
-/**
- * Shared Tier 3 begin/execute/complete/audit lifecycle (MCP-OAUTH-12). Used by
- * BOTH the ordinary tools/call path and the bootstrap authTool dispatch so the
- * fail-closed ledger and uniform `mcp.tool.<name>` audit are identical for every
- * Tier 3 mutation.
- *
- * Ordering (preserves Task 6's resolution → ledger → handler → complete+audit):
- *   1. create the execution ledger BEFORE the mutation; fail CLOSED if creation
- *      fails (the handler never runs without a durable ledger row);
- *   2. run the `execute` callback (which owns path-specific response construction
- *      AND classifies its own success/partial-failure/thrown-failure outcome);
- *   3. complete the ledger with the outcome status + duration; and
- *   4. write the uniform `mcp.tool.<name>` audit for BOTH outcomes.
- *
- * Tiers below 3 skip the ledger (as the ordinary path always has) but still emit
- * the uniform audit. The wrapper NEVER skips the ledger for a Tier 3 tool because
- * the principal is inconvenient — OAuth bearers already carry a synthetic
- * `apiKey` context (`oauth:<jti>`), exactly like ordinary Tier 3 bearer calls.
- */
-async function runTier3ToolLifecycle(
-  ctx: Tier3LifecycleContext,
-  execute: (ledger: McpToolExecutionLedgerHandle | null) => Promise<Tier3ExecutionOutcome>,
-): Promise<JsonRpcResponse> {
-  let ledgerHandle: McpToolExecutionLedgerHandle | null = null;
-  if (ctx.tier >= 3) {
-    if (!ctx.apiKey || !ctx.orgId) {
-      return jsonRpcError(ctx.id, -32000, 'Unable to create MCP tool execution ledger');
-    }
-    try {
-      ledgerHandle = await beginMcpToolExecutionLedger({
-        orgId: ctx.orgId,
-        accessibleOrgIds: ctx.auth.accessibleOrgIds,
-        toolName: ctx.toolName,
-        tier: ctx.tier,
-        toolInput: ctx.toolInput,
-        transportSessionId: ctx.sessionId ?? null,
-        principal: {
-          apiKeyId: ctx.apiKey.id,
-          oauthGrantId: ctx.apiKey.oauthGrantId ?? null,
-          partnerId: ctx.auth.partnerId ?? ctx.apiKey.partnerId ?? null,
-          // A partner service principal's `user` is its owner, borrowed for
-          // RBAC; the ledger records the principal and owns no user session.
-          partnerServicePrincipalId: ctx.apiKey.partnerServicePrincipalId ?? null,
-          actorUserId: ctx.apiKey.partnerServicePrincipalId ? null : ctx.auth.user.id,
-        },
-      });
-    } catch (err) {
-      console.error('[MCP] Failed to create tool execution ledger:', ctx.toolName, err);
-      return jsonRpcError(ctx.id, -32000, 'Unable to create MCP tool execution ledger');
-    }
-  }
-
-  const startedAt = Date.now();
-  let outcome: Tier3ExecutionOutcome;
-  try {
-    outcome = await execute(ledgerHandle);
-  } catch (err) {
-    // The execute callback is expected to classify its own outcome and never
-    // throw. This defensive net STILL completes the ledger + audit (never skip
-    // them) before surfacing a generic error.
-    console.error('[MCP] Unexpected throw from Tier 3 execute callback:', ctx.toolName, err);
-    const failureResponse = jsonRpcError(ctx.id, -32000, 'Tool execution failed');
-    await finalizeTier3ToolLifecycle(
-      ctx,
-      ledgerHandle,
-      { status: 'failure', error: err, response: failureResponse },
-      Date.now() - startedAt,
-    );
-    return failureResponse;
-  }
-
-  await finalizeTier3ToolLifecycle(ctx, ledgerHandle, outcome, Date.now() - startedAt);
-  return outcome.response;
-}
-
-async function finalizeTier3ToolLifecycle(
-  ctx: Tier3LifecycleContext,
-  ledgerHandle: McpToolExecutionLedgerHandle | null,
-  outcome: Tier3ExecutionOutcome,
-  durationMs: number,
-): Promise<void> {
-  if (ledgerHandle) {
-    await completeMcpToolExecutionLedger({
-      handle: ledgerHandle,
-      status: outcome.status,
-      durationMs,
-      result: outcome.status === 'success' ? outcome.ledgerResult : undefined,
-      error: outcome.status === 'failure' ? outcome.error : undefined,
-    }).catch((err) => {
-      console.error('[MCP] Failed to complete tool execution ledger:', ctx.toolName, err);
-    });
-  }
-  writeMcpToolAuditEvent(ctx.c, {
-    apiKey: ctx.apiKey,
-    auth: ctx.auth,
-    sessionId: ctx.sessionId,
-    orgId: ctx.orgId,
-    toolName: ctx.toolName,
-    requestedToolName: ctx.requestedToolName,
-    tier: ctx.tier,
-    toolInput: ctx.toolInput,
-    approvalBypassPrincipal: ctx.approvalBypassPrincipal ?? null,
-    durationMs,
-    status: outcome.status,
-    result: outcome.status === 'success' ? outcome.ledgerResult : undefined,
-    error: outcome.status === 'failure' ? outcome.error : undefined,
-  });
+/** The JSON-RPC bodies the shared lifecycle returns when it cannot dispatch. */
+function tier3LifecycleResponses(id: string | number) {
+  return {
+    ledgerUnavailable: () => jsonRpcError(id, -32000, 'Unable to create MCP tool execution ledger'),
+    unexpectedThrow: () => jsonRpcError(id, -32000, 'Tool execution failed'),
+  };
 }
 
 /**
@@ -2256,7 +3729,7 @@ async function dispatchBootstrapAuthTool(
   scopes: string[],
   apiKey: McpApiKeyContext | undefined,
   c: Context | undefined,
-  sessionId: string | undefined,
+  correlation: McpRequestCorrelation,
 ): Promise<JsonRpcResponse> {
   const hasExecute = scopes.includes('ai:execute');
   const requireExecuteAdmin = shouldRequireExecuteAdminInProd();
@@ -2323,9 +3796,18 @@ async function dispatchBootstrapAuthTool(
   // Fall back to the partner's first-created org — same convention used by
   // configure_defaults / send_deployment_invites elsewhere. X-API-Key callers
   // already have apiKey.orgId set; this block only fires for OAuth bearers.
+  // The default comes from the caller's own organization list, so an
+  // organization outside it (including one that blocks the caller's OAuth
+  // client) is never written into.
   let resolvedOrgId = apiKey.orgId;
+  if (resolvedOrgId && !auth.canAccessOrg(resolvedOrgId)) {
+    return jsonRpcError(id, -32603, 'No organization is available to this connection for bootstrap authTools.');
+  }
   if (!resolvedOrgId) {
-    resolvedOrgId = await resolveDefaultOrgId(auth.partnerId);
+    if (auth.accessibleOrgIds && auth.accessibleOrgIds.length === 0) {
+      return jsonRpcError(id, -32603, 'No organization is available to this connection for bootstrap authTools.');
+    }
+    resolvedOrgId = await resolveDefaultOrgId(auth.partnerId, auth.accessibleOrgIds);
     if (!resolvedOrgId) {
       return jsonRpcError(
         id,
@@ -2376,6 +3858,7 @@ async function dispatchBootstrapAuthTool(
       partnerId: auth.partnerId,
       defaultOrgId: resolvedOrgId,
       partnerAdminEmail,
+      userId: auth.user.id,
     },
   };
 
@@ -2419,19 +3902,19 @@ async function dispatchBootstrapAuthTool(
     }
   };
 
-  return runTier3ToolLifecycle(
+  return runMcpTier3Lifecycle(
     {
-      id,
-      c,
+      audit: requestAuditSink(c),
       auth,
-      apiKey,
-      sessionId,
+      principal: apiKey,
+      correlation,
       orgId: resolvedOrgId,
       toolName: tool.definition.name,
       tier: BOOTSTRAP_TOOL_TIER,
       toolInput,
     },
     execute,
+    tier3LifecycleResponses(id),
   );
 }
 
@@ -2439,36 +3922,57 @@ async function dispatchBootstrapAuthTool(
 // resources/list
 // ============================================
 
-function handleResourcesList(id: string | number): JsonRpcResponse {
+function handleResourcesList(id: string | number, domainGrant: McpDomainGrant): JsonRpcResponse {
   return jsonRpcResult(id, {
-    resources: [
-      {
-        uri: 'breeze://devices',
-        name: 'Device Inventory',
-        description: 'List of all managed devices',
-        mimeType: 'application/json'
-      },
-      {
-        uri: 'breeze://alerts',
-        name: 'Active Alerts',
-        description: 'Currently active alerts across all devices',
-        mimeType: 'application/json'
-      },
-      {
-        uri: 'breeze://scripts',
-        name: 'Script Library',
-        description: 'Available scripts for execution',
-        mimeType: 'application/json'
-      },
-      {
-        uri: 'breeze://automations',
-        name: 'Automation Rules',
-        description: 'Configured automation rules',
-        mimeType: 'application/json'
-      }
-    ]
+    // B-W02 (#6156): filtered by resource domain; resources/read applies the
+    // same predicate (listed ⇒ readable).
+    resources: MCP_RESOURCE_LIST.filter((r) => isDomainGranted(domainGrant, mcpResourceDomain(r.uri))),
   });
 }
+
+/**
+ * B-W03 (#6157, D-B17): additive in both eras. Each template carries its
+ * domain so the list is filtered with the same predicate `resources/read`
+ * applies (listed ⇒ readable); the domain is never sent to the client.
+ */
+const MCP_RESOURCE_TEMPLATE_LIST: ReadonlyArray<{ uriTemplate: string; name: string; mimeType: string; domain: AiToolDomain }> = [
+  { uriTemplate: 'breeze://devices/{id}', name: 'Device Detail', mimeType: 'application/json', domain: 'devices' },
+];
+
+function handleResourceTemplatesList(id: string | number, domainGrant: McpDomainGrant): JsonRpcResponse {
+  return jsonRpcResult(id, {
+    resourceTemplates: MCP_RESOURCE_TEMPLATE_LIST
+      .filter((t) => isDomainGranted(domainGrant, t.domain))
+      .map(({ domain: _domain, ...template }) => template),
+  });
+}
+
+const MCP_RESOURCE_LIST = [
+  {
+    uri: 'breeze://devices',
+    name: 'Device Inventory',
+    description: 'List of all managed devices',
+    mimeType: 'application/json'
+  },
+  {
+    uri: 'breeze://alerts',
+    name: 'Active Alerts',
+    description: 'Currently active alerts across all devices',
+    mimeType: 'application/json'
+  },
+  {
+    uri: 'breeze://scripts',
+    name: 'Script Library',
+    description: 'Available scripts for execution',
+    mimeType: 'application/json'
+  },
+  {
+    uri: 'breeze://automations',
+    name: 'Automation Rules',
+    description: 'Configured automation rules',
+    mimeType: 'application/json'
+  }
+];
 
 // ============================================
 // prompts/list, prompts/get
@@ -2628,11 +4132,37 @@ export function dualAxisResourceCondition(
 async function handleResourcesRead(
   id: string | number,
   params: Record<string, unknown>,
-  auth: AuthContext
+  auth: AuthContext,
+  domainGrant: McpDomainGrant,
+  apps: {
+    clientExtensions: McpClientExtensions;
+    scopes: string[];
+    apiKey: McpApiKeyContext | undefined;
+    auditExtras: McpAuditExtras;
+  },
 ): Promise<JsonRpcResponse> {
   const uri = params.uri as string;
   if (!uri) {
     return jsonRpcError(id, -32602, 'Missing required parameter: uri');
+  }
+  // One copy of the unknown-URI body: the B-W05 app branch must answer it
+  // byte-for-byte, or a caller failing the app gate could tell the app exists.
+  const unknownResourceUri = () => jsonRpcError(id, -32602, `Unknown resource URI: ${uri}`);
+
+  // B-W05 (#6159, D-B43): a registered MCP App URI (exact match) is decided
+  // here, before MCP_RESOURCE_PERMISSIONS (which has no row for it), by the
+  // same gate as its tools/list `_meta.ui`. Every gate failure — flag,
+  // declaration, scope, domain, RBAC — is the unknown-URI body: a caller who
+  // fails it was never shown the URI. The view carries no tenant data; no DB.
+  const app = findMcpAppByUri(uri);
+  if (app) {
+    const available = await isMcpAppAvailableForCaller(app, auth, apps.clientExtensions, () => {
+      const tool = getToolDefinitions().find((definition) => definition.name === app.toolName);
+      return tool !== undefined && isToolListedForCaller(tool, buildMcpListingContext(apps.scopes, auth, apps.apiKey));
+    });
+    if (!available) return unknownResourceUri();
+    apps.auditExtras.mcpApp = app.key;
+    return jsonRpcResult(id, mcpAppResourceContents(app));
   }
 
   // MCP-OAUTH-03: authorize the URI before any site resolution or DB query.
@@ -2641,7 +4171,15 @@ async function handleResourcesRead(
   // check's job, and it must fail closed (unknown URI families denied).
   const requiredPermission = findMcpResourcePermission(uri);
   if (!requiredPermission) {
-    return jsonRpcError(id, -32602, `Unknown resource URI: ${uri}`);
+    return unknownResourceUri();
+  }
+  // B-W02 (#6156): domain gate after the (pure) unknown-URI check — so an
+  // unknown URI answers identically for every principal — and before RBAC
+  // and any DB read.
+  const resourceDomain = mcpResourceDomain(uri);
+  if (!isDomainGranted(domainGrant, resourceDomain)) {
+    const denial = buildDomainNotGrantedError(uri, resourceDomain);
+    return jsonRpcError(id, denial.code, denial.message, denial.data);
   }
   try {
     const permError = await checkPermissionRequirement(auth, requiredPermission);
@@ -2745,7 +4283,9 @@ async function handleResourcesRead(
         name: automations.name,
         description: automations.description,
         enabled: automations.enabled,
-        trigger: automations.trigger
+        trigger: automations.trigger,
+        // W06 (#5221, Decision 9): additive `conversion: { id, state, flowId } | null`.
+        conversion: conversionSummarySql(automations.id),
       }, dualAxisResourceCondition(auth, orgCond(automations.orgId), automations, {
         // automations have NO catalog read branch — org-scope callers do NOT
         // see partner-wide automations (aligns with routes/automations.ts).
@@ -2813,10 +4353,20 @@ function jsonRpcError(id: string | number | null, code: number, message: string,
  * orgId for partner-scoped OAuth tokens (which intentionally have org_id=null
  * since partner-admins span all orgs).
  *
+ * `allowedOrgIds` is the caller's own organization list (the AuthContext's
+ * `accessibleOrgIds`, which leaves out every organization that blocks the
+ * caller's OAuth client). When given, the default is the oldest organization
+ * in that list, and an empty list resolves to null without a read. Omit it
+ * only where no caller context exists.
+ *
  * Inlined here after activationRoutes.ts was deleted in Phase 4 — the only
  * remaining caller is this file.
  */
-export async function resolveDefaultOrgId(partnerId: string): Promise<string | null> {
+export async function resolveDefaultOrgId(
+  partnerId: string,
+  allowedOrgIds?: readonly string[] | null,
+): Promise<string | null> {
+  if (allowedOrgIds && allowedOrgIds.length === 0) return null;
   try {
     const [row] = await db
       .select({ id: organizations.id })
@@ -2824,7 +4374,11 @@ export async function resolveDefaultOrgId(partnerId: string): Promise<string | n
       // The hidden Quick Support and holding orgs can be the partner's oldest
       // org — neither may become the default org for audit scoping or authTool
       // dispatch.
-      .where(and(eq(organizations.partnerId, partnerId), notHiddenOrgType()))
+      .where(and(
+        eq(organizations.partnerId, partnerId),
+        notHiddenOrgType(),
+        ...(allowedOrgIds ? [inArray(organizations.id, [...allowedOrgIds])] : []),
+      ))
       .orderBy(asc(organizations.createdAt))
       .limit(1);
     return row?.id ?? null;
@@ -2832,191 +4386,4 @@ export async function resolveDefaultOrgId(partnerId: string): Promise<string | n
     console.error('[mcpServer] failed to resolve default orgId for partner', partnerId, err);
     return null;
   }
-}
-
-/**
- * Build a minimal AuthContext from an API key or OAuth-backed API key context.
- * API keys remain org-scoped; OAuth bearer tokens may be partner-scoped when
- * they carry a partner_id without an org_id.
- *
- * Defense-in-depth fix (M-B1): partner-scope callers used to receive
- * `accessibleOrgIds: null` + `orgCondition: () => undefined`, which is
- * the "system, no filter" shape — but `canAccessOrg: () => false`
- * contradicted that, leaving any code paths that switch on `canAccessOrg`
- * vs `orgCondition` in inconsistent states. Now we resolve the actual
- * partner→org list and use a proper inArray filter.
- */
-async function buildAuthFromApiKey(apiKey: {
-  id: string;
-  orgId: string | null;
-  partnerId: string | null;
-  name: string;
-  createdBy: string;
-  scopes: string[];
-  principalType?: string;
-  principalId?: string | null;
-  /**
-   * Set when this "API key" is actually an MCP-OAuth bearer grant.
-   * bearerTokenAuth injects OAuth tokens through the SAME apiKey context slot
-   * (id `oauth:<jti>`, keyPrefix `oauth`), so without this the two are
-   * indistinguishable here and an OAuth grant would be labelled `api_key`.
-   * Same discriminator `mcpPrincipalKey` already uses.
-   */
-  oauthGrantId?: string | null;
-  /**
-   * Set when this is a partner service principal key (`brz_sp_`, see
-   * middleware/partnerServicePrincipalMcpAuth.ts). Always partner scope:
-   * `id` is the key id, `createdBy` the principal's owner, orgId null.
-   */
-  partnerServicePrincipalId?: string | null;
-}): Promise<AuthContext | null> {
-  // A partner service principal is partner-scoped by construction. Anything
-  // else (an org pin, or no partner) is a malformed context: deny.
-  if (apiKey.partnerServicePrincipalId && (apiKey.orgId || !apiKey.partnerId)) {
-    return null;
-  }
-
-  const principal: PrincipalKind = apiKey.partnerServicePrincipalId
-    ? { kind: 'api_key', apiKeyId: apiKey.id, partnerServicePrincipalId: apiKey.partnerServicePrincipalId }
-    : apiKey.oauthGrantId
-      ? { kind: 'oauth_grant', grantId: apiKey.oauthGrantId }
-      : { kind: 'api_key', apiKeyId: apiKey.id };
-
-  const user = {
-    id: apiKey.createdBy,
-    email: `apikey-${apiKey.name}@breeze.local`,
-    name: apiKey.partnerServicePrincipalId
-      ? `Partner service principal: ${apiKey.name}`
-      : `API Key: ${apiKey.name}`,
-    isPlatformAdmin: false
-  };
-
-  if (apiKey.orgId) {
-    // A key inherits the CREATING user's access, including their site-axis
-    // restriction — it can never be broader than the user who minted it. Load
-    // the creator's allowedSiteIds for this org so the site gate (verifyDeviceAccess)
-    // applies to MCP/API-key callers exactly as it does to the JWT request path.
-    //
-    // The creator may be a Partner Admin with NO organization_users row for this
-    // org — their role lives in partner_users. getUserPermissions only consults
-    // the partner axis when given a partnerId, but manual (user-created) keys
-    // carry partnerId: null because apiKeyAuth deliberately gates partner-axis
-    // RLS visibility (accessiblePartnerIds) to mcp_provisioning keys. Resolve the
-    // owning org's partner here purely for ROLE resolution so a partner-admin-
-    // minted key can pass checkToolPermission. This does NOT widen the key's RLS
-    // partner visibility: the middleware still established this request's DB
-    // context with an empty accessiblePartnerIds, so partner-scoped tables stay
-    // unreadable. The key remains org-scoped (orgCondition pins to this org).
-    const partnerId =
-      apiKey.partnerId ?? (await getActiveOrgTenant(apiKey.orgId))?.partnerId ?? null;
-
-    // SR2-15 (PR 5): a service-principal key (principalType === 'service')
-    // is authorized against the PRINCIPAL, never the human who last rotated
-    // it — `createdBy` on a service key is an audit trail (who minted the
-    // current key), not an acting identity to delegate from. Human keys (the
-    // default; also every OAuth-bearer caller, which never carries
-    // principalType) take the unchanged authorizeHumanApiKeyCreator path.
-    const isServicePrincipalKey = apiKey.principalType === 'service' && !!apiKey.principalId;
-
-    // SR2-15: LIVE-authorize the human creator via the shared resolver — it does
-    // BOTH the null-perms fail-closed deny (#2510) AND the scope re-clamp this
-    // task adds. The old code read `creatorPerms?.allowedSiteIds` off a raw
-    // getUserPermissions() call: a null read collapsed to `undefined`, and
-    // siteAccessCheck(undefined) means "full access to EVERY site in the org" —
-    // the same value a legitimate full-access admin gets. #2510 already closed
-    // that hole with an explicit null-check. What #2510 did NOT do: re-validate
-    // that the key's STORED scopes are still backed by the creator's CURRENT
-    // permissions. A creator whose role was downgraded after the key was minted
-    // (e.g. admin -> read-only) would still have their key served with the
-    // original, now-stale, broader scopes — the MCP path never re-clamped. A
-    // key delegates its creator's authority; it must never outlive a reduction
-    // in that authority, any more than it may outlive its total loss.
-    const authz = isServicePrincipalKey
-      ? await authorizeServicePrincipalKey({
-          principalId: apiKey.principalId as string,
-          scopes: apiKey.scopes ?? [],
-        })
-      : await authorizeHumanApiKeyCreator({
-          createdBy: apiKey.createdBy,
-          orgId: apiKey.orgId,
-          partnerId,
-          scopes: apiKey.scopes ?? [],
-        });
-    if (!authz.ok) {
-      // buildCheckedAuthFromApiKey maps null -> 403 (creator/principal has no
-      // access, or the key's scopes exceed the current permission/scope ceiling).
-      return null;
-    }
-    const allowedSiteIds = authz.allowedSiteIds;
-    return {
-      // `user` here is the key's CREATOR (apiKey.createdBy), not a caller who
-      // logged in. Without this discriminator the two are indistinguishable.
-      principal,
-      user,
-      token: {} as AuthContext['token'],
-      partnerId,
-      orgId: apiKey.orgId,
-      scope: 'organization',
-      accessibleOrgIds: [apiKey.orgId],
-      orgCondition: (orgIdColumn) => eq(orgIdColumn, apiKey.orgId!),
-      canAccessOrg: (checkOrgId) => checkOrgId === apiKey.orgId,
-      allowedSiteIds,
-      canAccessSite: siteAccessCheck(allowedSiteIds)
-    };
-  }
-
-  // Partner-scope caller (OAuth bearer token, or a partner service principal
-  // key: its `createdBy` is the principal's owner, so the same live
-  // partner-role check and org resolver apply as for the owner's own bearer).
-  //
-  // SR2-15: this branch had no explicit null-perms deny — an off-boarded
-  // partner admin's bearer key was only "data-starved" (accessibleOrgIds
-  // resolves to [] via resolvePartnerAccessibleOrgIds, which reads
-  // partner_users fresh and returns [] when the membership row is gone),
-  // never outright rejected. That's an unsatisfiable org filter, not a
-  // denial: tools/list still succeeds and the caller looks authenticated.
-  // Add an explicit reject so an off-boarded partner admin's key is denied,
-  // matching the org-scope branch's fail-closed behavior above.
-  if (apiKey.partnerId) {
-    let partnerPerms: Awaited<ReturnType<typeof getUserPermissions>>;
-    try {
-      partnerPerms = await getUserPermissions(apiKey.createdBy, { partnerId: apiKey.partnerId });
-    } catch {
-      // FAIL CLOSED: a DB/RLS error is indistinguishable from "no access".
-      return null;
-    }
-    if (!partnerPerms) {
-      return null;
-    }
-  }
-
-  // Resolve the concrete org allowlist so orgCondition / canAccessOrg are
-  // consistent and defense-in-depth filtering works alongside RLS.
-  const accessibleOrgIds = apiKey.partnerId
-    ? await resolvePartnerAccessibleOrgIds(apiKey.partnerId, apiKey.createdBy)
-    : [];
-
-  const orgCondition = (orgIdColumn: PgColumn): SQL | undefined => {
-    if (accessibleOrgIds.length === 0) {
-      // No accessible orgs — return an impossible condition so any query
-      // using this filter matches no rows. Same pattern as auth.ts.
-      return eq(orgIdColumn, '00000000-0000-0000-0000-000000000000');
-    }
-    if (accessibleOrgIds.length === 1) {
-      return eq(orgIdColumn, accessibleOrgIds[0]);
-    }
-    return inArray(orgIdColumn, accessibleOrgIds);
-  };
-
-  return {
-    principal,
-    user,
-    token: {} as AuthContext['token'],
-    partnerId: apiKey.partnerId,
-    orgId: null,
-    scope: 'partner',
-    accessibleOrgIds,
-    orgCondition,
-    canAccessOrg: (checkOrgId) => accessibleOrgIds.includes(checkOrgId),
-  };
 }

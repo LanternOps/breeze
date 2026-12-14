@@ -367,7 +367,7 @@ patchJobRoutes.get(
     const auth = c.get('auth') as AuthContext;
     const { id: configPolicyId } = c.req.valid('param');
 
-    const policy = await getConfigPolicy(configPolicyId, auth);
+    const policy = await getConfigPolicy(configPolicyId, auth, { access: 'read' });
     if (!policy) {
       return c.json({ error: 'Configuration policy not found' }, 404);
     }
@@ -401,7 +401,7 @@ patchJobRoutes.get(
     const auth = c.get('auth') as AuthContext;
     const { id: configPolicyId, deviceId } = c.req.valid('param');
 
-    const policy = await getConfigPolicy(configPolicyId, auth);
+    const policy = await getConfigPolicy(configPolicyId, auth, { access: 'read' });
     if (!policy) {
       return c.json({ error: 'Configuration policy not found' }, 404);
     }
@@ -462,10 +462,9 @@ patchJobRoutes.get(
             },
             settings: {
               sources: effective.settings.sources,
-              autoApprove: effective.settings.autoApprove,
-              autoApproveSeverities: effective.settings.autoApproveSeverities ?? [],
-              autoApproveDeferralDays: effectivePolicyLocal?.settings.autoApproveDeferralDays ?? 0,
-              apps: effectivePolicyLocal?.settings.apps ?? [],
+              // The ring owns auto-approval and app rules (#8186, #8188); see
+              // approvalRing below.
+              apps: effectivePolicyLocal?.ring.appRules ?? [],
               scheduleFrequency: effective.settings.scheduleFrequency,
               scheduleTime: effective.settings.scheduleTime,
               scheduleDayOfWeek: effective.settings.scheduleDayOfWeek,

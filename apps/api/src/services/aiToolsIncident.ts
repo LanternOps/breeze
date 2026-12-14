@@ -5,24 +5,37 @@
  * timeline viewing, and report generation.
  * - create_incident (Tier 2): Create a new security incident
  * - execute_containment (Tier 3): Execute containment actions on a device
- * - collect_evidence (Tier 2): Collect forensic evidence from a device
+ * - release_containment (Tier 3, four-eyes): Release a network isolation through the isolation service
+ * - collect_evidence (Tier 2; Tier 3 supervised when evidenceTypes includes screenshot): Collect forensic evidence from a device
  * - get_incident_timeline (Tier 1): View full incident timeline
  * - generate_incident_report (Tier 1): Generate structured incident report
  */
 
 import { db } from '../db';
-import { devices, incidents, incidentEvidence, incidentActions } from '../db/schema';
-import { eq, and, desc, gte, ilike, lte, count, sql, SQL } from 'drizzle-orm';
+import { releaseNetworkIsolationSchema, startNetworkIsolationSchema } from '@breeze/shared';
+import { incidents, incidentEvidence, incidentActions } from '../db/schema';
+import { randomUUID } from 'node:crypto';
+import { eq, and, desc, gte, ilike, inArray, lte, count, sql, SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { resolveWritableToolOrgId, verifyDeviceAccess } from './aiTools';
-import { deviceScopeCondition, scopeDeviceIdsToCaller, siteScopeCondition } from './aiToolsSiteScope';
+import {
+  incidentAccessConditions,
+  incidentActionReachCondition,
+  incidentDeviceReachCondition,
+  incidentReferenceError,
+  isReachRestricted,
+  scopeIncidentsForCaller,
+} from './incidentAccess';
 import { aiQueueCommandForExecution } from './aiDispatch';
+import { actionPlacement } from './incidentActionPlacement';
 import { publishEvent } from './eventBus';
 import type { IncidentTimelineEntry } from '../db/schema/incidentResponse';
 import { HIGH_RISK_CONTAINMENT_ACTIONS, listIncidentsSchema } from '../routes/incidents.validation';
 import { sanitizeThrownToolError } from './aiToolErrors';
+import { captureException } from './sentry';
+import { checkScreenAccessConsentGate } from '../routes/remote/screenAccessConsentGate';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -39,49 +52,29 @@ const listIncidentInputSchema = listIncidentsSchema.omit({ page: true }).extend(
 });
 
 /**
- * The device ids on an incident that this caller may see.
+ * Org axis + exact-device axis + SITE axis, through the shared incident rules
+ * (services/incidentAccess.ts) that GET /incidents/:id applies.
  *
- * `null` for a caller restricted on NEITHER axis (no narrowing).
- * `incidents.affected_devices` is the incident's ONLY device axis — evidence and
- * action rows carry no device column — so it is what both the admission check
- * and the response filtering below key on.
+ * An incident is reached only when it names at least one device the caller
+ * may see. An incident naming no device of its organization (none named, or
+ * every named device removed) is not attributable to any site, so a
+ * site-restricted session and a device-bound agent run do not reach it here
+ * (the REST doors show it to a site-restricted member). Reported as
+ * not-found by callers, the same as a missing incident.
  *
- * BOTH axes apply (`scopeDeviceIdsToCaller` = exact-device ∩ site). Keying on
- * `allowedDeviceIds` alone narrowed an agent run correctly and did nothing at
- * all for a site-restricted human (audit 2026-09-17 §1.1).
- */
-async function scopedAffectedDevices(
-  auth: AuthContext,
-  orgId: string,
-  affectedDevices: unknown,
-): Promise<string[] | null> {
-  return scopeDeviceIdsToCaller(auth, orgId, affectedDevices);
-}
-
-/**
- * Org axis + exact-device axis + SITE axis (#6096 #8; site added by the
- * 2026-09-17 audit §1.1).
- *
- * An incident is a device-attributable record: its timeline, its actions and
- * its forensic evidence are all ABOUT the affected devices. A device-bound
- * agent run — and a site-restricted technician — must therefore reach an
- * incident only when it touches at least one device they may see. An incident
- * naming none of them (including one naming no devices at all, which is not
- * attributable to either) fails closed. Reported as not-found by callers so it
- * doesn't leak existence.
- *
- * The scoped id list rides back on the returned row so the response filtering
- * does not re-run the device scan.
+ * The incident's device ids and timeline come back as the caller may see
+ * them (`scopeIncidentsForCaller`, the narrowing every door applies).
  */
 async function findIncidentWithAccess(incidentId: string, auth: AuthContext) {
-  const conditions: SQL[] = [eq(incidents.id, incidentId)];
-  const orgCond = auth.orgCondition(incidents.orgId);
-  if (orgCond) conditions.push(orgCond);
-  const [incident] = await db.select().from(incidents).where(and(...conditions)).limit(1);
+  const [stored] = await db.select().from(incidents)
+    .where(and(...incidentAccessConditions(incidentId, auth, { deviceLess: 'hidden' }))).limit(1);
+  if (!stored) return null;
+  const [incident] = await scopeIncidentsForCaller(auth, [stored]);
   if (!incident) return null;
-  const scoped = await scopedAffectedDevices(auth, incident.orgId, incident.affectedDevices);
-  if (scoped !== null && scoped.length === 0) return null;
-  return { ...incident, scopedDeviceIds: scoped };
+  // Defence in depth beside the SQL admission: a restricted caller with none
+  // of the incident's devices in reach.
+  if (isReachRestricted(auth) && incident.affectedDevices.length === 0) return null;
+  return incident;
 }
 
 export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
@@ -156,6 +149,14 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: resolved.error ?? 'Organization context required' });
       }
       const orgId = resolved.orgId;
+      // Canonical lowercase ids, as POST /incidents stores them.
+      const lowerIds = (ids: unknown): string[] =>
+        (Array.isArray(ids) ? ids : []).filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase());
+      const relatedAlerts = lowerIds(input.relatedAlertIds);
+      const affectedDevices = lowerIds(input.affectedDeviceIds);
+
+      const referenceError = await incidentReferenceError(orgId, auth, { relatedAlerts, affectedDevices });
+      if (referenceError) return JSON.stringify({ error: referenceError });
 
       const now = new Date();
       const initialTimeline: IncidentTimelineEntry[] = [
@@ -177,8 +178,8 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
             severity: input.severity as 'p1' | 'p2' | 'p3' | 'p4',
             status: 'detected',
             summary: (input.summary as string) ?? null,
-            relatedAlerts: (input.relatedAlertIds as string[]) ?? [],
-            affectedDevices: (input.affectedDeviceIds as string[]) ?? [],
+            relatedAlerts,
+            affectedDevices,
             timeline: initialTimeline,
             detectedAt: now,
           })
@@ -255,6 +256,8 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
             type: 'object',
             description: 'Action-specific parameters (e.g., { pid: 1234 } for process_kill)',
           },
+          ttlHours: { type: 'integer', minimum: 1, maximum: 720, description: 'Isolation TTL in hours' },
+          reason: { type: 'string', maxLength: 2000, description: 'Required for network isolation' },
           approvalRef: {
             type: 'string',
             description: 'Approval reference (required for high-risk containment actions)',
@@ -283,6 +286,37 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const deviceAccess = await verifyDeviceAccess(input.deviceId as string, auth);
       if ('error' in deviceAccess) return JSON.stringify({ error: deviceAccess.error });
 
+      // The command-result handler reaches the incident through the device's
+      // org context (incident_actions is org-scoped under RLS), and a
+      // containment on a device the incident is not about is meaningless — so
+      // the device must belong to the incident's organization (#9662).
+      if (deviceAccess.device.orgId !== incident.orgId) {
+        return JSON.stringify({ error: 'The device must belong to the same organization as the incident' });
+      }
+
+      if (input.actionType === 'network_isolation') {
+        if (typeof input.reason !== 'string' || !input.reason.trim()) {
+          return JSON.stringify({ error: 'reason is required for network isolation' });
+        }
+        const parsed = startNetworkIsolationSchema.safeParse({
+          incidentId: input.incidentId, ttlHours: input.ttlHours, reason: input.reason,
+        });
+        if (!parsed.success) {
+          const invalidPaths = [...new Set(parsed.error.issues.map(issue => issue.path.join('.') || 'input'))];
+          return JSON.stringify({ error: `Invalid isolation input: ${invalidPaths.join(', ')}` });
+        }
+        try {
+          // The service alone builds the allowlist and owns the action/command lifecycle.
+          const { startNetworkIsolation } = await import('./networkIsolation/service');
+          const result = await startNetworkIsolation(auth, input.deviceId as string, parsed.data,
+            { requestedByKind: 'brain', approvalRef: input.approvalRef as string });
+          if ('error' in result) return JSON.stringify(result);
+          return JSON.stringify({ success: true, ...result });
+        } catch (error) {
+          return JSON.stringify({ error: `Failed to start network isolation: ${sanitizeThrownToolError('incident', error)}` });
+        }
+      }
+
       const payload = {
         incidentId: input.incidentId as string,
         actionType: input.actionType as string,
@@ -290,48 +324,162 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
         approvalRef: (input.approvalRef as string) ?? undefined,
       };
 
-      const result = await aiQueueCommandForExecution(
-        auth,
-        'execute_containment',
-        input.deviceId as string,
-        'execute_containment',
-        payload,
-        { userId: auth.user.id }
-      );
-
-      if (result.error) {
-        return JSON.stringify({ error: result.error });
-      }
-
-      // Record the action in the incident_actions table
+      // #9662: the action row is the containment's lifecycle record, and the
+      // command-result handler / reaper / cancel propagation find it by command
+      // id (services/incidentContainmentResults.ts). So the id is reserved up
+      // front and the row is written BEFORE dispatch — in the same per-call
+      // transaction as the command row — and an agent can never answer a
+      // command whose action does not exist yet. Not recorded → not dispatched:
+      // an untracked containment would be invisible on the incident.
+      const commandId = randomUUID();
+      // Where it runs, stored with the action: who may see the action must
+      // not depend on the command row, which may never exist or be removed.
+      const placement = actionPlacement(deviceAccess.device);
+      let actionId: string | undefined;
       try {
-        await db.insert(incidentActions).values({
+        const [action] = await db.insert(incidentActions).values({
           incidentId: input.incidentId as string,
           orgId: incident.orgId,
           actionType: input.actionType as string,
           description: `Containment: ${input.actionType as string} on device ${input.deviceId as string}`,
           executedBy: 'brain',
           status: 'in_progress',
-          result: { commandId: result.command?.id },
+          result: { commandId, ...placement },
           approvalRef: (input.approvalRef as string) ?? null,
           executedAt: new Date(),
-        });
+        }).returning({ id: incidentActions.id });
+        actionId = action?.id;
       } catch (err) {
         console.error('[AiTools] Failed to record containment action:', err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      if (!actionId) {
+        return JSON.stringify({ error: 'The containment action could not be recorded, so nothing was sent to the device' });
+      }
+
+      const result = await aiQueueCommandForExecution(
+        auth,
+        'execute_containment',
+        input.deviceId as string,
+        'execute_containment',
+        payload,
+        { userId: auth.user.id, commandId }
+      );
+
+      if (result.error) {
+        // Never reached the device. Cancel propagation may already have
+        // terminalised the row (claim-time cancel), so only an open row moves.
+        await db
+          .update(incidentActions)
+          .set({
+            status: result.refusal === 'cancelled' ? 'cancelled' : 'failed',
+            result: { commandId, ...placement, commandStatus: 'not_dispatched', error: result.error },
+          })
+          .where(and(
+            eq(incidentActions.id, actionId),
+            inArray(incidentActions.status, ['pending', 'in_progress']),
+          ));
+        return JSON.stringify({ error: result.error });
       }
 
       return JSON.stringify({
         success: true,
-        commandId: result.command?.id,
+        commandId: result.command?.id ?? commandId,
         commandStatus: result.command?.status ?? 'queued',
+        actionId,
+        actionStatus: 'in_progress',
         incidentId: input.incidentId,
         actionType: input.actionType,
+        note: 'The action completes, fails or times out from the device result; the incident is marked contained only when the device reports success.',
       });
     },
   });
 
   // ============================================
-  // collect_evidence — Tier 2 (medium risk)
+  // release_containment — Tier 3 FOUR-EYES (network-isolation W13, #10101)
+  // ============================================
+  //
+  // Lifts a network isolation. It runs ONLY as an approved four-eyes release:
+  // the release path recomputes the pinned effect digest over the episode's
+  // {orgId, deviceId, isolationId, generation} and hands the handler that
+  // binding (`context.verifiedIsolationRelease`). The handler never builds or
+  // queues a command — `releaseNetworkIsolation` alone writes the tombstone,
+  // queues `release_containment`, and re-checks the binding under the episode
+  // lock (an extend or org move after approval is `approval_mismatch`).
+
+  registerTool({
+    tier: 3 as AiToolTier,
+    deviceArgs: ['deviceId'],
+    domain: 'monitoring',
+    searchHint: 'release or lift a network isolation on a contained device (un-isolate)',
+    definition: {
+      name: 'release_containment',
+      description:
+        'Release (lift) the network isolation of a device. Needs four-eyes approval: a second person approves, or the only eligible approver verifies with Touch ID / Windows Hello. Name the isolation episode to release.',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          deviceId: { type: 'string', description: 'UUID of the isolated device' },
+          isolationId: {
+            type: 'string',
+            description: 'UUID of the isolation episode (the episode id network isolation returned)',
+          },
+          reason: { type: 'string', maxLength: 2000, description: 'Why the isolation can be lifted' },
+        },
+        required: ['deviceId', 'isolationId', 'reason'],
+      },
+    },
+    handler: async (input, auth, context) => {
+      if (typeof input.deviceId !== 'string' || !input.deviceId) return JSON.stringify({ error: 'deviceId is required' });
+      if (typeof input.isolationId !== 'string' || !input.isolationId) return JSON.stringify({ error: 'isolationId is required' });
+      if (typeof input.reason !== 'string' || !input.reason.trim()) {
+        return JSON.stringify({ error: 'reason is required to release a network isolation' });
+      }
+      const parsed = releaseNetworkIsolationSchema.safeParse({ reason: input.reason });
+      if (!parsed.success) return JSON.stringify({ error: 'Invalid release input: reason' });
+
+      // Fail closed outside an approved release: a direct chat, MCP, flow or
+      // script-builder call carries no verified binding, and the binding is
+      // never taken from the input.
+      const binding = context?.verifiedIsolationRelease;
+      if (!context?.actionIntentId || !binding) {
+        return JSON.stringify({
+          error: 'Releasing a network isolation runs only from an approved four-eyes release; nothing was sent to the device',
+          code: 'approval_required',
+        });
+      }
+      if (binding.deviceId !== input.deviceId.toLowerCase() || binding.isolationId !== input.isolationId.toLowerCase()) {
+        return JSON.stringify({ error: 'approval_mismatch' });
+      }
+
+      try {
+        const { releaseNetworkIsolation } = await import('./networkIsolation/service');
+        const result = await releaseNetworkIsolation(auth, input.deviceId, input.isolationId, parsed.data,
+          { kind: 'ai', approvalBinding: binding });
+        if ('error' in result) return JSON.stringify(result);
+        // Scalars only: the model has no use for the episode's allowlist
+        // snapshot or the agent's last report.
+        const { id, state, desiredState, generation, releaseKind, releaseConfirmedAt } = result.episode;
+        // The service answers an already-confirmed release without queuing anything.
+        const alreadyReleased = Boolean(releaseConfirmedAt);
+        return JSON.stringify({
+          success: true,
+          commandId: result.commandId,
+          episode: { id, state, desiredState, generation, releaseKind },
+          ...(alreadyReleased
+            ? { alreadyReleased: true, note: 'The device had already confirmed this release; nothing new was sent.' }
+            : { note: 'The device lifts its rules when it receives the command or its next heartbeat; the episode reads released once the device confirms.' }),
+        });
+      } catch (error) {
+        // A failed un-contain is operationally important: report it, then answer generically.
+        captureException(error, undefined, { phase: 'release_containment', deviceId: input.deviceId, isolationId: input.isolationId });
+        return JSON.stringify({ error: `Failed to release network isolation: ${sanitizeThrownToolError('incident', error)}` });
+      }
+    },
+  });
+
+  // ============================================
+  // collect_evidence — Tier 2; screenshot → Tier 3 supervised (W04-D3, isInputAwareTier3)
   // ============================================
 
   registerTool({
@@ -382,6 +530,28 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       // evidence (incl. screenshots) from a device in another tenant by id.
       const deviceAccess = await verifyDeviceAccess(input.deviceId as string, auth);
       if ('error' in deviceAccess) return JSON.stringify({ error: deviceAccess.error });
+
+      // W04-D12 (#6758): bound to the incident's org, as execute_containment is
+      // (#9662) — a multi-org caller must not aim forensic collection at a
+      // device in another org under this incident.
+      if (deviceAccess.device.orgId !== incident.orgId) {
+        return JSON.stringify({ error: 'The device must belong to the same organization as the incident' });
+      }
+
+      // W04 quorum QW8 (#6758): a screenshot is screen capture, so it honours
+      // the device's remote-access consent policy exactly like take_screenshot.
+      // Other evidence types are not screen access.
+      if ((input.evidenceTypes as unknown[]).includes('screenshot')) {
+        const gate = await checkScreenAccessConsentGate({
+          deviceId: deviceAccess.device.id,
+          orgId: deviceAccess.device.orgId,
+          hostname: deviceAccess.device.hostname,
+          surface: 'collect_evidence',
+          actor: auth,
+          isEphemeral: deviceAccess.device.isEphemeral === true,
+        });
+        if (!gate.ok) return JSON.stringify(gate.body);
+      }
 
       const payload = {
         incidentId: input.incidentId as string,
@@ -449,6 +619,9 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const actionsConditions: SQL[] = [eq(incidentActions.incidentId, incident.id)];
       const actionsOrgCond = auth.orgCondition(incidentActions.orgId);
       if (actionsOrgCond) actionsConditions.push(actionsOrgCond);
+      // Only actions that ran on a device in reach, or on none.
+      const actionsReach = incidentActionReachCondition(auth);
+      if (actionsReach) actionsConditions.push(actionsReach);
 
       const actions = await db
         .select()
@@ -479,7 +652,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           status: incident.status,
           summary: incident.summary,
           relatedAlerts: incident.relatedAlerts,
-          affectedDevices: incident.scopedDeviceIds ?? incident.affectedDevices,
+          affectedDevices: incident.affectedDevices,
           detectedAt: incident.detectedAt,
           containedAt: incident.containedAt,
           resolvedAt: incident.resolvedAt,
@@ -546,6 +719,9 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const actionsConditions: SQL[] = [eq(incidentActions.incidentId, incident.id)];
       const actionsOrgCond = auth.orgCondition(incidentActions.orgId);
       if (actionsOrgCond) actionsConditions.push(actionsOrgCond);
+      // Only actions that ran on a device in reach, or on none.
+      const actionsReach = incidentActionReachCondition(auth);
+      if (actionsReach) actionsConditions.push(actionsReach);
 
       const actions = await db
         .select()
@@ -600,7 +776,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           resolvedAt: incident.resolvedAt,
           closedAt: incident.closedAt,
           durationMinutes,
-          affectedDevices: incident.scopedDeviceIds ?? incident.affectedDevices,
+          affectedDevices: incident.affectedDevices,
           relatedAlerts: incident.relatedAlerts,
         },
         actionsSummary: {
@@ -683,17 +859,10 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const conditions: SQL[] = [];
       const orgCond = orgId ? eq(incidents.orgId, orgId) : auth.orgCondition(incidents.orgId);
       if (orgCond) conditions.push(orgCond);
-      // Stricter than GET /incidents: match the existing incident tools' admission
-      // rule for site/device-bound callers. Apply before pagination AND counting.
-      if (auth.allowedSiteIds || auth.allowedDeviceIds) {
-        const reachableDevice = and(
-          eq(devices.orgId, incidents.orgId),
-          sql`${incidents.affectedDevices} @> jsonb_build_array(${devices.id}::text)`,
-          siteScopeCondition(auth, devices.siteId),
-          deviceScopeCondition(auth, devices.id),
-        );
-        conditions.push(sql`exists (select 1 from ${devices} where ${reachableDevice})`);
-      }
+      // Same admission rule as GET /incidents and the by-id incident tools for
+      // site/device-bound callers. Apply before pagination AND counting.
+      const reach = incidentDeviceReachCondition(auth, { deviceLess: 'hidden' });
+      if (reach) conditions.push(reach);
       if (status) conditions.push(eq(incidents.status, status));
       if (severity) conditions.push(eq(incidents.severity, severity));
       if (classification) conditions.push(ilike(incidents.classification, classification));

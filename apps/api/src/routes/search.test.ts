@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { searchRoutes } from './search';
 
 // Partial-mock drizzle-orm so `inArray` is a spy while every other operator
@@ -52,7 +49,13 @@ vi.mock('../db/schema', () => ({
     deviceId: 'alerts.deviceId',
     title: 'alerts.title',
     message: 'alerts.message',
-    severity: 'alerts.severity'
+    severity: 'alerts.severity',
+    triggeredAt: 'alerts.triggeredAt'
+  },
+  organizations: {
+    id: 'organizations.id',
+    partnerId: 'organizations.partnerId',
+    name: 'organizations.name'
   }
 }));
 
@@ -118,27 +121,27 @@ describe('search routes', () => {
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
               { id: 'dev-1', title: 'Workstation 01', hostname: 'ws-01', status: 'online', lastUser: null }
-            ])
+            ]) })
           })
         })
       } as never)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
               { id: 'script-1', title: 'Patch Audit', description: 'Audit patch state' }
-            ])
+            ]) })
           })
         })
       } as never)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
               { id: 'alert-1', title: 'CPU high', message: 'CPU above threshold', severity: 'high' }
-            ])
+            ]) })
           })
         })
       } as never);
@@ -158,7 +161,7 @@ describe('search routes', () => {
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
               {
                 id: 'dev-1',
                 title: 'Alek 2019 MBP',
@@ -166,21 +169,21 @@ describe('search routes', () => {
                 status: 'online',
                 lastUser: 'admitriev'
               }
-            ])
+            ]) })
           })
         })
       } as never)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
           })
         })
       } as never)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
           })
         })
       } as never);
@@ -193,7 +196,8 @@ describe('search routes', () => {
       id: 'dev-1',
       type: 'devices',
       title: 'Alek 2019 MBP',
-      description: 'Aleksey-16-MacBook-Pro.decom-09cb5eb9 · online · admitriev'
+      description: 'Aleksey-16-MacBook-Pro.decom-09cb5eb9 · online · admitriev',
+      orgName: null
     });
   });
 
@@ -202,23 +206,23 @@ describe('search routes', () => {
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
               { id: 'dev-1', title: null, hostname: 'host-16', status: 'online', lastUser: null }
-            ])
+            ]) })
           })
         })
       } as never)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
           })
         })
       } as never)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
+            orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
           })
         })
       } as never);
@@ -231,63 +235,26 @@ describe('search routes', () => {
       id: 'dev-1',
       type: 'devices',
       title: 'host-16',
-      description: 'online'
+      description: 'online',
+      orgName: null
     });
   });
 
-  describe('settings shortcuts (#6748)', () => {
-    const WEB_PAGES = resolve(dirname(fileURLToPath(import.meta.url)), '../../../web/src/pages');
-
-    // Resolve an href to the Astro page that serves it. A redirect-only page
-    // counts as missing: search should land on the canonical page directly.
-    function servingPage(href: string): string | null {
-      const path = href.split(/[?#]/)[0]!.replace(/\/$/, '');
-      for (const candidate of [`${WEB_PAGES}${path}.astro`, `${WEB_PAGES}${path}/index.astro`]) {
-        if (existsSync(candidate)) {
-          return /Astro\.redirect\(/.test(readFileSync(candidate, 'utf-8')) ? null : candidate;
-        }
-      }
-      return null;
-    }
-
-    function mockEmptyEntityResults() {
+  describe('settings results (#8365)', () => {
+    it('returns no settings rows: the web palette serves them from its settings catalogue', async () => {
       const empty = {
         from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
         }),
       };
       vi.mocked(db.select).mockReturnValue(empty as never);
-    }
-
-    async function settingsResults(q: string) {
-      mockEmptyEntityResults();
-      const res = await app.request(`/search?q=${encodeURIComponent(q)}`);
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      return (body.results as Array<{ type?: string; id: string; href?: string }>).filter(
-        (row) => row.type === 'settings'
-      );
-    }
-
-    it('sends "mfa" to the page that actually manages MFA', async () => {
-      const results = await settingsResults('mfa');
-      expect(results.map((r) => r.id)).toContain('settings-security');
-      for (const row of results) {
-        expect(row.href).toBe('/settings/profile');
+      for (const q of ['profile', 'mfa', 'user', 'billing']) {
+        const res = await app.request(`/search?q=${encodeURIComponent(q)}`);
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.results.filter((r: { type?: string }) => r.type === 'settings')).toEqual([]);
       }
     });
-
-    it.each(['profile', 'security', 'mfa', 'user'])(
-      'every settings result for "%s" links to a real web page',
-      async (q) => {
-        const results = await settingsResults(q);
-        expect(results.length).toBeGreaterThan(0);
-        for (const row of results) {
-          expect(row.href, `${row.id} links to a page that does not exist`).toBeTruthy();
-          expect(servingPage(row.href!), `${row.id} -> ${row.href} has no Astro page`).not.toBeNull();
-        }
-      }
-    );
   });
 
   it('validates required query parameter', async () => {
@@ -311,16 +278,16 @@ describe('search routes', () => {
         scope: 'organization',
       } as any);
 
-      const alertWhere = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) });
+      const alertWhere = vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) });
       vi.mocked(db.select)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
           }),
         } as never)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
           }),
         } as never)
         .mockReturnValueOnce({
@@ -358,14 +325,14 @@ describe('search routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([])
+              orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
             })
           })
         } as never)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([])
+              orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
             })
           })
         } as never)
@@ -373,7 +340,7 @@ describe('search routes', () => {
           from: vi.fn().mockReturnValue({
             leftJoin: vi.fn().mockReturnValue({
               where: vi.fn().mockReturnValue({
-                limit: vi.fn().mockResolvedValue([])
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
               })
             })
           })
@@ -409,19 +376,19 @@ describe('search routes', () => {
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockImplementation((condition: unknown) => {
               capturedDeviceWhere = condition;
-              return { limit: vi.fn().mockResolvedValue([]) };
+              return { orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) };
             })
           })
         } as never)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) })
           })
         } as never)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) })
             })
           })
         } as never);
@@ -442,20 +409,20 @@ describe('search routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([
+              orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
                 { id: 'dev-1', title: 'Workstation', hostname: 'ws-01', status: 'online', lastUser: null }
-              ])
+              ]) })
             })
           })
         } as never)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) })
           })
         } as never)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) })
           })
         } as never);
 
@@ -473,9 +440,9 @@ describe('search routes', () => {
     function stubThreeSelects() {
       const empty = () => ({
         from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
           leftJoin: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
           }),
         }),
       });
@@ -523,6 +490,319 @@ describe('search routes', () => {
 
       expect(res.status).toBe(200);
       expect(vi.mocked(eq)).not.toHaveBeenCalledWith('scripts.partnerId', expect.anything());
+    });
+  });
+
+  // #9612: Cmd+K sent ?orgId=<selected> but the route ignored it, so a client's
+  // search listed other clients' devices; every category was also an
+  // unordered LIMIT 5, so the selected org's exact match could be cut.
+  describe('selected-org narrowing and ordering (#9612)', () => {
+    const ORG_A = '11111111-1111-4111-8111-111111111111';
+    const ORG_B = '22222222-2222-4222-8222-222222222222';
+    const FOREIGN = '33333333-3333-4333-8333-333333333333';
+
+    type Captured = { where: unknown[]; orderBy: unknown[][] };
+    function stubCapturingSelects(): Captured {
+      const captured: Captured = { where: [], orderBy: [] };
+      const chain = () => {
+        const where = vi.fn((condition: unknown) => {
+          captured.where.push(condition);
+          return {
+            orderBy: vi.fn((...args: unknown[]) => {
+              captured.orderBy.push(args);
+              return { limit: vi.fn().mockResolvedValue([]) };
+            }),
+          };
+        });
+        return { from: vi.fn().mockReturnValue({ where, leftJoin: vi.fn().mockReturnValue({ where }) }) };
+      };
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chain() as never)
+        .mockReturnValueOnce(chain() as never)
+        .mockReturnValueOnce(chain() as never);
+      return captured;
+    }
+
+    const text = (value: unknown) =>
+      JSON.stringify(value, (_k, v) => (typeof v === 'function' ? '[function]' : v));
+
+    function partnerCaller() {
+      authState.current = {
+        user: { id: 'user-1', email: 'p@example.com', name: 'Partner User' },
+        scope: 'partner',
+        orgId: null,
+        partnerId: 'partner-9',
+        accessibleOrgIds: [ORG_A, ORG_B],
+        canAccessOrg: (id: string) => id === ORG_A || id === ORG_B,
+        orgCondition: (col: unknown) => inArray(col as never, [ORG_A, ORG_B] as never),
+      };
+    }
+
+    it('narrows every category to the selected org while keeping the access condition', async () => {
+      partnerCaller();
+      const captured = stubCapturingSelects();
+
+      const res = await app.request(`/search?q=srv-02&orgId=${ORG_A}`);
+
+      expect(res.status).toBe(200);
+      expect(captured.where).toHaveLength(3);
+      for (const column of ['devices.orgId', 'scripts.orgId', 'alerts.orgId']) {
+        expect(vi.mocked(eq)).toHaveBeenCalledWith(column, ORG_A);
+      }
+      const [deviceWhere, scriptWhere, alertWhere] = captured.where.map(text);
+      // Narrowing is an AND on top of the caller's access list, never a replacement.
+      for (const where of [deviceWhere, alertWhere]) {
+        expect(where).toContain(ORG_A);
+        expect(where).toContain(ORG_B); // the inArray access condition is still there
+      }
+      // Partner-wide scripts stay visible inside a selected org.
+      expect(vi.mocked(eq)).toHaveBeenCalledWith('scripts.partnerId', 'partner-9');
+      expect(scriptWhere).toContain(ORG_A);
+    });
+
+    it('does not narrow when no org is selected', async () => {
+      partnerCaller();
+      stubCapturingSelects();
+
+      const res = await app.request('/search?q=srv-02');
+
+      expect(res.status).toBe(200);
+      expect(vi.mocked(eq)).not.toHaveBeenCalledWith('devices.orgId', expect.anything());
+    });
+
+    it('rejects an orgId outside the caller access list with 403 and runs no query', async () => {
+      partnerCaller();
+
+      const res = await app.request(`/search?q=srv-02&orgId=${FOREIGN}`);
+
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('rejects a malformed orgId with 400', async () => {
+      partnerCaller();
+
+      const res = await app.request('/search?q=srv-02&orgId=not-a-uuid');
+
+      expect(res.status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('narrows a system-scope caller and keeps that org partner-wide scripts', async () => {
+      authState.current = {
+        user: { id: 'user-1', email: 's@example.com', name: 'System User' },
+        scope: 'system',
+        orgId: null,
+        partnerId: null,
+        accessibleOrgIds: null,
+        canAccessOrg: () => true,
+        orgCondition: () => undefined,
+      };
+      const captured = stubCapturingSelects();
+
+      const res = await app.request(`/search?q=srv-02&orgId=${ORG_A}`);
+
+      expect(res.status).toBe(200);
+      expect(vi.mocked(eq)).toHaveBeenCalledWith('devices.orgId', ORG_A);
+      expect(vi.mocked(eq)).toHaveBeenCalledWith('alerts.orgId', ORG_A);
+      const scriptWhere = text(captured.where[1]);
+      expect(scriptWhere).toContain('scripts.partnerId');
+      expect(scriptWhere).toContain('organizations.partnerId');
+      expect(scriptWhere).toContain(ORG_A);
+    });
+
+    it('passes the token scope to the permission resolver so a platform admin is not empty-handed', async () => {
+      // #5733 class: getUserPermissions takes its platform-admin branch only
+      // when told the scope; without it a system token resolved to null and
+      // every Cmd+K category came back empty.
+      authState.current = {
+        user: { id: 'user-1', email: 's@example.com', name: 'System User' },
+        scope: 'system',
+        orgId: null,
+        partnerId: null,
+        accessibleOrgIds: null,
+        canAccessOrg: () => true,
+        orgCondition: () => undefined,
+      };
+      stubCapturingSelects();
+
+      const res = await app.request('/search?q=srv-02');
+
+      expect(res.status).toBe(200);
+      expect(getUserPermissions).toHaveBeenCalledWith('user-1', expect.objectContaining({ scope: 'system' }));
+    });
+
+    it('keeps the site narrowing when an org is selected', async () => {
+      partnerCaller();
+      vi.mocked(inArray).mockClear();
+      vi.mocked(getUserPermissions).mockResolvedValueOnce({
+        permissions: [
+          { resource: 'devices', action: 'read' },
+          { resource: 'scripts', action: 'read' },
+          { resource: 'alerts', action: 'read' },
+        ],
+        allowedSiteIds: ['site-abc'],
+        partnerId: 'partner-9',
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'partner',
+      } as any);
+      const captured = stubCapturingSelects();
+
+      const res = await app.request(`/search?q=srv-02&orgId=${ORG_A}`);
+
+      expect(res.status).toBe(200);
+      expect(inArray).toHaveBeenCalledWith('devices.siteId', ['site-abc']);
+      expect(text(captured.where[0])).toContain('site-abc');
+      expect(text(captured.where[0])).toContain(ORG_A);
+    });
+
+    it('orders every category before limiting: relevance then name for devices and scripts, recency for alerts', async () => {
+      const captured = stubCapturingSelects();
+
+      const res = await app.request('/search?q=srv-02');
+
+      expect(res.status).toBe(200);
+      expect(captured.orderBy).toHaveLength(3);
+      const [deviceOrder, scriptOrder, alertOrder] = captured.orderBy.map(text);
+      // Exact match ranks above prefix above substring.
+      expect(deviceOrder).toMatch(/CASE WHEN/);
+      expect(deviceOrder).toContain('devices.hostname');
+      expect(deviceOrder).toContain('devices.displayName');
+      expect(deviceOrder).toContain('srv-02');
+      expect(deviceOrder).toContain('devices.id'); // stable tiebreak
+      expect(scriptOrder).toContain('scripts.name');
+      expect(scriptOrder).toContain('scripts.id');
+      expect(alertOrder).toContain('alerts.triggeredAt');
+      expect(alertOrder).toContain('desc');
+    });
+  });
+
+  // #11803: the palette searches every accessible customer; the header's
+  // customer is only a ranking hint, and each result names its customer.
+  describe('preferOrgId ranking and customer labels (#11803)', () => {
+    const ORG_A = '11111111-1111-4111-8111-111111111111';
+    const ORG_B = '22222222-2222-4222-8222-222222222222';
+    const FOREIGN = '33333333-3333-4333-8333-333333333333';
+
+    const text = (value: unknown) =>
+      JSON.stringify(value, (_k, v) => (typeof v === 'function' ? '[function]' : v));
+
+    function partnerCaller() {
+      authState.current = {
+        user: { id: 'user-1', email: 'p@example.com', name: 'Partner User' },
+        scope: 'partner',
+        orgId: null,
+        partnerId: 'partner-9',
+        accessibleOrgIds: [ORG_A, ORG_B],
+        canAccessOrg: (id: string) => id === ORG_A || id === ORG_B,
+        orgCondition: (col: unknown) => inArray(col as never, [ORG_A, ORG_B] as never),
+      };
+    }
+
+    type Captured = { where: unknown[]; orderBy: unknown[][] };
+    function stubCategorySelects(rows: unknown[][] = [[], [], []]): Captured {
+      const captured: Captured = { where: [], orderBy: [] };
+      for (const result of rows) {
+        const where = vi.fn((condition: unknown) => {
+          captured.where.push(condition);
+          return {
+            orderBy: vi.fn((...args: unknown[]) => {
+              captured.orderBy.push(args);
+              return { limit: vi.fn().mockResolvedValue(result) };
+            }),
+          };
+        });
+        vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where, leftJoin: vi.fn().mockReturnValue({ where }) }) } as never);
+      }
+      return captured;
+    }
+
+    it('refuses a preferOrgId outside the caller access with 403 and runs no query', async () => {
+      partnerCaller();
+
+      const res = await app.request(`/search?q=srv-02&preferOrgId=${FOREIGN}`);
+
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('rejects a malformed preferOrgId with 400', async () => {
+      partnerCaller();
+
+      const res = await app.request('/search?q=srv-02&preferOrgId=not-a-uuid');
+
+      expect(res.status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('ranks the preferred org first in every category without filtering to it', async () => {
+      partnerCaller();
+      const captured = stubCategorySelects();
+
+      const res = await app.request(`/search?q=srv-02&preferOrgId=${ORG_B}`);
+
+      expect(res.status).toBe(200);
+      expect(captured.orderBy).toHaveLength(3);
+      for (const [column, order] of [['devices.orgId', captured.orderBy[0]], ['scripts.orgId', captured.orderBy[1]], ['alerts.orgId', captured.orderBy[2]]] as const) {
+        const leading = text(order![0]);
+        expect(leading).toMatch(/CASE WHEN/);
+        expect(leading).toContain(column);
+        expect(leading).toContain(ORG_B);
+      }
+      // A partner-wide script counts as the preferred org's own.
+      expect(text(captured.orderBy[1]![0])).toContain('organizations.partnerId');
+      // A hint, not a filter: each where clause is exactly what it is with no
+      // preference (the access list), never a pin on the preferred org.
+      const hintedWhere = captured.where.map(text);
+      vi.mocked(db.select).mockReset();
+      const baseline = stubCategorySelects();
+      await app.request('/search?q=srv-02');
+      expect(hintedWhere).toEqual(baseline.where.map(text));
+    });
+
+    it('adds no ranking term when there is no preference', async () => {
+      partnerCaller();
+      const captured = stubCategorySelects();
+
+      await app.request('/search?q=srv-02');
+
+      expect(text(captured.orderBy[0]![0])).not.toContain('devices.orgId');
+    });
+
+    it('labels each result with its customer from one name lookup, partner-wide scripts with none', async () => {
+      partnerCaller();
+      stubCategorySelects([
+        [{ id: 'dev-1', orgId: ORG_A, title: 'srv-02', hostname: 'srv-02', status: 'online', lastUser: null }],
+        [{ id: 'script-1', orgId: null, title: 'srv-02 cleanup', description: null }],
+        [{ id: 'alert-1', orgId: ORG_B, title: 'srv-02 down', message: 'x', severity: 'high' }],
+      ]);
+      const orgWhere = vi.fn().mockResolvedValue([
+        { id: ORG_A, name: 'Acme' },
+        { id: ORG_B, name: 'Vega Corp' },
+      ]);
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: orgWhere }) } as never);
+
+      const res = await app.request('/search?q=srv-02');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.results).toEqual([
+        expect.objectContaining({ id: 'dev-1', orgId: ORG_A, orgName: 'Acme' }),
+        expect.objectContaining({ id: 'script-1', orgId: null, orgName: null }),
+        expect.objectContaining({ id: 'alert-1', orgId: ORG_B, orgName: 'Vega Corp' }),
+      ]);
+      expect(db.select).toHaveBeenCalledTimes(4);
+      expect(inArray).toHaveBeenCalledWith('organizations.id', [ORG_A, ORG_B]);
+    });
+
+    it('skips the name lookup when nothing matched', async () => {
+      partnerCaller();
+      stubCategorySelects();
+
+      await app.request('/search?q=srv-02');
+
+      expect(db.select).toHaveBeenCalledTimes(3);
     });
   });
 

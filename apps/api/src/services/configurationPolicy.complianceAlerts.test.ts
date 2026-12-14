@@ -18,6 +18,12 @@ vi.mock('./complianceAlertReconcileTrigger', () => ({
   scheduleComplianceAlertReconcile: scheduleMock,
 }));
 
+// This suite pins the reconciles; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -35,6 +41,8 @@ import {
   addFeatureLink,
   assignPolicy,
   deleteConfigPolicy,
+  ComplianceItemNameTooLongError,
+  ComplianceRegistryPathNotCollectedError,
   DuplicateComplianceItemNameError,
   removeFeatureLink,
   unassignPolicy,
@@ -53,7 +61,8 @@ const DISTINCT = { items: [item('Baseline'), item('Other')] };
 function chain(rows: unknown[]) {
   const c: any = {};
   for (const m of ['from', 'where', 'set', 'values', 'onConflictDoNothing', 'innerJoin']) c[m] = vi.fn(() => c);
-  c.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  c.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   c.returning = vi.fn(() => Promise.resolve(rows));
   c.for = vi.fn(() => Promise.resolve(rows));
   c.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
@@ -97,6 +106,57 @@ describe('duplicate compliance rule set names', () => {
   });
 });
 
+describe('over-long compliance rule set names', () => {
+  it('addFeatureLink refuses a name over 200 characters before the transaction opens', async () => {
+    const long = 'x'.repeat(201);
+    const err = await addFeatureLink(POLICY_ID, 'compliance', null, { items: [item(long)] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComplianceItemNameTooLongError);
+    expect((err as ComplianceItemNameTooLongError).names).toEqual([long]);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('updateFeatureLink refuses one before the rule sets are deleted and re-inserted', async () => {
+    const tx = mockTx(COMPLIANCE_LINK);
+    const err = await updateFeatureLink(LINK_ID, { inlineSettings: { items: [item('x'.repeat(201))] } }, POLICY_ID)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComplianceItemNameTooLongError);
+    expect(tx.delete).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+});
+
+// #11976: the agent's probe list drops a registry path it will never collect
+// (policyProbeSafety.isAllowedPolicyRegistryProbe), so a rule on one would
+// report "Registry value not found" forever. Refuse it when it is written.
+describe('compliance registry_check paths the agent never collects', () => {
+  const registryItem = (registryPath: string) => ({
+    name: 'Registry', rules: [{ type: 'registry_check', registryPath, registryValueName: 'F' }],
+  });
+
+  it('addFeatureLink refuses one before the transaction opens', async () => {
+    const err = await addFeatureLink(POLICY_ID, 'compliance', null, { items: [registryItem('HKEY_LOCAL_MACHINE/SECURITY/Policy')] })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComplianceRegistryPathNotCollectedError);
+    expect((err as ComplianceRegistryPathNotCollectedError).paths).toEqual(['HKEY_LOCAL_MACHINE/SECURITY/Policy']);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('updateFeatureLink refuses one before the rule sets are deleted and re-inserted', async () => {
+    const tx = mockTx(COMPLIANCE_LINK);
+    const err = await updateFeatureLink(LINK_ID, { inlineSettings: { items: [registryItem('HKLM\\SAM')] } }, POLICY_ID)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComplianceRegistryPathNotCollectedError);
+    expect(tx.delete).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('accepts an ordinary policy path', async () => {
+    mockTx({ ...COMPLIANCE_LINK });
+    await expect(addFeatureLink(POLICY_ID, 'compliance', null, { items: [registryItem('HKLM\\SOFTWARE\\Policies\\Example')] }))
+      .resolves.toBeTruthy();
+  });
+});
+
 describe('config writes that can make a compliance rule stop applying schedule a reconcile', () => {
   it('saving a compliance rule set', async () => {
     mockTx(COMPLIANCE_LINK);
@@ -118,7 +178,7 @@ describe('config writes that can make a compliance rule stop applying schedule a
 
   it('but not saving an unrelated feature', async () => {
     mockTx({ ...COMPLIANCE_LINK, featureType: 'pam', inlineSettings: {} });
-    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID);
+    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     expect(scheduleMock).not.toHaveBeenCalled();
   });
 

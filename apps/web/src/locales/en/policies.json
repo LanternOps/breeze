@@ -1,50 +1,17 @@
 {
   "configurationPolicies": {
     "assignmentsTab": {
-      "deviceGroup": "Device Group",
       "windows": "Windows",
       "macOS": "macOS",
       "linux": "Linux",
-      "failedToFetchAssignments": "Failed to fetch assignments",
-      "thisPolicyHasNoOrganizationSoAssignment": "This policy has no organization, so assignment targets cannot be listed.",
-      "failedToAddAssignment": "Failed to add assignment",
-      "failedToRemoveAssignment": "Failed to remove assignment",
-      "assignmentAdded": "Assignment added",
-      "assignmentRemoved": "Assignment removed",
       "roleFilter": "Role Filter",
       "optional": "(optional)",
       "noRestrictionAppliesToAllDeviceRoles": "No restriction - applies to all device roles",
       "oSFilter": "OS Filter",
       "optional2": "(optional)",
       "noRestrictionAppliesToAllOperatingSystems": "No restriction - applies to all operating systems",
-      "priority": "Priority",
-      "currentAssignments": "Current Assignments",
-      "noAssignmentsYetAssignThisPolicyTo": "No assignments yet. Assign this policy to targets above.",
-      "level": "Level",
-      "target": "Target",
-      "priority2": "Priority",
-      "filters": "Filters",
-      "allOrganizations": "All Organizations",
       "allDevices": "All devices",
-      "addAssignment": "Add Assignment",
-      "level2": "Level",
-      "target2": "Target",
-      "target3": "Target",
-      "search": "Search...",
-      "loading": "Loading...",
-      "restrictThisAssignmentToDevicesWithSpecific": "Restrict this assignment to devices with specific roles. Leave empty to apply to all roles.",
-      "lowerValuesOverrideHigherOnesWhenMultiple": "Lower values override higher ones when multiple policies target the same device at the same level.",
-      "partner": "partner",
-      "scopeOfTheAssignmentMoreSpecificLevels": "Scope of the assignment. More specific levels (device) take precedence over broader ones (organization).",
-      "organization": "organization",
-      "anOrganizationPolicyAlwaysTargetsItsOwn": "An organization policy always targets its own organization. Pick a narrower level (site, device group, device) to scope it further.",
-      "thisOrganization": "This organization",
-      "selectATarget": "Select a target...",
-      "noTargetsAvailable": "No targets available",
-      "noMatchesFound": "No matches found",
-      "assigning": "Assigning...",
-      "assign": "Assign",
-      "failedToLoadTargetsHttp": "Failed to load targets (HTTP {{status}})"
+      "restrictThisAssignmentToDevicesWithSpecific": "Restrict this assignment to devices with specific roles. Leave empty to apply to all roles."
     },
     "breezeDefaultsPage": {
       "receivedAnInvalidResponseFromTheServer": "Received an invalid response from the server.",
@@ -68,76 +35,42 @@
       "check": "Check",
       "lastChecked": "Last Checked",
       "noComplianceResultsYetAssignThisPolicy": "No compliance results yet. Assign this policy to devices and add compliance rules; status appears after the next evaluation.",
-      "summary": "Showing the first {{shown}} of {{total}} results — the summary below reflects this page only."
-    },
-    "configPolicyCreatePage": {
-      "selectAnOrganizationForThisPolicy": "Select an organization for this policy.",
-      "failedToCreatePolicy": "Failed to create policy",
-      "configurationPolicies": "Configuration Policies",
-      "newPolicy": "New Policy",
-      "newConfigurationPolicy": "New Configuration Policy",
-      "howWouldYouLikeToConfigureThis": "How would you like to configure this policy?",
-      "configureNew": "Configure New",
-      "startFreshWithCustomSettingsForEach": "Start fresh with custom settings for each feature",
-      "linkToExisting": "Link to Existing",
-      "useAnotherPolicyAsTheMasterBaseline": "Use another policy as the master baseline",
-      "newConfigurationPolicy2": "New Configuration Policy",
-      "masterPolicy": "Master Policy",
-      "selectTheConfigurationPolicyToUseAs": "Select the configuration policy to use as the baseline. You can override individual settings per feature.",
-      "policyDetails": "Policy Details",
-      "eGStandardWorkstationPolicy": "e.g. Standard Workstation Policy",
-      "optionalDescriptionOfWhatThisPolicyConfigures": "Optional description of what this policy configures",
-      "scope": "Scope",
-      "partnerLibrary": "Partner library",
-      "assignToOrganizationsAfterCreating": "(assign to organizations after creating)",
-      "aSpecificOrganization": "A specific organization",
-      "selectAnOrganization": "Select an organization",
-      "createAReusablePolicyOwnedByYour": "Create a reusable policy owned by your partner. It applies to no organizations until you assign it on the policy's Organizations tab. Backup settings aren't available on partner-owned policies.",
-      "new": "new",
-      "linked": "linked",
-      "createAPolicyLinkedToAnExisting": "Create a policy linked to an existing master.",
-      "createANewConfigurationPolicyToBundle": "Create a new configuration policy to bundle feature settings.",
-      "name": "name",
-      "description": "description",
-      "status": "status",
-      "partner": "partner",
-      "organization": "organization",
-      "policyOwnerOrgSelect": "policy-owner-org-select",
-      "creating": "Creating...",
-      "createPolicy": "Create Policy",
-      "policyCreated": "Policy created"
+      "summary": "Showing the first {{shown}} of {{total}} results — the summary below reflects this page only.",
+      "notCollectedProbeLimit": "Not collected (probe limit)",
+      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room."
     },
     "configPolicyDetailPage": {
       "archived": "Archived",
       "failedToFetchPolicy": "Failed to fetch policy",
       "failedToFetchFeatures": "Failed to fetch features",
       "failedToUpdatePolicy": "Failed to update policy",
-      "overview": "Overview",
       "complianceStatus": "Compliance Status",
-      "assignments": "Assignments",
       "loadingPolicy": "Loading policy...",
       "backToList": "Back to list",
       "configurationPolicies": "Configuration Policies",
       "policyDetails": "Policy Details",
-      "archived2": "Archived",
-      "inheritingFrom": "Inheriting from",
-      "overrideIndividualTabsToCustomizeSettings": "— Override individual tabs to customize settings",
+      "inheritingFrom": "Based on",
       "managedByYourMsp": "Managed by your MSP",
-      "inheritedByPolicies_one": "Inherited by {{count}} policy",
-      "inheritedByPolicies_other": "Inherited by {{count}} policies",
-      "isnTAvailableOnPartnerWidePolicies": "isn't available on partner-wide policies",
-      "configureThisFeatureOnAnOrganizationScoped": "Configure this feature on an organization-scoped policy.",
+      "inheritedByPolicies_one": "Parent of {{count}} policy",
+      "inheritedByPolicies_other": "Parent of {{count}} policies",
       "thisPolicyStillCarriesAnExisting": "This policy still carries an existing",
       "configurationThatWillNeverBeApplied": " configuration that will never be applied.",
       "policy": "Policy",
-      "overview2": "overview",
       "saving": "Saving...",
       "saveChanges": "Save Changes",
-      "parentPolicy": "parent policy",
       "removing": "Removing...",
       "removeConfiguration": "Remove configuration",
-      "complianceStatus2": "compliance_status",
-      "assignments2": "assignments"
+      "appliesToDrawerTitle": "Applies to",
+      "detailsSaved": "Policy details saved",
+      "refreshAppliesToFailed": "Couldn't refresh where this policy applies. Reload the page to see it.",
+      "appliesToCloseBlocked": "Apply or discard your changes first.",
+      "gatedFeatureUnavailable": "{{feature}} is unavailable on this policy",
+      "gatedFeatureReason": "{{feature}} works with one organization's own accounts and services, so only a policy managed by that organization can set it. This policy is managed by your MSP.",
+      "unsavedLeaveConfirm": "You have unsaved changes on this policy. Leave and discard them?",
+      "discardChangesTitle": "Discard unsaved changes?",
+      "discardChangesMessage": "Your changes to {{feature}} are not saved. Discard them, or stay and save them first.",
+      "discardChanges": "Discard",
+      "stayOnFeature": "Stay"
     },
     "configPolicyList": {
       "archived": "Archived",
@@ -151,18 +84,24 @@
       "archived2": "Archived",
       "features": "Features",
       "noPoliciesFoundTryAdjustingYourSearch": "No policies found. Try adjusting your search.",
-      "noPoliciesYet": "No configuration policies yet. Create one, then assign it to organizations, sites or devices.",
-      "partnerWidePolicyAppliesToEveryOrganization": "Partner-wide policy — applies to every organization",
-      "allOrgs": "Partner-wide",
+      "noPoliciesYet": "No configuration policies yet. Create one, then choose where it applies.",
       "page": "Page",
       "of2": "of",
       "itsOwningOrganization": "its owning organization",
-      "organizationPolicyTitle": "Organization policy — applies only to {{organization}}",
-      "summary": "{{filtered}} of {{total}} policies"
+      "rangeSummary": "{{from}}-{{to}} of {{total}} policies",
+      "organizationFilterLabel": "Organization",
+      "allOrganizations": "All organizations",
+      "notAppliedFilterLabel": "Not applied",
+      "appliesToHeader": "Applies to",
+      "managedByOrganization": "Managed by {{organization}}",
+      "notAppliedChip": "Not applied",
+      "inUseChip_one": "In use through {{count}} policy",
+      "inUseChip_other": "In use through {{count}} policies"
     },
     "configurationPoliciesPage": {
       "failedToFetchConfigurationPolicies": "Failed to fetch configuration policies",
       "failedToDeletePolicy": "Failed to delete policy",
+      "orgFilterForbidden": "You cannot use this organization as a filter. Choose another organization.",
       "deleteBlockedByChildren": "Delete the policies that inherit from this one first:",
       "loadingConfigurationPolicies": "Loading configuration policies...",
       "tryAgain": "Try again",
@@ -177,31 +116,11 @@
       "delete": "delete",
       "deleting": "Deleting..."
     },
-    "organizationScopePanel": {
-      "failedToLoadAssignments": "Failed to load assignments",
-      "failedToLoadOrganizations": "Failed to load organizations",
-      "failedToRemove": "Failed to remove",
-      "failedToRemove2": "Failed to remove",
-      "failedToAssignAllOrgs": "Failed to assign all orgs",
-      "failedToRemove3": "Failed to remove",
-      "failedToNarrow": "Failed to narrow",
-      "failedToAssignOrg": "Failed to assign org",
-      "organizations": "Organizations",
-      "thisPartnerLibraryPolicyAppliesOnlyTo": "This partner library policy applies only to the organizations you select.",
-      "filtersApplyOnAssign": "These filters apply when you assign below. Empty means every role and OS. To change filters on an assignment, turn it off and on again.",
-      "allOrganizationsPartnerWide": "All organizations (partner-wide)",
-      "allOrganizationsPartnerWide2": "All organizations (partner-wide)",
-      "assigned": "Assigned",
-      "searchOrganizations": "Search organizations...",
-      "searching": "Searching…",
-      "noOrganizationsMatchYourSearch": "No organizations match your search.",
-      "appliedToAllOrganizationsUncheckAllOrganizations": "Applied to all organizations. Uncheck “All organizations” to pick a subset.",
-      "polite": "polite",
-      "loading": "Loading…",
-      "loadMoreOrganizations": "Load more organizations"
-    },
     "featureTabs": {
+      "featureHidden": "This option is not available on this server.",
       "automationTab": {
+        "executeRequired": "Automations that run scripts or commands or deploy software act on every device this policy reaches, so adding or changing them needs the devices:execute permission and MFA. You can still rename, disable or remove them, and edit automations that only notify or raise alerts. Ask someone who has that permission to save this change.",
+        "revertExecuteRequired": "Reset to parent would put the parent policy's automations, which run scripts or commands or deploy software, on the devices this policy reaches. That needs the devices:execute permission and MFA. Ask someone who has that permission to reset it.",
         "schedule": "Schedule",
         "event": "Event",
         "manual": "Manual",
@@ -224,6 +143,7 @@
         "weeklySunday": "Weekly (Sunday)",
         "deviceOffline": "Device Offline",
         "deviceOnline": "Device Online",
+        "deviceEnrolled": "Device enrolled",
         "alertTriggered": "Alert Triggered",
         "alertResolved": "Alert Resolved",
         "complianceFailed": "Compliance Failed",
@@ -255,6 +175,8 @@
         "selectAChannel": "Select a channel...",
         "selectSoftware": "Select software...",
         "installsTheLatestVersionOfTheSelected": "Installs the latest version of the selected software; skips devices that already have it.",
+        "actionFieldRequired": "{{field}} is required",
+        "actionsRequired": "Add at least one action.",
         "onFailure": "On Failure",
         "untitledAutomation": "Untitled Automation",
         "schedule2": "schedule",
@@ -270,7 +192,9 @@
         "unnamedChannel": "Unnamed Channel",
         "deploySoftware2": "deploy_software",
         "software": "Software",
-        "unnamedSoftware": "Unnamed Software"
+        "unnamedSoftware": "Unnamed Software",
+        "runHistory": "Run history",
+        "allRuns": "All runs"
       },
       "backupTab": {
         "daily": "Daily",
@@ -296,8 +220,8 @@
         "sat": "Sat",
         "amazonS3S3Compatible": "Amazon S3 / S3-Compatible",
         "aWSS3MinIOWasabiBackblazeB2": "AWS S3, MinIO, Wasabi, Backblaze B2",
-        "localNetworkPath": "Local / Network Path",
-        "localDiskNASOrUNCShare": "Local disk, NAS, or UNC share",
+        "localDiskDestination": "Local Disk",
+        "localDiskOnDeviceDescription": "Dedicated directory on a disk attached to the device",
         "tempFiles": "Temp files",
         "logFiles": "Log files",
         "nodeModules": "Node modules",
@@ -313,6 +237,18 @@
         "allDiscoveredVMsAreBackedUpAutomatically": "All discovered VMs are backed up automatically. Exclude specific ones below.",
         "backupsAreStoredInTheConfiguredStorage": "Backups are stored in the configured storage destination. The agent stages files locally and uploads automatically.",
         "consistencyType": "Consistency Type",
+        "hypervMethod": "Backup method",
+        "hypervMethodExport": "Export (copies the VM locally first)",
+        "hypervMethodCheckpoint": "Checkpoint (no local copy)",
+        "hypervMethodHelp": "Checkpoint takes a production checkpoint and uploads the VM's disks from where they are. Some VMs cannot use it (pass-through or shared disks, Hyper-V Replica); those backups fail with the reason.",
+        "hypervMethodOffNote": "This is set to the checkpoint method, but the server has that method turned off for this organization. The setting is kept, and Hyper-V backups use the export method until it is turned on.",
+        "hypervMethodCheckFailedNote": "Could not check whether the checkpoint method is available. The stored setting is kept; reopen this page to check again.",
+        "hypervConsistencyCheckpointNote": "The checkpoint method always tries an application-consistent checkpoint first.",
+        "hypervConsistencyExportHelp": "Application-consistent quiesces the guest through its backup integration service (Volume Shadow Copy in Windows, hv_vss_daemon in Linux) and copies the VM without its memory. If the guest cannot be quiesced, or the VM is Saved or Paused, the backup fails with the reason instead of falling back. Crash-consistent saves a running VM for the copy, then starts it again.",
+        "stagingLocation": "Staging location",
+        "stagingLocationHelp": "Optional. Where the Hyper-V host keeps its temporary copy of each VM before uploading. Leave empty to let Breeze choose a local volume with room. Use a local path such as D:\\BackupStaging; network paths are not supported. If the location does not have room, the backup fails rather than staging somewhere else.",
+        "stagingLocationPlaceholder": "D:\\BackupStaging",
+        "stagingLocationInvalid": "Enter a local Windows path such as D:\\BackupStaging. Network (UNC) paths are not supported, and the path can be at most 260 characters.",
         "applicationConsistentVSS": "Application-Consistent (VSS)",
         "crashConsistent": "Crash-Consistent",
         "excludeVMs": "Exclude VMs",
@@ -354,14 +290,18 @@
         "pathPrefix": "Path Prefix",
         "optional": "(optional)",
         "backupsBreeze": "backups/breeze/",
-        "keyPrefixForOrganizingObjectsInThe": "Key prefix for organizing objects in the bucket.",
+        "keyPrefixHelp": "Key prefix for this destination. New snapshots are stored under <prefix>/snapshots/. Existing snapshots stay where they are. Changing it makes the next backup a full backup.",
+        "keyPrefixInvalidTooLong": "Invalid key prefix: it must be at most {{max}} characters.",
+        "keyPrefixInvalidSegment": "Invalid key prefix: it must not contain empty, \".\" or \"..\" segments.",
+        "keyPrefixInvalidCharacters": "Invalid key prefix: use only letters, digits and ! _ . * ' ( ) - in each segment, separated by /.",
+        "keyPrefixInvalidReserved": "Invalid key prefix: it must not contain a \"snapshots\" segment.",
         "customEndpoint": "Custom Endpoint",
         "optional2": "(optional)",
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "For MinIO, Wasabi, Backblaze B2, etc.",
         "backupPath": "Backup Path",
-        "varBackupsBreezeOrNasBackups": "/var/backups/breeze or \\\\\\\\nas\\\\backups",
-        "localDiskPathMountedNASOrUNC": "Local disk path, mounted NAS, or UNC network share. Path must be accessible by the agent.",
+        "localPathExample": "/var/backups/breeze or D:\\BreezeBackups",
+        "localPathAttachedDiskHelp": "A dedicated directory on a disk attached to the device, private to the agent service account. Network shares (SMB or NAS shares, including mapped network drives) are not supported; use an S3 destination for off-device copies.",
         "backupPaths": "Backup Paths",
         "directoriesAndFilesToIncludeInBackups": "Directories and files to include in backups. Agents back up these paths on each assigned device.",
         "cUsersOrHomeOrEtc": "C:\\Users or /home or /etc",
@@ -376,6 +316,7 @@
         "retentionPolicy": "Retention Policy",
         "retentionDays": "Retention Days",
         "maxVersions": "Max Versions",
+        "retentionNotSet": "Not set",
         "gFSRetention": "GFS Retention",
         "keepLongerRunningRestorePointsForGrandfather": "Keep longer-running restore points for grandfather-father-son retention.",
         "dailyRetentionBelowFloor": "Daily retention is set to {{gfsDays}} days, shorter than the {{effectiveDays}}-day retention floor. This snapshot's expiry is set to {{effectiveDays}} days, not {{gfsDays}} -- expiry never shortens below the floor. A separate max-versions limit can still remove older snapshots sooner.",
@@ -385,12 +326,12 @@
         "yearly": "Yearly",
         "weeklyBackupDay": "Weekly backup day",
         "snapshotProtection": "Snapshot Protection",
-        "theseSettingsStampFutureSnapshotsAtCreation": "These settings stamp future snapshots at creation time. Legal hold merges conservatively across applicable backup policies, and the longest immutability window wins. Application protection is enforced by Breeze cleanup jobs unless provider-enforced WORM is explicitly verified.",
+        "legalHoldCoversExistingAndFutureSnapshots": "Legal hold covers every existing and future snapshot of the devices this policy applies to, and merges conservatively across applicable backup policies. Snapshots created while a hold was set keep it after the hold is removed. Each new snapshot gets its immutability window when it is created, and the longest window wins. Application protection is enforced by Breeze cleanup jobs unless provider-enforced WORM is explicitly verified.",
         "providerImmutabilityIsConfiguredButTheSelected": "Provider immutability is configured, but the selected storage config does not currently have verified object lock support.",
         "retestConfig": "Retest config",
         "saveWithApplicationProtection": "Save with application protection",
         "legalHoldReason": "Legal hold reason",
-        "reasonForPreservingFutureSnapshots": "Reason for preserving future snapshots",
+        "legalHoldReasonPlaceholder": "Why these snapshots are being preserved",
         "immutability": "Immutability",
         "applicationLevelProtection": "Application-level protection",
         "providerEnforcedWORM": "Provider-enforced WORM",
@@ -428,6 +369,7 @@
         "testing2": "Testing...",
         "connected": "Connected",
         "failed2": "Failed",
+        "notTestedHere": "Not tested here",
         "test": "Test",
         "off": "off",
         "s3Prefix": "s3Prefix",
@@ -448,7 +390,7 @@
         "gfsYearlyRetention": "gfsYearlyRetention",
         "gfsWeeklyDayOfWeek": "gfsWeeklyDayOfWeek",
         "legalHold": "Legal Hold",
-        "preventRetentionCleanupFromDeletingFutureSnapshots": "Prevent retention cleanup from deleting future snapshots until an operator explicitly releases the hold.",
+        "preventRetentionCleanupFromDeletingDeviceSnapshots": "Prevent retention cleanup from deleting existing and future snapshots of these devices until an operator explicitly releases the hold.",
         "legalHoldEnabled": "legalHoldEnabled",
         "legalHoldReason2": "legalHoldReason",
         "immutabilityMode": "immutabilityMode",
@@ -666,44 +608,108 @@
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
         "collectionIntervalMinutes2": "collectionIntervalMinutes",
-        "rateLimitPerHour2": "rateLimitPerHour"
+        "rateLimitPerHour2": "rateLimitPerHour",
+        "applicationProvidersHeading": "Application providers (Warning and Information)",
+        "applicationProvidersHelp": "Error and Critical Application events are collected from every provider; Warning and Information events only from the built-in providers ({{providers}}) and the providers listed here. Use the exact provider name shown in Event Viewer’s \"Source\" column or Get-WinEvent -ListProvider.",
+        "applicationProvidersScope": "Only the single winning Event Logs policy for a device applies. Provider lists are not combined across policies.",
+        "providerNameLabel": "Application event provider name",
+        "addProvider": "Add provider",
+        "removeProvider": "Remove",
+        "removeProviderNamed": "Remove {{provider}}",
+        "providerNameInvalid": "Use 1–{{max}} characters, starting with a letter or digit. Allowed: letters, digits, spaces, periods, underscores, dollar signs, parentheses and hyphens.",
+        "providerLimitReached": "You can list up to {{max}} additional providers. Remove one to add another.",
+        "providerAlreadyListed": "This provider is already listed.",
+        "providerLimit": "{{total}} of {{max}} additional providers"
       },
       "featureTabShell": {
-        "override": "Override",
-        "revertToParent": "Revert to Parent",
+        "unlockAction": "Change for this policy",
+        "unlockedHint": "Changing for this policy. Nothing is saved until you Save.",
+        "revertToParent": "Reset to parent",
         "saving": "Saving...",
-        "revertConfirmTitle": "Revert to parent policy?",
-        "revertConfirmMessage": "This deletes the {{feature}} override on this policy. Its settings are lost and the parent policy's settings apply to every device using this policy. This cannot be undone.",
+        "notSaved": "Not saved: {{reason}}",
+        "saveBlocked": "Not saved. Fix the highlighted problem and try again.",
+        "revertConfirmTitle": "Reset to the parent policy?",
+        "revertConfirmMessage": "This deletes this policy's own {{feature}} settings, and the parent policy's settings apply instead. This cannot be undone.",
         "removeConfirmTitle": "Remove this configuration?",
-        "removeConfirmMessage": "This deletes the {{feature}} configuration from this policy. Its settings are lost and the feature stops being applied to every device using this policy. This cannot be undone."
+        "removeConfirmMessage": "This deletes the {{feature}} settings from this policy, and the feature goes back to Not set. This cannot be undone.",
+        "badgeSavedNotDeployed": "Saved (not deployed)",
+        "saveWithReach": "Save · {{reach}}",
+        "removeImpactReaches": "This policy reaches {{devices}}: {{feature}} is no longer set on them by this policy.",
+        "removeImpactInUse": "Policies based on this one stop inheriting {{feature}} from it, unless they set their own: {{policies}}, {{devices}}.",
+        "resetImpactReaches": "This policy reaches {{devices}}: they get the parent policy's {{feature}} settings instead.",
+        "resetImpactInUse": "Policies based on this one get the parent policy's {{feature}} settings through it instead, unless they set their own: {{policies}}, {{devices}}.",
+        "impactNoDeviceNow": "No device changes now: this policy is not active and no policy is based on it.",
+        "fromParentPolicy": "From {{policy}}",
+        "openParent": "Open"
       },
       "helperTab": {
         "deployBreezeAssistToDevices": "Deploy Breeze Assist to devices",
         "installAndRunTheBreezeAssistTray": "Install and run the Breeze Assist tray application on targeted devices.",
         "trayMenuOptions": "Tray Menu Options",
-        "configureWhichItemsAppearInTheBreeze": "Configure which items appear in the Breeze Assist right-click context menu. Exit is always available.",
+        "configureWhichItemsAppearInTheBreeze": "Configure which items appear in the Breeze Assist right-click context menu.",
         "enableDeployBreezeAssistToDevicesAbove": "Enable \"Deploy Breeze Assist to devices\" above to apply these options.",
-        "systemTrayIcon": "System tray icon",
-        "showsTheBreezeAssistIconInThe": "Shows the Breeze Assist icon in the system tray. Turn this off to run Assist invisibly — chat, remote-access consent, and PAM prompts still work.",
         "openBreezePortal": "Open Breeze Portal",
         "opensTheWebPortalInTheUser": "Opens the web portal in the user's browser.",
-        "deviceInfo": "Device Info",
-        "showsDeviceHostnameOSStatusAndLast": "Shows device hostname, OS, status, and last check-in.",
-        "requestSupport": "Request Support",
-        "opensTheBreezeAssistChatWindowFor": "Opens the Breeze Assist chat window for AI-assisted support.",
+        "computerTabSwitch": "This computer tab",
+        "computerTabSwitchHelp": "Shows the This computer tab in Assist, with this computer's name, IP addresses and serial number, and This computer in the menu of the Assist icon.",
+        "requestsSwitch": "Requests in Assist",
+        "requestsSwitchHelp": "Adds Send a request to the menu of the Assist icon. Where requests are available, it opens the request form; otherwise it opens Assist on its Assistant tab.",
         "customPortalURL": "Custom Portal URL",
         "httpsPortalExampleComDefaultsToServer": "https://portal.example.com (defaults to server URL)",
         "leaveBlankToUseTheDefaultBreeze": "Leave blank to use the default Breeze server URL.",
-        "lifecycleMode": "Helper lifecycle on RD Session Hosts",
+        "lifecycleMode": "Assist lifecycle on RD Session Hosts",
         "lifecycleModeAuto": "Auto (on-demand on RDS hosts)",
         "lifecycleModeAlwaysOn": "Always on (helper per session)",
         "lifecycleModeOnDemand": "On demand (spawn when targeted)",
         "lifecycleModeHelp": "On-demand keeps RD Session Hosts at zero idle helpers and spawns one when a technician targets a session. An explicit setting in the agent's local config file overrides this policy.",
+        "assistantSwitch": "Assistant",
+        "assistantSwitchHelp": "Breeze AI in Assist's Assistant tab. Turning it off keeps Assist, the This computer tab and your contact card.",
+        "firstTab": "Tab that opens first",
+        "firstTabHelp": "If that tab is not available on a device, Assist opens on Home.",
+        "firstTabHome": "Home",
+        "firstTabAssistant": "Assistant",
+        "firstTabRequests": "Requests",
+        "firstTabComputer": "This computer",
+        "firstRunNotice": "First-run notice",
+        "firstRunNoticeHelp": "Shows a one-time notification on each person's first start, saying who provides support and that Assist is in the tray. It does not open Assist.",
+        "customLinks": "Custom links",
+        "customLinksHelp": "Up to 8 links in the menu of the Assist icon. Links must start with https:// and open in the default browser.",
+        "customLinkLabelNumbered": "Link {{n}} label",
+        "customLinkUrlNumbered": "Link {{n}} address",
+        "customLinkLabelPlaceholder": "Status page",
+        "customLinkLabelRequired": "Enter a label.",
+        "customLinkLabelTooLong": "Use at most {{max}} characters.",
+        "customLinkLabelInvisible": "Remove control and invisible characters from the label.",
+        "customLinkUrlRule": "Use an https:// address with a host name, no user name or password, and no spaces, quotes or < > { } | ^ ` characters.",
+        "addCustomLink": "Add link",
+        "removeCustomLinkNamed": "Remove {{label}}",
+        "removeCustomLinkNumbered": "Remove link {{n}}",
+        "customLinksCount": "{{n}} of {{max}} links",
+        "customLinksFull": "Assist shows at most {{max}} links. Remove one to add another.",
         "enabled": "enabled",
         "showOpenPortal": "showOpenPortal",
         "showDeviceInfo": "showDeviceInfo",
         "showRequestSupport": "showRequestSupport",
-        "portalUrl": "portalUrl"
+        "portalUrl": "portalUrl",
+        "endpointMessaging": "Endpoint messaging",
+        "endpointMessagingHelp": "Lets technicians send messages to the person at the device.",
+        "brandingTitle": "Assist branding",
+        "brandingHelp": "Text and colors shown in Assist. Leave a field blank to inherit. Logos, links and custom styles are not supported.",
+        "brandingDisplayName": "Display name",
+        "brandingCompanyName": "Company name",
+        "brandingWelcomeTitle": "Welcome title",
+        "brandingWelcomeMessage": "Welcome message",
+        "brandingSupportLabel": "Support label",
+        "brandingPortalLabel": "Portal label",
+        "brandingPrimaryColor": "Primary color",
+        "brandingAccentColor": "Accent color",
+        "brandingInheritedFromParent": "Inherited from parent policy: {{value}}",
+        "brandingBlankUsesDefault": "Blank uses the Breeze default.",
+        "brandingCharCount": "{{used}} / {{max}}",
+        "brandingErrorTooLong": "Use at most {{max}} characters.",
+        "brandingErrorControl": "Remove control or invisible formatting characters.",
+        "brandingErrorColor": "Use a color in the form #RRGGBB, for example #1A3C8F.",
+        "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color."
       },
       "inlineEntityPicker": {
         "search": "Search...",
@@ -737,7 +743,7 @@
         "muteAlertNotificationsDuringWindow": "No new alerts are created during the window.",
         "suppressAlerts2": "suppressAlerts",
         "suppressPatching": "Suppress patching",
-        "delayPatchInstallationsDuringWindow": "Delay patch installations during window.",
+        "delayPatchInstallationsDuringWindow": "Installs scheduled during the window are skipped and run at the next scheduled occurrence.",
         "suppressPatching2": "suppressPatching",
         "suppressAutomations": "Suppress automations",
         "pauseAutomationRunsDuringWindow": "Pause automation runs during window.",
@@ -746,15 +752,18 @@
         "pauseScriptExecutionDuringWindow": "Pause script execution during window.",
         "suppressScripts2": "suppressScripts",
         "rebootIfARebootIsPending": "Reboot if a reboot is pending",
-        "duringTheWindowRebootDevicesThatHave": "During the window, reboot devices that have a pending reboot. Windows warns the signed-in user ~5 minutes before rebooting; Linux schedules the reboot 15 minutes out with a warning to signed-in users. macOS is not supported.",
+        "duringTheWindowRebootDevicesThatHave": "During the window, reboot devices that have a pending reboot. The warning period comes from the device's patch policy reboot delay. macOS is not supported.",
         "rebootIfPending": "rebootIfPending",
-        "maintenanceRebootIfPendingToggle": "maintenance-reboot-if-pending-toggle",
         "notifyOnStart": "Notify on start",
         "sendNotificationWhenWindowOpens": "Send notification when window opens.",
         "notifyOnStart2": "notifyOnStart",
         "notifyOnEnd": "Notify on end",
         "sendNotificationWhenWindowCloses": "Send notification when window closes.",
-        "notifyOnEnd2": "notifyOnEnd"
+        "notifyOnEnd2": "notifyOnEnd",
+        "dayOfWeek": "Day of week",
+        "dayOfWeekHint": "The day each weekly window opens, in the selected timezone.",
+        "dayOfMonth": "Day of month",
+        "dayOfMonthHint": "The day each monthly window opens, in the selected timezone. In a month without that day, the window opens on the month's last day."
       },
       "monitorsTab": {
         "agentCollectionTitle": "Agent collection",
@@ -771,6 +780,8 @@
         "overridesLabel": "Overrides:",
         "failedToLoadMonitors": "Failed to load monitors",
         "createMonitor": "Create monitor",
+        "helpText": "Monitor definitions live under Alerts > Monitors. This tab picks which monitors apply to this policy and can override a monitor's value.",
+        "notAttachable": "This monitor can't be attached to this policy. Partner-owned policies can only use partner-wide monitors.",
         "monitorDeleted": "Monitor deleted",
         "recommended": {
           "title": "Recommended monitors",
@@ -792,26 +803,8 @@
         "theAgentObservesUACConsentPromptsAnd": "The agent observes UAC consent prompts and records them as elevation requests for PAM review. Capture is off by default — enable it here to opt a device's scope into PAM.",
         "approvalRulesLiveInThePAMConsole": "Approval rules live in the PAM console",
         "thisPolicyOnlyControlsWhetherDevicesCapture": "This policy only controls whether devices capture elevation prompts. Verdicts (auto-approve, deny, require approval), the request queue, and audit history are managed in the",
-        "privilegedAccessConsole": "Privileged Access console"
-      },
-      "patchAppRulesSection": {
-        "applicationRules": "Application Rules",
-        "blockSpecificApplicationsFromAutomatedPatchingOr": "Block specific applications from automated patching, or pin them to a maximum version.",
-        "blocked": "Blocked",
-        "pinned": "Pinned",
-        "maxVersion": "Max version",
-        "pinnedApplicationsNeedAVersion": "Pinned applications need a version.",
-        "addApplication": "Add application",
-        "searchCatalogAndDetectedApplications": "Search catalog and detected applications...",
-        "searching": "Searching...",
-        "catalog": "catalog",
-        "couldnTLoadApplicationsYouCanStill": "Couldn't load applications — you can still add by package ID below.",
-        "noMatches": "No matches.",
-        "orEnterAPackageIDManually": "Or enter a package ID manually",
-        "block": "block",
-        "pin": "pin",
-        "thirdParty": "third_party",
-        "removeRuleFor": "Remove rule for {{application}}"
+        "privilegedAccessConsole": "Privileged Access console",
+        "requiresManagePolicy": "Only users with the pam.manage_policy permission can change these settings."
       },
       "patchTab": {
         "daily": "Daily",
@@ -835,7 +828,6 @@
         "failedToLoadUpdateRings": "Failed to load update rings",
         "patchSettingsSaved": "Patch settings saved",
         "patchSettingsRemoved": "Patch settings removed",
-        "patchSettingsOverridden": "Patch settings overridden",
         "revertedToInheritedPatchSettings": "Reverted to inherited patch settings",
         "approvalRing": "Approval Ring",
         "selectWhichUpdateRingGovernsPatchApprovals": "Select which update ring governs patch approvals for this policy. Leave empty for manual-only approvals.",
@@ -870,6 +862,13 @@
         "rebootMaxDeferralsDescription": "How many times one user may postpone a single restart before it proceeds.",
         "rebootDeferralMinutes": "Postpone by (minutes)",
         "rebootDeferralMinutesDescription": "How far each postponement pushes the restart out.",
+        "rebootPromptText": "Restart prompt text",
+        "rebootPromptTextDescription": "Optional. Replaces the wording of the restart warnings users see, for example to show them in your users' language. Leave a field blank to keep the built-in English text.",
+        "rebootPromptTitle": "Title",
+        "rebootPromptButton": "Restart button label",
+        "rebootPromptBody": "Message",
+        "rebootPromptBodyDescription": "Plain text. {{placeholder}} is replaced with the time left until the restart. Windows shows fixed Yes/No buttons, so there the button label is named in the message instead.",
+        "rebootPromptInvalid": "Restart prompt text must be plain text (no < or >, no line breaks in the title or button label) and may use no placeholder other than {{placeholder}}.",
         "windowsUpdateSource": "Windows Update Source",
         "manageWindowsUpdateExclusivelyThroughBreeze": "Manage Windows Update exclusively through Breeze",
         "suppressesTheEndpointSNativeWindowsUpdate": "Suppresses the endpoint's native Windows Update automatic-install channel so updates only flow through Breeze's approval rings — preventing unexpected reboots and patches outside your schedule. Windows-only; Breeze's own scan/approve/install path is unaffected. Reverts cleanly when disabled (a pre-existing admin Group Policy is left untouched).",
@@ -891,7 +890,25 @@
         "text2xl": "2xl",
         "saveChanges": "Save Changes",
         "createRing": "Create Ring",
-        "thirdPartyRingHint": "Auto-approval rules for third-party updates are configured on the linked Update Ring."
+        "thirdPartyRingHint": "Auto-approval rules for third-party updates are configured on the linked Update Ring.",
+        "ringOwnsApprovalHint": "Auto-approval and application rules are set on the linked Update Ring.",
+        "noRingManualApprovalHint": "No ring linked — patches install only after manual approval.",
+        "unavailableRingOption": "Unavailable ring",
+        "ringInvalidTitle": "The linked Update Ring is no longer available.",
+        "ringInvalidBody": "Patches for this policy are held until you choose a ring and save.",
+        "ringDetailsNoHold": "Rollout order {{order}} · no hold before approval",
+        "ringDetailsWithHold_one": "Rollout order {{order}} · {{count}}-day hold before approval",
+        "ringDetailsWithHold_other": "Rollout order {{order}} · {{count}}-day hold before approval",
+        "rebootPreviewHeading": "Preview",
+        "rebootPreviewDescription": "What the person at the computer sees if a restart is scheduled now. The times are examples.",
+        "rebootPreviewDefaultMarker": "Default",
+        "rebootPreviewDefaultTitle": "Restart to finish installing updates",
+        "rebootPreviewDefaultBody": "Your IT support team needs to restart this computer to finish installing updates.",
+        "rebootPreviewConsequence": "If you do nothing, this computer restarts at {{time}}. Save your work before then.",
+        "rebootPreviewRestartNow": "Restart now",
+        "rebootPreviewPostponeUntil": "Postpone until {{time}}",
+        "rebootPreviewDeadline": "Postponing never moves the restart later than {{time}}.",
+        "rebootPreviewOk": "OK"
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Link Peripheral Policy",
@@ -970,7 +987,7 @@
         "promptNotify": "Notify — show a connection notice",
         "promptConsent": "Require consent — the user must approve",
         "consentUnavailable": "If no one can respond",
-        "consentUnavailableHelp": "Applies when no one is signed in, when the consent prompt can't be shown (for example, Breeze Assist isn't running or isn't responding), or when the signed-in user doesn't answer within 30 seconds.",
+        "consentUnavailableHelp": "Applies when no one is signed in, or when the signed-in user doesn't answer within 30 seconds. Block is the default; choose Proceed only where a session must start without an answer. If someone is signed in but the prompt can't be shown to them (for example, Breeze Assist isn't running), the session is refused whatever this is set to.",
         "consentVncNote": "VNC can't ask for consent, so VNC sessions are refused on devices that require consent. Use the remote desktop viewer instead.",
         "unavailableProceed": "Proceed with the session",
         "unavailableBlock": "Block the session",
@@ -978,6 +995,9 @@
         "showIndicatorHelp": "Show the on-screen banner while a technician is connected.",
         "notifyOnEnd": "Session-ended notice",
         "notifyOnEndHelp": "Notify the end user when the session ends.",
+        "allowUserEnd": "Let the user end the session",
+        "allowUserEndHelp": "The person at the device can end the session from the on-screen indicator, after a confirmation. The technician sees “Ended by the user”.",
+        "allowUserEndNeedsIndicator": "Turn on the active-session indicator to let users end a session.",
         "identityLevel": "Technician identity",
         "identityLevelHelp": "How much of the technician's identity the end user sees. The MSP name is always shown.",
         "identityNameEmail": "Name and email",
@@ -1018,7 +1038,25 @@
         "fullScan": "Full scan",
         "maxFileSizeMb": "Max file size (MB)",
         "scanTimeoutMinutes": "Scan timeout (minutes)",
-        "scanRunsServerSideDescription": "Breeze dispatches this scan from the server — the device does not need a local schedule."
+        "scanRunsServerSideDescription": "Breeze dispatches this scan from the server — the device does not need a local schedule.",
+        "ruleSets": {
+          "title": "Detection rule sets",
+          "description": "Rule sets this policy's IOC scans use.",
+          "manageLink": "Manage detection rules",
+          "loading": "Loading rule sets…",
+          "loadError": "Rule sets could not be loaded. The policy keeps its current rule sets; you can still save the other settings.",
+          "none": "No rule sets are available for this policy.",
+          "legacyNote": "No rule sets: scans use the built-in legacy signatures only.",
+          "cap": "A policy can use at most {{max}} rule sets.",
+          "unavailable": "Unavailable rule set",
+          "blocking": "This policy cannot use the unavailable rule sets (deleted, moved, or owned by another organization). Remove them before saving.",
+          "overrideDraft": "The inherited settings list rule sets this policy cannot use. Remove the unavailable rule sets, then Save.",
+          "errors": {
+            "tooMany": "A policy can use at most {{max}} rule sets.",
+            "invalidIds": "The rule set list is not valid. Reload the page and try again.",
+            "notAttachable": "This policy cannot use some of the selected rule sets. They are highlighted below."
+          }
+        }
       },
       "sensitiveDataTab": {
         "credentials": "Credentials",
@@ -1111,14 +1149,251 @@
         "thisPolicyOnlyControlsWhetherDevicesAre": "This policy only controls whether devices are scanned. Detected CVEs, risk scores, and remediation actions are managed in the",
         "vulnerabilitiesConsole": "Vulnerabilities console"
       },
+      "systemProtectionTab": {
+        "title": "System Protection",
+        "description": "Attempt a Windows System Restore checkpoint before patching, scripts, and software installs",
+        "beforePatching": "Before patch installs",
+        "beforePatchingHelp": "Attempt a checkpoint before installing operating system updates.",
+        "beforeScripts": "Before scripts",
+        "beforeScriptsHelp": "Attempt a checkpoint before running a script on the device.",
+        "beforeSoftwareInstall": "Before software installs",
+        "beforeSoftwareInstallHelp": "Attempt a checkpoint before installing or updating software.",
+        "labelPrefix": "Checkpoint label prefix",
+        "labelPrefixHelp": "Shown at the start of each restore point's description in Windows. Up to 64 characters.",
+        "platformDefaultNote": "No policy is assigned. Platform default: a checkpoint is attempted before patch installs only.",
+        "legacyAgentWarning": "Turning this off only takes effect on agents that report System Restore support. Older agents will continue to attempt a checkpoint before patch installs.",
+        "aboutTitle": "About System Restore",
+        "aboutBody": "Applies to Windows devices only. System Restore covers system files, the registry, installed programs and settings. It is not a backup and does not cover personal files. Windows limits restore-point creation to once every 24 hours by default, and a created point can later be removed by Windows or become unusable."
+      },
+      "wakeOnLanTab": {
+        "title": "Wake on LAN",
+        "description": "Choose when the Wake button shows for an offline device.",
+        "platformDefaultNote": "No policy is assigned. Platform default: the Wake button shows on every offline device.",
+        "modeTitle": "When the Wake button shows",
+        "mode": {
+          "always": "Always",
+          "alwaysHelp": "Show Wake on every offline device. Devices that keep timing out are flagged below but never hidden.",
+          "verified": "Only when verified ready",
+          "verifiedHelp": "Show Wake only for devices reporting ready, or proven by a past wake that came online. Other devices can be sent one test wake."
+        },
+        "verifiedWarning": "With this mode the Wake button stays hidden on a device until a wake has been proven there (a past wake that came online) or the device reports ready. Expect it to be hidden on most devices at first.",
+        "aboutTitle": "About this setting",
+        "aboutBody": "This policy only decides when the Wake button shows. Breeze reads each device's Wake-on-LAN readiness but does not change BIOS, network adapter or Windows settings.",
+        "panel": {
+          "title": "Device status",
+          "description": "Readiness of the devices this policy governs.",
+          "advisory": "Laptops wake only on AC power, and Modern Standby support varies by model, so a laptop that reports ready may still not come online.",
+          "cappedNote": "Showing the first {{scanned}} devices this policy reaches. Counts cover only those devices.",
+          "chipAll": "All ({{count}})",
+          "loading": "Loading device status...",
+          "loadFailed": "Could not load device status.",
+          "empty": "No devices governed by this policy match.",
+          "noAttempts": "No wake attempts",
+          "flagged": "Flagged: {{count}} timeouts in a row",
+          "testWake": "Send test wake",
+          "allowAgain": "Allow wake again",
+          "testWakeSent": "Test wake sent to {{host}}.",
+          "allowedAgain": "{{host}} can be woken again.",
+          "actionFailed": "The action failed. Try again.",
+          "previous": "Previous",
+          "next": "Next",
+          "pageOf": "Page {{page}} of {{pages}}",
+          "columns": {
+            "device": "Device",
+            "state": "State",
+            "reasons": "Reasons",
+            "hardware": "Hardware",
+            "lastAttempt": "Last attempt",
+            "actions": "Actions"
+          },
+          "states": {
+            "ready": "Ready",
+            "needs_reboot": "Needs reboot",
+            "not_configured": "Not configured",
+            "apply_failed": "Apply failed",
+            "firmware_protected": "Firmware protected",
+            "unproven": "Unproven",
+            "no_wired_adapter": "No wired adapter",
+            "unsupported_vm": "Virtual machine",
+            "unsupported_os": "Unsupported OS",
+            "agent_update_required": "Agent update required",
+            "no_data": "No data yet"
+          },
+          "reasons": {
+            "virtual_machine": "Virtual machine",
+            "no_wired_adapter": "No wired network adapter",
+            "fast_startup_enabled": "Fast Startup is on",
+            "fast_startup_unknown": "Fast Startup state unknown",
+            "nic_magic_packet_disabled": "Adapter magic packet wake is off",
+            "nic_magic_packet_unknown": "Adapter magic packet wake state unknown",
+            "nic_unreadable": "A wired adapter is present but could not be read",
+            "nic_cmdlets_unavailable": "Network adapter settings cannot be read on this device",
+            "nic_eee_enabled": "Energy-Efficient Ethernet is on",
+            "firmware_adapter_unavailable": "Firmware settings cannot be read yet",
+            "nic_eee_unknown": "Energy-Efficient Ethernet state unknown",
+            "firmware_wake_on_lan_not_lan_only": "BIOS Wake on LAN is not set to LAN only",
+            "firmware_deep_sleep_enabled": "BIOS Deep Sleep Control is on",
+            "firmware_setting_unrecognised": "A BIOS setting Breeze checks was not recognised on this model",
+            "firmware_value_not_allowed": "This model does not allow the BIOS value Breeze needs",
+            "firmware_value_unrecognised": "A BIOS setting value Breeze checks was not recognised",
+            "firmware_unreadable": "BIOS settings could not be read",
+            "firmware_interface_unavailable": "This model does not expose BIOS settings to Windows",
+            "vendor_observe_only": "Observing vendor firmware (read only)"
+          },
+          "attempts": {
+            "pending": "Pending",
+            "sent": "Sent",
+            "send_failed": "Send failed",
+            "came_online": "Came online",
+            "timed_out": "Timed out",
+            "unknown": "Unknown",
+            "refused": "Refused"
+          },
+          "observing": "Observing {{vendor}}: {{interface}}",
+          "observingWithCode": "Observing {{vendor}}: {{interface}} ({{code}})",
+          "observeInterfaces": {
+            "present": "interface present",
+            "absent": "interface not present",
+            "access_denied": "access denied",
+            "error": "read error"
+          }
+        }
+      },
+      "containmentTab": {
+        "title": "Containment",
+        "description": "Extra destinations an isolated device may still reach. The Breeze control plane is always allowed.",
+        "deadManLabel": "Dead-man release",
+        "deadManOff": "Off",
+        "deadMan15": "15 minutes",
+        "deadMan30": "30 minutes",
+        "deadMan60": "1 hour",
+        "deadMan240": "4 hours",
+        "deadMan1440": "24 hours",
+        "deadManCustom": "{{minutes}} minutes",
+        "deadManHelp": "When set, an isolated device that cannot reach Breeze for this long releases itself and reports a self-release, which must be acknowledged before the device can be isolated again. Use it only when availability matters more than containment: anything that cuts the device off from Breeze for this long, including an outage on the Breeze side, releases it, and every isolated device that loses contact at the same time releases together. Applies only to agents that support it; others isolate without it.",
+        "empty": "No extra destinations. An isolated device reaches only the Breeze control plane.",
+        "addRow": "Add destination",
+        "removeRow": "Remove destination {{index}}",
+        "destinationType": "Type",
+        "typeHost": "Host name",
+        "typeCidr": "IP range (CIDR)",
+        "destination": "Destination",
+        "protocol": "Protocol",
+        "protoTcp": "TCP",
+        "protoUdp": "UDP",
+        "protoBoth": "TCP and UDP",
+        "ports": "Ports",
+        "label": "Label",
+        "labelPlaceholder": "What this destination is for",
+        "cidrInvalid": "Enter an IP range in CIDR form, such as 203.0.113.0/24.",
+        "protoInvalid": "Choose a protocol.",
+        "portsInvalid": "Enter 1 to 16 ports between 1 and 65535, separated by commas.",
+        "labelInvalid": "Enter a label of 1 to 100 characters.",
+        "fixRows": "Fix the highlighted destinations before saving.",
+        "limitReached": "A policy can hold at most {{max}} extra destinations.",
+        "parentInvalid": "The parent policy has destinations that are no longer valid. Fix them on the parent policy before overriding.",
+        "errors": {
+          "hostInvalid": "Enter a host name such as updates.example.com, using only letters, digits, hyphens and dots. Wildcards are not allowed.",
+          "hostIsAddress": "This is an IP address. Use the IP range (CIDR) type for it.",
+          "hostLoopback": "Loopback host names, such as localhost, are not allowed.",
+          "cidrBlanket": "A /0 range would permit every address, so it is not allowed.",
+          "cidrOutOfBounds": "The range must be at least /8 for IPv4 or /32 for IPv6, and cannot include loopback or unspecified addresses.",
+          "portsUnique": "List each port only once.",
+          "labelControlChars": "The label cannot contain control characters.",
+          "generic": "This value is not allowed."
+        }
+      },
+      "vendorUpdatesTab": {
+        "title": "Vendor updates",
+        "description": "Run each hardware vendor's own update tool (Dell, Surface, HP, Lenovo) on a monthly overnight schedule.",
+        "partnerWideBadge": "Partner-wide: applies to every organization this policy is assigned to",
+        "enabled": "Run vendor updates on this schedule",
+        "enabledHelp": "Turning this on, or adding an update category, needs the devices.execute permission. Turning it off never does.",
+        "scheduleHeading": "Schedule",
+        "weekOfMonth": "Week of the month",
+        "dayOfWeek": "Day",
+        "windowStart": "Window starts (device local time)",
+        "windowHours": "Window length (hours, 1 to 8)",
+        "catchUpNights": "Catch-up nights (0 to 14)",
+        "reboot": "Restart",
+        "rebootOvernight": "Overnight, inside the window",
+        "rebootNever": "Never restart",
+        "scheduleHelp": "A run starts only inside its window. A device that misses its night tries again on each catch-up night.",
+        "rebootNeverHelp": "Without a restart Breeze controls, BIOS and firmware updates are skipped.",
+        "weeks": {
+          "first": "First",
+          "second": "Second",
+          "third": "Third",
+          "fourth": "Fourth",
+          "last": "Last"
+        },
+        "days": {
+          "sun": "Sunday",
+          "mon": "Monday",
+          "tue": "Tuesday",
+          "wed": "Wednesday",
+          "thu": "Thursday",
+          "fri": "Friday",
+          "sat": "Saturday"
+        },
+        "vendorsHeading": "Vendors and update categories",
+        "vendorEnabled": "Update {{vendor}} devices",
+        "notShipped": "Coming in a later release",
+        "categories": {
+          "bios": "BIOS",
+          "firmware": "Firmware",
+          "driver": "Drivers",
+          "application": "Vendor applications"
+        },
+        "categoryClosed": "Not available yet: this category is still being validated on real hardware.",
+        "nowAvailable": "Now available. It stays off until you turn it on.",
+        "blockedLabel": "Blocked updates",
+        "blockedPlaceholder": "Update IDs, separated by commas",
+        "blockedHelp": "Breeze never installs an update listed here.",
+        "blockedUnsupported": "{{vendor}} does not support blocking individual updates. To stop its updates, turn off the category or the vendor.",
+        "blockedStoredUnsupported": "This policy blocks {{vendor}} updates {{ids}}, which {{vendor}} does not support, so no {{vendor}} updates run under it. Saving removes the blocked updates.",
+        "executeRequired": "Turning on vendor updates, adding a category, switching on overnight restarts or unblocking an update needs the devices.execute permission and MFA. Ask someone who has it to save this change.",
+        "gateClosedRefusal": "One of the selected update categories is not available yet, so the policy was not saved. Clear it and save again.",
+        "invalid": "Check the schedule: the window is 1 to 8 whole hours, catch-up is 0 to 14 nights, and the start time is HH:MM.",
+        "storedInvalid": "The saved settings for this policy are not valid, so vendor updates are off for the devices it reaches. Review the settings below and save to fix them.",
+        "gatesError": "Could not load which update categories are available, so saving is turned off. Reload the page to try again.",
+        "stillGated": "No update category is available yet, so this policy does not install anything today. Categories open here as each vendor finishes validation.",
+        "armingNotice": "Breeze runs the vendor's own signed tool and never hosts vendor files. A device that has not checked in after a BIOS update raises an alert."
+      },
+      "securityAgentsTab": {
+        "title": "Security Agents",
+        "description": "Deploy and keep managed security agents installed on devices",
+        "deployVendor": "Deploy {{vendor}}",
+        "comingSoon": "Coming soon",
+        "platformWindows": "Windows: installed automatically.",
+        "platformMacos": "macOS: requires MDM approval, so Breeze does not install it automatically. These devices show as not applicable.",
+        "platformLinux": "Linux: not supported.",
+        "keysNotice": "Installs use the per-customer keys from the vendor's integration (Huntress organization keys, SentinelOne site tokens). Organizations that are not mapped in that integration are skipped and shown as not applicable, with no failed deployments. Turning a vendor off stops enforcement but never uninstalls the agent.",
+        "closerWarning": "A configuration policy assigned closer to a device (site, group or device, or an inheriting child policy) that has its own Security Agents settings replaces these settings entirely for those devices. A vendor left out there is not enforced.",
+        "partnerWideBadge": "Applies to all organizations",
+        "noneEnabledNote": "No vendor is enabled: devices reached by this policy are opted out of every security agent.",
+        "catalogMissing": "{{vendors}} is not set up for this partner yet. Connect the integration first, then save again.",
+        "catalogMissingLink": "Connect the integration",
+        "executeRequired": "Turning on installs requires permission to run commands on devices, with MFA. Ask an administrator who has that permission to save this setting.",
+        "binaryMissing": "{{vendors}} cannot be turned on until the built-in package has a deployable installer: a Windows MSI as its latest version, with install arguments that include SITE_TOKEN={s1_site_token}. Fix it in the package's Versions tab, then save again.",
+        "binaryMissingLink": "Open the Versions tab",
+        "platformMacosUnsupported": "macOS: not supported.",
+        "sentinelOneMsiNote": "Upload the SentinelOne MSI on the built-in SentinelOne package's Versions tab first. Leave install arguments blank to use SITE_TOKEN={s1_site_token} /q /NORESTART. Breeze does not provide the installer, and SentinelOne cannot be turned on until it is there.",
+        "catalogMissingBuiltin": "{{vendors}} is not in this partner's software catalog yet. Add it from Software → Catalog → Built-in packages, then save again.",
+        "catalogMissingBuiltinLink": "Open Built-in packages",
+        "dnsBuiltinNote": "Add {{vendor}} to this partner's software catalog from Software → Catalog → Built-in packages first; it cannot be turned on until it is there.",
+        "dnsVariableNote": "Each organization needs the {{variable}} tenant variable, set as a normal (not secret) variable. Organizations without it are skipped and shown as not applicable.",
+        "dnsVariableLink": "Open Variables",
+        "dnsCoverageNote": "Breeze does not sync the {{vendor}} console, so coverage shows only whether each device can receive the client (pending or not applicable). Install and service state (missing, not running) appear in the generated software policy's compliance."
+      },
       "warrantyTab": {
         "warrantyAlertingIsOptInDevicesWith": "Warranty alerting is opt-in: devices with no warranty policy assigned never alert. Thresholds below apply to fixed-term coverage only — active AppleCare subscriptions renew rather than expire, so their expiry alerts are always suppressed.",
         "enableWarrantyExpiryAlerts": "Enable warranty expiry alerts",
         "generateAlertsWhenFixedTermDeviceWarranties": "Generate alerts when fixed-term device warranties are approaching expiry.",
         "warningThresholdDays": "Warning threshold (days)",
-        "generateAWarningAlertWhenWarrantyExpires": "Generate a warning alert when warranty expires within this many days.",
-        "criticalThresholdDays": "Critical threshold (days)",
-        "generateACriticalAlertWhenWarrantyExpires": "Generate a critical alert when warranty expires within this many days.",
+        "warnThresholdHelp": "Alert at info severity when warranty expires within this many days.",
+        "urgentThresholdDays": "Urgent threshold (days)",
+        "urgentThresholdHelp": "Alert at low severity when warranty expires within this many days. An expired warranty alerts at medium.",
         "enabled": "enabled",
         "warnDays": "warnDays",
         "criticalDays": "criticalDays",
@@ -1126,6 +1401,7 @@
         "hpCmslConsentExplainer": "HP warranty data is read on the device using HP's Client Management Script Library. Ticking this box accepts HP's licence on this customer's behalf, and HP may collect technical information from the device, including its IP address. Left unticked, HP devices keep whatever warranty status they already have.",
         "hpCmslNoAcceptanceRecordedYet": "No acceptance recorded yet. Saving with this box ticked records your user and the server time.",
         "hpCmslAcceptedByOn": "Accepted by {{user}} on {{date}}",
+        "hpCmslAcceptedOn": "Accepted on {{date}}",
         "hpCmslTermsChangedSaveAgain": "HP has changed its licence terms since this acceptance. Save again to re-accept.",
         "hpCmslInheritanceReplacesTheWholeLink": "This policy replaces the inherited warranty settings as a whole, with no field-by-field merge. Saving it with device collection switched off stops HP warranty collection on every device this policy reaches."
       },
@@ -1138,9 +1414,365 @@
         "title": "Devices in this policy will alert twice",
         "body": "These conditions exist both as an attached monitor and as a legacy rule or watch: {{names}}"
       }
+    },
+    "featureNames": {
+      "patch": {
+        "label": "Patches"
+      },
+      "monitors": {
+        "label": "Monitors"
+      },
+      "backup": {
+        "label": "Backup"
+      },
+      "security": {
+        "label": "Security"
+      },
+      "maintenance": {
+        "label": "Maintenance"
+      },
+      "compliance": {
+        "label": "Compliance"
+      },
+      "automation": {
+        "label": "Automations"
+      },
+      "event_log": {
+        "label": "Event Logs"
+      },
+      "software_policy": {
+        "label": "Software Policy"
+      },
+      "sensitive_data": {
+        "label": "Data Discovery"
+      },
+      "peripheral_control": {
+        "label": "Peripheral Control"
+      },
+      "warranty": {
+        "label": "Warranty"
+      },
+      "helper": {
+        "label": "Breeze Assist"
+      },
+      "remote_access": {
+        "label": "Remote Access"
+      },
+      "pam": {
+        "label": "Privileged Access"
+      },
+      "vulnerability": {
+        "label": "Vulnerability Scanning"
+      },
+      "onedrive_helper": {
+        "label": "OneDrive Helper"
+      },
+      "device_lifecycle": {
+        "label": "Device Lifecycle"
+      },
+      "hardware_monitoring": {
+        "label": "Hardware Monitoring"
+      }
+    },
+    "levelNames": {
+      "partner": {
+        "label": "All organizations"
+      },
+      "organization": {
+        "label": "Organization"
+      },
+      "site": {
+        "label": "Site"
+      },
+      "device_group": {
+        "label": "Device group"
+      },
+      "device": {
+        "label": "Device"
+      },
+      "default": {
+        "label": "Breeze Defaults"
+      }
+    },
+    "appliesToStrip": {
+      "heading": "Applies to",
+      "unknownState": "Unknown",
+      "notAppliedWarning": "Not applied to any device. This policy applies to nothing until you choose where it applies.",
+      "notAppliedNeutral": "Not applied yet",
+      "inUseCount_one": "In use through {{count}} policy",
+      "inUseCount_other": "In use through {{count}} policies",
+      "moreTargets_one": "{{count}} more target",
+      "moreTargets_other": "{{count}} more targets",
+      "assignButton": "Assign"
+    },
+    "appliesToPanel": {
+      "loadFailed": "Could not load where this policy applies",
+      "applyFailed": "Could not apply the changes",
+      "applied": "Changes applied",
+      "loading": "Loading where this policy applies",
+      "retry": "Try again",
+      "unnamedTarget": "Target {{id}}",
+      "rowStateAdded": "New",
+      "rowStateChanged": "Changed",
+      "rowStateRemoved": "Will be removed",
+      "undoRemove": "Undo",
+      "removeTarget": "Remove {{name}}",
+      "advanced": "Advanced",
+      "priorityLabel": "Priority",
+      "priorityHint": "At the same level, the lower number wins.",
+      "entryRefused": "This change was refused.",
+      "conflictFallback": "Where this policy applies changed since you opened it. Nothing was applied.",
+      "lockedOrganization": "Managed by {{organization}}. It applies within that organization only.",
+      "scopeLegend": "Applies to",
+      "scopeAllOrganizations": "All organizations",
+      "scopeAllOrganizationsHint": "Every organization your MSP manages, including ones added later.",
+      "scopeSpecificTargets": "Specific targets",
+      "scopeSpecificTargetsHint": "Only the organizations, sites, device groups and devices listed below.",
+      "targetsHeading": "Targets",
+      "noTargets": "No targets yet. Add one below.",
+      "hiddenRows_one": "{{count}} more target applies that you do not have access to. Apply leaves it as it is.",
+      "hiddenRows_other": "{{count}} more targets apply that you do not have access to. Apply leaves them as they are.",
+      "addTargetHeading": "Add target",
+      "precedenceLegend": "Most specific wins, per feature: Device › Device group › Site › Organization › All organizations. A closer policy replaces the whole feature; it does not merge.",
+      "reload": "Reload",
+      "zeroMatching": "0 matching devices. After this change the policy reaches no device you can see.",
+      "selfReportedGroupWarningHeading": "Some of this policy's features apply differently through these device groups",
+      "counting": "Counting devices…",
+      "countUnavailable": "Could not count the devices this change affects.",
+      "estimateNote": "Estimate: too many targets to count exactly.",
+      "discard": "Discard changes",
+      "discardConfirmQuestion": "Discard the staged changes?",
+      "discardConfirm": "Discard",
+      "keepEditing": "Keep editing",
+      "applying": "Applying…",
+      "applyButton": "Apply",
+      "applyWithDelta_one": "Apply · adds {{added}} device, removes {{removed}}",
+      "applyWithDelta_other": "Apply · adds {{added}} devices, removes {{removed}}",
+      "applyWithEstimate_one": "Apply · adds about {{added}} device, removes about {{removed}}",
+      "applyWithEstimate_other": "Apply · adds about {{added}} devices, removes about {{removed}}",
+      "selfReportedGroup": {
+        "intro": "The group \"{{group}}\" matches on details the device reports about itself ({{fields}}).",
+        "restrictOnly": "Through this group, {{features}} can only make a device stricter: each setting applies only where it is stricter than what the device otherwise gets.",
+        "helperCeiling": "Through this group, the Helper applies only its permission level, and only where it is lower than what the device otherwise gets.",
+        "notApplied": "{{features}} will not apply to devices through this group.",
+        "advice": "Match the group on details Breeze controls (site, organization, operating system) for these features to apply in full."
+      },
+      "brokenGroup": {
+        "intro": "The group \"{{group}}\" selects no devices to run on until it is fixed.",
+        "otherFeatures": "The policy's other features still apply through this group."
+      }
+    },
+    "targetPicker": {
+      "levelGroupLabel": "Target level",
+      "searchPlaceholder": "Search",
+      "loading": "Loading…",
+      "loadFailed": "Could not load targets",
+      "noResults": "No matches",
+      "alreadyListed": "Already listed",
+      "changeOrganization": "Change organization",
+      "chooseOrganizationFirst": "Choose the organization first.",
+      "lockedOrganizationHint": "An org-managed policy applies only within its own organization.",
+      "mspGroupsHeading": "Device groups across organizations"
+    },
+    "reachCount": {
+      "devices_one": "{{count}} device",
+      "devices_other": "{{count}} devices",
+      "atLeastDevices_one": "At least {{count}} device",
+      "atLeastDevices_other": "At least {{count}} devices",
+      "noneVisible": "No devices you can see"
+    },
+    "featureStates": {
+      "set_here": {
+        "label": "Set here"
+      },
+      "from_parent": {
+        "label": "From parent"
+      },
+      "changed_from_parent": {
+        "label": "Changed here"
+      },
+      "not_set": {
+        "label": "Not set"
+      },
+      "unavailable": {
+        "label": "Unavailable on this policy"
+      }
+    },
+    "featureRail": {
+      "navLabel": "Policy features",
+      "selectLabel": "Policy feature",
+      "groups": {
+        "updates_software": {
+          "label": "Updates & software"
+        },
+        "monitoring": {
+          "label": "Monitoring"
+        },
+        "security": {
+          "label": "Security"
+        },
+        "backup": {
+          "label": "Backup"
+        },
+        "access_end_user": {
+          "label": "Access & end user"
+        },
+        "lifecycle": {
+          "label": "Lifecycle"
+        },
+        "results": {
+          "label": "Results"
+        }
+      },
+      "statusOutranked_one": "{{state}} · Outranked on {{count}} device",
+      "statusOutranked_other": "{{state}} · Outranked on {{count}} devices"
+    },
+    "policyHeader": {
+      "editDetails": "Edit details",
+      "managedByOrganization": "Managed by {{organization}}",
+      "readOnly": {
+        "msp_managed_org_user": {
+          "message": "View only. Your MSP manages this policy, so only your MSP can change it."
+        },
+        "msp_managed_limited_access": {
+          "message": "View only. Your MSP manages this policy, and your access covers only some organizations."
+        },
+        "site_restricted": {
+          "message": "View only. Your access is limited to some sites, and this policy reaches beyond them."
+        },
+        "no_write_permission": {
+          "message": "View only. Your role can view configuration policies but not change them."
+        },
+        "not_editable": {
+          "message": "View only. You can view this policy but not change it."
+        },
+        "unexplained": {
+          "message": "View only."
+        }
+      }
+    },
+    "reachLine": {
+      "deviceCount_one": "{{count}} device",
+      "deviceCount_other": "{{count}} devices",
+      "atLeastDeviceCount_one": "at least {{count}} device",
+      "atLeastDeviceCount_other": "at least {{count}} devices",
+      "noVisibleDevices": "no devices you can see",
+      "policyCount_one": "{{count}} policy",
+      "policyCount_other": "{{count}} policies",
+      "reaches": "reaches {{devices}}",
+      "inUseThrough": "in use through {{policies}} · {{devices}}"
+    },
+    "policyStateActions": {
+      "activateAction": "Activate",
+      "activateWithReach": "Activate · {{reach}}",
+      "deactivateAction": "Deactivate",
+      "archiveAction": "Archive",
+      "restoreAction": "Restore",
+      "restoreHint": "Restores the policy as Inactive.",
+      "deactivateConfirmTitle": "Deactivate this policy?",
+      "deactivateConfirmMessage": "It stops applying its settings to the devices it targets directly. You can activate it again later.",
+      "deactivateImpactDirect": "It targets {{devices}} directly: they stop receiving its settings.",
+      "deactivateImpactNoneVisible": "It targets no devices you can see directly.",
+      "deactivateImpactChildren": "Policies based on it keep its settings: {{policies}}, {{devices}}.",
+      "activateExecuteRequired": "Activating this policy turns on vendor updates on the devices it applies to. That needs the devices.execute permission and MFA. Ask someone who has it to activate this policy.",
+      "activateAutomationExecuteRequired": "Activating this policy starts its automations that run scripts or commands or deploy software on the devices it applies to. That needs the devices:execute permission and MFA. Ask someone who has it to activate this policy.",
+      "changeFailed": "The policy state was not changed.",
+      "activatedToast": "Policy activated",
+      "deactivatedToast": "Policy deactivated",
+      "archivedToast": "Policy archived",
+      "restoredToast": "Policy restored as Inactive"
+    },
+    "policyCreate": {
+      "title": "New configuration policy",
+      "startsInactive": "A new policy starts inactive and reaches no device until you activate it. You can set every feature before anything is saved.",
+      "namePlaceholder": "e.g. Standard workstations",
+      "descriptionPlaceholder": "Optional: what this policy is for",
+      "nameRequired": "Name the policy before saving.",
+      "organizationRequired": "Choose the organization that manages this policy.",
+      "createFailed": "The policy could not be created.",
+      "invalidParent": "That policy cannot be the parent of this one.",
+      "managedByLabel": "Managed by",
+      "managedByMspOption": "Your MSP (can apply to any of your organizations)",
+      "chooseOrganizationOption": "Choose an organization",
+      "managedByOrganization": "Managed by {{organization}}",
+      "managedByOwnOrgFallback": "Managed by your organization",
+      "mspTrade": "An MSP-managed policy cannot link one customer's own software, security or backup items or a specific backup destination, and cannot carry OneDrive Helper.",
+      "mspTradePicker": "This policy is MSP-managed: it can link only items shared across your organizations, not one customer's own.",
+      "orgManagedHint": "Managed by one organization: it applies only to that organization's devices and can link that organization's own items.",
+      "startFromLegend": "Start from",
+      "startFromBlank": "Blank",
+      "startFromParent": "Based on a parent policy",
+      "parentNeedsOrganization": "Choose the organization first. The parents it can use are listed for it.",
+      "parentHint": "Features this policy does not set come from the parent.",
+      "parentReadFailed": "The parent policy's features could not be read, so the feature list does not show what it sets. Saving still bases this policy on it.",
+      "fixedAtFirstSave": "Managed by and Based on are fixed when the policy is first saved.",
+      "fixedNote": "Managed by and Based on were fixed when this policy was first saved.",
+      "firstSaveFailed": "The policy was saved as Inactive and applies to no device, but {{feature}} was not saved. Fix the problem below and save again.",
+      "savedInactiveToast": "Saved as Inactive. It applies to no device yet."
+    },
+    "activation": {
+      "drawerTitle": "Activate this policy",
+      "activateWithReach": "Activate · {{reach}}",
+      "needsDecision": "Activate needs at least one target. Or choose Don't apply yet, and the policy stays inactive.",
+      "dontApplyYet": "Don't apply yet",
+      "dontApplyHint": "Keeps the policy inactive and applied nowhere.",
+      "applyFailedStaysInactive": "The targets were not applied, so nothing was activated. The policy stays inactive.",
+      "activateFailedAfterApply": "The targets were applied, but the policy is still inactive: {{reason}}"
+    },
+    "outranked": {
+      "line_one": "Outranked on {{count}} device",
+      "line_other": "Outranked on {{count}} devices",
+      "detail": "A more specific or higher-priority policy wins this feature there. Of the devices you can see, this policy reaches {{reached}}.",
+      "capped": "Too many devices to count where another policy wins this feature.",
+      "openDevice": "Open a device's Configuration tab to see which policy applies to it."
+    },
+    "restricting": {
+      "line_one": "Applies as a restriction on {{count}} device",
+      "line_other": "Applies as a restriction on {{count}} devices",
+      "detail": "It reaches them through {{groups}}, which matches on details the device reports about itself, so here it can only make settings stricter: each device gets the stricter value of this policy and the one that otherwise applies."
+    },
+    "copyPolicy": {
+      "action": "Copy",
+      "title": "Copy policy",
+      "defaultName": "{{name}} (copy)",
+      "startsInactive": "The copy starts inactive and applies to no device until you apply and activate it. Items it links, such as update rings and monitors, are shared with the original, not duplicated.",
+      "checking": "Checking what can be copied…",
+      "carriedHeading": "Copied",
+      "carriedNone": "This policy sets no features of its own.",
+      "droppedHeading": "Not copied",
+      "reasons": {
+        "org_only_feature": "only a policy managed by one organization can set this feature.",
+        "linked_item_unavailable": "it uses an item the new owner cannot use.",
+        "settings_not_valid": "its saved settings no longer pass today's checks.",
+        "protected_values_withheld": "the MSP keeps its commands, script parameters and delivery settings private, so this feature is not copied."
+      },
+      "noticesHeading": "Copied with a change",
+      "notices": {
+        "consent_required": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone. Tick it in the copy to accept the licence again.",
+        "consent_required_not_offered": "“Collect HP warranty from the device” is copied switched off: a copy never accepts HP's licence for anyone."
+      },
+      "confirm": "Copy policy",
+      "copying": "Copying…",
+      "copiedToast": "Policy copied. It is inactive until you activate it.",
+      "failed": "The policy could not be copied.",
+      "previewFailed": "Could not check what can be copied. Try again.",
+      "invalidParent": "That parent cannot be used for the owner you chose. Choose another parent, or none.",
+      "executeRequired": "This policy turns on features that install software or move files on devices, so copying it needs the devices:execute permission.",
+      "automationExecuteRequired": "This policy, or the parent you chose, has automations that run scripts or commands or deploy software, so copying it needs the devices:execute permission and MFA.",
+      "mfaRequired": "Confirm your identity with MFA to copy this policy.",
+      "copyToOrganization": "Copy to one organization",
+      "changeWithCopy": "Copy with a different owner or parent",
+      "droppedSincePreview": "Copied, but these features were not copied because something changed since the check: {{features}}."
     }
   },
   "software": {
+    "uploadFailure": {
+      "stepCreate": "Starting the upload",
+      "stepChunk": "Uploading the file",
+      "stepComplete": "Finalizing the upload",
+      "failedHttp": "{{step}} failed (HTTP {{status}})",
+      "failedReason": "{{step}} failed: {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Failed to create package",
       "missingPackageId": "Missing package id",
@@ -1197,7 +1829,7 @@
       "uploadFile": "Upload file",
       "source2": "source",
       "downloadUrl": "downloadUrl",
-      "noFileSelectedMsiExeDmgDeb": "No file selected (.msi, .exe, .dmg, .deb, .pkg)",
+      "noFileSelectedMsiExeDmgDeb": "No file selected (.msi, .exe, .dmg, .deb, .pkg, .zip)",
       "supportedOs": "supportedOs",
       "pkgInstall": "pkg-install",
       "silentInstallArgs2": "silentInstallArgs",
@@ -1221,6 +1853,8 @@
       "searchPlaceholder": "Search by name or package ID",
       "searchFailed": "Package search failed — try again, or enter a package ID manually.",
       "searchDegraded": "Package search is unavailable right now — enter a package ID manually below.",
+      "indexLastUpdated": "Index last updated {{when}}",
+      "indexStale": "— the winget index is out of date, so newer packages may be missing.",
       "noPackagesMatched": "No packages matched",
       "breezeTested": "Breeze tested v{{version}}",
       "selectedPackages": "Selected packages",
@@ -1251,12 +1885,21 @@
       "allOrganizations": "All organizations",
       "sharedAcrossAllYourOrganizations": "— shared across all your organizations",
       "thisOrganizationOnly": "This organization only",
-      "partnerWideUrlOnly": "Partner-wide packages use a download URL — file upload is not available for them yet.",
-      "selectedFileRemoved": "The selected file was removed — partner-wide packages use a download URL.",
-      "scopeLockedAfterCreate": "The package was already created with this scope — ownership cannot change after creation."
+      "scopeLockedAfterCreate": "The package was already created with this scope — ownership cannot change after creation.",
+      "installScripts": "Install scripts",
+      "installScriptsHelp": "Required for zip packages, optional otherwise. Scripts run as SYSTEM on Windows or root on macOS and Linux, time out after 10 minutes, need the devices.execute permission and exactly one target OS.",
+      "availableTokens": "Available tokens:",
+      "preInstallScript": "Pre-install script",
+      "postInstallScript": "Post-install script",
+      "preInstallScriptPlaceholder": "Runs before the installer (PowerShell on Windows, bash on macOS and Linux)",
+      "postInstallScriptPlaceholder": "Runs after the installer or after the zip is extracted",
+      "silentArgsNotUsedForType": "Silent install arguments are not used for pkg, dmg, deb or zip installers.",
+      "issueZipRequiresPostInstallScript": "Zip packages need a post-install script: the agent only extracts the archive.",
+      "issueScriptsRequireSingleOs": "Install scripts need exactly one target OS.",
+      "issueScriptTooLarge": "Each install script must be 64 KiB or smaller.",
+      "issueArgsUnsupportedForFileType": "Silent install arguments are not supported for this installer type."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Managed built-in",
       "website": "website",
       "checkingSetup": "Checking setup…",
       "couldnTVerifySetupDeployWillConfirm": "Couldn't verify setup — deploy will confirm on the server.",
@@ -1299,9 +1942,8 @@
       "noSoftwarePoliciesFoundCreateOneTo": "No software policies found. Create one to get started.",
       "recentViolations": "Recent Violations",
       "noCurrentSoftwareViolations": "No current software violations.",
-      "violationS": "violation(s)",
-      "remediation": "Remediation:",
-      "checked": "Checked:",
+      "remediation": "Remediation: {{value}}",
+      "checked": "Checked: {{date}}",
       "deactivatePolicy": "Deactivate Policy",
       "areYouSureYouWantToDeactivate": "Are you sure you want to deactivate",
       "thePolicyWillBeMarkedInactiveAnd": "? The policy will be marked inactive and compliance data will be cleared.",
@@ -1329,14 +1971,33 @@
       "installSkippedNoCatalog": "A required rule has no linked catalog item, so there's nothing to install. Add a catalog link in the policy editor to fix this.",
       "installSkippedCapOrPlatform": "Not a failure — either the per-pass install cap was reached or this device's platform has no install method for the software. May be attempted again next pass.",
       "installAttempts": "{{count}} attempt(s)",
-      "installLastAttempt": "Last install attempt: "
+      "installLastAttempt": "Last install attempt: ",
+      "managedByConfigPolicy": "Managed by configuration policy",
+      "managedByConfigPolicyHint": "This policy is generated from a configuration policy and is read-only here. Change it in Configuration Policies.",
+      "securityAgentCoverage": "Security agent coverage",
+      "coverageDevice": "Device",
+      "coverageVendor": "Vendor",
+      "coverageReason": "Reason",
+      "vendorOnlyAgent": "Vendor-only agent",
+      "coverageRowsNote": "Showing {{shown}} of {{total}}",
+      "violationCount": "{{count}} violation",
+      "violationCount_one": "{{count}} violation",
+      "violationCount_other": "{{count}} violations",
+      "violationTypes": {
+        "unauthorized": "Unauthorized",
+        "missing": "Missing",
+        "outdated": "Outdated",
+        "not_running": "Not running",
+        "service_unverified": "Service unverified",
+        "serviceTitle": "Service: {{name}}"
+      }
     },
     "deploymentList": {
       "running": "Running",
       "completed": "Completed",
       "failed": "Failed",
       "paused": "Paused",
-      "canceled": "Canceled",
+      "canceled": "Cancelled",
       "deployments": "Deployments",
       "monitorProgressAndManageDeploymentWorkflows": "Monitor progress and manage deployment workflows.",
       "allStatuses": "All statuses",
@@ -1344,7 +2005,7 @@
       "completed2": "Completed",
       "failed2": "Failed",
       "paused2": "Paused",
-      "canceled2": "Canceled",
+      "canceled2": "Cancelled",
       "allTypes": "All types",
       "manual": "Manual",
       "scheduled": "Scheduled",
@@ -1392,6 +2053,8 @@
       "error": "Error",
       "deploymentComplete": "Deployment complete",
       "inProgress": "In progress",
+      "completedWithErrors": "Completed with errors",
+      "scheduledFor": "Scheduled for {{time}}",
       "autoRefreshing": "Auto-refreshing every 5 seconds",
       "queuedOffline": "Queued — device offline",
       "cancelled": "Cancelled",
@@ -1413,7 +2076,8 @@
       "devicesFinished": "{{finished}} of {{total}} devices finished",
       "setupNeeded": "Setup needed",
       "managerUnavailableSummary_one": "{{count}} device is missing its package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) there; until then every package-manager deployment to it will fail.",
-      "managerUnavailableSummary_other": "{{count}} devices are missing their package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) on them; until then every package-manager deployment to them will fail."
+      "managerUnavailableSummary_other": "{{count}} devices are missing their package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) on them; until then every package-manager deployment to them will fail.",
+      "deviceOutputTail": "Device output (last lines)"
     },
     "deploymentWizard": {
       "selectSoftware": "Select Software",
@@ -1515,7 +2179,8 @@
       "deployingTo": "Deploying to",
       "customer": "Customer",
       "allTargetsBelongToThisCustomer": "All selected targets belong to this customer.",
-      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment."
+      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment.",
+      "savedWithNotes": "Saved. Notes from the server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",
@@ -1543,20 +2208,25 @@
       "registry": "registry",
       "fileExists": "file_exists",
       "msiProductCode": "msi_product_code",
-      "fileVersion": "file_version"
+      "fileVersion": "file_version",
+      "serviceRunning": "Service running",
+      "readOnlyHint": "Created via the API. Not editable here; it is kept unchanged when you save.",
+      "serviceName": "Service name",
+      "serviceNamePlaceholder": "e.g. ctrld",
+      "serviceNameHint": "Windows service name, macOS launchd label or Linux systemd unit. Checked before and after install.",
+      "serviceNameInvalid": "Enter a service name without control characters or a leading \"-\" (256 bytes at most)."
     },
     "deviceDrawer": {
       "failedToFetchDevices": "Failed to fetch devices",
-      "devicesWith": "Devices with",
-      "by": "by",
+      "devicesWith": "Devices with {{name}}",
+      "by": "by {{vendor}}",
       "noDevicesFoundWithThisSoftware": "No devices found with this software.",
       "hostname": "Hostname",
       "oS": "OS",
       "version": "Version",
       "lastSeen": "Last Seen",
-      "device": "device",
-      "total": "total",
-      "s": "s"
+      "deviceTotal_one": "{{count}} device total",
+      "deviceTotal_other": "{{count}} devices total"
     },
     "policyForm": {
       "dryRunUnassigned": "0 devices — usually because this policy is not assigned to any device yet, but a fully compliant fleet or an empty site allowlist also reads as 0",
@@ -1574,7 +2244,7 @@
       "auditOnly": "Audit Only",
       "describeThePurposeOfThisPolicy": "Describe the purpose of this policy...",
       "softwareRules": "Software Rules",
-      "name": "Name *",
+      "name": "Software name *",
       "vendor": "Vendor",
       "minVer": "Min ver",
       "maxVer": "Max ver",
@@ -1626,6 +2296,7 @@
       "loadingSoftwareCatalog": "Loading software catalog...",
       "softwareLibrary": "Software Library",
       "browseAndDeployApprovedSoftwarePackages": "Browse and deploy approved software packages.",
+      "libraryScopeNote": "This library lists packages you can deploy to devices on demand. It is not a list of software Breeze keeps up to date. Updates to installed apps come from a configuration policy's patch sources, an update ring, and what winget, Chocolatey or Homebrew reports on each device.",
       "addPackage": "Add Package",
       "bulkDeploy": "Bulk Deploy",
       "dismiss": "Dismiss",
@@ -1661,7 +2332,15 @@
       "catalogTab": "Catalog",
       "summaryCompleted7d": "Completed (7d)",
       "summaryFailed7d": "Failed (7d)",
-      "categoryFilterLabel": "Category"
+      "categoryFilterLabel": "Category",
+      "sourceFilterLabel": "Source",
+      "allSources": "All sources",
+      "sourceWinget": "winget",
+      "sourceBrew": "Homebrew",
+      "sourceInstaller": "Installer file / URL",
+      "requiredVariables": "Required variables",
+      "uninstallCommand": "Uninstall command",
+      "managedByBreezeHint": "Managed by Breeze. This package cannot be edited, deleted or given new versions here."
     },
     "softwareInventory": {
       "allowed": "Allowed",
@@ -1693,7 +2372,12 @@
       "deviceCount": "deviceCount",
       "allowed2": "allowed",
       "blocked2": "blocked",
-      "summary": "Showing {{range}} of {{total}}"
+      "summary": "Showing {{range}} of {{total}}",
+      "policyWouldNotApply": "\"{{policy}}\" would apply to no devices in this organization, so nothing was changed. Each device follows one software policy, and {{winners}} wins on every device. Change or remove the assignment of {{configPolicy}} in Configuration Policies, then try again.",
+      "policyWouldNotApplySameMode": "\"{{policy}}\" would apply to no devices in this organization, so nothing was changed. Each device follows one software policy, and {{winners}} wins on every device. Add the title to {{winner}} in Software Policies instead.",
+      "theWinningConfigPolicy": "the winning configuration policy",
+      "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
+      "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Failed to fetch software inventory",
@@ -1790,7 +2474,7 @@
       "windows": "Windows",
       "macOS": "macOS",
       "linux": "Linux",
-      "noFileSelectedMsiExeDmgDeb": "No file selected (.msi, .exe, .dmg, .deb, .pkg)",
+      "noFileSelectedMsiExeDmgDeb": "No file selected (.msi, .exe, .dmg, .deb, .pkg, .zip)",
       "saving": "Saving...",
       "uploadSave": "Upload & Save",
       "saveVersion": "Save Version",
@@ -1803,7 +2487,14 @@
       "uploadsRequireS3Storage": "File uploads require S3 object storage to be configured on the server.",
       "editingVersion": "Editing version",
       "failedToUpdateVersion": "Failed to update version",
-      "replaceFileAddNewVersion": "To replace the installer file, add a new version instead."
+      "replaceFileAddNewVersion": "To replace the installer file, add a new version instead.",
+      "inactiveStoredScripts": "Stored install scripts are not active; re-create the version to activate them.",
+      "builtinVersionsReadOnly": "Managed by Breeze. Versions of built-in packages cannot be added or changed here.",
+      "installScriptsReadOnlyOnEdit": "Install scripts can't be changed on an existing version, and they fix its target OS. To change them, add a new version: it starts with these scripts.",
+      "partnerWideRequiresFullAccess": "Partner-wide packages can only be changed by a full-access partner admin.",
+      "builtinArgsDefault": "Leave blank to use the package's default arguments, including its per-organization key.",
+      "versionRequired": "Version is required",
+      "downloadUrlInvalid": "Enter a valid http(s) URL, for example https://example.com/package.msi"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",
@@ -1837,6 +2528,36 @@
       "queuedNone": "Nothing was queued: the previewed devices no longer need remediation or already have it pending.",
       "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending.",
       "previewFailedWithReason": "Could not load the remediation preview: {{reason}}"
+    },
+    "builtinPackagesPanel": {
+      "title": "Built-in packages",
+      "description": "Packages Breeze maintains for you. Add one to your catalog, or connect its integration, then deploy it like any other package.",
+      "addToCatalog": "Add to catalog",
+      "adding": "Adding…",
+      "archived": "Archived",
+      "restoreToCatalog": "Restore",
+      "addedToCatalog": "{{name}} added to the catalog",
+      "couldNotAddToCatalog": "Could not add {{name}} to the catalog",
+      "couldNotLoadBuiltinPackages": "Could not load built-in packages",
+      "setVariablesPerOrganization": "Set per organization in Settings → Variables",
+      "copyUninstallCommand": "Copy uninstall command",
+      "uninstallCommandCopied": "Uninstall command copied",
+      "breezeDoesNotUninstall": "Breeze does not uninstall these clients. Run the command on the device to remove one.",
+      "copyFailed": "Copy failed. Select the command and copy it manually.",
+      "addedWhenConnected": "Added to your catalog when you connect {{provider}}.",
+      "connectInIntegrations": "Connect in Integrations"
+    },
+    "policyCoverage": {
+      "appliesTo_one": "Applies to {{count}} device",
+      "appliesTo_other": "Applies to {{count}} devices",
+      "appliesToNone": "Applies to 0 devices",
+      "notAssigned": "Not assigned through any configuration policy",
+      "overriddenBy": "Overridden by {{names}}",
+      "overriddenHint": "Each device follows one software policy. On the devices this policy is assigned to, {{names}} wins.",
+      "partlyOverriddenHint": "Each device follows one software policy. {{names}} wins on the other assigned devices.",
+      "anotherPolicy": "another software policy",
+      "partnerWide": "partner-wide {{name}}",
+      "unavailable": "Coverage unavailable"
     }
   }
 }

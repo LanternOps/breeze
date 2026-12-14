@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Loading...",
     "loadingBackupOverview": "Loading backup overview...",
-    "alpha": "Alpha",
     "tryAgain": "Try again",
     "activeInstantBoots": "Active instant boots",
     "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running."
@@ -41,6 +40,10 @@
     "stalledTooltip": "No data received for {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} files",
     "speedValue": "{{value}}/s",
+    "etaValue": "about {{value}} left",
+    "writerWaitLabel": "Waiting for the interrupted run to be released",
+    "writerWaitRemaining": "starts in about {{value}}",
+    "writerWaitExplain": "An earlier run of this backup was interrupted. The next run waits until the earlier one can no longer write to the same snapshot, so the two never mix data. Nothing is wrong; the backup starts by itself.",
     "created": "Created",
     "updated": "Updated",
     "files": "Files",
@@ -48,7 +51,7 @@
     "policyId": "Policy ID",
     "featureLinkId": "Feature Link ID",
     "errorLog": "Error Log",
-    "savings": "{{protected}} protected — {{uploaded}} uploaded",
+    "warningLabel": "Warning",
     "errorCount_one": "{{count}} error",
     "errorCount_other": "{{count}} errors",
     "failedCount_one": "{{count}} failed",
@@ -139,6 +142,7 @@
     "verificationActions": "Verification Actions",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Run checks to validate backup integrity and recoverability.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Device is offline. Verification requires a connected agent.",
+    "verificationStartsOnlyWhenOnline": "Verification starts only when the device's status is Online. Try again when it is.",
     "integrityCheck": "Integrity Check",
     "testRestore": "Test Restore",
     "refresh": "Refresh",
@@ -157,6 +161,8 @@
     "noBackupConfigured": "No backup configured",
     "assignABackupPolicyToProtectThisDevice": "Assign a backup policy to protect this device.",
     "lastBackup": "Last backup",
+    "lastBackupEnded": "ended {{time}}",
+    "lastBackupNoneFinished": "No finished backup yet",
     "policyAssigned": "Policy assigned",
     "awaitingFirstBackupRun": "Awaiting first backup run",
     "lastSuccess": "Last success:",
@@ -165,7 +171,10 @@
     "starting": "Starting...",
     "backupStartedForThisDevice": "Backup started for this device.",
     "aBackupIsAlreadyRunningForThisDevice": "A backup is already running for this device.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "A backup is already queued or running for this device.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Device is offline. Backups require a connected agent.",
+    "backupsStartOnlyWhenOnline": "Backups start only when the device's status is Online. Try again when it is.",
+    "fullLog": "Full log",
     "refresh": "Refresh",
     "jobHistory": "Job History",
     "type": "Type",
@@ -179,7 +188,9 @@
     "oneOrMoreVssWritersAreNotStable": "One or more VSS writers are not stable. Review the latest writer states before the next run.",
     "vssUnprotectedVolumes": "Read from the live volume, not a VSS shadow copy: {{volumes}}. In-use files on these volumes may have been skipped or captured in an inconsistent state.",
     "lastBackupFailed": "Last backup failed",
+    "lastBackupFailedWithCategory": "Last backup failed: {{category}}",
     "lastBackupCompletedWithWarnings": "Last backup completed with warnings",
+    "warningLabel": "Warning",
     "lastBackupCompletedWithErrors": "Last backup completed with errors",
     "writer": "Writer",
     "state": "State",
@@ -204,8 +215,6 @@
     "reason": "Reason:",
     "protectionControls": "Protection Controls",
     "theseActionsApplyOnlyToTheSelectedRestore": "These actions apply only to the selected restore point. Application protection is enforced by Breeze retention cleanup. Releasing protection can make an expired snapshot eligible for deletion immediately.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Retention cleanup is currently blocked by",
-    "forThisRestorePoint": "for this restore point.",
     "reason2": "Reason",
     "reasonForApplyingOrReleasingProtection": "Reason for applying or releasing protection",
     "immutableForDays": "Immutable for (days)",
@@ -219,10 +228,35 @@
     "created2": "Created",
     "expires2": "Expires",
     "protection2": "Protection",
+    "integrity": "Integrity",
     "hold": "Hold",
     "standard": "Standard",
     "restorePointCount_one": "{{count}} restore point",
-    "restorePointCount_other": "{{count}} restore points"
+    "restorePointCount_other": "{{count}} restore points",
+    "activePhase": {
+      "waiting_for_device": "Sent to the device, waiting for it to start",
+      "queued_on_device": "Waiting for another backup on this device to finish",
+      "waiting_for_previous_run": "Waiting for an interrupted run to be released",
+      "checking": "Checking data already uploaded",
+      "resuming": "Resuming an interrupted backup",
+      "scanning": "Scanning files",
+      "backing_up": "Backing up"
+    },
+    "activeJobs": {
+      "title": "Backup in progress",
+      "processedOfTotal": "{{done}} of {{total}} processed",
+      "processed": "{{done}} processed",
+      "checked": "{{done}} checked",
+      "checkedWithFiles_one": "{{done}} checked · {{files}} file",
+      "checkedWithFiles_other": "{{done}} checked · {{files}} files",
+      "lastHeard": "Last heard from the device {{relative}}",
+      "mode": {
+        "file": "File backup",
+        "system_image": "System image backup",
+        "mssql": "SQL Server backup",
+        "hyperv": "Hyper-V backup"
+      }
+    }
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Loading vault status...",
@@ -245,28 +279,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Loading encryption keys...",
     "encryptionKeys": "Encryption Keys",
-    "createKey": "Create Key",
-    "keyName": "Key Name",
-    "eGProductionBackupKey": "e.g. Production Backup Key",
-    "keyType": "Key Type",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Create",
-    "cancel": "Cancel",
-    "keyCreatedSuccessfully": "Key created successfully",
-    "saveThisKeyHashSecurelyItWillNot": "Save this key hash securely. It will not be shown again.",
     "noEncryptionKeysConfigured": "No encryption keys configured.",
     "name": "Name",
     "type": "Type",
     "status": "Status",
     "created": "Created",
     "expires": "Expires",
-    "actions": "Actions",
-    "rotate": "Rotate",
-    "deactivate": "Deactivate",
-    "rotateEncryptionKey": "Rotate Encryption Key",
-    "thisWillGenerateANewKeyAndMark": "This will generate a new key and mark the current key as rotated. Existing backups encrypted with the old key will remain accessible.",
-    "confirmRotate": "Confirm Rotate"
+    "unavailableNotice": "Client-side encryption keys are not available yet. Keys listed here are not used to encrypt any backup.",
+    "providerEncryptionNote": "Backups are encrypted at rest by the storage provider today, where the storage destination supports it (Amazon S3 server-side encryption).",
+    "statusActive": "Active",
+    "statusInactive": "Inactive"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Loading Hyper-V VMs...",
@@ -277,6 +299,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "A protected Hyper-V host exists, but discovery requires the host to be online.",
     "hyperVBackup": "Hyper-V Backup",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Manage VMs, checkpoints, restore-as-VM, and instant boot operations.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Manage VMs, checkpoints, and restore-as-VM operations.",
     "discoverHyperVHost": "Discover Hyper-V host",
     "selectProtectedHost": "Select protected host",
     "noProtectedHyperVHosts": "No protected Hyper-V hosts",
@@ -376,7 +399,7 @@
     "selective": "Selective",
     "expiresInHours": "Expires in hours",
     "optionalTargetConfigJson": "Optional target config JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\":\"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"optional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Stored on the token for the recovery agent. Leave blank if you do not need overrides.",
     "createToken": "Create token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "The plaintext token is only returned once, so copy the command immediately after creation.",
@@ -467,6 +490,8 @@
     "failedToLoadToken": "Failed to load token",
     "failedToRefreshToken": "Failed to refresh token",
     "failedToPreviewBootstrap": "Failed to preview bootstrap",
+    "previewUnavailableSessionActive": "Preview is unavailable: this token already has a recovery session. A Preview signs in with the token and cannot read a session the recovery helper holds. Use Refresh to follow the restore.",
+    "previewUnavailableNeedsRecoveryHelper": "Preview is unavailable: this snapshot references files stored with earlier snapshots, which only the recovery helper can read. Run the recovery command on the target machine.",
     "failedToRevokeToken": "Failed to revoke token",
     "failedToCopyToClipboard": "Failed to copy to clipboard.",
     "failedToCreateRecoveryBundle": "Failed to create recovery bundle",
@@ -487,6 +512,22 @@
     "selectASnapshot": "Select a snapshot",
     "chooseTheRecoveryPointYouWantToRestore": "Choose the recovery point you want to restore from.",
     "noSnapshotsAvailable": "No snapshots available.",
+    "device": "Device",
+    "selectADevice": "Select a device",
+    "chooseTheDeviceToRestore": "Choose the device whose backup you want to restore.",
+    "deviceOption_one": "{{device}} ({{count}} snapshot)",
+    "deviceOption_other": "{{device}} ({{count}} snapshots)",
+    "unknownDevice": "Unknown device",
+    "reviewDevice": "Device: {{device}}",
+    "snapshotNeedsSecondFactor": "Needs second factor",
+    "secondFactorNote": "This restore point is not verified. Starting the restore will ask you to confirm with your second factor.",
+    "secondFactorNoteNotEnrolled": "This restore point is not verified, and you have no second factor set up. Starting the restore will require one.",
+    "secondFactorSetUp": "Set up two-factor authentication",
+    "commandDetails": "Command details",
+    "copyCommandId": "Copy command ID",
+    "commandIdCopied": "Command ID copied",
+    "commandIdCopyFailed": "Could not copy the command ID",
+    "carriedSnapshotUnavailable": "The snapshot you opened the wizard with is no longer available. Choose a device and one of its snapshots.",
     "selectRestoreType": "Select restore type",
     "fullRestoresEverythingSelectiveRestoresSpecificFiles": "Full restores everything, selective restores specific files.",
     "fullRestore": "Full restore",
@@ -499,10 +540,14 @@
     "destination": "Destination",
     "restoreToAStagingFolderOrProvideAn": "Restore to a staging folder on the device, or to a path you choose.",
     "stagingFolder": "Staging folder on the device",
-    "stagingFolderHint": "Files go under the device's temp directory (breeze-restore); originals are never overwritten.",
+    "stagingFolderHint": "Files go to a staging folder in the Breeze agent's data directory; originals are never overwritten.",
     "alternatePath": "Alternate path",
     "alternatePathPlaceholder": "e.g. D:\\Restored or /var/restore",
     "alternatePathRequired": "Enter a destination path to continue.",
+    "alternatePathLayoutHint": "Each file keeps its full original path under this folder. For example C:\\Users\\a\\report.docx, restored to D:\\Restored, lands at D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} is the root of a drive or share. Each file keeps its full path under the target, so if the files came from this drive, a restore here writes each one back over its original. To keep the originals, choose a new, empty folder instead.",
+    "rootTargetConfirm": "Overwrite the original files",
+    "reviewOverwritesOriginals": "Overwrites the original files at their original paths.",
     "restoreToANewFolder": "Restore to a new folder.",
     "reviewConfirm": "Review & confirm",
     "confirmTheRestoreSummaryBeforeStarting": "Confirm the restore summary before starting.",
@@ -522,6 +567,7 @@
     "commandTarget": "Command / target",
     "command": "Command:",
     "targetPath": "Target path:",
+    "restoredTo": "Files written to:",
     "completed": "Completed:",
     "noRestoreHistoryYetStartARestoreTo": "No restore history yet. Start a restore to load live result details here.",
     "recentRestoreHistory": "Recent restore history",
@@ -529,9 +575,18 @@
     "noRestoreHistoryYet": "No restore history yet.",
     "files2": "Files:",
     "size": "Size:",
-    "filesSelected_one": "{{count}} file selected",
-    "filesSelected_other": "{{count}} files selected",
-    "unknownDevice": "Unknown device",
+    "filesSelected_one": "{{formatted}} file selected",
+    "filesSelected_other": "{{formatted}} files selected",
+    "folderFileCount_one": "{{formatted}} file",
+    "folderFileCount_other": "{{formatted}} files",
+    "allFilesFromSnapshot": "Every file in the snapshot",
+    "selectionFiles_one": "{{formatted}} file",
+    "selectionFiles_other": "{{formatted}} files",
+    "selectionFolders_one": "{{formatted}} folder",
+    "selectionFolders_other": "{{formatted}} folders",
+    "largeFolderSelectionTitle": "Large selection",
+    "selectFolder": "Select folder {{name}}",
+    "confirmLargeFolderSelection": "This selection covers about {{formatted}} files and may take a while to restore. Continue?",
     "kindVm": "Restore as VM",
     "kindInstantBoot": "Instant boot",
     "kindSelective": "Selective restore",
@@ -561,7 +616,8 @@
     "sendAlertWhenSlaIsBreached": "Send alert when SLA is breached",
     "active": "Active",
     "enableSlaMonitoring": "Enable SLA monitoring",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
     "loadingSlaData": "Loading SLA data...",
@@ -585,7 +641,12 @@
     "device": "Device",
     "eventType": "Event Type",
     "detected": "Detected",
-    "resolved": "Resolved"
+    "resolved": "Resolved",
+    "notMeasured": "Not measured",
+    "noSlaConfiguredPrompt": "No SLA configured. Add an SLA config to start measuring backup compliance.",
+    "noTargetedConfigsPrompt": "No active SLA config targets a device or group, so nothing is being measured.",
+    "unscopedConfigsWarning": "{{count}} SLA config(s) target no devices or groups. They are not measured and do not count toward compliance. Edit them to choose a scope.",
+    "noTargets": "No targets"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -612,8 +673,6 @@
     "reason": "Reason:",
     "protectionControls": "Protection Controls",
     "theseActionsApplyToTheSelectedSnapshotOnly": "These actions apply to the selected snapshot only. Application protection is enforced by Breeze retention cleanup. Releasing protection can make an expired snapshot eligible for deletion immediately.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Retention cleanup is currently blocked by",
-    "forThisSnapshot": "for this snapshot.",
     "reason2": "Reason",
     "reasonForApplyingOrReleasingProtection": "Reason for applying or releasing protection",
     "applicationImmutabilityDays": "Application immutability days",
@@ -625,13 +684,30 @@
     "providerEnforcedImmutabilityCannotBeReleasedFromBreeze": "Provider-enforced immutability cannot be released from Breeze.",
     "fileTree": "File Tree",
     "noFileTreeAvailable": "No file tree available.",
-    "fileIndexUnavailable": "This snapshot has files, but its file index isn't available, so they can't be listed here.",
+    "fileIndexBuilding": "Preparing this snapshot's file list. This can take a few minutes for large backups.",
+    "fileIndexUnavailable": "This snapshot's file list isn't available right now. You can still restore the whole snapshot.",
+    "fileIndexIntegrityFailed": "This snapshot failed its integrity check, so its files can't be listed.",
+    "fileIndexDeviceLocal": "This snapshot is stored on the device, and Breeze can't read its file list from there yet.",
+    "fileIndexRetry": "Try again",
+    "searchPlaceholder": "Search files in this snapshot",
+    "searchEmpty": "No files match",
+    "searchTimeout": "Searching took too long. Try again.",
+    "browseTimeout": "Listing this folder took too long. Try again.",
+    "searchLoadMore": "Load more",
+    "searchRestoreFile": "Restore this file",
+    "searchMinLength": "Type at least 2 characters",
+    "searchLoading": "Searching…",
     "path": "Path:",
     "useTheRestoreWorkflowToRecoverOrExport": "Use the restore workflow to recover or export files from this snapshot.",
     "select": "Select",
+    "folderFileCount_one": "{{count}} file",
+    "folderFileCount_other": "{{count}} files",
+    "selectFolder": "Select folder {{name}}",
+    "confirmLargeFolderSelection": "This selection covers about {{count}} files and may take a while to restore. Continue?",
     "name": "Name",
     "size2": "Size",
-    "modified": "Modified"
+    "modified": "Modified",
+    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Review & confirm",
@@ -661,6 +737,7 @@
     "loadingVmRestoreOptions": "Loading VM restore options...",
     "vmRestoreWizard": "VM Restore Wizard",
     "restoreABackupAsAHyperVVirtual": "Restore a backup as a Hyper-V virtual machine or instant boot.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restore a backup as a Hyper-V virtual machine.",
     "selectBackupSnapshot": "Select backup snapshot",
     "chooseTheSnapshotToRestoreAsAVirtual": "Choose the snapshot to restore as a virtual machine.",
     "noSnapshotsAvailable": "No snapshots available.",
@@ -710,7 +787,8 @@
     "rebuildErrorSnapshotNotFound": "This snapshot no longer exists. Refresh the page and pick another snapshot.",
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
-    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore."
+    "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -720,7 +798,9 @@
     "vaultType": "Vault Type",
     "retentionCount": "Retention Count",
     "numberOfSnapshotsToKeepInTheVault": "Number of snapshots to keep in the vault (1-100).",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "failedToSave": "Couldn't save the vault. Please try again.",
+    "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}"
   },
   "vaultDashboard": {
     "loadingVaults": "Loading vaults...",
@@ -742,7 +822,12 @@
     "actions": "Actions",
     "sync": "Sync",
     "edit": "Edit",
-    "deactivate": "Deactivate"
+    "deactivate": "Deactivate",
+    "inactive": "Inactive",
+    "syncStarted": "Vault sync started",
+    "failedToSync": "Couldn't start the vault sync. Please try again.",
+    "failedToDeactivate": "Couldn't deactivate the vault. Please try again.",
+    "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Loading disaster recovery...",
@@ -779,7 +864,8 @@
     "executeErrorInvalidSourceReference": "Cannot start: a recovery group references a recovery source that is not a valid identifier. Edit the group and reselect its source.",
     "executeErrorInvalidStepConfig": "Cannot start: a recovery group has an invalid step configuration. Edit the group and correct its settings.",
     "executeErrorResourceNotFound": "Cannot start: a snapshot this plan references no longer exists. Edit the affected group and choose a current snapshot.",
-    "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission."
+    "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission.",
+    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",
@@ -965,6 +1051,14 @@
     "hypervConsistencyLabel": "Consistency",
     "hypervConsistencyApp": "Application-Consistent (VSS)",
     "hypervConsistencyCrash": "Crash-Consistent",
+    "hypervMethodLabel": "Backup method",
+    "hypervMethodExport": "Export (copies the VM locally first)",
+    "hypervMethodCheckpoint": "Checkpoint (no local copy)",
+    "hypervMethodHelp": "Checkpoint takes a production checkpoint and uploads the VM's disks from where they are. Some VMs cannot use it (pass-through or shared disks, Hyper-V Replica); those backups fail with the reason.",
+    "hypervMethodOffNote": "This is set to the checkpoint method, but the server has that method turned off for this organization. The setting is kept, and Hyper-V backups use the export method until it is turned on.",
+    "hypervMethodCheckFailedNote": "Could not check whether the checkpoint method is available. The stored setting is kept; reopen this page to check again.",
+    "hypervConsistencyCheckpointNote": "The checkpoint method always tries an application-consistent checkpoint first.",
+    "hypervConsistencyExportHelp": "Application-consistent quiesces the guest through its backup integration service (Volume Shadow Copy in Windows, hv_vss_daemon in Linux) and copies the VM without its memory. If the guest cannot be quiesced, or the VM is Saved or Paused, the backup fails with the reason instead of falling back. Crash-consistent saves a running VM for the copy, then starts it again.",
     "hypervExcludeVmsLabel": "Exclude VMs",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "No VMs excluded.",
@@ -993,6 +1087,8 @@
     "codeExpires": "Expires at {{time}}",
     "overdueNotice": "No check-in yet — look at the recovery console.",
     "fileIndexPreparing": "Preparing file index for cross-snapshot references…",
+    "snapshotsLoadFailed": "Could not load snapshots. Reload the page to try again.",
+    "noSnapshots": "No bare-metal restorable snapshots yet. A whole-machine backup marked bare-metal restorable is required.",
     "statusFailed": "Recovery failed",
     "statusRefused": "Recovery refused",
     "status": {
@@ -1002,7 +1098,8 @@
       "restoring": "Restoring",
       "validated": "Validated",
       "rebooted": "Rebooted",
-      "checked_in": "Checked in"
+      "checked_in": "Checked in",
+      "completed": "Completed"
     }
   },
   "backupHealth": {
@@ -1013,11 +1110,14 @@
     "statusTitle": "Status",
     "recencyTitle": "Last successful backup",
     "coverage": "{{covered}} of {{total}} endpoints have a recent backup",
+    "definition": "\"Recent\" means a successful backup in the last 48 hours. A device's health reflects its latest run, so it can have a recent backup and still show Critical if that run failed.",
     "providerOnly": "{{value}} provider-only endpoints",
     "m365Accounts": "{{value}} Microsoft 365 accounts",
     "status": {
       "no_backups": "No backups",
       "completed": "Completed",
+      "overdue": "No recent backup",
+      "firstBackupRunning": "First backup in progress",
       "completed_with_errors": "Completed with errors",
       "in_progress": "In process",
       "unsuccessful": "Unsuccessful",
@@ -1027,7 +1127,8 @@
       "over_quota": "Over quota",
       "no_selection": "Nothing selected",
       "not_started": "Not started",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "paused": "Paused"
     },
     "recency": {
       "never": "Never",
@@ -1060,7 +1161,23 @@
       "used": "Used",
       "history": "Last 28 days",
       "errors": "Errors",
+      "verifiedBootable": "Verified bootable",
+      "lastTestRestore": "Last test restore",
       "agent": "Agent"
+    },
+    "verifiedBootable": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "never_run": "Never run",
+      "not_applicable": "n/a"
+    },
+    "testRestore": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "partial": "Partial",
+      "pending": "Pending",
+      "running": "Running",
+      "never": "Never"
     },
     "dataSource": {
       "files": "Files & folders",
@@ -1069,13 +1186,19 @@
       "hyperv": "Hyper-V",
       "vmware": "VMware",
       "bare_metal": "Bare metal",
+      "image": "Disk image",
+      "m365_mail": "Microsoft 365 mail",
       "m365_sharepoint": "SharePoint",
       "m365_exchange": "Exchange",
       "m365_onedrive": "OneDrive",
       "m365_teams": "Teams",
+      "gws_mail": "Google Workspace mail",
+      "gws_drive": "Google Drive",
+      "gws_shared_drive": "Google shared drives",
       "other": "Other"
     },
     "noObservation": "No observation",
+    "overdueLast": "Last: {{date}}",
     "openDevice": "Open device",
     "empty": "No devices match these filters.",
     "loadMore": "Load more",
@@ -1085,13 +1208,19 @@
       "customer": "Provider customer",
       "lastSuccess": "Last successful backup",
       "lastSession": "Last session",
+      "bootCheck": "Last boot check",
       "unlink": "Unlink",
       "unlinkConfirm": "Unlink this provider device from the Breeze device? It stays in the backup product and can be linked again.",
       "unlinkedToast": "Provider device unlinked",
       "errorUnlink": "Could not unlink the provider device",
       "error": "Could not load external backup status",
       "alsoCheck": "Also check third-party backup connections under Integrations."
-    }
+    },
+    "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",
+    "saas": "SaaS",
+    "saasAccounts": "{{value}} SaaS accounts",
+    "workloadBackup": "{{workload}} backup",
+    "sourceProvider": "Backup providers"
   },
   "restoreResultNotices": {
     "systemStateRequiresRebuildTitle": "System state is applied by a bare-metal rebuild",
@@ -1112,11 +1241,13 @@
     "introProducerOnly": "This backup was stored where only the original device can check its integrity. Restoring it to a different device needs your confirmation.",
     "twoFactor": "Confirm with two-factor authentication to continue.",
     "confirmOnly": "Confirm to continue. The restore is recorded in the audit log.",
-    "typedIntro": "This backup was taken before integrity checks existed. Type the device name to confirm. The restore is recorded in the audit log.",
-    "typedLabel": "Type {{phrase}} to confirm",
     "code": "Authentication code",
     "passkey": "You will be asked to use your passkey.",
-    "noFactor": "Set up two-factor authentication on your profile, then try again.",
+    "enrollIntro": "Confirming this restore needs a second factor, and your account has none yet. Set up an authenticator app or a passkey on your profile, then try again.",
+    "enrollIntroSmsOnly": "Confirming this restore needs an authenticator app or a passkey. Your account only has text-message codes; add one of those in your profile.",
+    "enrollLink": "Set up two-factor authentication",
+    "enrollStillRequired": "Your account still has no second factor. Set one up, then try again.",
+    "enrollStillRequiredSmsOnly": "Your account still has no authenticator app or passkey.",
     "confirm": "Confirm and restore",
     "cancel": "Cancel",
     "failed": "Verification was not accepted. Try again.",
@@ -1127,5 +1258,131 @@
     "checking": "Checking",
     "unverified": "Not verified",
     "failed": "Failed integrity check"
+  },
+  "reparseSkipNotice": {
+    "summary_one": "{{count}} reparse point skipped: junctions and mount points are not followed and are not restored. This is expected, not an error.",
+    "summary_other": "{{count}} reparse points skipped: junctions and mount points are not followed and are not restored. This is expected, not an error.",
+    "showDetails": "Show skipped paths"
+  },
+  "failureCategory": {
+    "device_offline": {
+      "label": "Device offline",
+      "hint": "The device lost its connection to Breeze during the backup. Keep it powered on and online through the backup window."
+    },
+    "timeout": {
+      "label": "Stalled or timed out",
+      "hint": "The backup stopped making progress or ran past its time limit. Very large backups can need more than one window. Check the device's load and the size of the backup selection."
+    },
+    "storage": {
+      "label": "Storage problem",
+      "hint": "Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space."
+    },
+    "staging_volume_low": {
+      "label": "Staging drive low on space",
+      "hint": "The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs)."
+    },
+    "agent": {
+      "label": "Agent problem",
+      "hint": "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs."
+    },
+    "configuration": {
+      "label": "Configuration problem",
+      "hint": "There was nothing valid to back up, or the backup configuration changed while the job was starting. Review the device's backup profile."
+    },
+    "source_access": {
+      "label": "Files could not be read",
+      "hint": "Some files were locked, in use, or not readable by the agent. Check the files listed below and the VSS status."
+    },
+    "cancelled": {
+      "label": "Cancelled",
+      "hint": "Stopped by a user, or by Breeze, before it finished."
+    },
+    "skipped": {
+      "label": "Skipped",
+      "hint": "A previous backup of this selection was still running, so this scheduled run was skipped. Nothing failed."
+    },
+    "unknown": {
+      "label": "Other error",
+      "hint": "Breeze does not recognise this error yet. The full message is shown below."
+    },
+    "troubleshootingLink": "Troubleshooting guide"
+  },
+  "failureCause": {
+    "storage_access_denied": {
+      "hint": "The backup destination refused the request. Check that the access key is valid and can write, the bucket policy and the storage account's standing, then run Test connection."
+    },
+    "storage_cap_exceeded": {
+      "hint": "The storage provider refused the request because an account cap or quota was reached. Raise the cap or free space at the provider. Daily caps reset on their own."
+    },
+    "storage_not_found": {
+      "hint": "The backup destination says the bucket or its objects are missing. Check that the bucket still exists and that no lifecycle rule deletes backup data."
+    },
+    "storage_clock_skew": {
+      "hint": "The backup destination rejected the time on the request, which commonly means a clock that is far off. Check the date and time on the device."
+    },
+    "storage_operation_failed": {
+      "hint": "Breeze could not complete a storage operation with the destination. This is usually temporary or a provider incompatibility. If it keeps happening, contact support."
+    },
+    "storage_session_expired": {
+      "hint": "The upload session ended before the run finished. The next run continues from where this one stopped."
+    },
+    "helper_stopped": {
+      "hint": "The backup process on the device was stopped mid-run, commonly because the device slept, restarted or shut down. Keep it awake and on during the backup window."
+    },
+    "agent_restarted": {
+      "label": "Interrupted by an agent restart",
+      "hint": "The agent was updated or restarted while this backup ran, so the run stopped. Nothing is wrong with the device. The next run continues from where this one stopped."
+    },
+    "run_cancelled_on_device": {
+      "hint": "The run was interrupted on the device, commonly by a restart or shutdown."
+    },
+    "never_started": {
+      "hint": "The device never started this run, usually because another backup was still running or the agent was restarting."
+    },
+    "no_agent_signal": {
+      "hint": "Breeze stopped hearing from the device during the run."
+    },
+    "destination": {
+      "title": "{{name}}: the latest backup failed on {{failing}} of {{total}} devices",
+      "link": "Open backup profiles to test the connection"
+    }
+  },
+  "fullRunReason": {
+    "no_prior_snapshot": "First backup for this device and destination",
+    "base_expired": "The previous backup had expired under retention",
+    "storage_identity_changed": "The backup destination changed",
+    "backup_type_mismatch": "The previous backup was a different type",
+    "base_job_not_completed": "No earlier backup finished successfully",
+    "base_retired": "The previous backup was removed by retention",
+    "base_retired_race": "The previous backup was removed by retention",
+    "base_deleted_race": "The previous backup was removed by retention",
+    "no_verified_base": "No earlier backup passed integrity verification",
+    "key_root_changed": "The destination folder (prefix) changed",
+    "base_key_root_unreadable": "The previous backup's storage location could not be read",
+    "invalid_destination_prefix": "The destination prefix is invalid",
+    "nothing_reused": "An earlier backup was available, but no unchanged files could be reused",
+    "unrecorded": "Reason not recorded (this backup ran before Breeze tracked it)"
+  },
+  "jobDataSummary": {
+    "uploadedAndReused": "{{uploaded}} uploaded · {{reused}} reused",
+    "processedBeforeStopped": "{{processed}} processed before it stopped",
+    "full": "Full",
+    "heading": "What this run stored",
+    "protected": "Protected",
+    "uploadedThisRun": "Uploaded this run",
+    "reusedFromEarlier": "Reused from earlier backups",
+    "backupType": "Backup type",
+    "incremental": "Incremental",
+    "fullWithReason": "Full — {{reason}}",
+    "explainer": "Only new or changed files are uploaded. Unchanged files are reused from earlier backups made by this device to the same destination.",
+    "learnMore": "How incremental backups work",
+    "resumedAt": "This run resumed an interrupted backup at {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "Retention cleanup is blocked by this snapshot's legal hold.",
+    "policyLegalHold": "Retention cleanup is blocked by a legal hold set in a policy that applies to this device. Releasing the hold on this snapshot alone does not lift it.",
+    "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
+    "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
+    "unknown": "Retention cleanup is currently blocked for this snapshot."
   }
 }

@@ -4,52 +4,112 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import HelperBrandingFields, {
+  cleanBranding,
+  readBranding,
+  validateBranding,
+  type BrandingField,
+  type BrandingValues,
+} from "./HelperBrandingFields";
+import HelperCustomLinks, {
+  cleanCustomLinks,
+  readCustomLinks,
+  validateCustomLinks,
+  type CustomLinkValue,
+} from "./HelperCustomLinks";
 type HelperSettings = {
   enabled: boolean;
-  /**
-   * Whether the tray icon is drawn at all. Independent of the menu-item
-   * toggles below — with this off, Breeze Assist still serves chat,
-   * remote-access consent and PAM dialogs, it just has no tray presence.
-   */
-  showTrayIcon: boolean;
   showOpenPortal: boolean;
   showDeviceInfo: boolean;
   showRequestSupport: boolean;
   portalUrl?: string;
   lifecycleMode?: "auto" | "always-on" | "on-demand";
+  // Lets technicians send messages to the person at the device (#8742).
+  // Preserve legacy allowUserReply values only when already stored.
+  endpointMessaging: { enabled: boolean; allowUserReply?: boolean };
+  // Runtime Helper branding (#7567): text and colours only; absent field = inherit.
+  branding?: BrandingValues;
+  // Assist (#13240): the assistant feature inside Assist (absent = on) and
+  // the tab Assist opens on (absent or unknown = Home).
+  assistantEnabled: boolean;
+  firstTab: AssistFirstTab;
+  // A one-time OS notice on each account's first start (#13240 W03); absent = off.
+  firstRunNotice: boolean;
+  // Extra links in the menu of the Assist icon (#13240 W03, #9849); absent = none.
+  customLinks?: CustomLinkValue[];
+};
+const ASSIST_FIRST_TABS = ["home", "assistant", "requests", "computer"] as const;
+type AssistFirstTab = (typeof ASSIST_FIRST_TABS)[number];
+const FIRST_TAB_LABELS: Record<AssistFirstTab, () => string> = {
+  home: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabHome"),
+  assistant: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabAssistant"),
+  requests: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabRequests"),
+  computer: () => i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabComputer"),
 };
 const defaults: HelperSettings = {
+  endpointMessaging: { enabled: false },
   enabled: false,
-  showTrayIcon: true,
   showOpenPortal: true,
   showDeviceInfo: true,
   showRequestSupport: true,
   portalUrl: "",
   lifecycleMode: "auto",
+  assistantEnabled: true,
+  firstTab: "home",
+  firstRunNotice: false,
 };
+// Inline settings as stored, minus keys that are no longer settings. A policy
+// saved before #8138 may carry `showTrayIcon`; dropping it here keeps it out
+// of every later save, where a pre-#8138 agent would still act on it.
+function storedSettings(raw: unknown): Partial<HelperSettings> {
+  const { showTrayIcon: _removed, ...rest } = (raw ?? {}) as Partial<HelperSettings> & {
+    showTrayIcon?: unknown;
+  };
+  if (rest.endpointMessaging !== undefined) {
+    rest.endpointMessaging = {
+      enabled: rest.endpointMessaging?.enabled === true,
+      ...(rest.endpointMessaging?.allowUserReply !== undefined && { allowUserReply: rest.endpointMessaging.allowUserReply }),
+    };
+  }
+  if (rest.branding !== undefined) rest.branding = readBranding(rest.branding);
+  if (rest.assistantEnabled !== undefined) rest.assistantEnabled = rest.assistantEnabled !== false;
+  if (rest.firstTab !== undefined && !ASSIST_FIRST_TABS.includes(rest.firstTab)) rest.firstTab = "home";
+  if (rest.firstRunNotice !== undefined) rest.firstRunNotice = rest.firstRunNotice === true;
+  if (rest.customLinks !== undefined) rest.customLinks = readCustomLinks(rest.customLinks);
+  return rest;
+}
 export default function HelperTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
+  // OD-11 (#10190): a helper policy being created deploys Breeze Assist by
+  // default (the API applies the same default on create). A stored link that
+  // does not decide `enabled` resolves to off on the server, so it shows off.
   const [settings, setSettings] = useState<HelperSettings>(() => ({
     ...defaults,
-    ...(effectiveLink?.inlineSettings as Partial<HelperSettings> | undefined),
+    enabled: !effectiveLink,
+    ...storedSettings(effectiveLink?.inlineSettings),
   }));
   useEffect(() => {
     const link = existingLink ?? parentLink;
-    if (link?.inlineSettings) {
+    if (link) {
+      // Also for a link with no settings (it decides nothing, so the server
+      // resolves it as off), which may arrive after the first render.
       setSettings((prev) => ({
         ...prev,
-        ...(link.inlineSettings as Partial<HelperSettings>),
+        enabled: false,
+        ...storedSettings(link.inlineSettings),
       }));
     }
   }, [existingLink, parentLink]);
@@ -57,11 +117,33 @@ export default function HelperTab({
     key: K,
     value: HelperSettings[K],
   ) => setSettings((prev) => ({ ...prev, [key]: value }));
-  const handleSave = async () => {
-    clearError();
+  const brandingErrors = validateBranding(settings.branding ?? {});
+  const brandingInvalid = Object.keys(brandingErrors).length > 0;
+  // Only an own override inherits from the parent policy; an inherited view
+  // already shows the parent's values as the values.
+  const inheritedBranding = existingLink ? readBranding(parentLink?.inlineSettings?.branding) : {};
+  const updateBranding = (field: BrandingField, value: string) =>
+    setSettings((prev) => ({ ...prev, branding: { ...prev.branding, [field]: value } }));
+  const customLinks = settings.customLinks ?? [];
+  const linkErrors = validateCustomLinks(customLinks);
+  const linksInvalid = Object.keys(linkErrors).length > 0;
+  const buildPayload = (): HelperSettings | null => {
+    if (brandingInvalid || linksInvalid) return null; // errors are already shown inline
     const payload: HelperSettings = { ...settings };
+    const links = cleanCustomLinks(customLinks);
+    if (links) payload.customLinks = links;
+    else delete payload.customLinks;
     if (!payload.portalUrl) delete payload.portalUrl;
     if (payload.lifecycleMode === "auto") delete payload.lifecycleMode;
+    const branding = cleanBranding(settings.branding ?? {});
+    if (Object.keys(branding).length > 0) payload.branding = branding;
+    else delete payload.branding;
+    return payload;
+  };
+  const handleSave = async () => {
+    clearError();
+    const payload = buildPayload();
+    if (!payload) return;
     const result = await save(existingLink?.id ?? null, {
       featureType: "helper",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
@@ -73,18 +155,6 @@ export default function HelperTab({
     if (!existingLink) return;
     const ok = await remove(existingLink.id);
     if (ok) onLinkChanged(null, "helper");
-  };
-  const handleOverride = async () => {
-    clearError();
-    const payload: HelperSettings = { ...settings };
-    if (!payload.portalUrl) delete payload.portalUrl;
-    if (payload.lifecycleMode === "auto") delete payload.lifecycleMode;
-    const result = await save(null, {
-      featureType: "helper",
-      featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: payload,
-    });
-    if (result) onLinkChanged(result, "helper");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
@@ -102,14 +172,9 @@ export default function HelperTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
       <div className="space-y-6">
         {/* Deploy toggle */}
@@ -128,11 +193,46 @@ export default function HelperTab({
           </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={settings.enabled}
+            aria-label={i18n.t(
+              "policies:configurationPolicies.featureTabs.helperTab.deployBreezeAssistToDevices",
+            )}
+            data-testid="helper-deploy"
             onClick={() => update("enabled", !settings.enabled)}
             className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.enabled ? "translate-x-5" : "translate-x-1"}`}
+            />
+          </button>
+        </div>
+
+        {/* Endpoint messaging: independent of the tray options below. */}
+        <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+          <div>
+            <p className="text-sm font-medium">
+              {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessaging")}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessagingHelp")}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.endpointMessaging.enabled}
+            data-testid="helper-endpoint-messaging"
+            onClick={() =>
+              update("endpointMessaging", {
+                ...settings.endpointMessaging,
+                enabled: !settings.endpointMessaging.enabled,
+              })
+            }
+            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.enabled ? "translate-x-5" : "translate-x-1"}`}
             />
           </button>
         </div>
@@ -167,34 +267,6 @@ export default function HelperTab({
             className={`space-y-4 ${settings.enabled ? "" : "pointer-events-none opacity-50"}`}
             aria-disabled={!settings.enabled}
           >
-            {/*
-              Tray icon visibility (#3202). Listed first because it gates
-              whether the menu below is reachable at all — the items stay
-              editable when it is off so a later re-show keeps the config.
-            */}
-            <label className="flex items-center gap-3 rounded-md border bg-background px-4 py-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.showTrayIcon}
-                disabled={!settings.enabled}
-                onChange={(e) => update("showTrayIcon", e.target.checked)}
-                data-testid="helper-show-tray-icon"
-                className="h-4 w-4 rounded border-border"
-              />
-              <div>
-                <p className="text-sm font-medium">
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.helperTab.systemTrayIcon",
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.helperTab.showsTheBreezeAssistIconInThe",
-                  )}
-                </p>
-              </div>
-            </label>
-
             {/* Open Portal */}
             <label className="flex items-center gap-3 rounded-md border bg-background px-4 py-3 cursor-pointer">
               <input
@@ -230,12 +302,12 @@ export default function HelperTab({
               <div>
                 <p className="text-sm font-medium">
                   {i18n.t(
-                    "policies:configurationPolicies.featureTabs.helperTab.deviceInfo",
+                    "policies:configurationPolicies.featureTabs.helperTab.computerTabSwitch",
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {i18n.t(
-                    "policies:configurationPolicies.featureTabs.helperTab.showsDeviceHostnameOSStatusAndLast",
+                    "policies:configurationPolicies.featureTabs.helperTab.computerTabSwitchHelp",
                   )}
                 </p>
               </div>
@@ -255,16 +327,100 @@ export default function HelperTab({
               <div>
                 <p className="text-sm font-medium">
                   {i18n.t(
-                    "policies:configurationPolicies.featureTabs.helperTab.requestSupport",
+                    "policies:configurationPolicies.featureTabs.helperTab.requestsSwitch",
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {i18n.t(
-                    "policies:configurationPolicies.featureTabs.helperTab.opensTheBreezeAssistChatWindowFor",
+                    "policies:configurationPolicies.featureTabs.helperTab.requestsSwitchHelp",
                   )}
                 </p>
               </div>
             </label>
+
+            {/* Assistant (#13240): the assistant feature only; Assist stays. */}
+            <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+              <div>
+                <p className="text-sm font-medium" id="helper-assistant-label">
+                  {i18n.t("policies:configurationPolicies.featureTabs.helperTab.assistantSwitch")}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {i18n.t("policies:configurationPolicies.featureTabs.helperTab.assistantSwitchHelp")}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.assistantEnabled}
+                aria-labelledby="helper-assistant-label"
+                disabled={!settings.enabled}
+                data-testid="helper-assistant-enabled"
+                onClick={() => update("assistantEnabled", !settings.assistantEnabled)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.assistantEnabled ? "translate-x-5" : "translate-x-1"}`}
+                />
+              </button>
+            </div>
+
+            {/* First-run notice (#13240 W03): once per account, never opens Assist. */}
+            <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+              <div>
+                <p className="text-sm font-medium" id="helper-first-run-notice-label">
+                  {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstRunNotice")}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstRunNoticeHelp")}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.firstRunNotice}
+                aria-labelledby="helper-first-run-notice-label"
+                disabled={!settings.enabled}
+                data-testid="helper-first-run-notice"
+                onClick={() => update("firstRunNotice", !settings.firstRunNotice)}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.firstRunNotice ? "translate-x-5" : "translate-x-1"}`}
+                />
+              </button>
+            </div>
+
+            {/* Tab that opens first (#13240): an unavailable tab opens Home. */}
+            <div>
+              <label htmlFor="helper-first-tab" className="text-sm font-medium">
+                {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTab")}
+              </label>
+              <select
+                id="helper-first-tab"
+                value={settings.firstTab}
+                disabled={!settings.enabled}
+                onChange={(e) => update("firstTab", e.target.value as AssistFirstTab)}
+                data-testid="helper-first-tab"
+                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                {ASSIST_FIRST_TABS.map((tab) => (
+                  <option key={tab} value={tab}>
+                    {FIRST_TAB_LABELS[tab]()}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstTabHelp")}
+              </p>
+            </div>
+
+            {/* Custom links (#9849): after Open portal in the tray menu. */}
+            <HelperCustomLinks
+              links={customLinks}
+              errors={linkErrors}
+              disabled={!settings.enabled}
+              onChange={(links) => update("customLinks", links)}
+            />
 
             {/* Portal URL */}
             <div>
@@ -333,6 +489,14 @@ export default function HelperTab({
             </div>
           </div>
         </div>
+
+        <HelperBrandingFields
+          values={settings.branding ?? {}}
+          inherited={inheritedBranding}
+          errors={brandingErrors}
+          disabled={!settings.enabled}
+          onChange={updateBranding}
+        />
       </div>
     </FeatureTabShell>
   );

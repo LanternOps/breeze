@@ -1,6 +1,8 @@
 import { randomBytes, createHash } from 'crypto';
-import { createRemoteJWKSet, jwtVerify, customFetch } from 'jose';
-import { safeFetch, SsrfBlockedError, isPrivateIp, isAlwaysBlockedIp } from './urlSafety';
+import { createRemoteJWKSet, jwtVerify, customFetch, errors as joseErrors } from 'jose';
+import { safeFetch, SsrfBlockedError, isPrivateIp, isAlwaysBlockedIp, type SafeFetchInit } from './urlSafety';
+import { callerSafeOutboundError } from './outboundFailureMessage';
+import type { SsoOidcPresetId } from '@breeze/shared';
 
 // ============================================
 // Types
@@ -123,6 +125,24 @@ export function buildAuthorizationUrl(params: AuthorizationUrlParams): string {
   return url.toString();
 }
 
+/**
+ * `safeFetch` to a provider endpoint. These messages reach the browser (the
+ * callback redirect) and the admin UI, so a transport failure is reported as
+ * `"<what> failed: <kind>"` with no address, port or library detail; the
+ * original error stays attached as `cause` for the server log. A policy
+ * refusal and `safeFetch`'s own fixed-text bound errors pass through as they are.
+ */
+async function providerFetch(what: string, url: string, init: SafeFetchInit): Promise<Response> {
+  try {
+    return await safeFetch(url, init);
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err;
+    const safe = callerSafeOutboundError(err);
+    if (safe === err) throw err;
+    throw new Error(`${what} failed: ${safe.message}`, { cause: err });
+  }
+}
+
 // ============================================
 // Token Exchange
 // ============================================
@@ -154,7 +174,7 @@ export async function exchangeCodeForTokens(params: TokenExchangeParams): Promis
     body.set('code_verifier', codeVerifier);
   }
 
-  const response = await safeFetch(config.tokenUrl, {
+  const response = await providerFetch('Token exchange', config.tokenUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -162,6 +182,7 @@ export async function exchangeCodeForTokens(params: TokenExchangeParams): Promis
     },
     body: body.toString(),
     timeoutMs: OIDC_FETCH_TIMEOUT_MS,
+    deadlineMs: OIDC_FETCH_DEADLINE_MS,
     maxBytes: OIDC_MAX_RESPONSE_BYTES,
     allowPrivateNetwork
   });
@@ -182,13 +203,14 @@ export async function getUserInfo(config: OIDCConfig, accessToken: string): Prom
   const allowPrivateNetwork = config.allowPrivateNetwork ?? false;
   assertSafeOidcEndpoint('userinfo_endpoint', config.userInfoUrl, allowPrivateNetwork);
 
-  const response = await safeFetch(config.userInfoUrl, {
+  const response = await providerFetch('User info fetch', config.userInfoUrl, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
       'Accept': 'application/json'
     },
     timeoutMs: OIDC_FETCH_TIMEOUT_MS,
+    deadlineMs: OIDC_FETCH_DEADLINE_MS,
     maxBytes: OIDC_MAX_RESPONSE_BYTES,
     allowPrivateNetwork
   });
@@ -217,7 +239,7 @@ export async function refreshAccessToken(config: OIDCConfig, refreshToken: strin
   body.set('client_secret', config.clientSecret);
   body.set('refresh_token', refreshToken);
 
-  const response = await safeFetch(config.tokenUrl, {
+  const response = await providerFetch('Token refresh', config.tokenUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -225,6 +247,7 @@ export async function refreshAccessToken(config: OIDCConfig, refreshToken: strin
     },
     body: body.toString(),
     timeoutMs: OIDC_FETCH_TIMEOUT_MS,
+    deadlineMs: OIDC_FETCH_DEADLINE_MS,
     maxBytes: OIDC_MAX_RESPONSE_BYTES,
     allowPrivateNetwork
   });
@@ -274,9 +297,11 @@ const IDP_MFA_AMR_VALUES: readonly string[] = ['mfa', 'phr'];
 /**
  * True when the IdP's id_token attests strong authentication — `amr` contains
  * one of `IDP_MFA_AMR_VALUES`. This is only trusted when the provider opts in
- * via `trustsIdpMfa`; an org that does not opt in always gets `mfa:false`
- * (fail-safe). Never used to satisfy the L4 step-up, which independently
- * re-verifies a Breeze-held factor.
+ * via `trustsIdpMfa`; an org that does not opt in never gets MFA credit from
+ * the assertion (fail-safe). A session can still be policy-admitted when the
+ * user holds no factor and policy does not require one (#11889), which does
+ * not depend on this. Never used to satisfy the L4 step-up, which
+ * independently re-verifies a Breeze-held factor.
  */
 export function idpAssertedMfa(claims: Pick<IDTokenClaims, 'amr'>): boolean {
   return Array.isArray(claims.amr) && claims.amr.some((v) => IDP_MFA_AMR_VALUES.includes(v));
@@ -392,7 +417,7 @@ function getIdTokenJwks(
       // safeFetch(urlStr, init) is signature-compatible with jose's
       // FetchImplementation: (url: string, options) => Promise<Response>.
       [customFetch]: (url: string, options: Record<string, unknown>) =>
-        safeFetch(url, {
+        providerFetch('JWKS fetch', url, {
           ...(options as object),
           timeoutMs: OIDC_JWKS_TIMEOUT_MS,
           maxBytes: OIDC_MAX_RESPONSE_BYTES, // unauthenticated route: cap the body
@@ -414,6 +439,114 @@ export function _resetIdTokenJwksCacheForTests(): void {
   idTokenJwksCache.clear();
 }
 
+export interface VerifyIdTokenOptions {
+  /**
+   * Seconds of leeway jose applies to `exp`/`nbf`. Omit for strict checking.
+   * Only the re-auth callback passes one (#8862): Entra answers `max_age=0`
+   * with an id_token whose `exp` is already in the past on arrival. Login and
+   * account-link verification stay strict.
+   */
+  clockToleranceSeconds?: number;
+  /** Callback mode, recorded in the failure log only. */
+  mode?: 'login' | 'link' | 'reauth' | 'test';
+}
+
+/**
+ * Coarse, non-PII class of an id_token verification failure. The SSO callback
+ * records it on the audit row so an operator can tell an IdP clock quirk
+ * (`timing`: exp/nbf/iat on a validly-signed token) from a validly-signed
+ * token whose other claims are wrong (`claims`: aud/iss/typ/missing claim —
+ * e.g. a token minted for another tenant or app), a misconfigured provider
+ * (`config`), an unreachable or keyless JWKS (`jwks`), a bad signature or
+ * malformed token (`signature`), and a nonce mismatch on a validly-signed
+ * token (`nonce`). `claims` and `nonce` are replay/injection signals.
+ */
+export type IdTokenVerifyFailureKind = 'config' | 'jwks' | 'signature' | 'timing' | 'claims' | 'nonce';
+
+const TIMING_CLAIMS: ReadonlySet<string> = new Set(['exp', 'nbf', 'iat']);
+
+/** Error thrown by verifyIdTokenSignature. Carries no token data and no `cause`. */
+export class IdTokenVerificationError extends Error {
+  readonly failureKind: IdTokenVerifyFailureKind;
+  constructor(message: string, failureKind: IdTokenVerifyFailureKind) {
+    super(message);
+    this.name = 'IdTokenVerificationError';
+    this.failureKind = failureKind;
+  }
+}
+
+function classifyJoseFailure(err: unknown): IdTokenVerifyFailureKind {
+  // jose validates claims only after the signature passes, so both kinds below
+  // mean a validly-signed token. JWTExpired and JWTClaimValidationFailed are
+  // sibling classes (both extend JOSEError), so each is matched explicitly.
+  if (err instanceof joseErrors.JWTExpired) return 'timing';
+  if (err instanceof joseErrors.JWTClaimValidationFailed) {
+    return TIMING_CLAIMS.has(err.claim) ? 'timing' : 'claims';
+  }
+  if (
+    err instanceof joseErrors.JWKSNoMatchingKey
+    || err instanceof joseErrors.JWKSMultipleMatchingKeys
+    || err instanceof joseErrors.JWKSTimeout
+    || err instanceof joseErrors.JWKSInvalid
+  ) {
+    return 'jwks';
+  }
+  // Every other JOSE error is about the token itself (bad signature, alg not
+  // allowed, malformed JWS/JWT). A non-JOSE error can only come from the key
+  // resolver: the JWKS transport (network, SSRF block, held-DB tripwire).
+  return err instanceof joseErrors.JOSEError ? 'signature' : 'jwks';
+}
+
+/** A finite number from a decoded claim, else undefined. Never logs free text. */
+function numericClaim(payload: unknown, key: string): number | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const value = (payload as Record<string, unknown>)[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** A short string property (code/name) or undefined. */
+function stringProp(value: unknown, key: string): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const prop = (value as Record<string, unknown>)[key];
+  return typeof prop === 'string' ? prop : undefined;
+}
+
+/**
+ * #8862: a verify failure used to leave nothing but the error string, so an
+ * IdP issuing already-expired tokens was indistinguishable from host clock
+ * drift. Log the timing claims next to our own clock. Only the numeric
+ * iat/nbf/exp/auth_time are read from the payload — never the token, its
+ * signature, or identity claims (sub, email, name, nonce). For a non-claim
+ * failure (JWKS transport), the error name/code and its cause's code are
+ * logged instead; those carry no token data.
+ */
+function logIdTokenVerifyFailure(
+  err: unknown,
+  failureKind: IdTokenVerifyFailureKind,
+  mode: string,
+  clockToleranceSeconds: number | undefined,
+): void {
+  const claimFailure = failureKind === 'timing' || failureKind === 'claims'
+    ? (err as InstanceType<typeof joseErrors.JWTClaimValidationFailed>)
+    : undefined;
+  console.warn('[sso] id_token verification failed', {
+    mode,
+    failureKind,
+    code: stringProp(err, 'code') ?? 'unknown',
+    name: stringProp(err, 'name'),
+    // Never read `cause` from a claim failure: jose puts the payload there.
+    causeCode: claimFailure ? undefined : stringProp((err as { cause?: unknown } | null)?.cause, 'code'),
+    claim: claimFailure?.claim,
+    reason: claimFailure?.reason,
+    iat: numericClaim(claimFailure?.payload, 'iat'),
+    nbf: numericClaim(claimFailure?.payload, 'nbf'),
+    exp: numericClaim(claimFailure?.payload, 'exp'),
+    auth_time: numericClaim(claimFailure?.payload, 'auth_time'),
+    now: Math.floor(Date.now() / 1000),
+    clockToleranceSeconds: clockToleranceSeconds ?? 0,
+  });
+}
+
 /**
  * Cryptographically verify an OIDC id_token: signature against the provider's
  * JWKS plus issuer/audience/expiry/nonce. This is the hardened path — the IdP's
@@ -427,17 +560,26 @@ export function _resetIdTokenJwksCacheForTests(): void {
 export async function verifyIdTokenSignature(
   idToken: string,
   config: OIDCConfig,
-  nonce: string
+  nonce: string,
+  options: VerifyIdTokenOptions = {}
 ): Promise<IDTokenClaims> {
+  const { clockToleranceSeconds, mode = 'unspecified' } = options;
   if (!config.jwksUrl) {
-    throw new Error('Cannot verify ID token signature: provider has no JWKS URL configured');
+    throw new IdTokenVerificationError(
+      'Cannot verify ID token signature: provider has no JWKS URL configured',
+      'config',
+    );
   }
 
   const allowPrivateNetwork = config.allowPrivateNetwork ?? false;
   // Reject the URL before jose ever constructs a key set for it (SR2-13). The
   // customFetch injection below covers every actual request, including jose's
   // internal refreshes; this is the cheap up-front rejection.
-  assertSafeOidcEndpoint('jwks_uri', config.jwksUrl, allowPrivateNetwork);
+  try {
+    assertSafeOidcEndpoint('jwks_uri', config.jwksUrl, allowPrivateNetwork);
+  } catch (err) {
+    throw new IdTokenVerificationError((err as Error).message, 'config');
+  }
 
   const jwks = getIdTokenJwks(config.jwksUrl, allowPrivateNetwork);
 
@@ -449,15 +591,31 @@ export async function verifyIdTokenSignature(
       // Restrict to asymmetric algorithms; never accept `none` or HMAC, which
       // would let a token forged with a known/empty key pass verification.
       algorithms: ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'PS256'],
+      // Only applies to the time-based claims (exp/nbf). Undefined = strict.
+      ...(clockToleranceSeconds !== undefined ? { clockTolerance: clockToleranceSeconds } : {}),
     });
     payload = result.payload as unknown as IDTokenClaims;
   } catch (err) {
-    throw new Error(`ID token signature verification failed: ${(err as Error).message}`);
+    const failureKind = classifyJoseFailure(err);
+    logIdTokenVerifyFailure(err, failureKind, mode, clockToleranceSeconds);
+    // Deliberately no `cause`: the jose error carries the decoded payload
+    // (email, sub, name), and the callback hands this error to Sentry.
+    throw new IdTokenVerificationError(
+      `ID token signature verification failed: ${(err as Error).message}`,
+      failureKind,
+    );
   }
 
   // jose already enforced iss/aud/exp; nonce is OIDC-specific and checked here.
+  // A mismatch on a validly-signed token is a replay/injection signal, so it is
+  // logged too (mode only, never either nonce value).
   if (payload.nonce !== nonce) {
-    throw new Error('Invalid nonce');
+    console.warn('[sso] id_token verification failed', {
+      mode,
+      failureKind: 'nonce',
+      now: Math.floor(Date.now() / 1000),
+    });
+    throw new IdTokenVerificationError('Invalid nonce', 'nonce');
   }
 
   return payload;
@@ -557,8 +715,16 @@ export function isInternalUrl(urlStr: string, allowPrivateNetwork = false): bool
   return allowPrivateNetwork ? isAlwaysBlockedIp(hostname) : isPrivateIp(hostname);
 }
 
-/** Wall-clock cap for provider-controlled OIDC fetches. None was set before (SR2-14). */
+/** Inactivity cap for provider-controlled OIDC fetches. None was set before (SR2-14). */
 export const OIDC_FETCH_TIMEOUT_MS = 10_000;
+/**
+ * Total deadline for each discovery, token and userinfo call: resolution,
+ * connect, headers and body, from the start of the call. `OIDC_FETCH_TIMEOUT_MS`
+ * only ends a call that goes quiet; a body that keeps arriving resets it. Expires
+ * as `ResponseDeadlineError`, which the callers handle like any other failed call.
+ * The JWKS fetch is bounded separately, by jose's own 5 s signal.
+ */
+export const OIDC_FETCH_DEADLINE_MS = 30_000;
 /** JWKS cap — matches jose's own default so a healthy IdP sees no change. */
 export const OIDC_JWKS_TIMEOUT_MS = 5_000;
 /**
@@ -631,11 +797,14 @@ export async function discoverOIDCConfig(
 
   let response: Response;
   try {
-    response = await safeFetch(wellKnownUrl, {
+    // A transport failure arrives as "OIDC discovery failed: <kind>" (see
+    // `providerFetch`); every route relays this function's messages.
+    response = await providerFetch('OIDC discovery', wellKnownUrl, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
       allowPrivateNetwork,
       timeoutMs: OIDC_FETCH_TIMEOUT_MS,
+      deadlineMs: OIDC_FETCH_DEADLINE_MS,
       maxBytes: OIDC_MAX_RESPONSE_BYTES
     });
   } catch (err) {
@@ -738,7 +907,9 @@ export interface ProviderPreset {
   attributeMapping: AttributeMapping;
 }
 
-export const PROVIDER_PRESETS: Record<string, ProviderPreset> = {
+// Keyed by the shared SSO_OIDC_PRESET_IDS tuple (#9601) so this table, the
+// create route's `preset` validation and the web dropdown cannot drift apart.
+export const PROVIDER_PRESETS: Record<SsoOidcPresetId, ProviderPreset> = {
   'azure-ad': {
     name: 'Microsoft Azure AD',
     type: 'oidc',
@@ -791,424 +962,4 @@ export const PROVIDER_PRESETS: Record<string, ProviderPreset> = {
       lastName: 'family_name'
     }
   }
-};
-
-// ============================================
-// SAML 2.0 Types
-// ============================================
-
-export interface SAMLConfig {
-  entityId: string;
-  ssoUrl: string;
-  sloUrl?: string;
-  certificate: string;
-  signatureAlgorithm?: 'sha256' | 'sha512';
-  digestAlgorithm?: 'sha256' | 'sha512';
-  wantAssertionsSigned?: boolean;
-  wantResponseSigned?: boolean;
-}
-
-export interface SAMLServiceProviderConfig {
-  entityId: string;
-  acsUrl: string;
-  sloUrl?: string;
-  nameIdFormat: 'emailAddress' | 'persistent' | 'transient' | 'unspecified';
-  signRequests?: boolean;
-  privateKey?: string;
-  certificate?: string;
-}
-
-export interface SAMLAssertion {
-  nameId: string;
-  nameIdFormat: string;
-  sessionIndex?: string;
-  attributes: Record<string, string | string[]>;
-  conditions?: {
-    notBefore?: string;
-    notOnOrAfter?: string;
-    audience?: string;
-  };
-}
-
-export interface SAMLResponse {
-  id: string;
-  inResponseTo?: string;
-  issuer: string;
-  status: 'success' | 'error';
-  statusCode?: string;
-  statusMessage?: string;
-  assertion?: SAMLAssertion;
-}
-
-// ============================================
-// SAML Service Provider Metadata
-// ============================================
-
-export interface SPMetadataParams {
-  entityId: string;
-  acsUrl: string;
-  sloUrl?: string;
-  certificate?: string;
-  nameIdFormat?: string;
-  orgName?: string;
-  orgDisplayName?: string;
-  orgUrl?: string;
-  contactEmail?: string;
-}
-
-export function generateSPMetadata(params: SPMetadataParams): string {
-  const {
-    entityId,
-    acsUrl,
-    sloUrl,
-    certificate,
-    nameIdFormat = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
-    orgName = 'Breeze RMM',
-    orgDisplayName = 'Breeze RMM',
-    orgUrl = 'https://breeze.io',
-    contactEmail = 'support@breeze.io'
-  } = params;
-
-  const cleanCert = certificate
-    ? certificate.replace(/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\n/g, '')
-    : '';
-
-  const keyDescriptor = certificate
-    ? `
-    <md:KeyDescriptor use="signing">
-      <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-        <ds:X509Data>
-          <ds:X509Certificate>${cleanCert}</ds:X509Certificate>
-        </ds:X509Data>
-      </ds:KeyInfo>
-    </md:KeyDescriptor>
-    <md:KeyDescriptor use="encryption">
-      <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-        <ds:X509Data>
-          <ds:X509Certificate>${cleanCert}</ds:X509Certificate>
-        </ds:X509Data>
-      </ds:KeyInfo>
-    </md:KeyDescriptor>`
-    : '';
-
-  const sloService = sloUrl
-    ? `
-    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${sloUrl}"/>
-    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="${sloUrl}"/>`
-    : '';
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="${entityId}">
-  <md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
-    ${keyDescriptor}${sloService}
-    <md:NameIDFormat>${nameIdFormat}</md:NameIDFormat>
-    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${acsUrl}" index="0" isDefault="true"/>
-  </md:SPSSODescriptor>
-  <md:Organization>
-    <md:OrganizationName xml:lang="en">${orgName}</md:OrganizationName>
-    <md:OrganizationDisplayName xml:lang="en">${orgDisplayName}</md:OrganizationDisplayName>
-    <md:OrganizationURL xml:lang="en">${orgUrl}</md:OrganizationURL>
-  </md:Organization>
-  <md:ContactPerson contactType="technical">
-    <md:EmailAddress>${contactEmail}</md:EmailAddress>
-  </md:ContactPerson>
-</md:EntityDescriptor>`;
-}
-
-// ============================================
-// SAML Authentication Request
-// ============================================
-
-export interface SAMLAuthnRequestParams {
-  id: string;
-  issuer: string;
-  destination: string;
-  acsUrl: string;
-  nameIdFormat?: string;
-  forceAuthn?: boolean;
-}
-
-export function buildSAMLAuthnRequest(params: SAMLAuthnRequestParams): string {
-  const {
-    id,
-    issuer,
-    destination,
-    acsUrl,
-    nameIdFormat = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
-    forceAuthn = false
-  } = params;
-
-  const issueInstant = new Date().toISOString();
-  const forceAuthnAttr = forceAuthn ? ' ForceAuthn="true"' : '';
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
-                    xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
-                    ID="${id}"
-                    Version="2.0"
-                    IssueInstant="${issueInstant}"
-                    Destination="${destination}"
-                    AssertionConsumerServiceURL="${acsUrl}"
-                    ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"${forceAuthnAttr}>
-  <saml:Issuer>${issuer}</saml:Issuer>
-  <samlp:NameIDPolicy Format="${nameIdFormat}" AllowCreate="true"/>
-</samlp:AuthnRequest>`;
-}
-
-export function generateSAMLRequestId(): string {
-  return '_' + randomBytes(16).toString('hex');
-}
-
-export function encodeSAMLRequest(xml: string): string {
-  return Buffer.from(xml, 'utf-8').toString('base64');
-}
-
-export function buildSAMLRedirectUrl(
-  ssoUrl: string,
-  samlRequest: string,
-  relayState?: string
-): string {
-  const url = new URL(ssoUrl);
-  url.searchParams.set('SAMLRequest', encodeSAMLRequest(samlRequest));
-  if (relayState) {
-    url.searchParams.set('RelayState', relayState);
-  }
-  return url.toString();
-}
-
-// ============================================
-// SAML Response Parsing (Basic)
-// ============================================
-
-export function decodeSAMLResponse(encodedResponse: string): string {
-  return Buffer.from(encodedResponse, 'base64').toString('utf-8');
-}
-
-export interface ParsedSAMLResponse {
-  success: boolean;
-  issuer?: string;
-  nameId?: string;
-  nameIdFormat?: string;
-  sessionIndex?: string;
-  attributes: Record<string, string>;
-  error?: string;
-}
-
-export function parseSAMLResponse(xml: string): ParsedSAMLResponse {
-  const result: ParsedSAMLResponse = {
-    success: false,
-    attributes: {}
-  };
-
-  // Check for success status
-  const statusMatch = xml.match(/<samlp:StatusCode[^>]*Value="([^"]+)"/);
-  if (statusMatch) {
-    result.success = statusMatch[1] === 'urn:oasis:names:tc:SAML:2.0:status:Success';
-  }
-
-  if (!result.success) {
-    const messageMatch = xml.match(/<samlp:StatusMessage>([^<]+)<\/samlp:StatusMessage>/);
-    result.error = messageMatch ? messageMatch[1] : 'SAML authentication failed';
-    return result;
-  }
-
-  // Extract Issuer
-  const issuerMatch = xml.match(/<(?:saml:)?Issuer[^>]*>([^<]+)<\/(?:saml:)?Issuer>/);
-  if (issuerMatch) {
-    result.issuer = issuerMatch[1];
-  }
-
-  // Extract NameID
-  const nameIdMatch = xml.match(/<(?:saml:)?NameID[^>]*Format="([^"]*)"[^>]*>([^<]+)<\/(?:saml:)?NameID>/);
-  if (nameIdMatch) {
-    result.nameIdFormat = nameIdMatch[1];
-    result.nameId = nameIdMatch[2];
-  } else {
-    const simpleNameIdMatch = xml.match(/<(?:saml:)?NameID[^>]*>([^<]+)<\/(?:saml:)?NameID>/);
-    if (simpleNameIdMatch) {
-      result.nameId = simpleNameIdMatch[1];
-    }
-  }
-
-  // Extract SessionIndex
-  const sessionMatch = xml.match(/SessionIndex="([^"]+)"/);
-  if (sessionMatch) {
-    result.sessionIndex = sessionMatch[1];
-  }
-
-  // Extract Attributes
-  const attributeRegex = /<(?:saml:)?Attribute[^>]*Name="([^"]+)"[^>]*>[\s\S]*?<(?:saml:)?AttributeValue[^>]*>([^<]*)<\/(?:saml:)?AttributeValue>/g;
-  let match;
-  while ((match = attributeRegex.exec(xml)) !== null) {
-    const name = match[1];
-    const value = match[2];
-    if (name && value !== undefined) {
-      const simpleName = mapSAMLAttributeName(name);
-      result.attributes[simpleName] = value;
-    }
-  }
-
-  return result;
-}
-
-function mapSAMLAttributeName(uri: string): string {
-  const mappings: Record<string, string> = {
-    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress': 'email',
-    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name': 'name',
-    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname': 'firstName',
-    'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname': 'lastName',
-    'http://schemas.microsoft.com/ws/2008/06/identity/claims/groups': 'groups',
-    'http://schemas.xmlsoap.org/claims/Group': 'groups',
-    'urn:oid:0.9.2342.19200300.100.1.3': 'email',
-    'urn:oid:2.5.4.42': 'firstName',
-    'urn:oid:2.5.4.4': 'lastName',
-    'urn:oid:2.16.840.1.113730.3.1.241': 'name',
-    'email': 'email',
-    'firstName': 'firstName',
-    'lastName': 'lastName',
-    'displayName': 'name',
-    'name': 'name'
-  };
-
-  return mappings[uri] || uri.split('/').pop() || uri;
-}
-
-// ============================================
-// SAML User Extraction
-// ============================================
-
-export function extractSAMLUserInfo(
-  response: ParsedSAMLResponse,
-  mapping: AttributeMapping
-): MappedUserAttributes {
-  const getValue = (key: string): string | undefined => {
-    return response.attributes[key] || response.attributes[mapping[key as keyof AttributeMapping] as string];
-  };
-
-  let email = getValue(mapping.email);
-  if (!email && response.nameId && response.nameId.includes('@')) {
-    email = response.nameId;
-  }
-
-  if (!email) {
-    throw new Error('Email attribute not found in SAML response');
-  }
-
-  let name = getValue(mapping.name);
-  if (!name && mapping.firstName && mapping.lastName) {
-    const firstName = getValue(mapping.firstName);
-    const lastName = getValue(mapping.lastName);
-    if (firstName && lastName) {
-      name = `${firstName} ${lastName}`;
-    }
-  }
-  if (!name) {
-    name = email.split('@')[0] || email;
-  }
-
-  const result: MappedUserAttributes = { email, name };
-
-  if (mapping.firstName) {
-    result.firstName = getValue(mapping.firstName);
-  }
-  if (mapping.lastName) {
-    result.lastName = getValue(mapping.lastName);
-  }
-  if (mapping.groups) {
-    const groups = response.attributes[mapping.groups];
-    if (groups) {
-      result.groups = Array.isArray(groups) ? groups : [groups];
-    }
-  }
-
-  return result;
-}
-
-// ============================================
-// SAML Provider Presets
-// ============================================
-
-export interface SAMLProviderPreset {
-  name: string;
-  type: 'saml';
-  metadataUrlTemplate?: string;
-  ssoUrlTemplate?: string;
-  certificateInstructions: string;
-  attributeMapping: AttributeMapping;
-}
-
-export const SAML_PROVIDER_PRESETS: Record<string, SAMLProviderPreset> = {
-  'azure-ad-saml': {
-    name: 'Microsoft Azure AD (SAML)',
-    type: 'saml',
-    metadataUrlTemplate: 'https://login.microsoftonline.com/{tenant}/federationmetadata/2007-06/federationmetadata.xml',
-    ssoUrlTemplate: 'https://login.microsoftonline.com/{tenant}/saml2',
-    certificateInstructions: 'Download from Azure Portal > Enterprise Applications > Your App > SAML Signing Certificate',
-    attributeMapping: {
-      email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
-      name: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
-      firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
-      lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
-      groups: 'http://schemas.microsoft.com/ws/2008/06/identity/claims/groups'
-    }
-  },
-  'okta-saml': {
-    name: 'Okta (SAML)',
-    type: 'saml',
-    metadataUrlTemplate: 'https://{domain}.okta.com/app/{appId}/sso/saml/metadata',
-    ssoUrlTemplate: 'https://{domain}.okta.com/app/{appId}/sso/saml',
-    certificateInstructions: 'Download from Okta Admin > Applications > Your App > Sign On > SAML Signing Certificates',
-    attributeMapping: {
-      email: 'email',
-      name: 'name',
-      firstName: 'firstName',
-      lastName: 'lastName',
-      groups: 'groups'
-    }
-  },
-  'onelogin-saml': {
-    name: 'OneLogin (SAML)',
-    type: 'saml',
-    metadataUrlTemplate: 'https://{domain}.onelogin.com/saml/metadata/{appId}',
-    ssoUrlTemplate: 'https://{domain}.onelogin.com/trust/saml2/http-post/sso/{appId}',
-    certificateInstructions: 'Download from OneLogin Admin > Applications > Your App > SSO > X.509 Certificate',
-    attributeMapping: {
-      email: 'User.email',
-      name: 'User.FirstName',
-      firstName: 'User.FirstName',
-      lastName: 'User.LastName'
-    }
-  },
-  'adfs-saml': {
-    name: 'Active Directory Federation Services (ADFS)',
-    type: 'saml',
-    metadataUrlTemplate: 'https://{adfs-server}/FederationMetadata/2007-06/FederationMetadata.xml',
-    ssoUrlTemplate: 'https://{adfs-server}/adfs/ls',
-    certificateInstructions: 'Export from ADFS Management Console > Service > Certificates > Token-signing',
-    attributeMapping: {
-      email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
-      name: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
-      firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
-      lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
-      groups: 'http://schemas.xmlsoap.org/claims/Group'
-    }
-  },
-  'google-saml': {
-    name: 'Google Workspace (SAML)',
-    type: 'saml',
-    ssoUrlTemplate: 'https://accounts.google.com/o/saml2/idp?idpid={idpId}',
-    certificateInstructions: 'Download from Google Admin > Apps > Web and mobile apps > Your App > Download certificate',
-    attributeMapping: {
-      email: 'email',
-      name: 'name',
-      firstName: 'first_name',
-      lastName: 'last_name'
-    }
-  }
-};
-
-// Combined presets for UI
-export const ALL_SSO_PRESETS = {
-  ...PROVIDER_PRESETS,
-  ...SAML_PROVIDER_PRESETS
 };

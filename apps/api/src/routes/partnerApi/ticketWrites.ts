@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   assignTicketSchema,
@@ -13,13 +13,14 @@ import {
 } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { db } from '../../db';
-import { ticketComments } from '../../db/schema';
+import { alerts, ticketComments } from '../../db/schema';
 import { requirePartnerApiScope, type PartnerApiPrincipalContext } from '../../middleware/partnerApiAuth';
 import {
   addTicketComment,
   assignTicket,
   changeTicketStatus,
   createTicket,
+  linkAlertToTicket,
   TicketServiceError,
   updateTicketFields,
   type TicketActor,
@@ -39,6 +40,7 @@ import {
   linkIdempotencyResource,
   requestFingerprint,
   validateIdempotencyHeader,
+  type IdempotencyReplay,
   type PartnerApiIdempotencyRoute,
 } from './idempotency';
 import { partnerTicketCommentWriteResponseSchema, partnerTicketWriteResponseSchema } from './schemas';
@@ -105,14 +107,19 @@ export const partnerCreateTicketSchema = createTicketBaseSchema
   .extend({
     subject: text(255).trim().min(1),
     description: text(50_000).optional(),
+    alertId: z.string().guid().optional(),
     externalTicketId: externalTicketIdSchema.optional(),
     externalTicketUrl: externalTicketUrlSchema.optional(),
   })
   .strict();
 
-/** Update: never the portal login nor the SLA targets (a human, MFA-gated decision). */
+/**
+ * Update: never the portal login nor the SLA targets (a human, MFA-gated
+ * decision), nor the ticket budget (#4617 — the customer's spend ceiling is a
+ * staff decision, set in the staff UI).
+ */
 export const partnerUpdateTicketSchema = updateTicketSchema
-  .omit({ submittedBy: true, responseSlaMinutes: true, resolutionSlaMinutes: true })
+  .omit({ submittedBy: true, responseSlaMinutes: true, resolutionSlaMinutes: true, budgetMinutes: true, budgetAmount: true })
   .extend({
     subject: text(255).trim().min(1).optional(),
     description: text(50_000).optional(),
@@ -183,16 +190,10 @@ function notFound(c: Json): Response {
 const IDEMPOTENCY_CODES = {
   invalid: 'partner_tickets_invalid_idempotency_key',
   reused: 'partner_tickets_idempotency_key_reused',
-  inFlight: 'partner_tickets_idempotency_in_flight',
 } as const;
 
-function idempotencyFailure(c: Json, kind: 'mismatch' | 'raced'): Response {
-  switch (kind) {
-    case 'mismatch':
-      return c.json({ error: 'X-Idempotency-Key was already used with a different request.', code: IDEMPOTENCY_CODES.reused }, 409);
-    case 'raced':
-      return c.json({ error: 'A concurrent request holds this X-Idempotency-Key; retry.', code: IDEMPOTENCY_CODES.inFlight }, 409);
-  }
+function idempotencyKeyReused(c: Json): Response {
+  return c.json({ error: 'X-Idempotency-Key was already used with a different request.', code: IDEMPOTENCY_CODES.reused }, 409);
 }
 
 type TicketWithRef = { row: TicketRow; ref: TicketExternalRef | null };
@@ -249,18 +250,34 @@ async function withIdempotency<T>(
   fingerprint: string,
   load: (resourceId: string) => Promise<T | null>,
   create: () => Promise<{ id: string; ticketId: string; value: T }>,
-): Promise<{ kind: 'created' | 'replay'; value: T } | { kind: 'mismatch' | 'raced' | 'gone' }> {
+): Promise<{ kind: 'created' | 'replay'; value: T } | { kind: 'mismatch' | 'gone' }> {
   if (!key) return { kind: 'created', value: (await create()).value };
-  const replay = await findIdempotencyReplay(principal, route, key, fingerprint);
-  if (replay.kind === 'mismatch') return { kind: 'mismatch' };
-  if (replay.kind === 'replay') {
+  const answerFrom = async (
+    found: Exclude<IdempotencyReplay, { kind: 'none' }>,
+  ): Promise<{ kind: 'replay'; value: T } | { kind: 'mismatch' | 'gone' }> => {
+    if (found.kind === 'mismatch') return { kind: 'mismatch' };
     // Re-read through the partner-bound lookup: the resource may have been
     // soft-deleted or moved out of the principal's set since it was created.
-    const value = await load(replay.resourceId);
+    const value = await load(found.resourceId);
     return value === null ? { kind: 'gone' } : { kind: 'replay', value };
-  }
+  };
+  const replay = await findIdempotencyReplay(principal, route, key, fingerprint);
+  if (replay.kind !== 'none') return answerFrom(replay);
   const claim = await claimIdempotency({ principal, orgId: target.orgId, ticketId: target.ticketId, route, key, fingerprint });
-  if (!claim) return { kind: 'raced' };
+  if (!claim) {
+    // The key is taken. ON CONFLICT DO NOTHING waits for a concurrent holder
+    // to finish, so the holder has committed by now, and this READ COMMITTED
+    // read sees it: answer the retry from it directly.
+    const holder = await findIdempotencyReplay(principal, route, key, fingerprint);
+    if (holder.kind !== 'none') return answerFrom(holder);
+    // Still invisible: RLS hides the holder because its ticket has left this
+    // principal's organizations, and no retry can change that. Say what is
+    // true rather than "in flight" until retention reaps the row (#8235
+    // review). A create retry is asking for that ticket: 404, like a replay
+    // whose ticket moved out. A comment was authorized against an accessible
+    // path ticket, so a hidden holder guards ANOTHER ticket: the key was reused.
+    return { kind: target.ticketId ? 'mismatch' : 'gone' };
+  }
   const created = await create();
   await linkIdempotencyResource(claim.id, created.id, target.ticketId ? undefined : created.ticketId);
   return { kind: 'created', value: created.value };
@@ -272,7 +289,7 @@ partnerTicketWriteRoutes.post(
   zValidator('json', partnerCreateTicketSchema),
   async (c) => {
     const principal = c.get('partnerApiPrincipal');
-    const { externalTicketId, externalTicketUrl, ...input } = c.req.valid('json');
+    const { externalTicketId, externalTicketUrl, alertId, ...input } = c.req.valid('json');
     if (!principal.accessibleOrgIds.includes(input.orgId)) return orgDenied(c);
     const header = validateIdempotencyHeader(c, IDEMPOTENCY_CODES.invalid);
     if (!header.ok) return header.response;
@@ -286,7 +303,17 @@ partnerTicketWriteRoutes.post(
           return row ? { row, ref: await refFor(principal, resourceId) } : null;
         },
         async () => {
-          const ticket = await createTicket({ ...input, source: 'api' }, actorFrom(principal));
+          if (alertId) {
+            const [alert] = await db.select({ id: alerts.id, orgId: alerts.orgId }).from(alerts)
+              .where(and(eq(alerts.id, alertId), inArray(alerts.orgId, principal.accessibleOrgIds)))
+              .limit(1);
+            if (!alert) throw new TicketServiceError('Alert not found.', 404, 'partner_alert_not_found');
+            if (alert.orgId !== input.orgId) throw new TicketServiceError(
+              'Alert and ticket must belong to the same organization.', 422, 'partner_ticket_alert_org_mismatch',
+            );
+          }
+          const ticket = await createTicket({ ...input, source: 'api', deviceLinkSource: 'api' }, actorFrom(principal));
+          if (alertId) await linkAlertToTicket(ticket.id, alertId, actorFrom(principal), 'created_from');
           // Same transaction as the create: a 409 on the external id rolls
           // the ticket back too, so a conflict never leaves a duplicate.
           const ref = externalTicketId
@@ -304,7 +331,7 @@ partnerTicketWriteRoutes.post(
       if (outcome.kind === 'created') return ticketResponse(c, outcome.value, 201);
       if (outcome.kind === 'replay') return ticketResponse(c, outcome.value, 200, true);
       if (outcome.kind === 'gone') return notFound(c);
-      return idempotencyFailure(c, outcome.kind);
+      return idempotencyKeyReused(c);
     } catch (err) {
       return handleTicketError(c, err);
     }
@@ -330,7 +357,7 @@ partnerTicketWriteRoutes.patch(
         const found = await getPartnerTicketOr404(principal, id);
         if (!found) return 'not_found';
         const row = hasFields
-          ? ticketRowFromRecord(requireRow(await updateTicketFields(id, fields, actorFrom(principal))))
+          ? ticketRowFromRecord(requireRow(await updateTicketFields(id, fields, actorFrom(principal), undefined, { deviceLinkSource: 'api' })))
           : found;
         const existing = await refFor(principal, id);
         if (externalTicketId === null) {
@@ -441,10 +468,14 @@ partnerTicketWriteRoutes.post(
         const outcome = await withIdempotency(
           principal, route, header.key, { orgId, ticketId: id }, fingerprint,
           async (resourceId) => {
+            // Resolved by comment id: a merge re-points the comment to the
+            // survivor, so the stored claim's path ticket no longer owns it.
             const [row] = await db.select().from(ticketComments).where(eq(ticketComments.id, resourceId)).limit(1);
-            if (row && row.ticketId !== id) {
-              // The claim is bound to the path ticket and the fingerprint
-              // includes it: a linked comment on another ticket is corrupt state.
+            if (row && row.ticketId !== id && row.ticketId !== found.mergedIntoTicketId) {
+              // A path ticket's claim is bound to it and the fingerprint
+              // includes it: a linked comment on another ticket is corrupt
+              // state. The one legitimate exception is a merge tombstone's
+              // comment, moved to its survivor (one hop: merge compresses paths).
               throw new Error(`partner API idempotency claim for ticket ${id} names a comment of ticket ${row.ticketId}`);
             }
             return row ?? null;
@@ -461,7 +492,7 @@ partnerTicketWriteRoutes.post(
       if (outcome.kind === 'created') return commentResponse(c, outcome.value, orgId, 201);
       if (outcome.kind === 'replay') return commentResponse(c, outcome.value, orgId, 200, true);
       if (outcome.kind === 'gone') return notFound(c);
-      return idempotencyFailure(c, outcome.kind);
+      return idempotencyKeyReused(c);
     } catch (err) {
       return handleTicketError(c, err);
     }

@@ -32,10 +32,20 @@ interface FakeDelegationRow {
   activatedAt: Date | null;
 }
 
-const dbState: { rows: FakeRow[]; delegations: FakeDelegationRow[]; contextsOpened: number } = {
+const dbState: {
+  rows: FakeRow[];
+  delegations: FakeDelegationRow[];
+  contextsOpened: number;
+  /** Scope of the context the caller already holds; undefined = none (#11812). */
+  ambientScope: 'system' | 'partner' | 'organization' | undefined;
+  /** runOutsideDbContext calls, i.e. reads that left the ambient context. */
+  escapes: number;
+} = {
   rows: [],
   delegations: [],
   contextsOpened: 0,
+  ambientScope: undefined,
+  escapes: 0,
 };
 
 vi.mock('../db', () => {
@@ -51,7 +61,14 @@ vi.mock('../db', () => {
     },
     // The #8053 cached readers consult these (no ambient context in tests).
     hasDbAccessContext: () => false,
+    getCurrentDbAccessContext: () =>
+      dbState.ambientScope ? { scope: dbState.ambientScope } : undefined,
+    runOutsideDbContext: <T>(fn: () => T): T => {
+      dbState.escapes += 1;
+      return fn();
+    },
     runAfterDbContextExit: (_label: string, work: () => unknown) => { work(); },
+    runAfterDbContextCommit: (_label: string, work: () => unknown) => { work(); },
     db: {
       select: () => ({
         from: (table: unknown) => ({
@@ -128,8 +145,11 @@ import {
   MANIFEST_TRUST_CACHE_TTL_MS,
   signManifestKeyDelegation,
   verifyManifestKeyDelegation,
+  invalidateManifestTrustCaches,
+  notifyTrustCachesChanged,
 } from './manifestSigning';
 import { __resetHotPathCachesForTests } from './hotPathCache';
+import { ClusterCacheBus, __setClusterCacheBusForTests } from './clusterCacheBus';
 
 describe('manifestSigning', () => {
   beforeEach(() => {
@@ -455,6 +475,62 @@ describe('getActiveManifestKeyDelegations', () => {
   });
 });
 
+// #11812: the key tables are readable only under system scope, and a bare
+// withSystemDbAccessContext joins whatever context the caller holds. Real
+// RLS is proven end to end in agentVersionsPromoteDeployKey.integration.test.ts;
+// this pins which reads leave the ambient context and which do not.
+describe('key reads run under a real system scope (#11812)', () => {
+  beforeEach(() => {
+    dbState.rows = [];
+    dbState.delegations = [];
+    dbState.ambientScope = undefined;
+    dbState.escapes = 0;
+    __resetHotPathCachesForTests();
+  });
+
+  afterEach(() => {
+    dbState.ambientScope = undefined;
+  });
+
+  const readers: Array<[string, () => Promise<unknown>]> = [
+    ['getActiveTrustKeyset', () => getActiveTrustKeyset()],
+    ['getActivePublicKeys', () => getActivePublicKeys()],
+    ['getActiveTrustKeysetCached', () => getActiveTrustKeysetCached()],
+    ['getActiveManifestKeyDelegations', () => getActiveManifestKeyDelegations()],
+    ['getActiveManifestKeyDelegationsCached', () => getActiveManifestKeyDelegationsCached()],
+    ['signManifest', () => signManifest('{"v":1}')],
+  ];
+
+  for (const [name, read] of readers) {
+    for (const scope of ['partner', 'organization'] as const) {
+      it(`${name} leaves a held ${scope}-scoped context`, async () => {
+        await ensureActiveSigningKey();
+        __resetHotPathCachesForTests();
+        dbState.ambientScope = scope;
+        dbState.escapes = 0;
+        await read();
+        expect(dbState.escapes).toBe(1);
+      });
+    }
+
+    it(`${name} reads in place inside a held system context`, async () => {
+      await ensureActiveSigningKey();
+      __resetHotPathCachesForTests();
+      dbState.ambientScope = 'system';
+      dbState.escapes = 0;
+      await read();
+      expect(dbState.escapes).toBe(0);
+    });
+  }
+
+  it('the key insert itself never leaves the caller context', async () => {
+    dbState.ambientScope = 'partner';
+    await ensureActiveSigningKey();
+    // One escape for the loadActive read; the insert joined the caller.
+    expect(dbState.escapes).toBe(1);
+  });
+});
+
 describe('heartbeat trust-material cache (#8053)', () => {
   const T0 = Date.parse('2026-08-20T00:00:00Z');
 
@@ -524,6 +600,45 @@ describe('heartbeat trust-material cache (#8053)', () => {
     // 20 s later — still inside the TTL, served from the cached rows.
     expect((await getActiveManifestKeyDelegationsCached(new Date(T0 + 20_000))).map((d) => d.epoch)).toEqual([8]);
     expect(dbState.contextsOpened).toBe(opened);
+  });
+});
+
+describe('trust caches are cluster-invalidated (W05 #8144)', () => {
+  let published: Array<[string, string | null]>;
+
+  beforeEach(() => {
+    published = [];
+    dbState.rows = [];
+    dbState.delegations = [];
+    const bus = new ClusterCacheBus({ origin: 'unit', getPublisher: () => null, createSubscriber: () => null });
+    vi.spyOn(bus, 'publish').mockImplementation(async (cache: string, key: string | null) => {
+      published.push([cache, key]);
+      return 'published';
+    });
+    __setClusterCacheBusForTests(bus);
+  });
+  afterEach(() => __setClusterCacheBusForTests(null));
+
+  const publishedFor = (cache: string) => published.filter(([n]) => n === cache).map(([, k]) => k);
+
+  it('C6: invalidateManifestTrustCaches publishes the whole trust keyset (key null)', () => {
+    invalidateManifestTrustCaches();
+    expect(publishedFor('manifest-trust-keyset')).toEqual([null]);
+  });
+
+  it('C6: a key generated by ensureActiveSigningKey is announced after its insert has committed', async () => {
+    await ensureActiveSigningKey();
+    expect(publishedFor('manifest-trust-keyset')).toEqual([null]);
+  });
+
+  it('C7: invalidateManifestTrustCaches publishes the whole delegation cache (key null)', () => {
+    invalidateManifestTrustCaches();
+    expect(publishedFor('manifest-key-delegations')).toEqual([null]);
+  });
+
+  it('rotation CLI: notifyTrustCachesChanged publishes both caches and returns the outcomes', async () => {
+    await expect(notifyTrustCachesChanged()).resolves.toEqual(['published', 'published']);
+    expect(published).toEqual([['manifest-trust-keyset', null], ['manifest-key-delegations', null]]);
   });
 });
 

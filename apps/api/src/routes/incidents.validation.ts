@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { envStr } from '../utils/envStr';
+import { EDR_PROVIDER_KEYS } from '../services/edrProviders/providerKeys';
 
 export const incidentSeveritySchema = z.enum(['p1', 'p2', 'p3', 'p4']);
 export const incidentStatusSchema = z.enum(['detected', 'analyzing', 'contained', 'recovering', 'closed']);
@@ -13,18 +14,21 @@ export const uuidParamSchema = z.object({
   id: z.string().guid(),
 });
 
+/** A uuid in canonical lowercase form, so stored ids compare equal to `uuid::text`. */
+const canonicalUuid = z.string().guid().transform((id) => id.toLowerCase());
+
 export const createIncidentSchema = z.object({
   orgId: z.string().guid().optional(),
   title: z.string().min(3).max(500),
   classification: z.string().min(2).max(40),
   severity: incidentSeveritySchema,
   summary: z.string().max(10_000).optional(),
-  relatedAlerts: z.array(z.string().guid()).max(1000).optional(),
-  affectedDevices: z.array(z.string().guid()).max(5000).optional(),
-  assignedTo: z.string().guid().optional(),
+  relatedAlerts: z.array(canonicalUuid).max(1000).optional(),
+  affectedDevices: z.array(canonicalUuid).max(5000).optional(),
+  assignedTo: canonicalUuid.optional(),
   detectedAt: z.string().datetime({ offset: true }).optional(),
   status: z.enum(['detected', 'analyzing']).optional(),
-  sourceType: z.enum(['huntress_incident', 's1_threat']).optional(),
+  sourceType: z.enum(['huntress_incident', 's1_threat', 'edr_detection']).optional(),
   sourceRef: z.string().min(1).max(128).optional(),
 });
 
@@ -43,7 +47,9 @@ export const listIncidentsSchema = z.object({
 export const listIncidentFeedSchema = z.object({
   orgId: z.string().guid().optional(),
   kind: z.enum(['tracked', 'finding']).optional(),
-  source: z.enum(['breeze', 'huntress', 's1']).optional(),
+  // Legacy literals plus every EDR-framework provider key (#8166): one feed leg
+  // per framework provider row, keyed by `edr_detections.provider`.
+  source: z.enum(['breeze', 'huntress', 's1', ...EDR_PROVIDER_KEYS]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });

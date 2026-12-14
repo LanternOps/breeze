@@ -2,7 +2,7 @@ import './setup';
 
 import { Hono } from 'hono';
 import { and, count, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import {
@@ -297,6 +297,8 @@ function deniedRouteCases(f: Fixture): MountedRouteCase[] {
     { name: 'snapshot list explicit source filter', method: 'GET', path: `/snapshots?deviceId=${f.sourceB}` },
     { name: 'snapshot by ID', method: 'GET', path: `/snapshots/${f.snapshotB}` },
     { name: 'snapshot browse', method: 'GET', path: `/snapshots/${f.snapshotB}/browse` },
+    { name: 'snapshot search', method: 'GET', path: `/snapshots/${f.snapshotB}/search?q=etc` },
+    { name: 'snapshot file index rebuild', method: 'POST', path: `/snapshots/${f.snapshotB}/file-index/rebuild` },
     { name: 'snapshot legal hold apply', method: 'POST', path: `/snapshots/${f.snapshotB}/legal-hold`, body: { reason: 'denied route coverage' } },
     { name: 'snapshot legal hold release', method: 'POST', path: `/snapshots/${f.snapshotB}/legal-hold/release`, body: { reason: 'denied route coverage' } },
     { name: 'snapshot legal hold legacy release', method: 'DELETE', path: `/snapshots/${f.snapshotB}/legal-hold`, body: { reason: 'denied route coverage' } },
@@ -315,6 +317,15 @@ function deniedRouteCases(f: Fixture): MountedRouteCase[] {
     { name: 'BMR recovery reissue code', method: 'POST', path: `/bmr/recoveries/${f.recoveryB}/reissue-code` },
   ];
 }
+
+// Instant boot and the Hyper-V engine of restore-as-VM are hidden features (feature maturity
+// registry); these cases preview them so they keep testing site authorization.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('mounted recovery route site authorization against real PostgreSQL', () => {
   beforeEach(() => {

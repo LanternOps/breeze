@@ -6,15 +6,25 @@
  * verbatim — this module never imports reportPdf.ts back.
  */
 import type { jsPDF } from 'jspdf';
-import autoTable, { type CellHookData } from 'jspdf-autotable';
-import type { PdfChrome } from './hardwareLifecyclePdf';
+import { autoTable, type CellHookData } from 'jspdf-autotable';
+import type { PdfChrome as BasePdfChrome } from './hardwareLifecyclePdf';
+import type { ReportFormatChrome } from './reportLocale';
+
 import type { BackupStatusReportData } from '../types/backupStatusReport';
 import type {
   BackupHealthRow,
   BackupRecency,
   ExternalBackupStatus,
 } from '../types/backupHealth';
-import type { BackupStatusBucketId } from '../utils/backupHealth';
+import {
+  isOverdueBackup,
+  saasWorkloadLabel,
+  verifiedBootableState,
+  type BackupStatusBucketId,
+  type VerifiedBootableState,
+} from '../utils/backupHealth';
+
+type PdfChrome = BasePdfChrome & Pick<ReportFormatChrome, 'formatDate' | 'formatDateTime'>;
 
 type RGB = [number, number, number];
 
@@ -22,7 +32,8 @@ const fill = (doc: jsPDF, c: RGB) => doc.setFillColor(c[0], c[1], c[2]);
 const ink = (doc: jsPDF, c: RGB) => doc.setTextColor(c[0], c[1], c[2]);
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * t)) as RGB;
 
-// Six buckets — the shared W01 `BACKUP_STATUS_BUCKET_IDS` grouping (see
+// The shared W01 `BACKUP_STATUS_BUCKET_IDS` grouping, plus `overdue` (#12025),
+// which like `other` is present only when non-zero (see
 // apps/api/src/services/backupStatusReport.ts's `buildStatusBuckets`, which
 // this renderer's `data.statusBuckets` input already came from). `other` is
 // the catch-all for `not_started`/`unknown` and is simply absent from
@@ -32,6 +43,7 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(
 const STATUS_BUCKET_LABEL: Record<BackupStatusBucketId, string> = {
   no_backups: 'No backups',
   completed: 'Completed',
+  overdue: 'No recent backup',
   completed_with_errors: 'Completed with errors',
   in_progress: 'In process',
   unsuccessful: 'Unsuccessful',
@@ -49,6 +61,7 @@ function statusBucketColor(C: PdfChrome['C'], key: BackupStatusBucketId): RGB {
   switch (key) {
     case 'no_backups': return C.faint;
     case 'completed': return C.success;
+    case 'overdue': return C.danger;
     case 'completed_with_errors': return C.warning;
     case 'in_progress': return C.primary;
     case 'unsuccessful': return C.danger;
@@ -175,6 +188,8 @@ const COLUMNS: Col[] = [
   { key: 'history', label: '28 days', w: 36, halign: 'left' },
   { key: 'status', label: 'Status', w: 24, halign: 'left' },
   { key: 'errors', label: 'Errors', w: 13, halign: 'right' },
+  { key: 'verifiedBootable', label: 'Verified bootable', w: 20, halign: 'left' },
+  { key: 'lastTestRestore', label: 'Last test restore', w: 20, halign: 'left' },
 ];
 const STATUS_COL = COLUMNS.findIndex((c) => c.key === 'status');
 const HISTORY_COL = COLUMNS.findIndex((c) => c.key === 'history');
@@ -202,13 +217,22 @@ const STATUS_LABEL: Record<ExternalBackupStatus, string> = {
   not_started: 'Not started',
   no_backups: 'No backups',
   unknown: 'Unknown',
+  paused: 'Paused',
+};
+
+const VERIFIED_BOOTABLE_LABEL: Record<VerifiedBootableState, string> = {
+  passed: 'Passed',
+  failed: 'Failed',
+  never_run: 'Never run',
+  not_applicable: 'n/a',
 };
 
 function statusColor(C: PdfChrome['C'], status: ExternalBackupStatus): RGB {
   switch (status) {
     case 'completed': return C.success;
     case 'completed_with_errors':
-    case 'interrupted': return C.warning;
+    case 'interrupted':
+    case 'paused': return C.warning;
     case 'failed':
     case 'over_quota':
     case 'no_selection':
@@ -217,18 +241,56 @@ function statusColor(C: PdfChrome['C'], status: ExternalBackupStatus): RGB {
   }
 }
 
-function cellText(row: BackupHealthRow, key: string): string {
+/** An overdue `completed` row says so, with the date of its last success,
+ *  rather than a bare "Completed" (#12025). */
+function statusText(chrome: PdfChrome, row: BackupHealthRow): string {
+  if (!isOverdueBackup(row)) return STATUS_LABEL[row.status];
+  return row.lastSuccessAt
+    ? `No recent backup\nLast: ${snapshotDate(chrome, row.lastSuccessAt)}`
+    : 'No recent backup';
+}
+
+/** A result carries its date: an old "Passed" must not read as a current one. */
+function verifiedBootableText(chrome: PdfChrome, row: BackupHealthRow): string {
+  const state = verifiedBootableState(row);
+  const label = VERIFIED_BOOTABLE_LABEL[state];
+  if ((state !== 'passed' && state !== 'failed') || !row.verifiedBootableAt) return label;
+  return `${label}\n${snapshotDate(chrome, row.verifiedBootableAt)}`;
+}
+
+const TEST_RESTORE_LABEL: Record<string, string> = {
+  passed: 'Passed',
+  failed: 'Failed',
+  partial: 'Partial',
+  pending: 'Pending',
+  running: 'Running',
+};
+
+/** Breeze rows only; a saved report from before the field omits it (= never). */
+function lastTestRestoreText(chrome: PdfChrome, row: BackupHealthRow): string {
+  if (row.source !== 'breeze') return '-';
+  if (!row.lastTestRestoreAt) return 'Never';
+  const label = TEST_RESTORE_LABEL[row.lastTestRestoreStatus ?? ''] ?? row.lastTestRestoreStatus ?? '';
+  const date = snapshotDate(chrome, row.lastTestRestoreAt);
+  return label ? `${label}\n${date}` : date;
+}
+
+function cellText(chrome: PdfChrome, row: BackupHealthRow, key: string): string {
   switch (key) {
     case 'device': return row.name;
     case 'computerName': return row.computerName ?? '-';
     case 'organization': return row.orgName;
     case 'source': return row.source === 'breeze' ? 'Breeze' : (row.providerLabel ?? 'Provider');
-    case 'type': return row.osType === 'workstation' ? 'Workstation' : row.osType === 'server' ? 'Server' : 'Unknown';
+    case 'type': return row.accountType === 'm365' || row.accountType === 'gws'
+      ? row.dataSources.map(saasWorkloadLabel).join(', ') || 'SaaS'
+      : row.osType === 'workstation' ? 'Workstation' : row.osType === 'server' ? 'Server' : 'Unknown';
     case 'dataSources': return row.dataSources.length > 0 ? row.dataSources.join(', ') : '-';
     case 'selected': return formatBytes(row.selectedBytes);
     case 'used': return formatBytes(row.usedBytes);
     case 'errors': return String(row.errorsCount);
-    case 'status': return STATUS_LABEL[row.status];
+    case 'status': return statusText(chrome, row);
+    case 'verifiedBootable': return verifiedBootableText(chrome, row);
+    case 'lastTestRestore': return lastTestRestoreText(chrome, row);
     // Drawn by hand in didDrawCell (a 28-cell colour strip); text stays empty
     // so autoTable never prints a stray label under the drawing.
     case 'history':
@@ -248,6 +310,11 @@ export type BackupStatusPdfOpts = {
   generatedAt: string;
 };
 
+/** The date alone, in the report's date format (the partner's, not en-US). */
+function snapshotDate(chrome: PdfChrome, iso: string): string {
+  return chrome.formatDate(iso) ?? iso;
+}
+
 export function renderBackupStatusReport(
   doc: jsPDF,
   data: BackupStatusReportData,
@@ -256,12 +323,22 @@ export function renderBackupStatusReport(
 ): void {
   const { C, PAGE } = chrome;
   const rows = Array.isArray(data.rows) ? data.rows : [];
+  const saasCount = rows.filter((row) => row.accountType === 'm365' || row.accountType === 'gws').length;
+  // The two sources can both back up the same endpoint; SaaS has no endpoint identity.
+  const deviceCount = new Set(rows
+    .filter((row) => row.accountType !== 'm365' && row.accountType !== 'gws')
+    .map((row) => row.deviceId ?? row.key)).size;
+  const deviceSummary = `${deviceCount} device${deviceCount === 1 ? '' : 's'}`;
+  const populationSummary = saasCount > 0
+    ? `${deviceSummary} and ${saasCount} SaaS workload${saasCount === 1 ? '' : 's'}`
+    : `${deviceSummary} across both sources`;
+  const tableTitle = saasCount > 0 ? (deviceCount > 0 ? 'Devices and SaaS workloads' : 'SaaS workloads') : 'Devices';
 
   let y = chrome.drawTitleBlock(
     doc,
     'Backup Status Report',
     data.org?.name ?? '',
-    `Prepared ${opts.generatedAt} - ${rows.length} device${rows.length === 1 ? '' : 's'} across both sources`,
+    `Prepared ${opts.generatedAt}   ·   ${populationSummary}`,
     PAGE.bandH + 14,
   );
 
@@ -284,7 +361,7 @@ export function renderBackupStatusReport(
   }
 
   y = ensureSpace(doc, chrome, y + 8, 20 + ROW_MIN_H * Math.min(3, rows.length));
-  y = chrome.drawSectionHeading(doc, 'Devices', y);
+  y = chrome.drawSectionHeading(doc, tableTitle, y);
   const contentW = PAGE.w - PAGE.mx * 2;
   const scale = contentW / COLUMNS.reduce((a, c) => a + c.w, 0);
   const columnStyles: Record<number, { cellWidth: number; halign: Col['halign'] }> = {};
@@ -294,8 +371,8 @@ export function renderBackupStatusReport(
   autoTable(doc, {
     startY: y + 1,
     margin: { top: continuationTop, left: PAGE.mx, right: PAGE.mx, bottom: 16 },
-    head: [COLUMNS.map((c) => ({ content: c.label, styles: { halign: c.halign } }))],
-    body: rows.map((r) => COLUMNS.map((c) => cellText(r, c.key))),
+    head: [COLUMNS.map((c) => ({ content: saasCount > 0 && c.key === 'device' ? 'Resource' : c.label, styles: { halign: c.halign } }))],
+    body: rows.map((r) => COLUMNS.map((c) => cellText(chrome, r, c.key))),
     theme: 'grid',
     rowPageBreak: 'avoid',
     styles: { fontSize: BODY_FONT, cellPadding: { top: 1.2, bottom: 1.2, left: 1.6, right: 1.6 }, minCellHeight: ROW_MIN_H, lineColor: C.rule, lineWidth: 0.1, textColor: C.ink, valign: 'middle' },
@@ -307,7 +384,7 @@ export function renderBackupStatusReport(
       const row = rows[cell.row.index];
       if (!row) return;
       if (cell.column.index === STATUS_COL) {
-        cell.cell.styles.textColor = statusColor(C, row.status);
+        cell.cell.styles.textColor = isOverdueBackup(row) ? C.danger : statusColor(C, row.status);
         cell.cell.styles.fontStyle = 'bold';
       }
     },
@@ -321,7 +398,7 @@ export function renderBackupStatusReport(
       if (info.pageNumber <= 1) return;
       chrome.drawHeaderBand(doc);
       chrome.drawFooter(doc);
-      chrome.drawSectionHeading(doc, 'Devices (continued)', PAGE.bandH + 10);
+      chrome.drawSectionHeading(doc, `${tableTitle} (continued)`, PAGE.bandH + 10);
     },
   });
 
@@ -329,9 +406,11 @@ export function renderBackupStatusReport(
   const finalY = typeof t?.finalY === 'number' ? t.finalY : y;
 
   const truncatedNote = data.truncated
-    ? ' Row limit reached: the device list is cut short and does not cover every device.'
+    ? saasCount > 0
+      ? ' Row limit reached: the backup list is cut short and does not cover every resource.'
+      : ' Row limit reached: the device list is cut short and does not cover every device.'
     : '';
-  const note = `Figures as of ${data.asOf}. "28 days" reads oldest (left) to most recent (right); grey is a day with no observation.${truncatedNote}`;
+  const note = `Figures as of ${(chrome.formatDateTime(data.asOf) ?? data.asOf)}. "28 days" reads oldest (left) to most recent (right); grey is a day with no observation.${truncatedNote}`;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   ink(doc, C.faint);

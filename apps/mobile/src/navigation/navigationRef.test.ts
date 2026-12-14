@@ -9,7 +9,19 @@ vi.mock('@react-navigation/native', () => ({
   }),
 }));
 
-import { __resetPendingForTests, flushPendingNavigation, navigateToTicket } from './navigationRef';
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
+vi.mock('expo-device', () => ({ isDevice: true }));
+vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
+vi.mock('expo-notifications', () => ({ setNotificationHandler: vi.fn() }));
+vi.mock('../services/api', () => ({ registerPushToken: vi.fn() }));
+
+import { resolvePushRoute } from './pushRouting';
+import {
+  __resetPendingForTests,
+  flushPendingNavigation,
+  navigateToTicket,
+  navigateToWispThread,
+} from './navigationRef';
 
 describe('navigateToTicket (#4336)', () => {
   beforeEach(() => {
@@ -25,6 +37,7 @@ describe('navigateToTicket (#4336)', () => {
 
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-1' },
     });
   });
@@ -45,6 +58,7 @@ describe('navigateToTicket (#4336)', () => {
     expect(ref.navigate).toHaveBeenCalledTimes(1);
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-2' },
     });
   });
@@ -71,6 +85,7 @@ describe('navigateToTicket (#4336)', () => {
     expect(ref.navigate).toHaveBeenCalledTimes(1);
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-4' },
     });
   });
@@ -98,6 +113,7 @@ describe('navigateToTicket (#4336)', () => {
     expect(ref.navigate).toHaveBeenCalledTimes(1);
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-3' },
     });
   });
@@ -117,6 +133,7 @@ describe('navigateToTicket composer params (#5366)', () => {
 
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-1', composeMode: 'internal', focusComposer: true },
     });
   });
@@ -137,6 +154,7 @@ describe('navigateToTicket composer params (#5366)', () => {
     expect(ref.navigate).toHaveBeenCalledTimes(1);
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-2', composeMode: 'internal', focusComposer: true },
     });
   });
@@ -153,7 +171,42 @@ describe('navigateToTicket composer params (#5366)', () => {
     expect(ref.navigate).toHaveBeenCalledTimes(1);
     expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
       screen: 'TicketDetail',
+      initial: false,
       params: { ticketId: 't-4' },
+    });
+  });
+
+  it('threads an explicit live request through the buffer and omits it on a reply tap', () => {
+    navigateToTicket('t1', { joinLive: true });
+    ref.ready = true;
+    flushPendingNavigation();
+    navigateToTicket('t1', { composeMode: 'reply' });
+
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({ ticketId: 't1', joinLive: true });
+    expect(ref.navigate.mock.calls[1]?.[1]?.params).toStrictEqual({ ticketId: 't1', composeMode: 'reply' });
+  });
+
+  it('passes only reply navigation fields from a requester push', () => {
+    ref.ready = true;
+    const route = resolvePushRoute({
+      type: 'ticket', reason: 'requester_reply', ticketId: 't1', commentId: 'c1', body: 'secret',
+    });
+    if (route?.kind !== 'ticket') throw new Error('Expected a ticket route');
+    navigateToTicket(route.ticketId, route);
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({
+      ticketId: 't1', commentId: 'c1', composeMode: 'reply',
+    });
+  });
+
+  it('navigateToTicket threads commentId without focusing or copying message text', () => {
+    ref.ready = true;
+    const options = {
+      commentId: 'c1', composeMode: 'reply' as const,
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    navigateToTicket('t1', options);
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({
+      ticketId: 't1', commentId: 'c1', composeMode: 'reply',
     });
   });
 
@@ -164,5 +217,71 @@ describe('navigateToTicket composer params (#5366)', () => {
 
     const params = ref.navigate.mock.calls[0]?.[1]?.params as Record<string, unknown>;
     expect(Object.keys(params).sort()).toEqual(['ticketId']);
+  });
+});
+
+describe('navigateToWispThread (Wisp W06)', () => {
+  beforeEach(() => {
+    ref.ready = false;
+    ref.navigate.mockClear();
+    __resetPendingForTests();
+  });
+
+  it('navigates into the Home stack with initial:false', () => {
+    ref.ready = true;
+
+    navigateToWispThread({ threadId: 't1', grantId: 'g1', concernId: 'c1' });
+
+    expect(ref.navigate).toHaveBeenCalledWith('HomeTab', {
+      screen: 'WispThread',
+      initial: false,
+      params: { threadId: 't1', grantId: 'g1', concernId: 'c1' },
+    });
+  });
+
+  it('buffers before ready and flushes exactly once', () => {
+    navigateToWispThread({ threadId: 't1', grantId: 'g1' });
+    expect(ref.navigate).not.toHaveBeenCalled();
+
+    ref.ready = true;
+    flushPendingNavigation();
+    flushPendingNavigation();
+
+    expect(ref.navigate).toHaveBeenCalledTimes(1);
+    expect(ref.navigate).toHaveBeenCalledWith('HomeTab', {
+      screen: 'WispThread',
+      initial: false,
+      params: { threadId: 't1', grantId: 'g1' },
+    });
+  });
+
+  it('a later ticket tap replaces a buffered wisp tap (single slot)', () => {
+    navigateToWispThread({ threadId: 't1', grantId: 'g1' });
+    navigateToTicket('tk-1');
+
+    ref.ready = true;
+    flushPendingNavigation();
+
+    expect(ref.navigate).toHaveBeenCalledTimes(1);
+    expect(ref.navigate).toHaveBeenCalledWith('TicketsTab', {
+      screen: 'TicketDetail',
+      initial: false,
+      params: { ticketId: 'tk-1' },
+    });
+  });
+
+  it('a later wisp tap replaces a buffered ticket tap', () => {
+    navigateToTicket('tk-1', { focusComposer: true });
+    navigateToWispThread({ threadId: 't2', grantId: 'g2', approvalIntentId: 'i1' });
+
+    ref.ready = true;
+    flushPendingNavigation();
+
+    expect(ref.navigate).toHaveBeenCalledTimes(1);
+    expect(ref.navigate).toHaveBeenCalledWith('HomeTab', {
+      screen: 'WispThread',
+      initial: false,
+      params: { threadId: 't2', grantId: 'g2', approvalIntentId: 'i1' },
+    });
   });
 });

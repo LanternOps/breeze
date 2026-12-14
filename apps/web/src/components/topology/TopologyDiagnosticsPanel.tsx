@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TOPOLOGY_TRACE_LIMITS, topologyCollectorsResponseSchema, topologyDiagnosticRunSchema } from '@breeze/shared/validators/topologyDiagnostics';
 import type { CreateTopologyDiagnosticRequest, TopologyCollectorsResponse, TopologyDiagnosticRun } from '@breeze/shared';
-import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { topologyRead } from './topologyApi';
+import { topologyRead, topologyWrite } from './topologyApi';
 import { parseTopologyHash, writeTopologyHash } from './topologyHash';
 import TraceResultPanel from './TraceResultPanel';
+import { randomUuid } from '@/lib/randomUuid';
 const terminal = (run: TopologyDiagnosticRun) => ['completed', 'failed', 'cancelled', 'expired'].includes(run.state);
 
 export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevision, onClose }: { siteId: string; subject: CreateTopologyDiagnosticRequest['subject']; graphRevision: string; onClose: () => void }) {
@@ -66,7 +66,7 @@ export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevisio
     try {
       for (const requestedFamily of family === 'both' ? ['ipv4', 'ipv6'] as const : [family]) {
         const run = await runAction({
-          request: () => fetchWithAuth(`${base}/diagnostic-runs`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ recipeId, recipeVersion: 1, subject, graphRevision, family: requestedFamily, originDeviceId: selected.origin.deviceId, contextKey: selected.origin.contextKey, ...(tracing ? { trace: { maxHops, probesPerHop } } : {}) }) }),
+          request: () => topologyWrite(`${base}/diagnostic-runs`, { method: 'POST', headers: { 'Idempotency-Key': randomUuid() }, body: JSON.stringify({ recipeId, recipeVersion: 1, subject, graphRevision, family: requestedFamily, originDeviceId: selected.origin.deviceId, contextKey: selected.origin.contextKey, ...(tracing ? { trace: { maxHops, probesPerHop } } : {}) }) }),
           errorFallback: t('diagnosticFailed'), successMessage: t('diagnosticAccepted'), parseSuccess: (data) => topologyDiagnosticRunSchema.parse(data),
         });
         accepted.push(run); if (active.current) remember([...accepted]);
@@ -76,11 +76,11 @@ export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevisio
   };
   const stop = async (run: TopologyDiagnosticRun) => {
     try {
-      const updated = await runAction({ request: () => fetchWithAuth(`${base}/diagnostic-runs/${run.id}/cancel`, { method: 'POST' }), errorFallback: t('stopFailed'), successMessage: t('stopRequested'), parseSuccess: (data) => topologyDiagnosticRunSchema.parse(data) });
+      const updated = await runAction({ request: () => topologyWrite(`${base}/diagnostic-runs/${run.id}/cancel`, { method: 'POST' }), errorFallback: t('stopFailed'), successMessage: t('stopRequested'), parseSuccess: (data) => topologyDiagnosticRunSchema.parse(data) });
       if (active.current) setRuns((current) => current.map((item) => item.id === updated.id ? updated : item));
     } catch (cause) { handleActionError(cause, t('loadFailed'));  }
   };
-  return <section data-testid="topology-diagnostics" className="space-y-4 rounded border bg-card p-4" onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
+  return <section data-testid="topology-diagnostics" className="space-y-4 rounded border bg-card p-4" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}>
     <div className="flex justify-between gap-3"><h3 ref={heading} tabIndex={-1} className="font-semibold">{t('diagnostics')}</h3><button className="underline" onClick={onClose}>{t('close')}</button></div>
     <p className="text-sm text-muted-foreground">{t('diagnosticScope')}</p>
     <div className="flex flex-wrap gap-3">

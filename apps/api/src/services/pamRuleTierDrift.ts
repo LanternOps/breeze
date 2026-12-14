@@ -38,7 +38,8 @@ import {
   TIER3_ACTIONS,
   TOOL_ACTION_INPUT_KEYS,
 } from './aiGuardrails';
-import { getAllRegisteredToolNames, getToolTier } from './aiTools';
+import { getAllRegisteredToolNames, getAllRegisteredToolNamesIncludingHidden, getToolTier } from './aiTools';
+import { isToolMaturityHidden, toolMaturityGateKey } from './aiToolEnvGates';
 
 export interface PamRuleTierSelector {
   matchToolName?: string | null;
@@ -70,15 +71,17 @@ export const PAM_RULE_TIER_UNREACHABLE_CODE = 'pam_rule_risk_tier_unreachable';
  * case-sensitively here would silently skip validation for a rule stored as
  * e.g. 'Manage_Services' — which the engine does match.
  *
- * Built once: getAllRegisteredToolNames() is the static core registry, fully
- * populated by import time and never mutated afterwards. Extension tools are
- * deliberately excluded from it (they are per-tenant and dynamic), so they
- * fall through to the exact getToolTier() lookup below.
+ * Built once from the static core registry INCLUDING maturity-hidden tools,
+ * fully populated by import time and never mutated afterwards, so a hidden
+ * name in any case is recognised here and then refused at call time
+ * (reachableRiskTiersForTool) instead of falling through to getToolTier().
+ * Extension tools are deliberately excluded from it (they are per-tenant and
+ * dynamic), so they fall through to the exact getToolTier() lookup below.
  */
 let lowercaseToolIndex: Map<string, string> | null = null;
 
 function canonicalToolName(toolName: string): string | null {
-  lowercaseToolIndex ??= new Map(getAllRegisteredToolNames().map((n) => [n.toLowerCase(), n]));
+  lowercaseToolIndex ??= new Map(getAllRegisteredToolNamesIncludingHidden().map((n) => [n.toLowerCase(), n]));
   return lowercaseToolIndex.get(toolName.toLowerCase()) ?? null;
 }
 
@@ -101,6 +104,9 @@ function enumeratedActions(toolName: string): string[] {
  */
 export function reachableRiskTiersForTool(toolName: string): number[] | null {
   let canonical = canonicalToolName(toolName);
+  // A maturity-hidden feature's tool reads as unrecognised (fail open, name no tiers), exactly
+  // like an unregistered name: the 400 must not reveal that it exists (no existence oracle).
+  if (canonical !== null && isToolMaturityHidden(canonical)) return null;
   if (canonical === null) {
     // Not in the core registry — it may still be an extension tool, which
     // getToolTier resolves through the extension contribution registry.
@@ -141,16 +147,19 @@ export function reachableRiskTiersForTool(toolName: string): number[] | null {
  * Union of the reachable tiers across every core registered tool, ascending.
  * Used for rules that pin a tier without naming a tool.
  */
-let anyToolTiers: number[] | null = null;
+let anyToolTiers: { gateKey: string; tiers: number[] } | null = null;
 
 export function reachableRiskTiersForAnyTool(): number[] {
-  if (anyToolTiers) return anyToolTiers;
+  // Over the visible registry (getAllRegisteredToolNames omits maturity-hidden tools), so the
+  // memo is keyed on the maturity gate.
+  const gateKey = toolMaturityGateKey();
+  if (anyToolTiers?.gateKey === gateKey) return anyToolTiers.tiers;
   const union = new Set<number>();
   for (const toolName of getAllRegisteredToolNames()) {
     for (const tier of reachableRiskTiersForTool(toolName) ?? []) union.add(tier);
   }
-  anyToolTiers = [...union].sort((a, b) => a - b);
-  return anyToolTiers;
+  anyToolTiers = { gateKey, tiers: [...union].sort((a, b) => a - b) };
+  return anyToolTiers.tiers;
 }
 
 /** Test seam: drop the memoised registry views. */

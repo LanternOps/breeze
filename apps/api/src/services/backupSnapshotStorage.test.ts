@@ -54,6 +54,7 @@ import {
   fetchBackupObjectText,
   iterateBackupObjectsUnderPrefix,
   listBackupObjectsUnderPrefix,
+  openBackupObjectStream,
 } from './backupSnapshotStorage';
 
 describe('backupLayoutManifestKey', () => {
@@ -98,7 +99,7 @@ describe('backup snapshot storage', () => {
 
   it('returns an explicit unsupported capability result for non-S3 providers', async () => {
     const result = await checkBackupProviderCapabilities({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: '/backups' },
     });
 
@@ -185,6 +186,8 @@ describe('backup snapshot storage', () => {
         secretKey: 'secret',
       },
       snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
       retainUntil: new Date('2026-04-30T00:00:00.000Z'),
     });
@@ -225,6 +228,8 @@ describe('backup snapshot storage', () => {
         secretKey: 'secret',
       },
       snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
       retainUntil: new Date('2026-04-30T00:00:00.000Z'),
     });
@@ -264,6 +269,8 @@ describe('backup snapshot storage', () => {
         secretKey: 'secret',
       },
       snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
     });
 
@@ -292,6 +299,8 @@ describe('backup snapshot storage', () => {
         prefix: 'w05',
       },
       snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
       retainUntil: new Date('2026-04-30T00:00:00.000Z'),
     });
@@ -324,10 +333,104 @@ describe('backup snapshot storage', () => {
         prefix: 'w05',
       },
       snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
     });
 
     expect(deletedKeys).toEqual(['snapshots/provider-snap-1/manifest.json']);
+  });
+
+  // #8364: S3 reports per-key delete failures (object lock, permissions) inside
+  // a 200 response; a prefix delete must not report success while objects remain.
+  it('throws when DeleteObjects reports per-key errors for a prefix delete (#8364)', async () => {
+    sendMock
+      .mockImplementationOnce(async () => ({
+        Contents: [
+          { Key: 'snapshots/provider-snap-1/manifest.json' },
+          { Key: 'snapshots/provider-snap-1/data.bin' },
+        ],
+        IsTruncated: false,
+      }))
+      .mockImplementationOnce(async () => ({
+        Errors: [
+          { Key: 'snapshots/provider-snap-1/data.bin', Code: 'AccessDenied', Message: 'Object is locked' },
+        ],
+      }));
+
+    await expect(deleteBackupSnapshotArtifacts({
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1', accessKey: 'key', secretKey: 'secret' },
+      snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
+      metadata: {},
+    })).rejects.toThrow(/1 object.*snapshots\/provider-snap-1\/data\.bin.*Object is locked/s);
+  });
+
+  it('caps the error sample and tolerates key-less / code-only errors (#8364)', async () => {
+    const keys = Array.from({ length: 7 }, (_, i) => `snapshots/provider-snap-1/k${i}`);
+    sendMock
+      .mockImplementationOnce(async () => ({
+        Contents: keys.map((Key) => ({ Key })),
+        IsTruncated: false,
+      }))
+      .mockImplementationOnce(async () => ({
+        Errors: [
+          ...keys.slice(0, 5).map((Key) => ({ Key, Code: 'AccessDenied', Message: 'locked' })),
+          { Code: 'InternalError' },
+          {},
+        ],
+      }));
+
+    const error = await deleteBackupSnapshotArtifacts({
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1', accessKey: 'key', secretKey: 'secret' },
+      snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
+      metadata: {},
+    }).catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toContain('7 object(s)');
+    expect(message).toContain('+2 more');
+    expect(message).toContain('AccessDenied: locked');
+    expect(message).not.toContain('undefined');
+    expect(message).not.toContain('k5');
+  });
+
+  it('still deletes later pages before throwing on per-key errors (#8364)', async () => {
+    let deleteCalls = 0;
+    sendMock
+      .mockImplementationOnce(async () => ({
+        Contents: [{ Key: 'snapshots/provider-snap-1/a' }],
+        IsTruncated: true,
+        NextContinuationToken: 'p2',
+      }))
+      .mockImplementationOnce(async () => {
+        deleteCalls += 1;
+        return { Errors: [{ Key: 'snapshots/provider-snap-1/a', Code: 'AccessDenied' }] };
+      })
+      .mockImplementationOnce(async () => ({
+        Contents: [{ Key: 'snapshots/provider-snap-1/b' }],
+        IsTruncated: false,
+      }))
+      .mockImplementationOnce(async () => {
+        deleteCalls += 1;
+        return {};
+      });
+
+    await expect(deleteBackupSnapshotArtifacts({
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1', accessKey: 'key', secretKey: 'secret' },
+      snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
+      metadata: {},
+    })).rejects.toThrow(/snapshots\/provider-snap-1\/a.*AccessDenied/s);
+    expect(deleteCalls).toBe(2);
   });
 
   it('fails when no objects are found for provider immutability', async () => {
@@ -345,6 +448,8 @@ describe('backup snapshot storage', () => {
         secretKey: 'secret',
       },
       snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
       retainUntil: new Date('2026-04-30T00:00:00.000Z'),
     })).rejects.toThrow('No snapshot objects found for provider-enforced immutability');
@@ -639,9 +744,12 @@ describe('backup snapshot storage', () => {
 // key-scoped deletion.
 describe('local-provider GC I/O (real filesystem)', () => {
   let root: string;
+  let operatorRoot: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'breeze-gc-local-'));
+    operatorRoot = await mkdtemp(join(tmpdir(), 'breeze-gc-local-'));
+    vi.stubEnv('BACKUP_LOCAL_ROOT', operatorRoot);
+    root = join(operatorRoot, 'org-1', 'destination');
     await mkdir(join(root, 'snapshots', 'snapA', 'files'), { recursive: true });
     await writeFile(join(root, 'snapshots', 'snapA', 'manifest.json'), '{"files":[]}');
     await writeFile(join(root, 'snapshots', 'snapA', 'files', 'a.dat'), 'aaa');
@@ -652,14 +760,17 @@ describe('local-provider GC I/O (real filesystem)', () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await rm(operatorRoot, { recursive: true, force: true });
+    vi.unstubAllEnvs();
   });
 
   it('deletes a local snapshot under the agent layout, ignoring the configured destination prefix (#6398)', async () => {
     await deleteBackupSnapshotArtifacts({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root, prefix: 'w05' },
       snapshotId: 'snapA',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
       metadata: {},
     });
 
@@ -669,7 +780,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
 
   it('walks the snapshot root and reports every file key with a real mtime', async () => {
     const listing = await listBackupObjectsUnderPrefix({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       prefix: 'snapshots',
     });
@@ -697,7 +808,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
     const pageSizes: number[] = [];
     const keys: string[] = [];
     for await (const page of iterateBackupObjectsUnderPrefix({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       prefix: 'snapshots/snapB',
     })) {
@@ -716,7 +827,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
     opendirSpy.mockClear();
 
     const listing = await listBackupObjectsUnderPrefix({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       prefix: 'snapshots',
     });
@@ -726,9 +837,28 @@ describe('local-provider GC I/O (real filesystem)', () => {
     expect(opendirSpy).toHaveBeenCalled();
   });
 
+  it('uses only the owning organization directory, whatever the stored path or owner fields name', async () => {
+    const otherOrgDir = join(operatorRoot, 'org-2', 'destination');
+    await mkdir(otherOrgDir, { recursive: true });
+    await writeFile(join(otherOrgDir, 'kept'), 'org-2 bytes');
+    const providerConfig = { path: otherOrgDir, orgId: 'org-2' };
+    await expect(fetchBackupObjectText({ provider: 'local', orgId: 'org-1', configId: 'destination', providerConfig, key: 'kept' })).rejects.toThrow('ENOENT');
+    const deletion = await deleteBackupObjectKeys({ provider: 'local', orgId: 'org-1', configId: 'destination', providerConfig, keys: ['kept'] });
+    expect(deletion.failedKeys).toEqual([]);
+    // The supplied path never selects org-2; the delete is an idempotent no-op in org-1.
+    expect(await fetchBackupObjectText({ provider: 'local', orgId: 'org-2', configId: 'destination', providerConfig, key: 'kept' })).toBe('org-2 bytes');
+  });
+
+  it('refuses stored local destinations when the API capability is disabled', async () => {
+    vi.stubEnv('BACKUP_LOCAL_ROOT', '');
+    await expect(fetchBackupObjectText({ provider: 'local', orgId: 'org-1', configId: 'destination', providerConfig: { path: root }, key: 'snapshots/snapA/manifest.json' })).rejects.toThrow('unavailable');
+    await expect(deleteBackupSnapshotArtifacts({ provider: 'local', orgId: 'org-1', configId: 'destination', providerConfig: { path: root }, snapshotId: 'snapA', keyLayout: 'legacy_flat', keyPrefix: null, metadata: {} })).rejects.toThrow('unavailable');
+    expect(await readdir(join(root, 'snapshots', 'snapA', 'files'))).toEqual(['a.dat', 'b.dat']);
+  });
+
   it('fetches a local object as text', async () => {
     const text = await fetchBackupObjectText({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       key: 'snapshots/snapA/manifest.json',
     });
@@ -737,7 +867,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
 
   it('reads a local object with no text encoding (raw bytes)', async () => {
     const result = await fetchBackupObjectBytes({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       key: 'snapshots/snapA/manifest.json',
     });
@@ -747,7 +877,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
   it('rejects a local object over maxBytes via a stat check, without reading its content', async () => {
     await expect(
       fetchBackupObjectBytes({
-        provider: 'local',
+        provider: 'local', orgId: 'org-1', configId: 'destination',
         providerConfig: { path: root },
         key: 'snapshots/snapA/manifest.json',
         maxBytes: 1,
@@ -757,7 +887,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
 
   it('allows a local object at or under maxBytes', async () => {
     const result = await fetchBackupObjectBytes({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       key: 'snapshots/snapA/manifest.json',
       maxBytes: '{"files":[]}'.length,
@@ -768,7 +898,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
   it('rejects a local text object over maxBytes via a stat check, without reading its content', async () => {
     await expect(
       fetchBackupObjectText({
-        provider: 'local',
+        provider: 'local', orgId: 'org-1', configId: 'destination',
         providerConfig: { path: root },
         key: 'snapshots/snapA/manifest.json',
         maxBytes: 1,
@@ -778,7 +908,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
 
   it('allows a local text object at or under maxBytes', async () => {
     const result = await fetchBackupObjectText({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       key: 'snapshots/snapA/manifest.json',
       maxBytes: '{"files":[]}'.length,
@@ -788,7 +918,7 @@ describe('local-provider GC I/O (real filesystem)', () => {
 
   it('deletes only the intended keys, leaving siblings intact', async () => {
     const result = await deleteBackupObjectKeys({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       keys: ['snapshots/snapA/files/a.dat'],
     });
@@ -803,22 +933,184 @@ describe('local-provider GC I/O (real filesystem)', () => {
   it('enforces the containment guard against path-traversal keys (fetch)', async () => {
     await expect(
       fetchBackupObjectText({
-        provider: 'local',
+        provider: 'local', orgId: 'org-1', configId: 'destination',
         providerConfig: { path: root },
         key: '../../etc/passwd',
       }),
-    ).rejects.toThrow('path traversal detected');
+    ).rejects.toThrow('API local backup storage is unavailable');
+  });
+
+  describe('openBackupObjectStream (local)', () => {
+    async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream as AsyncIterable<Uint8Array>) chunks.push(Buffer.from(chunk));
+      return Buffer.concat(chunks).toString('utf8');
+    }
+
+    it('streams an object from the destination under the operator root', async () => {
+      const stream = await openBackupObjectStream({
+        provider: 'local', orgId: 'org-1', configId: 'destination',
+        providerConfig: { path: root },
+        key: 'snapshots/snapA/manifest.json',
+        maxBytes: 1024,
+      });
+      expect(await readAll(stream)).toBe('{"files":[]}');
+    });
+
+    it('resolves the destination from orgId and configId, not from the stored path', async () => {
+      const otherOrgDir = join(operatorRoot, 'org-2', 'destination');
+      await mkdir(otherOrgDir, { recursive: true });
+      await writeFile(join(otherOrgDir, 'kept'), 'org-2 bytes');
+      await expect(openBackupObjectStream({
+        provider: 'local', orgId: 'org-1', configId: 'destination',
+        providerConfig: { path: otherOrgDir },
+        key: 'kept',
+        maxBytes: 1024,
+      })).rejects.toThrow('ENOENT');
+      await expect(openBackupObjectStream({
+        provider: 'local', orgId: 'org-1', configId: 'destination',
+        providerConfig: { path: '/' },
+        key: 'etc/hosts',
+        maxBytes: 1024,
+      })).rejects.toThrow('ENOENT');
+    });
+
+    it('refuses a key that leaves the destination', async () => {
+      await expect(openBackupObjectStream({
+        provider: 'local', orgId: 'org-1', configId: 'destination',
+        providerConfig: { path: root },
+        key: '../../../etc/hosts',
+        maxBytes: 1024,
+      })).rejects.toThrow('API local backup storage is unavailable');
+    });
+
+    it('refuses without destination lineage or an operator root', async () => {
+      await expect(openBackupObjectStream({
+        provider: 'local', orgId: 'org-1',
+        providerConfig: { path: root },
+        key: 'snapshots/snapA/manifest.json',
+        maxBytes: 1024,
+      })).rejects.toThrow('API local backup storage is unavailable');
+      await expect(openBackupObjectStream({
+        provider: 'local', configId: 'destination',
+        providerConfig: { path: root },
+        key: 'snapshots/snapA/manifest.json',
+        maxBytes: 1024,
+      })).rejects.toThrow('API local backup storage is unavailable');
+      vi.stubEnv('BACKUP_LOCAL_ROOT', '');
+      await expect(openBackupObjectStream({
+        provider: 'local', orgId: 'org-1', configId: 'destination',
+        providerConfig: { path: root },
+        key: 'snapshots/snapA/manifest.json',
+        maxBytes: 1024,
+      })).rejects.toThrow('API local backup storage is unavailable');
+    });
+
+    it('rejects an object over maxBytes before streaming it', async () => {
+      await expect(openBackupObjectStream({
+        provider: 'local', orgId: 'org-1', configId: 'destination',
+        providerConfig: { path: root },
+        key: 'snapshots/snapA/manifest.json',
+        maxBytes: 1,
+      })).rejects.toMatchObject({ name: 'BackupObjectTooLargeError' });
+    });
   });
 
   it('enforces the containment guard against path-traversal keys (delete)', async () => {
     const result = await deleteBackupObjectKeys({
-      provider: 'local',
+      provider: 'local', orgId: 'org-1', configId: 'destination',
       providerConfig: { path: root },
       keys: ['../../../etc/passwd'],
     });
     // Never throws — the traversal attempt is classified as a failed key.
     expect(result.deletedKeys).toEqual([]);
     expect(result.failedKeys).toHaveLength(1);
-    expect(result.failedKeys[0]!.error).toContain('path traversal detected');
+    expect(result.failedKeys[0]!.error).toContain('API local backup storage is unavailable');
+  });
+});
+
+// #7081: immutability and deletion address a snapshot's objects under its
+// recorded key root. A prefixed_flat snapshot never honours helper-reported
+// metadata.storagePrefix; an unreadable root is refused before any storage call.
+describe('snapshot storage key root (#7081)', () => {
+  const config = { bucket: 'backups', region: 'us-east-1', accessKey: 'key', secretKey: 'secret' };
+
+  beforeEach(() => sendMock.mockReset());
+
+  it('lists and retains a prefixed snapshot under its root, ignoring metadata.storagePrefix', async () => {
+    const retained: string[] = [];
+    sendMock
+      .mockImplementationOnce(async (command) => {
+        expect(command).toBeInstanceOf(ListObjectsV2Command);
+        expect(command.input.Prefix).toBe('msp/acme/snapshots/provider-snap-1');
+        return {
+          Contents: [
+            { Key: 'msp/acme/snapshots/provider-snap-1/manifest.json' },
+            { Key: 'msp/acme/snapshots/provider-snap-10/manifest.json' },
+          ],
+          IsTruncated: false,
+        };
+      })
+      .mockImplementationOnce(async (command) => {
+        expect(command).toBeInstanceOf(PutObjectRetentionCommand);
+        retained.push(command.input.Key);
+        return {};
+      });
+
+    const result = await applyBackupSnapshotImmutability({
+      provider: 's3',
+      providerConfig: config,
+      snapshotId: 'provider-snap-1',
+      keyLayout: 'prefixed_flat',
+      keyPrefix: 'msp/acme',
+      metadata: { storagePrefix: 'evil/snapshots/provider-snap-1' },
+      retainUntil: new Date('2026-04-30T00:00:00.000Z'),
+    });
+
+    expect(result.objectCount).toBe(1);
+    expect(retained).toEqual(['msp/acme/snapshots/provider-snap-1/manifest.json']);
+  });
+
+  it('keeps honouring metadata.storagePrefix for a legacy_flat snapshot', async () => {
+    sendMock.mockImplementationOnce(async (command) => {
+      expect(command.input.Prefix).toBe('legacy/snapshots/provider-snap-1');
+      return { Contents: [], IsTruncated: false };
+    });
+    await expect(applyBackupSnapshotImmutability({
+      provider: 's3',
+      providerConfig: config,
+      snapshotId: 'provider-snap-1',
+      keyLayout: 'legacy_flat',
+      keyPrefix: null,
+      metadata: { storagePrefix: 's3://backups/legacy/snapshots/provider-snap-1' },
+      retainUntil: new Date('2026-04-30T00:00:00.000Z'),
+    })).rejects.toThrow();
+    expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['prefixed_flat', null],
+    ['prefixed_flat', 'x/snapshots'],
+    ['device_scoped', null],
+    [undefined, null],
+  ])('refuses %s/%s before any storage call', async (keyLayout, keyPrefix) => {
+    await expect(applyBackupSnapshotImmutability({
+      provider: 's3',
+      providerConfig: config,
+      snapshotId: 'provider-snap-1',
+      keyLayout,
+      keyPrefix,
+      metadata: {},
+      retainUntil: new Date('2026-04-30T00:00:00.000Z'),
+    })).rejects.toThrow(/key root/);
+    await expect(deleteBackupSnapshotArtifacts({
+      provider: 's3',
+      providerConfig: config,
+      snapshotId: 'provider-snap-1',
+      keyLayout,
+      keyPrefix,
+      metadata: {},
+    })).rejects.toThrow(/key root/);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 });

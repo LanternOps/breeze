@@ -132,6 +132,12 @@ const closeAgentRunSession = vi.hoisted(() =>
   vi.fn<(sessionId: string, status: 'completed' | 'failed') => Promise<void>>());
 vi.mock('./executionLedger', () => ({
   createAgentRunSession, startToolExecution, completeToolExecution, reconcileHungExecutions, closeAgentRunSession,
+  recordRunTaskPrompt: vi.fn(async () => undefined), recordRunAssistantTurn: vi.fn(async () => undefined),
+}));
+// #11971: no hop of these runs was claimed before (the real lookup would read the mocked db).
+vi.mock('./agentRunFailover', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentRunFailover')>()),
+  hopReservationSessionId: vi.fn(async () => undefined),
 }));
 
 const resolveEffectiveAgentSystem = vi.hoisted(() =>
@@ -659,7 +665,27 @@ describe('sweep profile exposure and context in the run loop (P2-2)', () => {
     // Empty kinds, never a throw — the sweeper guarantees the list, but a
     // hand-enqueued or half-migrated run must still finish cleanly.
     expect(loadSweepEvidence).toHaveBeenCalledWith(ORG_ID, []);
-    expect(finalTransition()?.to).toBe('completed');
+    expect(finalTransition()?.to).toBe('skipped');
+  });
+
+  it('a sweep whose every check matched nothing is skipped no_evidence with no model call (#12954)', async () => {
+    loadSweepEvidence.mockResolvedValue({
+      kinds: {
+        disk_pressure: { rows: [], total: 0, truncated: false },
+        service_down: { rows: [], total: 0, truncated: false },
+      },
+      truncated: false,
+    });
+    seedRows({ profile: 'sweep' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(finalTransition()).toEqual({
+      to: 'skipped', patch: expect.objectContaining({ errorCode: 'no_evidence', summary: 'no_evidence' }),
+    });
+    expect(publishEvent).toHaveBeenCalledWith(
+      'ai.agent.run.skipped', ORG_ID, expect.objectContaining({ reason: 'no_evidence' }), expect.any(String));
   });
 
   it('never loads sweep evidence for a non-sweep run (negative control)', async () => {

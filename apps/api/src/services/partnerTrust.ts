@@ -1,13 +1,16 @@
 import type { MiddlewareHandler } from 'hono';
+import { eq, sql } from 'drizzle-orm';
 import { partnerTrustMode, type PartnerTrustMode } from '../config/partnerTrustMode';
-import type { PartnerTrustState } from '../db/schema/orgs';
+import { partners, type PartnerTrustState } from '../db/schema/orgs';
+import { runAfterDbContextExit, type db as Db } from '../db';
 import { ANONYMOUS_ACTOR_ID } from './auditEvents';
-import { createAuditLog } from './auditService';
-import { partnerForDevice, partnerForOrg, readTrust, writeTrust } from './partnerTrust.repo';
+import { createAuditLog, createAuditLogAsync } from './auditService';
+import { partnerForDevice, partnerForOrg, readTrust, writeTrust, type WriteTrustExtra } from './partnerTrust.repo';
 import { getRedis } from './redis';
+import { sendTrustApprovedEmail } from './partnerTrustPartnerMail';
 import { tryAutoPromote } from './partnerTrustPromotion';
 
-export type GatedCapability = 'remote_control' | 'device_execute' | 'installer_distribute' | 'agent_enroll' | 'custom_sending_domain';
+export type GatedCapability = 'remote_control' | 'device_execute' | 'installer_distribute' | 'agent_enroll' | 'custom_sending_domain' | 'trust_page_publish';
 export type TrustDenyCode = 'TRUST_PROBATION' | 'TRUST_RESTRICTED';
 export type GateDecision =
   | { allow: true; shadowDenied?: { code: TrustDenyCode; reason: string } }
@@ -31,6 +34,8 @@ export const LIFECYCLE_COMMAND_TYPES = [
   'backup_list',
   'backup_stop',
   'cancel_reboot',
+  // Endpoint live chat W03 (#8743): carries only a conversation id and a reason.
+  'chat_close',
   'collect_software',
   'desktop_stream_stop',
   'get_reboot_status',
@@ -39,6 +44,10 @@ export const LIFECYCLE_COMMAND_TYPES = [
   'patch_scan',
   'refresh_inventory',
   'restart_agent',
+  // Endpoint messaging W02 (#8742): carries only a message id, no content.
+  'retract_message',
+  // Reduces only Breeze-owned capability; reason is audit text.
+  'release_containment',
   'script_cancel',
   'script_list_running',
   'security_collect_status',
@@ -56,6 +65,9 @@ export const LIFECYCLE_COMMAND_TYPES = [
  * documented and checked by the allowlist test; runtime fails closed. */
 export const GATED_COMMAND_TYPES = [
   'actuate_elevation',
+  // Endpoint live chat W03 (#8743): operator-authored chat text.
+  'chat_message',
+  'chat_open',
   'apply_browser_policy',
   'apply_audit_policy_baseline',
   'apply_cis_remediation',
@@ -66,6 +78,9 @@ export const GATED_COMMAND_TYPES = [
   'backup_verify',
   'bare_metal_rebuild',
   'bmr_recover',
+  // Caller verification (#6354 W02): renders a confirmation card in the
+  // console user's Assist helper. Operator-initiated, so trust-gated.
+  'caller_verify',
   'capture_pprof',
   'cis_benchmark',
   'collect_audit_policy',
@@ -99,6 +114,8 @@ export const GATED_COMMAND_TYPES = [
   'file_trash_restore',
   'file_write',
   'filesystem_analysis',
+  // #8729: operator-directed, disruptive (force-closes apps).
+  'force_reboot',
   'get_process',
   'get_service',
   'hardware_profile',
@@ -122,12 +139,22 @@ export const GATED_COMMAND_TYPES = [
   'network_diagnostic',
   'network_diagnostic_cancel',
   'network_discovery',
+  'network_discovery_guarded',
   'network_dns_check',
   'network_http_check',
   'network_ping',
   'network_tcp_check',
   'notify_user',
+  // Vendor updates (#11065): operator-directed, can flash firmware and require a reboot.
+  'oem_update_run',
+  // Vendor updates (#11065): operator-directed; runs the vendor binary as SYSTEM to hand its schedule back.
+  'oem_update_release',
+  // Read-only vendor observation (canary only): runs vendor reads as SYSTEM.
+  'oem_observe',
   'pam_apply_v2',
+  'pam_reconcile_v2',
+  // #8928: carries the technician's deny reason to the end user's screen.
+  'pam_request_notify',
   'peripheral_policy_sync',
   'peripheral_policy_sync_v2',
   'quarantine_file',
@@ -254,8 +281,9 @@ export async function recordCapabilityDenial(
   ctx: GateContext,
   denial: { code: TrustDenyCode; reason: string },
   mode: PartnerTrustMode,
+  write: (params: Parameters<typeof createAuditLog>[0]) => Promise<void> = createAuditLog,
 ): Promise<void> {
-  await createAuditLog({
+  await write({
     orgId: ctx.orgId ?? null,
     actorType: ctx.userId ? 'user' : 'system',
     actorId: ctx.userId ?? ANONYMOUS_ACTOR_ID,
@@ -326,6 +354,67 @@ export function evaluateCapabilityContinuationForState(
   return { allow: false, code: denial.code, capability: cap, reason: denial.reason };
 }
 
+/** A transaction handle, as `db.transaction` passes it to its callback. */
+export type TrustAdmissionTx = Parameters<Parameters<typeof Db.transaction>[0]>[0];
+
+export interface AgentEnrollAdmission {
+  partnerId: string;
+  orgId: string;
+  userId?: string;
+  /** Which lane is adding the device, recorded on a denial audit. */
+  via?: string;
+}
+
+/**
+ * The partner trust rule for adding a credentialed device to a partner's
+ * fleet, run inside the caller's device transaction: lock the partner row,
+ * decide `agent_enroll` from that locked row, and count a probation
+ * enrollment in the same transaction, so concurrent admissions cannot pass
+ * the probation cap and a refused or rolled-back device spends nothing.
+ * Console provisioning (routes/devices/provision.ts) admits through this;
+ * agent enrollment (routes/agents/enrollment.ts) runs the same sequence
+ * inline. Mode semantics follow `evaluateCapability`: off reads nothing,
+ * shadow admits (and counts) while recording what enforce would refuse.
+ */
+export async function admitAgentEnrollTrust(tx: TrustAdmissionTx, ctx: AgentEnrollAdmission): Promise<GateDecision> {
+  const mode = partnerTrustMode();
+  if (mode === 'off') return { allow: true };
+  const [row] = await tx
+    .select({ trustState: partners.trustState, probationEnrollments: partners.probationEnrollments })
+    .from(partners)
+    .where(eq(partners.id, ctx.partnerId))
+    .for('update');
+  if (!row) return unresolvedPartnerDecision('agent_enroll');
+  if (row.trustState === 'trusted') return { allow: true };
+
+  const gateCtx: GateContext = {
+    partnerId: ctx.partnerId,
+    orgId: ctx.orgId,
+    userId: ctx.userId,
+    // The locked count, as enrollment records it on its denial audit.
+    detail: { probationEnrollments: row.probationEnrollments, ...(ctx.via ? { via: ctx.via } : {}) },
+  };
+  const denial = decide('agent_enroll', row, gateCtx);
+  if (denial) {
+    // The audit write uses its own pooled connection: start it once the
+    // device transaction (which holds the partner row lock) has settled, so
+    // the lock is never held across it and a failed write cannot turn the
+    // decision into a 500. The retrying writer, since the deferred hook only
+    // logs a failure.
+    runAfterDbContextExit('partnerTrust.capabilityDenial', () =>
+      recordCapabilityDenial('agent_enroll', gateCtx, denial, mode, createAuditLogAsync),
+    );
+    if (mode !== 'shadow') {
+      return { allow: false, code: denial.code, capability: 'agent_enroll', reason: denial.reason };
+    }
+  }
+  await tx
+    .update(partners)
+    .set({ probationEnrollments: sql`${partners.probationEnrollments} + 1` })
+    .where(eq(partners.id, ctx.partnerId));
+  return denial ? { allow: true, shadowDenied: denial } : { allow: true };
+}
+
 export const UNRESOLVED_PARTNER_DENIAL = Object.freeze({ code: 'TRUST_RESTRICTED' as const, reason: 'partner_unresolved' });
 
 /**
@@ -388,18 +477,33 @@ export function trustDenyBody(d: Extract<GateDecision, { allow: false }>, review
   };
 }
 
-/** Route-level convenience: friendly early 403. The chokepoints remain the control. */
+/**
+ * Route-level convenience: friendly early 403. The chokepoints remain the control.
+ *
+ * The partner gated is the session's partner, or for a session that carries
+ * none, the partner owning its organization. A system session has no partner
+ * by design and is not gated. Any other session whose partner cannot be
+ * resolved is refused the way an unresolvable partner is everywhere else
+ * (`unresolvedPartnerDecision`), never waved through.
+ */
 export function requireCapability(cap: GatedCapability): MiddlewareHandler {
   return async (c, next) => {
+    if (partnerTrustMode() === 'off') return next();
     const auth = c.get('auth');
-    if (!auth?.partnerId) return next();
+    if (!auth?.partnerId && auth?.scope === 'system') return next();
+    const partnerId = auth?.partnerId ?? (auth?.orgId ? await partnerIdForOrg(auth.orgId) : null);
+    if (!partnerId) {
+      const d = await unresolvedPartnerDecision(cap);
+      if (!d.allow) return c.json(trustDenyBody(d, false), 403);
+      return next();
+    }
     const d = await evaluateCapability(cap, {
-      partnerId: auth.partnerId,
-      userId: auth.user?.id,
-      orgId: auth.orgId ?? undefined,
+      partnerId,
+      userId: auth?.user?.id,
+      orgId: auth?.orgId ?? undefined,
     });
     if (!d.allow) {
-      const row = await readTrust(auth.partnerId);
+      const row = await readTrust(partnerId);
       return c.json(trustDenyBody(d, !!row?.trustReviewRequestedAt), 403);
     }
     return next();
@@ -414,6 +518,10 @@ export interface SetTrustStateOptions {
    * second auto-promote) is detected instead of silently overwritten.
    */
   expectedFrom?: PartnerTrustState;
+  /** See WriteTrustExtra.expectedTrustChangedAt (partnerTrust.repo.ts). */
+  expectedTrustChangedAt?: Date;
+  /** See WriteTrustExtra.withinWrite (partnerTrust.repo.ts). */
+  withinWrite?: WriteTrustExtra['withinWrite'];
 }
 
 /**
@@ -431,9 +539,14 @@ export async function setTrustState(
   options: SetTrustStateOptions = {},
 ): Promise<boolean> {
   const before = await readTrust(partnerId);
-  const affected = options.expectedFrom
-    ? await writeTrust(partnerId, next, reason, actorUserId, options.expectedFrom)
-    : await writeTrust(partnerId, next, reason, actorUserId);
+  const extra: WriteTrustExtra | undefined = options.expectedTrustChangedAt || options.withinWrite
+    ? { expectedTrustChangedAt: options.expectedTrustChangedAt, withinWrite: options.withinWrite }
+    : undefined;
+  const affected = extra
+    ? await writeTrust(partnerId, next, reason, actorUserId, options.expectedFrom, extra)
+    : options.expectedFrom
+      ? await writeTrust(partnerId, next, reason, actorUserId, options.expectedFrom)
+      : await writeTrust(partnerId, next, reason, actorUserId);
   if (affected === 0) return false;
   try {
     await getRedis()?.publish(
@@ -442,6 +555,15 @@ export async function setTrustState(
     );
   } catch (error) {
     console.warn('[partnerTrust] Failed to publish trust-state change:', error);
+  }
+  // Trust Center (spec §9 "Trust and entitlement"): restricting a partner hides every page it
+  // publishes within the second via the live predicate; the serving-set is an admission filter
+  // and is refreshed here so misses stay DB-free.
+  try {
+    const { scheduleServingRefreshForPartner } = await import('./trustPage/servingSet');
+    scheduleServingRefreshForPartner(partnerId, 'partner.trust');
+  } catch (error) {
+    console.warn('[partnerTrust] trust page serving-set refresh failed:', error);
   }
   await createAuditLog({
     orgId: null,
@@ -457,5 +579,22 @@ export async function setTrustState(
     result: 'success',
     details: { from: before?.trustState ?? null, to: next, reason, ...evidence },
   });
+  // Partner-facing approval notice (#8713): only the probation → trusted
+  // transition, keyed off the same `before` the audit row used so the two
+  // never disagree. Every promotion path (auto CAS, admin route, evidence-card
+  // link) lands here. Deferred to context EXIT, not commit: `writeTrust`
+  // already committed on its own connection, so there is nothing left to
+  // roll back — the send just must not run on a request's open connection.
+  // The sender is inert outside `enforce` mode and never throws; the catch
+  // keeps the trust write's contract independent of that.
+  if (before?.trustState === 'probation' && next === 'trusted') {
+    runAfterDbContextExit('partnerTrust.approvedEmail', async () => {
+      try {
+        await sendTrustApprovedEmail({ partnerId });
+      } catch (error) {
+        console.warn('[partnerTrust] Failed to send approval email:', error);
+      }
+    });
+  }
   return true;
 }

@@ -1,56 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useChatStore } from './stores/chatStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
 import AppShell from './components/shell/AppShell';
-
-function UsernamePrompt({ osUsername }: { osUsername?: string }) {
-  const setUsername = useChatStore((s) => s.setUsername);
-  const [name, setName] = useState(osUsername ?? '');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed) setUsername(trimmed);
-  };
-
-  return (
-    <div className="helper-container helper-center">
-      <div className="helper-username-prompt">
-        <p className="helper-username-title">Welcome to Breeze Helper</p>
-        <p className="helper-username-subtitle">What's your name?</p>
-        <form onSubmit={handleSubmit} className="helper-username-form">
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Enter your name"
-            className="helper-username-input"
-            autoFocus
-          />
-          <button
-            type="submit"
-            disabled={!name.trim()}
-            className="helper-btn helper-btn-send"
-          >
-            Continue
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
+import { useT } from './i18n/uiContext';
+import { installDropGuard } from './shell/dropGuard';
 
 export default function App() {
   const {
     connectionState,
     connectionError,
-    agentConfig,
-    username,
     initialize,
   } = useChatStore();
 
+  const t = useT();
   const workspaceAvailable = useWorkspaceStore((s) => s.available);
   const probeWorkspace = useWorkspaceStore((s) => s.probe);
+
+  // Drops never navigate the window, on any screen (shell/dropGuard.ts).
+  useEffect(() => installDropGuard(), []);
 
   useEffect(() => {
     initialize();
@@ -69,7 +36,7 @@ export default function App() {
     return (
       <div className="helper-container helper-center">
         <span className="helper-spinner" />
-        <p>Connecting to Breeze…</p>
+        <p>{t('connection.connecting')}</p>
       </div>
     );
   }
@@ -78,7 +45,7 @@ export default function App() {
     return (
       <div className="helper-container helper-center">
         <span className="helper-spinner" />
-        <p>Connecting to the Breeze agent…</p>
+        <p>{t('connection.waitingForAgent')}</p>
       </div>
     );
   }
@@ -87,9 +54,9 @@ export default function App() {
     return (
       <div className="helper-container helper-center">
         <div className="helper-error-banner">
-          <p>{connectionError || 'Failed to connect'}</p>
+          <p>{connectionError || t('connection.failed')}</p>
           <button onClick={initialize} className="helper-btn">
-            Retry
+            {t('connection.retry')}
           </button>
         </div>
       </div>
@@ -99,20 +66,15 @@ export default function App() {
   if (connectionState === 'disconnected') {
     return (
       <div className="helper-container helper-center">
-        <p>Not connected</p>
+        <p>{t('connection.notConnected')}</p>
         <button onClick={initialize} className="helper-btn">
-          Connect
+          {t('connection.connect')}
         </button>
       </div>
     );
   }
 
-  // Username prompt (shown once before first use) — full-screen gate.
-  if (!username) {
-    return <UsernamePrompt osUsername={agentConfig?.os_username} />;
-  }
-
-  // Post-auth: the persistent files-first shell owns the header and all
-  // navigation (Files / Chat / History / Device Info).
+  // Connected: the shell owns the header, the tabs and Welcome. There is no
+  // name prompt; the assistant knows the OS account (#13240 W01).
   return <AppShell />;
 }

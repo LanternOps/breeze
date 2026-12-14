@@ -86,7 +86,7 @@ describe.runIf(!!process.env.DATABASE_URL_APP)('portal password reset resolves t
     });
 
     const email = `portal-reset-${Date.now()}@example.test`;
-    const [user] = await db.insert(portalUsers).values({
+    const [user] = await db.insert(portalUsers).values({ browserAccess: 'granted',
       orgId: org.id, email, name: 'Portal Reset Fixture',
       passwordHash: await hashPassword('Synthetic-Portal-Pass-902!'),
       authMethod: 'password', status: 'active',
@@ -106,7 +106,9 @@ describe.runIf(!!process.env.DATABASE_URL_APP)('portal password reset resolves t
     // The route always answers 200 (it must not disclose whether the address
     // exists), so the assertion that matters is the envelope, not the status.
     expect(res.status).toBe(200);
-    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    // The mail is sent off the request path (the answer time must not depend
+    // on it), so it may land just after the response.
+    await vi.waitFor(() => expect(resendSendMock).toHaveBeenCalledTimes(1), { timeout: 5000 });
 
     const sent = resendSendMock.mock.calls[0]![0] as { from: string; headers?: Record<string, string> };
     // If the organizations join ever escapes its system context, RLS returns

@@ -9,7 +9,9 @@ import {
   isPasswordStrong,
   getRedis,
   rateLimiter,
+  getEffectiveMfaPolicy,
 } from '../../services';
+import { resolveNoFactorSessionMfa } from '../../services/mfaAssuranceSource';
 import {
   AuthBindingRotationRequiredError,
   AuthBindingUnavailableError,
@@ -29,7 +31,7 @@ import {
   lockActiveRefreshFamiliesForUsers,
   revokeAllRefreshFamilies,
 } from '../../services/authLifecycle';
-import { acceptInviteSchema, invitePreviewSchema } from './schemas';
+import { acceptInviteSchema, invitePreviewSchema, ENABLE_2FA } from './schemas';
 import {
   getClientRateLimitKey,
   resolveCurrentUserTokenContext,
@@ -37,10 +39,10 @@ import {
   writeAuthAudit,
   toPublicTokens,
   hashInviteToken,
-  inviteRedisKey,
   inviteUserRedisKey,
   installAuthorizedUserSessionCookies,
 } from './helpers';
+import { deleteRefusedStaffInviteGrant, readStaffInviteGrant, staffInviteGrantKeys, type StaffInviteGrantRead } from '../../services/staffInviteGrant';
 import { installAuthBindingReplacement, requestAuthBinding } from './binding';
 
 const { db, withSystemDbAccessContext } = dbModule;
@@ -65,6 +67,22 @@ function inviteIssuanceError(c: Context, error: unknown): Response | null {
   return null;
 }
 
+/**
+ * A value is stored under the invite's key but the API did not seal it for
+ * that token (or, once unsealed invites are no longer honoured, it is not
+ * sealed at all). The caller answers exactly as for an unknown token; this
+ * writes the audit row. The value names no account we can trust, so the row
+ * carries none.
+ */
+function auditRefusedInvite(c: Context, action: 'user.invite.accepted' | 'user.invite.preview', refused: Extract<StaffInviteGrantRead, { status: 'refused' }>): void {
+  writeAuthAudit(c, {
+    action,
+    result: 'denied',
+    reason: 'invite_grant_unverified',
+    details: { refusal: refused.reason },
+  });
+}
+
 function setInviteTokenNoStore(c: Context): void {
   c.header('Cache-Control', 'no-store');
   c.header('Pragma', 'no-cache');
@@ -82,8 +100,11 @@ async function handleInvitePreview(c: Context, token: string) {
   if (!rateCheck.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const tokenHash = hashInviteToken(token);
-  const userId = await redis.get(inviteRedisKey(tokenHash));
-  if (!userId) return c.json({ error: 'invalid_or_expired' }, 404);
+  const grant = await readStaffInviteGrant(redis, tokenHash);
+  if (grant.status === 'unavailable') return c.json({ error: 'unavailable' }, 503);
+  if (grant.status === 'refused') auditRefusedInvite(c, 'user.invite.preview', grant);
+  if (grant.status !== 'ok') return c.json({ error: 'invalid_or_expired' }, 404);
+  const userId = grant.userId;
 
   const [row] = await withSystemDbAccessContext(async () =>
     db
@@ -146,12 +167,27 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     return c.json({ error: passwordCheck.errors[0] }, 400);
   }
 
+  // Only an invite the API sealed for THIS token is honoured (and, until the
+  // one-time sealing step has finished or its time limit has passed, an
+  // unsealed one from an earlier release). Any other value is refused exactly
+  // like an unknown token, removed (only while the key still holds the value
+  // that was judged), and audited. When whether an unsealed invite is still
+  // honoured cannot be read, the invite is neither accepted nor removed.
   const tokenHash = hashInviteToken(token);
-  const userId = await redis.get(inviteRedisKey(tokenHash));
-
-  if (!userId) {
+  const grant = await readStaffInviteGrant(redis, tokenHash);
+  if (grant.status === 'unavailable') {
+    return c.json({ error: 'Service temporarily unavailable' }, 503);
+  }
+  if (grant.status === 'refused') {
+    auditRefusedInvite(c, 'user.invite.accepted', grant);
+    await deleteRefusedStaffInviteGrant(redis, grant.key, grant.raw).catch((err: unknown) => {
+      console.error('[AcceptInvite] Failed to delete a refused invite value:', err);
+    });
+  }
+  if (grant.status !== 'ok') {
     return c.json({ error: 'Invalid or expired invite token' }, 400);
   }
+  const userId = grant.userId;
 
   // Pre-auth lookup — wrap in system scope so the `users` RLS policy
   // doesn't deny the read before the real request scope is applied.
@@ -164,6 +200,7 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
         status: users.status,
         authEpoch: users.authEpoch,
         mfaEpoch: users.mfaEpoch,
+        mfaEnabled: users.mfaEnabled,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -179,6 +216,28 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
   }
 
   const context = await resolveCurrentUserTokenContext(userId);
+  // #11854: record the same MFA state a fresh /auth/login would for this user
+  // under this policy. Setting a password proves no factor, so this is the
+  // login route's no-factor arm: policy-admitted when the effective policy
+  // does not require MFA, locked to enrollment (mfa:false) when it does, and
+  // never assured for an account that already holds a factor it did not prove
+  // here (a re-invited account can keep its factors).
+  //
+  // Fail closed on a settings-read error, as registration auto-login does:
+  // this one-time mint used to be unconditionally mfa:false, so a read blip
+  // costs at most an unassured session (the old outcome), never an assured
+  // session the tenant's policy would refuse.
+  const policy = await getEffectiveMfaPolicy({
+    scope: context.scope,
+    userId: user.id,
+    orgId: context.orgId,
+    partnerId: context.partnerId,
+  }, { failClosed: true });
+  const sessionMfa = resolveNoFactorSessionMfa({
+    twoFactorEnabled: ENABLE_2FA,
+    userMfaEnabled: user.mfaEnabled === true,
+    policyRequired: policy.required,
+  });
   const identity: UserSessionIdentity = {
     userId: user.id,
     email: user.email,
@@ -186,7 +245,8 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     orgId: context.orgId,
     partnerId: context.partnerId,
     scope: context.scope,
-    mfa: false,
+    mfa: sessionMfa.mfa,
+    mfaSrc: sessionMfa.mfaSrc,
   };
   const passwordHash = await hashPassword(password);
 
@@ -223,7 +283,7 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
     });
 
     await bindIssuedUserSession(issued);
-    await redis.del(inviteRedisKey(tokenHash)).catch((err: unknown) => {
+    await redis.del(...staffInviteGrantKeys(tokenHash)).catch((err: unknown) => {
       console.error('[AcceptInvite] Failed to delete invite token after commit:', err);
     });
     await redis.del(inviteUserRedisKey(userId)).catch((err: unknown) => {
@@ -254,9 +314,12 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
         id: user.id,
         email: user.email,
         name: user.name,
-        mfaEnabled: false,
+        mfaEnabled: ENABLE_2FA ? user.mfaEnabled === true : false,
       },
       tokens: toPublicTokens(issued),
+      // Same enrollment signal /auth/login returns for a no-factor session.
+      mfaEnrollmentRequired: sessionMfa.mfaEnrollmentRequired,
+      enrollUrl: sessionMfa.mfaEnrollmentRequired ? '/auth/mfa/setup' : undefined,
     });
   } catch (err) {
     if (capability) await cancelAuthIssuance(capability).catch(() => undefined);

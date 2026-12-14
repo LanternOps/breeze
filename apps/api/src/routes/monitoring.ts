@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { optionalQueryBoolean } from '@breeze/shared';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext as RequestAuthContext } from '../middleware/auth';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { devices, deviceSoftware, deviceChangeLog, discoveredAssets, networkMonitors, snmpDevices, snmpMetrics, snmpTemplates, snmpAlertThresholds, serviceProcessCheckResults } from '../db/schema';
 import { writeRouteAudit } from '../services/auditEvents';
 import { suggestTemplate, type TemplateSuggestion } from '../services/snmpTemplateSuggest';
@@ -15,6 +15,7 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { encryptSnmpSecret, isMaskedSnmpSecret, maskSnmpSecret } from '../services/snmpSecrets';
 import { enqueueSnmpPoll } from '../jobs/snmpWorker';
 import { captureException } from '../services/sentry';
+import { filterToActiveWatches, loadActiveWatchKeys, watchKey } from '../services/monitoringActiveWatches';
 
 import {
   resolveOrgIdForAuth as resolveOrgId,
@@ -195,6 +196,7 @@ monitoringRoutes.get(
         orgId: discoveredAssets.orgId,
         siteId: discoveredAssets.siteId,
         hostname: discoveredAssets.hostname,
+        label: discoveredAssets.label,
         ipAddress: discoveredAssets.ipAddress,
         assetType: discoveredAssets.assetType,
         approvalStatus: discoveredAssets.approvalStatus,
@@ -223,6 +225,7 @@ monitoringRoutes.get(
           orgId: a.orgId,
           siteId: a.siteId,
           hostname: a.hostname,
+          label: a.label,
           ipAddress: a.ipAddress,
           assetType: a.assetType,
           approvalStatus: a.approvalStatus,
@@ -693,9 +696,10 @@ monitoringRoutes.put(
       // non-fatal since the primary row was already upserted successfully.
       if (existingRows.length > 1) {
         try {
-          await db.update(snmpDevices)
+          // Savepoint so a failed update rolls back and the held transaction survives (#11203).
+          await withDbTransaction(async () => db.update(snmpDevices)
             .set({ isActive: false })
-            .where(and(eq(snmpDevices.assetId, assetId), eq(snmpDevices.orgId, asset.orgId), sql`${snmpDevices.id} <> ${upserted.id}`));
+            .where(and(eq(snmpDevices.assetId, assetId), eq(snmpDevices.orgId, asset.orgId), sql`${snmpDevices.id} <> ${upserted.id}`)));
         } catch (err) {
           console.error(`[monitoring] Failed to deactivate duplicate SNMP devices for asset=${assetId}, org=${asset.orgId}, kept=${upserted.id}:`, err);
         }
@@ -958,7 +962,8 @@ monitoringRoutes.get(
     // already snapshots all services on every heartbeat cycle)
     let changeLogNames: { subject: string }[] = [];
     try {
-      changeLogNames = allowedSiteIds === undefined
+      // Savepoint so a missing table does not abort the request transaction (#11203).
+      changeLogNames = await withDbTransaction(async () => allowedSiteIds === undefined
         ? await db
             .select({ subject: deviceChangeLog.subject })
             .from(deviceChangeLog)
@@ -976,7 +981,7 @@ monitoringRoutes.get(
               inArray(devices.siteId, allowedSiteIds)
             ))
             .groupBy(deviceChangeLog.subject)
-            .limit(1000);
+            .limit(1000));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes('does not exist')) {
@@ -991,7 +996,8 @@ monitoringRoutes.get(
         name: serviceProcessCheckResults.name,
         watchType: serviceProcessCheckResults.watchType,
       };
-      checkNames = allowedSiteIds === undefined
+      // Savepoint so a missing table does not abort the request transaction (#11203).
+      checkNames = await withDbTransaction(async () => allowedSiteIds === undefined
         ? await db
             .select(selection)
             .from(serviceProcessCheckResults)
@@ -1008,7 +1014,7 @@ monitoringRoutes.get(
               inArray(devices.siteId, allowedSiteIds)
             ))
             .groupBy(serviceProcessCheckResults.name, serviceProcessCheckResults.watchType)
-            .limit(500);
+            .limit(500));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes('does not exist')) {
@@ -1203,12 +1209,15 @@ monitoringRoutes.get(
 
     // Deduplicate to latest per (watchType, name)
     const seen = new Set<string>();
-    const latest = allResults.filter(r => {
-      const key = `${r.watchType}:${r.name}`;
+    const deduped = allResults.filter(r => {
+      const key = watchKey(r.watchType, r.name);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
+    // #8287: a watch removed from the policy stops reporting; its last row
+    // (e.g. not_found) must not keep rendering as a live problem.
+    const latest = filterToActiveWatches(deduped, await loadActiveWatchKeys(deviceId, device.orgId));
 
     return c.json({
       data: latest.map(r => ({
@@ -1265,8 +1274,10 @@ monitoringRoutes.get(
 
     const seen = new Set<string>();
     const latestStatuses: string[] = [];
-    for (const r of allResults) {
-      const key = `${r.watchType}:${r.name}`;
+    // #8287: only watches still in the device's resolved config count.
+    const activeResults = filterToActiveWatches(allResults, await loadActiveWatchKeys(deviceId, device.orgId));
+    for (const r of activeResults) {
+      const key = watchKey(r.watchType, r.name);
       if (seen.has(key)) continue;
       seen.add(key);
       latestStatuses.push(r.status);

@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { devices } from '../../db/schema/devices';
+// The stored/admitted group read is the shared helper's own (and has its own
+// integration coverage); here the device has no group, so only the assignment
+// query's role/OS gating and partner scoping are under test.
+vi.mock('../executionGatedAssignments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../executionGatedAssignments')>()),
+  candidateGroupIdsForDevice: vi.fn(async () => [] as string[]),
+}));
+import { candidateGroupIdsForDevice } from '../executionGatedAssignments';
 import { pickWinner, resolveMonitorsForDevice, selectContributingAttachments, MONITOR_RESOLVER_CAPABILITIES, type MonitorCandidate } from './monitorResolver';
 
 function candidate(overrides: Partial<MonitorCandidate>): MonitorCandidate {
@@ -79,13 +87,12 @@ describe('monitor assignment device filters (#6344)', () => {
     ['server', 'linux'],
     ['laptop', 'macos'],
   ])('gates assignments on role %s and OS %s before loading attachments', async (deviceRole, osType) => {
-    const assignmentWhere = vi.fn().mockResolvedValue([]);
+    const assignmentWhere = vi.fn((_where: Parameters<PgDialect['sqlToQuery']>[0]) => ({ orderBy: async () => [] }));
     const select = vi.fn()
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [
         { id: 'device', orgId: 'org', siteId: 'site', deviceRole, osType },
       ] }) }) })
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ partnerId: 'partner' }] }) }) })
-      .mockReturnValueOnce({ from: () => ({ where: async () => [] }) })
       .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: assignmentWhere }) }) });
     const executor = { select } as unknown as NonNullable<Parameters<typeof resolveMonitorsForDevice>[1]>;
 
@@ -97,17 +104,17 @@ describe('monitor assignment device filters (#6344)', () => {
     expect(query.sql).toContain('ANY("config_policy_assignments"."os_filter")');
     expect(query.params.slice(-2)).toEqual([deviceRole, osType]);
     expect(select.mock.calls[0]![0]).toMatchObject({ deviceRole: devices.deviceRole, osType: devices.osType });
-    expect(select).toHaveBeenCalledTimes(4);
+    expect(select).toHaveBeenCalledTimes(3);
+    expect(candidateGroupIdsForDevice).toHaveBeenCalledWith('device', undefined, executor);
   });
 
   it('never applies a partner-level assignment to a device whose org is the hidden quick_support org', async () => {
-    const assignmentWhere = vi.fn().mockResolvedValue([]);
+    const assignmentWhere = vi.fn((_where: Parameters<PgDialect['sqlToQuery']>[0]) => ({ orderBy: async () => [] }));
     const select = vi.fn()
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [
         { id: 'device', orgId: 'org', siteId: 'site', deviceRole: 'workstation', osType: 'windows' },
       ] }) }) })
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ partnerId: 'partner', type: 'quick_support' }] }) }) })
-      .mockReturnValueOnce({ from: () => ({ where: async () => [] }) })
       .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: assignmentWhere }) }) });
     const executor = { select } as unknown as NonNullable<Parameters<typeof resolveMonitorsForDevice>[1]>;
 
@@ -120,13 +127,12 @@ describe('monitor assignment device filters (#6344)', () => {
   });
 
   it('still applies a partner-level assignment to an ordinary org device (control)', async () => {
-    const assignmentWhere = vi.fn().mockResolvedValue([]);
+    const assignmentWhere = vi.fn((_where: Parameters<PgDialect['sqlToQuery']>[0]) => ({ orderBy: async () => [] }));
     const select = vi.fn()
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [
         { id: 'device', orgId: 'org', siteId: 'site', deviceRole: 'workstation', osType: 'windows' },
       ] }) }) })
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ partnerId: 'partner', type: 'customer' }] }) }) })
-      .mockReturnValueOnce({ from: () => ({ where: async () => [] }) })
       .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: assignmentWhere }) }) });
     const executor = { select } as unknown as NonNullable<Parameters<typeof resolveMonitorsForDevice>[1]>;
 
@@ -138,7 +144,7 @@ describe('monitor assignment device filters (#6344)', () => {
 
 describe('inheritance: replace (W05c1, spec §Inheritance correction)', () => {
   const assignment = (policyId: string, level: 'organization' | 'site' | 'partner', parentPolicyId: string | null = null, priority = 0) => ({
-    policyId, parentPolicyId, level, priority, createdAt: new Date('2026-01-01T00:00:00Z'),
+    policyId, parentPolicyId, level, targetId: `target-${policyId}`, priority, createdAt: new Date('2026-01-01T00:00:00Z'),
   });
   const row = (configPolicyId: string, monitorId: string) => ({ configPolicyId, monitorId, enabled: true, overrides: null });
 

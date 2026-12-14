@@ -157,6 +157,71 @@ describe('authenticator store approver helpers', () => {
     expect(webauthnMocks.startAuthentication).not.toHaveBeenCalled();
   });
 
+  // #13572: a challenge refused because the request's target was removed
+  // keeps the server's body, so the caller can say why rather than report a
+  // failed verification.
+  it('getApprovalAssertion carries a refused challenge\'s body onto AssertionChallengeError', async () => {
+    const refusal = { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(makeResponse(refusal, false, 410)));
+
+    const rejection = await getApprovalAssertion('/mobile/approvals', 'ap-1').catch((e: unknown) => e);
+
+    expect(rejection).toBeInstanceOf(AssertionChallengeError);
+    expect((rejection as AssertionChallengeError).status).toBe(410);
+    expect((rejection as AssertionChallengeError).body).toEqual(refusal);
+    expect(webauthnMocks.startAuthentication).not.toHaveBeenCalled();
+  });
+
+  describe('getBatchApprovalAssertion scope', () => {
+    const challengeBody = () =>
+      JSON.parse(String((vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit | undefined)?.body));
+
+    beforeEach(() => {
+      // A server refusal ends the call right after the POST — the body is all
+      // these cases assert, and no ceremony is needed to see it.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(makeResponse({ error: 'batch_not_homogeneous' }, false, 422)),
+      );
+    });
+
+    it('sends scope: cross_org in the challenge body when asked (it is folded into the challenge key)', async () => {
+      await getBatchApprovalAssertion('/mobile/approvals', ['ap-1', 'ap-2'], 'approved', 'cross_org')
+        .catch(() => undefined);
+
+      expect(challengeBody()).toEqual({
+        approvalRequestIds: ['ap-1', 'ap-2'],
+        decision: 'approved',
+        scope: 'cross_org',
+      });
+    });
+
+    it.each([
+      ['omitted', undefined],
+      ['same_org', 'same_org' as const],
+    ])('keeps the same-org body byte-identical when scope is %s', async (_label, scope) => {
+      await getBatchApprovalAssertion('/mobile/approvals', ['ap-1'], 'denied', scope)
+        .catch(() => undefined);
+
+      const raw = String((vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit | undefined)?.body);
+      expect(raw).toBe(JSON.stringify({ approvalRequestIds: ['ap-1'], decision: 'denied' }));
+    });
+
+    it('surfaces a 403 batch_scope_not_permitted as an AssertionChallengeError carrying the token', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(makeResponse({ error: 'batch_scope_not_permitted' }, false, 403)),
+      );
+
+      const rejection = await getBatchApprovalAssertion('/mobile/approvals', ['ap-1'], 'approved', 'cross_org')
+        .catch((e: unknown) => e);
+
+      expect(rejection).toBeInstanceOf(AssertionChallengeError);
+      expect((rejection as AssertionChallengeError).token).toBe('batch_scope_not_permitted');
+      expect(webauthnMocks.startAuthentication).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ['an empty 2xx body', null],
     ['an empty object', {}],
@@ -358,13 +423,74 @@ describe('registerApproverDevice re-auth mint paths (#2707)', () => {
     });
   });
 
-  it('mint failure rejects with the status attached (so the UI can map 401/403/429)', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(makeResponse({ error: 'Invalid credentials' }, false, 401));
+  // #9007: register-grant answers a rejected proof with 400 + a stable `code`
+  // (401 is reserved for the bearer, #4470).
+  it('mint failure rejects with the status and code attached (so the UI can map 400/403/429)', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(makeResponse(
+      { error: 'Invalid credentials', message: 'Invalid credentials', code: 'invalid_credentials' },
+      false,
+      400,
+    ));
     vi.stubGlobal('fetch', fetchMock);
     await expect(
       registerApproverDevice('x', { method: 'password', password: 'nope' })
-    ).rejects.toMatchObject({ status: 401 });
+    ).rejects.toMatchObject({ status: 400, code: 'invalid_credentials' });
     expect(webauthnMocks.startRegistration).not.toHaveBeenCalled();
+  });
+
+  it('sso path: posts only { ssoReauthGrantId } to /authenticator/register-grant, then threads registerGrantId to options+verify', async () => {
+    webauthnMocks.startRegistration.mockResolvedValueOnce({ id: 'cred-1', response: {} });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(makeResponse({ registerGrantId: 'g-sso' }))    // exchange
+      .mockResolvedValueOnce(makeResponse(optionsPayload))                  // options
+      .mockResolvedValueOnce(makeResponse({ success: true }));              // verify
+    vi.stubGlobal('fetch', fetchMock);
+
+    await registerApproverDevice('Front desk', { method: 'sso', ssoReauthGrantId: 'sso-g' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0][0]).toContain('/authenticator/register-grant');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ssoReauthGrantId: 'sso-g' });
+    expect(fetchMock.mock.calls[1][0]).toContain('/authenticator/devices/webauthn/options');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ registerGrantId: 'g-sso' });
+    expect(fetchMock.mock.calls[2][0]).toContain('/authenticator/devices/webauthn/verify');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({
+      registerGrantId: 'g-sso', label: 'Front desk',
+    });
+  });
+
+  it('sso path: a 400 enrollment_grant_expired rejects with status 400 and that code, before any ceremony', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(makeResponse(
+      {
+        error: 'Your identity verification has expired. Please verify with your identity provider again.',
+        message: 'Your identity verification has expired. Please verify with your identity provider again.',
+        code: 'enrollment_grant_expired',
+        reauthUrl: '/sso/reauth/start',
+      },
+      false,
+      400,
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      registerApproverDevice('x', { method: 'sso', ssoReauthGrantId: 'dead-grant' })
+    ).rejects.toMatchObject({ status: 400, code: 'enrollment_grant_expired' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(webauthnMocks.startRegistration).not.toHaveBeenCalled();
+  });
+
+  // `enrollment_proof_required` carries no `code`; the literal `error` token is
+  // the discriminator, so it must survive as the message.
+  it('sso path: a 400 enrollment_proof_required keeps the literal token as the message', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(makeResponse(
+      { error: 'enrollment_proof_required', reauthUrl: '/sso/reauth/start' },
+      false,
+      400,
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      registerApproverDevice('x', { method: 'sso', ssoReauthGrantId: 'g' })
+    ).rejects.toMatchObject({ status: 400, message: 'enrollment_proof_required' });
   });
 
   it('a 2xx with an unparseable body throws a clean RegisterStepError instead of returning null (no downstream null-deref)', async () => {

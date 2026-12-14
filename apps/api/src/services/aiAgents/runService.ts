@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { withHonestRunVerdict } from './runVerdict';
 import { and, count, eq, gte, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import { AI_AGENT_LIMIT_DEFAULTS, dailyBudgetShareBucket, isAtDailyBudgetShare } from '@breeze/shared';
 import type {
   AgentRunVerdict,
   AiAgentEscalationRole,
@@ -14,8 +15,13 @@ import type {
   AiAgentTriggerKind,
   AiAgentTriggers,
 } from '@breeze/shared';
-import { envFlag, isHosted } from '../../config/env';
+import { envFlag, isHosted, wispActingAvailable } from '../../config/env';
 import { agentRunModelRole } from './agentModelRole';
+import { ASSESSMENT_MAX_CONCURRENT_RUNS, ASSESSMENT_MAX_RUNS_PER_HOUR } from './assessmentProfile';
+import { TROUBLESHOOT_MAX_CONCURRENT_RUNS, TROUBLESHOOT_MAX_RUNS_PER_HOUR } from './troubleshootProfile';
+import { TICKET_WORK_MAX_CONCURRENT_RUNS, TICKET_WORK_MAX_RUNS_PER_HOUR } from './ticketWorkProfile';
+import { MAX_TICKET_WORK_RUNS_PER_TICKET, ticketWorkRunCountQuery } from './ticketWorkRunCounts';
+import { dailyBudgetShareScope, startOfUtcDay } from './dailyBudgetShare';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import {
   db,
@@ -29,10 +35,15 @@ import {
 // every partial-mock unit test of those paths to stub the whole schema surface.
 import {
   aiAgents, aiAgentRuns, type AiAgentRunRow, type AiAgentRunStagedInputs,
+  type AiRunExportGrants, type AnalysisScopeKind,
 } from '../../db/schema/aiAgents';
+import { resolveAnalysisFrame } from './analysisFrame';
+import { ANALYSIS_SETTLED_STATUSES, chainCommittedCents, chainRootOf } from './analysisContinuation';
 import { aiBudgets } from '../../db/schema/ai';
-import { deviceGroupMemberships, devices } from '../../db/schema/devices';
+import { devices } from '../../db/schema/devices';
+import { executionGroupsAmong } from '../executionGroupMembers';
 import { organizations } from '../../db/schema/orgs';
+import { tickets } from '../../db/schema/portal';
 import {
   checkBudget, checkComputeCredits, reserveComputeCents, settleComputeCents, type AiBillingSource,
 } from '../aiCostTracker';
@@ -44,14 +55,26 @@ import { isDeviceInMaintenanceWindow } from '../deploymentEngine';
 import { publishEvent } from '../eventBus';
 import { captureException } from '../sentry';
 import type { ResolvedModel } from '../aiModels/resolveModel';
+import { admissionServedColumns } from './admissionFailover';
 import { notifyModelBlocked } from './modelBlocked';
 import { isCircuitOpen, isTerminalRunStatus, recordRunTerminal } from './agentCircuit';
 import {
   RUN_TERMINAL_OUTBOX_TRANSITION_SEQ,
   enqueueTaskOutbox,
 } from '../aiOperator/taskOutbox';
+import { assertDepthOneRequester, lineageFor } from './grantDepthGuard';
 import { AgentRunOwnershipError, assertRunOwnership } from './agentAuthContext';
 import { resolveEffectiveAgentSystem } from './effectivePolicy';
+import {
+  assertWithinCeiling,
+  ceilingSiteIdsForOrg,
+  CeilingViolationError,
+  GrantInactiveError,
+  resolveGrantCeiling,
+  WISP_CHAT_CALLABLE_AGENT_DENIED_ACTIONS,
+  type GrantCeiling,
+} from '../wisp/grantAuthority';
+import { resolveAssessmentAutonomy, termsFromCeiling } from '../wisp/assessmentAutonomy';
 import { agentRunMatchesResourceScope } from './runResourceScope';
 import { recordAgentRunSkip } from './skipVisibility';
 import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger';
@@ -62,30 +85,39 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *
  *  - maxConcurrentRuns     — HERE (admission rule 6)
  *  - maxRunsPerHour        — HERE (admission rule 6)
- *  - maxBudgetCentsPerDay  — HERE (admission rule 7), per agent per org
+ *  - maxBudgetCentsPerDay  — HERE (admission rule 7), per agent per org;
+ *                            rule 7a also holds verdicts, alert-started full
+ *                            triage and Wisp assessments to
+ *                            AI_AGENT_DAILY_BUDGET_SHARE_PERCENT of it each
+ *                            (#12950, dailyBudgetShare.ts)
  *  - cooldownSeconds       — HERE (admission rule 5), policy root not `limits`
  *  - maxTurnsPerRun        — run loop (`aiAgentRunner`, Task 4)
  *  - maxBudgetCentsPerRun  — run loop (SDK `maxBudgetUsd`)
  *  - wallClockSeconds      — run loop (abort controller)
- *  - maxDevicesPerRun      — DEFERRED: wave 3 creates single-device runs only
- *                            (`CreateAgentRunInput.deviceId` is one id, not a
- *                            list), so there is nothing to cap yet. Enforce it
- *                            when fleet-wide runs land.
- *  - maxFleetPercentPerDay — DEFERRED to wave 5 (fleet remediation): needs a
- *                            per-day distinct-device count against org fleet
- *                            size, which only means something once an agent can
- *                            touch more than one device.
- *  - maxActionsPerRun      — DEFERRED to Part B (#3826): the field ships in
- *                            wave 4a so partners can pre-configure it and
- *                            snapshots carry it; Part B's run loop is what
- *                            enforces it.
- *  - maxPolicyDecisionsPerDay — DEFERRED to wave 5 Part B (#3827): the field
- *                            ships in this PR (wave 5 Part A) so partners can
- *                            pre-configure it and every snapshot from now on
- *                            carries it; `resolvePolicyDecisionState` is a
- *                            stub that always returns `human_required`, so
- *                            nothing consumes the cap yet — Part B's
- *                            `attemptPolicyDecision` is the enforcer.
+ *  - maxDevicesPerRun      — NOT ENFORCED, and nothing reads it: runs are
+ *                            single-device (`CreateAgentRunInput.deviceId` is
+ *                            one id, not a list). It stays in the policy type,
+ *                            default and validator so stored snapshots and API
+ *                            payloads remain valid; the web no longer shows it
+ *                            (#12955). The caps that really bound device reach
+ *                            are `maxUnattendedDevicesPerSweep` (per sweep
+ *                            occurrence), `maxFleetPercentPerDay` and, for
+ *                            analysis runs, `analysisMaxInputDevicesPerRun` /
+ *                            `analysisMaxFrameDevices` (both in this file's
+ *                            analysis admission, step 4d). Enforce it when
+ *                            fleet-wide action runs land (#4173).
+ *  - maxFleetPercentPerDay — policyDecide.ts (`attemptPolicyDecision`, via
+ *                            `computeExposureBudget`: distinct devices with an
+ *                            unattended decision in the trailing 24 h, against
+ *                            `floor(fleet * pct / 100)`), and the sweep cohort
+ *                            walk in sweepActCohort.ts.
+ *  - maxActionsPerRun      — actRevalidation.ts (step 5: reserves a slot per
+ *                            dispatched action against the LIVE cap, before
+ *                            dispatch).
+ *  - maxPolicyDecisionsPerDay — policyDecide.ts (`attemptPolicyDecision`,
+ *                            `day_cap_exceeded`, via `computeExposureBudget`),
+ *                            and the sweep cohort walk in sweepActCohort.ts
+ *                            (`day_cap`).
  *  - maxConsecutiveFailures — agentCircuit.ts via transitionRunStatus (wave 6
  *                            PR 2, #3828): the field ships in this task so
  *                            partners can pre-configure it and every
@@ -94,8 +126,12 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *                            terminalization chokepoint) is a later task in
  *                            this same PR.
  *  - maxVerdictRunsPerHour — HERE (admission rule 6b), verdict-profile runs
- *                            only — counted separately from maxRunsPerHour so
- *                            verdict volume can never starve full-profile runs.
+ *                            only — counted separately from maxRunsPerHour, so
+ *                            verdict volume cannot use up full-profile runs'
+ *                            hourly RATE. Spend is separate: every profile
+ *                            draws on the one maxBudgetCentsPerDay pot (rule
+ *                            7), and verdicts are held to their share of it by
+ *                            rule 7a (#12950), not by this cap.
  *  - maxConcurrentVerdictRuns — HERE (admission rule 6b), verdict-profile runs
  *                            only — counted separately from maxConcurrentRuns.
  *  - verdictBudgetCentsPerRun — run loop (verdictLimits(), verdictProfile.ts):
@@ -229,10 +265,24 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *                            (researchLimits(), researchProfile.ts): substitute
  *                            for maxBudgetCentsPerRun on a research-profile
  *                            run, keyed by depth; not enforced here.
+ *  - analysisMaxChainDepth — HERE (admission step 4d, analysis only, under the
+ *                            analysis-compute lock): longest continuation
+ *                            chain, in links from the root. Merged with min.
+ *  - analysisMaxChainRuns  — HERE (admission step 4d, analysis only, under the
+ *                            analysis-compute lock): runs per chain, root
+ *                            included. Merged with min.
+ *  - analysisMaxChainBudgetCents — HERE (admission step 4d, analysis only,
+ *                            under the analysis-compute lock): total spend of
+ *                            one chain, in cents. Merged with min.
  */
 
 export interface CreateAgentRunInput {
   orgId: string;
+  /**
+   * Prompt template version stamped on `ai_agent_runs.prompt_version` for runs
+   * that are not task continuations (e.g. triage). `task.promptVersion` wins.
+   */
+  promptVersion?: string;
   kind: AiAgentKind;
   triggerKind: AiAgentTriggerKind;
   deviceId: string | null;
@@ -388,9 +438,54 @@ export interface CreateAgentRunInput {
    * Both are written verbatim to `ai_agent_runs.staged_inputs` and are the
    * ONLY things `workspace_stage` will accept (spec §8 "Data minimisation").
    * Required for an `analysis` run; ignored for every other profile.
+   *
+   * Wisp analysis sessions W02: `scope` says what the frozen set is expanded
+   * from. `devices` freezes `deviceIds` (bounded by
+   * `analysisMaxInputDevicesPerRun`); `site` / `org` expand `siteId` / the
+   * whole org HERE, under the live grant ceiling's site allowlist, bounded by
+   * `analysisMaxFrameDevices` (step 4d). `scope` is required so every producer
+   * chooses one.
+   *
+   * `exportGrants` is TRUSTED INTERNAL INPUT, like `grant` and `task`: the Wisp
+   * analysis launcher computes it from the coordinator's live ceiling and it is
+   * frozen verbatim into `staged_inputs.exportGrants`. Nothing may build it
+   * from a request body.
    */
-  analysis?: { deviceIds: string[]; inputHandles: string[] };
+  analysis?: {
+    scope: AnalysisScopeKind;
+    siteId: string | null;
+    deviceIds: string[];
+    inputHandles: string[];
+    exportGrants?: AiRunExportGrants;
+    /**
+     * Wisp analysis sessions W03 — TRUSTED INTERNAL INPUT, like `grant` and
+     * `exportGrants`: this run continues `fromRunId`, whose chain root and
+     * this run's depth the launcher derived. Step 4d re-reads the prior under
+     * the admission locks, refuses a lineage that disagrees with it, enforces
+     * the three chain bounds, and writes the lineage columns.
+     */
+    continuation?: { fromRunId: string; chainRootRunId: string; chainDepth: number };
+  };
+  /**
+   * Wisp W02 (Wisp design §4.3, §4.5) — TRUSTED INTERNAL INPUT, like `task`:
+   * the delegation grant and the revision this run is admitted under. Never
+   * forwarded from a caller's payload. Admission step 1d resolves the live
+   * ceiling (pinned revision ∩ the grantor's live authority) and skips
+   * `grant_inactive` / `grant_org_out_of_ceiling`; the inserted run's
+   * allowlist is intersected with the ceiling and the pair is stamped on the
+   * row, so the run loop and release re-check the SAME pin.
+   *
+   * `requestedByRunId` is the depth guard's input (w00 A11): when set, it must
+   * name Wisp's own assessment run (depth 0, profile `assessment`) under the
+   * same grant and org; the inserted row is then a depth-1 specialist child
+   * carrying the lineage. W07's `requestSpecialist.requestedByRunId` forwards it.
+   */
+  grant?: { grantId: string; grantRevisionId: string; requestedByRunId?: string | null };
 }
+
+// Wisp W02/W07 (w00 A11): the depth-one guard lives in a leaf module shared
+// with Operator task admission; re-exported here, where W02 published it.
+export { GrantDepthExceededError } from './grantDepthGuard';
 
 export type AgentRunSkipReason =
   | 'kill_switch_off' | 'no_effective_agent' | 'agent_disabled' | 'mode_off'
@@ -399,6 +494,11 @@ export type AgentRunSkipReason =
   | 'max_concurrent_runs' | 'max_runs_per_hour' | 'org_budget_exceeded'
   | 'agent_daily_budget_exceeded' | 'duplicate' | 'ownership_mismatch'
   | 'device_not_in_org'
+  // #12950 — an alert verdict, alert-started full triage run or Wisp
+  // assessment refused because that shape has spent its share of the agent's
+  // daily budget in this org (admission rule 7a). A spend event like
+  // `agent_daily_budget_exceeded`, so it is published too.
+  | 'agent_profile_daily_budget_exceeded'
   // AI Suggested Fixes W2 — research-profile volume guards.
   | 'max_concurrent_research_runs' | 'research_rate' | 'research_auto_cap'
   // Phase 2 wave P2-1 (alert verdicts) — the verdict-profile equivalents of
@@ -439,6 +539,34 @@ export type AgentRunSkipReason =
   // profileCaps()). Same posture as every pair above: deliberately NOT added
   // to PUBLISHED_SKIP_REASONS — volume guards on a scheduled shape.
   | 'max_concurrent_patch_runs' | 'patch_rate'
+  // Wisp W05 — the assessment-profile equivalents, counted against the
+  // ASSESSMENT_MAX_CONCURRENT_RUNS/ASSESSMENT_MAX_RUNS_PER_HOUR constants
+  // (assessmentProfile.ts; admission rule 6b, via profileCaps()). Same
+  // posture as every pair above: deliberately NOT added to
+  // PUBLISHED_SKIP_REASONS — the wake coordinator's alert-storm coalescing
+  // leans on them, so they are volume guards, not policy events.
+  | 'max_concurrent_assessment_runs' | 'assessment_rate'
+  // Wisp delegation W1 (#11084) — the device_troubleshooting volume guards
+  // (TROUBLESHOOT_MAX_CONCURRENT_RUNS / TROUBLESHOOT_MAX_RUNS_PER_HOUR,
+  // troubleshootProfile.ts). Not published, same posture as the pair above.
+  | 'max_concurrent_troubleshoot_runs' | 'troubleshoot_rate'
+  // #11084 — a device_troubleshooting admission without a grant; a caller
+  // bug surfaced as a skip (same posture as assessment_requires_grant).
+  | 'troubleshoot_requires_grant'
+  // AI-run helpdesk loop W04 (#4176) — the ticket_work volume guards
+  // (TICKET_WORK_MAX_CONCURRENT_RUNS / TICKET_WORK_MAX_RUNS_PER_HOUR,
+  // ticketWorkProfile.ts), a pairing that lacks its ticket or device (a caller
+  // bug), and the binding per-ticket checks taken under the per-ticket lock
+  // (rule 4b3): one active run per ticket, at most
+  // MAX_TICKET_WORK_RUNS_PER_TICKET runs per ticket, and the ticket still
+  // linked to the device the run was admitted for. None is published: the
+  // launcher turns each into a line on the ticket or a route refusal.
+  | 'max_concurrent_ticket_work_runs' | 'ticket_work_rate' | 'ticket_work_requires_ticket_device'
+  | 'ticket_work_run_active' | 'ticket_work_ceiling' | 'ticket_work_device_changed'
+  // Wisp W05 — an assessment admitted without a grant (rule 2a). A caller
+  // bug, surfaced as a skip rather than a throw so the wake coordinator never
+  // wedges on it; not published (nothing an admin can act on).
+  | 'assessment_requires_grant'
   // Execution plane W04 (spec §8). The first four are POLICY events, not
   // volume guards, so unlike every other profile's pair they ARE published:
   // a technician who launched an analysis and got nothing needs to see why.
@@ -457,6 +585,17 @@ export type AgentRunSkipReason =
   // technician must never see for the entirely benign act of selecting too
   // many of their own devices. Published.
   | 'too_many_input_devices'
+  // Wisp analysis sessions W02 — the site/org frame resolved at step 4d is
+  // over `analysisMaxFrameDevices`, names a site outside the org or the grant's
+  // site allowlist, or holds no eligible device. Published, like
+  // `too_many_input_devices`: each is a policy outcome a technician acts on.
+  | 'frame_too_large' | 'site_not_in_scope' | 'frame_empty'
+  // Wisp analysis sessions W03 — a continuation's lineage disagrees with its
+  // prior run (missing, another org/grant/profile, or a different root or
+  // depth than the launcher derived): NOT published, it is a race or a caller
+  // bug, not a policy event. The chain bounds (depth / run count, reserved
+  // spend) ARE published: each names a limit a technician acts on.
+  | 'analysis_continuation_not_found' | 'analysis_chain_too_long' | 'analysis_chain_budget_exceeded'
   // The sandbox backend's circuit breaker is open (R5, spec §9). Published:
   // a technician whose analysis will not start deserves to know the provider
   // is down rather than that they did something wrong.
@@ -471,7 +610,11 @@ export type AgentRunSkipReason =
   // fix memory already has an attachable proven fix for the alert; the
   // automation lane attaches it instead. Not published: an expected,
   // memory-served outcome, not a policy event.
-  | 'proven_fix_available';
+  | 'proven_fix_available'
+  // Wisp W02 (admission step 1d): the pinned delegation grant is not usable
+  // (paused / revoked / expired / grantor lost standing), or the run's org is
+  // outside its live ceiling. Policy events — published.
+  | 'grant_inactive' | 'grant_org_out_of_ceiling';
 
 export type CreateAgentRunResult =
   | { created: true; run: AiAgentRunRow }
@@ -547,13 +690,13 @@ function inSystemDbContext<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Org-pinned device-group membership lookup shared by every trigger-filter
- * evaluator below (`evaluateAgentTriggerFilters` today; the anomaly path,
- * Task 3, reuses it too). Mirrors `alertService.ts`'s
- * `getApplicableRules` group-membership query, with an explicit `org_id`
- * pin added: this runs inside a SYSTEM db context (see call sites), which
- * bypasses RLS, so the org scoping that RLS would otherwise provide has to
- * be asserted in the WHERE clause itself rather than assumed from context.
+ * Org-pinned device-group lookup shared by every trigger-filter evaluator
+ * below (`evaluateAgentTriggerFilters` today; the anomaly path, Task 3, reuses
+ * it too): whether the device, in `orgId`, executes in one of `groupIds`
+ * (`executionGroupsAmong`, the shared member reader). The org pin is explicit:
+ * this runs inside a SYSTEM db context (see call sites), which bypasses RLS,
+ * so the org scoping that RLS would otherwise provide has to be asserted in
+ * the WHERE clause itself rather than assumed from context.
  *
  * Skipped entirely (no query) when `groupIds` is empty — the common case,
  * and consistent with every other narrowing filter's
@@ -565,14 +708,17 @@ async function deviceMatchesAnyGroup(
   groupIds: readonly string[],
 ): Promise<boolean> {
   if (groupIds.length === 0) return true;
-  const memberships = await inSystemDbContext(() => db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(and(
-      eq(deviceGroupMemberships.deviceId, deviceId),
-      eq(deviceGroupMemberships.orgId, orgId),
-    )));
-  return memberships.some((m) => groupIds.includes(m.groupId));
+  return inSystemDbContext(async () => {
+    // The org pin: a partner-wide group can hold devices of every organization
+    // of its partner, so the device must be in this org.
+    const [device] = await db.select({ id: devices.id }).from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).limit(1);
+    if (!device) return false;
+    // A run acts on the device: a group matches only where the device executes
+    // in it (stored member of an ordinary group, admitted to a reviewed one),
+    // never through a refused group.
+    return (await executionGroupsAmong(deviceId, groupIds)).length > 0;
+  });
 }
 
 /**
@@ -605,15 +751,29 @@ async function deviceMatchesAnyGroup(
 /**
  * #6749 — alert sources that are lifecycle/administrative (date-driven, not
  * fault-driven) and must NEVER admit a triage run, regardless of how the
- * agent's other filters are configured. `warrantyAlertEvaluator.ts` hard-
- * codes warranty alerts `critical`/`high` (an expired warranty is urgent to
- * see, not urgent to investigate), so severity alone can't exclude them —
- * every fleet's warranty alerts would otherwise burn a full triage run each.
+ * agent's other filters are configured. Warranty alerts are graded
+ * `info`/`low`/`medium` since #10371, but any agent whose `alertSeverities`
+ * includes one of those levels would still admit them (an expired warranty is
+ * worth seeing, never worth investigating), so severity alone can't exclude
+ * them — every such fleet's warranty alerts would otherwise burn a full
+ * triage run each.
  * Unconditional exclusion (not an opt-in `alertSources` filter) because
  * there is nothing for a triage agent to ever usefully do with one of these:
  * no tenant should have to remember to opt out per agent.
  */
 const LIFECYCLE_ALERT_SOURCES: ReadonlySet<string> = new Set(['warranty_evaluator']);
+
+/**
+ * #11328 — alerts an AI agent raises about its OWN work: an unattended action
+ * that failed verification (`actVerify.ts`) and a fix that did not hold
+ * (`fixWatch.ts`). They publish `alert.triggered` so channels, routing and
+ * escalation page a human, but they must never admit an agent run: a triage
+ * agent in act mode would act on its own failure, fail again and raise a new
+ * alert for the new run, a loop bounded only by cooldown, rate and budget
+ * caps. Same reasoning as the automation-output guard in automationWorker.ts.
+ * Unconditional, like the lifecycle set above.
+ */
+const AGENT_OUTPUT_ALERT_SOURCES: ReadonlySet<string> = new Set(['ai_agent_act_verify', 'ai_agent_fix_watch']);
 
 export async function evaluateAgentTriggerFilters(
   triggers: AiAgentTriggers,
@@ -621,7 +781,7 @@ export async function evaluateAgentTriggerFilters(
   deviceId: string | null,
   orgId: string,
 ): Promise<boolean> {
-  if (ctx.source != null && LIFECYCLE_ALERT_SOURCES.has(ctx.source)) return false;
+  if (ctx.source != null && (LIFECYCLE_ALERT_SOURCES.has(ctx.source) || AGENT_OUTPUT_ALERT_SOURCES.has(ctx.source))) return false;
 
   const severities = triggers.alertSeverities ?? [];
   if (!severities.includes(ctx.severity)) return false;
@@ -767,13 +927,41 @@ const PUBLISHED_SKIP_REASONS: ReadonlySet<AgentRunSkipReason> = new Set([
   'max_concurrent_runs', 'max_runs_per_hour', 'org_budget_exceeded',
   'agent_daily_budget_exceeded', 'duplicate', 'ownership_mismatch',
   'device_not_in_org',
+  // #12950 — the per-shape share of the daily budget, a spend event like the total.
+  'agent_profile_daily_budget_exceeded',
   // Execution plane W04 — policy and spend events, not volume guards.
   'analysis_not_available', 'external_processing_disabled', 'workspace_capability_missing',
   'analysis_region_unavailable', 'compute_budget_exceeded', 'compute_credits_exhausted',
   'too_many_input_devices', 'workspace_unavailable',
+  // Wisp analysis sessions W02 — analysis frame refusals.
+  'frame_too_large', 'site_not_in_scope', 'frame_empty',
+  // Wisp analysis sessions W03 — the chain bounds.
+  'analysis_chain_too_long', 'analysis_chain_budget_exceeded',
   // AI model registry W03 — a policy event an admin must act on.
   'model_unavailable',
+  // Wisp W02 — delegation-ceiling refusals.
+  'grant_inactive', 'grant_org_out_of_ceiling',
 ]);
+
+/**
+ * Wisp W02: the run's allowlist under a delegation ceiling — entries whose
+ * tool is never delegable are dropped, and with a ceiling allowlist only its
+ * tools survive. Entry shape (`tool` or `tool:action`) is preserved. Never
+ * wider than `allowlist`.
+ */
+export function intersectAllowlistWithCeiling(
+  allowlist: readonly string[],
+  ceiling: Pick<GrantCeiling, 'toolAllowlist' | 'deniedTools'>,
+): string[] {
+  return allowlist.filter((entry) => {
+    const colon = entry.indexOf(':');
+    const tool = colon === -1 ? entry : entry.slice(0, colon);
+    // #11433: an action-floored tool is callable only by a human's Wisp turn, never by a run (the run loop's
+    // ceiling check passes no action), so it stays out of the allowlist as when it was a whole-tool deny.
+    if (ceiling.deniedTools.has(tool) || WISP_CHAT_CALLABLE_AGENT_DENIED_ACTIONS.has(tool)) return false;
+    return ceiling.toolAllowlist === null || ceiling.toolAllowlist.has(tool);
+  });
+}
 
 /**
  * The fallback daily sandbox-compute ceiling for an org with no `ai_budgets`
@@ -865,15 +1053,52 @@ export async function reapStalledAgentRuns(scope: {
   // 'stalled', finishedAt`); the write PATH changed AND the atomicity is
   // restored below by passing `stale` back in as the CAS's guard clause —
   // see that call for why the id+status CAS alone is not enough here.
-  const candidates = await inSystemDbContext(() => db
-    .select({ id: aiAgentRuns.id, sessionId: aiAgentRuns.sessionId })
+  //
+  // #12951 — the same read also finds a person's stop whose worker is gone. A
+  // stop of a RUNNING run leaves its compute reservation for the live loop to
+  // settle at the measured sandbox usage (`transitionRunStatus`'s
+  // `leaveComputeReservation`); a loop that died first never does, and this
+  // reaper never fails a `cancelled` row. Such a row still holding its
+  // reservation past the same cutoff is settled at the reservation (spec §9:
+  // "usage unavailable ⇒ settle at the reservation, never $0").
+  const rows = await inSystemDbContext(() => db
+    .select({
+      id: aiAgentRuns.id,
+      sessionId: aiAgentRuns.sessionId,
+      status: aiAgentRuns.status,
+      computeReservedCents: aiAgentRuns.computeReservedCents,
+      fundingSource: aiAgentRuns.fundingSource,
+    })
     .from(aiAgentRuns)
     .where(and(
       eq(aiAgentRuns.agentId, scope.agentId),
       eq(aiAgentRuns.orgId, scope.orgId),
-      inArray(aiAgentRuns.status, ['queued', 'running']),
-      stale,
+      or(
+        and(inArray(aiAgentRuns.status, ['queued', 'running']), stale),
+        and(
+          eq(aiAgentRuns.status, 'cancelled'),
+          isNotNull(aiAgentRuns.startedAt),
+          isNull(aiAgentRuns.computeSettledAt),
+          sql`${aiAgentRuns.computeReservedCents} > 0`,
+          lt(aiAgentRuns.finishedAt, cutoff),
+        ),
+      ),
     )));
+  const candidates = rows.filter((row) => row.status !== 'cancelled');
+  for (const row of rows) {
+    if (row.status !== 'cancelled') continue;
+    try {
+      await settleComputeCents(scope.orgId, row.id, row.computeReservedCents ?? 0, row.fundingSource ?? 'platform');
+      console.warn('[aiAgentRunService] settled a stopped run\'s compute at its reservation (its loop never settled it)', {
+        runId: row.id, orgId: scope.orgId, reservedCents: row.computeReservedCents,
+      });
+    } catch (error) {
+      console.error('[aiAgentRunService] could not settle a stopped run\'s compute reservation; continuing', {
+        runId: row.id, orgId: scope.orgId, error,
+      });
+      captureException(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
   if (candidates.length === 0) return [];
 
   const reapedIds: string[] = [];
@@ -1066,6 +1291,39 @@ function profileCaps(
         concurrentSkip: 'max_concurrent_research_runs',
         rateSkip: 'research_rate',
       };
+    // Wisp W05 — per-(agent, org) assessment caps. Module CONSTANTS, not
+    // policy limits (assessmentProfile.ts; W05 planner call 4): no policy
+    // page configures this profile. The hourly cap is what bounds an alert
+    // storm after the wake coordinator's debounce.
+    case 'assessment':
+      return {
+        maxConcurrent: ASSESSMENT_MAX_CONCURRENT_RUNS,
+        maxPerWindow: ASSESSMENT_MAX_RUNS_PER_HOUR,
+        windowMs: 3_600_000,
+        concurrentSkip: 'max_concurrent_assessment_runs',
+        rateSkip: 'assessment_rate',
+      };
+    // Wisp delegation W1 (#11084) — per-(agent, org) caps for Wisp hand-offs.
+    // The partner troubleshoot agent is every org's agentId, so this is per org.
+    case 'device_troubleshooting':
+      return {
+        maxConcurrent: TROUBLESHOOT_MAX_CONCURRENT_RUNS,
+        maxPerWindow: TROUBLESHOOT_MAX_RUNS_PER_HOUR,
+        windowMs: 3_600_000,
+        concurrentSkip: 'max_concurrent_troubleshoot_runs',
+        rateSkip: 'troubleshoot_rate',
+      };
+    // AI-run helpdesk loop W04 (#4176) — per-(agent, org) caps for ticket
+    // diagnosis runs, module constants like troubleshoot. The per-TICKET
+    // limits (one active, three in all) are rule 4b3's, under their own lock.
+    case 'ticket_work':
+      return {
+        maxConcurrent: TICKET_WORK_MAX_CONCURRENT_RUNS,
+        maxPerWindow: TICKET_WORK_MAX_RUNS_PER_HOUR,
+        windowMs: 3_600_000,
+        concurrentSkip: 'max_concurrent_ticket_work_runs',
+        rateSkip: 'ticket_work_rate',
+      };
     default: {
       const exhaustive: never = profile;
       throw new Error(`[profileCaps] Unknown run profile: ${String(exhaustive)}`);
@@ -1238,10 +1496,83 @@ export async function createAndEnqueueAgentRun(
     return skip('workspace_unavailable');
   }
 
+  // 1d. Wisp W02 — the delegation ceiling (Wisp design §4.3, §4.5). Before the
+  //     policy read: a run under a grant that cannot be used must not resolve
+  //     an agent at all. The depth guard first (w00 A11): a grant-bearing
+  //     request may come only from Wisp's own run under the same grant and org.
+  let grantCeiling: GrantCeiling | null = null;
+  if (input.grant) {
+    const { grantId, grantRevisionId, requestedByRunId } = input.grant;
+    if (requestedByRunId) {
+      const [requester] = await inSystemDbContext(() => db
+        .select({
+          grantId: aiAgentRuns.grantId,
+          orgId: aiAgentRuns.orgId,
+          depth: aiAgentRuns.depth,
+          profile: aiAgentRuns.profile,
+        })
+        .from(aiAgentRuns)
+        .where(eq(aiAgentRuns.id, requestedByRunId))
+        .limit(1));
+      // W07: the true depth-one predicate (lineage columns), shared with
+      // Operator task admission.
+      assertDepthOneRequester(requester, grantId, orgId, 'createAndEnqueueAgentRun');
+    }
+    try {
+      grantCeiling = await resolveGrantCeiling(grantId, grantRevisionId);
+    } catch (err) {
+      if (err instanceof GrantInactiveError) return skip('grant_inactive');
+      throw err;
+    }
+    try {
+      // The single comparator, not a hand-rolled set lookup.
+      assertWithinCeiling(grantCeiling, { orgId });
+    } catch (err) {
+      if (err instanceof CeilingViolationError) return skip('grant_org_out_of_ceiling');
+      throw err;
+    }
+  }
+
+  // Wisp W07 (w00 A11): a grant-bearing run requested by Wisp's assessment
+  // (the guard above proved it) is a specialist child — depth 1, pointing at
+  // its requester and the revision it was requested under. A grant-bearing
+  // run with no requester (the assessment itself) and every grant-less run
+  // are depth 0 with no lineage.
+  const lineage = lineageFor(grantCeiling ? input.grant : null);
+
   // 2. Effective policy. Throws 404 when the org itself is missing — that is a
   //    caller bug, not a skip, and is deliberately allowed to propagate.
-  const resolved = await resolveEffectiveAgentSystem(orgId, kind);
-  if (!resolved) return skip('no_effective_agent');
+  const resolvedPolicy = await resolveEffectiveAgentSystem(orgId, kind);
+  if (!resolvedPolicy) return skip('no_effective_agent');
+  // Wisp W02: under a grant the run is admitted — and recorded — with its
+  // allowlist intersected with the ceiling, computed ONCE here so every later
+  // gate (the workspace capability check below) and the stored policySnapshot
+  // agree. Narrower ⇒ release denies more ⇒ fail closed.
+  const resolved: AiAgentPolicySnapshot = grantCeiling
+    ? {
+        ...resolvedPolicy,
+        effective: {
+          ...resolvedPolicy.effective,
+          toolAllowlist: intersectAllowlistWithCeiling(resolvedPolicy.effective.toolAllowlist, grantCeiling),
+        },
+        // Wisp autonomy ladder (#12956, wave map C2 "Admission"): an
+        // assessment records the level it was admitted at, resolved once from
+        // this ceiling. The finalizer resolves each proposal against it, so a
+        // level raised mid-run never applies to that run. No other profile
+        // carries the key. Rule 2a below skips a grant-less assessment, so
+        // every admitted assessment reaches this branch. This does not lift
+        // the forced shadow below.
+        ...((input.profile ?? 'full') === 'assessment'
+          ? {
+              wispAssessmentAutonomy: resolveAssessmentAutonomy(
+                // W03b (#12956, D13): availability keyed on the run's org,
+                // which assertWithinCeiling above proved the grant reaches.
+                termsFromCeiling(grantCeiling, { admitted: null, opKey: null, actingAvailable: wispActingAvailable(orgId) }),
+              ),
+            }
+          : {}),
+      }
+    : resolvedPolicy;
   snapshot = resolved;
 
   // 2a. Fleet Designer (W01) — the kind/profile pairing, BOTH directions, and
@@ -1261,6 +1592,32 @@ export async function createAndEnqueueAgentRun(
   // AI Suggested Fixes W2 — same shape as the designer arm: a research agent
   // runs its read-only, zero-action profile or it does not run.
   if (kind === 'research' && (input.profile ?? 'full') !== 'remediation_research') return skip('ownership_mismatch');
+  // Wisp W05 — an assessment is the org's triage agent working under a Wisp
+  // grant, or it does not run: another kind is an ownership mismatch, and a
+  // grant-less assessment would run with no ceiling, no budget accounting and
+  // no grantor (`assessment_requires_grant`, a caller bug surfaced as a skip).
+  if ((input.profile ?? 'full') === 'assessment' && (kind !== 'triage' || !input.grant)) {
+    return skip(kind !== 'triage' ? 'ownership_mismatch' : 'assessment_requires_grant');
+  }
+  // Wisp delegation W1 (#11084) — both directions, like the designer/research
+  // arms: the troubleshoot agent runs its device-pinned, forced-shadow profile
+  // or it does not run (the manual route's `full` default would otherwise run
+  // it with its stored mutating allowlist and none of the profile's floor),
+  // and that profile is the troubleshoot agent's on exactly one device under a
+  // Wisp grant. A grant-less run would have no ceiling and no origin thread.
+  if (kind === 'troubleshoot' && (input.profile ?? 'full') !== 'device_troubleshooting') return skip('ownership_mismatch');
+  if ((input.profile ?? 'full') === 'device_troubleshooting' && (kind !== 'troubleshoot' || !deviceId || !input.grant)) {
+    return skip(kind !== 'troubleshoot' || !deviceId ? 'ownership_mismatch' : 'troubleshoot_requires_grant');
+  }
+  // AI-run helpdesk loop W04 (#4176, W00 C7) — ticket_work is the helpdesk
+  // agent's, on one ticket AND one device, from a ticket trigger, or it does
+  // not run. Another kind is an ownership mismatch; a helpdesk admission
+  // missing its ticket or device is a caller bug surfaced as a skip.
+  // ticketWorkLauncher.ts is the only caller.
+  if ((input.profile ?? 'full') === 'ticket_work') {
+    if (kind !== 'helpdesk') return skip('ownership_mismatch');
+    if (!input.ticketId || !deviceId || triggerKind !== 'ticket') return skip('ticket_work_requires_ticket_device');
+  }
   const effective = resolved.effective;
   if (!effective.enabled) return skip('agent_disabled');
   if (effective.mode === 'off') return skip('mode_off');
@@ -1304,10 +1661,33 @@ export async function createAndEnqueueAgentRun(
   // narrower than "not forced shadow": the lift is keyed on the ticket
   // condition specifically, so it can never reach the anomaly force below —
   // an unproven detector has no lift at all, full stop.
-  const ticketAutonomy = (triggerKind === 'ticket' || input.ticketId)
+  //
+  // Wisp W05b (#9917) — assessment runs are ALSO always forced shadow, with
+  // no lift. An assessment reads tenant-authored text (tickets, alerts, the
+  // thread) and w00 allows it Tier 1 plus auto-approved Tier 2 only: an
+  // `act` start would make intentService's `resolvePolicyDecisionState`
+  // treat a supervised Tier-3 `propose_action` intent as policy-decidable,
+  // i.e. executable with no human. Shadow keeps every assessment proposal
+  // pending a human decision; like the anomaly force it changes only
+  // `modeAtStart`, never admission precedence.
+  //
+  // Wisp delegation W1 (#11084) — device_troubleshooting runs are ALSO always
+  // forced shadow, with no lift, for the same reason: the run reads device
+  // output and every change it wants must stay a pending human decision.
+  //
+  // AI-run helpdesk loop W04 (#4176, spec §8 contract 3) — ticket_work runs
+  // are forced shadow too, and are EXCLUDED from the ticketAutonomousWrites
+  // lift: an act-mode helpdesk agent with autonomous ticket writes on still
+  // starts a diagnosis in shadow, so every card it raises is a human decision
+  // (intentService's policy decide reads modeAtStart).
+  const ticketWorkProfileRequested = (input.profile ?? 'full') === 'ticket_work';
+  const ticketAutonomy = !ticketWorkProfileRequested && (triggerKind === 'ticket' || input.ticketId)
     && effective.mode === 'act' && effective.triggers.ticketAutonomousWrites === true;
   const modeAtStart = ((triggerKind === 'ticket' || input.ticketId) && !ticketAutonomy)
-    || triggerKind === 'anomaly' || input.anomalyIncidentId ? 'shadow' : effective.mode;
+    || triggerKind === 'anomaly' || input.anomalyIncidentId
+    || (input.profile ?? 'full') === 'assessment'
+    || (input.profile ?? 'full') === 'device_troubleshooting'
+    || ticketWorkProfileRequested ? 'shadow' : effective.mode;
 
   // 2b. Circuit breaker (wave 6 PR 2, #3828). Placed as early as possible
   // after the kill switch — this is the first point `resolved.agentId` is
@@ -1376,6 +1756,10 @@ export async function createAndEnqueueAgentRun(
   const billingSource = agentModel.resolved.funding;
   options.onFundingResolved?.(billingSource);
   const admittedOfferingId = agentModel.resolved.offering.id;
+  // #7787: admission that resolved straight to a fallback (primary cooling or
+  // ineligible) records that failover on the run, as chat does on its ledger.
+  // Provenance only: the run's reservation key stays hop 0's.
+  const admissionServed = admissionServedColumns(agentModel.resolved);
 
   // 4. Maintenance windows. Reads partner-wide (org_id NULL) windows, so it has
   //    to run inside the system context below — an org-scoped RLS context sees
@@ -1387,13 +1771,16 @@ export async function createAndEnqueueAgentRun(
   // connection `idle in transaction` across Redis is what exhausted the pool on
   // 2026-05-21 (see the same note on eventBus.publish).
   const admission: CreateAgentRunResult = await inSystemDbContext(async () => {
-    // Ticket-triggered runs are always deviceId: null (no device axis for
-    // tickets in v1 — wave 6 PR 3, #3828), so this already skips for them
-    // with no ticket-specific branch needed: there is no device to be inside
-    // a maintenance window of. Same reasoning covers siteIds — ticket runs
-    // have no device to resolve a site from, so the siteIds trigger filter
-    // (evaluated only when an alertContext is supplied, which ticket
-    // admissions never are) is likewise inert for this trigger kind in v1.
+    // Ticket-triggered runs were deviceId: null in v1 (wave 6 PR 3, #3828), so
+    // this skipped for them with no ticket-specific branch.
+    //
+    // A `ticket_work` run (#4176 W04) is the first ticket run with a device;
+    // the window applies to it like any device run when the agent's policy
+    // respects maintenance windows (the launcher reports the skip).
+    //
+    // The siteIds trigger filter does not apply to ticket runs: it is
+    // evaluated only when an alertContext is supplied, and ticket admissions
+    // never carry one.
     if (effective.triggers.respectMaintenanceWindows && deviceId) {
       if (await isDeviceInMaintenanceWindow(deviceId)) return skip('maintenance_window');
     }
@@ -1464,6 +1851,38 @@ export async function createAndEnqueueAgentRun(
       )`);
     }
 
+    // 4b3. AI-run helpdesk loop W04 (#4176, W00 C6) — the BINDING per-ticket
+    //      checks for ticket_work. W03's resolveTicketWorkAdmission counts
+    //      the same rows outside any transaction, so it is advisory: two
+    //      launches (a triage finalize and a Diagnose press, or two presses)
+    //      both pass it. The (agent, org) lock above already serialises them
+    //      for one agent, but this lock is keyed on the TICKET, so the rule
+    //      holds whatever agent row an org resolves to. Always taken after the
+    //      (agent, org) lock, the same order discipline as 4b2.
+    //
+    //      Active = queued | running only: an awaiting_approval run proposes
+    //      nothing more and only device_troubleshooting runs are settled out
+    //      of it (runApprovalSettlement.ts), so counting it would block the
+    //      ticket for good (W00 C6). The ceiling counts every status. The ticket must
+    //      still be in the org and still linked to the device the launcher
+    //      admitted (a relink between the launcher's read and this insert
+    //      would otherwise pin the run to a device the ticket no longer names).
+    if (ticketWorkProfileRequested && input.ticketId && deviceId) {
+      await db.execute(sql`select pg_advisory_xact_lock(
+        ${AGENT_RUN_ADMISSION_LOCK_NAMESPACE}::int4,
+        hashtext(${`ticket-work:${input.ticketId}`})
+      )`);
+      const [ticketRow] = await db
+        .select({ deviceId: tickets.deviceId })
+        .from(tickets)
+        .where(and(eq(tickets.id, input.ticketId), eq(tickets.orgId, orgId), isNull(tickets.deletedAt)))
+        .limit(1);
+      if (!ticketRow || ticketRow.deviceId !== deviceId) return skip('ticket_work_device_changed');
+      const [counts] = await ticketWorkRunCountQuery(orgId, input.ticketId);
+      if (Number(counts?.active ?? 0) > 0) return skip('ticket_work_run_active');
+      if (Number(counts?.total ?? 0) >= MAX_TICKET_WORK_RUNS_PER_TICKET) return skip('ticket_work_ceiling');
+    }
+
     const now = Date.now();
 
     // Scoping note for 5/6/7: every count is pinned to (agentId, orgId), not
@@ -1473,9 +1892,10 @@ export async function createAndEnqueueAgentRun(
 
     // Phase 2 wave P2-1 (alert verdicts). `profileScope` narrows the
     // concurrency/rate counts below (step 6b) to this run's OWN profile, so a
-    // burst of cheap verdict-profile runs can never starve — or be starved
-    // by — the full triage/patch/helpdesk budget. Ordered agentOrgScope,
-    // profileScope, status/queuedAt to match
+    // burst of cheap verdict-profile runs can never use up — or be held back
+    // by — the full triage/patch/helpdesk run caps. (Daily SPEND is one pot
+    // per (agent, org); step 7a gives the high-volume shapes a share of it.)
+    // Ordered agentOrgScope, profileScope, status/queuedAt to match
     // ai_agent_runs_agent_profile_queued_idx (agent_id, org_id, profile,
     // queued_at DESC), the index Task 1 added for exactly these counts.
     const profile: AiAgentRunProfile = input.profile ?? 'full';
@@ -1485,6 +1905,14 @@ export async function createAndEnqueueAgentRun(
     //     BEFORE any counter, so a refused analysis never consumes a slot.
     let analysisReservationCents = 0;
     let stagedInputs: AiAgentRunStagedInputs | null = null;
+    // Wisp analysis sessions W03: the analysis-chain lineage columns. Zeros for
+    // every run that continues nothing (`ai_agent_runs_chain_chk`).
+    let chainLineage: { continuedFromRunId: string | null; chainRootRunId: string | null; chainDepth: number } = {
+      continuedFromRunId: null, chainRootRunId: null, chainDepth: 0,
+    };
+    // Wisp analysis sessions W02 review fix: the trigger_ref written on the
+    // row. A `site` frame records its (verified) site below.
+    let triggerRef: Record<string, unknown> = input.triggerRef ?? {};
     if (profile === 'analysis') {
       const analysis = input.analysis;
       if (!analysis) return skip('analysis_not_available');
@@ -1520,26 +1948,132 @@ export async function createAndEnqueueAgentRun(
         return skip('analysis_region_unavailable');
       }
 
-      // (d) Freeze the input set. `deviceIds` are frozen here and nowhere
+      // (d) Freeze the input set. The device set is frozen here and nowhere
       //     else — `buildAgentAuthContext` pins `allowedDeviceIds` to exactly
       //     this list at loop start, so a device added to the org afterwards
       //     is not reachable by an already-admitted run.
-      const maxDevices = effective.limits.analysisMaxInputDevicesPerRun
-        ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxInputDevicesPerRun;
-      // Too many of the technician's OWN devices is its own refusal —
-      // `device_not_in_org` is a tenancy signal and must not be reused for it.
-      if (analysis.deviceIds.length > maxDevices) return skip('too_many_input_devices');
-      if (analysis.deviceIds.length > 0) {
-        const rows = await db
-          .select({ id: devices.id })
-          .from(devices)
-          .where(and(inArray(devices.id, analysis.deviceIds), eq(devices.orgId, orgId)));
-        if (rows.length !== new Set(analysis.deviceIds).size) return skip('device_not_in_org');
+      //
+      //     Wisp analysis sessions W02: a `site` / `org` frame is EXPANDED
+      //     here, under the live ceiling's site allowlist for this org (step
+      //     1d resolved that ceiling from the same pinned grant and revision),
+      //     and bounded by `analysisMaxFrameDevices`; an explicit `devices`
+      //     list stays bounded by `analysisMaxInputDevicesPerRun`. An empty
+      //     frame is refused (`frame_empty`) and never frozen as `[]`. The
+      //     export grants arrive from the launcher, evaluated against the same
+      //     live ceiling, and are frozen verbatim.
+      //
+      //     Fail closed, in order:
+      //     1. a site/org frame needs a grant: without one there is no human
+      //        authority to bound it (`workspace_launch_analysis` stays
+      //        denied, #6086);
+      //     2. a grant-bearing analysis must arrive WITH its export grants,
+      //        never fall back to the legacy set;
+      //     3. export grants without a grant are refused: nothing would
+      //        bound them, and freezing them would give the run authority no
+      //        human ceiling was checked for.
+      if (analysis.scope !== 'devices' && !grantCeiling) return skip('analysis_not_available');
+      if (grantCeiling && !analysis.exportGrants) return skip('analysis_not_available');
+      if (!grantCeiling && analysis.exportGrants) return skip('analysis_not_available');
+      const frame = await resolveAnalysisFrame({
+        orgId,
+        scope: analysis.scope,
+        deviceIds: analysis.deviceIds,
+        siteId: analysis.siteId,
+        allowedSiteIds: grantCeiling ? ceilingSiteIdsForOrg(grantCeiling, orgId) : null,
+        maxInputDevices: effective.limits.analysisMaxInputDevicesPerRun
+          ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxInputDevicesPerRun,
+        maxFrameDevices: effective.limits.analysisMaxFrameDevices
+          ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxFrameDevices,
+      });
+      if (!frame.ok) return skip(frame.refusal);
+      // A site frame's site belongs to the org and the grant reaches it (the
+      // frame refuses otherwise), and every frozen device is in it, so it is
+      // the run's visibility site: site-restricted users see its artifacts
+      // through `trigger_ref.siteId`. The caller can only verify a site for an
+      // explicit device list (`verifiedAnalysisSiteId`); for a site frame the
+      // devices are known only here, after expansion.
+      //
+      // W03: a continuation records NO visibility site. Its seed and inherited
+      // files come from earlier runs of the chain, which may have covered more
+      // than this site, so its outputs stay with unrestricted users (fails
+      // closed; `artifactSiteScopeCondition` already hides a run that staged
+      // files, but a continuation whose inherited files were all dropped
+      // still carries the prior's seed).
+      if (analysis.continuation) {
+        triggerRef = { ...triggerRef, siteId: null };
+      } else {
+        // A run that continues nothing never stores a continuation seed.
+        const { continuation: _stray, ...rest } = triggerRef;
+        triggerRef = frame.scope.kind === 'site' && frame.scope.siteId
+          ? { ...rest, siteId: frame.scope.siteId }
+          : rest;
       }
+
+      // (e) Wisp analysis sessions W03 — a continuation. Re-validated HERE,
+      //     under the (agent, org) and analysis-compute locks and before any
+      //     counter, so two concurrent continuations of one chain serialise
+      //     on the chain sum and a refusal consumes no slot. The launcher
+      //     validated and derived the lineage outside the lock; this re-reads
+      //     the prior and refuses a lineage that disagrees with it.
+      const continuation = analysis.continuation;
+      if (continuation) {
+        const [prior] = await db
+          .select({
+            id: aiAgentRuns.id,
+            profile: aiAgentRuns.profile,
+            grantId: aiAgentRuns.grantId,
+            status: aiAgentRuns.status,
+            chainRootRunId: aiAgentRuns.chainRootRunId,
+            chainDepth: aiAgentRuns.chainDepth,
+          })
+          .from(aiAgentRuns)
+          .where(and(eq(aiAgentRuns.id, continuation.fromRunId), eq(aiAgentRuns.orgId, orgId)))
+          .limit(1);
+        // The same LIVE grant on both runs, never "both grant-less": a run with
+        // no grant can never be continued (W00 C6). The prior must still be a
+        // settled analysis run, as the launcher checked.
+        const settled = (ANALYSIS_SETTLED_STATUSES as readonly string[]).includes(prior?.status ?? '');
+        if (!prior || prior.profile !== 'analysis' || !grantCeiling || !prior.grantId
+          || prior.grantId !== input.grant!.grantId || !settled) {
+          return skip('analysis_continuation_not_found');
+        }
+        // The stored seed must describe THIS lineage: `trigger_ref.continuation`
+        // is what the run loop renders, so a seed naming another run (or no
+        // seed at all) would put one run's context on another's chain.
+        const refContinuation = (triggerRef as { continuation?: { fromRunId?: unknown } }).continuation;
+        if (!refContinuation || refContinuation.fromRunId !== continuation.fromRunId) {
+          return skip('analysis_continuation_not_found');
+        }
+        // A prior whose root was deleted can no longer have its chain counted;
+        // treating it as a new root would silently reset every bound.
+        const root = chainRootOf(prior);
+        if (root === null) return skip('analysis_chain_too_long');
+        if (root !== continuation.chainRootRunId || prior.chainDepth + 1 !== continuation.chainDepth) {
+          return skip('analysis_continuation_not_found');
+        }
+        const limits = effective.limits;
+        if (continuation.chainDepth > (limits.analysisMaxChainDepth ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxChainDepth)) {
+          return skip('analysis_chain_too_long');
+        }
+        const { committedCents, runCount } = await chainCommittedCents(db, { orgId, chainRootRunId: root });
+        if (runCount >= (limits.analysisMaxChainRuns ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxChainRuns)) {
+          return skip('analysis_chain_too_long');
+        }
+        const thisRunAllowance = (limits.analysisMaxBudgetCentsPerRun ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxBudgetCentsPerRun)
+          + (limits.analysisMaxComputeCentsPerRun ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxComputeCentsPerRun);
+        if (committedCents + thisRunAllowance
+          > (limits.analysisMaxChainBudgetCents ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxChainBudgetCents)) {
+          return skip('analysis_chain_budget_exceeded');
+        }
+        chainLineage = { continuedFromRunId: prior.id, chainRootRunId: root, chainDepth: continuation.chainDepth };
+      }
+
       stagedInputs = {
         handles: [...new Set(analysis.inputHandles)],
-        deviceIds: [...new Set(analysis.deviceIds)],
+        deviceIds: frame.deviceIds,
         region,
+        scope: frame.scope,
+        ...(analysis.exportGrants ? { exportGrants: analysis.exportGrants } : {}),
       };
       analysisReservationCents = effective.limits.analysisMaxComputeCentsPerRun
         ?? AI_AGENT_LIMIT_DEFAULTS.analysisMaxComputeCentsPerRun;
@@ -1623,17 +2157,38 @@ export async function createAndEnqueueAgentRun(
     //    funding of the offering resolved in step 3d.
     if (await checkBudget(orgId, billingSource)) return skip('org_budget_exceeded');
 
-    const startOfUtcDay = new Date();
-    startOfUtcDay.setUTCHours(0, 0, 0, 0);
+    const dayStart = startOfUtcDay();
     const [spend] = await db
       .select({ totalCostCents: sum(aiAgentRuns.costCents) })
       .from(aiAgentRuns)
-      .where(and(agentOrgScope, gte(aiAgentRuns.queuedAt, startOfUtcDay)));
+      .where(and(agentOrgScope, gte(aiAgentRuns.queuedAt, dayStart)));
     // `sum` is numeric: postgres.js hands it back as a string, and NULL on an
     // empty set.
     const spentCents = Number(spend?.totalCostCents ?? 0) || 0;
     if (spentCents >= effective.limits.maxBudgetCentsPerDay) {
       return skip('agent_daily_budget_exceeded');
+    }
+
+    // 7a. #12950 — the daily-budget SHARE. Alert verdicts, alert-started full
+    //     triage and Wisp assessments can each fill the pot above by
+    //     themselves at their shipped rate caps, and then every other run of
+    //     this agent in this org (sweeps, full triage, assessments) is
+    //     refused until UTC midnight. Each of the three may spend at most
+    //     AI_AGENT_DAILY_BUDGET_SHARE_PERCENT of the EFFECTIVE daily cap;
+    //     every other run is held by the total alone. Same window, scope and
+    //     sum as the total, narrowed to this run's share (dailyBudgetShare.ts
+    //     builds the SQL from the shared scope table). Runs after the total,
+    //     so at 100% every run still gets `agent_daily_budget_exceeded`.
+    const shareBucket = dailyBudgetShareBucket(profile, triggerKind);
+    if (shareBucket !== null) {
+      const [shareSpend] = await db
+        .select({ totalCostCents: sum(aiAgentRuns.costCents) })
+        .from(aiAgentRuns)
+        .where(and(agentOrgScope, dailyBudgetShareScope(shareBucket), gte(aiAgentRuns.queuedAt, dayStart)));
+      const shareSpentCents = Number(shareSpend?.totalCostCents ?? 0) || 0;
+      if (isAtDailyBudgetShare(shareSpentCents, effective.limits.maxBudgetCentsPerDay)) {
+        return skip('agent_profile_daily_budget_exceeded');
+      }
     }
 
     // 7b. Execution plane W04 (spec §5.6) — the COMPUTE budget, which is a
@@ -1650,7 +2205,7 @@ export async function createAndEnqueueAgentRun(
           reserved: sum(aiAgentRuns.computeReservedCents),
         })
         .from(aiAgentRuns)
-        .where(and(eq(aiAgentRuns.orgId, orgId), gte(aiAgentRuns.queuedAt, startOfUtcDay)));
+        .where(and(eq(aiAgentRuns.orgId, orgId), gte(aiAgentRuns.queuedAt, dayStart)));
       const usedCents = (Number(computeSpend?.settled ?? 0) || 0)
         + (Number(computeSpend?.reserved ?? 0) || 0);
       // The ceiling is per-org DB CONFIGURATION (`ai_budgets`, W02's column),
@@ -1731,6 +2286,17 @@ export async function createAndEnqueueAgentRun(
     if (profile === 'remediation_research' && (agentRow.kind !== 'research' || deviceId === null)) {
       return skip('ownership_mismatch');
     }
+    // 8a (troubleshoot, #11084). Re-asserted against the ROW, not the input
+    //     kind: device_troubleshooting is driven only by a troubleshoot agent,
+    //     against exactly one device.
+    if (profile === 'device_troubleshooting' && (agentRow.kind !== 'troubleshoot' || deviceId === null)) {
+      return skip('ownership_mismatch');
+    }
+    // 8a (ticket_work, #4176 W04). Same, against the ROW: driven only by a
+    //     helpdesk agent, against exactly one device.
+    if (profile === 'ticket_work' && (agentRow.kind !== 'helpdesk' || deviceId === null)) {
+      return skip('ownership_mismatch');
+    }
 
     // 8b. device ∈ org. `assertRunOwnership` covers agent<->org only; the
     //     (orgId, deviceId) pair arrives from the caller and was inserted
@@ -1787,7 +2353,7 @@ export async function createAndEnqueueAgentRun(
         scheduleId: input.scheduleId ?? null,
         triggerKind,
         triggerEventId: input.triggerEventId ?? null,
-        triggerRef: input.triggerRef ?? {},
+        triggerRef,
         dedupeKey,
         modeAtStart,
         policySnapshot: resolved,
@@ -1797,7 +2363,14 @@ export async function createAndEnqueueAgentRun(
         taskId: input.task?.taskId ?? null,
         taskStepKey: input.task?.taskStepKey ?? null,
         taskAttemptOrdinal: input.task?.attemptOrdinal ?? null,
-        promptVersion: input.task?.promptVersion ?? null,
+        promptVersion: input.task?.promptVersion ?? input.promptVersion ?? null,
+        // Wisp W02: both or none (`ai_agent_runs_grant_link_chk`).
+        grantId: grantCeiling ? input.grant!.grantId : null,
+        grantRevisionId: grantCeiling ? input.grant!.grantRevisionId : null,
+        // Wisp W07: specialist lineage (`ai_agent_runs_depth_chk`).
+        ...lineage,
+        // Wisp analysis sessions W03: analysis-chain lineage (`ai_agent_runs_chain_chk`).
+        ...chainLineage,
         // Stamped by runLoop.ts with the model the run actually used, once
         // resolveModel has bound the offering (spec §6.2). Admission knows only
         // the offering, not a model string (W08: the policy model string is gone).
@@ -1808,6 +2381,7 @@ export async function createAndEnqueueAgentRun(
         // AI model registry W03 (step 3d): what admission checked credits for.
         fundingSource: billingSource,
         admittedOfferingId,
+        ...admissionServed,
       })
       .onConflictDoNothing({ target: [aiAgentRuns.orgId, aiAgentRuns.dedupeKey] })
       .returning();
@@ -1872,7 +2446,7 @@ export async function createAndEnqueueAgentRun(
         correlationGroupId: input.correlationGroupId ?? null,
         triggerKind,
         triggerEventId: input.triggerEventId ?? null,
-        triggerRef: input.triggerRef ?? {},
+        triggerRef,
         modeAtStart,
         policySnapshot: resolved,
         status: 'queued',
@@ -1881,6 +2455,12 @@ export async function createAndEnqueueAgentRun(
         finishedAt: null,
         queuedAt: new Date(),
         correlationId: randomUUID(),
+        // #9451 — a new attempt: reopen its compute settlement. The new
+        // `queuedAt` above is the attempt identity in its debit key
+        // (`ai-compute:<run id>:<attempt>`), so it can never collide with the
+        // previous attempt's.
+        computeCents: null,
+        computeSettledAt: null,
         // Execution plane W04 — a reclaimed row must never carry a PREVIOUS
         // attempt's frozen inputs: this attempt froze its own set (or, for a
         // non-analysis profile, none at all).
@@ -1888,6 +2468,15 @@ export async function createAndEnqueueAgentRun(
         // AI model registry W03: this attempt's own admission decision.
         fundingSource: billingSource,
         admittedOfferingId,
+        ...admissionServed,
+        // Wisp W02: this attempt's own grant pin. A reclaim must never leave a
+        // previous attempt's pin (or none) on a row admitted under a ceiling —
+        // the run loop and release enforce whatever the row carries.
+        grantId: grantCeiling ? input.grant!.grantId : null,
+        grantRevisionId: grantCeiling ? input.grant!.grantRevisionId : null,
+        ...lineage,
+        // W03: this attempt's own chain lineage (zeros when it continues nothing).
+        ...chainLineage,
       })
       .where(and(
         eq(aiAgentRuns.orgId, orgId),
@@ -2016,6 +2605,20 @@ export type AgentRunStatusPatch = Partial<Pick<typeof aiAgentRuns.$inferInsert,
  * candidate SELECT and this call loses the CAS instead of being wrongly
  * failed. Optional because most callers (runLoop.ts, the cancel route) have
  * no extra predicate — id+status is the whole story for them.
+ *
+ * #11965: a move between two terminal statuses (only
+ * `awaiting_approval → completed`, when a parked run's last step is final:
+ * runApprovalSettlement.ts) is not a new terminal outcome. The run already
+ * woke its task and counted in the circuit when it parked, so neither fires
+ * again; the compute release below stays, a no-op for a parked run.
+ *
+ * #12951: `options.leaveComputeReservation` skips the compute release, for a
+ * person stopping a RUNNING run from outside its loop. That loop is still
+ * alive and settles the MEASURED sandbox usage when it notices the stop
+ * (`recordStoppedRun` in runLoop.ts); releasing here first would bill the
+ * whole reservation and turn the loop's measured settle into a no-op. A stop
+ * whose worker is gone is settled at the reservation by the stalled-run
+ * reaper (`reapStalledAgentRuns`).
  */
 export async function transitionRunStatus(
   runId: string,
@@ -2023,12 +2626,19 @@ export async function transitionRunStatus(
   to: AiAgentRunStatus,
   patch: AgentRunStatusPatch = {},
   guard?: SQL,
+  options: { leaveComputeReservation?: boolean } = {},
 ): Promise<boolean> {
   const fromStatuses = Array.isArray(from) ? from : [from];
+  const newTerminal = isTerminalRunStatus(to) && !fromStatuses.every(isTerminalRunStatus);
   const moved = await inSystemDbContext(async () => {
     const rows = await db
       .update(aiAgentRuns)
-      .set({ ...patch, status: to })
+      // #13285: a run that did not finish its review never keeps `no_action`.
+      .set({
+        ...patch,
+        ...(patch.outcome ? { outcome: withHonestRunVerdict(to, patch.outcome as Record<string, unknown>) } : {}),
+        status: to,
+      })
       .where(and(eq(aiAgentRuns.id, runId), inArray(aiAgentRuns.status, fromStatuses), guard))
       .returning({
         id: aiAgentRuns.id,
@@ -2045,6 +2655,9 @@ export async function transitionRunStatus(
         // AI model registry W03 — the funding admission checked; the release
         // below settles on it rather than re-deriving one per org.
         fundingSource: aiAgentRuns.fundingSource,
+        // #9451 — NULL = the run never left `queued`, so no sandbox ever ran:
+        // the release below settles it at 0, not at the reservation.
+        startedAt: aiAgentRuns.startedAt,
       });
     const row = rows[0] ?? null;
 
@@ -2069,7 +2682,7 @@ export async function transitionRunStatus(
     // `failRunAfterEnqueueFailure` get the wake too, for free. A task whose
     // run was reaped as stalled must still wake; putting this in `finishRun`
     // would have covered only the happy path.
-    if (row && row.taskId && isTerminalRunStatus(to)) {
+    if (row && row.taskId && newTerminal) {
       await enqueueTaskOutbox(db, {
         orgId: row.orgId,
         taskId: row.taskId,
@@ -2121,13 +2734,18 @@ export async function transitionRunStatus(
   // settle at the reservation, never $0" — a run we lost track of is exactly
   // the case where the measured number is gone. A normally finished run has
   // already settled (which NULLs the column), so this is a no-op for it, and
-  // `settleComputeCents` is idempotent against a cleared reservation.
+  // `settleComputeCents` settles each run attempt at most once (#9451: the
+  // first settle claims it; a later one changes nothing and bills nothing).
+  //
+  // #9451 — a run that never STARTED (enqueue failure, cancelled while
+  // queued) ran no sandbox, so it is settled at 0: billing it the worst case
+  // would charge an org for compute that never existed.
   const outstandingReservation = moved.computeReservedCents ?? 0;
-  if (isTerminalRunStatus(to) && outstandingReservation > 0) {
+  if (isTerminalRunStatus(to) && outstandingReservation > 0 && !options.leaveComputeReservation) {
     try {
       await settleComputeCents(
         // NULL = admitted before W03: the previous fail-safe.
-        moved.orgId, moved.id, outstandingReservation, moved.fundingSource ?? 'platform',
+        moved.orgId, moved.id, moved.startedAt ? outstandingReservation : 0, moved.fundingSource ?? 'platform',
       );
     } catch (error) {
       console.error('[aiAgentRunService] compute reservation release failed; the org keeps a held reservation', {
@@ -2137,7 +2755,7 @@ export async function transitionRunStatus(
     }
   }
 
-  if (isTerminalRunStatus(to)) {
+  if (newTerminal) {
     try {
       const runVerdict: AgentRunVerdict | null =
         moved.outcome.runVerdict === 'needs_attention' ? 'needs_attention' : null;

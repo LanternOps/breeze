@@ -234,6 +234,29 @@ describe('secretCrypto', () => {
     expect(legacyCrypto.hmacFingerprint('same-secret')).toMatch(/^fp1:legacy:[a-f0-9]{64}$/);
   });
 
+  it('still names a fingerprint taken before any key id was set after the documented switch to a key id', async () => {
+    const before = await loadSecretCrypto({ APP_ENCRYPTION_KEY: 'original-key-material' });
+    const legacyFingerprint = before.hmacFingerprint('realm-1');
+    expect(legacyFingerprint).toMatch(/^fp1:legacy:/);
+
+    // Rotation runbook step 4: APP_ENCRYPTION_KEY unchanged, the original key
+    // listed in the keyring under a label, and the new key id active.
+    const after = await loadSecretCrypto({
+      APP_ENCRYPTION_KEY: 'original-key-material',
+      APP_ENCRYPTION_KEY_ID: 'app-new',
+      APP_ENCRYPTION_KEYRING: JSON.stringify({ 'app-original': 'original-key-material', 'app-new': 'new-key-material' }),
+    });
+    const fingerprints = after.hmacFingerprintsUnderRetainedKeys('realm-1');
+    expect(fingerprints[0]).toBe(after.hmacFingerprint('realm-1'));
+    expect(fingerprints[0]).toMatch(/^fp1:app-new:/);
+    expect(fingerprints).toContain(legacyFingerprint);
+  });
+
+  it('lists the unlabelled fingerprint once when no key id is set', async () => {
+    const crypto = await loadSecretCrypto({ APP_ENCRYPTION_KEY: 'original-key-material' });
+    expect(crypto.hmacFingerprintsUnderRetainedKeys('realm-1')).toEqual([crypto.hmacFingerprint('realm-1')]);
+  });
+
   it('rejects malformed keyring configuration when needed', async () => {
     const { encryptSecret } = await loadSecretCrypto({
       APP_ENCRYPTION_KEY_ID: 'current',

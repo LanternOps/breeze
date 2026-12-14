@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 const {
   authRef, getScopedTicketOr404Mock, dbSelectMock, dbInsertReturningMock,
   selectColumnArgs, insertedValues, putBytesMock, deleteBytesMock, auditMock, rateLimitAllowed,
-  openBytesMock, dbRowMock, deletedRowIds, dbEventOrder, findArtifactForAuthMock,
+  openBytesMock, dbRowMock, deletedRowIds, dbEventOrder, findArtifactForAuthMock, dbDeleteReturningMock,
 } = vi.hoisted(() => ({
   authRef: {
     current: {
@@ -27,12 +27,23 @@ const {
   openBytesMock: vi.fn(),
   findArtifactForAuthMock: vi.fn(),
   dbRowMock: vi.fn(),
+  // Rows the attachment row delete reports as removed (undefined → one row).
+  dbDeleteReturningMock: vi.fn(),
   deletedRowIds: [] as unknown[],
   // Side effects recorded from INSIDE the request, so orderings are observable.
   dbEventOrder: [] as string[],
   auditMock: vi.fn(),
   rateLimitAllowed: { current: true },
 }));
+
+// #8972 W0: every ticket-child writer now locks the ticket row first; the lock is
+// mocked here (real SQL is covered by ticketChildLockOrder.integration.test.ts).
+const { lockTicketForWriteMock } = vi.hoisted(() => ({
+  lockTicketForWriteMock: vi.fn(async (_tx: unknown, id: string): Promise<{
+    id: string; orgId: string; partnerId: string; status: string; deletedAt: Date | null; workKind: string;
+  } | null> => ({ id, orgId: 'org-1', partnerId: 'p-1', status: 'open', deletedAt: null, workKind: 'support' })),
+}));
+vi.mock('../../services/ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
 vi.mock('../../middleware/auth', async () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
@@ -90,7 +101,11 @@ vi.mock('../../db', () => ({
       where: vi.fn((w: unknown) => {
         deletedRowIds.push(w);
         dbEventOrder.push('row');
-        return Promise.resolve();
+        const done = Promise.resolve();
+        return {
+          returning: vi.fn(() => Promise.resolve(dbDeleteReturningMock() ?? [{ id: 'deleted-row' }])),
+          then: done.then.bind(done),
+        };
       }),
     })),
   },
@@ -187,6 +202,8 @@ describe('POST /tickets/:id/attachments (W08 #3902)', () => {
     expect(keys).not.toContain('storageBackend');
     expect(keys).not.toContain('sha256');
     expect(keys).not.toContain('data');
+    // #8972 W0: the ticket row is locked before the attachment insert
+    expect(lockTicketForWriteMock).toHaveBeenCalledWith(expect.anything(), TICKET_ID);
   });
 
   it('403s an organization-scoped caller with no orgId', async () => {
@@ -208,6 +225,22 @@ describe('POST /tickets/:id/attachments (W08 #3902)', () => {
     const res = await upload(oneFile(PNG));
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('TICKET_DELETED');
+  });
+
+  // #8972 W0: re-checked on the locked row; the stored bytes never outlive a refusal.
+  it.each([
+    ['gone while it waited', null, 404, 'TICKET_NOT_FOUND'],
+    ['moved to another org while it waited', { orgId: 'org-2', deletedAt: null }, 404, 'TICKET_NOT_FOUND'],
+    ['deleted while it waited', { orgId: 'org-1', deletedAt: new Date() }, 409, 'TICKET_DELETED'],
+  ] as const)('refuses a ticket %s, inserts nothing and discards the stored bytes', async (_label, lockedRow, status, code) => {
+    lockTicketForWriteMock.mockResolvedValueOnce(
+      lockedRow && { id: TICKET_ID, partnerId: 'p-1', status: 'open', workKind: 'support', ...lockedRow },
+    );
+    const res = await upload(oneFile(PNG));
+    expect(res.status).toBe(status);
+    expect((await res.json()).code).toBe(code);
+    expect(insertedValues).toEqual([]);
+    expect(deleteBytesMock).toHaveBeenCalledTimes(1);
   });
 
   it('400s when the request carries no file part', async () => {
@@ -372,6 +405,28 @@ describe('GET /tickets/:id/attachments/:attachmentId/content (W08 #3902)', () =>
     expect(res.status).toBe(200);
   });
 
+  // #8313 W1 (spec 2026-10-19 §4.3): an import reservation is a pending row
+  // with NO uploader and provisional metadata (generic type, zero digest).
+  // It is served to no one, a tickets:manage holder included, until the
+  // import's claim replaces the metadata.
+  it('404s a pending IMPORT reservation (no uploader) for every caller, tickets:manage included', async () => {
+    const reservation = { commentId: null, uploadedByUserId: null, storageBackend: 's3', storageKey: `ticket-attachments/${ATT_ID}`, data: null, contentType: 'application/octet-stream', sha256: '0'.repeat(64) };
+    dbRowMock.mockReturnValue(joinRow(reservation, null));
+    expect((await content()).status).toBe(404);
+    authRef.current = { ...authRef.current, permissions: { permissions: [{ resource: 'tickets', action: 'manage' }] } } as never;
+    expect((await content()).status).toBe(404);
+    expect(openBytesMock).not.toHaveBeenCalled();
+  });
+
+  it('serves an attached imported file outside the allowlist download-only, with nosniff', async () => {
+    dbRowMock.mockReturnValue(joinRow({ uploadedByUserId: null, contentType: 'application/octet-stream', originalFilename: 'minutes.docx' }));
+    const res = await content();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('application/octet-stream');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('Content-Disposition')).toBe(`attachment; filename="minutes.docx"; filename*=UTF-8''minutes.docx`);
+  });
+
   it('404s when the parent comment is soft-deleted and the caller lacks tickets:manage', async () => {
     dbRowMock.mockReturnValue(joinRow({}, { deletedAt: new Date() }));
     const res = await content();
@@ -477,6 +532,8 @@ describe('DELETE /tickets/:id/attachments/:attachmentId (W08 #3902)', () => {
     dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1' }, null));
     expect((await del()).status).toBe(204);
     expect(deleteBytesMock).toHaveBeenCalledTimes(1);
+    // #8972 W0: the ticket row is locked before the attachment row delete
+    expect(lockTicketForWriteMock).toHaveBeenCalledWith(expect.anything(), TICKET_ID);
   });
 
   it('403s another user\'s attachment without tickets:manage', async () => {
@@ -502,6 +559,40 @@ describe('DELETE /tickets/:id/attachments/:attachmentId (W08 #3902)', () => {
     expect(res.status).toBe(204);
     expect(dbEventOrder).toEqual(['object', 'row']);
     expect(deletedRowIds).toHaveLength(1);
+  });
+
+  it('audits a completed delete as success', async () => {
+    dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1' }, null));
+    expect((await del()).status).toBe(204);
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'ticket.attachment.delete', resourceId: TICKET_ID, result: 'success',
+    }));
+  });
+
+  it('reports failure, and audits it, when the row delete matched no row (the ticket moved meanwhile)', async () => {
+    dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1', storageBackend: 's3', storageKey: 'ticket-attachments/x', data: null }, null));
+    // The ticket left the caller's reach: its lock reads nothing.
+    lockTicketForWriteMock.mockResolvedValueOnce(null);
+    dbDeleteReturningMock.mockReturnValueOnce([]);
+    const res = await del();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('ATTACHMENT_DELETE_INCOMPLETE');
+    expect(deleteBytesMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'ticket.attachment.delete', resourceId: TICKET_ID, result: 'failure',
+      details: expect.objectContaining({ attachmentId: ATT_ID, rowDeleted: false }),
+    }));
+  });
+
+  it('answers not found, and writes no audit row, when another request already deleted the row (a second click)', async () => {
+    dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1', storageBackend: 's3', storageKey: 'ticket-attachments/x', data: null }, null));
+    // The ticket is still in reach under its lock; only the row is gone.
+    dbDeleteReturningMock.mockReturnValueOnce([]);
+    const res = await del();
+    expect(res.status).toBe(404);
+    expect((await res.json()).code).toBe('ATTACHMENT_NOT_FOUND');
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it('does NOT delete the row when the object delete fails', async () => {

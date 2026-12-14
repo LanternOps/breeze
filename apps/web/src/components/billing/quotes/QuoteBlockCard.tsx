@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, Loader2, Package, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
-import { fromCents, markupPct, priceFromMarkup, toCents, type QuoteLineForMath } from '@breeze/shared';
+import { fromCents, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, type QuoteLineForMath } from '@breeze/shared';
 import { quoteImageUrl } from '../../../lib/api/quotes';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
@@ -31,6 +31,8 @@ import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
 import { BILLABLE_DEVICE_ROLES, getDeviceRoleLabel, type DeviceRole } from '@/lib/deviceRoles';
 import type { QuoteDeviceSetType } from '@breeze/shared';
+import type { DocumentPageSize } from '@breeze/shared/documents';
+import { DocumentCoverCrop } from '@breeze/document-ui';
 
 type DeviceSetForm = {
   contractLineType?: QuoteDeviceSetType;
@@ -46,7 +48,7 @@ type DeviceSetForm = {
 export function BlockCard({
   block, quoteId, orgId, lines, currency, taxRate, catalog, catalogLoadFailed, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
-  selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection,
+  selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
   block: QuoteBlock;
   quoteId: string;
@@ -102,6 +104,8 @@ export function BlockCard({
   isLineSelected: (lineId: string) => boolean;
   onToggleLineSelected: (lineId: string) => void;
   onSetBlockSelection: (lineIds: string[], selected: boolean) => void;
+  /** Resolved contract auto-variable values (#9867), forwarded to ContractBlockEditor. */
+  contractAutoValues?: Record<string, string> | null;
 }) {
   const { t } = useTranslation('billing');
   // Pending state scoped to this block: editing/removing this block, or adding a
@@ -192,6 +196,10 @@ export function BlockCard({
     priceAuthority.current = 'markup';
     derivePrice(v, cost);
   };
+  // #8232: a manual line with a cost reads as a product; without a SKU or part
+  // number it would never reach the parts order, so say so at the PN field.
+  const manualMissingPartNumber = isUnorderableProductLine({ itemType: null, sku, partNumber, unitCost: cost });
+
   const onCostChange = (v: string) => {
     setCost(v);
     if (priceAuthority.current === 'markup') derivePrice(markup, v);
@@ -441,7 +449,7 @@ export function BlockCard({
 
         {block.blockType === 'contract' && (
           <>
-            <ContractBlockEditor block={block} canWrite={canWrite} onEditBlock={onEditBlock} />
+            <ContractBlockEditor block={block} canWrite={canWrite} onEditBlock={onEditBlock} autoValues={contractAutoValues} />
             {/* Agreements render after the totals wherever they sit here (#7040). */}
             <p className="mt-2 text-xs text-muted-foreground" data-testid={`quote-block-contract-placement-${block.id}`}>
               {t('quotes.editor.contract.placementHint')}
@@ -981,11 +989,22 @@ export function BlockCard({
                         type="text" value={partNumber}
                         onChange={(e) => setPartNumber(e.target.value)}
                         title={t('quotes.editor.line.partNumberHelp')}
-                        aria-describedby={`quote-manual-partnumber-help-${block.id}`}
+                        aria-describedby={manualMissingPartNumber
+                          ? `quote-manual-partnumber-help-${block.id} quote-manual-partnumber-hint-${block.id}`
+                          : `quote-manual-partnumber-help-${block.id}`}
                         data-testid={`quote-manual-partnumber-${block.id}`}
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                       />
                       <span id={`quote-manual-partnumber-help-${block.id}`} className="sr-only">{t('quotes.editor.line.partNumberHelp')}</span>
+                      {manualMissingPartNumber && (
+                        <span
+                          id={`quote-manual-partnumber-hint-${block.id}`}
+                          className="mt-1 block text-xs text-warning-foreground dark:text-warning"
+                          data-testid={`quote-manual-partnumber-hint-${block.id}`}
+                        >
+                          {t('quotes.editor.line.partNumberRequiredHint')}
+                        </span>
+                      )}
                     </label>
                     <label className="block">
                       <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.unitCost')}</span>
@@ -1105,7 +1124,7 @@ function LineDropGap({ colSpan, active, onDragOver, onDrop, testId }: {
 // header, so a bare <img src> would 401 (web-1): fetchWithAuth → blob → object
 // URL, revoked on unmount/change (same pattern as useAuthedImage in
 // useQuoteImage.ts, kept inline for its distinct loading/failed states).
-export function QuoteImagePreview({ quoteId, imageId, caption }: { quoteId: string; imageId: string; caption?: string }) {
+export function QuoteImagePreview({ quoteId, imageId, caption, crop }: { quoteId: string; imageId: string; caption?: string; crop?: DocumentPageSize }) {
   const { t } = useTranslation('billing');
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -1128,6 +1147,22 @@ export function QuoteImagePreview({ quoteId, imageId, caption }: { quoteId: stri
     return () => { cancelled = true; if (objectUrl) window.URL.revokeObjectURL(objectUrl); };
   }, [quoteId, imageId]);
 
+  // `crop` (the cover image): the same page-aspect, centre-cropped frame the customer's
+  // document and the PDF use (DocumentCoverCrop → document.css), so what the author sees
+  // here is the crop that ships. Width is the editor's; the aspect is the page's.
+  if (crop) {
+    return (
+      <DocumentCoverCrop pageSize={crop} testId="quote-cover-page-image-crop" className="w-40 shrink-0 rounded border bg-muted">
+        {failed ? (
+          <p className="absolute inset-0 overflow-auto p-2 text-xs text-muted-foreground">{t('quotes.editor.image.previewUnavailable')}</p>
+        ) : url ? (
+          <img src={url} alt={caption || t('quotes.editor.image.alt')} className="doc-cover-image" />
+        ) : (
+          <div className="absolute inset-0 animate-pulse" data-testid="quote-image-loading" />
+        )}
+      </DocumentCoverCrop>
+    );
+  }
   if (failed) return <p className="text-sm text-muted-foreground">{t('quotes.editor.image.previewUnavailable')}</p>;
   if (!url) return <div className="h-24 w-full animate-pulse rounded border bg-muted" data-testid="quote-image-loading" />;
   return <img src={url} alt={caption || t('quotes.editor.image.alt')} className="max-h-64 rounded border" />;

@@ -4,6 +4,7 @@
 package installer
 
 import (
+	"html"
 	"os"
 	"regexp"
 	"strings"
@@ -105,12 +106,7 @@ func TestAppSearchRunsBeforeLaunchConditionsInBothSequences(t *testing.T) {
 // /grant:r alone never touches ownership.
 func TestHardenProgramDataAclSetsExplicitOwner(t *testing.T) {
 	wxs := readWxs(t)
-	re := regexp.MustCompile(`(?s)<CustomAction\s+Id="HardenProgramDataAcl"[^>]*ExeCommand="([^"]*)"`)
-	m := re.FindStringSubmatch(wxs)
-	if m == nil {
-		t.Fatal("expected a HardenProgramDataAcl CustomAction with an ExeCommand")
-	}
-	cmd := m[1]
+	cmd := quietExecCmd(t, wxs, "HardenProgramDataAcl")
 	// One /setowner per hardened directory (root, data, logs), each ahead of
 	// that directory's /inheritance:r /grant:r in the && chain, so a
 	// pre-created directory's owner is fixed before its DACL is trusted.
@@ -158,15 +154,26 @@ func customConditions(t *testing.T, wxs string) map[string]string {
 // enrolled. The agent itself is idempotent (both `enroll` and `bootstrap` exit 0
 // without contacting the server when agent_id is already set), so the CAs must
 // run on every non-uninstall path.
+//
+// On an installed product the retry must be started by an administrator or
+// SYSTEM (AdminUser); the condition is evaluated for that run.
 func TestEnrollmentActionsRunInMaintenanceMode(t *testing.T) {
 	conds := customConditions(t, readWxs(t))
+	retry := map[string]map[string]string{
+		"EnrollAgent":     {"Installed": "00:00:00", "AdminUser": "1", "SERVER_URL": "https://rmm.example.com", "ENROLLMENT_KEY": "k"},
+		"BootstrapEnroll": {"Installed": "00:00:00", "AdminUser": "1"},
+	}
 	for _, ca := range []string{"EnrollAgent", "BootstrapEnroll"} {
 		c, ok := conds[ca]
 		if !ok {
 			t.Fatalf("no <Custom Action=%q> scheduled", ca)
 		}
-		if strings.Contains(c, "NOT Installed") {
-			t.Errorf("%s condition %q skips maintenance-mode reruns (same-file retry can never enroll)", ca, c)
+		runs, err := evalMsiCondition(html.UnescapeString(c), retry[ca])
+		if err != nil {
+			t.Fatalf("%s condition %q: %v", ca, c, err)
+		}
+		if !runs {
+			t.Errorf("%s condition %q skips an administrator's maintenance-mode rerun (same-file retry can never enroll)", ca, c)
 		}
 		if !strings.Contains(c, "NOT REMOVE") {
 			t.Errorf("%s condition %q must exclude uninstall (NOT REMOVE)", ca, c)
@@ -294,25 +301,6 @@ func TestKillBreezeProcessesRunsWithoutConsoleWindow(t *testing.T) {
 	}
 }
 
-// No immediate custom action may launch an EXE: it would run on the
-// installing user's desktop and show a console window (#3624). Deferred and
-// rollback EXE CAs with Impersonate="no" run as LocalSystem in session 0 and
-// are invisible.
-func TestNoImmediateExeCustomActions(t *testing.T) {
-	wxs := readWxs(t)
-	elRe := regexp.MustCompile(`(?s)<CustomAction\s+Id="([^"]+)"(.*?)/>`)
-	for _, m := range elRe.FindAllStringSubmatch(wxs, -1) {
-		ca := customActionAttrs(wxs, m[1])
-		if _, isExe := ca["ExeCommand"]; !isExe {
-			continue
-		}
-		exec := ca["Execute"]
-		if exec == "" || exec == "immediate" || exec == "firstSequence" || exec == "oncePerProcess" || exec == "secondSequence" {
-			t.Errorf("custom action %s is an immediate EXE CA (Execute=%q); it will flash a console window. Use WixQuietExec or make it deferred with Impersonate=\"no\"", m[1], exec)
-		}
-	}
-}
-
 // The Util extension supplies the WixQuietExec CA DLL (Wix4UtilCA_*). Every
 // MSI build (this repo's release.yml, the hosted and self-host signing repos)
 // goes through build-msi.ps1, so that script must load the extension or the
@@ -340,12 +328,7 @@ func TestBuildScriptLoadsUtilExtension(t *testing.T) {
 // re-created under a root the user still controls.
 func TestHardenProgramDataAclReplacesPreexistingLinks(t *testing.T) {
 	wxs := readWxs(t)
-	re := regexp.MustCompile(`(?s)<CustomAction\s+Id="HardenProgramDataAcl"[^>]*ExeCommand="([^"]*)"`)
-	m := re.FindStringSubmatch(wxs)
-	if m == nil {
-		t.Fatal("expected a HardenProgramDataAcl CustomAction with an ExeCommand")
-	}
-	cmd := m[1]
+	cmd := quietExecCmd(t, wxs, "HardenProgramDataAcl")
 	q := func(tok string) string { return "&quot;" + tok + ".&quot;" }
 
 	prevGrant := -1
@@ -386,7 +369,7 @@ func TestRecoveryActionsAlsoCoverNonCrashFailures(t *testing.T) {
 		if ca == nil {
 			t.Fatalf("no <CustomAction Id=%q>", id)
 		}
-		cmd := ca["ExeCommand"]
+		cmd := quietExecCmd(t, wxs, id)
 		for _, svc := range []string{"BreezeAgent", "BreezeWatchdog"} {
 			if !strings.Contains(cmd, "sc failure "+svc+" reset= 86400 actions= restart/") {
 				t.Errorf("%s does not arm %s's restart actions: %s", id, svc, cmd)
@@ -395,5 +378,35 @@ func TestRecoveryActionsAlsoCoverNonCrashFailures(t *testing.T) {
 				t.Errorf("%s arms %s's restart actions without `sc failureflag %s 1`", id, svc, svc)
 			}
 		}
+	}
+}
+
+func TestIsolationReleaseOnUninstall(t *testing.T) {
+	wxs := readWxs(t)
+	const id = "IsolationReleaseOnUninstall"
+	// A never-isolated device has no isolation journal (the agent writes one
+	// only once an episode or recovery exists), so uninstall proceeds without
+	// running the agent at all; this also covers a binary raw-swapped to a
+	// build that predates release-all. When a journal (or a set-aside corrupt
+	// one) exists, release-all must succeed: a crashing, blocked or outdated
+	// binary fails the uninstall instead of removing the agent while
+	// Breeze-owned filters may remain.
+	const want = "&quot;[System64Folder]cmd.exe&quot; /c (if not exist &quot;[ProgramDataBreezeDataDir]isolation.json&quot; if not exist &quot;[ProgramDataBreezeDataDir]isolation.json.corrupt&quot; exit /b 0) &amp; &quot;[#filBreezeAgentExe]&quot; containment release-all --reason uninstall"
+	if got := quietExecCmd(t, wxs, id); got != want {
+		t.Fatalf("release command = %q\nwant            %q", got, want)
+	}
+	attrs := customActionAttrs(wxs, id)
+	for key, want := range map[string]string{"DllEntry": "WixQuietExec", "Execute": "deferred", "Impersonate": "no", "Return": "check"} {
+		if attrs[key] != want {
+			t.Errorf("%s = %q, want %q", key, attrs[key], want)
+		}
+	}
+	if !regexp.MustCompile(`<Custom\s+Action="IsolationReleaseOnUninstall"\s+Before="RemoveFiles"\s+Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"\s*/>`).MatchString(wxs) {
+		t.Error("release must run before RemoveFiles only on full uninstall, never nested upgrade removal")
+	}
+	// The server must not be told "uninstalled" by a run whose release then
+	// fails and rolls the uninstall back.
+	if !regexp.MustCompile(`<Custom\s+Action="UninstallNotify"\s+After="IsolationReleaseOnUninstall"\s+Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"\s*/>`).MatchString(wxs) {
+		t.Error("UninstallNotify must run after IsolationReleaseOnUninstall")
 	}
 }

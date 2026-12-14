@@ -15,6 +15,7 @@ package desktop
 #include <CoreVideo/CoreVideo.h>
 #include <Accelerate/Accelerate.h>
 #include <os/lock.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -47,6 +48,10 @@ int darwinMajorVersion(void) {
 static id g_filter = nil;
 static id g_config = nil;
 static CGDirectDisplayID g_displayID = 0;
+// The display mode g_config was sized for, in pixels. sckDisplayChanged
+// compares the display's current mode with it.
+static size_t g_modePixelWidth = 0;
+static size_t g_modePixelHeight = 0;
 
 static int loadDisplayFromShareableContent(id content, int displayIndex, CGDirectDisplayID preferID, id *outDisplay) {
     if (content == nil || outDisplay == nil) return 2;
@@ -129,14 +134,10 @@ static int isSCKAvailable(void) {
     return NSClassFromString(@"SCShareableContent") != nil;
 }
 
-// sckBuildFilter queries SCShareableContent and builds the content filter for
-// the target display. configureOutput also builds the stream configuration;
-// a rebuild (#5928) passes 0 and keeps the original configuration, so the
-// output size the encoder was initialised with never changes mid-session —
-// SCK scales the display into it, as the per-frame screenshot path did.
-static int sckBuildFilter(int displayIndex, CGDirectDisplayID preferID, int configureOutput) {
-    if (!isSCKAvailable()) return 8; // SCK not available on this macOS version
-
+// sckQueryDisplay is the production display source: it queries
+// SCShareableContent for the target display and builds its content filter,
+// and reports the display's ID and its size in points.
+static int sckQueryDisplay(int displayIndex, CGDirectDisplayID preferID, id *outFilter, CGDirectDisplayID *outID, double *outPointWidth, double *outPointHeight) {
     Class SCShareableContentClass = NSClassFromString(@"SCShareableContent");
     id targetDisplay = nil;
     int error = 2;
@@ -159,8 +160,6 @@ static int sckBuildFilter(int displayIndex, CGDirectDisplayID preferID, int conf
     if (error != 0 || targetDisplay == nil) return error != 0 ? error : 2;
 
     NSNumber *displayIDNum = [targetDisplay valueForKey:@"displayID"];
-    CGDirectDisplayID targetID = [displayIDNum unsignedIntValue];
-
     Class SCContentFilterClass = NSClassFromString(@"SCContentFilter");
 
     // [[SCContentFilter alloc] initWithDisplay:excludingWindows:]
@@ -172,53 +171,211 @@ static int sckBuildFilter(int displayIndex, CGDirectDisplayID preferID, int conf
     #pragma clang diagnostic pop
     if (filter == nil) return 2;
 
-    if (configureOutput || g_config == nil) {
-        CGFloat scaleFactor = 1.0;
-        for (NSScreen *screen in [NSScreen screens]) {
-            NSNumber *screenNum = screen.deviceDescription[@"NSScreenNumber"];
-            if (screenNum && [screenNum unsignedIntValue] == targetID) {
-                scaleFactor = [screen backingScaleFactor];
-                break;
-            }
-        }
+    *outFilter = filter;
+    *outID = [displayIDNum unsignedIntValue];
+    *outPointWidth = [[targetDisplay valueForKey:@"width"] doubleValue];
+    *outPointHeight = [[targetDisplay valueForKey:@"height"] doubleValue];
+    return 0;
+}
 
-        Class SCStreamConfigClass = NSClassFromString(@"SCStreamConfiguration");
-        id config = [[SCStreamConfigClass alloc] init];
-        if (config == nil) return 8;
+// The display source is a seam (#11754): a darwin test substitutes a stand-in
+// display, with its mode, so the init and rebuild paths run without a real
+// SCShareableContent query, which can raise the Screen Recording consent
+// dialog on a developer's Mac.
+typedef int (*sckDisplaySourceFn)(int, CGDirectDisplayID, id *, CGDirectDisplayID *, double *, double *);
+static sckDisplaySourceFn g_displaySource = sckQueryDisplay;
 
-        NSNumber *widthNum = [targetDisplay valueForKey:@"width"];
-        NSNumber *heightNum = [targetDisplay valueForKey:@"height"];
-        [config setValue:@((size_t)([widthNum doubleValue] * scaleFactor)) forKey:@"width"];
-        [config setValue:@((size_t)([heightNum doubleValue] * scaleFactor)) forKey:@"height"];
-        [config setValue:@YES forKey:@"showsCursor"];
-        // Stream settings (#5928). BGRA is converted to the RGBA the encoder
-        // expects in sckCopyFrameRGBA. sRGB matches what the old
-        // CGBitmapContext (DeviceRGB) path produced instead of passing the
-        // display's native (e.g. P3) values through as if they were sRGB.
-        [config setValue:@((unsigned int)kCVPixelFormatType_32BGRA) forKey:@"pixelFormat"];
-        // colorSpaceName is a CFStringRef property, which KVC cannot set:
-        // setValue:forKey: throws NSUnknownKeyException on every OS and the
-        // uncaught exception aborts the process. Call the setter directly.
-        SEL csnSel = NSSelectorFromString(@"setColorSpaceName:");
-        if ([config respondsToSelector:csnSel]) {
-            void (*setCSN)(id, SEL, CFStringRef) = (void*)objc_msgSend;
-            setCSN(config, csnSel, kCGColorSpaceSRGB);
+// The stand-in display's ID: not a display CoreGraphics or NSScreen knows.
+#define BREEZE_SCK_FAKE_DISPLAY_ID ((CGDirectDisplayID)0x0B4EE2E0)
+static double g_fakePointWidth = 0;
+static double g_fakePointHeight = 0;
+static size_t g_fakeModePixelWidth = 0;  // 0 = the display has no mode
+static size_t g_fakeModePixelHeight = 0;
+static size_t g_fakeModePointWidth = 0;
+
+static int sckFakeDisplaySource(int displayIndex, CGDirectDisplayID preferID, id *outFilter, CGDirectDisplayID *outID, double *outPointWidth, double *outPointHeight) {
+    *outFilter = [NSObject new];
+    *outID = BREEZE_SCK_FAKE_DISPLAY_ID;
+    *outPointWidth = g_fakePointWidth;
+    *outPointHeight = g_fakePointHeight;
+    return 0;
+}
+
+void sckUseFakeDisplaySource(double pointWidth, double pointHeight, size_t modePixelWidth, size_t modePixelHeight, size_t modePointWidth) {
+    g_fakePointWidth = pointWidth;
+    g_fakePointHeight = pointHeight;
+    g_fakeModePixelWidth = modePixelWidth;
+    g_fakeModePixelHeight = modePixelHeight;
+    g_fakeModePointWidth = modePointWidth;
+    g_displaySource = sckFakeDisplaySource;
+}
+
+void sckUseRealDisplaySource(void) {
+    g_displaySource = sckQueryDisplay;
+    g_fakePointWidth = 0;
+    g_fakePointHeight = 0;
+    g_fakeModePixelWidth = 0;
+    g_fakeModePixelHeight = 0;
+    g_fakeModePointWidth = 0;
+}
+
+// sckModeBaseline reports the display mode the output was last sized for.
+void sckModeBaseline(long *outWidth, long *outHeight) {
+    *outWidth = (long)g_modePixelWidth;
+    *outHeight = (long)g_modePixelHeight;
+}
+
+// sckOutputConfigSize reports the cached stream configuration's output size,
+// or 0x0 when there is none.
+void sckOutputConfigSize(long *outWidth, long *outHeight) {
+    *outWidth = 0;
+    *outHeight = 0;
+    if (g_config == nil) return;
+    *outWidth = [[g_config valueForKey:@"width"] longValue];
+    *outHeight = [[g_config valueForKey:@"height"] longValue];
+}
+
+// sckScreenBackingScale is NSScreen's backing scale for the display, or 1.0.
+static double sckScreenBackingScale(CGDirectDisplayID targetID) {
+    for (NSScreen *screen in [NSScreen screens]) {
+        NSNumber *screenNum = screen.deviceDescription[@"NSScreenNumber"];
+        if (screenNum && [screenNum unsignedIntValue] == targetID) {
+            return [screen backingScaleFactor];
         }
-        // Cap delivery at the session's maximum frame rate (maxFrameRate=60).
-        SEL mfiSel = NSSelectorFromString(@"setMinimumFrameInterval:");
-        if ([config respondsToSelector:mfiSel]) {
-            void (*setMFI)(id, SEL, CMTime) = (void*)objc_msgSend;
-            setMFI(config, mfiSel, CMTimeMake(1, 60));
-        }
-        // Surfaces SCK may have in flight. We hold at most two (the slot and
-        // the one being copied), so 5 leaves SCK three to render into.
-        [config setValue:@5 forKey:@"queueDepth"];
-        g_config = config;
     }
+    return 1.0;
+}
+
+// sckNewOutputConfig builds a stream configuration whose output is
+// pixelWidth x pixelHeight.
+static id sckNewOutputConfig(size_t pixelWidth, size_t pixelHeight) {
+    Class SCStreamConfigClass = NSClassFromString(@"SCStreamConfiguration");
+    id config = [[SCStreamConfigClass alloc] init];
+    if (config == nil) return nil;
+
+    [config setValue:@(pixelWidth) forKey:@"width"];
+    [config setValue:@(pixelHeight) forKey:@"height"];
+    [config setValue:@YES forKey:@"showsCursor"];
+    // Stream settings (#5928). BGRA is converted to the RGBA the encoder
+    // expects in sckCopyFrameRGBA. sRGB matches what the old
+    // CGBitmapContext (DeviceRGB) path produced instead of passing the
+    // display's native (e.g. P3) values through as if they were sRGB.
+    [config setValue:@((unsigned int)kCVPixelFormatType_32BGRA) forKey:@"pixelFormat"];
+    // colorSpaceName is a CFStringRef property, which KVC cannot set:
+    // setValue:forKey: throws NSUnknownKeyException on every OS and the
+    // uncaught exception aborts the process. Call the setter directly.
+    SEL csnSel = NSSelectorFromString(@"setColorSpaceName:");
+    if ([config respondsToSelector:csnSel]) {
+        void (*setCSN)(id, SEL, CFStringRef) = (void*)objc_msgSend;
+        setCSN(config, csnSel, kCGColorSpaceSRGB);
+    }
+    // Cap delivery at the session's maximum frame rate (maxFrameRate=60).
+    SEL mfiSel = NSSelectorFromString(@"setMinimumFrameInterval:");
+    if ([config respondsToSelector:mfiSel]) {
+        void (*setMFI)(id, SEL, CMTime) = (void*)objc_msgSend;
+        setMFI(config, mfiSel, CMTimeMake(1, 60));
+    }
+    // Surfaces SCK may have in flight. We hold at most two (the slot and
+    // the one being copied), so 5 leaves SCK three to render into.
+    [config setValue:@5 forKey:@"queueDepth"];
+    return config;
+}
+
+// sckScaleFromMode is a display mode's backing scale: pixels per point (2.0
+// for a HiDPI mode). The input handler derives its scale the same way, from
+// the main display's mode (getMainDisplayScaleFactor). fallback is used when
+// the mode is unknown.
+double sckScaleFromMode(size_t modePixelWidth, size_t modePointWidth, double fallback) {
+    if (modePixelWidth > 0 && modePointWidth > 0) {
+        return (double)modePixelWidth / (double)modePointWidth;
+    }
+    return fallback >= 1.0 ? fallback : 1.0;
+}
+
+// sckReadDisplayMode reads a display's current mode. It returns 0, with the
+// outputs zeroed, when the display has none (offline, or the null display).
+static int sckReadDisplayMode(CGDirectDisplayID displayID, size_t *pixelWidth, size_t *pixelHeight, size_t *pointWidth) {
+    *pixelWidth = 0;
+    *pixelHeight = 0;
+    *pointWidth = 0;
+    if (displayID == 0) return 0;
+    if (g_displaySource == sckFakeDisplaySource) {
+        if (displayID != BREEZE_SCK_FAKE_DISPLAY_ID || g_fakeModePixelWidth == 0) return 0;
+        *pixelWidth = g_fakeModePixelWidth;
+        *pixelHeight = g_fakeModePixelHeight;
+        *pointWidth = g_fakeModePointWidth;
+        return 1;
+    }
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
+    if (mode == NULL) return 0;
+    *pixelWidth = CGDisplayModeGetPixelWidth(mode);
+    *pixelHeight = CGDisplayModeGetPixelHeight(mode);
+    *pointWidth = CGDisplayModeGetWidth(mode);
+    CGDisplayModeRelease(mode);
+    return 1;
+}
+
+// sckBuildFilter builds the content filter and the stream configuration for
+// the target display, at its current size. The first build and every rebuild
+// (a stream restart after a stop, a display change, or wake) size the output
+// the same way: from the display's current size in points times its current
+// backing scale. The output follows a mode change mid-session (#11754), so
+// frames arrive at the new size and the session runs its geometry transition
+// (session_geometry.go). Before #11754 a rebuild kept the starting
+// configuration, and SCK scaled the new mode into the old size, so input kept
+// mapping against the old geometry.
+static int sckBuildFilter(int displayIndex, CGDirectDisplayID preferID) {
+    if (!isSCKAvailable()) return 8; // SCK not available on this macOS version
+
+    // Read the preferred display's mode before the content query. A mode
+    // change racing the query then leaves the recorded mode behind the
+    // display's, and the next display poll (sckDisplayChanged) rebuilds again.
+    size_t pixelW = 0, pixelH = 0, pointModeW = 0;
+    int haveMode = sckReadDisplayMode(preferID, &pixelW, &pixelH, &pointModeW);
+
+    id filter = nil;
+    CGDirectDisplayID targetID = 0;
+    double pointWidth = 0, pointHeight = 0;
+    int rc = g_displaySource(displayIndex, preferID, &filter, &targetID, &pointWidth, &pointHeight);
+    if (rc != 0) return rc;
+    if (filter == nil) return 2;
+    if (targetID != preferID) {
+        // A first build, or the preferred display is gone.
+        haveMode = sckReadDisplayMode(targetID, &pixelW, &pixelH, &pointModeW);
+    }
+
+    if (g_config != nil && (!haveMode || pointWidth <= 0 || pointHeight <= 0)) {
+        // A rebuild that cannot read the display's size or mode (a display
+        // caught mid-change or waking) keeps the output and the recorded
+        // mode. Sizing from NSScreen's scale here could resize the output
+        // with no mode change. If the mode did change, the recorded mode
+        // still differs from it and the next display poll rebuilds again.
+        g_filter = filter;
+        g_displayID = targetID;
+        return 0;
+    }
+
+    // NSScreen's backing scale is only the fallback for a first build that
+    // finds no mode.
+    double scale = sckScaleFromMode(pixelW, pointModeW, sckScreenBackingScale(targetID));
+    size_t outW = (size_t)llround(pointWidth * scale);
+    size_t outH = (size_t)llround(pointHeight * scale);
+    if (outW == 0 || outH == 0) return 2;
+    id config = sckNewOutputConfig(outW, outH);
+    if (config == nil) return 8;
+    g_config = config;
+    g_modePixelWidth = pixelW;
+    g_modePixelHeight = pixelH;
 
     g_filter = filter;
     g_displayID = targetID;
     return 0;
+}
+
+// sckRefreshFilter rebuilds the filter and the output configuration for a
+// stream restart, preferring the display already being captured.
+int sckRefreshFilter(int displayIndex) {
+    return sckBuildFilter(displayIndex, g_displayID);
 }
 
 // ---- SCStream latest-frame slot (#5928) ----
@@ -237,8 +394,6 @@ static long g_streamStopCode = 0;             // guarded
 static id g_stream = nil;        // SCStream
 static id g_streamOutput = nil;  // BreezeSCKStreamOutput
 static dispatch_queue_t g_sampleQueue = NULL;
-static size_t g_modePixelWidth = 0;
-static size_t g_modePixelHeight = 0;
 
 // SCFrameStatusComplete. Other statuses (idle, blank, suspended, started,
 // stopped) carry no new screen content.
@@ -312,17 +467,6 @@ static void sckDeclareProtocols(void) {
     });
 }
 
-static void sckRecordDisplayMode(void) {
-    g_modePixelWidth = 0;
-    g_modePixelHeight = 0;
-    if (g_displayID == 0) return;
-    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(g_displayID);
-    if (mode == NULL) return;
-    g_modePixelWidth = CGDisplayModeGetPixelWidth(mode);
-    g_modePixelHeight = CGDisplayModeGetPixelHeight(mode);
-    CGDisplayModeRelease(mode);
-}
-
 // sckStopStream stops and releases the current stream and empties the slot.
 // Safe to call when nothing is running.
 void sckStopStream(void) {
@@ -361,15 +505,16 @@ void sckStopStream(void) {
 }
 
 // sckStartStream creates and starts an SCStream for the capturer's display.
-// refreshFilter re-queries SCShareableContent first (a rebuild after a stop,
-// a display change, or wake); the first start reuses the filter initCapture
+// refreshFilter re-queries SCShareableContent first and re-sizes the output
+// to the display's current mode (a rebuild after a stop, a display change, or
+// wake); the first start reuses the filter and configuration initCapture
 // built. On failure *outNSErrorCode carries the SCStreamError code, if any.
 int sckStartStream(int displayIndex, int refreshFilter, long *outNSErrorCode) {
     *outNSErrorCode = 0;
     sckStopStream();
 
     if (refreshFilter || g_filter == nil) {
-        int rc = sckBuildFilter(displayIndex, g_displayID, 0);
+        int rc = sckRefreshFilter(displayIndex);
         if (rc != 0) return rc;
     }
     if (g_filter == nil || g_config == nil) return 6;
@@ -434,7 +579,6 @@ int sckStartStream(int displayIndex, int refreshFilter, long *outNSErrorCode) {
         return startErr == BREEZE_SC_ERROR_USER_DECLINED ? 3 : 12;
     }
 
-    sckRecordDisplayMode();
     return 0;
 }
 
@@ -499,7 +643,8 @@ int sckCopyFrameRGBA(uintptr_t frameRef, void *dst, int width, int height, int d
 }
 
 // sckDisplayChanged reports whether the captured display went offline or
-// changed pixel mode since the stream started. Display sleep is deliberately
+// changed pixel mode since the output configuration was sized for it (the
+// last filter build). Display sleep is deliberately
 // not a change (the display stays online in its mode); SCK reports a stream
 // it cannot continue through stream:didStopWithError:.
 int sckDisplayChanged(void) {
@@ -523,7 +668,9 @@ int initCapture(int displayIndex) {
     g_filter = nil;
     g_config = nil;
     g_displayID = 0;
-    return sckBuildFilter(displayIndex, 0, 1);
+    g_modePixelWidth = 0;
+    g_modePixelHeight = 0;
+    return sckBuildFilter(displayIndex, 0);
 }
 
 // releaseCapture stops the stream and frees cached ScreenCaptureKit state.
@@ -532,6 +679,8 @@ void releaseCapture(void) {
     g_filter = nil;
     g_config = nil;
     g_displayID = 0;
+    g_modePixelWidth = 0;
+    g_modePixelHeight = 0;
 }
 
 // screenCapturePreflight reports whether TCC says this process holds the
@@ -611,109 +760,96 @@ type darwinCapturer struct {
 	stream          *sckStreamController
 }
 
-// sckCaptureUnhealthy latches when the capability probe saw ScreenCaptureKit
-// initialise but fail to produce a frame on every attempt while CoreGraphics
-// did produce one (#6105 — Intel macOS 14/15 hosts whose ScreenCaptureKit
-// capture never answers). Once set, newPlatformCapturer routes this process's
-// user-session captures to CoreGraphics: the probe would otherwise report
-// CanCapture=true on the strength of a CG frame while the streaming session
-// went straight back to the SCK path that cannot capture. It lives for the
-// helper process; restarting the helper re-tries ScreenCaptureKit.
+// sckCaptureUnhealthy is the in-process fallback for the persisted
+// ScreenCaptureKit verdict (capture_darwin_backend.go): it latches when a
+// session found ScreenCaptureKit unable to capture while CoreGraphics could,
+// and the verdict could not be written to disk. Once set, newPlatformCapturer
+// routes this process's user-session captures to CoreGraphics until the
+// helper restarts — the pre-#8058 behaviour (#6105).
 var sckCaptureUnhealthy atomic.Bool
 
-// sckProbeAttempts / sckProbeRetryDelay bound the probe's ScreenCaptureKit
-// retry: one retry, since each failed attempt can cost the stream-start
-// timeout (5 s) plus sckFirstFrameTimeout.
+// sckProbeAttempts / sckProbeRetryDelay bound a capture session's
+// ScreenCaptureKit attempts before it falls back to CoreGraphics: one retry,
+// since each failed attempt can cost the stream-start timeout (5 s) plus
+// sckFirstFrameTimeout. A refusal (-3801) is never retried.
 const (
 	sckProbeAttempts   = 2
 	sckProbeRetryDelay = 500 * time.Millisecond
+)
+
+// Backend seams, swapped by tests so no test run on a developer's Mac ever
+// opens a real ScreenCaptureKit stream (which could raise the consent dialog).
+var (
+	openSCKCapturer = newSCKCapturer
+	openCGCapturer  = newCGCapturer
+	// screenRecordingPreflight reports whether TCC says this process holds
+	// the Screen Recording grant. Non-prompting.
+	screenRecordingPreflight = func() bool { return C.screenCapturePreflight() != 0 }
 )
 
 func init() {
 	platformCaptureProbePlan = darwinCaptureProbePlan
 }
 
-// darwinCaptureProbePlan orders the capability probe's backends. On macOS 14+
-// in the user session it probes ScreenCaptureKit directly (so a capture-phase
-// failure is visible as such), retries it once, and then tries CoreGraphics —
-// but only when TCC preflight reports the Screen Recording grant, because a
-// CoreGraphics capture without the grant still returns wallpaper and menu bar
-// and would report a missing permission as CanCapture=true.
-//
-// Known limit: on macOS 26 CGPreflightScreenCaptureAccess can report false
-// while the grant is present (see tcc_darwin.go). There the gate refuses the
-// fallback, which is the pre-#6105 behaviour, not a regression.
-func darwinCaptureProbePlan(config CaptureConfig) captureProbePlan {
-	if config.DesktopContext == "login_window" || !hasSCScreenshotManager() || sckCaptureUnhealthy.Load() {
-		return defaultCaptureProbePlan(config)
-	}
-	fallback := captureProbeBackend{
-		name: "coregraphics",
-		open: func() (ScreenCapturer, error) { return newCGCapturer(config) },
-	}
-	return captureProbePlan{
-		primary: captureProbeBackend{
-			name: "screencapturekit",
-			open: func() (ScreenCapturer, error) {
-				capturer, err := newSCKCapturer(config)
-				if err != nil {
-					// A zero display count means the fallback is doomed too and
-					// the cause is a missing framebuffer, not a permission (#4042).
-					slog.Warn("ScreenCaptureKit init failed during capture probe",
-						"error", err.Error(), "darwinVersion", macOSMajorVersion,
-						"activeDisplayCount", int(C.activeDisplayCount()))
-				}
-				return capturer, err
-			},
-		},
-		primaryAttempts:   sckProbeAttempts,
-		primaryRetryDelay: sckProbeRetryDelay,
-		fallback:          &fallback,
-		allowCaptureFallback: func() bool {
-			granted := C.screenCapturePreflight() != 0
-			if !granted {
-				slog.Warn("ScreenCaptureKit capture failed and Screen Recording preflight reports no grant; not falling back to CoreGraphics",
-					"darwinVersion", macOSMajorVersion)
+// darwinUserSessionBackends wires the real macOS 14+ backends for config.
+func darwinUserSessionBackends(config CaptureConfig) macCaptureBackends {
+	return macCaptureBackends{
+		openSCK: func() (ScreenCapturer, error) {
+			capturer, err := openSCKCapturer(config)
+			if err != nil {
+				// A zero display count means the fallback is doomed too and
+				// the cause is a missing framebuffer, not a permission (#4042).
+				slog.Warn("ScreenCaptureKit init failed",
+					"error", err.Error(), "darwinVersion", macOSMajorVersion,
+					"activeDisplayCount", int(C.activeDisplayCount()))
 			}
-			return granted
+			return capturer, err
 		},
-		onSuccess: func(res captureProbeResult) {
-			if res.primaryCaptureFailed && !sckCaptureUnhealthy.Swap(true) {
-				slog.Warn("ScreenCaptureKit cannot capture on this host but CoreGraphics can; routing this helper's desktop capture to CoreGraphics until it restarts",
-					"darwinVersion", macOSMajorVersion)
-			}
-		},
+		openCG:    func() (ScreenCapturer, error) { return openCGCapturer(config) },
+		preflight: screenRecordingPreflight,
 	}
 }
 
-// newPlatformCapturer creates a new macOS screen capturer.
-// On macOS 14+, uses ScreenCaptureKit (a persistent SCStream, #5928).
-// On macOS 12-13, falls back to CGWindowListCreateImage.
-// Also falls back to CG if SCK init fails at runtime (e.g., classes don't load),
-// and uses CG outright once the capability probe has found SCK unable to
-// capture on this host (sckCaptureUnhealthy, #6105).
+// darwinCaptureProbePlan orders a capability probe's backends.
+//
+// On macOS 14+ in the user session a probe never calls ScreenCaptureKit unless
+// the caller explicitly allows it (the CLI's `probe --sck`), and then at most
+// once. Probes are permission checks — the TCC check loop, the background
+// re-probe, the connect-time capability probe, the helper's startup log — and
+// on Sequoia every ScreenCaptureKit call can raise macOS's own consent dialog,
+// whose approval does not persist for the bare helper binary (#8058). Only a
+// real capture session (newPlatformCapturer) uses ScreenCaptureKit.
+//
+// A probe never records a verdict either: an explicit --sck probe runs in the
+// operator's context, and macOS charges its capture to whatever launched it
+// (Terminal, or breeze-agent), not to the launchd desktop helper.
+func darwinCaptureProbePlan(config CaptureConfig, opts CaptureProbeOptions) captureProbePlan {
+	if config.DesktopContext == "login_window" || !hasSCScreenshotManager() {
+		return defaultCaptureProbePlan(config)
+	}
+	return macProbePlan(darwinUserSessionBackends(config), opts)
+}
+
+// newPlatformCapturer creates a new macOS screen capturer for a real capture
+// session (remote desktop, screenshots).
+//   - login window: CGDisplayStream.
+//   - macOS 12-13: CoreGraphics (CGWindowListCreateImage).
+//   - macOS 14+: ScreenCaptureKit (a persistent SCStream, #5928), verified by
+//     taking its first frame here, retried once, and falling back to
+//     CoreGraphics — unconditionally after an init failure, and after a
+//     capture failure only when Screen Recording preflight reports the grant.
+//     A capture-phase failure that CoreGraphics then covers is recorded as the
+//     host's ScreenCaptureKit verdict, so later sessions — including in a
+//     restarted helper — go straight to CoreGraphics instead of asking
+//     ScreenCaptureKit (and, on Sequoia, the user) again (#6105, #8058).
 func newPlatformCapturer(config CaptureConfig) (ScreenCapturer, error) {
 	if config.DesktopContext == "login_window" {
 		return newDisplayStreamCapturer(config)
 	}
-	if hasSCScreenshotManager() && !sckCaptureUnhealthy.Load() {
-		cap, sckErr := newSCKCapturer(config)
-		if sckErr != nil {
-			// Log the display count alongside the error: a zero here means the
-			// fallback is also doomed and the cause is a missing framebuffer,
-			// not a permission (#4042).
-			slog.Warn("ScreenCaptureKit init failed, falling back to CoreGraphics",
-				"error", sckErr.Error(), "darwinVersion", macOSMajorVersion,
-				"activeDisplayCount", int(C.activeDisplayCount()))
-			cgCap, cgErr := newCGCapturer(config)
-			if cgErr != nil {
-				return nil, fmt.Errorf("SCK failed (%v); CG fallback also failed: %w", sckErr, cgErr)
-			}
-			return cgCap, nil
-		}
-		return cap, nil
+	if !hasSCScreenshotManager() {
+		return openCGCapturer(config)
 	}
-	return newCGCapturer(config)
+	return sckPolicy.openSessionCapturer(darwinUserSessionBackends(config), sckProbeAttempts, sckProbeRetryDelay)
 }
 
 // newSCKCapturer creates a ScreenCaptureKit-based capturer (macOS 14+).
@@ -808,13 +944,28 @@ func (s sckStreamShim) start(refreshFilter bool) error {
 	refresh := C.int(0)
 	if refreshFilter {
 		refresh = 1
+		// A restart (#10874): wake the display first. If the lock screen
+		// switched it off, the rebuilt filter would otherwise find zero
+		// displays. The session's assertion keeps it on once it is lit.
+		declareForStreamRestart(displayPower)
 	}
 	var nsCode C.long
 	code := int(C.sckStartStream(C.int(s.displayIndex), refresh, &nsCode))
 	if code == 0 {
+		if refreshFilter {
+			// The rebuild sized the output from SCDisplay's size and the
+			// display's mode (#11754). If they ever disagree in the field
+			// (SCDisplay lagging a mode change), this line shows it.
+			var ow, oh, mw, mh C.long
+			C.sckOutputConfigSize(&ow, &oh)
+			C.sckModeBaseline(&mw, &mh)
+			slog.Info("ScreenCaptureKit stream rebuilt",
+				"output", fmt.Sprintf("%dx%d", int64(ow), int64(oh)),
+				"displayMode", fmt.Sprintf("%dx%d", int64(mw), int64(mh)))
+		}
 		return nil
 	}
-	err := translateDarwinError(code)
+	err := describeCurrentDisplayState(displayPower, translateDarwinError(code))
 	if nsCode != 0 {
 		return fmt.Errorf("%w (SCStreamError %d)", err, int64(nsCode))
 	}
@@ -854,6 +1005,50 @@ func (s sckStreamShim) stopError() error {
 }
 
 func (s sckStreamShim) displayChanged() bool { return C.sckDisplayChanged() != 0 }
+
+// Hooks for capture_darwin_sckconfig_test.go (#11754): _test.go files cannot
+// use cgo. The caller holds darwinCaptureMu.
+
+// sckFakeDisplay is the stand-in display a test's filter builds see: its size
+// in points and its current mode (ModePixelWidth 0 = no mode).
+type sckFakeDisplay struct {
+	PointW, PointH                  float64
+	ModePixelW, ModePixelH, ModePtW uint
+}
+
+// sckUseFakeDisplaySourceForTest makes the filter builds see d, without
+// querying ScreenCaptureKit or CoreGraphics.
+func sckUseFakeDisplaySourceForTest(d sckFakeDisplay) {
+	C.sckUseFakeDisplaySource(C.double(d.PointW), C.double(d.PointH),
+		C.size_t(d.ModePixelW), C.size_t(d.ModePixelH), C.size_t(d.ModePtW))
+}
+
+func sckModeBaselineForTest() (width, height int) {
+	var w, h C.long
+	C.sckModeBaseline(&w, &h)
+	return int(w), int(h)
+}
+
+func sckUseRealDisplaySourceForTest() { C.sckUseRealDisplaySource() }
+
+func sckInitCaptureForTest(displayIndex int) int { return int(C.initCapture(C.int(displayIndex))) }
+
+// sckRefreshFilterForTest runs the filter rebuild a stream restart runs.
+func sckRefreshFilterForTest(displayIndex int) int {
+	return int(C.sckRefreshFilter(C.int(displayIndex)))
+}
+
+func sckOutputConfigSizeForTest() (width, height int) {
+	var w, h C.long
+	C.sckOutputConfigSize(&w, &h)
+	return int(w), int(h)
+}
+
+func sckReleaseCaptureForTest() { C.releaseCapture() }
+
+func sckScaleFromModeForTest(modePixelWidth, modePointWidth uint, fallback float64) float64 {
+	return float64(C.sckScaleFromMode(C.size_t(modePixelWidth), C.size_t(modePointWidth), C.double(fallback)))
+}
 
 // ---- Shared helpers ----
 

@@ -340,6 +340,16 @@ describe('validators', () => {
       expect(result.success).toBe(true);
     });
 
+    it('should reject a name that is only spaces', () => {
+      const result = createDeviceGroupSchema.safeParse({ name: '   ', type: 'static' });
+      expect(result.success).toBe(false);
+    });
+
+    it('should trim the name', () => {
+      const result = createDeviceGroupSchema.safeParse({ name: '  Name  ', type: 'static' });
+      expect(result.success && result.data.name).toBe('Name');
+    });
+
     it('should reject invalid type', () => {
       const result = createDeviceGroupSchema.safeParse({
         name: 'Test',
@@ -624,6 +634,31 @@ describe('vpnPresenceIngestSchema', () => {
       active: true,
       interfaceName: 'a'.repeat(129),
       detectionSource: 'interface'
+    });
+    expect(r.success).toBe(false);
+  });
+
+  // #8763: enterprise VPN / SSE clients the agent now names. Must match the
+  // provider consts in agent/internal/collectors/vpn.go.
+  it.each(['zscaler', 'globalprotect', 'cisco-secure-client', 'forticlient', 'netskope'])(
+    'accepts the %s provider (inactive, client running)',
+    (provider) => {
+      const r = vpnPresenceIngestSchema.safeParse({
+        provider,
+        active: false,
+        interfaceName: '',
+        detectionSource: 'service'
+      });
+      expect(r.success).toBe(true);
+    }
+  );
+
+  it('still rejects an unknown provider id', () => {
+    const r = vpnPresenceIngestSchema.safeParse({
+      provider: 'zscaler-connector',
+      active: false,
+      interfaceName: '',
+      detectionSource: 'process'
     });
     expect(r.success).toBe(false);
   });

@@ -29,7 +29,9 @@ import {
   buildAppRuleMap,
   buildAllowedPatchSources,
   comparePatchVersions,
+  compareLinuxPackageVersions,
   evaluateAppRule,
+  evaluateAppRuleSets,
   isCategoryAllowed,
   parseRingAutoApprove,
   decidePatchApproval,
@@ -39,6 +41,7 @@ import {
   type RingConfig,
 } from './patchApprovalEvaluator';
 import { resolveApprovedPatchesForDevice } from './patchEligibility';
+import { canonicalAppRuleKey } from '@breeze/shared';
 
 // Compile-time checks: deprecated alias and exported source list stay usable.
 const _aliasCheck: RingConfig = { ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0 };
@@ -73,6 +76,41 @@ describe('appRuleKey', () => {
 
   it('keeps non-third-party sources as their own bucket', () => {
     expect(appRuleKey('microsoft', 'SomeId')).toBe('microsoft|someid');
+  });
+});
+
+describe('appRuleKey parity with the shared validator (#8184)', () => {
+  it.each([...THIRD_PARTY_PATCH_SOURCES, 'microsoft', 'apple', 'linux'])('%s keys identically', (source) => {
+    expect(appRuleKey(source, 'Mixed.Case.Id')).toBe(canonicalAppRuleKey(source, 'Mixed.Case.Id'));
+  });
+});
+
+describe('evaluateAppRuleSets (#8184 W01 dual read)', () => {
+  const p = { source: 'third_party', packageId: 'Mozilla.Firefox', version: '130.0' };
+
+  it('blocked in either set wins, regardless of order', () => {
+    const ring = buildAppRuleMap([{ source: 'third_party', packageId: 'mozilla.firefox', action: 'block' }]);
+    const policy = buildAppRuleMap([]);
+    expect(evaluateAppRuleSets(p, [ring, policy])).toBe('blocked');
+    expect(evaluateAppRuleSets(p, [policy, ring])).toBe('blocked');
+  });
+
+  it('blocked beats held, regardless of order', () => {
+    const pin = buildAppRuleMap([{ source: 'third_party', packageId: 'mozilla.firefox', action: 'pin', pinnedVersion: '120' }]);
+    const block = buildAppRuleMap([{ source: 'custom', packageId: 'MOZILLA.FIREFOX', action: 'block' }]);
+    expect(evaluateAppRuleSets(p, [pin, block])).toBe('blocked');
+    expect(evaluateAppRuleSets(p, [block, pin])).toBe('blocked');
+  });
+
+  it('held beats allowed', () => {
+    const pin = buildAppRuleMap([{ source: 'third_party', packageId: 'mozilla.firefox', action: 'pin', pinnedVersion: '120' }]);
+    const roomyPin = buildAppRuleMap([{ source: 'third_party', packageId: 'mozilla.firefox', action: 'pin', pinnedVersion: '200' }]);
+    expect(evaluateAppRuleSets(p, [roomyPin, pin])).toBe('held');
+  });
+
+  it('allowed only when every set allows (and for no sets at all)', () => {
+    expect(evaluateAppRuleSets(p, [buildAppRuleMap([]), buildAppRuleMap([])])).toBe('allowed');
+    expect(evaluateAppRuleSets(p, [])).toBe('allowed');
   });
 });
 
@@ -421,6 +459,139 @@ describe('app rules in resolveApprovedPatchesForDevice', () => {
 
     expect(result.map((r) => r.patchId)).toEqual([P2]);
     expect(result[0]?.approvalReason).toBe('category_rule');
+  });
+});
+
+describe('compareLinuxPackageVersions — dpkg/rpm ordering for linux pins (#9370)', () => {
+  it.each([
+    ['5:24.0.7-1~ubuntu.22.04~jammy', '5:24.0.9-1~ubuntu.22.04~jammy', -1],
+    ['5:24.0.7-1~ubuntu.22.04~jammy', '5:24.0.7-1~ubuntu.22.04~jammy', 0],
+    // numeric runs compare as numbers, not codepoints
+    ['5:10.0.0', '5:9.0.0', 1],
+    ['1.10', '1.9', 1],
+    // a higher epoch is newer regardless of the upstream version
+    ['1:1.0', '9.9', 1],
+    ['9.9', '0:9.9', 0],
+    // '~' sorts before everything, including the end of the string
+    ['1.0~rc1', '1.0', -1],
+    ['1.0~rc1', '1.0~rc2', -1],
+    // revision compares only after the upstream version ties
+    ['2.0-1', '2.0-2', -1],
+    ['2.0-10', '2.0-9', 1],
+    // rpm-style release strings
+    ['24.0.7-1.el9', '24.0.9-1.el9', -1],
+    ['3.0.7-27.el9_4', '3.0.7-27.el9', 1],
+    // shapes distro packages hit constantly
+    ['3.0.2-0ubuntu1.10', '3.0.2-0ubuntu1.20', -1],
+    ['2.0-1ubuntu1', '2.0-1', 1],
+    ['1.0-1~bpo11+1', '1.0-1', -1],
+    // symbols sort above the end of the string; letters below other symbols
+    ['1.0+dfsg', '1.0', 1],
+    ['1.0a', '1.0', 1],
+    ['1.0a', '1.0+', -1],
+    // leading zeros are ignored; an extra component is newer (dpkg: 1.0.0 > 1.0)
+    ['1.01', '1.1', 0],
+    ['1.0.0', '1.0', 1],
+    // a candidate revision against a revision-less pin is newer (held)
+    ['5:24.0.7-1', '5:24.0.7', 1],
+  ])('%s vs %s → %i', (a, b, expected) => {
+    expect(compareLinuxPackageVersions(a, b)).toBe(expected);
+  });
+
+  it('returns null when either side is blank or the epoch is not numeric', () => {
+    expect(compareLinuxPackageVersions(null, '1.0')).toBeNull();
+    expect(compareLinuxPackageVersions('1.0', '  ')).toBeNull();
+    expect(compareLinuxPackageVersions('x:1.0', '1.0')).toBeNull();
+  });
+});
+
+describe('linux package app rules (#9370)', () => {
+  beforeEach(() => {
+    vi.mocked(db.select).mockReset();
+  });
+
+  it('a linux rule matches the provider-prefixed packageId the agent reports (apt and yum)', () => {
+    const rules = buildAppRuleMap([{ source: 'linux', packageId: 'docker-ce', action: 'block' }]);
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce', version: '5:24.0.9-1' }, rules)).toBe('blocked');
+    expect(evaluateAppRule({ source: 'linux', packageId: 'yum:docker-ce', version: '24.0.9-1.el9' }, rules)).toBe('blocked');
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce-cli', version: '5:24.0.9-1' }, rules)).toBe('allowed');
+  });
+
+  it('a linux rule never matches a third-party app of the same name, and vice versa', () => {
+    const linuxRules = buildAppRuleMap([{ source: 'linux', packageId: 'docker-ce', action: 'block' }]);
+    const tpRules = buildAppRuleMap([{ source: 'third_party', packageId: 'docker-ce', action: 'block' }]);
+    expect(evaluateAppRule({ source: 'third_party', packageId: 'docker-ce', version: '1' }, linuxRules)).toBe('allowed');
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce', version: '1' }, tpRules)).toBe('allowed');
+  });
+
+  it('a linux pin uses package-manager version ordering (epoch, numeric runs, tilde)', () => {
+    const rules = buildAppRuleMap([{ source: 'linux', packageId: 'docker-ce', action: 'pin', pinnedVersion: '5:9.0.0-1' }]);
+    // The tolerant winget comparator reads "5:10" < "5:9" by codepoint and would let this through.
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce', version: '5:10.0.0-1' }, rules)).toBe('held');
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce', version: '5:9.0.0-1' }, rules)).toBe('allowed');
+    // A pre-release below the pin is within it.
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce', version: '5:9.0.0~rc1-1' }, rules)).toBe('allowed');
+    // Unknown candidate version cannot be proven within the pin.
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:docker-ce', version: null }, rules)).toBe('held');
+  });
+
+  it('an unparseable linux pin holds every candidate (fail-closed)', () => {
+    const rules = buildAppRuleMap([{ source: 'linux', packageId: 'x', action: 'pin', pinnedVersion: 'x:1' }]);
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:x', version: '0.1' }, rules)).toBe('held');
+    expect(evaluateAppRule({ source: 'linux', packageId: 'apt:x', version: '1' }, rules)).toBe('held');
+  });
+
+  it('a ring linux pin drops a candidate above the pin, keeps one at the pin, and beats a manual approval', async () => {
+    mockPendingAndApprovals(
+      [
+        pendingRow({ patchId: P1, devicePatchId: 'dp-1', source: 'linux', packageId: 'apt:docker-ce', version: '5:24.0.9-1' }),
+        pendingRow({ patchId: P2, devicePatchId: 'dp-2', source: 'linux', packageId: 'apt:docker-ce', version: '5:24.0.7-1' }),
+      ],
+      [{ patchId: P1, status: 'approved', ringId: null }]
+    );
+
+    const result = await resolveApprovedPatchesForDevice(DEVICE_ID, ORG_ID, {
+      ...baseRing,
+      sources: ['os'],
+      ringAppRules: [{ source: 'linux', packageId: 'docker-ce', action: 'pin', pinnedVersion: '5:24.0.7-1' }],
+    });
+
+    expect(result.map((r) => r.patchId)).toEqual([P2]);
+    expect(result[0]?.approvalReason).toBe('ring_auto_approve');
+  });
+
+  it('a ring linux block rule keeps the package out even though ring auto-approve would approve it', async () => {
+    mockPendingAndApprovals(
+      [
+        pendingRow({ patchId: P1, devicePatchId: 'dp-1', source: 'linux', packageId: 'apt:docker-ce', version: '5:24.0.9-1~ubuntu.22.04~jammy' }),
+        pendingRow({ patchId: P2, devicePatchId: 'dp-2', source: 'linux', packageId: 'apt:openssl', version: '3.0.2-0ubuntu1.20' }),
+      ],
+      []
+    );
+
+    const result = await resolveApprovedPatchesForDevice(DEVICE_ID, ORG_ID, {
+      ...baseRing,
+      sources: ['os'],
+      ringAppRules: [{ source: 'linux', packageId: 'docker-ce', action: 'block' }],
+    });
+
+    expect(result.map((r) => r.patchId)).toEqual([P2]);
+    expect(result[0]?.approvalReason).toBe('ring_auto_approve');
+  });
+
+  it('a ring linux block rule overrides an explicit manual approval', async () => {
+    mockPendingAndApprovals(
+      [pendingRow({ patchId: P1, source: 'linux', packageId: 'yum:docker-ce', version: '24.0.9-1.el9' })],
+      [{ patchId: P1, status: 'approved', ringId: null }]
+    );
+
+    const result = await resolveApprovedPatchesForDevice(DEVICE_ID, ORG_ID, {
+      ...baseRing,
+      sources: ['os'],
+      ringAppRules: [{ source: 'linux', packageId: 'docker-ce', action: 'block' }],
+    });
+
+    expect(result).toEqual([]);
   });
 });
 
@@ -1342,8 +1513,9 @@ describe('isCategoryAllowed', () => {
     expect(isCategoryAllowed('definition', [], ['definitions'])).toBe(false);
   });
 
-  it('never excludes a null-category patch (cannot be in the set)', () => {
-    expect(isCategoryAllowed(null, [], ['driver'])).toBe(true);
+  it('an active exclude list drops a null-category patch: its category may be an excluded one', () => {
+    expect(isCategoryAllowed(null, [], ['driver'])).toBe(false);
+    expect(isCategoryAllowed(null, [], [])).toBe(true);
   });
 
   it('with a non-empty allowlist, keeps only in-list categories', () => {
@@ -2127,7 +2299,7 @@ describe('deferral first-seen fallback for Linux OS patches (#7800)', () => {
   const NOW = new Date('2026-10-03T12:00:00.000Z');
   const DAY = 86_400_000;
   const candidate = (o: Record<string, unknown> = {}) => ({
-    patchId: 'p-apt', category: null, severity: 'unknown', releaseDate: null,
+    patchId: 'p-apt', category: 'system', severity: 'unknown', releaseDate: null,
     source: 'linux', packageId: null, version: null, firstSeenAt: null, ...o,
   });
   const ring = (o: Record<string, unknown> = {}) => ({ ringId: 'ring-1', categoryRules: [], autoApprove: {}, deferralDays: 0, sources: ['os'], ...o });
@@ -2236,7 +2408,7 @@ describe('deferral first-seen fallback for Linux OS patches (#7800)', () => {
 
     it('approves an APT patch first seen two days ago on a one-day deferral ring', async () => {
       mockPendingAndApprovals(
-        [pendingRow({ patchId: P1, source: 'linux', severity: 'unknown', category: null, releaseDate: null, firstSeenAt: new Date(Date.now() - 2 * DAY) })],
+        [pendingRow({ patchId: P1, source: 'linux', severity: 'unknown', category: 'system', releaseDate: null, firstSeenAt: new Date(Date.now() - 2 * DAY) })],
         []
       );
       const result = await resolveApprovedPatchesForDevice(DEVICE_ID, ORG_ID, linuxRing);
@@ -2246,11 +2418,226 @@ describe('deferral first-seen fallback for Linux OS patches (#7800)', () => {
 
     it('holds an APT patch first seen an hour ago', async () => {
       mockPendingAndApprovals(
-        [pendingRow({ patchId: P1, source: 'linux', severity: 'unknown', category: null, releaseDate: null, firstSeenAt: new Date(Date.now() - 3600 * 1000) })],
+        [pendingRow({ patchId: P1, source: 'linux', severity: 'unknown', category: 'system', releaseDate: null, firstSeenAt: new Date(Date.now() - 3600 * 1000) })],
         []
       );
       const result = await resolveApprovedPatchesForDevice(DEVICE_ID, ORG_ID, linuxRing);
       expect(result).toEqual([]);
     });
+  });
+});
+
+// #9369: an explicit decline is a terminal deny — ring auto-approve must not re-approve it.
+describe('decidePatchApproval — explicit decline is terminal (#9369)', () => {
+  const NOW = new Date('2026-09-30T00:00:00.000Z');
+  const unrated = {
+    patchId: 'p-1', category: 'application', severity: null, releaseDate: null,
+    source: 'linux', packageId: 'docker-ce', version: '1', firstSeenAt: null,
+  };
+  const ring = { ringId: 'ring-1', categoryRules: [], autoApprove: {}, deferralDays: 0 };
+  const auto = () => parseRingAutoApprove({ enabled: true, severities: ['critical'], autoApproveUnrated: true });
+
+  it('control: without a decline, ring auto-approve admits the unrated patch', () => {
+    const d = decidePatchApproval(unrated, ring as never, new Set(), new Map(), auto(), NOW, new Set());
+    expect(d).toEqual({ approved: 'ring_auto_approve' });
+  });
+
+  it('a declined unrated patch is denied despite autoApproveUnrated', () => {
+    const d = decidePatchApproval(unrated, ring as never, new Set(), new Map(), auto(), NOW, new Set(['p-1']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+
+  it('a declined patch is denied even when a category rule would auto-approve it', () => {
+    const rule = { category: 'security', autoApprove: true };
+    const d = decidePatchApproval({ ...unrated, category: 'security' }, ring as never, new Set(), new Map([['security', rule]]), auto(), NOW, new Set(['p-1']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+});
+
+describe('decidePatchApproval — decline beats manual approval when both sets hold the patch (#9369)', () => {
+  it('denies explicitly_declined', () => {
+    const cand = { patchId: 'p-1', category: null, severity: null, releaseDate: null, source: 'linux', packageId: null, version: null, firstSeenAt: null };
+    const ring = { ringId: 'ring-1', categoryRules: [], autoApprove: {}, deferralDays: 0 };
+    const d = decidePatchApproval(cand, ring as never, new Set(['p-1']), new Map(), parseRingAutoApprove({}), new Date(), new Set(['p-1']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+});
+
+// #13529: the ring's feature-update policy only governs Windows. A macOS
+// major upgrade (Apple source, category `feature`) is never auto-approved:
+// not by a Feature Updates category rule, not by ring-level auto-approve. An
+// explicit manual approval still installs it.
+describe('decidePatchApproval — non-Windows feature updates always need manual approval (#13529)', () => {
+  const NOW = new Date('2026-12-07T00:00:00.000Z');
+  const released = new Date(NOW.getTime() - 30 * 86_400_000).toISOString();
+  const candidate = (o: Record<string, unknown> = {}) => ({
+    patchId: 'p-mac', category: 'feature', severity: 'important', releaseDate: released,
+    source: 'apple', packageId: null, version: null, firstSeenAt: null, ...o,
+  }) as Parameters<typeof decidePatchApproval>[0];
+  const ring = { ringId: 'ring-1', categoryRules: [], autoApprove: {}, deferralDays: 0 };
+  const featureRule = new Map([['feature', { category: 'feature', autoApprove: true }]]);
+  const ringAuto = () => parseRingAutoApprove({ enabled: true, severities: ['critical', 'important', 'moderate', 'low'], autoApproveUnrated: true });
+
+  it('(a) an auto-approving Feature Updates category rule leaves an Apple feature update manual', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(a) a differently cased category is still caught (the predicate lowercases, like canonicalizePatchCategory)', () => {
+    const d = decidePatchApproval(candidate({ category: 'Feature' }), ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(b) ring-level auto-approve with a matching severity leaves an Apple feature update manual', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(), new Map(), ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(b) an unrated Apple feature update stays manual under autoApproveUnrated', () => {
+    const d = decidePatchApproval(candidate({ severity: null }), ring as never, new Set(), new Map(), ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('(c) an explicit manual approval still approves it', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(['p-mac']), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ approved: 'manual' });
+  });
+
+  it('a deferral window does not turn it into held_by_deferral: it is manual, not merely late', () => {
+    const fresh = candidate({ releaseDate: NOW.toISOString() });
+    const deferredRule = new Map([['feature', { category: 'feature', autoApprove: true, deferralDaysOverride: 7 }]]);
+    expect(decidePatchApproval(fresh, ring as never, new Set(), deferredRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    const deferredRing = parseRingAutoApprove({ enabled: true, severities: ['important'], deferralDays: 7 });
+    expect(decidePatchApproval(fresh, ring as never, new Set(), new Map(), deferredRing, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('a third-party feature patch stays manual even with dual consent granted', () => {
+    const tp = candidate({ source: 'third_party', packageId: 'Vendor.App' });
+    const consenting = parseRingAutoApprove({ enabled: true, severities: ['important'], thirdPartyApps: true });
+    const tpRing = { ...ring, sources: ['os', 'third_party'] };
+    expect(decidePatchApproval(tp, tpRing as never, new Set(), featureRule, consenting, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    expect(decidePatchApproval(tp, tpRing as never, new Set(), new Map(), consenting, NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('a feature patch with no source fails closed to manual', () => {
+    const d = decidePatchApproval(candidate({ source: null }), ring as never, new Set(), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_manual_approval' });
+  });
+
+  it('an explicit decline still wins', () => {
+    const d = decidePatchApproval(candidate(), ring as never, new Set(), featureRule, ringAuto(), NOW, new Set(['p-mac']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+
+  it('a ring-less device keeps its no_ring_resolved reason', () => {
+    const d = decidePatchApproval(candidate(), { ...ring, ringId: null } as never, new Set(), featureRule, ringAuto(), NOW);
+    expect(d).toEqual({ denied: 'no_ring_resolved' });
+  });
+
+  it('control: an Apple non-feature patch is unchanged (category rule and ring auto-approve still approve it)', () => {
+    const securityRule = new Map([['security', { category: 'security', autoApprove: true }]]);
+    expect(decidePatchApproval(candidate({ category: 'security' }), ring as never, new Set(), securityRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ approved: 'category_rule' });
+    expect(decidePatchApproval(candidate({ category: 'system' }), ring as never, new Set(), new Map(), ringAuto(), NOW))
+      .toEqual({ approved: 'ring_auto_approve' });
+  });
+
+  it('control: a Microsoft feature update is unchanged (Feature Updates rule and ring auto-approve still approve it)', () => {
+    const win = candidate({ source: 'microsoft' });
+    expect(decidePatchApproval(win, ring as never, new Set(), featureRule, parseRingAutoApprove({}), NOW))
+      .toEqual({ approved: 'category_rule' });
+    expect(decidePatchApproval(win, ring as never, new Set(), new Map(), ringAuto(), NOW))
+      .toEqual({ approved: 'ring_auto_approve' });
+  });
+});
+
+describe('decidePatchApproval — a third-party update with no known category waits for its device', () => {
+  const NOW = new Date('2026-09-30T00:00:00.000Z');
+  const uncategorised = {
+    patchId: 'p-1', category: null, severity: 'unknown', releaseDate: null,
+    source: 'third_party', packageId: 'winget:Contoso.App', version: '1.0.0', firstSeenAt: null,
+  };
+  const ring = { ringId: 'ring-1', sources: ['os', 'third_party'], categoryRules: [], autoApprove: {}, deferralDays: 0 };
+  const auto = () => parseRingAutoApprove({ enabled: true, severities: ['critical'], deferralDays: 0, thirdPartyApps: true });
+
+  it('is not approved by the ring-level third-party setting', () => {
+    const d = decidePatchApproval(uncategorised, ring as never, new Set(), new Map(), auto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_device_report' });
+  });
+
+  it('control: with the category its device reported, the ring-level setting approves it', () => {
+    const d = decidePatchApproval({ ...uncategorised, category: 'application' }, ring as never, new Set(), new Map(), auto(), NOW);
+    expect(d).toEqual({ approved: 'ring_auto_approve' });
+  });
+
+  it('a manual approval still admits it', () => {
+    const d = decidePatchApproval(uncategorised, ring as never, new Set(['p-1']), new Map(), auto(), NOW);
+    expect(d).toEqual({ approved: 'manual' });
+  });
+
+  it('an explicit decline still wins', () => {
+    const d = decidePatchApproval(uncategorised, ring as never, new Set(), new Map(), auto(), NOW, new Set(['p-1']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+
+  it('a device with no ring still reads as having no ring', () => {
+    const d = decidePatchApproval(uncategorised, { ...ring, ringId: null } as never, new Set(), new Map(), auto(), NOW);
+    expect(d).toEqual({ denied: 'no_ring_resolved' });
+  });
+
+  it('a custom-source update with no known category waits for its device too', () => {
+    const d = decidePatchApproval({ ...uncategorised, source: 'custom' }, ring as never, new Set(), new Map(), auto(), NOW);
+    expect(d).toEqual({ denied: 'awaiting_device_report' });
+  });
+});
+
+describe('decidePatchApproval — a system update with no category from its device waits for its device', () => {
+  const NOW = new Date('2026-09-30T00:00:00.000Z');
+  const ring = { ringId: 'ring-1', sources: ['os'], categoryRules: [], autoApprove: {}, deferralDays: 0 };
+  const auto = (extra: Record<string, unknown> = {}) =>
+    parseRingAutoApprove({ enabled: true, severities: ['critical'], deferralDays: 0, ...extra });
+  const candidate = (source: string) => ({
+    patchId: 'p-1', category: null, severity: 'critical', releaseDate: '2026-09-01',
+    source, packageId: null, version: null, firstSeenAt: new Date('2026-09-01T00:00:00.000Z'),
+  });
+
+  for (const source of ['microsoft', 'apple', 'linux']) {
+    it(`${source}: is not approved by the ring's severity setting`, () => {
+      const d = decidePatchApproval(candidate(source), ring as never, new Set(), new Map(), auto(), NOW);
+      expect(d).toEqual({ denied: 'awaiting_device_report' });
+    });
+
+    it(`${source}: a category rule cannot approve it either`, () => {
+      const rules = new Map([['security', { category: 'security', autoApprove: true }]]);
+      const d = decidePatchApproval(candidate(source), ring as never, new Set(), rules as never, auto(), NOW);
+      expect(d).toEqual({ denied: 'awaiting_device_report' });
+    });
+
+    it(`${source}: control: with the category its device reported, the ring approves it`, () => {
+      const d = decidePatchApproval({ ...candidate(source), category: 'security' }, ring as never, new Set(), new Map(), auto(), NOW);
+      expect(d).toEqual({ approved: 'ring_auto_approve' });
+    });
+  }
+
+  it('a manual approval still admits it', () => {
+    const d = decidePatchApproval(candidate('microsoft'), ring as never, new Set(['p-1']), new Map(), auto(), NOW);
+    expect(d).toEqual({ approved: 'manual' });
+  });
+
+  it('an explicit decline still wins', () => {
+    const d = decidePatchApproval(candidate('microsoft'), ring as never, new Set(['p-1']), new Map(), auto(), NOW, new Set(['p-1']));
+    expect(d).toEqual({ denied: 'explicitly_declined' });
+  });
+
+  it('a device with no severity of its own reads unrated: held unless the ring approves unrated updates', () => {
+    const unrated = { ...candidate('microsoft'), category: 'security', severity: 'unknown' };
+    expect(decidePatchApproval(unrated, ring as never, new Set(), new Map(), auto(), NOW))
+      .toEqual({ denied: 'awaiting_manual_approval' });
+    expect(decidePatchApproval(unrated, ring as never, new Set(), new Map(), auto({ autoApproveUnrated: true }), NOW))
+      .toEqual({ approved: 'ring_auto_approve' });
   });
 });

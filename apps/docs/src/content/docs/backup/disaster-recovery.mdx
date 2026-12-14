@@ -2,11 +2,17 @@
 title: Disaster Recovery Plans
 description: Build disaster recovery plans with ordered recovery groups, RTO and RPO targets, test and live execution types, and execution history tracking.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 14
   label: "Disaster Recovery"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="dr_plans" />
 
 Disaster Recovery (DR) plans let you define how to bring your systems back online after a major incident. You organize devices into ordered recovery groups, set overall RTO/RPO targets, and rehearse the plan before you need it.
 
@@ -49,8 +55,6 @@ Every recovery group has one step type, which determines how its devices are res
 
 | Step type | What it does |
 |---|---|
-| VM restore from backup | Restores the snapshot as a new Hyper-V virtual machine. |
-| VM instant boot | Boots a VM directly from backup storage while data migrates to the host in the background. |
 | Hyper-V restore | Restores a Hyper-V export/backup back onto a Hyper-V host. |
 | SQL Server restore | Restores a SQL Server backup chain. |
 | Bare-metal recover (boot media) | Boots the device from [Breeze recovery media](/backup/bare-metal-recovery/#recover-from-breeze-recovery-media) and enters a recovery code. |
@@ -79,7 +83,7 @@ Each device recovers from its own latest snapshot marked **Bare-metal restorable
 | | Linux rebuild host | Windows rebuild host |
 |---|---|---|
 | OS | Any Linux with the tools below; same distro family is not required | Windows Server or Windows 10/11 with Hyper-V |
-| Tools | `util-linux`, `sgdisk`, `dosfstools`, `e2fsprogs`/`xfsprogs`, `grub-efi`, `efibootmgr`, `qemu-utils` (used to convert a raw image to VHDX) | Built-in `bcdboot.exe`, `dism.exe`, `format.com`; Hyper-V role for automatic VM creation |
+| Tools | `util-linux`, `sgdisk`, `dosfstools`, `e2fsprogs`/`xfsprogs`, `efibootmgr`, `qemu-utils` (used to convert a raw image to VHDX) | Built-in `bcdboot.exe`, `dism.exe`, `format.com`; Hyper-V role for automatic VM creation |
 | Target snapshot platform | Must match the rebuild host's OS — Breeze refuses the pair otherwise | Must match the rebuild host's OS — Breeze refuses the pair otherwise |
 
 ### Example Recovery Order
@@ -118,6 +122,30 @@ Each device recovers from its own latest snapshot marked **Bare-metal restorable
 </Steps>
 
 If a group can't start, the execution error names the specific missing prerequisite — for example, no restorable snapshot for a device, or no valid recovery source — instead of a generic error, so you know exactly what to fix before retrying.
+
+DR plan steps that restore a backup also follow the [restore integrity checks](/backup/restoring/#integrity-checks-on-restore): each target device needs a v0.120.0 or later agent, and a plan cannot restore a **Not verified** (unattested) snapshot, because that needs a technician's two-factor confirmation. Restore such a snapshot from the console instead.
+
+### What an execution runs
+
+Each execution runs the recovery groups as they were when it started: their devices, sequence order, dependencies and restore configuration are saved with the execution, and later plan edits never change a queued or running execution.
+
+What is saved is the plan definition, not every object it refers to. Objects referenced by ID are resolved when each group starts: for a bare-metal rebuild step, each device's latest **Bare-metal restorable** snapshot; the storage destination of the backup configuration a restore reads from; and the authorization of each target device and source. A group that starts later in a run can therefore use a newer snapshot than existed when the execution began, and a device the initiating user can no longer reach stops the run.
+
+While an execution of a plan is pending or running, the plan and its recovery groups cannot be edited or archived, and the plan cannot be started again. The console shows an error, and the API returns `409` with the code `dr_plan_execution_in_progress`. Wait for the execution to finish, or abort it, then make the change or start the plan again.
+
+A recovery group can only depend on another group of the same plan (otherwise the API returns `400` with the code `invalid_group_dependency`). A group that another group depends on cannot be deleted until that dependency is changed or removed (`409`, `dr_plan_group_has_dependents`).
+
+When an AI assistant or API key asks to run a plan, a second person approves it. The approval covers every recovery group's devices, order, dependencies and restore configuration, not only the plan name. If the plan or any of its groups changes after approval, the run is refused (`dr_plan_changed`) and a new approval is needed.
+
+<Aside type="caution" title="Upgrading">
+Executions that were already queued or running before the upgrade have no saved group definition. They stop with `execution_definition_unavailable` instead of continuing, and commands already sent to devices are not recalled. Review pending and running executions before upgrading, and start a new execution afterwards if one is still needed. Approvals to run a plan that were granted but not yet carried out before the upgrade must be requested again.
+
+Avoid starting DR executions while a rolling deploy is in progress: an execution created by an API instance still on the earlier version has no saved definition and is stopped the same way.
+</Aside>
+
+<Aside type="note" title="Merging organizations">
+Merging an organization while one of its DR executions is pending or running stops that execution (`execution_definition_unavailable`), because the saved definition still names the original organization. Let executions finish, or abort them, before a merge, and start them again afterwards.
+</Aside>
 
 ### Viewing Execution History
 

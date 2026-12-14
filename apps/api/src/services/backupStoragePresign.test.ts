@@ -29,6 +29,7 @@ import {
   completeMultipartUpload,
   createMultipartUpload,
   deleteKeys,
+  createHeadReader,
   listKeysUnderPrefix,
   listMultipartUploads,
   presignPutObject,
@@ -289,10 +290,93 @@ describe('probeConditionalWrites', () => {
     expect(deletes.sort()).toEqual(['v1', 'v2']);
   });
 
+  // #7081: a credential scoped to `bucket/<prefix>/*` cannot write at the
+  // bucket root, so the probe writes under the destination's prefix — outside
+  // `<prefix>/snapshots/`, so storage GC never sees it.
+  it('probes under the destination prefix when one is set', async () => {
+    holder.send
+      .mockResolvedValueOnce({ VersionId: 'v1' })
+      .mockRejectedValueOnce(httpError(412, 'PreconditionFailed'))
+      .mockResolvedValueOnce({});
+    await expect(probeConditionalWrites({ ...CFG, prefix: '/msp/acme/' }))
+      .resolves.toEqual({ supported: true, reason: 'precondition_enforced' });
+    const keys = holder.send.mock.calls.map((c) => c[0].input.Key);
+    expect(keys[0]).toMatch(/^msp\/acme\/breeze-capability-probe\/[0-9a-f-]{36}$/);
+    expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+  });
+
+  it('never falls back to the bucket root: an invalid stored prefix is unsupported with no storage call', async () => {
+    await expect(probeConditionalWrites({ ...CFG, prefix: 'a//b' }))
+      .resolves.toEqual({ supported: false, reason: 'invalid_destination_prefix' });
+    expect(holder.send).not.toHaveBeenCalled();
+  });
+
   it('is unsupported on any other error, with a reason', async () => {
     holder.send.mockRejectedValueOnce(httpError(403, 'AccessDenied'));
     await expect(probeConditionalWrites(CFG)).resolves.toEqual({ supported: false, reason: 'probe_write_failed' });
     holder.send.mockResolvedValueOnce({}).mockRejectedValueOnce(httpError(500, 'InternalError')).mockResolvedValue({});
     await expect(probeConditionalWrites(CFG)).resolves.toEqual({ supported: false, reason: 'unexpected_response' });
+  });
+});
+
+describe('digest-bound writes', () => {
+  const sha256 = Buffer.alloc(32, 1).toString('base64');
+  const md5 = Buffer.alloc(16, 2).toString('base64');
+
+  it('signs exactly host and the returned headers for legacy and digest PUTs and parts', async () => {
+    const opts = { expiresInSeconds: 60, ifNoneMatch: true };
+    const sse = { mode: 's3-sse-s3' } as const;
+    for (const out of [
+      await presignPutObject(CFG, KEY, 10, sse, opts),
+      await presignPutObject(CFG, KEY, 10, sse, { ...opts, sha256 }),
+      await presignPutObject(CFG, KEY, 10, sse, { ...opts, md5 }),
+      await presignUploadPart(CFG, KEY, 'u', 1, 10, 60),
+      await presignUploadPart(CFG, KEY, 'u', 1, 10, 60, sha256),
+    ]) {
+      expect(signedHeaders(out.url)).toEqual(['host', ...Object.keys(out.headers)].sort());
+    }
+  });
+
+  it.each([['sha256', sha256, 'x-amz-checksum-sha256'], ['md5', md5, 'content-md5']])(
+    'signs %s as a header alongside size, encryption and create-only', async (field, value, name) => {
+      const out = await presignPutObject(CFG, KEY, 10, { mode: 's3-sse-s3' }, {
+        expiresInSeconds: 60, ifNoneMatch: true, [field]: value,
+      });
+      expect(out.headers[name]).toBe(value);
+      expect(signedHeaders(out.url)).toEqual(expect.arrayContaining([
+        name, 'content-length', 'if-none-match', 'x-amz-server-side-encryption',
+      ]));
+      expect(checksumParams(out.url)).toEqual([]);
+    });
+
+  it('signs the exact part checksum as a header', async () => {
+    const out = await presignUploadPart(CFG, KEY, 'u', 1, 10, 60, sha256);
+    expect(out.headers['x-amz-checksum-sha256']).toBe(sha256);
+    expect(signedHeaders(out.url)).toContain('x-amz-checksum-sha256');
+    expect(checksumParams(out.url)).toEqual([]);
+  });
+
+  it('requests SHA256 on create, checksums the SSE probe and submits part checksums at completion', async () => {
+    holder.send.mockResolvedValueOnce({ UploadId: 'u' }).mockResolvedValueOnce({ ServerSideEncryption: 'AES256' });
+    await createMultipartUpload(CFG, KEY, { mode: 's3-sse-s3' }, 'SHA256');
+    await completeMultipartUpload(CFG, KEY, 'u', [{ partNumber: 1, etag: 'a', sha256 }], { ifNoneMatch: true });
+    expect(holder.send.mock.calls[0]![0].input.ChecksumAlgorithm).toBe('SHA256');
+    expect(holder.send.mock.calls[1]![0].input.ChecksumSHA256).toBe('47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
+    expect(holder.send.mock.calls[2]![0].input.MultipartUpload.Parts).toEqual([{ PartNumber: 1, ETag: 'a', ChecksumSHA256: sha256 }]);
+  });
+
+  it('requests checksum metadata only and preserves composite suffixes and quotes', async () => {
+    holder.send.mockResolvedValueOnce({ ContentLength: 42, ETag: '"e"', ChecksumSHA256: sha256 + '-2', Metadata: { private: 'x' } });
+    expect(await createHeadReader(CFG)(KEY)).toEqual({ size: 42, etag: '"e"', sha256: sha256 + '-2' });
+    expect(holder.send.mock.calls[0]![0].constructor.name).toBe('HeadObjectCommand');
+    expect(holder.send.mock.calls[0]![0].input).toEqual({ Bucket: 'tenant-bucket', Key: KEY, ChecksumMode: 'ENABLED' });
+    holder.send.mockResolvedValueOnce({ ContentLength: 0 });
+    expect(await createHeadReader(CFG)(KEY)).toEqual({ size: 0, etag: null, sha256: null });
+  });
+
+  it('distinguishes a miss from a provider refusal', async () => {
+    holder.send.mockRejectedValueOnce(httpError(404, 'NotFound')).mockRejectedValueOnce(httpError(403, 'AccessDenied'));
+    expect(await createHeadReader(CFG)(KEY)).toBeNull();
+    await expect(createHeadReader(CFG)(KEY)).rejects.toThrow('AccessDenied');
   });
 });

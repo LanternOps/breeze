@@ -1,0 +1,114 @@
+---
+title: EDR Provider Framework
+description: Connect additional EDR products to Breeze through a common framework, map vendor tenants to organizations, link endpoints to devices, and review detections alongside your other security data.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="edr_framework" />
+
+The EDR provider framework is a common way for Breeze to connect to Endpoint Detection and Response products. A provider supplies the vendor-specific parts (credentials, tenant and endpoint discovery, detections); Breeze supplies the shared parts: tenant-to-organization mapping, endpoint-to-device linking, the incidents feed, the device page section, alerts, and the customer portal summary.
+
+Currently two providers are available:
+
+| Provider | Key |
+|----------|-----|
+| Bitdefender GravityZone | `bitdefender` |
+| Emsisoft (cloud Management Console) | `emsisoft` |
+
+Huntress and SentinelOne keep their own dedicated integrations; see [EDR Integrations](/features/edr-integrations/).
+
+<Aside>
+  Response actions arrived in v0.124.0 and are off until you turn them on. Each connection card has an **Allow response actions** switch; while it is off, the device page shows the provider's data read-only. Changing it, like any connection setting, needs a partner user with full organization access and MFA. The switch, the actions and their history are only visible when the web image is built with `PUBLIC_ENABLE_EDR_INTEGRATIONS=true`, which the published image does not set — see the flag note in [EDR Integrations](/features/edr-integrations/).
+</Aside>
+
+## Connecting a provider
+
+<Steps>
+1. Set your scope selector to **All orgs**. Connections are partner-level and require a partner admin with all-organization access.
+2. Go to **Integrations**, open the **Security** tab, and select **EDR providers**.
+3. Choose the provider and give the connection a name.
+4. Fill in the credential fields. The fields come from the provider, so they differ per product. Secret values are encrypted at rest and are never shown again after saving.
+5. Enter the **Access URL** if the provider asks for one.
+6. Save, then use **Test connection** to confirm Breeze can reach the vendor. An initial sync is scheduled automatically.
+</Steps>
+
+A connection reports its own health: connected, needs re-authentication, or error, along with the last inventory and detection sync times. You can pause a connection, trigger a manual sync, or delete it. Deleting is permanent and asks you to confirm the number of detections and endpoints that will be removed.
+
+The connection card also carries two switches (v0.124.0), both off by default:
+
+- **Allow response actions** — lets technicians who hold device execute permission isolate and release devices and run scans on endpoints managed through this connection. Turning it on asks you to confirm.
+- **Push events** — the provider notifies Breeze about new events, which triggers a sync sooner than the regular schedule; scheduled syncs keep running. It needs the server's public URL set and HTTPS, and the connection active. If the provider already pushes to another destination (for example a SIEM), Breeze asks before replacing that feed. A **Send test event** button checks the path; the card shows when the last push event arrived.
+
+## Mapping vendor tenants to organizations
+
+Providers expose their own customer or company structure, called tenants. Each tenant must be mapped to a Breeze organization before its data is attributed to that customer.
+
+- Breeze may show a **suggested match** when a tenant name matches an organization name. Suggestions are never applied automatically; you confirm each one.
+- You can leave a tenant deliberately unmapped.
+- Unmapping a tenant detaches its data from the organization again.
+- A tenant that disappears from the vendor is flagged **missing since** with the date it was last seen, rather than being silently removed.
+
+Until a tenant is mapped, its endpoints and detections are not visible to any organization.
+
+## Linking endpoints to devices
+
+During each sync Breeze tries to match vendor endpoints to enrolled devices. Endpoints that cannot be matched are listed as **unlinked**, and endpoints that match more than one device are listed as **ambiguous**. From the connection's endpoint list you can link an endpoint to the correct device, or unlink one that was matched wrongly.
+
+## Bitdefender GravityZone
+
+Create a personal API key in GravityZone (**My Account → API keys**). Enable the **Network** and **Companies** APIs, which the connection needs; **Incidents** for incidents and isolation; **Quarantine** for quarantined files; **Packages** for installer links; and **Accounts**.
+
+GravityZone writes most of its times (an endpoint's last-seen time, a file's quarantine date) without a timezone, in the timezone of the account that owns the API key. Breeze reads that account's timezone through the **Accounts** API and stores every time in UTC, including across daylight-saving changes. If the key does not have the Accounts API, Breeze cannot tell which timezone those times are in, so it leaves them blank rather than store a time that could be hours off: the endpoint's **Last seen** shows **Unknown**, quarantined files are listed without a date, and the detection sync reports `quarantine: times not stored`. **Test connection** notes `accounts: API not enabled on key`. The same blank times follow when the key may not read its account for another lasting reason (licence, forbidden for this key) or the account has no valid timezone.
+
+A failed timezone read never stops a sync on its own: endpoints, their isolation state and policy, and new detections are stored as usual, so a released endpoint can be isolated again straight away. Any other error on that read (a generic server error, a rate limit or a refused request on that one call, a network error) is treated as one that can clear, and the times that need the timezone are not updated in that sync: a detection already stored keeps its dates, a new detection is stored without a date, and the detection sync reports `times not updated (account timezone read failed)`. An endpoint's last-seen time is not updated either: it keeps the value stored before. Once the read for a key has failed at least 3 times over at least 3 hours with no success in between, Breeze treats the timezone as unavailable and stores those times blank until a read works again. If the key itself stops working (revoked, or rate limited on every call), the sync fails for that reason, as before. Incident times normally carry their own timezone and are stored as sent. Once the key has the Accounts API, an endpoint gets a correct last-seen time the next time a sync re-reads its details. Each inventory sync re-reads the details of up to 50 endpoints per company, stalest first, so in a company of N endpoints each one is re-read at least once every N ÷ 50 syncs, rounded up: every 10 syncs for 500 endpoints (10 hours at the default hourly inventory), every 100 for 5,000. Newly listed endpoints are read first, which can delay the others by a sync. Between re-reads an endpoint keeps the last-seen time, health, online state and agent version from its last read. Quarantine entries already stored keep a blank date.
+
+Quarantined files arrive as detections with status **Mitigated**. Each of GravityZone's quarantine codes (no action pending, removal or restore pending, removal or restore failed) describes a file still held in quarantine; the code is shown as the vendor status. A code Breeze does not know is stored as **Unknown** and logged. If GravityZone answers that it does not serve the quarantine call, quarantine is skipped for the sync, which reports `quarantine: method not served by the vendor` and still stores incidents and everything else. The same answer on the incidents call fails the detection sync, because incidents are the main detection source and Breeze would otherwise show an empty list. **Test connection** notes either one.
+
+**Run scan** starts a GravityZone quick scan named `Breeze scan <action id>`, so you can find it in the console's task list. GravityZone only accepts the request at first, and a quick scan takes minutes, so the history shows it **In progress** until GravityZone's scan task list shows that task finished; Breeze checks every 5 minutes. If GravityZone does not show it finished within 24 hours (the endpoint stayed offline, or the task never appeared in the list), the request is marked failed with "The vendor did not confirm the task finished within 24 hours; check the vendor console". A scan is never shown as succeeded only because GravityZone accepted it.
+
+## Emsisoft (cloud Management Console)
+
+The Emsisoft connection reads from the cloud Emsisoft Management Console (EMC). The on-premises Enterprise Console is not supported. This first release is read-only: Breeze shows endpoints, protection health and incidents, and does not start scans or change verdicts.
+
+**Key setup.** Create a dedicated EMC user in your partner account, give it access to every workspace Breeze should see, and create the API key from that user's profile. Paste the key into the **API key** field; there is no Access URL. A key from a user who belongs to more than one partner account is refused, because Breeze needs one stable account to attach the connection to. If the key can list workspaces but not read their devices (a licence-manager role, for example), **Test connection** still succeeds and notes it, and only the affected workspaces report an error.
+
+**What syncs.**
+
+- Each EMC **workspace** is a tenant. Map it to an organization like any other tenant. Workspace names are the only suggestion signal, because Emsisoft has no external-code field.
+- The device list gives names; operating system, domain, IP addresses, online state and protection health come from a per-device lookup that refreshes a batch of devices each inventory run. A device that runs no Emsisoft agent (network-discovered or an unused seat) is never reported as protected.
+- Incidents arrive as detections: one row for each involved device, all linked to the same incident. Breeze checks the last 30 days of incidents every run. Emsisoft has no "closed" state, so an incident shows as **Mitigated** (an action was taken on every signal), **False positive** (marked benign in the console), **In progress**, or **Open**; it is never shown as resolved.
+- Because Emsisoft does not report when a verdict changes, Breeze also re-checks open incidents on each inventory run, about 20 per workspace per hour, oldest check first. A verdict changed in the console weeks later appears within a few inventory cycles. An incident the vendor no longer returns stays open rather than being closed on its own.
+
+**Matching to devices.** Emsisoft gives Breeze a device name only (no MAC address or serial number), so Breeze links an endpoint only when the name is unique on both sides: exactly one device in the organization has that name, and exactly one Emsisoft record carries it. Duplicates stay **ambiguous** and are listed for manual linking. Linking one of two same-name devices by hand does not link the other one automatically.
+
+**Not included.** Isolation is not available for Emsisoft. Detections are polled every 15 minutes and inventory every 60; both intervals lengthen automatically for partners with many workspaces so the connection stays inside the vendor's request limits.
+
+## Where the data appears
+
+| Location | What you see |
+|----------|--------------|
+| **Security → EDR → Other EDR** tab | Detections from framework providers. The tab carries the provider name when only one provider is connected. |
+| **Incidents** | An incidents feed of framework detections, with **Promote to incident** to open a Breeze incident from a detection. |
+| **Device page → EDR section** | Endpoint health, isolation state and detections for the linked device. With **Allow response actions** on for the connection, **Isolate device**, **Release isolation** and **Run scan** buttons (isolating and releasing confirm first, with an optional reason; running any response action asks you to verify with MFA), plus a **Recent response actions** history showing each request as Queued, In progress, Succeeded or Failed, who asked for it, and why a failed request failed (the vendor's own reason when the vendor rejected it). An isolate or release the vendor accepted shows **Accepted, waiting for the device to confirm** until Breeze reads the device from the vendor and sees it isolated (or released); Breeze checks every 5 minutes. If the device does not confirm it within 24 hours the request is marked failed: the vendor's task may still apply when the device reconnects, so check the vendor console. One request per action runs at a time: while one is in progress, or its outcome is still being checked, that button is disabled with the reason. Actions are paused for a company the vendor no longer lists. The older SentinelOne **Isolate device** buttons at the top of the panel appear only on a device covered by an active SentinelOne integration; if Breeze cannot check that, the panel says so instead. |
+| **Alerts** | Alerts raised from framework detections. A detection the vendor sent without a time raises an alert only while the vendor calls it open or in progress and Breeze first saw it in the last 24 hours. One without a time whose status the vendor does not report raises nothing while it stays that way, and alerts once if the vendor later calls it open or in progress, however long ago Breeze first saw it. |
+| **Customer portal** | An optional generic status and threat count; see below. |
+
+### Health and online state are as of the last details read
+
+For GravityZone and Emsisoft, an endpoint's health and online state come from a per-endpoint details read, not from the endpoint list, and each inventory sync re-reads up to 50 endpoints per company, stalest first. Between reads an endpoint keeps the values from its last read. The device page's EDR section and the unlinked endpoints table show when that was (**as of** a time). A read older than 24 hours is shown as **Not recently verified**, with online state **Unknown**, never as healthy.
+
+The security posture report and the customer portal count an EDR endpoint as protection only when it is healthy, online and, for these providers, read within the last 24 hours. An older read is not counted as protection, and it does not mark the device unprotected either: the device is judged on its other evidence (another security product, or the device's own antivirus status), the same as an offline endpoint. At the default hourly inventory, a company of up to 1,200 endpoints is re-read inside 24 hours, so a healthy company is not under-reported because of the rotation. In a larger company, or when Breeze lengthens the inventory interval to stay inside the vendor's request limits, some endpoints can be past 24 hours and drop out of the protected count until they are read again.
+
+### Reading coverage correctly
+
+Every detection list reports coverage. An empty list with incomplete coverage (a tenant not yet mapped, a sync that failed, or a sync that has not run) does not mean there are no threats, and Breeze says so instead of showing an all-clear. Sync health is visible to partner users only; organization-scoped users see a note saying so rather than the sync details.
+
+## Customer portal
+
+The portal flag `enableEdrVisibility` controls whether an organization's portal users see EDR information. It is off by default and is included when you use **Enable all visibility**.
+
+When on, customers see a generic **Managed endpoint protection** status and threat counts from connected providers. Vendor and product names are never shown in the portal.
+
+To change it, open **Settings → Organizations**, choose the organization, open the **Customer Portal** tab, and toggle **Endpoint protection (EDR)**. See [Customer Portal](/features/portal/) for the full visibility list.

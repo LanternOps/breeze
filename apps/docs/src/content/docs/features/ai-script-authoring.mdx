@@ -4,6 +4,9 @@ description: How the AI assistant and background agents can write, get reviewed,
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="script_ai" />
 
 When no existing script in your library fits, the Breeze AI assistant (in chat) and background AI agents can **write one**, get it independently reviewed, and — after a human approves it, or your organization has explicitly opted in to unattended runs — execute it on the devices you're working on.
 
@@ -79,7 +82,9 @@ The unattended lane is off for every organization by default. Turning it on requ
 
 1. Your **partner** administrator raises the partner-wide ceiling (maximum risk tier, allowed resource classes, hourly cap) under partner-level AI settings.
 2. An **organization** administrator with the Approvals permission and a fresh MFA check turns the lane on for that organization, optionally tightening any of the partner's limits further (but never loosening them).
-3. The **AI Risk Dashboard**'s Script Proposals panel shows unattended-run counts and the lane's current state (open/closed) so you can monitor it.
+3. The **AI governance** page's Script Proposals panel shows unattended-run counts and the lane's current state (open/closed) so you can monitor it.
+
+Once the lane is on, any save that loosens it (at the partner ceiling or the organization grant) is treated like turning it on: it needs the Approvals permission and a fresh MFA check. That covers raising the risk tier, adding a resource class, raising the hourly cap, turning proposing back on, and removing **any** entry from the protected resources (services, paths, registry keys, device tags), not only emptying the list. Adding protected entries, or otherwise tightening the lane, needs neither.
 
 ## FAQ
 
@@ -98,6 +103,6 @@ Yes — script proposing can be disabled per organization independently of the u
 ## Related
 
 - [Scripts](/features/scripts/) — the script library, execution history, and security patterns this feature builds on
-- [AI Features](/features/ai/) — the assistant, its tool tiers, and the AI Risk Dashboard
+- [AI Features](/features/ai/) — the assistant, its tool tiers, and AI governance
 - [AI Agents](/features/ai-agents/) — background agents, Act mode, and how they use this feature
 - [Approval & Assurance](/features/approval-security/) — four-eyes approval and MFA step-up

@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_PICKER_FLOW_ENTRIES_MAX,
+  AI_AGENT_TOOL_ALLOWLIST_MAX,
+  AI_AGENT_TOOL_REF_MAX_LENGTH,
   aiAgentActAssetsSchema,
   aiAgentLimitsPatchSchema,
   aiAgentLimitsSchema,
   aiAgentPolicyFieldsSchema,
   aiAgentTriggersPatchSchema,
+  aiAgentTriggersSchema,
   alertVerdictOutcomeSchema,
   analysisOutcomeSchema,
   createAiAgentSchema,
   previewAiAgentSchema,
   updateAiAgentSchema,
+  aiAgentActAssetsPatchSchema,
+  wispLiteralServiceNameSchema,
 } from './aiAgents';
 import { retiredAiModelFieldMessage } from './retiredAiModelFields';
 import {
@@ -163,13 +169,52 @@ describe('aiAgents validators', () => {
   });
 
   it('AI_AGENT_POLICY_SNAPSHOT_VERSION is 13 (sweep act-limits bump, #4442 W05)', () => {
-    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(16);
+    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(18);
   });
 
   it('rejects instructions over 2000 chars and unknown allowlist shapes', () => {
     expect(aiAgentPolicyFieldsSchema.safeParse({ instructions: 'x'.repeat(2001) }).success).toBe(false);
     expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: ['run_script', 'manage_services:restart'] }).success).toBe(true);
     expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: ['bad tool name!'] }).success).toBe(false);
+  });
+
+  // #13113 / #13236 W1: the bounds are payload limits, not policy. The picker
+  // stops at the same count, and agentToolGrants.contract.test.ts (API) keeps
+  // the count above every entry the picker can select.
+  it('the toolAllowlist bounds are 1,024 entries, 128 characters per entry, and 100 picker flow entries', () => {
+    expect(AI_AGENT_TOOL_ALLOWLIST_MAX).toBe(1024);
+    expect(AI_AGENT_TOOL_REF_MAX_LENGTH).toBe(128);
+    expect(AGENT_PICKER_FLOW_ENTRIES_MAX).toBe(100);
+  });
+
+  const create = { kind: 'triage', name: 'Triage', ownerScope: 'partner' };
+  const toolAllowlistSchemas: Array<[string, (toolAllowlist: string[]) => ReturnType<typeof updateAiAgentSchema.safeParse>]> = [
+    ['aiAgentPolicyFieldsSchema', (toolAllowlist) => aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist })],
+    ['createAiAgentSchema', (toolAllowlist) => createAiAgentSchema.safeParse({ ...create, toolAllowlist })],
+    ['updateAiAgentSchema', (toolAllowlist) => updateAiAgentSchema.safeParse({ toolAllowlist })],
+    ['previewAiAgentSchema', (toolAllowlist) => previewAiAgentSchema.safeParse({ kind: 'triage', ownerScope: 'partner', toolAllowlist })],
+  ];
+
+  it.each(toolAllowlistSchemas)('%s accepts exactly AI_AGENT_TOOL_ALLOWLIST_MAX entries and refuses one more at the array path', (_name, parse) => {
+    const full = Array.from({ length: AI_AGENT_TOOL_ALLOWLIST_MAX }, (_, i) => `tool_${i}`);
+    const accepted = parse(full);
+    expect(accepted.success).toBe(true);
+    expect((accepted.data as { toolAllowlist?: string[] }).toolAllowlist).toEqual(full);
+    const refused = parse([...full, 'tool_extra']);
+    expect(refused.success).toBe(false);
+    // The web maps this refusal by its field path (the array itself, not an
+    // entry such as `toolAllowlist.3`), so pin that the cap is reported there.
+    expect(refused.error?.issues.map((i) => i.path)).toEqual([['toolAllowlist']]);
+  });
+
+  it.each(toolAllowlistSchemas)('%s accepts a 128-character entry and refuses a 129-character one at the entry path', (_name, parse) => {
+    const atLimit = `a${'b'.repeat(127)}`;
+    const overLimit = `${atLimit}c`;
+    expect(atLimit).toHaveLength(128);
+    expect(parse(['run_script', atLimit]).success).toBe(true);
+    const refused = parse(['run_script', overLimit]);
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((i) => i.path)).toEqual([['toolAllowlist', 1]]);
   });
 
   it('create requires kind + name; update forbids ownerScope/kind/orgId', () => {
@@ -332,6 +377,26 @@ describe('aiAgents validators', () => {
     });
   });
 
+  describe('triggers.ticketWorkRuns — ticket work-run stage gate (W03 #4176)', () => {
+    it('defaults to false on create, accepts a boolean, refuses a string', () => {
+      const created = createAiAgentSchema.parse({ kind: 'helpdesk', name: 'Helpdesk' });
+      expect(created.triggers.ticketWorkRuns).toBe(false);
+      expect(aiAgentPolicyFieldsSchema.parse({ triggers: { ticketWorkRuns: true } }).triggers.ticketWorkRuns).toBe(true);
+      expect(aiAgentPolicyFieldsSchema.safeParse({ triggers: { ticketWorkRuns: 'true' } }).success).toBe(false);
+    });
+  });
+
+  describe('triggers.ticketReplyMode — draft | review, org-row-only (W07 #4176, W00 C7)', () => {
+    it('defaults to draft on create, accepts draft and review, rejects auto', () => {
+      const created = createAiAgentSchema.parse({ kind: 'helpdesk', name: 'Helpdesk' });
+      expect(created.triggers.ticketReplyMode).toBe('draft');
+      expect(aiAgentTriggersSchema.parse({}).ticketReplyMode).toBe('draft');
+      expect(aiAgentTriggersPatchSchema.safeParse({ ticketReplyMode: 'review' }).success).toBe(true);
+      expect(aiAgentTriggersPatchSchema.safeParse({ ticketReplyMode: 'auto' }).success).toBe(false);
+      expect(aiAgentTriggersPatchSchema.parse({}).ticketReplyMode).toBeUndefined();
+    });
+  });
+
   describe('triggers.ticketAutonomousWrites — conservative per-agent opt-in (phase 2 P2-4, #4191)', () => {
     it('defaults to false — NOT the "absent = unrestricted" convention every other narrowing filter uses', () => {
       const created = createAiAgentSchema.parse({ kind: 'helpdesk', name: 'Helpdesk' });
@@ -483,7 +548,7 @@ describe('limits v6', () => {
     expect(AI_AGENT_LIMIT_DEFAULTS.maxSweepRunsPerHour).toBe(20);
     expect(AI_AGENT_LIMIT_DEFAULTS.sweepBudgetCentsPerRun).toBe(30);
     expect(AI_AGENT_LIMIT_DEFAULTS.sweepMaxTurns).toBe(8);
-    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(16);
+    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(18);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxConcurrentSweepRuns: 11 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxSweepRunsPerHour: 201 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, sweepBudgetCentsPerRun: 4 }).success).toBe(false);
@@ -497,7 +562,7 @@ describe('limits v7', () => {
     expect(AI_AGENT_LIMIT_DEFAULTS.maxNarrativeRunsPerHour).toBe(5);
     expect(AI_AGENT_LIMIT_DEFAULTS.narrativeBudgetCentsPerRun).toBe(20);
     expect(AI_AGENT_LIMIT_DEFAULTS.narrativeMaxTurns).toBe(3);
-    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(16);
+    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(18);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxConcurrentNarrativeRuns: 6 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxNarrativeRunsPerHour: 51 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, narrativeBudgetCentsPerRun: 4 }).success).toBe(false);
@@ -515,7 +580,7 @@ describe('limits v8', () => {
     expect(AI_AGENT_LIMIT_DEFAULTS.maxTriageRunsPerHour).toBe(30);
     expect(AI_AGENT_LIMIT_DEFAULTS.triageBudgetCentsPerRun).toBe(10);
     expect(AI_AGENT_LIMIT_DEFAULTS.triageMaxTurns).toBe(6);
-    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(16);
+    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(18);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxConcurrentTriageRuns: 11 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxTriageRunsPerHour: 201 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, triageBudgetCentsPerRun: 51 }).success).toBe(false);
@@ -524,6 +589,21 @@ describe('limits v8', () => {
     // default outside its own bound is the classic way a limits bump ships
     // broken (the parse below fails if any of the four is out of range).
     expect(aiAgentLimitsSchema.parse({ ...AI_AGENT_LIMIT_DEFAULTS })).toEqual(AI_AGENT_LIMIT_DEFAULTS);
+  });
+});
+
+describe('troubleshoot kind (Wisp delegation W1, #11084)', () => {
+  it('is a kind whose modes exclude act: its proposals must never become policy-decidable', () => {
+    expect(AI_AGENT_KINDS).toContain('troubleshoot');
+    expect(allowedModesForKind('troubleshoot')).toEqual(['off', 'shadow']);
+  });
+  it('is never user-creatable at either owner scope (system-provisioned only)', () => {
+    for (const ownerScope of ['partner', 'organization', undefined]) {
+      for (const mode of ['off', 'shadow']) {
+        const parsed = createAiAgentSchema.safeParse({ name: 'T', kind: 'troubleshoot', mode, ...(ownerScope ? { ownerScope } : {}) });
+        expect(parsed.success).toBe(false);
+      }
+    }
   });
 });
 
@@ -540,7 +620,7 @@ describe('designer kind', () => {
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, maxDesignRunsPerDay: 25 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse({ ...AI_AGENT_LIMIT_DEFAULTS, designBudgetCentsPerRun: 24 }).success).toBe(false);
     expect(aiAgentLimitsSchema.safeParse(AI_AGENT_LIMIT_DEFAULTS).success).toBe(true);
-    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(16);
+    expect(AI_AGENT_POLICY_SNAPSHOT_VERSION).toBe(18);
   });
   it('#5870: bounds designWallClockSeconds like analysisWallClockSeconds (60s-1800s)', () => {
     expect(AI_AGENT_LIMIT_DEFAULTS.designWallClockSeconds).toBe(1800);
@@ -551,6 +631,25 @@ describe('designer kind', () => {
 });
 
 describe('analysis limits bounds (execution plane W04, spec §5.4)', () => {
+  it.each([
+    ['analysisMaxChainDepth', 0], ['analysisMaxChainDepth', 21],
+    ['analysisMaxChainRuns', 0], ['analysisMaxChainRuns', 41],
+    ['analysisMaxChainBudgetCents', 49], ['analysisMaxChainBudgetCents', 5001],
+  ] as const)('rejects %s = %d', (field, value) => {
+    expect(aiAgentLimitsPatchSchema.safeParse({ [field]: value }).success).toBe(false);
+  });
+  it('fills the chain bounds from defaults when a stored limits object lacks them', () => {
+    expect(aiAgentLimitsSchema.parse({})).toMatchObject({ analysisMaxChainDepth: 8, analysisMaxChainRuns: 12, analysisMaxChainBudgetCents: 600 });
+  });
+  it.each([[49, false], [50, true], [1000, true], [5000, true], [5001, false], [1.5, false]] as const)(
+    'analysisMaxFrameDevices %s → %s', (value, ok) => {
+      expect(aiAgentLimitsPatchSchema.safeParse({ analysisMaxFrameDevices: value }).success).toBe(ok);
+    });
+  it('a stored policy without analysisMaxFrameDevices parses to the default', () => {
+    const { analysisMaxFrameDevices: _omit, ...rest } = AI_AGENT_LIMIT_DEFAULTS;
+    expect(aiAgentLimitsSchema.parse(rest).analysisMaxFrameDevices).toBe(1000);
+  });
+
   it('accepts the defaults', () => {
     expect(aiAgentLimitsPatchSchema.safeParse(AI_AGENT_LIMIT_DEFAULTS).success).toBe(true);
   });
@@ -673,5 +772,41 @@ describe('agent policy model string is retired (W08, #7606)', () => {
   it('create / update without model still parse and have no model key', () => {
     expect(createAiAgentSchema.parse({ kind: 'triage', name: 'T' })).not.toHaveProperty('model');
     expect(updateAiAgentSchema.parse({ name: 'x' })).not.toHaveProperty('model');
+  });
+});
+
+describe('actAssets Wisp restart fields (W03b, C6)', () => {
+  it('accepts a literal service list of 1 to 20 entries; a supplied list may not be empty (C6)', () => {
+    expect(aiAgentActAssetsPatchSchema.parse({ wispActAllowed: true, wispRestartServiceNames: ['nginx', 'Spooler'] }))
+      .toEqual({ wispActAllowed: true, wispRestartServiceNames: ['nginx', 'Spooler'] });
+    expect(aiAgentActAssetsPatchSchema.parse({ wispRestartServiceNames: ['nginx'] }).wispRestartServiceNames).toEqual(['nginx']);
+    expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: [] }).success).toBe(false);
+  });
+
+  it('rejects an entry carrying a Unicode control or format character', () => {
+    for (const name of ['nginx\u0085', 'a\u009bb', 'Spooler\u200b', 'a\u202eb', '\ufeffnginx']) {
+      expect(wispLiteralServiceNameSchema.safeParse(name).success).toBe(false);
+      expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: [name] }).success).toBe(false);
+    }
+  });
+
+  it('rejects wildcards, 21 entries and the agent own name', () => {
+    expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: ['*'] }).success).toBe(false);
+    expect(aiAgentActAssetsPatchSchema.safeParse({
+      wispRestartServiceNames: Array.from({ length: 21 }, (_, i) => `svc${i}`),
+    }).success).toBe(false);
+    expect(aiAgentActAssetsPatchSchema.safeParse({
+      wispRestartServiceNames: Array.from({ length: 20 }, (_, i) => `svc${i}`),
+    }).success).toBe(true);
+    expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: ['BreezeAgent'] }).success).toBe(false);
+    expect(wispLiteralServiceNameSchema.safeParse('breeze-agent.service').success).toBe(false);
+  });
+
+  it('a partial patch with only wispActAllowed is accepted and nothing is defaulted in', () => {
+    expect(aiAgentActAssetsPatchSchema.parse({ wispActAllowed: false })).toEqual({ wispActAllowed: false });
+    const full = aiAgentActAssetsSchema.parse({});
+    expect(full).toEqual({ scriptIds: [], supervisedActionKeys: [] });
+    expect('wispActAllowed' in full).toBe(false);
+    expect('wispRestartServiceNames' in full).toBe(false);
   });
 });

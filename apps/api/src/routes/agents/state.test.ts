@@ -52,6 +52,16 @@ vi.mock('./helpers', () => ({
 import { db } from '../../db';
 import { stateRoutes } from './state';
 
+/** The per-device lock and the merge-path reads every policy state write makes. */
+function lockAndReads() {
+  return {
+    execute: vi.fn().mockResolvedValue([]),
+    select: vi.fn((fields: Record<string, unknown>) => ({
+      from: () => ({ where: async () => ('held' in fields ? [{ held: 0 }] : []) }),
+    })),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -93,6 +103,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -125,6 +136,40 @@ describe('state routes', () => {
       const body = await res.json();
       expect(body.success).toBe(true);
       expect(body.count).toBe(1);
+    });
+
+    it('drops credential-store registry values (SAM / SECURITY) before persistence (#11976)', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: DEVICE_ID, agentId: AGENT_ID }]),
+          }),
+        }),
+      } as any);
+      const values = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) });
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+        ...lockAndReads(),
+        delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+        insert: vi.fn().mockReturnValue({ values }),
+      }));
+
+      const res = await app.request(`/agents/${AGENT_ID}/registry-state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entries: [
+            { registryPath: 'HKLM\\SOFTWARE\\Test', valueName: 'Version', valueData: '1.0.0' },
+            { registryPath: 'HKEY_LOCAL_MACHINE\\SECURITY\\Policy\\Secrets\\X', valueName: 'CurrVal', valueData: 'secret' },
+            { registryPath: 'hklm/sam/sam', valueName: 'F', valueData: 'deadbeef' },
+          ],
+          replace: true,
+        }),
+      });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).count).toBe(1);
+      const rows = values.mock.calls[0]![0] as Array<{ registryPath: string }>;
+      expect(rows.map((r) => r.registryPath)).toEqual(['HKLM\\SOFTWARE\\Test']);
     });
 
     it('should return 404 when device not found', async () => {
@@ -161,6 +206,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -228,6 +274,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -275,6 +322,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -404,6 +452,7 @@ describe('state routes', () => {
 
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),
@@ -447,6 +496,7 @@ describe('state routes', () => {
       });
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
         const tx = {
+          ...lockAndReads(),
           delete: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue(undefined),
           }),

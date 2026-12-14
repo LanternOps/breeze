@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { ERROR_CODES } from '@breeze/shared';
+import { ERROR_CODES, normalizeSignupIntent } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { jsonError } from '../../lib/jsonError';
 import { eq, sql } from 'drizzle-orm';
@@ -16,6 +16,7 @@ import { isHosted } from '../../config/env';
 import { ANONYMOUS_ACTOR_ID } from '../../services/auditEvents';
 import { createAuditLog } from '../../services/auditService';
 import { captureException } from '../../services/sentry';
+import { recordAuthRateLimited } from '../../services/anomalyMetrics';
 import { createPendingRegistration } from '../../services/pendingRegistration';
 import {
   businessEmailContactUrl,
@@ -102,8 +103,24 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
     return registrationDisabledResponse(c);
   }
 
-  const { companyName, email, password, name, acceptTerms } = c.req.valid('json');
+  const { companyName, email, password, name, acceptTerms, signupIntent, purchaseSelection } = c.req.valid('json');
   const rateLimitClient = getClientRateLimitKey(c);
+
+  // Rate limit registration — stricter for partner registration. Keyed on the
+  // CLIENT, never the email; the exceeded branch returns its own status. Runs
+  // before any audit write or setup-gate read, so a limited request costs no
+  // database work: a refusal is counted in metrics, not written as an audit row.
+  const redis = getRedis();
+  if (!redis) {
+    await floorPromise;
+    return c.json({ error: 'Service temporarily unavailable' }, 503);
+  }
+  const rateCheck = await rateLimiter(redis, `register-partner:${rateLimitClient}`, 3, 3600);
+  if (!rateCheck.allowed) {
+    recordAuthRateLimited('signup');
+    await floorPromise;
+    return jsonError(c, 429, ERROR_CODES.RATE_LIMITED, 'Too many registration attempts. Try again later.');
+  }
 
   // Self-hosted single-tenant installs need the seeded admin to finish setup
   // before strangers can create partners. SaaS deployments (IS_HOSTED=true) skip
@@ -163,19 +180,6 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
     return gateDenial;
   }
 
-  // Rate limit registration — stricter for partner registration. Keyed on the
-  // CLIENT, never the email; the exceeded branch returns its own status.
-  const redis = getRedis();
-  if (!redis) {
-    await floorPromise;
-    return c.json({ error: 'Service temporarily unavailable' }, 503);
-  }
-  const rateCheck = await rateLimiter(redis, `register-partner:${rateLimitClient}`, 3, 3600);
-  if (!rateCheck.allowed) {
-    await floorPromise;
-    return jsonError(c, 429, ERROR_CODES.RATE_LIMITED, 'Too many registration attempts. Try again later.');
-  }
-
   // Password strength is input-dependent, not account-dependent — a 400 here
   // discloses nothing about whether the address exists.
   const passwordCheck = isPasswordStrong(password);
@@ -228,6 +232,8 @@ registerRoutes.post('/register-partner', zValidator('json', registerPartnerSchem
       acceptTerms,
       termsVersion: TERMS_VERSION,
       hostedExpectation: isHosted(),
+      // signupIntent wins; a legacy launch tuple collapses to the default intent.
+      signupIntent: normalizeSignupIntent(signupIntent ?? purchaseSelection),
       signupIp: getTrustedClientIpOrUndefined(c),
       signupUserAgent: c.req.header('user-agent'),
     });

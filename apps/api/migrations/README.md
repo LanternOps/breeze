@@ -99,6 +99,13 @@ with anything.
   the rule; that list is capped at a cutoff filename, so a new migration
   **cannot** be silenced by adding it. See issue #4518.
 
+  `autoMigrate` also elects system scope (and, on PG16+,
+  `createrole_self_grant`) at the start of every file (#8991), so that the
+  grandfathered files apply on a fresh database owned by a role that is neither
+  superuser nor `BYPASSRLS`. Write the line anyway. Files are also replayed
+  raw outside the runner (integration `replayMigration`, a manual `psql -f`),
+  and there the file's own election is the only one.
+
 - **Set-based writes on partner-export material tables require pre-locks.**
   Before any `UPDATE`, `DELETE`, `MERGE`, or `INSERT … SELECT` against a table carrying
   `breeze_partner_export_(device_child|site_child|material)_(insert|update|delete)`
@@ -192,6 +199,29 @@ depends on the later body (#3205 W07 / PR #4838).
 `apps/api/src/__tests__/integration/replayMigration.ts` re-applies every
 later definer automatically; see its header comment.
 
+## Column changes and prepared statements
+
+A running API or worker keeps prepared statements on its pooled connections:
+the explicitly named ones, and, with `DB_AUTO_PREPARE=on` (#13913), every hot
+query it has admitted. A prepared statement keeps the result shape it was
+planned with, so DDL that runs while those processes are up affects them:
+
+- **Adding a column is safe** for statements with an explicit projection.
+  drizzle builders always send one (`db.select().from(t)` and an
+  argument-less `.returning()` list the schema's columns). Raw SQL must not
+  end in `RETURNING *` or `SELECT * FROM <table>` in code that runs often: a
+  prepared `*` statement's result type changes when a column is added, and it
+  then fails the same way as below.
+- **Changing a column's type, or dropping a column, that a prepared statement
+  reads** fails one transaction per warm connection, in every running process,
+  with SQLSTATE `0A000` (`cached plan must not change result type`). The
+  transaction rolls back cleanly and the connection re-prepares, so the next
+  one succeeds. Nothing retries the failed transaction automatically.
+- So **incompatible DDL needs the API and worker restarted** (or drained)
+  around the migration, the same way a rename of a column the old code still
+  reads does. Prefer an expand/contract sequence: add the new column, ship code
+  that uses it, and drop the old one in a later release.
+
 ## Checklist for a new migration
 
 1. Write `apps/api/migrations/YYYY-MM-DD-<slug>.sql` (add `-a-`/`-b-` only if
@@ -246,6 +276,29 @@ the runner uses `localeCompare` and shell collation disagrees with it on
 exactly the punctuation these filenames are full of — a guard that ordered
 differently from the runner would bless files that then replay in a different
 order than it checked.
+
+### Known out-of-order files (accepted, do not rename)
+
+Two files from #9760 were committed while newer migrations were already on
+`main`, so they sort before files that were applied earlier:
+
+- `2026-12-18-110000-partner-purchase-selection.sql`
+- `2026-12-18-120000-partner-billing-admission.sql`
+
+Both only `ALTER TABLE partners …`, a table that exists from the earliest
+migrations, so a fresh database applies them cleanly out of order. Both shipped
+in release v0.125.0, so they are content-hash immutable and keyed on filename in
+`breeze_migrations`; renaming either would re-apply it on every migrated
+database. They stay as they are.
+
+Why CI did not flag them at the time: the `--against-ref` step in the
+`Check Migrations` job did not exist yet (it landed with #10015, after #9760
+merged), and the whole-directory pass cannot enforce ordering because the
+shipped set violates it by construction. Today both CI and the pre-push hook
+judge only files a branch **adds**, so these two are never reported, including
+on merge commits that bring `main` in. Nothing needs an allowlist; a *new* file
+that sorts before the newest one on the base still fails. Do not add to this
+list: a new out-of-order file is renamed before merge, not recorded here.
 
 ### Preferred format for new migrations
 

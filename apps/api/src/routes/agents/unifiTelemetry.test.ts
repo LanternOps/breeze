@@ -9,6 +9,8 @@ vi.mock('../../db', () => ({
   // ambient context is held when the route consults it.
   hasDbAccessContext: () => false,
   runAfterDbContextExit: (_label: string, work: () => unknown) => { work(); },
+  // W05 (#8144): cluster caches publish their invalidation after commit.
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { work(); },
 }));
 vi.mock('../../services/topology/flags', () => ({
   loadTopologyFlags: vi.fn(async () => { order.push('flags:loaded'); return { materialization: true }; }),
@@ -49,6 +51,7 @@ import * as authority from '../../services/topology/unifiAuthority';
 import * as flagsModule from '../../services/topology/flags';
 import { __resetHotPathCachesForTests } from '../../services/hotPathCacheRegistry';
 import vectors from '../../../../../packages/shared/src/testing/topology-unifi-v1.json';
+import v2Vectors from '../../../../../packages/shared/src/testing/topology-unifi-v2.json';
 
 const AGENT_ID = 'agent-1';
 
@@ -243,6 +246,74 @@ describe('agent unifi telemetry routes', () => {
     expect(enqueued.error).not.toContain('BEGIN RSA PRIVATE KEY');
   });
 
+  describe('topologyV2 companion (Wi-Fi monitoring)', () => {
+    const legacy = { collectorId: 'c1', polledAt: '2026-06-29T00:00:00Z', firmwareOk: true, devices: [], clients: [] };
+    const reportV2 = v2Vectors.vectors[0]!.report;
+    const reportV1 = vectors.vectors[0]!.report;
+    const post = (body: unknown) => appWithRole('agent').request(`/agents/${AGENT_ID}/unifi-telemetry`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const collector = { id: 'c1', collectorDeviceId: 'dev-1', orgId: 'org-1' };
+    const enqueued = () => (worker.enqueueUnifiTelemetry as any).mock.calls[0][0];
+
+    it('ingests a v2 companion through the same synchronous path without stamping any request-wide ownership on the legacy payload', async () => {
+      (authority.loadUnifiCollector as any).mockResolvedValue(collector);
+      (adapter.adaptUnifiTopology as any).mockResolvedValue({ accepted: true, producerEpoch: 'e', reportSequence: '4', resources: [] });
+      const res = await post({ ...legacy, topologyV2: reportV2 });
+      expect(res.status).toBe(202);
+      expect(await res.json()).toMatchObject({ accepted: true, topology: { accepted: true } });
+      expect((adapter.adaptUnifiTopology as any).mock.calls[0][2]).toMatchObject({ version: 2, sequence: '4' });
+      expect(enqueued()).not.toHaveProperty('topologyV2Present');
+      expect(enqueued()).not.toHaveProperty('topologyV2');
+    });
+
+    it('leaves the legacy payload untouched when no v2 companion is sent', async () => {
+      const res = await post(legacy);
+      expect(res.status).toBe(202);
+      expect(enqueued()).not.toHaveProperty('topologyV2Present');
+    });
+
+    it('cannot be told by the client that the v2 materializer owns a request', async () => {
+      const res = await post({ ...legacy, topologyV2Present: true });
+      expect(res.status).toBe(202);
+      expect(enqueued()).not.toHaveProperty('topologyV2Present');
+      expect(adapter.adaptUnifiTopology).not.toHaveBeenCalled();
+    });
+
+    it('rejects both companions in one request as ambiguous, still delivers legacy telemetry', async () => {
+      const res = await post({ ...legacy, topologyV1: reportV1, topologyV2: reportV2 });
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ accepted: true, topology: { accepted: false, reason: 'ambiguous_topology_companion', resources: [] } });
+      expect(adapter.adaptUnifiTopology).not.toHaveBeenCalled();
+      expect(authority.loadUnifiCollector).not.toHaveBeenCalled();
+      expect(worker.enqueueUnifiTelemetry).toHaveBeenCalledTimes(1);
+      expect(enqueued()).not.toHaveProperty('topologyV2Present');
+    });
+
+    it('rejects a malformed v2 companion in its receipt, still delivers legacy telemetry', async () => {
+      const res = await post({ ...legacy, topologyV2: { ...reportV2, resources: 'nope' } });
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ accepted: true, topology: { accepted: false, reason: 'invalid_report', reportSequence: '4', resources: [] } });
+      expect(adapter.adaptUnifiTopology).not.toHaveBeenCalled();
+      expect(enqueued()).not.toHaveProperty('topologyV2Present');
+    });
+
+    it('is version-bound: topologyV2 refuses a v1 report and topologyV1 refuses a v2 report', async () => {
+      const asV2 = await post({ ...legacy, topologyV2: reportV1 });
+      expect((await asV2.json()).topology).toMatchObject({ accepted: false, reason: 'unsupported_major_version' });
+      const asV1 = await post({ ...legacy, topologyV1: reportV2 });
+      expect((await asV1.json()).topology).toMatchObject({ accepted: false, reason: 'unsupported_major_version' });
+      expect(adapter.adaptUnifiTopology).not.toHaveBeenCalled();
+    });
+
+    it('refuses a v2 companion for a collector owned by another device', async () => {
+      (authority.loadUnifiCollector as any).mockResolvedValue({ ...collector, collectorDeviceId: 'someone-else' });
+      const res = await post({ ...legacy, topologyV2: reportV2 });
+      expect((await res.json()).topology).toMatchObject({ accepted: false, reason: 'collector_not_owned' });
+      expect(adapter.adaptUnifiTopology).not.toHaveBeenCalled();
+    });
+  });
+
   describe('topologyV1 companion (M2 Task 5)', () => {
     const legacy = { collectorId: 'c1', polledAt: '2026-06-29T00:00:00Z', firmwareOk: true, devices: [], clients: [] };
     const report = vectors.vectors[0]!.report;
@@ -266,6 +337,19 @@ describe('agent unifi telemetry routes', () => {
       expect(adapter.adaptUnifiTopology).not.toHaveBeenCalled();
       expect(authority.loadUnifiCollector).not.toHaveBeenCalled();
       expect((worker.enqueueUnifiTelemetry as any).mock.calls[0][0]).not.toHaveProperty('topologyV1');
+    });
+
+    // #7271: PoE comes from the device-detail window, which only a collector that
+    // sends a topology companion reads, and which rotates across polls. The
+    // server (never the request) tells the worker so a device outside this
+    // poll's window keeps its PoE instead of being nulled.
+    it('stamps poeDetailWindow from the presence of a topology companion, never from the body', async () => {
+      await post({ ...legacy, poeDetailWindow: true });
+      expect((worker.enqueueUnifiTelemetry as any).mock.calls[0][0].poeDetailWindow).toBe(false);
+      await post({ ...legacy, topologyV1: report });
+      expect((worker.enqueueUnifiTelemetry as any).mock.calls[1][0].poeDetailWindow).toBe(true);
+      await post({ ...legacy, topologyV1: { ...report, resources: 'nope' } });
+      expect((worker.enqueueUnifiTelemetry as any).mock.calls[2][0].poeDetailWindow).toBe(true);
     });
 
     it('rejects a malformed companion in its receipt but still delivers legacy telemetry', async () => {

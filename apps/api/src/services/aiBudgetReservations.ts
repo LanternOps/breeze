@@ -7,11 +7,13 @@ import { tightenLockTimeout } from '../db/lockTimeout';
 import { getEffectiveAiBudget } from './effectiveSettings';
 import type { AiBillingSource } from './aiCostTracker';
 import { TRANSIENT_FAILOVER_CAUSES } from './aiModels/failover';
+import { readConnectionOfferingRate } from './aiModels/connectionOfferingRate';
 import { recordInvocation, type NewInvocation } from './aiModels/invocationLedgerWrite';
 import { stampChargeback } from './aiChargeback/stampChargeback';
+import { insertCreditDebitIntent, invocationDebitIdempotencyKey, type CreditDebitIntent } from './aiCreditDebitOutbox';
 import { parseSdkUsageSnapshot, sdkUsageHighWater, type SdkUsageSnapshot } from './aiModels/invocationUsage';
 import { getPlatformModelByModelId } from './aiModels/platformModels';
-import { platformRateSnapshot } from './aiModels/pricing';
+import { platformRateSnapshot, type RateSnapshot } from './aiModels/pricing';
 import { safeErrorMessage } from './aiModels/safeDbError';
 import { parseTurnBinding, stableJson, type TurnBinding } from './aiModels/turnBinding';
 import { CHAT_TURN_KEY_PREFIX } from './aiModels/modelTransition';
@@ -295,6 +297,7 @@ type ReservationRow = Record<string, unknown> & {
   expires_at: string | Date;
   model_binding?: unknown;
   pending_settlement?: unknown;
+  unbound_rate_attestations?: unknown;
 };
 
 type UsageAndReservationsRow = Record<string, unknown> & {
@@ -685,13 +688,15 @@ export async function reserveAiBudget(input: ReserveAiBudgetInput): Promise<Rese
       // binding may predate a rate or offering change, and settlement would
       // then reject the new rows and leak the hold. Re-bind it here, before
       // anything is dispatched — but never one whose outcome is (or may be)
-      // recorded.
+      // recorded. The new dispatch prices its own unbound keys, so the old
+      // attempt's #7773 rate attestations are cleared with the old binding.
       if (input.binding && stableJson(parseTurnBinding(existing.model_binding)) !== stableJson(input.binding)) {
         if (existing.status !== 'active' || existing.settlement_fingerprint !== null) {
           throw new AiBudgetBindingConflictError();
         }
         await db.execute(sql`
-          UPDATE ai_budget_reservations SET model_binding = ${JSON.stringify(input.binding)}::jsonb, updated_at = now()
+          UPDATE ai_budget_reservations SET model_binding = ${JSON.stringify(input.binding)}::jsonb,
+                 unbound_rate_attestations = NULL, updated_at = now()
           WHERE id = ${existing.id}::uuid
           RETURNING id
         `);
@@ -943,15 +948,131 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * One #7773 attestation: the pricing decision the turn made for an unbound
+ * BYOK key on its connection. `rate` is the offering rate it read, or null when
+ * it found none and billed the bound rate (a miss is recorded too, so a retry
+ * cannot flip to an offering enabled afterwards and change the cost).
+ */
+export interface UnboundRateAttestation {
+  connectionId: string;
+  offeringId: string | null;
+  rate: RateSnapshot | null;
+}
+
+/**
+ * Keyed by connection AND model: a stable-key retry that rebinds the
+ * reservation to another connection never sees the old connection's entry
+ * (and reserveAiBudget clears the map on any rebind). A connection id is a
+ * fixed-width uuid, so the key is unambiguous whatever the model id holds.
+ */
+function attestationKey(connectionId: string, model: string): string {
+  return `${connectionId}:${model}`;
+}
+
+function isRateSnapshot(value: unknown): value is RateSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const standard = (value as { standard?: unknown }).standard;
+  return !!standard && typeof standard === 'object' && !Array.isArray(standard)
+    && ['inputCentsPerM', 'outputCentsPerM', 'cacheReadCentsPerM', 'cacheWriteCentsPerM']
+      .every((k) => typeof (standard as Record<string, unknown>)[k] === 'number');
+}
+
+function attestedUnboundRate(raw: unknown, connectionId: string, model: string): UnboundRateAttestation | null {
+  if (raw === null || raw === undefined) return null;
+  const key = attestationKey(connectionId, model);
+  const entry = typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>)[key] : raw;
+  if (entry === undefined) return null;
+  const { connectionId: stored, offeringId, rate } = (entry && typeof entry === 'object' && !Array.isArray(entry)
+    ? entry : {}) as Record<string, unknown>;
+  if (stored === connectionId && (offeringId === null || typeof offeringId === 'string')
+      && (rate === null || isRateSnapshot(rate))) {
+    return { connectionId, offeringId, rate };
+  }
+  // Only this module writes the column, so this is corruption, not a miss:
+  // say so, or the caller's later reason (a live miss, "not settleable")
+  // would hide why a turn stopped billing its attested rate.
+  console.error('[aiBudgetReservations] malformed unbound rate attestation; treated as absent', {
+    eventCode: 'ai_unbound_rate_attestation_malformed', key,
+  });
+  return null;
+}
+
+/**
+ * #7773: the attestation this reservation already holds for (connection,
+ * model), whatever its status — a settled or pending reservation still answers,
+ * so a repeated settleInvocation for the same turn reprices identically.
+ * Ambient db; the caller supplies the (short, system) context.
+ */
+export async function readUnboundRateAttestation(input: {
+  orgId: string;
+  reservationId: string;
+  connectionId: string;
+  model: string;
+}): Promise<UnboundRateAttestation | null> {
+  const row = rows<{ attestations: unknown }>(await db.execute(sql`
+    SELECT unbound_rate_attestations AS attestations FROM ai_budget_reservations
+    WHERE id = ${input.reservationId}::uuid AND org_id = ${input.orgId}::uuid
+  `))[0];
+  return row ? attestedUnboundRate(row.attestations, input.connectionId, input.model) : null;
+}
+
+/**
+ * #7773: record the turn's pricing decision for an unbound BYOK key on the
+ * reservation it holds, and return the entry now stored. FIRST WRITE WINS (an
+ * existing entry is kept), so every later quote, settlement or retry for this
+ * turn prices at the same turn-time rate and keeps the same settlement
+ * fingerprint. Only a reservation that can still settle takes a NEW entry;
+ * returns null otherwise (the caller then bills the bound rate, as before
+ * #7773). Ambient db, in the caller's short system context, right after the
+ * offering read; it never opens a context of its own and takes no org lock.
+ */
+export async function attestUnboundRate(input: {
+  orgId: string;
+  reservationId: string;
+  model: string;
+  attestation: UnboundRateAttestation;
+}): Promise<UnboundRateAttestation | null> {
+  await tightenLockTimeout(db as unknown as { execute(q: unknown): Promise<unknown> }, AI_BUDGET_LOCK_TIMEOUT_MS);
+  const { connectionId } = input.attestation;
+  const entry = JSON.stringify({ [attestationKey(connectionId, input.model)]: input.attestation });
+  const row = rows<{ attestations: unknown }>(await db.execute(sql`
+    UPDATE ai_budget_reservations
+    SET unbound_rate_attestations = ${entry}::jsonb || COALESCE(unbound_rate_attestations, '{}'::jsonb),
+        updated_at = now()
+    WHERE id = ${input.reservationId}::uuid AND org_id = ${input.orgId}::uuid
+      AND status IN ('active', 'indeterminate', 'expired')
+    RETURNING unbound_rate_attestations AS attestations
+  `))[0];
+  return row ? attestedUnboundRate(row.attestations, connectionId, input.model) : null;
+}
+
+/**
  * A settlement may only bill a rate the turn claim bound (spec §9.2, §8): the
  * primary or the refusal-fallback snapshot, or (W05) a carried snapshot for its
  * own model key. One exception, from the W05 spike:
- * the CLI can switch a platform turn to a model the binding never named (its
- * own refusal fallback). That row is accepted only when flagged fallbackUsed,
- * platform-funded, and priced at exactly that model's CURRENT platform rate,
- * re-read here inside the transaction.
+ * the CLI can switch a turn to a model the binding never named (its own
+ * refusal fallback), and bills its own background call under a model the
+ * binding never named (#10413). That row is accepted only when flagged
+ * fallbackUsed or model_role 'background', and
+ * priced at exactly that model's CURRENT rate for the turn's funding, re-read
+ * here inside the transaction: on a platform turn its platform row; on a BYOK
+ * turn (#7773) its enabled, priced offering on the binding's own connection,
+ * through readConnectionOfferingRate on THIS transaction's connection (never
+ * loadOfferingCandidate, which would open a second pooled connection).
+ *
+ * A BYOK row is FIRST checked against the rate the turn attested on this
+ * reservation (`attestations`, read with the reservation FOR UPDATE in this
+ * transaction; written by attestUnboundRate from the same offering read). That
+ * is the rate in effect when the turn ran: a settlement deferred by lock
+ * contention and replayed after the partner repriced, disabled or deleted the
+ * offering, or one raced by such an edit after the pre-fetch, still settles at
+ * it rather than dead-lettering. Only then is the live offering re-read.
  */
-async function assertInvocationsMatchBinding(binding: TurnBinding, invocations: readonly NewInvocation[]): Promise<void> {
+async function assertInvocationsMatchBinding(
+  binding: TurnBinding,
+  invocations: readonly NewInvocation[],
+  attestations?: unknown,
+): Promise<void> {
   const boundModels = new Set([binding.wireModel, ...(binding.refusalFallback ? [binding.refusalFallback.wireModel] : [])]);
   for (const row of invocations) {
     if (row.offeringId !== binding.offeringId || row.fundingSource !== binding.funding) {
@@ -965,11 +1086,43 @@ async function assertInvocationsMatchBinding(binding: TurnBinding, invocations: 
     // requestedModel: toNewInvocations stores the usage key there.
     const carried = binding.carriedRates?.find((c) => c.wireModel === row.requestedModel);
     if (carried && sameJson(rate, carried.rateSnapshot)) continue;
-    if (row.fallbackUsed && binding.funding === 'platform' && !boundModels.has(row.requestedModel)
+    // #10413: the CLI's background call is priced by the same unbound-model
+    // path as a fallback, but labelled model_role 'background' (fallback_used
+    // false), so either label admits the exception below.
+    const unboundLabelled = row.fallbackUsed === true || row.modelRole === 'background';
+    if (unboundLabelled && binding.funding === 'platform' && !boundModels.has(row.requestedModel)
         && (rate as { source?: unknown } | null)?.source === 'platform') {
       const platform = await getPlatformModelByModelId(row.requestedModel);
       const current = platform ? platformRateSnapshot(platform) : null;
       if (current && sameJson(rate, current)) continue;
+    }
+    const rateSource = (rate as { source?: unknown } | null)?.source;
+    if (unboundLabelled && binding.funding === 'partner_key' && !boundModels.has(row.requestedModel)
+        && (rateSource === 'offering' || rateSource === 'linked_platform')) {
+      const attested = binding.connectionId ? attestedUnboundRate(attestations, binding.connectionId, row.requestedModel) : null;
+      // An attestation is the turn's decision and is authoritative: a row
+      // that does not match it is rejected without consulting the live row.
+      if (attested) {
+        if (attested.rate && sameJson(rate, attested.rate)) continue;
+        console.warn('[aiBudgetReservations] unbound BYOK rate does not match the turn\'s attestation; settlement rejected', {
+          eventCode: 'ai_unbound_byok_rate_rejected', model: row.requestedModel, connectionId: binding.connectionId,
+          offeringId: binding.offeringId, reason: attested.rate ? 'attested_rate_differs' : 'attested_bound_rate',
+          rowRateSource: rateSource, currentRateSource: attested.rate?.source ?? null,
+        });
+        throw new Error('Settlement rate does not match the turn binding');
+      }
+      const current = await readConnectionOfferingRate({
+        partnerId: binding.partnerId, connectionId: binding.connectionId,
+        connectionKind: binding.connectionKind, model: row.requestedModel,
+      });
+      if (current.rate && sameJson(rate, current.rate)) continue;
+      // The offering was repriced, disabled or removed since the turn priced
+      // this row; the throw below is generic, so say what the re-read found.
+      console.warn('[aiBudgetReservations] unbound BYOK rate no longer matches its connection offering; settlement rejected', {
+        eventCode: 'ai_unbound_byok_rate_rejected', model: row.requestedModel, connectionId: binding.connectionId,
+        offeringId: binding.offeringId, reason: current.rate ? 'rate_changed' : current.reason,
+        rowRateSource: rateSource, currentRateSource: current.rate?.source ?? null,
+      });
     }
     throw new Error('Settlement rate does not match the turn binding');
   }
@@ -1181,7 +1334,8 @@ export async function settleAiBudgetReservation(
       SELECT id, org_id, idempotency_key, session_id, billing_source, namespace,
              daily_period_key, monthly_period_key, uncapped,
              reserved_cost_cents, actual_cost_cents, status, settlement_fingerprint,
-             expires_at, model_binding, pending_settlement
+             expires_at, model_binding, pending_settlement,
+             unbound_rate_attestations
       FROM ai_budget_reservations
       WHERE id = ${input.reservationId}::uuid AND org_id = ${input.orgId}::uuid
       FOR UPDATE
@@ -1237,7 +1391,7 @@ export async function settleAiBudgetReservation(
         throw new Error('Settlement invocation funding does not match the reservation billing source');
       }
       const binding = parseTurnBinding(reservation.model_binding);
-      if (binding) await assertInvocationsMatchBinding(binding, input.invocations);
+      if (binding) await assertInvocationsMatchBinding(binding, input.invocations, reservation.unbound_rate_attestations);
       for (const row of stamped!) {
         // Ambient db = this transaction (P10): the ledger row commits or rolls
         // back with the rollups derived from it below.
@@ -1297,7 +1451,7 @@ export async function settleAiBudgetReservation(
  * Same derivation as settlement, in its own system transaction; no
  * organization lock (there is no hold to release).
  */
-export async function recordInvocationsWithRollups(input: {
+type RecordInvocationsInput = {
   orgId: string;
   invocations: NewInvocation[];
   sessionId?: string | null;
@@ -1306,8 +1460,32 @@ export async function recordInvocationsWithRollups(input: {
   turnCount?: number;
   sdkUsage?: SettleSdkUsage;
   now?: Date;
-}): Promise<string[]> {
-  if (input.invocations.length === 0) return [];
+};
+
+export async function recordInvocationsWithRollups(input: RecordInvocationsInput): Promise<string[]> {
+  return (await recordInvocationsInternal(input, false)).invocationIds;
+}
+
+/**
+ * #7717 item 2: an UNRESERVED settlement. Same ledger + rollup transaction as
+ * {@link recordInvocationsWithRollups}, and — for platform spend — the keyed
+ * credit debit intent (`ai-invocation:<first ledger row id>`, the summed cost
+ * of exactly these rows) is written in that SAME transaction. The ledger rows
+ * and the debit obligation commit together or not at all, so a crash between
+ * them can no longer leave billed-nowhere spend. The caller delivers the
+ * returned intent; the sweep retries it if that fails.
+ */
+export async function recordUnreservedInvocations(
+  input: RecordInvocationsInput,
+): Promise<{ invocationIds: string[]; debit: CreditDebitIntent | null }> {
+  return recordInvocationsInternal(input, true);
+}
+
+async function recordInvocationsInternal(
+  input: RecordInvocationsInput,
+  withPlatformDebit: boolean,
+): Promise<{ invocationIds: string[]; debit: CreditDebitIntent | null }> {
+  if (input.invocations.length === 0) return { invocationIds: [], debit: null };
   const at = input.now ?? new Date();
   const keys = periodKeys(at);
   const funding = input.invocations[0]!.fundingSource;
@@ -1337,7 +1515,16 @@ export async function recordInvocationsWithRollups(input: {
       at,
     });
     if (input.sdkUsage) await advanceSdkUsageSnapshot(input.orgId, input.sdkUsage);
-    return ids;
+    const debit = withPlatformDebit && funding === 'platform' && Number(cost) > 0 && ids[0]
+      ? await insertCreditDebitIntent({
+        orgId: input.orgId,
+        source: 'invocation',
+        sourceId: ids[0],
+        idempotencyKey: invocationDebitIdempotencyKey(ids[0]),
+        costCents: cost,
+      })
+      : null;
+    return { invocationIds: ids, debit };
   });
 }
 
@@ -1514,6 +1701,70 @@ export async function listDeadPendingSettlements(limit = 100): Promise<DeadPendi
       error: row.error,
       deadAt: row.dead_at,
     })));
+}
+
+export type DeadPendingSettlementReplay =
+  | { kind: 'not_found' }
+  | { kind: 'superseded' }
+  | { kind: 'failed'; error: string }
+  | { kind: 'replayed'; orgId: string; result: SettleAiBudgetReservationResult };
+
+/**
+ * #7717 item 3: operator replay of ONE dead pending settlement, through the
+ * same idempotent settlement the sweep uses. The row is revived (dead stamp
+ * and attempt count cleared) under a row lock, then settled; a failure is
+ * counted like any replay failure, so the sweep keeps retrying it from there.
+ *
+ * Refused (`superseded`) when replaying could bill usage twice: a dead
+ * settlement's SDK snapshot is never merged into the next turn's baseline
+ * (readSdkUsageSnapshot), so any LATER ledger row in the same session was
+ * priced against a baseline that never saw this turn, and its cumulative
+ * delta already covered this turn's usage. Decided conservatively (any later
+ * ledger row in the session); an operator reconciles those by hand.
+ */
+export async function replayDeadPendingSettlementRow(reservationId: string): Promise<DeadPendingSettlementReplay> {
+  const revived = await inReservationTransaction('aiBudgetReservations.reviveDeadPending', async () => {
+    const [row] = rows<{ id: string; org_id: string; pending_settlement: unknown; superseded: boolean }>(await db.execute(sql`
+      SELECT me.id, me.org_id, me.pending_settlement,
+             (me.pending_settlement -> 'sdkUsage' ->> 'sessionId') IS NOT NULL AND EXISTS (
+               SELECT 1 FROM ai_invocations i
+               WHERE i.org_id = me.org_id
+                 AND i.session_id::text = me.pending_settlement -> 'sdkUsage' ->> 'sessionId'
+                 AND i.created_at > me.created_at
+             ) AS superseded
+      FROM ai_budget_reservations me
+      WHERE me.id = ${reservationId}::uuid
+        AND me.pending_settlement IS NOT NULL
+        AND me.pending_settlement_dead_at IS NOT NULL
+        AND me.status <> 'settled'
+      FOR UPDATE OF me
+    `));
+    if (!row) return { kind: 'not_found' as const };
+    if (row.superseded === true) return { kind: 'superseded' as const };
+    await db.execute(sql`
+      UPDATE ai_budget_reservations
+      SET pending_settlement_dead_at = NULL, pending_settlement_attempts = 0, pending_settlement_error = NULL, updated_at = now()
+      WHERE id = ${reservationId}::uuid
+      RETURNING id
+    `);
+    return { kind: 'revived' as const, row };
+  });
+  if (revived.kind !== 'revived') return revived;
+  try {
+    const result = await settleAiBudgetReservation(revivePendingSettlement(revived.row.pending_settlement, revived.row));
+    return { kind: 'replayed', orgId: revived.row.org_id, result };
+  } catch (error) {
+    const message = safeErrorMessage(error);
+    console.error('[AI] operator replay of a dead AI settlement failed; left pending for the sweep', {
+      reservationId, orgId: revived.row.org_id, error: message,
+    });
+    try {
+      await recordPendingSettlementReplayFailure(reservationId, message);
+    } catch (recordError) {
+      captureException(new Error(`dead settlement replay failure not recorded: ${safeErrorMessage(recordError)}`));
+    }
+    return { kind: 'failed', error: message };
+  }
 }
 
 /**

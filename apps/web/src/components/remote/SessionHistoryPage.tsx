@@ -9,10 +9,36 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
+import { endReasonLabelKey } from './sessionEndReason';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type SessionHistoryPageProps = {
   limit?: number;
 };
+
+/** The recording link, shown only while the server previews session_recording. `href` is already sanitised. */
+function RecordingSection({ href }: { href: string }) {
+  const { t } = useTranslation('remote');
+  return (
+    <FeatureGate feature="session_recording">
+      <div>
+        <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+          {t('sessionHistoryPage.sections.recording')}{' '}
+          <MaturityBadge feature="session_recording" />
+        </h4>
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('sessionHistoryPage.viewRecording')}
+        </a>
+      </div>
+    </FeatureGate>
+  );
+}
 
 export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
   const { t } = useTranslation('remote');
@@ -54,13 +80,14 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
       }
 
       // Create CSV content
-      const csvHeaders = ['ID', 'Device', 'User', 'Type', 'Status', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred'];
+      const csvHeaders = ['ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred'];
       const rows = sessions.map((s: RemoteSession) => [
         s.id,
         s.deviceHostname,
         s.userName,
         s.type,
         s.status,
+        s.endReason ?? '',
         s.startedAt || s.createdAt,
         s.endedAt || '',
         s.durationSeconds || '',
@@ -161,6 +188,11 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                     <dt className="text-sm text-muted-foreground">{t('common:labels.status')}</dt>
                     <dd className="text-sm capitalize">
                       {selectedSession.status}
+                      {endReasonLabelKey(selectedSession.endReason) && (
+                        <span className="ml-2 normal-case text-xs text-muted-foreground" data-testid="session-detail-end-reason">
+                          {t(/* i18n-dynamic */ endReasonLabelKey(selectedSession.endReason)!)}
+                        </span>
+                      )}
                       {selectedSession.terminationPhase === 'pending' && (
                         <span className="ml-2 normal-case text-xs text-warning">
                           {t('sessionHistoryPage.teardownPending')}
@@ -172,6 +204,12 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                     <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.duration')}</dt>
                     <dd className="text-sm">{formatDuration(selectedSession.durationSeconds)}</dd>
                   </div>
+                  {selectedSession.errorMessage && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-sm text-muted-foreground">{t('sessionHistoryPage.fields.error')}</dt>
+                      <dd className="text-sm break-words" data-testid="session-detail-error">{selectedSession.errorMessage}</dd>
+                    </div>
+                  )}
                 </dl>
               </div>
 
@@ -242,22 +280,8 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                 </dl>
               </div>
 
-              {/* Recording */}
-              {safeRecordingUrl && (
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                    {t('sessionHistoryPage.sections.recording')}
-                  </h4>
-                  <a
-                    href={safeRecordingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                  >
-                    {t('sessionHistoryPage.viewRecording')}
-                  </a>
-                </div>
-              )}
+              {/* Recording: a hidden feature (session_recording) */}
+              {safeRecordingUrl && <RecordingSection href={safeRecordingUrl} />}
             </div>
 
             <div className="flex justify-end gap-3 border-t p-4">

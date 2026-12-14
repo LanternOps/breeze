@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -13,15 +12,16 @@ import (
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 const (
 	maxDesktopDisplayIndex  = 16
-	maxDesktopCoordinateAbs = 100000
-	maxDesktopScrollDelta   = 120
-	maxDesktopKeyBytes      = 64
+	maxDesktopCoordinateAbs = desktop.MaxInputCoordinateAbs
+	maxDesktopScrollDelta   = desktop.MaxInputScrollDelta
+	maxDesktopKeyBytes      = desktop.MaxInputKeyBytes
 	maxDesktopModifierBytes = 16
-	maxDesktopModifiers     = 8
+	maxDesktopModifiers     = desktop.MaxInputModifiers
 
 	// Cap for the caller-supplied idle timeout in the direct-mode (map-payload)
 	// decoder. Same maximum as the IPC path (userhelper), but note the
@@ -278,12 +278,21 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 	if consentGated {
 		consent = h.runConsentGate(sessionID, prompt, targetSession)
 		if !consent.proceed {
+			// A newer start admitted while this prompt was up owns the
+			// session now. Report this start as superseded, not denied: a
+			// consent_denied marker would finalize the session the newer
+			// start is about to serve, and the target and leases are its.
+			if ok, reason := h.desktopStartFence.stillCurrent(sessionID, fenceInput); !ok && reason == desktopFenceReasonSuperseded {
+				log.Warn("dropping the consent verdict of a start superseded while its prompt was up",
+					"sessionId", sessionID, "commandId", cmd.ID, "reason", consent.reason, "outcome", consent.outcome)
+				return tools.NewErrorResult(streamStartOvertakenError(reason), time.Since(start).Milliseconds())
+			}
 			log.Info("remote session denied by consent gate",
 				"sessionId", sessionID, "reason", consent.reason, "outcome", consent.outcome)
 			// The session never started — no disconnect event will ever arrive
-			// to release this via handleConsentSessionEnd, so clear it here.
-			h.releaseDesktopLeases(sessionID)
-			h.takeDesktopTarget(sessionID)
+			// to release this via handleConsentSessionEnd, so clear it here
+			// (unless a newer start for the session now owns it).
+			h.releaseFailedDesktopStart(sessionID, fenceInput)
 			if consent.detail == consentDetailSessionEnded {
 				// A stop withdrew the prompt: report it as the stop it was.
 				return tools.NewErrorResult(desktopStartTombstonedError(), time.Since(start).Milliseconds())
@@ -304,22 +313,33 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 	}
 
-	// Name the viewer for the Quick Support indicator only now that this
-	// start has passed the consent gate and is still the session's current
-	// start, as the WebSocket path does: a denied or superseded start never
-	// renames the indicator of a viewing already on screen.
-	if ok, _ := h.desktopStartFence.stillCurrent(sessionID, fenceInput); ok {
-		h.noteSupportViewer(prompt)
+	// Consent, helper leases and the resync all take time. A stop or a newer
+	// start that landed meanwhile wins: refuse here, before capture is
+	// created, as the WebSocket fallback path does (#8955). Only then name the
+	// viewer for the Quick Support indicator, so a denied or superseded start
+	// never renames the indicator of a viewing already on screen.
+	if ok, reason := h.desktopStartFence.stillCurrent(sessionID, fenceInput); !ok {
+		log.Warn("refusing start_desktop: the session moved on while the start was in flight",
+			"sessionId", sessionID, "commandId", cmd.ID, "reason", string(reason))
+		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		return tools.NewErrorResult(streamStartOvertakenError(reason), time.Since(start).Milliseconds())
 	}
+	h.noteSupportViewer(prompt)
 
 	// Route through IPC helper when running headless (no display access).
 	// ScreenCaptureKit requires a GUI session (Aqua) — root daemons on macOS
 	// cannot capture the screen directly even with TCC permission.
-	// Linux is excluded: there is no IPC helper on Linux in Phase 1, so a booted-
-	// headless Linux box must take the direct path (the X11 capturer resolves the
-	// display itself). Never gate Linux on the latched-at-boot headless flag.
-	if (h.isService || h.isHeadless) && h.sessionBroker != nil && runtime.GOOS != "linux" {
-		result := h.startDesktopViaHelper(sessionID, offer, iceServers, displayIndex, policy, cmd.Payload)
+	// Linux is excluded: an X11 session, and every start with
+	// desktop_wayland_helper off, takes the direct path (the X11 capturer
+	// resolves the display itself). Never gate Linux on the latched-at-boot
+	// headless flag. Only a Wayland seat session with the flag on and the
+	// helper manager running goes to its per-session desktop helper (#12117).
+	linuxRoute := linuxDesktopRouteDecision{kind: routeDirectX11}
+	if linuxDesktopRouteHostOS == "linux" {
+		linuxRoute = h.linuxDesktopRouteForStart()
+	}
+	if ((h.isService || h.isHeadless) && h.sessionBroker != nil && linuxDesktopRouteHostOS != "linux") || linuxRoute.kind == routeHelper {
+		result := h.startDesktopViaHelperFor(sessionID, offer, iceServers, displayIndex, policy, cmd.Payload, linuxRoute.logindSessionID)
 		// A start is admitted long before it streams: consent, helper spawn
 		// and capture setup all happen after the fence decision, and a stop
 		// arriving inside that window finds nothing to stop. Re-check the
@@ -346,8 +366,7 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 			// will come to release the target or the leases. Clear both now.
 			// startDesktopOnDemand already did this for the on-demand path;
 			// both are idempotent, and this covers every other failure exit.
-			h.releaseDesktopLeases(sessionID)
-			h.takeDesktopTarget(sessionID)
+			h.releaseFailedDesktopStart(sessionID, fenceInput)
 		}
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result
@@ -357,12 +376,15 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 	// broker (h.sessionBroker == nil) no helper can show the prompt, so the
 	// gate above proceeded only if nobody is signed in and the policy allows
 	// it — the console user is never skipped here.
-	answer, err := h.desktopMgr.StartSession(sessionID, offer, iceServers, displayIndex, policy)
+	directStart := h.desktopMgr.StartSession
+	if h.desktopDirectStart != nil {
+		directStart = h.desktopDirectStart
+	}
+	answer, err := directStart(sessionID, offer, iceServers, displayIndex, policy)
 	if err != nil {
 		// Direct start failed — same reasoning as the helper-start-failed case
 		// above: nothing will disconnect to release the target.
-		h.releaseDesktopLeases(sessionID)
-		h.takeDesktopTarget(sessionID)
+		h.releaseFailedDesktopStart(sessionID, fenceInput)
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
 	}
 	// Same post-start tombstone re-check as the helper path above.
@@ -386,6 +408,9 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 	if prompt != nil {
 		h.afterDesktopStart(sessionID, prompt, targetSession)
 	}
+	// The answer is about to leave; candidates gathered after it trickle to
+	// the API from here on (#9182).
+	h.beginDirectICETrickle(sessionID, fenceInput)
 	return directStartResult(sessionID, answer, prompt, consent, time.Since(start).Milliseconds())
 }
 
@@ -406,6 +431,11 @@ func (h *Heartbeat) admitDesktopStartAtFence(sessionID string, cmd Command, star
 		return fenceInput, &r
 	}
 	fenceInput.CommandID = cmd.ID
+	// Announce this start before deciding it, so a concurrent older start for
+	// the same session that is still deciding (parked on its resync) loses to
+	// it rather than racing it to capture (#8955).
+	release := h.desktopStartFence.beginAdmission(sessionID, fenceInput)
+	defer release()
 	decision := h.desktopStartFence.admitStart(sessionID, fenceInput)
 	if decision.NeedsSync {
 		// The fence has no in-process record of this session — fresh install,
@@ -438,6 +468,26 @@ func (h *Heartbeat) admitDesktopStartAtFence(sessionID string, cmd Command, star
 		return fenceInput, &r
 	}
 	return fenceInput, nil
+}
+
+// releaseFailedDesktopStart releases the per-session target and helper leases
+// a start_desktop took, after that start failed or was refused before it
+// produced a live session.
+//
+// Both are keyed by the desktop session id alone, which a newer start for the
+// same session shares. When this start has been superseded, that newer start
+// has already been admitted and owns them — releasing here would pull the
+// lease out from under it and leave it streaming unleased (#8955). It then
+// releases them itself on its own failure path, or keeps them for its live
+// session. A terminal session has no newer owner, so it releases as before.
+func (h *Heartbeat) releaseFailedDesktopStart(sessionID string, fenceInput desktopStartFenceInput) {
+	if ok, reason := h.desktopStartFence.stillCurrent(sessionID, fenceInput); !ok && reason == desktopFenceReasonSuperseded {
+		log.Info("leaving the desktop target and leases to the newer start for this session",
+			"sessionId", sessionID, "generation", fenceInput.Generation)
+		return
+	}
+	h.releaseDesktopLeases(sessionID)
+	h.takeDesktopTarget(sessionID)
 }
 
 // directStartResult builds the direct-mode start result. In consent mode it
@@ -476,6 +526,9 @@ func parseDesktopSessionPolicy(payload map[string]any) desktop.SessionPolicy {
 	// decoder (ipc.DesktopStartRequest.ResolveSessionPolicy) can't drift on
 	// what "default" means (permissive clipboard, no lifetime limits).
 	policy := desktop.DefaultSessionPolicy()
+	if v, ok := payload["relayOnly"].(bool); ok {
+		policy.RelayOnly = v
+	}
 	if cb, ok := payload["clipboard"].(map[string]any); ok {
 		if v, ok := cb["hostToViewer"].(bool); ok {
 			policy.ClipboardHostToViewer = v
@@ -523,23 +576,31 @@ func parseRevocationLease(payload map[string]any) *desktop.RevocationLease {
 	if !ok {
 		return nil
 	}
-	var wire ipc.RevocationLease
+	var wireLease ipc.RevocationLease
 	if v, ok := raw["token"].(string); ok {
-		wire.Token = v
+		wireLease.Token = v
 	}
 	if v, ok := raw["expiresAt"].(float64); ok {
-		wire.ExpiresAtUnixMs = int64(v)
+		wireLease.ExpiresAtUnixMs = int64(v)
 	}
 	if v, ok := raw["hardDeadline"].(float64); ok {
-		wire.HardDeadlineUnixMs = int64(v)
+		wireLease.HardDeadlineUnixMs = int64(v)
+	}
+	// The clock-independent form (#11840); absent from an older API, which
+	// leaves the absolute fields above in charge.
+	if v, ok := raw["expiresInMs"].(float64); ok {
+		wireLease.ExpiresInMs = wire.JSONMillis(v)
+	}
+	if v, ok := raw["hardDeadlineInMs"].(float64); ok {
+		wireLease.HardDeadlineInMs = wire.JSONMillis(v)
 	}
 	if v, ok := raw["renewEverySec"].(float64); ok {
-		wire.RenewEverySec = int64(v)
+		wireLease.RenewEverySec = int64(v)
 	}
 	if v, ok := raw["graceSec"].(float64); ok {
-		wire.GraceSec = int64(v)
+		wireLease.GraceSec = int64(v)
 	}
-	lease, err := desktop.NormalizeRevocationLease(&wire)
+	lease, err := desktop.NormalizeRevocationLease(&wireLease)
 	if err != nil {
 		log.Warn("dropping unusable revocationLease block from start_desktop", "error", err.Error())
 		return nil
@@ -639,7 +700,7 @@ func handleListSessions(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 	}
 
-	items := sessionbroker.BuildSessionInfoItems(detected, helperByWinSession)
+	items := sessionbroker.BuildSessionInfoItems(detected, helperByWinSession, sessionbroker.SignInConsoleSessionID())
 
 	return tools.NewSuccessResult(map[string]any{
 		"sessions": items,
@@ -966,7 +1027,7 @@ func requireValidatedDesktopSessionID(payload map[string]any) (string, *tools.Co
 }
 
 func validateDesktopSessionID(sessionID string) error {
-	if !desktopSessionIDPattern.MatchString(sessionID) {
+	if !desktopSessionIDPattern().MatchString(sessionID) {
 		return fmt.Errorf("invalid sessionId")
 	}
 	return nil

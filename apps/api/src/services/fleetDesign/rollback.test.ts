@@ -26,12 +26,16 @@ vi.mock('../deviceFunction', () => deviceFunctionMock);
 
 const groupMembershipMock = vi.hoisted(() => ({
   addManualGroupMemberships: vi.fn(async () => ({ added: [], skipped: 0 })),
+  removeManualGroupMemberships: vi.fn(async () => ({ removed: [], notMember: [] })),
   validateManualMembershipDevices: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock('../groupMembership', () => groupMembershipMock);
 
 const partnerWideMock = vi.hoisted(() => ({ canManagePartnerWidePolicies: vi.fn(() => false) }));
 vi.mock('../partnerWideAccess', () => partnerWideMock);
+
+const groupReevalMock = vi.hoisted(() => ({ requestDeviceGroupReevaluationAfterCommit: vi.fn() }));
+vi.mock('../../jobs/deviceGroupJobs', () => groupReevalMock);
 
 const peripheralJobsMock = vi.hoisted(() => ({ schedulePeripheralPolicyDevice: vi.fn(async () => undefined) }));
 vi.mock('../../jobs/peripheralJobs', () => peripheralJobsMock);
@@ -65,6 +69,8 @@ function updateSeed(table: unknown, rows: Row[]) {
   dbHolder.updateQueues.set(table, q);
 }
 vi.mock('../../db', () => ({
+  hasDbAccessContext: () => false,
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
   db: {
     select: (_proj?: unknown) => ({
       from: (table: unknown) => {
@@ -94,6 +100,8 @@ vi.mock('../../db', () => ({
   },
 }));
 
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { rollbackFleetDesign } from './rollback';
 import { snapshotLinks } from './apply';
 import { FleetDesignApplyError } from './preview';
@@ -173,7 +181,7 @@ describe('rollbackFleetDesign — reverse order', () => {
   // matches" comparison (fixed; see that test's comment) and is kept
   // separate rather than folded in here.
   it('processes rows in reverse step order, continuing past a retired source refusal', async () => {
-    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'discovered' } });
+    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'discovered' }, createdRefs: { deviceRole: 'server' } });
     const retiredRow = row({ id: 'retired-1', itemRef: 'retired:0', itemKind: 'retired', step: 2, createdRefs: { policyId: 'p2', linkId: 'link-retired' }, beforeImage: { inlineSettings: { watches: [{ name: 'Spooler', enabled: true }] } } });
     const functionRow = row({ id: 'function-1', itemRef: 'functions:printer_server', itemKind: 'function', step: 1, createdRefs: { groupId: 'g-missing' }, beforeImage: { memberships: [], priorAssessmentIdByDevice: {} } });
 
@@ -215,6 +223,44 @@ describe('rollbackFleetDesign — policy row', () => {
 
     expect(result.refused).toEqual([{ itemRef: 'policy:file_server', reason: 'modified_since_apply' }]);
     expect(result.rolledBack).toEqual([]);
+    expect(configPolicyMock.updateConfigPolicy).not.toHaveBeenCalled();
+    expect(ledgerMock.markRolledBack).not.toHaveBeenCalled();
+  });
+
+  it('refuses with modified_since_apply when a Privileged Access link was added after apply, before any write', async () => {
+    // Apply never writes a pam link, and the snapshot compares monitoring links
+    // only. Rolling back would unassign and archive the policy, handing its
+    // devices to another policy's PAM settings: someone owns it now.
+    const policyRow = row({ id: 'policy-1', itemRef: 'policy:file_server', itemKind: 'policy', step: 3, createdRefs: { policyId: 'p1', groupId: 'g1', assignmentId: 'assign-1', linksSnapshot: snapshotLinks(links) } });
+    ledgerMock.loadLedger.mockResolvedValue([policyRow]);
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    configPolicyMock.listFeatureLinks.mockResolvedValue([
+      ...links,
+      { id: 'link-pam', featureType: 'pam', featurePolicyId: null, inlineSettings: { uacInterceptionEnabled: false } },
+    ]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.refused).toEqual([{ itemRef: 'policy:file_server', reason: 'modified_since_apply' }]);
+    expect(configPolicyMock.updateConfigPolicy).not.toHaveBeenCalled();
+    expect(ledgerMock.markRolledBack).not.toHaveBeenCalled();
+  });
+
+  it.each(['automation', 'compliance', 'patch'])('refuses with modified_since_apply when a %s link was added after apply, before any write', async (featureType) => {
+    // Apply writes monitoring links only; a script-bearing link added since
+    // means the policy is someone's now, and unassigning it would hand its
+    // devices to another policy's scripts.
+    const policyRow = row({ id: 'policy-1', itemRef: 'policy:file_server', itemKind: 'policy', step: 3, createdRefs: { policyId: 'p1', groupId: 'g1', assignmentId: 'assign-1', linksSnapshot: snapshotLinks(links) } });
+    ledgerMock.loadLedger.mockResolvedValue([policyRow]);
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    configPolicyMock.listFeatureLinks.mockResolvedValue([
+      ...links,
+      { id: 'link-added', featureType, featurePolicyId: null, inlineSettings: {} },
+    ]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.refused).toEqual([{ itemRef: 'policy:file_server', reason: 'modified_since_apply' }]);
     expect(configPolicyMock.updateConfigPolicy).not.toHaveBeenCalled();
     expect(ledgerMock.markRolledBack).not.toHaveBeenCalled();
   });
@@ -483,7 +529,7 @@ describe('rollbackFleetDesign — function row (group + assessments)', () => {
 
     expect(deviceFunctionMock.restoreDeviceFunction).toHaveBeenCalledWith({ deviceId: 'd1', orgId: ORG, assessmentId: 'prior-1', userId: USER });
     expect(deviceFunctionMock.restoreDeviceFunction).toHaveBeenCalledWith({ deviceId: 'd2', orgId: ORG, assessmentId: null, userId: USER });
-    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', ORG);
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set() });
     expect(result.rolledBack).toEqual(['functions:file_server']);
   });
 
@@ -516,16 +562,142 @@ describe('rollbackFleetDesign — function row (group + assessments)', () => {
 
     const result = await rollbackFleetDesign(makeAuth(), RUN);
 
-    expect(dbHolder.deletes).toContainEqual({ table: deviceGroupMemberships, where: expect.anything() });
+    // Removed through the shared manual writer (export lock before the rows).
+    expect(groupMembershipMock.removeManualGroupMemberships).toHaveBeenCalledWith({ groupId: 'g1', deviceIds: ['d1'] });
     expect(groupMembershipMock.addManualGroupMemberships).toHaveBeenCalledWith({ groupId: 'g1', orgId: ORG, deviceIds: ['d3'] });
     expect(deviceGroupDeleteMock.deleteDeviceGroup).not.toHaveBeenCalled();
     expect(result.rolledBack).toEqual(['functions:file_server']);
   });
 });
 
+describe('rollbackFleetDesign — a created group another policy now targets', () => {
+  const links = [{ id: 'link-m', featureType: 'monitors', featurePolicyId: null, inlineSettings: { inheritance: 'cumulative', items: [] } }];
+  const policyRow = () => row({ id: 'policy-1', itemRef: 'policy:file_server', itemKind: 'policy', step: 3, createdRefs: { policyId: 'p1', groupId: 'g1', assignmentId: 'assign-1', linksSnapshot: snapshotLinks(links) } });
+  const functionRow = () => row({
+    id: 'function-1', itemRef: 'functions:file_server', itemKind: 'function', step: 1,
+    createdRefs: { groupId: 'g1', groupCreated: true, assessmentIds: ['assess-1'], membershipSnapshot: ['d1'] },
+    beforeImage: { memberships: [], priorAssessmentIdByDevice: { d1: 'prior-1' } },
+  });
+
+  beforeEach(() => {
+    configPolicyMock.listFeatureLinks.mockResolvedValue(links);
+    configPolicyMock.updateConfigPolicy.mockResolvedValue({ id: 'p1', status: 'archived' });
+    deviceGroupDeleteMock.deleteDeviceGroup.mockResolvedValue({ group: { id: 'g1', name: 'x', orgId: ORG }, affectedDeviceIds: ['d1'] });
+  });
+
+  it('refuses with modified_since_apply when a policy the design did not create is assigned to the group, before any write', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow(), functionRow()]);
+    // policy row: its own assignment only, so it rolls back
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    // function row: a policy someone assigned to the group since apply
+    selectSeed(configPolicyAssignments, [{ id: 'assign-other', configPolicyId: 'p-other', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(deviceFunctionAssessments, [{ id: 'assess-1', deviceId: 'd1' }]);
+    selectSeed(deviceGroups, [{ id: 'g1', siteId: null }]);
+    selectSeed(deviceGroupMemberships, [{ deviceId: 'd1' }]); // membership unchanged
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.rolledBack).toEqual(['policy:file_server']);
+    expect(result.refused).toEqual([{ itemRef: 'functions:file_server', reason: 'modified_since_apply' }]);
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).not.toHaveBeenCalled();
+    expect(deviceFunctionMock.restoreDeviceFunction).not.toHaveBeenCalled();
+    expect(ledgerMock.markRolledBack).not.toHaveBeenCalledWith(['function-1'], ORG, USER);
+  });
+
+  it('still removes a created group that carries only the design\'s own assignment', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow(), functionRow()]);
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(deviceFunctionAssessments, [{ id: 'assess-1', deviceId: 'd1' }]);
+    selectSeed(deviceGroups, [{ id: 'g1', siteId: null }]);
+    selectSeed(deviceGroupMemberships, [{ deviceId: 'd1' }]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.refused).toEqual([]);
+    expect(result.rolledBack).toEqual(['policy:file_server', 'functions:file_server']);
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']) });
+  });
+
+  it('hands the group back when a policy is assigned to it after the early check: the delete itself refuses', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow(), functionRow()]);
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    // The early check sees only the design's own assignment...
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(deviceFunctionAssessments, [{ id: 'assess-1', deviceId: 'd1' }]);
+    selectSeed(deviceGroups, [{ id: 'g1', siteId: null }]);
+    selectSeed(deviceGroupMemberships, [{ deviceId: 'd1' }]);
+    // ...and another admin's assignment commits before the delete runs.
+    deviceGroupDeleteMock.deleteDeviceGroup.mockRejectedValue(
+      new DeviceGroupDeleteError('HAS_OTHER_ASSIGNMENTS', 'Group carries assignments of other policies'),
+    );
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']) });
+    expect(result.rolledBack).toEqual(['policy:file_server']);
+    expect(result.refused).toEqual([{ itemRef: 'functions:file_server', reason: 'modified_since_apply' }]);
+    expect(ledgerMock.markRolledBack).not.toHaveBeenCalledWith(['function-1'], ORG, USER);
+  });
+
+  it('treats the design\'s policy as someone else\'s once an earlier rollback handed it back, and refuses', async () => {
+    // An earlier rollback archived the policy and refused the group (another member then);
+    // since then the policy was assigned to the group again.
+    ledgerMock.loadLedger.mockResolvedValue([{ ...policyRow(), status: 'rolled_back' }, functionRow()]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-again', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(deviceFunctionAssessments, [{ id: 'assess-1', deviceId: 'd1' }]);
+    selectSeed(deviceGroups, [{ id: 'g1', siteId: null }]);
+    selectSeed(deviceGroupMemberships, [{ deviceId: 'd1' }]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result).toEqual({ rolledBack: [], refused: [{ itemRef: 'functions:file_server', reason: 'modified_since_apply' }] });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).not.toHaveBeenCalled();
+    expect(deviceFunctionMock.restoreDeviceFunction).not.toHaveBeenCalled();
+  });
+
+  it('the honest rollback of an untouched design archives its policy and deletes its group', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow(), functionRow()]);
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', configPolicyId: 'p1', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(configPolicyAssignments, []); // the policy row removed its own assignment
+    selectSeed(deviceFunctionAssessments, [{ id: 'assess-1', deviceId: 'd1' }]);
+    selectSeed(deviceGroups, [{ id: 'g1', siteId: null }]);
+    selectSeed(deviceGroupMemberships, [{ deviceId: 'd1' }]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result).toEqual({ rolledBack: ['policy:file_server', 'functions:file_server'], refused: [] });
+    expect(configPolicyMock.updateConfigPolicy).toHaveBeenCalledWith('p1', { status: 'archived' }, expect.anything());
+    expect(deviceFunctionMock.restoreDeviceFunction).toHaveBeenCalledWith({ deviceId: 'd1', orgId: ORG, assessmentId: 'prior-1', userId: USER });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']) });
+  });
+
+  it('a reused group keeps its other policies and still has the apply\'s membership undone', async () => {
+    const reused = row({
+      id: 'function-1', itemRef: 'functions:file_server', itemKind: 'function', step: 1,
+      createdRefs: { groupId: 'g1', groupCreated: false, assessmentIds: [], membershipSnapshot: ['d1', 'd2'] },
+      beforeImage: { memberships: ['d2'], priorAssessmentIdByDevice: {} },
+    });
+    ledgerMock.loadLedger.mockResolvedValue([reused]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-other', configPolicyId: 'p-other', level: 'device_group', targetId: 'g1' }]);
+    selectSeed(deviceGroups, [{ id: 'g1', siteId: null }]);
+    selectSeed(deviceGroupMemberships, [{ deviceId: 'd1' }, { deviceId: 'd2' }]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.rolledBack).toEqual(['functions:file_server']);
+    expect(groupMembershipMock.removeManualGroupMemberships).toHaveBeenCalledWith({ groupId: 'g1', deviceIds: ['d1'] });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).not.toHaveBeenCalled();
+  });
+});
+
 describe('rollbackFleetDesign — role correction', () => {
   it('restores the before-image only while the device is still deviceRoleSource=ai', async () => {
-    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'discovered' } });
+    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'discovered' }, createdRefs: { deviceRole: 'server' } });
     ledgerMock.loadLedger.mockResolvedValue([roleRow]);
     updateSeed(devices, [{ id: 'd9' }]); // simulates the WHERE deviceRoleSource='ai' matching
 
@@ -533,16 +705,109 @@ describe('rollbackFleetDesign — role correction', () => {
 
     expect(dbHolder.updates[0]!.set).toMatchObject({ deviceRole: 'workstation', deviceRoleSource: 'discovered' });
     expect(result.rolledBack).toEqual(['roleCorrections:d9']);
+    expect(groupReevalMock.requestDeviceGroupReevaluationAfterCommit).toHaveBeenCalledWith(expect.objectContaining({
+      deviceId: 'd9', orgId: ORG, eventType: 'device.updated', changedFields: ['deviceRole'], reason: 'fleet_design_rollback',
+    }));
   });
 
   it('refuses when the device role source has moved on (no longer ai — e.g. a manual edit)', async () => {
-    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'discovered' } });
+    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'discovered' }, createdRefs: { deviceRole: 'server' } });
     ledgerMock.loadLedger.mockResolvedValue([roleRow]);
     updateSeed(devices, []); // WHERE deviceRoleSource='ai' matched nothing
 
     const result = await rollbackFleetDesign(makeAuth(), RUN);
 
     expect(result.refused).toEqual([{ itemRef: 'roleCorrections:d9', reason: 'modified_since_apply' }]);
+    expect(groupReevalMock.requestDeviceGroupReevaluationAfterCommit).not.toHaveBeenCalled();
+  });
+
+  // W16 PR B (#6786, T9). A later design also writes source 'ai', so the source
+  // alone cannot tell this design's role from the next one's.
+  describe('leaves a later AI correction alone', () => {
+    const whereOf = () => new PgDialect().sqlToQuery(dbHolder.updates[0]!.where as SQL);
+    const before = { deviceRole: 'workstation', deviceRoleSource: 'discovered' };
+
+    it('restores only while the device still holds the role this design applied', async () => {
+      ledgerMock.loadLedger.mockResolvedValue([row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: before, createdRefs: { deviceRole: 'server' } })]);
+      updateSeed(devices, [{ id: 'd9' }]);
+
+      await rollbackFleetDesign(makeAuth(), RUN);
+
+      expect(whereOf().sql).toContain('"device_role" = ');
+      expect(whereOf().params).toContain('server');
+    });
+
+    it('refuses when the role has moved on', async () => {
+      ledgerMock.loadLedger.mockResolvedValue([row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: before, createdRefs: { deviceRole: 'server' } })]);
+      updateSeed(devices, []);
+
+      const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+      expect(result.refused).toEqual([{ itemRef: 'roleCorrections:d9', reason: 'modified_since_apply' }]);
+    });
+
+    it('with neither the ref nor a proposal it refuses, and writes nothing', async () => {
+      ledgerMock.loadLedger.mockResolvedValue([row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: before })]);
+      const result = await rollbackFleetDesign(makeAuth(), RUN);
+      expect(result.refused).toEqual([{ itemRef: 'roleCorrections:d9', reason: 'modified_since_apply' }]);
+      expect(dbHolder.updates).toEqual([]);
+    });
+
+    it("a row written before the ref existed falls back to the design's own proposal", async () => {
+      ledgerMock.lockReportRun.mockResolvedValue({
+        ...lockedOk(),
+        outcome: { sections: { unsure: { roleCorrections: [{ deviceId: 'd9', proposedRole: 'printer' }] } } },
+      });
+      ledgerMock.loadLedger.mockResolvedValue([row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: before })]);
+      updateSeed(devices, [{ id: 'd9' }]);
+
+      await rollbackFleetDesign(makeAuth(), RUN);
+
+      expect(whereOf().params).toContain('printer');
+    });
+  });
+});
+
+describe('rollbackFleetDesign — a policy someone else assigned (W16 PR B, #6786)', () => {
+  const links = [{ id: 'link-m', featureType: 'monitors', featurePolicyId: null, inlineSettings: { inheritance: 'cumulative', items: [] } }];
+  const policyRow = (refs: Record<string, unknown> = {}) => row({ id: 'policy-1', itemRef: 'policy:file_server', itemKind: 'policy', step: 3, createdRefs: { policyId: 'p1', groupId: 'g1', assignmentId: 'assign-1', linksSnapshot: snapshotLinks(links), ...refs } });
+
+  beforeEach(() => {
+    selectSeed(configurationPolicies, [{ id: 'p1', orgId: ORG, status: 'active' }]);
+    configPolicyMock.listFeatureLinks.mockResolvedValue(links);
+    configPolicyMock.updateConfigPolicy.mockResolvedValue({ id: 'p1', status: 'archived' });
+  });
+
+  it('refuses when an assignment this design did not create appeared', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow()]);
+    selectSeed(configPolicyAssignments, [
+      { id: 'assign-1', level: 'device_group', targetId: 'g1' },
+      { id: 'assign-2', level: 'site', targetId: 's1' },
+    ]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.refused).toEqual([{ itemRef: 'policy:file_server', reason: 'modified_since_apply' }]);
+    expect(dbHolder.deletes).toEqual([]);
+    expect(configPolicyMock.updateConfigPolicy).not.toHaveBeenCalled();
+  });
+
+  it('rolls back when only its own assignment is there', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow()]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-1', level: 'device_group', targetId: 'g1' }]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.rolledBack).toEqual(['policy:file_server']);
+  });
+
+  it('a row with no assignment id is matched by its group', async () => {
+    ledgerMock.loadLedger.mockResolvedValue([policyRow({ assignmentId: undefined })]);
+    selectSeed(configPolicyAssignments, [{ id: 'assign-9', level: 'device_group', targetId: 'g1' }]);
+
+    const result = await rollbackFleetDesign(makeAuth(), RUN);
+
+    expect(result.rolledBack).toEqual(['policy:file_server']);
   });
 });
 
@@ -608,7 +873,7 @@ describe('rollbackFleetDesign — script row (W04)', () => {
   });
 
   it('rolls the script row back after step 5 and before step 1', async () => {
-    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'auto' } });
+    const roleRow = row({ id: 'role-1', itemRef: 'roleCorrections:d9', itemKind: 'role_correction', step: 5, beforeImage: { deviceRole: 'workstation', deviceRoleSource: 'auto' }, createdRefs: { deviceRole: 'server' } });
     const functionRow = row({ id: 'function-1', itemRef: 'functions:x', itemKind: 'function', step: 1, createdRefs: { groupId: 'g-missing' }, beforeImage: { memberships: [], priorAssessmentIdByDevice: {} } });
     ledgerMock.loadLedger.mockResolvedValue([functionRow, scriptRow(), roleRow]);
     updateSeed(devices, [{ id: 'd9' }]);

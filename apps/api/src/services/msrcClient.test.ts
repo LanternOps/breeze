@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseCvrf } from './msrcClient';
+import { fetchCvrf, listUpdateMonths, parseCvrf, severityFromCvss } from './msrcClient';
 import sample from './__fixtures__/msrc-sample.json';
 
 describe('parseCvrf', () => {
@@ -20,9 +20,14 @@ describe('parseCvrf', () => {
   it('derives a CVSS-bucket severity when score present', () => {
     const record = parseCvrf(sample).records.find((item) => item.cvssScore != null);
 
-    if (record) {
-      expect(['Critical', 'High', 'Medium', 'Low']).toContain(record.severity);
-    }
+    expect(record).toBeDefined();
+    expect(['critical', 'high', 'medium', 'low']).toContain(record?.severity);
+  });
+
+  it('severityFromCvss returns the lowercase buckets the API filters on (#11902)', () => {
+    expect([9.8, 9, 8.9, 7, 6.9, 4, 3.9, 0.1, 0, null].map(severityFromCvss)).toEqual([
+      'critical', 'critical', 'high', 'high', 'medium', 'medium', 'low', 'low', null, null,
+    ]);
   });
 
   describe('malformed CVE ids (#2261)', () => {
@@ -101,5 +106,63 @@ describe('parseCvrf', () => {
 
       expect(() => parseCvrf(allMalformed)).toThrow(/probable upstream feed format change/);
     });
+  });
+});
+
+describe('MSRC fetches are bounded in time and size', () => {
+  const CAP = 64 * 1024 * 1024;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(response: () => Response) {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => response());
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  // A body of `padding` bytes of JSON whitespace and then `tail`, produced lazily so a reader that stops early
+  // never builds it.
+  function paddedBody(padding: number, tail: string): ReadableStream<Uint8Array> {
+    const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+    let sent = 0;
+    let done = false;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent < padding) {
+          const n = Math.min(chunk.length, padding - sent);
+          sent += n;
+          controller.enqueue(n === chunk.length ? chunk : chunk.subarray(0, n));
+        } else if (!done) {
+          done = true;
+          controller.enqueue(new TextEncoder().encode(tail));
+        } else {
+          controller.close();
+        }
+      },
+    });
+  }
+
+  it('reads a CVRF document within the limits', async () => {
+    const fetchMock = stubFetch(() => new Response(JSON.stringify(sample), { status: 200 }));
+    await expect(fetchCvrf('2024-Jan')).resolves.toEqual(sample);
+    expect(fetchMock.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('passes an abort signal to the update list request', async () => {
+    const fetchMock = stubFetch(() => new Response(JSON.stringify({ value: [{ ID: '2024-Jan' }] }), { status: 200 }));
+    await expect(listUpdateMonths()).resolves.toEqual(['2024-Jan']);
+    expect(fetchMock.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('refuses a CVRF response that declares more bytes than the cap', async () => {
+    stubFetch(() => new Response('{}', { status: 200, headers: { 'content-length': String(CAP + 1) } }));
+    await expect(fetchCvrf('2024-Jan')).rejects.toThrow(/too large/i);
+  });
+
+  it('stops reading a CVRF response once it passes the cap', async () => {
+    stubFetch(() => new Response(paddedBody(CAP + 1, '{}'), { status: 200 }));
+    await expect(fetchCvrf('2024-Jan')).rejects.toThrow(/too large/i);
   });
 });

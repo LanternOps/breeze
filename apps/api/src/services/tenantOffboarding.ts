@@ -5,14 +5,14 @@ import {
   devices,
   organizations,
   partners,
-  partnerUsers,
-  roles,
   users,
 } from '../db/schema';
+import { listActivePartnerAdmins } from './partnerAdminRecipients';
 import { ANONYMOUS_ACTOR_ID, requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import { captureException } from './sentry';
 import {
   disconnectLiveAgentSocketsForOrgIds,
+  liftSupersededTenantSuspensionsForDrain,
   prepareAgentDrainForOrgIds,
   revokeOrganizationTenantAccess,
   revokePartnerTenantAccess,
@@ -31,13 +31,25 @@ import { UNINSTALL_REASON_TENANT_OFFBOARDING } from './deviceUninstallDrain';
 import { isReusableState } from './bullmqUtils';
 import { envInt } from '../utils/envInt';
 import { enqueueTenantErasure } from '../jobs/tenantErasure';
+import { clearLapsedOrgJobRequestConfirmations, ensureSystemErasureRequest } from './orgJobRequests';
 import { getOrgMergeQueue } from '../jobs/orgMerge';
 import { MERGE_PRIOR_STATUS_KEY } from './orgMerge';
+import {
+  ARCHIVE_PURGE_WARN_14_SENT_AT_KEY,
+  ARCHIVE_PURGE_WARN_1_SENT_AT_KEY,
+  ARCHIVE_PURGING_RECOVERY_ATTEMPTS_KEY,
+} from './orgSettingsInternalKeys';
+import {
+  EVIDENCE_HOLD_RELEASED_ACTION,
+  EVIDENCE_HOLD_SCOPED_ERASURE_KEY,
+  findEvidenceHold,
+  releaseEmptyEvidenceHolds,
+} from './orgEvidenceHold';
 import { getEmailService } from './email';
 import { releaseSendingDomainsForPartner } from './emailDomains/domainRelease';
 import { escapeHtml, renderLayout } from './emailLayout';
 
-import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
+import { cancelDeviceCommands } from './commandCancelPropagation';
 /**
  * Offboarding drain state (#2774).
  *
@@ -145,8 +157,8 @@ function inCallerOrSystemDbContext<T>(
  */
 const DB_NOW = sql`now()`;
 
-export const ARCHIVE_PURGE_WARN_14_SENT_AT_KEY = 'archivePurgeWarn14SentAt';
-export const ARCHIVE_PURGE_WARN_1_SENT_AT_KEY = 'archivePurgeWarn1SentAt';
+// Declared in orgSettingsInternalKeys.ts (a leaf module); re-exported here.
+export { ARCHIVE_PURGE_WARN_14_SENT_AT_KEY, ARCHIVE_PURGE_WARN_1_SENT_AT_KEY };
 export type ArchivePurgeWarningMarker =
   | typeof ARCHIVE_PURGE_WARN_14_SENT_AT_KEY
   | typeof ARCHIVE_PURGE_WARN_1_SENT_AT_KEY;
@@ -168,7 +180,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * unit test injecting rows straight past the WHERE clause can't tell a
  * 15-minute floor apart from no floor at all.
  */
-export const ARCHIVE_PURGING_RECOVERY_ATTEMPTS_KEY = 'purgingRecoveryAttempts';
+export { ARCHIVE_PURGING_RECOVERY_ATTEMPTS_KEY }; // declared in orgSettingsInternalKeys.ts (a leaf module)
 
 /**
  * How many times the backstop will re-run the erasure handoff for one `purging`
@@ -372,22 +384,19 @@ async function queueDrainUninstalls(
       return { devicesTargeted: 0, uninstallsQueued: 0, otherCommandsCancelled: 0 };
     }
 
-    const cancelled = await tx
-      .update(deviceCommands)
-      .set({
-        status: 'cancelled',
-        completedAt: new Date(),
-        result: { reason: UNINSTALL_REASON_TENANT_OFFBOARDING },
-        ...terminalPayloadErasureSet(),
-      })
-      .where(
-        and(
-          inArray(deviceCommands.deviceId, deviceIds),
-          ne(deviceCommands.type, 'self_uninstall'),
-          inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES])
-        )
-      )
-      .returning({ id: deviceCommands.id });
+    // Shared helper (#9719): UPDATE + per-type cancellation hooks, in this tx.
+    const cancelled = await cancelDeviceCommands({
+      executor: tx,
+      // A hook failure must not roll back the surrounding writes; it is
+      // isolated per command (savepoint), logged and sent to Sentry.
+      isolateFailures: true,
+            result: { reason: UNINSTALL_REASON_TENANT_OFFBOARDING },
+      where: and(
+        inArray(deviceCommands.deviceId, deviceIds),
+        ne(deviceCommands.type, 'self_uninstall'),
+        inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES])
+      )!,
+    });
 
     const existing = await tx
       .select({
@@ -446,34 +455,79 @@ async function queueDrainUninstalls(
   });
 }
 
-export async function beginOrganizationOffboarding(
+/**
+ * Offboarding entry, in two steps a caller runs around its own status write:
+ *
+ *   1. revoke{Organization,Partner}AccessForOffboarding: the credential
+ *      cutoff, on its own short system transactions (bounded lock waits,
+ *      retried whole, idempotent; see tenantLifecycle.ts). It never writes the
+ *      tenant row; the caller runs it after its status write, inside that
+ *      write's transaction, holding only the tenant row FOR NO KEY UPDATE.
+ *   2. queue{Organization,Partner}OffboardingDrain: in the caller's
+ *      transaction, the tenant row locked FOR NO KEY UPDATE and re-read; then,
+ *      only if it is still `offboarding`, the drain stamp, the lift of the
+ *      tenant suspensions the drain supersedes (#2785) and the queued
+ *      `self_uninstall` rows. It returns null, having changed nothing, when the
+ *      tenant is not offboarding (gone, merged, archived, or moved on by a
+ *      reactivation or another status write since the caller's status write).
+ *
+ * The status routes run the status write, then 1 inside that write's
+ * transaction and only when it matched a row, then 2. A revocation that fails
+ * therefore rolls the status write back, with no suspension lifted and
+ * nothing queued, and a status write that loses a race revokes, lifts and
+ * queues nothing: uninstalls queued, or suspensions lifted, on a tenant that is not
+ * offboarding would be ordinary claimable commands and live agents. The
+ * status re-check in 2 covers callers whose status write committed in an
+ * earlier transaction (the suspended-organization override) and every future
+ * caller. Callers that write the status and the drain in one transaction
+ * (archive entry) may use the composed begin{Organization,Partner}Offboarding.
+ */
+export async function revokeOrganizationAccessForOffboarding(
   orgId: string,
-  actorUserId: string | null,
-  options: OrganizationOffboardingOptions = {}
-): Promise<OffboardingEntryResult> {
-  const target = options.target ?? 'churn';
-  const purgeAt = options.purgeAt ?? null;
+  options: Pick<OrganizationOffboardingOptions, 'target'> = {}
+): Promise<TenantRevocationResult> {
   // Churn hard-revokes user/API/OAuth access immediately. Archive leaves all
   // one-way credential surfaces untouched and prepares only the agent delivery
   // channel; the offboarding status gate blocks the preserved credentials.
-  // This runs on its own short system contexts BEFORE the ambient-transaction
-  // work below: it never writes the organizations row (no lock conflict with
-  // the route's held request transaction), and its non-DB side effects
-  // (session/WS teardown, Redis) could not be transactional anyway. It is
-  // idempotent, so a rollback of the request transaction is recoverable by
-  // retrying the PATCH (or by reactivation's restore path).
-  const revocation = target === 'archive'
-    ? await prepareAgentDrainForOrgIds([orgId], { preserveEnrollmentKeys: true }).then(() => ({
+  // Its non-DB side effects (session/WS teardown, Redis) could not be
+  // transactional anyway. It is idempotent, so a caller that fails after it
+  // recovers by asking again (or by reactivation's restore path).
+  if ((options.target ?? 'churn') === 'archive') {
+    await prepareAgentDrainForOrgIds([orgId], { preserveEnrollmentKeys: true });
+    return {
       apiKeysRevoked: 0,
       userSessionsRevoked: 0,
       oauthGrantsRevoked: 0,
       oauthRefreshTokensRevoked: 0,
       agentTokensSuspended: 0,
       enrollmentKeysInvalidated: 0,
-    }))
-    : await revokeOrganizationTenantAccess(orgId, { agentChannel: 'drain' });
+    };
+  }
+  return revokeOrganizationTenantAccess(orgId, { agentChannel: 'drain' });
+}
 
+export async function queueOrganizationOffboardingDrain(
+  orgId: string,
+  actorUserId: string | null,
+  revocation: TenantRevocationResult,
+  options: OrganizationOffboardingOptions = {}
+): Promise<OffboardingEntryResult | null> {
+  const target = options.target ?? 'churn';
+  const purgeAt = options.purgeAt ?? null;
   return inCallerOrSystemDbContext({ orgId }, async () => {
+    // The tenant row first (lock order), and nothing unless it is offboarding.
+    const [row] = await db
+      .select({ status: organizations.status })
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
+      .for('no key update');
+    if (row?.status !== 'offboarding') {
+      console.warn(
+        `[tenantOffboarding] organization ${orgId} is ${row?.status ?? 'gone'}, not offboarding — no drain queued`
+      );
+      return null;
+    }
+
     // Preserve the original start on re-entry so a repeated PATCH can't
     // extend the drain window indefinitely.
     await db
@@ -486,21 +540,48 @@ export async function beginOrganizationOffboarding(
       })
       .where(and(eq(organizations.id, orgId), isNull(organizations.offboardingStartedAt)));
 
+    await liftSupersededTenantSuspensionsForDrain([orgId]);
     const queued = await queueDrainUninstalls([orgId], actorUserId);
     return { revocation, ...queued };
   });
 }
 
-export async function beginPartnerOffboarding(
-  partnerId: string,
-  actorUserId: string | null
-): Promise<OffboardingEntryResult> {
-  const revocation = await revokePartnerTenantAccess(partnerId, { agentChannel: 'drain' });
+export async function beginOrganizationOffboarding(
+  orgId: string,
+  actorUserId: string | null,
+  options: OrganizationOffboardingOptions = {}
+): Promise<OffboardingEntryResult | null> {
+  const revocation = await revokeOrganizationAccessForOffboarding(orgId, options);
+  return queueOrganizationOffboardingDrain(orgId, actorUserId, revocation, options);
+}
 
+export async function revokePartnerAccessForOffboarding(partnerId: string): Promise<TenantRevocationResult> {
+  return revokePartnerTenantAccess(partnerId, { agentChannel: 'drain' });
+}
+
+export async function queuePartnerOffboardingDrain(
+  partnerId: string,
+  actorUserId: string | null,
+  revocation: TenantRevocationResult
+): Promise<OffboardingEntryResult | null> {
   // Ambient-path RLS note: the partner status routes are system-scope only
   // (requireScope('system')), so the org enumeration below sees every org
   // under the partner even when run on the request transaction.
   return inCallerOrSystemDbContext({ partnerId }, async () => {
+    // The partner row first (lock order), never stronger than FOR NO KEY
+    // UPDATE, and nothing unless it is offboarding.
+    const [row] = await db
+      .select({ status: partners.status })
+      .from(partners)
+      .where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)))
+      .for('no key update');
+    if (row?.status !== 'offboarding') {
+      console.warn(
+        `[tenantOffboarding] partner ${partnerId} is ${row?.status ?? 'gone'}, not offboarding — no drain queued`
+      );
+      return null;
+    }
+
     await db
       .update(partners)
       .set({ offboardingStartedAt: DB_NOW, updatedAt: new Date() })
@@ -510,10 +591,20 @@ export async function beginPartnerOffboarding(
       .select({ id: organizations.id })
       .from(organizations)
       .where(eq(organizations.partnerId, partnerId));
+    const orgIds = orgRows.map((r) => r.id);
 
-    const queued = await queueDrainUninstalls(orgRows.map((row) => row.id), actorUserId);
+    await liftSupersededTenantSuspensionsForDrain(orgIds);
+    const queued = await queueDrainUninstalls(orgIds, actorUserId);
     return { revocation, ...queued };
   });
+}
+
+export async function beginPartnerOffboarding(
+  partnerId: string,
+  actorUserId: string | null
+): Promise<OffboardingEntryResult | null> {
+  const revocation = await revokePartnerAccessForOffboarding(partnerId);
+  return queuePartnerOffboardingDrain(partnerId, actorUserId, revocation);
 }
 
 /**
@@ -592,14 +683,9 @@ async function cancelDrainUninstallsForOrgIds(orgIds: string[], reason: string):
     .map((row) => row.id);
   if (toCancelIds.length === 0) return 0;
 
-  const cancelled = await db
-    .update(deviceCommands)
-    .set({
-      status: 'cancelled',
-      completedAt: new Date(),
-      result: { reason },
-      ...terminalPayloadErasureSet(),
-    })
+  // Shared helper (#9719): UPDATE + per-type cancellation hooks.
+  const cancelled = await cancelDeviceCommands({
+    result: { reason },
     // Re-check status IN (pending, sent), matching the strip step above and
     // collectAndCancelOutstanding's cancel step below — defense-in-depth
     // symmetry. Not currently exploitable (the strip and this cancel run
@@ -609,13 +695,11 @@ async function cancelDrainUninstallsForOrgIds(orgIds: string[], reason: string):
     // were exactly "a row's state moved between two writes that used to be
     // one." A future refactor that splits strip/cancel apart for batching
     // must not silently reopen that class of bug on this path only.
-    .where(
-      and(
-        inArray(deviceCommands.id, toCancelIds),
-        inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES])
-      )
-    )
-    .returning({ id: deviceCommands.id });
+    where: and(
+      inArray(deviceCommands.id, toCancelIds),
+      inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES])
+    )!,
+  });
   return cancelled.length;
 }
 
@@ -784,7 +868,7 @@ async function withBoundedLockWaits<T>(scope: string, fn: () => Promise<T>): Pro
  * tenant reads as non-draining while its uninstalls are still claimable.
  *
  * Lock ORDER is deliberate and must not be reshuffled: tenant row first, then
- * the command rows, matching entry (`beginOrganizationOffboarding` →
+ * the command rows, matching entry (`queueOrganizationOffboardingDrain` →
  * `queueDrainUninstalls`, which UPDATEs `organizations` then locks `devices`
  * before inserting). Locking the commands first would invert the order
  * against a concurrent entry and make an abort/entry pair deadlockable.
@@ -793,8 +877,16 @@ async function withBoundedLockWaits<T>(scope: string, fn: () => Promise<T>): Pro
  * (non-`undefined`). A 0-row status write means the caller lost a race — most
  * sharply into the lifecycle-frozen set, where an `archived`/`merging` tenant
  * may have a legitimately live archive drain — and cancelling that tenant's
- * uninstalls would be wrong. The pure `FOR UPDATE` select mutates nothing, so
+ * uninstalls would be wrong. The pure lock select mutates nothing, so
  * the miss path leaves no trace beyond releasing its locks at commit.
+ *
+ * The tenant row is taken FOR NO KEY UPDATE, the mode the status UPDATE
+ * itself takes: it serializes status writers, but it does not block the
+ * KEY SHARE that an insert referencing the row takes (an org merge's event
+ * row references its partner). FOR UPDATE would block that insert, and a
+ * merge that already holds rows this request then waits on in another
+ * transaction of its own would wait on it forever (step 0 in the lock
+ * order, `tenantLifecycle.ts`).
  *
  * Cost: the lock select waits on any in-flight agent claim transaction for
  * the same row (short-lived — a heartbeat handler). Waiting is the point: the
@@ -813,7 +905,7 @@ export async function abortOrganizationOffboardingAroundStatusChange<T>(
         .from(organizations)
         .where(eq(organizations.id, orgId))
         .limit(1)
-        .for('update');
+        .for('no key update');
       await lockDrainUninstallsForOrgIds([orgId]);
     });
 
@@ -836,7 +928,7 @@ export async function abortPartnerOffboardingAroundStatusChange<T>(
         .from(partners)
         .where(eq(partners.id, partnerId))
         .limit(1)
-        .for('update');
+        .for('no key update');
       const orgRows = await db
         .select({ id: organizations.id })
         .from(organizations)
@@ -1060,24 +1152,17 @@ async function collectAndCancelOutstanding(
       .map((row) => row.id);
 
     if (toCancelIds.length > 0) {
-      await db
-        .update(deviceCommands)
-        .set({
+      await cancelDeviceCommands({
+        result: {
           status: 'cancelled',
-          completedAt: new Date(),
-          result: {
-            status: 'cancelled',
-            reason: 'offboarding_window_closed',
-            error: 'Offboarding drain window closed: agent never confirmed the uninstall',
-          },
-          ...terminalPayloadErasureSet(),
-        })
-        .where(
-          and(
-            inArray(deviceCommands.id, toCancelIds),
-            inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES])
-          )
-        );
+          reason: 'offboarding_window_closed',
+          error: 'Offboarding drain window closed: agent never confirmed the uninstall',
+        },
+        where: and(
+          inArray(deviceCommands.id, toCancelIds),
+          inArray(deviceCommands.status, [...NON_TERMINAL_COMMAND_STATUSES])
+        )!,
+      });
     }
   }
 
@@ -1369,14 +1454,17 @@ export async function repairIncompleteEntry(
     `[tenantOffboarding] ${scope} ${scopeId} is offboarding with no drain stamp — completing the entry`
   );
 
-  // Drain prep FIRST, matching begin*Offboarding: #2785 made this step the one
-  // that lifts a superseded token suspension, so queueing before it would leave
-  // a window where the uninstall exists but the fleet is still 401ing.
+  // Drain prep FIRST, matching begin*Offboarding, then the lift of a
+  // superseded token suspension (#2785) under the tenant row lock taken above
+  // and after the status re-check, as the queue step does; queueing before it
+  // would leave a window where the uninstall exists but the fleet is still
+  // 401ing.
   if (target === 'archive') {
     await prepareAgentDrainForOrgIds(orgIds, { preserveEnrollmentKeys: true });
   } else {
     await prepareAgentDrainForOrgIds(orgIds);
   }
+  await liftSupersededTenantSuspensionsForDrain(orgIds);
   const queued = await queueDrainUninstalls(orgIds, null);
 
   // DB_NOW, not the sweep's JS `now`, for the same clock-skew reason as
@@ -1407,6 +1495,21 @@ export async function repairIncompleteEntry(
 }
 
 /**
+ * Every system-initiated erasure hand-off goes through here: the sweeper has
+ * just read the organization's state from the database (merged-away shell,
+ * claimed archive purge, released evidence-hold shell), so it records a
+ * request for that erasure first and the job names only that record. The
+ * erasure worker refuses a job without a claimable record.
+ */
+async function handOffSystemErasure(
+  orgId: string,
+  basis: 'merge_shell' | 'archive_purge' | 'evidence_hold_release',
+): Promise<{ id: string }> {
+  const request = await ensureSystemErasureRequest(orgId, basis);
+  return enqueueTenantErasure({ orgId, requestId: request.id, performedBy: ANONYMOUS_ACTOR_ID });
+}
+
+/**
  * One sweep pass, run by jobs/offboardingDrainReaper.ts. A tenant finalizes
  * when its drain uninstalls are all terminal, or when its window
  * (offboarding_started_at + OFFBOARDING_DRAIN_WINDOW_HOURS) has closed.
@@ -1428,6 +1531,7 @@ export async function sweepOffboardingTenants(
   mergeErasureReenqueued: number;
   mergeUnfenced: number;
   mergeShellsStamped: number;
+  evidenceHoldsReleased: number;
   archivePurgesEnqueued: number;
   purgingRecoveryReenqueued: number;
   purgingRecoveryExhausted: number;
@@ -1439,9 +1543,21 @@ export async function sweepOffboardingTenants(
   let mergeErasureReenqueued = 0;
   let mergeUnfenced = 0;
   let mergeShellsStamped = 0;
+  let evidenceHoldsReleased = 0;
   let archivePurgesEnqueued = 0;
   let purgingRecoveryReenqueued = 0;
   let purgingRecoveryExhausted = 0;
+
+  // Erasure and merge request rows that lapsed without closing keep no typed
+  // confirmation. Own transaction; a failure is counted and the pass goes on.
+  try {
+    const cleared = await clearLapsedOrgJobRequestConfirmations();
+    if (cleared > 0) console.log(`[tenantOffboarding] cleared the confirmation of ${cleared} lapsed request record(s)`);
+  } catch (err) {
+    failures++;
+    console.error('[tenantOffboarding] Failed to clear lapsed request confirmations:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
 
   const [
     offboardingOrgs,
@@ -1470,6 +1586,15 @@ export async function sweepOffboardingTenants(
         // stamps `deleted_at`), so the 1h grace window is purely "give the
         // job a chance to finish" — this never fires for a merge whose job is
         // simply still running.
+        //
+        // Held shells (PAM ownership epochs, org_evidence_holds) are erased
+        // SCOPED (#8746) and keep their organizations row, so they would match
+        // this case forever. They are picked up only until their scoped
+        // erasure has completed (cascadeDeleteOrg stamps
+        // settings.<EVIDENCE_HOLD_SCOPED_ERASURE_KEY>), filtered here in SQL
+        // rather than per row: a hold can stand for the whole audit-retention
+        // period. Release, and the full erasure that follows it, is the
+        // evidence-hold pass below.
         const mergeErasurePending = await db
           .select({ id: organizations.id })
           .from(organizations)
@@ -1477,7 +1602,9 @@ export async function sweepOffboardingTenants(
             and(
               eq(organizations.status, 'merging'),
               isNotNull(organizations.deletedAt),
-              sql`${organizations.updatedAt} < now() - interval '1 hour'`
+              sql`${organizations.updatedAt} < now() - interval '1 hour'`,
+              sql`(NOT EXISTS (SELECT 1 FROM org_evidence_holds h WHERE h.loser_org_id = ${organizations.id})
+                   OR NOT (COALESCE(${organizations.settings}, '{}'::jsonb) ? ${EVIDENCE_HOLD_SCOPED_ERASURE_KEY}::text))`
             )
           );
         // Task 4, case 2: Phase A fenced the loser (`status='merging'`,
@@ -1627,10 +1754,10 @@ export async function sweepOffboardingTenants(
           }
           // Belt-and-braces: kill any socket that was established in the race
           // between the status commit and the entry's teardown. A WS session
-          // is authorized once at upgrade and never re-checked, so without
-          // this re-sweep a single racing connect would hold a fully-capable
-          // channel (terminal/desktop/tunnel pushes bypass device_commands)
-          // for the whole drain window instead of at most one sweep interval.
+          // is re-checked against its tenant only at its next lease; until
+          // then it holds a fully-capable channel (terminal/desktop/tunnel
+          // pushes bypass device_commands), so this re-sweep closes it here
+          // as well.
           await disconnectLiveAgentSocketsForOrgIds([org.id], 'Tenant offboarding');
 
           const outstanding = await countOutstandingUninstalls([org.id]);
@@ -1703,7 +1830,7 @@ export async function sweepOffboardingTenants(
       // `ANONYMOUS_ACTOR_ID` — not a sweeper-synthesized string — because this
       // flows into the erasure worker's OWN audit rows as a uuid `actor_id`
       // column; anything else would abort that worker's first audit write.
-      await enqueueTenantErasure({ orgId: org.id, performedBy: ANONYMOUS_ACTOR_ID });
+      await handOffSystemErasure(org.id, 'merge_shell');
       mergeErasureReenqueued++;
     } catch (err) {
       failures++;
@@ -1808,10 +1935,17 @@ export async function sweepOffboardingTenants(
       )) as unknown as Array<{ id: string }>;
       if (stamped.length === 0) continue;
 
+      // A held shell is stamped and handed to erasure like any other; the
+      // erasure keeps its evidence (cascadeDeleteOrg scopes it, #8746). The
+      // hold is read only to word the audit.
+      const hold = await runOutsideDbContext(() =>
+        withSystemDbAccessContext(() => findEvidenceHold(org.id))
+      );
+
       // Same idempotent handoff case 1 uses: jobId `tenant-erasure-<orgId>`
       // collapses a duplicate, and ANONYMOUS_ACTOR_ID is a real uuid because
       // it lands in the erasure worker's own `actor_id` column.
-      await enqueueTenantErasure({ orgId: org.id, performedBy: ANONYMOUS_ACTOR_ID });
+      await handOffSystemErasure(org.id, 'merge_shell');
       mergeShellsStamped++;
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: null,
@@ -1823,7 +1957,10 @@ export async function sweepOffboardingTenants(
         result: 'success',
         details: {
           partnerId: org.partnerId,
-          note: 'the merge transaction had committed but the terminal-shell stamp never landed; stamped and handed to tenant erasure',
+          note: hold
+            ? 'the merge transaction had committed but the terminal-shell stamp never landed; stamped and handed to tenant erasure, which keeps the privileged-access evidence under its evidence hold'
+            : 'the merge transaction had committed but the terminal-shell stamp never landed; stamped and handed to tenant erasure',
+          ...(hold ? { evidenceHold: { survivorOrgId: hold.survivorOrgId, reason: hold.reason } } : {}),
         },
       });
     } catch (err) {
@@ -1831,6 +1968,48 @@ export async function sweepOffboardingTenants(
       console.error(`[tenantOffboarding] Failed to stamp merged-away org ${org.id}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
+  }
+
+  // --- Evidence-hold release (PAM ownership epochs W5, spec §7.2) ----------
+  // Retention expiry: once audit-admin retention has deleted every PAM-chain
+  // row a held shell owned, nothing is left to protect. The release (one
+  // DELETE that re-checks emptiness and that no hold names the shell as its
+  // survivor) and the erasure handoff are separate steps on purpose: if the
+  // enqueue fails, the now-unheld shell is a plain case-1 shell and the next
+  // pass re-enqueues it.
+  try {
+    const released = await runOutsideDbContext(() =>
+      withSystemDbAccessContext(() => releaseEmptyEvidenceHolds())
+    );
+    for (const hold of released) {
+      evidenceHoldsReleased++;
+      writeAuditEvent(requestLikeFromSnapshot({}), {
+        orgId: null,
+        action: EVIDENCE_HOLD_RELEASED_ACTION,
+        resourceType: 'organization',
+        resourceId: hold.loserOrgId,
+        actorType: 'system',
+        actorId: null,
+        result: 'success',
+        details: {
+          trigger: 'chain_empty',
+          survivorOrgId: hold.survivorOrgId,
+          mergeEventId: hold.mergeEventId,
+          holdReason: hold.reason,
+        },
+      });
+      try {
+        await handOffSystemErasure(hold.loserOrgId, 'evidence_hold_release');
+      } catch (err) {
+        failures++;
+        console.error(`[tenantOffboarding] Failed to enqueue erasure for released evidence-hold shell ${hold.loserOrgId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  } catch (err) {
+    failures++;
+    console.error('[tenantOffboarding] Failed to release emptied evidence holds:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
   }
 
   // --- Archive purge: claim archived -> purging, then hand off to erasure --
@@ -1841,10 +2020,7 @@ export async function sweepOffboardingTenants(
       )) as unknown as Array<{ id: string }>;
       if (claimed.length === 0) continue;
 
-      const erasureJob = await enqueueTenantErasure({
-        orgId: org.id,
-        performedBy: ANONYMOUS_ACTOR_ID,
-      });
+      const erasureJob = await handOffSystemErasure(org.id, 'archive_purge');
       archivePurgesEnqueued++;
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: null,
@@ -1911,10 +2087,7 @@ export async function sweepOffboardingTenants(
         continue;
       }
 
-      await enqueueTenantErasure({
-        orgId: org.id,
-        performedBy: ANONYMOUS_ACTOR_ID,
-      });
+      await handOffSystemErasure(org.id, 'archive_purge');
       purgingRecoveryReenqueued++;
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: null,
@@ -1983,23 +2156,8 @@ export async function sweepOffboardingTenants(
           continue;
         }
 
-        const recipients = await runOutsideDbContext(() =>
-          withSystemDbAccessContext(() =>
-            db
-              .select({ email: users.email })
-              .from(partnerUsers)
-              .innerJoin(users, eq(partnerUsers.userId, users.id))
-              .innerJoin(roles, eq(partnerUsers.roleId, roles.id))
-              .where(
-                and(
-                  eq(partnerUsers.partnerId, org.partnerId),
-                  eq(roles.name, 'Partner Admin'),
-                  eq(users.status, 'active')
-                )
-              )
-          )
-        );
-        const emails = [...new Set(recipients.map((recipient) => recipient.email).filter(Boolean))];
+        const recipients = await listActivePartnerAdmins(org.partnerId);
+        const emails = recipients.map((recipient) => recipient.email);
         if (emails.length === 0) {
           console.warn(
             `[tenantOffboarding] no active Partner Admin recipients for org ${org.id}; `
@@ -2102,6 +2260,7 @@ export async function sweepOffboardingTenants(
     mergeErasureReenqueued,
     mergeUnfenced,
     mergeShellsStamped,
+    evidenceHoldsReleased,
     archivePurgesEnqueued,
     purgingRecoveryReenqueued,
     purgingRecoveryExhausted,

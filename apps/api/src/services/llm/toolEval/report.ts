@@ -6,8 +6,10 @@ import type { CaseScore, summarize } from './score';
 export interface EvalReport {
   generatedAt: string;
   model: string;
-  /** `chat` = the 67-case chat set on one surface; `agent` = the agent golden set, each task on its own surface. */
-  suite: 'chat' | 'agent';
+  /** `chat` = the golden chat set on one surface; `agent` = the agent golden set, each task on its own surface; `lazy-index` = the W19 page-context set on chat. */
+  suite: 'chat' | 'agent' | 'lazy-index' | 'tuning';
+  /** W19: `AI_TOOL_INDEX` for the run (chat prompt index text). */
+  toolIndexMode?: 'lazy' | 'full';
   toolSearch: string;
   /** `production` = each surface's own opt-in; `on` = measured as if the surface opted in (#7428). */
   surfaceSearch: 'production' | 'on';
@@ -18,6 +20,8 @@ export interface EvalReport {
   /** W11: the prompt variant appended to every case's system prompt; null = the base prompt. */
   promptVariant: string | null;
   cases: Array<CaseScore & {
+    /** Set when the SDK run failed twice; such a case contributes no schema counts. */
+    error?: string;
     expected: GoldenExpectation[];
     surface: CaptureSurfaceId;
     /** What the policy resolved for this case's surface. */
@@ -53,7 +57,7 @@ export function renderMarkdownReport(input: EvalReport): string {
   const lines = [
     `# Tool-selection accuracy ${summary.hits}/${summary.total} = ${(summary.accuracy * 100).toFixed(1)}%`,
     '',
-    `Generated: ${input.generatedAt}; model: ${input.model}; suite: ${input.suite}; surface: ${input.surface}; tool search: ${input.toolSearch}, surface opt-in: ${input.surfaceSearch} (${input.toolSearchEnabled ? 'enabled' : 'disabled'} by policy${input.suite === 'agent' ? ' for every case' : ''}); prompt: ${input.promptVariant ?? 'base'}.`,
+    `Generated: ${input.generatedAt}; model: ${input.model}; suite: ${input.suite}; surface: ${input.surface}; tool search: ${input.toolSearch}, surface opt-in: ${input.surfaceSearch} (${input.toolSearchEnabled ? 'enabled' : 'disabled'} by policy${input.suite === 'agent' ? ' for every case' : ''}); prompt: ${input.promptVariant ?? 'base'}${input.toolIndexMode ? `; tool index: ${input.toolIndexMode}` : ''}.`,
     '',
     '| id | prompt | expected | observed |',
     '| --- | --- | --- | --- |',
@@ -67,6 +71,10 @@ export function renderMarkdownReport(input: EvalReport): string {
     lines.push(`| ${[miss.id, golden?.prompt ?? agentTask?.title ?? '', expected.map((e) =>
       `${e.tool}${e.action === undefined ? '' : `.${e.action}`}`).join(', '), observed].map(cell).join(' | ')} |`);
   }
+  lines.push('', summary.schemaValidRate === null ? 'Schema-valid calls: n/a (no call checked).'
+    : `Schema-valid calls: ${summary.schemaValidCalls}/${summary.schemaCheckedCalls} = ${(summary.schemaValidRate * 100).toFixed(1)}%.`);
+  const errored = input.cases.filter((c) => c.error !== undefined).length;
+  if (errored > 0) lines.push(`${errored} of ${input.cases.length} case(s) errored and are excluded from the schema-valid rate.`);
   lines.push('', `Mean first-call input tokens: ${input.meanFirstCallInputTokens}; mean context tokens through the first real tool call: ${input.meanContextTokensToFirstTool}; at it: ${input.meanContextTokensAtFirstTool}; API calls to it: ${input.meanApiCallsToFirstTool}; cost to it: ${input.meanCostCentsToFirstTool} cents; system prompt bytes: ${input.systemPromptBytes}.`, '');
   return lines.join('\n');
 }

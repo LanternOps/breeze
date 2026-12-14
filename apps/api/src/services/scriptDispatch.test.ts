@@ -11,10 +11,21 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   isParkedDevice: vi.fn(async (_reader: unknown, deviceId: string) => parkedDeviceIds.has(deviceId)),
 }));
 
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 // #5128: scriptDispatch.ts now imports `CommandTypes` from './commandQueue'
 // (a re-export of the leaf module './commandTypes') to look up the script
@@ -38,7 +49,27 @@ vi.mock('./sensitiveCommandPayload', () => ({
     payload: c.payload,
   })),
 }));
-vi.mock('../routes/agentWs', () => ({ sendCommandToAgent: vi.fn().mockReturnValue(false) }));
+vi.mock('../routes/agentWs', () => ({ sendCommandToAgent: vi.fn().mockReturnValue(false), isAgentConnected: vi.fn().mockReturnValue(false) }));
+// #4142: scriptDispatch reaches agents through the relay facade. This mock
+// bridges over the agentWs mock above (a local socket send); the facade-outcome
+// tests drive dispatchCommandToAgent directly. The real mapping is pinned in
+// agentCommandRelay.test.ts.
+vi.mock('./agentCommandRelay', async () => {
+  const ws = await import('../routes/agentWs');
+  return {
+    dispatchCommandToAgent: vi.fn(async (agentId: string, frame: unknown) => (
+      vi.mocked(ws.sendCommandToAgent)(agentId, frame as never)
+        ? { status: 'sent', via: 'local' }
+        : { status: 'offline' }
+    )),
+    agentReachability: vi.fn(async (agentId: string) => (
+      vi.mocked(ws.isAgentConnected)(agentId) ? 'connected' : 'absent'
+    )),
+    dispatchDisposition: (o: { status: string }) => (
+      o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered'
+    ),
+  };
+});
 // #3409 PR4c-2: the secret-delivery gates are unit-tested against their own
 // drizzle mocks in scriptSecretDelivery.test.ts. Here they are mocked so this
 // file tests the WIRING — that dispatch calls them at the right two points,
@@ -68,6 +99,7 @@ import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '.
 import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery, encryptSensitivePayloadFields } from './sensitiveCommandPayload';
 import { sendCommandToAgent } from '../routes/agentWs';
+import { dispatchCommandToAgent } from './agentCommandRelay';
 import { captureException } from './sentry';
 import {
   AGENT_UPGRADE_REQUIRED_MESSAGE,
@@ -77,6 +109,7 @@ import {
 } from './scriptSecretDelivery';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import type { ResolvedVariable, TenantVariableScope } from './tenantVariableResolution';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const savedScript = (o = {}) => ({
   id: 'script-1', orgId: 'org-a', partnerId: null, isSystem: false,
@@ -248,6 +281,34 @@ describe('dispatchScriptToDevice — invariants', () => {
     } finally {
       parkedDeviceIds.clear();
     }
+  });
+
+  it.each([null, 'draining'] as const)(
+    'refuses a device whose tenant state is %s before any row is written or payload sealed',
+    async (state) => {
+      const target = device();
+      tenantStateByDevice.set(target.id, state);
+      try {
+        const r = await dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } });
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.code).toBe('tenant_inactive');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+        expect(queueCommand).not.toHaveBeenCalled();
+      } finally {
+        tenantStateByDevice.clear();
+      }
+    },
+  );
+
+  it('lets a failed tenant read reject, as the parked read beside it does, writing no execution or command row', async () => {
+    const target = device();
+    tenantReadErrorByDevice.set(target.id, new Error('status read failed'));
+    await expect(dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } }))
+      .rejects.toThrow('status read failed');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
   });
 
   it('rejects offline device under a reject policy (snapshot and live read agree)', async () => {
@@ -664,6 +725,55 @@ describe('dispatchScriptToDevice — users-FK probe-and-degrade (#3826)', () => 
   });
 });
 
+// #13624 — the delivery-time requester-authority rule, applied before any row.
+describe('dispatchScriptToDevice — requester authority at admission (#13624)', () => {
+  it('refuses a requester the delivery check would cancel for: no execution row, no command', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    vi.mocked(authority.devicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['device-1']));
+
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+      createdBy: 'user-1',
+    });
+
+    expect(r).toEqual({
+      ok: false,
+      code: 'requester_no_authority',
+      error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+    });
+    expect(authority.devicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(db, 'user-1', [device()]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  });
+
+  it('asks only about createdBy: a requester-less (automation/system) dispatch is never checked', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
+  });
+
+  it('does not check an id that is not a users row (it is stamped created_by NULL, which delivery skips)', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(false);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      createdBy: 'agent-shaped-id-3',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
+  });
+});
+
 describe('dispatchScriptToDevice — delivery', () => {
   it('claims, decrypts via decryptCommandForDelivery, sends, and marks execution running (guarded)', async () => {
     const setSpy = vi.fn();
@@ -680,7 +790,7 @@ describe('dispatchScriptToDevice — delivery', () => {
       },
     } as any);
     const executedAt = new Date('2026-08-11T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
     expect(decryptCommandForDelivery).toHaveBeenCalled();
@@ -708,6 +818,20 @@ describe('dispatchScriptToDevice — delivery', () => {
         { column: 'status', value: 'pending' },
       ]),
     );
+  });
+
+  it('pushes to the agent id read in the claim, not the device row read before it (#8318 §6.4)', async () => {
+    vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve(undefined) }) } as any);
+    // `device.agentId` was read before the claim; a reattach / re-enroll
+    // committed in between and the claim read the new owner.
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+      status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-after-reattach',
+    } as any);
+    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
+    expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
+    expect(sendCommandToAgent).toHaveBeenCalledWith('agent-after-reattach', expect.objectContaining({ id: 'cmd-1', type: 'script' }));
+    expect(r.ok && r.deliveryOutcome).toBe('sent');
   });
 
   it('reports claim_lost when claimPendingCommandForDelivery loses the race (no throw)', async () => {
@@ -756,7 +880,7 @@ describe('dispatchScriptToDevice — delivery', () => {
 
   it('releases the claim when decrypt returns null (does NOT send raw payload)', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' } as any);
     // Once-only override: the default mock implementation just echoes the
     // command back, and other tests in this suite rely on that default —
     // `mockReturnValueOnce` avoids leaking `null` into later tests (plain
@@ -779,7 +903,7 @@ describe('dispatchScriptToDevice — delivery', () => {
 
   it('releases the claim when the WS send fails', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(false);
     const { releaseClaimedCommandDelivery } = await import('./commandDispatch');
     const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
@@ -824,7 +948,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
   it('creates the rows but neither claims nor sends until deliver() is called', async () => {
     const setSpy = mockRunningUpdate();
     const executedAt = new Date('2026-09-26T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
 
     const r = await dispatchScriptToDevice({
@@ -859,7 +983,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
 
   it('deliver() writes the running flip in its own system context (it runs with no ambient transaction)', async () => {
     mockRunningUpdate();
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     const { withSystemDbAccessContext } = await import('../db');
 
@@ -886,10 +1010,13 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
     expect(delivered).toEqual(expect.objectContaining({ ok: true, delivered: false, deliveryOutcome: 'no_agent' }));
   });
 
-  it('a send that throws after the claim releases the claim back to pending before propagating', async () => {
+  // #4142: scriptDispatch sends through the relay facade. A rejected promise is
+  // a contract violation: the frame may already be out, so the claim is KEPT
+  // (releasing would let a second delivery race the first) and the error propagates.
+  it('a facade promise that rejects keeps the claim and propagates (uncertain: the frame may be out)', async () => {
     const executedAt = new Date('2026-09-26T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt } as any);
-    vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { throw new Error('socket-local in worker role'); });
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
+    vi.mocked(dispatchCommandToAgent).mockRejectedValueOnce(new Error('relay contract violation'));
     const { releaseClaimedCommandDelivery } = await import('./commandDispatch');
 
     const r = await dispatchScriptToDevice({
@@ -898,16 +1025,63 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
       deferDelivery: true,
     });
     if (!r.ok) throw new Error('expected ok');
-    await expect(r.deliver!()).rejects.toThrow('socket-local in worker role');
-    expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith('cmd-1', executedAt);
+    await expect(r.deliver!()).rejects.toThrow('relay contract violation');
+    expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
   });
+
+  it('an indeterminate facade outcome keeps the claim and does not stamp the execution running', async () => {
+    const executedAt = new Date('2026-09-26T00:00:00Z');
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
+    vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'indeterminate', reason: 'ack_timeout' } as any);
+    const { releaseClaimedCommandDelivery } = await import('./commandDispatch');
+
+    const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
+    if (!r.ok) throw new Error('expected ok');
+    expect(r.delivered).toBe(false);
+    expect(r.deliveryOutcome).toBe('indeterminate');
+    expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('a relayed delivery (via relay) counts as delivered: stamps running', async () => {
+    const executedAt = new Date('2026-09-26T00:00:00Z');
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
+    vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' } as any);
+    vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve(undefined) }) } as any);
+
+    const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
+    if (!r.ok) throw new Error('expected ok');
+    expect(r.delivered).toBe(true);
+    expect(r.deliveryOutcome).toBe('sent');
+    expect(db.update).toHaveBeenCalled();
+  });
+
+  it.each(['offline', 'expired', 'owner_mismatch', 'infrastructure_error'])(
+    'a %s facade outcome releases the claim and reports send_failed',
+    async (status) => {
+      const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const executedAt = new Date('2026-09-26T00:00:00Z');
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
+      vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status } as any);
+      const { releaseClaimedCommandDelivery } = await import('./commandDispatch');
+
+      const r = await dispatchScriptToDevice({ device: device({ agentId: 'agent-1' }), source: { kind: 'saved', script: savedScript() } });
+      if (!r.ok) throw new Error('expected ok');
+      expect(r.delivered).toBe(false);
+      expect(r.deliveryOutcome).toBe('send_failed');
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledWith('cmd-1', executedAt);
+      expect(db.update).not.toHaveBeenCalled();
+      consoleWarnSpy.mockRestore();
+    },
+  );
 
   it('a failed running flip after a successful send still reports delivered (the agent has it)', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(db.update).mockReturnValue({
       set: () => ({ where: () => Promise.reject(new Error('connection reset')) }),
     } as any);
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
 
     const r = await dispatchScriptToDevice({
@@ -1537,6 +1711,104 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
     });
   }
 
+  // #12613 — an OPTIONAL secret (`required: false`), through the dispatch
+  // chokepoint both launchers share. Run for a manual run and for `automation`
+  // (what a SCHEDULED automation dispatches as; nothing on the server emits
+  // `scheduled`): "not defined" omits the secret entirely (no `secretEnv` key,
+  // so the agent sets no BREEZE_VAR_* at all); "unreadable" still fails. The
+  // real launchers are covered in scriptSecretDelivery.integration.test.ts.
+  describe('optional secret (#12613)', () => {
+    const optionalSecretScript = (required: boolean) =>
+      savedScript({
+        parameters: [
+          { name: 'api_token', source: 'tenantSecret', variableKey: 'vendor_token', required },
+          { name: 'level', type: 'string', source: 'runtime' },
+        ],
+      });
+
+    for (const triggerType of ['manual', 'automation'] as const) {
+      describe(`triggerType ${triggerType}`, () => {
+        it('optional + not defined: queues the script with the secret ABSENT, nothing sealed or preflighted', async () => {
+          const r = await dispatchScriptToDevice({
+            device: device(),
+            source: { kind: 'saved', script: optionalSecretScript(false) },
+            variableScope: buildScope('org-a', []),
+            parameters: { level: 'debug' },
+            triggerType,
+          } as any);
+
+          expect(r.ok).toBe(true);
+          const sealInput = vi.mocked(encryptSensitivePayloadFields).mock.calls[0]![1] as Record<string, unknown>;
+          // Absent, not set-but-empty: the key is not on the payload at all.
+          expect(sealInput).not.toHaveProperty('secretEnv');
+          expect(sealInput.parameters).toEqual({ level: 'debug' });
+          const [, , payload] = vi.mocked(queueCommand).mock.calls[0]!;
+          expect(payload as Record<string, unknown>).not.toHaveProperty('secretEnv');
+          expect(payload as Record<string, unknown>).not.toHaveProperty('secretEnvEnvelope');
+          expect(secretDeliveryPreflight).not.toHaveBeenCalled();
+          // No binding is recorded for a secret that was not delivered.
+          const execValues = vi.mocked(db.insert).mock.results[0]!.value.values.mock.calls[0]![0];
+          expect(execValues.parameters).toEqual({ level: 'debug' });
+        });
+
+        it('required + not defined: fails the device before anything is written', async () => {
+          const r = await dispatchScriptToDevice({
+            device: device(),
+            source: { kind: 'saved', script: optionalSecretScript(true) },
+            variableScope: buildScope('org-a', []),
+            parameters: { level: 'debug' },
+            triggerType,
+          } as any);
+
+          expect(r.ok).toBe(false);
+          if (!r.ok) {
+            expect(r.code).toBe('unresolved_parameters');
+            expect(r.error).toContain('no value for required parameter(s) "api_token"');
+          }
+          expect(db.insert).not.toHaveBeenCalled();
+          expect(queueCommand).not.toHaveBeenCalled();
+        });
+
+        for (const required of [false, true]) {
+          it(`${required ? 'required' : 'optional'} + UNREADABLE: fails the device, never treated as absent`, async () => {
+            const r = await dispatchScriptToDevice({
+              device: device(),
+              source: { kind: 'saved', script: optionalSecretScript(required) },
+              variableScope: buildScope('org-a', [], ['vendor_token']),
+              parameters: { level: 'debug' },
+              triggerType,
+            } as any);
+
+            expect(r.ok).toBe(false);
+            if (!r.ok) {
+              expect(r.code).toBe('unresolved_parameters');
+              expect(r.error).toContain('could not be read');
+            }
+            expect(db.insert).not.toHaveBeenCalled();
+            expect(queueCommand).not.toHaveBeenCalled();
+            expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+          });
+        }
+
+        it('optional + defined: seals and delivers the secret like a required one', async () => {
+          mockSealOnce();
+          const r = await dispatchScriptToDevice({
+            device: device(),
+            source: { kind: 'saved', script: optionalSecretScript(false) },
+            variableScope: secretScope(),
+            parameters: { level: 'debug' },
+            triggerType,
+          } as any);
+
+          expect(r.ok).toBe(true);
+          const sealInput = vi.mocked(encryptSensitivePayloadFields).mock.calls[0]![1] as Record<string, unknown>;
+          expect(sealInput.secretEnv).toEqual({ api_token: SECRET_VALUE });
+          expect(secretDeliveryPreflight).toHaveBeenCalled();
+        });
+      });
+    }
+  });
+
   // Hot-path regression guard (the preload trap from PR2): the gate must cost
   // nothing for the overwhelming majority of scripts, which have no secret.
   it('never calls the preflight for a script with no tenantSecret parameter', async () => {
@@ -1554,7 +1826,7 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
   });
 
   it('never calls the claim gate on the immediate-send path for a secret-free script', async () => {
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     vi.mocked(db.update).mockReturnValue({
       set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
@@ -1572,7 +1844,7 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
   it('immediate send: re-checks the claimed command through the claim gate, then sends', async () => {
     mockSealOnce();
     const executedAt = new Date('2026-08-22T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     vi.mocked(db.update).mockReturnValue({
       set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
@@ -1619,7 +1891,7 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
   it('immediate send: refuses with agent_upgrade_required_recorded when the claim gate fails the command', async () => {
     mockSealOnce();
     const executedAt = new Date('2026-08-22T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     vi.mocked(failClaimedSecretCommandsForUnsupportedAgent).mockResolvedValue([]);
     const { releaseClaimedCommandDelivery } = await import('./commandDispatch');
@@ -1646,7 +1918,7 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
   // no ambient transaction, so the gate needs its own system context.
   it('deferred: deliver() runs the claim gate in its own system context and surfaces its refusal', async () => {
     mockSealOnce();
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date() } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     vi.mocked(failClaimedSecretCommandsForUnsupportedAgent).mockResolvedValue([]);
     const { withSystemDbAccessContext } = await import('../db');
@@ -1676,7 +1948,7 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
   it('immediate send: a gate throw becomes the same refusal, reported to Sentry, nothing sent', async () => {
     mockSealOnce();
     const executedAt = new Date('2026-08-22T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
     vi.mocked(sendCommandToAgent).mockReturnValue(true);
     const boom = new Error('capability select exploded');
     vi.mocked(failClaimedSecretCommandsForUnsupportedAgent).mockRejectedValue(boom);

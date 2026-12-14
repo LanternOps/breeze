@@ -1,8 +1,11 @@
+import { startedBy, starterNameSql } from '../../services/assistRequests/startedBy';
+import { commentAuthorRoleSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { isSelfManagedDbContextRoute } from '../../middleware/selfManagedDbContextRoutes';
 import { tickets, ticketComments, ticketStatuses, organizations, portalBranding } from '../../db/schema';
 import {
   listSchema,
@@ -22,9 +25,10 @@ import {
   writePortalAudit,
 } from './helpers';
 import { portalTicketOwnership } from './ticketOwnership';
-import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment } from '../../services/ticketService';
+import { portalTicketReadAccess } from './ticketReadAccess';
+import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment, writeRequesterRepliedOutbox } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
-import { editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
+import { customerTicketNumber, editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import { AttachmentExpiredError, openBytes } from '../../services/ticketAttachmentStorage';
@@ -39,6 +43,8 @@ import { contentDispositionFor } from '../../services/attachmentFilename';
 import { Readable } from 'node:stream';
 import { ticketSla } from '../../services/portal/ticketReadModel';
 import { supportUsageForOrg } from '../../services/portal/supportUsage';
+import { lockTicketForWrite } from '../../services/ticketRowLock';
+import { isMergedTombstone } from '../../services/ticketMerge/errors';
 
 export const ticketRoutes = new Hono();
 
@@ -61,6 +67,12 @@ const PORTAL_TICKET_SLA_COLUMNS = {
   slaPausedMinutes: tickets.slaPausedMinutes,
   firstResponseAt: tickets.firstResponseAt,
   resolvedAt: tickets.resolvedAt,
+  // #8973 W3: status is derived from the stored deadlines; the DTO never
+  // ships them (status only, D11).
+  responseDueAt: tickets.responseDueAt,
+  resolutionDueAt: tickets.resolutionDueAt,
+  responseWarnAt: tickets.responseWarnAt,
+  resolutionWarnAt: tickets.resolutionWarnAt,
 };
 
 // #2345 — per-org portal ticketing kill switch. `portal_branding.enable_tickets`
@@ -85,21 +97,49 @@ export const portalTicketsEnabledMiddleware: MiddlewareHandler = async (c, next)
     return c.json({ error: 'Authentication required' }, 401);
   }
 
-  const [row] = await db
-    .select({ enableTickets: portalBranding.enableTickets })
-    .from(portalBranding)
-    .where(eq(portalBranding.orgId, auth.user.orgId))
-    .limit(1);
+  const gate = async () => {
+    const [row] = await db
+      .select({ enableTickets: portalBranding.enableTickets })
+      .from(portalBranding)
+      .where(eq(portalBranding.orgId, auth.user.orgId))
+      .limit(1);
 
-  if (row?.enableTickets === false) {
-    // `code` lets the portal pages distinguish this 403 from other 403s on the
-    // same routes (e.g. portalAuthMiddleware's "Account is not active") and only
-    // redirect for THIS one. Keep in sync with apps/portal/src/pages/tickets/*.
-    return c.json({ error: 'Ticketing is not enabled for this portal', code: 'PORTAL_TICKETS_DISABLED' }, 403);
+    if (row?.enableTickets === false) {
+      // `code` lets the portal pages distinguish this 403 from other 403s on the
+      // same routes (e.g. portalAuthMiddleware's "Account is not active") and only
+      // redirect for THIS one. Keep in sync with apps/portal/src/pages/tickets/*.
+      return c.json({ error: 'Ticketing is not enabled for this portal', code: 'PORTAL_TICKETS_DISABLED' }, 403);
+    }
+
+    return next();
+  };
+
+  // The same predicate portalAuthMiddleware used to skip its request transaction.
+  if (!isSelfManagedDbContextRoute(c.req.method, c.req.path)) return gate();
+
+  // #8973 W4 Gate B1 — a self-managed portal ticket route (only POST /tickets,
+  // middleware/selfManagedDbContextRoutes.ts): portal auth held no request
+  // transaction, so open the org context HERE, before the branding read —
+  // contextless, that read sees no row and fails open. currentPartnerId is the
+  // owning partner portal auth already validated: it opens the SELECT-only
+  // partner-wide branch the business-calendar resolver reads a partner default
+  // through. accessiblePartnerIds stays empty, so partner-axis writes stay denied.
+  if (!auth.partnerId) {
+    return c.json({ error: 'Organization is not available' }, 403);
   }
-
-  return next();
+  return withDbAccessContext(portalTicketCreateContext(auth.user.orgId, auth.partnerId), gate);
 };
+
+function portalTicketCreateContext(orgId: string, currentPartnerId: string): DbAccessContext {
+  return {
+    scope: 'organization',
+    orgId,
+    accessibleOrgIds: [orgId],
+    accessiblePartnerIds: [],
+    userId: null,
+    currentPartnerId,
+  };
+}
 
 // GET /tickets/forms — MUST live under the `/tickets/` prefix: portal auth is
 // applied per-prefix in routes/portal/index.ts (`use('/tickets/*', ...)`), so
@@ -186,8 +226,12 @@ ticketRoutes.get('/tickets', zValidator('query', listSchema), async (c) => {
 
   const conditions = and(
     eq(tickets.orgId, auth.user.orgId),
-    portalTicketOwnership(auth.user),
-    isNull(tickets.deletedAt) // soft-deleted tickets are invisible to portal customers
+    // #8972 D1(b): own tickets + survivors of the user's merged tickets.
+    portalTicketReadAccess(auth.user),
+    isNull(tickets.deletedAt), // soft-deleted tickets are invisible to portal customers
+    // A merged tombstone is listed through its survivor; a bookmark of the
+    // tombstone still opens (GET /tickets/:id answers the merged payload).
+    isNull(tickets.mergedIntoTicketId)
   );
 
   const ticketCountResult = await db
@@ -200,9 +244,12 @@ ticketRoutes.get('/tickets', zValidator('query', listSchema), async (c) => {
     .select({
       id: tickets.id,
       ticketNumber: tickets.ticketNumber,
+      internalNumber: tickets.internalNumber,
       subject: tickets.subject,
       status: tickets.status,
       priority: tickets.priority,
+      // Read-only on the portal (#8596): shown as a badge, never settable here.
+      ticketType: tickets.ticketType,
       createdAt: tickets.createdAt,
       updatedAt: tickets.updatedAt,
       statusName: ticketStatuses.name,
@@ -218,10 +265,12 @@ ticketRoutes.get('/tickets', zValidator('query', listSchema), async (c) => {
   const now = new Date();
   const ticketDtos = data.map((row) => ({
     id: row.id,
-    ticketNumber: row.ticketNumber,
+    // #12865: the T-number, the same one the acknowledgement and the technician use.
+    ticketNumber: customerTicketNumber(row),
     subject: row.subject,
     status: row.status,
     priority: row.priority,
+    ticketType: row.ticketType,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     statusName: row.statusName,
@@ -277,6 +326,8 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
         submittedBy: auth.user.id,
         submitterEmail: auth.user.email,
         submitterName: auth.user.name ?? auth.user.email,
+        // W03 (W00 C5): an authenticated portal login is a verified requester.
+        requesterVerification: 'portal_user',
       },
       { kind: 'portal_user', portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email, email: auth.user.email }
     );
@@ -289,11 +340,14 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
 
   const ticket = {
     id: created.id,
-    ticketNumber: created.ticketNumber,
+    ticketNumber: customerTicketNumber(created),
     subject: created.subject,
     description: created.description,
     status: created.status,
     priority: created.priority,
+    // What was stored (the service default): the create schema strips any
+    // ticketType the customer sends, so the portal can never choose it.
+    ticketType: created.ticketType,
     createdAt: created.createdAt,
     updatedAt: created.updatedAt,
   };
@@ -320,17 +374,24 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const auth = c.get('portalAuth');
   const { id } = c.req.valid('param');
 
+  // Explicit columns: the W03 device-link and requester-verification
+  // provenance (#4176) is staff-only and is deliberately not selected here.
   const [ticket] = await db
     .select({
       id: tickets.id,
+      starterName: starterNameSql(portalTicketReadAccess(auth.user)),
       ticketNumber: tickets.ticketNumber,
+      internalNumber: tickets.internalNumber,
       subject: tickets.subject,
       description: tickets.description,
       status: tickets.status,
       priority: tickets.priority,
+      ticketType: tickets.ticketType,
       createdAt: tickets.createdAt,
       updatedAt: tickets.updatedAt,
       statusName: ticketStatuses.name,
+      mergedIntoTicketId: tickets.mergedIntoTicketId,
+      mergedAt: tickets.mergedAt,
       ...PORTAL_TICKET_SLA_COLUMNS,
     })
     .from(tickets)
@@ -339,7 +400,8 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       and(
         eq(tickets.id, id),
         eq(tickets.orgId, auth.user.orgId),
-        portalTicketOwnership(auth.user),
+        // #8972 D1(b): own tickets + survivors of the user's merged tickets.
+        portalTicketReadAccess(auth.user),
         isNull(tickets.deletedAt)
       )
     )
@@ -349,11 +411,38 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
     return c.json({ error: 'Ticket not found' }, 404);
   }
 
+  // #8972 spec §6.1: a merged tombstone (only its own requester reaches it —
+  // the read-access arm grants survivors, never tombstones) answers where its
+  // request went. `mergedInto` is non-null only while the user may read the
+  // survivor; a soft-deleted survivor yields `survivorDeleted` and nothing of
+  // the survivor itself (Review Focus #5). The survivor is named by the number
+  // customers see (`customerTicketNumber`, #12865), the same one the list and
+  // the header show.
+  if (ticket.mergedIntoTicketId) {
+    const [survivor] = await db
+      .select({ id: tickets.id, ticketNumber: tickets.ticketNumber, internalNumber: tickets.internalNumber, deletedAt: tickets.deletedAt })
+      .from(tickets)
+      .where(and(
+        eq(tickets.id, ticket.mergedIntoTicketId),
+        eq(tickets.orgId, auth.user.orgId),
+        portalTicketReadAccess(auth.user),
+      ))
+      .limit(1);
+    const readable = survivor && !survivor.deletedAt;
+    return c.json({
+      merged: true,
+      mergedInto: readable ? { id: survivor.id, ticketNumber: customerTicketNumber(survivor) } : null,
+      mergedAt: ticket.mergedAt ? new Date(ticket.mergedAt).toISOString() : null,
+      ...(survivor?.deletedAt ? { survivorDeleted: true } : {}),
+    });
+  }
+
   const comments = await db
     .select({
       id: ticketComments.id,
       authorName: ticketComments.authorName,
       authorType: ticketComments.authorType,
+      authorRole: commentAuthorRoleSql(ticketComments, tickets),
       // authorType 'email' alone does NOT mean "the customer wrote this": a
       // technician's own reply linked through the Outlook add-in is stored the
       // same way (routes/officeAddin/tickets.ts -> insertEmailAuthoredComment,
@@ -362,10 +451,19 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       // to label the two apart instead of showing the IT team's reply back to
       // the customer as their own.
       senderPortalUserId: ticketComments.portalUserId,
+      // #8313: an imported comment's original author kind. A requester's
+      // reply imported from another desk has no portal login, so this is
+      // the only signal that the customer wrote it.
+      originalAuthorKind: ticketComments.originalAuthorKind,
       content: ticketComments.content,
-      createdAt: ticketComments.createdAt
+      createdAt: ticketComments.createdAt,
+      // A reviewed AI reply (W07): the portal labels it "AI assistant" instead
+      // of "Your IT team". Both halves are required: the kind alone also marks
+      // AI-authored rows that were never sent through the review path.
+      isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
+    .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
     .where(and(
       eq(ticketComments.ticketId, ticket.id),
       eq(ticketComments.isPublic, true),
@@ -402,11 +500,12 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
 
   const ticketDto = {
     id: ticket.id,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     subject: ticket.subject,
     description: ticket.description,
     status: ticket.status,
     priority: ticket.priority,
+    ticketType: ticket.ticketType,
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
     statusName: ticket.statusName,
@@ -415,6 +514,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const payload = {
     ticket: {
       ...ticketDto,
+      startedBy: startedBy(ticket.starterName),
       comments: commentsWithAttachments,
     },
   };
@@ -456,7 +556,11 @@ ticketRoutes.post(
         and(
           eq(tickets.id, id),
           eq(tickets.orgId, auth.user.orgId),
-          portalTicketOwnership(auth.user),
+          // #8972 D1(b): the ONE write the read predicate grants — a public
+          // reply on the survivor of the user's merged ticket (the thread their
+          // email replies already reach). Every other portal write keeps
+          // portalTicketOwnership.
+          portalTicketReadAccess(auth.user),
           isNull(tickets.deletedAt)
         )
       )
@@ -465,10 +569,24 @@ ticketRoutes.post(
     if (!ticket) {
       return c.json({ error: 'Ticket not found' }, 404);
     }
+    // #8972 W0: ticket row lock before the comment (services/ticketRowLock.ts),
+    // and the visibility / not-deleted checks again on the locked row: a ticket
+    // moved out of the customer's org or deleted while this waited answers the
+    // same 404 as the read above, not an RLS-rejected insert.
+    const locked = await lockTicketForWrite(db, ticket.id);
+    if (!locked || locked.orgId !== auth.user.orgId || locked.deletedAt) {
+      return c.json({ error: 'Ticket not found' }, 404);
+    }
+    // #8972 W1: a merged tombstone is read-only; the reply belongs on the survivor.
+    if (isMergedTombstone(locked)) {
+      return c.json({ error: 'This request was merged into another ticket', code: 'TICKET_MERGED' }, 409);
+    }
 
     const [comment] = await db
       .insert(ticketComments)
       .values({
+        channel: 'portal', authorRole: sql`(select case when ${portalTicketOwnership(auth.user)} then 'requester' else 'participant' end
+          from ${tickets} where ${tickets.id} = ${ticket.id})`,
         ticketId: ticket.id,
         portalUserId: auth.user.id,
         authorName: auth.user.name ?? auth.user.email,
@@ -502,6 +620,31 @@ ticketRoutes.post(
       });
       return c.json({ error: 'Failed to create ticket comment' }, 500);
     }
+
+    // #4176 W02: the customer's reply raises the signals an emailed reply
+    // raises — the queue event marked inbound (the notify worker never mails
+    // the requester their own text) and the ticket.commented outbox row (AI
+    // triage, webhooks, automations, flows). The outbox row is written inside
+    // this request's transaction: a failed insert aborts it, so the comment
+    // rolls back with the 500 (portalReplyEvent.integration.test.ts). The
+    // queue enqueue is not transactional and swallows its own errors; the
+    // worker does nothing with an inbound ticket.commented, so an event left
+    // for a rolled-back comment is inert. The
+    // portal insert never sets the origin columns, so the stored values are
+    // their defaults ('user', no principal); they are not added to
+    // .returning(), which is the response body.
+    await announceCustomerComment({
+      ticketId: ticket.id,
+      orgId: locked.orgId,
+      partnerId: locked.partnerId ?? null,
+      commentId: comment.id,
+      originPrincipalKind: 'user',
+      originPrincipalId: null,
+    });
+    await writeRequesterRepliedOutbox({
+      orgId: locked.orgId, ticketId: ticket.id, commentId: comment.id,
+      previousTicketId: null, channel: 'portal', liveUserId: null,
+    });
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
@@ -554,12 +697,23 @@ ticketRoutes.patch(
     // NOTE: audit_logs.actor_id has NO FK to users(id) — it is a plain NOT NULL
     // uuid column. Passing a portal user id here is safe; the service audit row
     // is supplementary (authoritative trail is writePortalAudit below).
-    const updated = await editTicketComment(
-      commentId,
-      body,
-      { kind: 'portal_user' as const, portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email },
-      { canManageAny: true, expectedTicketId: id }
-    );
+    //
+    // The service checks the window again under the ticket lock: a support
+    // reply that landed after the check above refuses the edit the same way.
+    let updated: Awaited<ReturnType<typeof editTicketComment>>;
+    try {
+      updated = await editTicketComment(
+        commentId,
+        body,
+        { kind: 'portal_user' as const, portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email },
+        { canManageAny: true, expectedTicketId: id }
+      );
+    } catch (err) {
+      if (err instanceof TicketServiceError && err.code === 'STAFF_REPLIED') {
+        return c.json({ error: 'This reply can no longer be edited — support has already responded.' }, 409);
+      }
+      throw err;
+    }
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
@@ -594,12 +748,20 @@ ticketRoutes.delete(
       return c.json({ error: 'Ticket not found' }, 404); // not_author / not_found
     }
 
-    // Same audit_logs.actor_id FK caveat as PATCH above — no FK, portal id is safe.
-    await deleteTicketComment(
-      commentId,
-      { kind: 'portal_user' as const, portalUserId: auth.user.id },
-      { canManageAny: true, expectedTicketId: id }
-    );
+    // Same audit_logs.actor_id FK caveat as PATCH above — no FK, portal id is
+    // safe. The service checks the window again under the ticket lock.
+    try {
+      await deleteTicketComment(
+        commentId,
+        { kind: 'portal_user' as const, portalUserId: auth.user.id },
+        { canManageAny: true, expectedTicketId: id }
+      );
+    } catch (err) {
+      if (err instanceof TicketServiceError && err.code === 'STAFF_REPLIED') {
+        return c.json({ error: 'This reply can no longer be deleted — support has already responded.' }, 409);
+      }
+      throw err;
+    }
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
@@ -640,7 +802,9 @@ ticketRoutes.get(
       .where(and(
         eq(tickets.id, id),
         eq(tickets.orgId, auth.user.orgId),
-        portalTicketOwnership(auth.user),
+        // #8972 D1(b): the survivor's public attachments read like its
+        // public comments; the public + non-deleted filters below still apply.
+        portalTicketReadAccess(auth.user),
         isNull(tickets.deletedAt)
       ))
       .limit(1);

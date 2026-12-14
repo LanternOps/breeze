@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
+import McpToolListModeField from '../shared/McpToolListModeField';
 // Initializes the shared i18next singleton. This page's layout has no Sidebar
 // (which is what pulls i18n in elsewhere), so without this every t() call here
 // renders its raw key.
@@ -15,6 +18,10 @@ interface PartnerOption {
   // older/partial responses degrade to the top-level `scopes` fallback
   // rather than crashing.
   effectiveScopes?: string[];
+  // #12429: the mode of the user's newest active connection to this app for
+  // THIS partner, and what it resolves to. Optional for an older API.
+  prior_mcp_tool_list_mode?: McpToolListMode | null;
+  effective_mcp_tool_list_mode?: ResolvedMcpToolListMode;
 }
 
 interface InteractionDetails {
@@ -30,10 +37,22 @@ interface InteractionDetails {
     // origin. Empty strings signal missing metadata → fail-closed render.
     redirect_uri: string;
     redirect_origin: string;
+    // B-W03 (#6157): 'metadata_document' = the client_id is an https URL whose
+    // host publishes the app's details (CIMD). That host is NOT a verified
+    // identity — the integration stays labelled unverified. Optional so an
+    // older API that omits them renders as before.
+    registration?: 'metadata_document' | 'dynamic';
+    client_id_host?: string | null;
+    redirect_host?: string;
+    localhost_redirect?: boolean;
   };
   scopes: string[];
   resource: string | null;
   partners: PartnerOption[];
+  mcp_tool_list_default?: McpToolListMode;
+  // True when this session cannot approve or deny without MFA. Optional for
+  // an older API, which then refuses on submit instead.
+  decision_requires_mfa?: boolean;
 }
 
 type ViewState =
@@ -99,8 +118,26 @@ export interface ConsentFormProps {
 
 export default function ConsentForm({ uid }: ConsentFormProps) {
   const { t } = useTranslation('common');
+  // A refusal the API marks with a code is shown in the user's language.
+  const refusalMessage = (body: { code?: unknown } | null | undefined): string | undefined =>
+    body?.code === 'interaction_not_in_this_browser'
+      ? t('longTail.oauth.ConsentForm.errors.notThisBrowser')
+      : body?.code === 'MFA_REQUIRED'
+        ? t('errors:MFA_REQUIRED')
+        : undefined;
   const [state, setState] = useState<ViewState>({ kind: 'loading' });
   const [partnerId, setPartnerId] = useState<string>('');
+  // null = every tool; a restricted list is posted as `mcp_domains` (#6156).
+  const [mcpDomains, setMcpDomains] = useState<McpGrantableDomain[] | null>(null);
+  // null = inherit the deployment default; posted as `mcp_tool_list_mode` (#12429).
+  const [toolListMode, setToolListMode] = useState<McpToolListMode | null>(null);
+
+  // Re-consent starts from the selected partner's own prior mode, so choosing
+  // another partner starts over from that one's.
+  const selectPartner = (partner: PartnerOption | undefined) => {
+    setPartnerId(partner?.partnerId ?? '');
+    setToolListMode(partner?.prior_mcp_tool_list_mode ?? null);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -130,7 +167,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
           if (cancelled) return;
           setState({
             kind: 'error',
-            message: body?.message ?? t('longTail.oauth.ConsentForm.errors.requestFailed', { status: res.status }),
+            message: refusalMessage(body) ?? body?.message ?? t('longTail.oauth.ConsentForm.errors.requestFailed', { status: res.status }),
           });
           return;
         }
@@ -140,7 +177,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
           setState({ kind: 'no-tenants' });
           return;
         }
-        setPartnerId(details.partners[0]!.partnerId);
+        selectPartner(details.partners[0]);
         setState({ kind: 'ready', details });
       } catch (err) {
         if (cancelled) return;
@@ -156,13 +193,18 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
     try {
       const res = await fetchWithAuth(`/oauth/interaction/${encodeURIComponent(uid)}/consent`, {
         method: 'POST',
-        body: JSON.stringify({ partner_id: partnerId, approve }),
+        body: JSON.stringify({
+          partner_id: partnerId,
+          approve,
+          mcp_domains: approve ? mcpDomains : null,
+          mcp_tool_list_mode: approve ? toolListMode : null,
+        }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         setState({
           kind: 'error',
-          message: body?.message ?? t('longTail.oauth.ConsentForm.errors.submissionFailed', { status: res.status }),
+          message: refusalMessage(body) ?? body?.message ?? t('longTail.oauth.ConsentForm.errors.submissionFailed', { status: res.status }),
         });
         return;
       }
@@ -250,6 +292,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
   const selectedPartnerScopes = selectedPartner?.effectiveScopes ?? details.scopes;
 
   const displayName = details.client.display_name?.trim() || details.client.client_id;
+  const isMetadataDocument = details.client.registration === 'metadata_document';
   const showClientIdSubtitle = displayName !== details.client.client_id;
 
   // MCP-OAUTH-08: fail closed if we can't show the user where the
@@ -275,24 +318,76 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
     >
       <UnverifiedNotice />
 
+      {isMetadataDocument && details.client.client_id_host && (
+        <p data-testid="oauth-metadata-host" className="text-xs text-muted-foreground break-all">
+          {t('longTail.oauth.ConsentForm.metadataHostedAt', { host: details.client.client_id_host })}
+        </p>
+      )}
+
       <CallbackDestination origin={redirectOrigin} />
 
+      {isMetadataDocument && details.client.localhost_redirect === true && (
+        <div
+          data-testid="oauth-localhost-warning"
+          role="alert"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+        >
+          {t('longTail.oauth.ConsentForm.localhostRedirectWarning')}
+        </div>
+      )}
+
       <ScopeList scopes={selectedPartnerScopes} />
+
+      <McpDomainPicker
+        idPrefix="consent"
+        variant="consent"
+        value={mcpDomains}
+        onChange={setMcpDomains}
+        disabled={submitting}
+      />
+
+      <McpToolListModeField
+        idPrefix="consent"
+        variant="connection"
+        value={toolListMode}
+        effective={
+          toolListMode === (selectedPartner?.prior_mcp_tool_list_mode ?? null)
+            ? selectedPartner?.effective_mcp_tool_list_mode ?? null
+            : null
+        }
+        deploymentDefault={details.mcp_tool_list_default ?? 'full'}
+        onChange={setToolListMode}
+        disabled={submitting}
+      />
 
       {details.partners.length > 1 && (
         <TenantPicker
           partners={details.partners}
           value={partnerId}
-          onChange={setPartnerId}
+          onChange={(id) => selectPartner(details.partners.find((p) => p.partnerId === id))}
           disabled={submitting}
         />
       )}
 
+      {details.decision_requires_mfa ? (
+        <div
+          role="alert"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+        >
+          <p>{t('errors:MFA_REQUIRED')}</p>
+          <p className="mt-1">
+            {t('longTail.oauth.ConsentForm.mfaNextStep')}{' '}
+            <a href="/auth/mfa/setup" className="font-medium underline">
+              {t('longTail.oauth.ConsentForm.mfaSetupAction')}
+            </a>
+          </p>
+        </div>
+      ) : (
       <div className="flex gap-3 pt-2">
         <button
           type="button"
           onClick={() => submit(true)}
-          disabled={submitting || !partnerId}
+          disabled={submitting || !partnerId || !isMcpDomainSelectionValid(mcpDomains)}
           className="inline-flex h-10 flex-1 items-center justify-center rounded-md bg-emerald-600 px-4 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? t('longTail.oauth.ConsentForm.approving') : t('longTail.oauth.ConsentForm.approve')}
@@ -306,6 +401,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
           {t('longTail.oauth.ConsentForm.deny')}
         </button>
       </div>
+      )}
 
       <p className="pt-2 text-xs text-muted-foreground">
         {t('longTail.oauth.ConsentForm.revokeHint')}

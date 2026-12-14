@@ -13,6 +13,8 @@
  * agent version cannot read table values; update the agent".
  */
 
+import { SLOW_CADENCE_EVERY } from './snmpOidSpecs';
+
 export type CollectionOidState = 'collecting' | 'unsupported' | 'stale' | 'never_polled' | 'unknown';
 export type CollectionStatus = 'ok' | 'failing' | 'no_template' | 'no_agent' | 'asset_moved' | 'never_polled' | 'paused';
 
@@ -103,6 +105,21 @@ function toMillis(value: Date | string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/**
+ * Device-level collection status for one SNMP enrollment. Used by
+ * `deriveCollection` and by reads that need only the status (the printer
+ * supplies fleet), so both classify an enrollment identically.
+ */
+export function deriveDeviceCollectionStatus(
+  device: { isActive: boolean; lastStatus: string | null; lastPolled: Date | string | null } | null,
+): CollectionStatus {
+  if (!device) return 'never_polled';
+  if (!device.isActive) return 'paused';
+  const mapped = device.lastStatus ? DEVICE_STATUS_MAP[device.lastStatus] : undefined;
+  if (mapped) return mapped;
+  return toMillis(device.lastPolled) !== null ? 'ok' : 'never_polled';
+}
+
 export function deriveCollection(input: CollectionInput): Collection {
   const now = (input.now ?? new Date()).getTime();
   const device = input.snmpDevice;
@@ -111,13 +128,7 @@ export function deriveCollection(input: CollectionInput): Collection {
   const freshnessMs = Math.max(2 * (pollingInterval ?? 300) * 1000, MIN_FRESHNESS_MS);
   const hasEverSucceeded = lastPolledMs !== null;
 
-  const status: CollectionStatus = !device
-    ? 'never_polled'
-    : !device.isActive
-      ? 'paused'
-      : device.lastStatus && DEVICE_STATUS_MAP[device.lastStatus]
-        ? DEVICE_STATUS_MAP[device.lastStatus]!
-        : hasEverSucceeded ? 'ok' : 'never_polled';
+  const status = deriveDeviceCollectionStatus(device);
 
   // Group the supplied rows by the base OID they belong to. A legacy row (no
   // base_oid) IS its own base — spec §6.2's "or whose `oid` equals it".
@@ -133,7 +144,11 @@ export function deriveCollection(input: CollectionInput): Collection {
     const rows = (byBase.get(entry.oid) ?? []).slice().sort((a, b) => (toMillis(b.timestamp) ?? 0) - (toMillis(a.timestamp) ?? 0));
     const newest = rows[0] ?? null;
     const newestMs = newest ? toMillis(newest.timestamp) : null;
-    const fresh = newestMs !== null && now - newestMs <= freshnessMs;
+    // A slow spec rides one dispatch in every SLOW_CADENCE_EVERY, so its own
+    // refresh is that many polls apart. Judged against the fast window, every
+    // printer's supply descriptions read stale for ~50 minutes of each hour.
+    const windowMs = entry.cadence === 'slow' ? freshnessMs * SLOW_CADENCE_EVERY : freshnessMs;
+    const fresh = newestMs !== null && now - newestMs <= windowMs;
 
     let state: CollectionOidState;
     if (!newest) {

@@ -4,6 +4,8 @@
  * Sends alert notifications via email using the EmailService.
  */
 
+import type { AlertOwnerKind } from '@breeze/shared';
+
 import { getEmailService, AlertSeverity } from '../email';
 
 export interface EmailNotificationPayload {
@@ -12,6 +14,8 @@ export interface EmailNotificationPayload {
   severity: AlertSeverity;
   summary: string;
   deviceName?: string;
+  subjectName?: string;
+  ownerKind?: AlertOwnerKind;
   occurredAt?: Date | string;
   dashboardUrl?: string;
   orgName?: string;
@@ -42,6 +46,8 @@ export async function sendEmailNotification(payload: EmailNotificationPayload): 
       severity: payload.severity,
       summary: payload.summary,
       deviceName: payload.deviceName,
+      subjectName: payload.subjectName,
+      ownerKind: payload.ownerKind,
       occurredAt: payload.occurredAt,
       dashboardUrl: payload.dashboardUrl,
       orgName: payload.orgName
@@ -81,6 +87,9 @@ export function validateEmailConfig(config: unknown): { valid: boolean; errors: 
         errors.push('Invalid email address');
       }
     } else if (Array.isArray(recipients)) {
+      if (recipients.length === 0) {
+        errors.push('At least one recipient is required');
+      }
       for (const email of recipients) {
         if (!isValidEmail(email as string)) {
           errors.push(`Invalid email address: ${email}`);

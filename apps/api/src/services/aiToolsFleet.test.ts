@@ -1,10 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PgDialect } from 'drizzle-orm/pg-core';
 
-const { mockSchedulePeripheralPolicyDevice, mockDeleteDeviceGroup, isNotNullMock } = vi.hoisted(() => ({
+vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
+  acquireMembershipExportOrgLock: vi.fn(async () => {}),
+  findPartnerOwnedGroupIds: vi.fn(async () => [] as string[]),
+}));
+import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { inArray, sql } from 'drizzle-orm';
+
+const { mockSchedulePeripheralPolicyDevice, mockDeleteDeviceGroup, isNotNullMock, mockListPolicyMaintenanceWindows } = vi.hoisted(() => ({
   mockSchedulePeripheralPolicyDevice: vi.fn().mockResolvedValue('job-id'),
   mockDeleteDeviceGroup: vi.fn(),
   isNotNullMock: vi.fn(),
+  mockListPolicyMaintenanceWindows: vi.fn(async () => ({ windows: [] as unknown[], truncated: false })),
+}));
+
+// #10409 — the policy-window reader has its own suite
+// (policyMaintenanceWindows.test.ts); here only its wiring into the tool.
+vi.mock('./policyMaintenanceWindows', () => ({
+  listPolicyMaintenanceWindows: mockListPolicyMaintenanceWindows,
 }));
 
 vi.mock('drizzle-orm', async (importOriginal) => {
@@ -13,9 +28,27 @@ vi.mock('drizzle-orm', async (importOriginal) => {
   return { ...actual, isNotNull: isNotNullMock };
 });
 
+// Tool Catalog W06 (#5221) B1: list/get/history carry each automation's conversion.
+const { conversionSummariesForMock } = vi.hoisted(() => ({ conversionSummariesForMock: vi.fn(async () => new Map()) }));
+vi.mock('./flows/conversion/ledger', () => ({ conversionSummariesFor: conversionSummariesForMock }));
+
 vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevice: mockSchedulePeripheralPolicyDevice,
 }));
+
+// The save path runs as written; the spy shows whether the handler reached it.
+const { mockUpdateOrgDeviceGroup, actualSave } = vi.hoisted(() => ({
+  mockUpdateOrgDeviceGroup: vi.fn(),
+  actualSave: { updateOrgDeviceGroup: undefined as unknown as (...args: unknown[]) => unknown },
+}));
+// The execution summary of manage_groups get reads the database; aiToolsFleet.deviceScope.test.ts covers it.
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: vi.fn(async () => new Map()), UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
+vi.mock('./deviceGroupSave', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./deviceGroupSave')>();
+  actualSave.updateOrgDeviceGroup = actual.updateOrgDeviceGroup as never;
+  mockUpdateOrgDeviceGroup.mockImplementation(actual.updateOrgDeviceGroup);
+  return { ...actual, updateOrgDeviceGroup: mockUpdateOrgDeviceGroup };
+});
 
 vi.mock('./deviceGroupDelete', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deviceGroupDelete')>();
@@ -47,9 +80,14 @@ vi.mock('./siteScope', async (importOriginal) => {
 
 // Mock all DB and service dependencies so we can test registration without a database
 vi.mock('../db', () => ({
+  hasDbAccessContext: () => false,
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
+  getCurrentDbAccessContext: vi.fn(() => ({ scope: 'organization', orgId: '11111111-1111-1111-1111-111111111111' })),
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
@@ -148,7 +186,6 @@ vi.mock('../db/schema/patches', async (importOriginal) => {
     devicePatches: {},
     patchJobs: { orgId: 'orgId' },
     patchRollbacks: {},
-    patchComplianceSnapshots: { orgId: 'orgId' },
   };
 });
 
@@ -156,9 +193,9 @@ vi.mock('../db/schema/devices', async (importOriginal) => {
   const actual = await importOriginal() as Record<string, unknown>;
   return {
     ...actual,
-    deviceGroups: { orgId: 'orgId', id: 'id' },
-    deviceGroupMemberships: { groupId: 'groupId' },
-    groupMembershipLog: { groupId: 'groupId' },
+    deviceGroups: { orgId: 'orgId', partnerId: 'partnerId', id: 'id' },
+    deviceGroupMemberships: { groupId: 'groupId', orgId: 'orgId' },
+    groupMembershipLog: { groupId: 'groupId', orgId: 'orgId' },
   };
 });
 
@@ -242,10 +279,33 @@ vi.mock('../routes/patches/helpers', () => ({
   MAX_PAGE_LIMIT: 200,
 }));
 
+// Approve/decline/defer only act on catalog rows the caller's devices
+// reported; by default every requested id is visible.
+vi.mock('../routes/patches/catalogVisibility', () => ({
+  visibleCatalogIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => new Set(ids)),
+}));
+
+// #12492: rollback reaches each device through aiDispatch.
+const { mockAiQueue } = vi.hoisted(() => ({ mockAiQueue: vi.fn() }));
+vi.mock('./aiDispatch', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./aiDispatch')>(),
+  aiQueueCommandForExecution: mockAiQueue,
+}));
+
+// The deployment save rule's judge: the real one unless a test gives its answer.
+vi.mock('./executionTargetGating', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./executionTargetGating')>();
+  return { ...actual, resolveExecutionSafeGroupIds: vi.fn(actual.resolveExecutionSafeGroupIds) };
+});
+import { resolveExecutionSafeGroupIds } from './executionTargetGating';
+
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
+import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
+import { MAX_TARGET_DEVICE_IDS } from './deploymentWrites';
 import type { AiTool } from './aiTools';
 import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/helpers';
+import { visibleCatalogIds } from '../routes/patches/catalogVisibility';
 import { listFleetFindings } from './fleetFindings/query';
 import { DeviceGroupDeleteError } from './deviceGroupDelete';
 
@@ -324,6 +384,7 @@ describe('registerFleetTools', () => {
   it('each tool handler returns a string (JSON)', async () => {
     const mockAuth = {
       user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+      token: { mfa: true },
       orgId: 'org-1',
       scope: 'organization',
       accessibleOrgIds: ['org-1'],
@@ -347,6 +408,7 @@ describe('manage_groups peripheral reconciliation', () => {
   const tool = toolMap.get('manage_groups')!;
   const auth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     partnerId: null,
     scope: 'organization',
@@ -359,13 +421,109 @@ describe('manage_groups peripheral reconciliation', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['update', 'delete', 'add_devices', 'remove_devices'])('manage_groups %s refuses partner groups before persisting', async (action) => {
+    vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+      limit: vi.fn().mockResolvedValue([{ id: 'group-1', orgId: null, partnerId: 'partner-1', siteId: null }]),
+    }) }) } as any);
+    const result = JSON.parse(await tool.handler({ action, groupId: 'group-1', deviceIds: ['device-1'], name: 'Changed' }, { ...auth, scope: 'partner', partnerId: 'partner-1', partnerOrgAccess: 'all' }));
+    expect(result).toMatchObject({ code: 'PARTNER_GROUP_READ_ONLY' });
+    expect(result.error).toContain('read-only for the AI assistant');
+    expect(result.error).toContain('Device Groups → All orgs');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(mockDeleteDeviceGroup).not.toHaveBeenCalled();
+  });
+
+  describe('update and the stored group type and rule', () => {
+    const storedGroup = (filterConditions: unknown, type: 'static' | 'dynamic' = 'dynamic') => {
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{
+          id: 'group-1', orgId: 'org-1', partnerId: null, siteId: null, name: 'Servers', type, filterConditions,
+        }]),
+      }) }) } as any);
+    };
+    const saved = { ok: true, group: { id: 'group-1' }, deviceCount: 1, addedDeviceIds: [] };
+    // A queued result the handler never used must not reach a later test.
+    afterEach(() => {
+      mockUpdateOrgDeviceGroup.mockReset();
+      mockUpdateOrgDeviceGroup.mockImplementation(actualSave.updateOrgDeviceGroup);
+    });
+
+    it.each([
+      ['a stored rule of null', null],
+      ['no stored rule', undefined],
+      ['a stored value of false', false],
+    ])('without filterConditions is refused and nothing is written (%s)', async (_label, filterConditions) => {
+      storedGroup(filterConditions);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toEqual({ error: RULE_LESS_GROUP_UPDATE_REFUSAL });
+      expect(mockUpdateOrgDeviceGroup).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('with filterConditions null is saved with no rule', async () => {
+      storedGroup(null);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed', filterConditions: null }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'group-1' }),
+        { name: 'Renamed', filterConditions: null },
+        expect.any(Object),
+      );
+    });
+
+    it('with a rule is saved with that rule', async () => {
+      storedGroup(null);
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const rule = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] };
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', filterConditions: rule }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { filterConditions: rule }, expect.any(Object));
+    });
+
+    it.each([
+      ['null', null],
+      ['a rule', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] }],
+    ])('a static group with filterConditions %s is refused and nothing is written', async (_label, filterConditions) => {
+      storedGroup(null, 'static');
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed', filterConditions }, auth));
+      expect(result).toEqual({ error: STATIC_GROUP_RULE_REFUSAL });
+      expect(mockUpdateOrgDeviceGroup).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    it('a static group is renamed without filterConditions', async () => {
+      storedGroup(null, 'static');
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { name: 'Renamed' }, expect.any(Object));
+    });
+
+    it('a dynamic group with a rule is renamed without filterConditions', async () => {
+      storedGroup({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'web-' }] });
+      mockUpdateOrgDeviceGroup.mockResolvedValueOnce(saved);
+      const result = JSON.parse(await tool.handler({ action: 'update', groupId: 'group-1', name: 'Renamed' }, auth));
+      expect(result).toMatchObject({ success: true });
+      expect(mockUpdateOrgDeviceGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'group-1' }), { name: 'Renamed' }, expect.any(Object));
+    });
+  });
+
   it('schedules exactly the memberships inserted by the direct AI path', async () => {
     let selectCall = 0;
     vi.mocked(db.select).mockImplementation(() => {
       selectCall += 1;
       const rows = selectCall === 1
         ? [{ id: 'group-1', orgId: 'org-1', siteId: null, name: 'Servers' }]
-        : [{ id: 'device-1', siteId: 'site-1' }, { id: 'device-2', siteId: 'site-1' }];
+        : [{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }, { id: 'device-2', orgId: 'org-1', siteId: 'site-1' }];
       return {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -467,6 +625,7 @@ describe('manage_automations managed-row protection', () => {
   const tool = toolMap.get('manage_automations')!;
   const auth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     partnerId: null,
     scope: 'organization',
@@ -490,7 +649,7 @@ describe('manage_automations managed-row protection', () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([managed]),
+          limit: vi.fn().mockImplementation(() => Object.assign(Promise.resolve([managed]), { for: () => Promise.resolve([managed]) })),
         }),
       }),
     } as any);
@@ -512,6 +671,25 @@ describe('manage_automations managed-row protection', () => {
       agentId: 'agent-1',
     });
     expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+  });
+
+  // #8600 (device-group targets, Open Decision 10): AI automation authoring is
+  // NOT widened to group targets. create/update/delete stay disabled for a
+  // human caller too, whatever the target shape, and nothing is written.
+  it.each(['create', 'update', 'delete'])('%s stays disabled, even with a device-group target', async (action) => {
+    const result = JSON.parse(await tool.handler({
+      action,
+      automationId: managed.id,
+      name: 'Group run',
+      trigger: { type: 'manual' },
+      conditions: { type: 'groups', groupIds: ['44444444-4444-4444-8444-444444444444'] },
+      actions: [{ type: 'run_script', scriptId: '11111111-1111-4111-8111-111111111111' }],
+    }, auth));
+
+    expect(result.error).toContain(`Action "${action}" is disabled`);
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+    expect(vi.mocked(db.delete)).not.toHaveBeenCalled();
   });
 
   // Structural, and the limitation is worth stating: manage_automations returns
@@ -555,6 +733,65 @@ describe('manage_automations managed-row protection', () => {
   });
 });
 
+describe('manage_automations conversion summary (#5221 W06 B1)', () => {
+  const toolMap = new Map<string, AiTool>();
+  registerFleetTools(toolMap);
+  const tool = toolMap.get('manage_automations')!;
+  const auth = {
+    user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    orgId: 'org-1',
+    partnerId: null,
+    scope: 'organization',
+    accessibleOrgIds: ['org-1'],
+    canAccessOrg: (id: string) => id === 'org-1',
+    orgCondition: () => undefined,
+  } as any;
+  const job = {
+    id: 'automation-1', name: 'Nightly', orgId: 'org-1', partnerId: null,
+    trigger: { type: 'manual' }, conditions: null, managedByAgentId: null, managedByMonitorId: null,
+  };
+  const conversion = { id: 'conv-1', state: 'shadow', flowId: 'flow-1' };
+  const defaultSelectImplementation = vi.mocked(db.select).getMockImplementation();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    conversionSummariesForMock.mockResolvedValue(new Map([['automation-1', conversion]]));
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([job]),
+          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([job]) }),
+        }),
+      }),
+    } as any);
+  });
+
+  afterEach(() => {
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockImplementation(defaultSelectImplementation!);
+    conversionSummariesForMock.mockReset().mockResolvedValue(new Map());
+  });
+
+  it('manage_automations get reports the conversion', async () => {
+    const result = JSON.parse(await tool.handler({ action: 'get', automationId: job.id }, auth));
+    expect(result.automation).toMatchObject({ id: job.id, conversion });
+    expect(conversionSummariesForMock).toHaveBeenCalledWith([job.id]);
+  });
+
+  it('get of an unconverted automation reports conversion null', async () => {
+    conversionSummariesForMock.mockResolvedValue(new Map());
+    const result = JSON.parse(await tool.handler({ action: 'get', automationId: job.id }, auth));
+    expect(result.automation).toHaveProperty('conversion', null);
+  });
+
+  it('list and history carry the conversion too', async () => {
+    const list = JSON.parse(await tool.handler({ action: 'list' }, auth));
+    expect(list.automations[0]).toMatchObject({ id: job.id, conversion });
+    const history = JSON.parse(await tool.handler({ action: 'history', automationId: job.id }, auth));
+    expect(history).toMatchObject({ automationId: job.id, conversion });
+  });
+});
+
 // #5289 — a row compiled from a monitor definition (managed_by_monitor_id
 // set) must refuse enable/disable/run the same way an agent-managed row does.
 // create/update/delete are unreachable here (early-returned above), so only
@@ -565,6 +802,7 @@ describe('manage_automations managed-by-monitor guard (#5289)', () => {
   const tool = toolMap.get('manage_automations')!;
   const auth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     partnerId: null,
     scope: 'organization',
@@ -589,7 +827,7 @@ describe('manage_automations managed-by-monitor guard (#5289)', () => {
     vi.mocked(db.select).mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([monitorManaged]),
+          limit: vi.fn().mockImplementation(() => Object.assign(Promise.resolve([monitorManaged]), { for: () => Promise.resolve([monitorManaged]) })),
         }),
       }),
     } as any);
@@ -640,10 +878,85 @@ describe('manage_automations managed-by-monitor guard (#5289)', () => {
   });
 });
 
+describe('manage_automations on a switched (converted) row (#5221 W06 B7)', () => {
+  const toolMap = new Map<string, AiTool>();
+  registerFleetTools(toolMap);
+  const tool = toolMap.get('manage_automations')!;
+  const auth = {
+    user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true }, // enable/disable are MFA-gated (aiToolMfaGate.ts)
+    orgId: 'org-1',
+    partnerId: null,
+    scope: 'organization',
+    accessibleOrgIds: ['org-1'],
+    canAccessOrg: (id: string) => id === 'org-1',
+    orgCondition: () => undefined,
+  } as any;
+  const FLOW_ID = '33333333-3333-4333-8333-333333333333';
+  const switched = {
+    id: 'automation-1',
+    name: 'Converted job',
+    orgId: 'org-1',
+    partnerId: null,
+    enabled: false,
+    trigger: { type: 'manual' },
+    conditions: null,
+    managedByAgentId: null,
+    managedByMonitorId: null,
+    retiredReason: 'converted_to_flow',
+    convertedToFlowId: FLOW_ID,
+  };
+  const defaultSelectImplementation = vi.mocked(db.select).getMockImplementation();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockImplementation(() => Object.assign(Promise.resolve([switched]), { for: () => Promise.resolve([switched]) })),
+        }),
+      }),
+    } as any);
+  });
+
+  afterEach(() => {
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.select).mockImplementation(defaultSelectImplementation!);
+  });
+
+  it('manage_automations run on a switched row is automation_converted', async () => {
+    const result = JSON.parse(await tool.handler({ action: 'run', automationId: switched.id }, auth));
+    expect(result).toEqual({ error: 'automation_converted', flowId: FLOW_ID });
+    expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+  });
+
+  it.each(['enable', 'disable'])('manage_automations %s on a switched row is automation_converted', async (action) => {
+    const result = JSON.parse(await tool.handler({ action, automationId: switched.id }, auth));
+    expect(result).toEqual({ error: 'automation_converted', flowId: FLOW_ID });
+    expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+  });
+});
+
 describe('manage_maintenance_windows handler', () => {
   const toolMap = new Map<string, AiTool>();
   registerFleetTools(toolMap);
   const tool = toolMap.get('manage_maintenance_windows')!;
+
+  it.each(['create', 'update'])('%s refuses partner-group targets without writes and checks the supplied group ids', async (action) => {
+    vi.clearAllMocks();
+    const groupId = '77777777-7777-4777-8777-777777777777';
+    vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([groupId]);
+    const auth = {
+      user: { id: 'u1' }, orgId: 'org-1', scope: 'organization', partnerId: null,
+      accessibleOrgIds: ['org-1'], canAccessOrg: () => true, orgCondition: () => undefined,
+    } as any;
+    const result = JSON.parse(await tool.handler({ action, windowId: 'window-1', groupIds: [groupId] }, auth));
+    expect(result).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [groupId] });
+    expect(findPartnerOwnedGroupIds).toHaveBeenCalledWith([groupId]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
 
   // Regression guard for the #2131 scripted-edit self-recursion bug:
   // maintenanceWindowWhere once called ITSELF instead of orgWhere, so every
@@ -652,6 +965,7 @@ describe('manage_maintenance_windows handler', () => {
   it('list succeeds for an org-scope caller (no error, returns windows)', async () => {
     const orgAuth = {
       user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+      token: { mfa: true },
       orgId: 'org-1',
       scope: 'organization',
       partnerId: null,
@@ -668,6 +982,7 @@ describe('manage_maintenance_windows handler', () => {
   it('list succeeds for a partner-scope caller (dual-axis branch, #2131)', async () => {
     const partnerAuth = {
       user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+      token: { mfa: true },
       orgId: null,
       scope: 'partner',
       partnerId: 'partner-1',
@@ -680,6 +995,70 @@ describe('manage_maintenance_windows handler', () => {
     expect(result.error).toBeUndefined();
     expect(Array.isArray(result.windows)).toBe(true);
   });
+
+  // #10409 — a fleet whose windows all come from configuration policies used
+  // to list `{ windows: [], showing: 0 }` because only the legacy table was read.
+  const partnerAuth10409 = {
+    user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    orgId: null,
+    scope: 'partner',
+    partnerId: 'partner-1',
+    accessibleOrgIds: ['org-1', 'org-2'],
+    canAccessOrg: () => true,
+    orgCondition: () => ({ mockCondition: 'orgs' }),
+  } as any;
+  const policyWindow = {
+    source: 'config_policy',
+    configPolicyId: 'pol-default',
+    policyName: 'Default Workstation Policy',
+    policyScope: 'partner_wide',
+    activeNow: true,
+    nextWindow: { startsAt: '2026-10-28T02:00:00.000Z', endsAt: '2026-10-28T04:00:00.000Z' },
+  };
+
+  it('list includes configuration-policy windows alongside legacy rows (#10409)', async () => {
+    mockListPolicyMaintenanceWindows.mockClear();
+    mockListPolicyMaintenanceWindows.mockResolvedValueOnce({ windows: [policyWindow], truncated: false });
+
+    const result = JSON.parse(await tool.handler({ action: 'list', limit: 10 }, partnerAuth10409));
+
+    expect(result.error).toBeUndefined();
+    expect(result.policyWindows).toEqual([policyWindow]);
+    expect(result.windows).toEqual([]);
+    expect(result.showing).toBe(1);
+    expect(mockListPolicyMaintenanceWindows).toHaveBeenCalledWith(partnerAuth10409, { limit: 10 });
+  });
+
+  it('list reports when the policy-window list was truncated (#10409)', async () => {
+    mockListPolicyMaintenanceWindows.mockResolvedValueOnce({ windows: [policyWindow], truncated: true });
+
+    const result = JSON.parse(await tool.handler({ action: 'list', limit: 1 }, partnerAuth10409));
+
+    expect(result.policyWindowsTruncated).toBe(true);
+  });
+
+  it('active_now includes policy windows open right now (#10409)', async () => {
+    mockListPolicyMaintenanceWindows.mockClear();
+    mockListPolicyMaintenanceWindows.mockResolvedValueOnce({ windows: [policyWindow], truncated: false });
+    // active_now's two legacy reads (active + scheduled) end at `.where()`.
+    const legacyRead = () => ({ from: () => ({ where: () => Promise.resolve([]) }) });
+    vi.mocked(db.select).mockImplementationOnce(legacyRead as never).mockImplementationOnce(legacyRead as never);
+
+    const result = JSON.parse(await tool.handler({ action: 'active_now' }, partnerAuth10409));
+
+    expect(result.error).toBeUndefined();
+    expect(result.activePolicyWindows).toEqual([policyWindow]);
+    expect(result.count).toBe(1);
+    expect(mockListPolicyMaintenanceWindows).toHaveBeenCalledWith(
+      partnerAuth10409,
+      expect.objectContaining({ activeOnly: true }),
+    );
+  });
+
+  it('description says list/active_now cover configuration-policy windows (#10409)', () => {
+    expect(tool.definition.description).toMatch(/configuration[- ]polic/i);
+    expect(tool.definition.description).toContain('get_effective_configuration');
+  });
 });
 
 describe('manage_alert_rules handler', () => {
@@ -689,6 +1068,7 @@ describe('manage_alert_rules handler', () => {
 
   const mockAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     scope: 'organization',
     accessibleOrgIds: ['org-1'],
@@ -732,6 +1112,7 @@ describe('manage_patches handler', () => {
 
   const noOrgAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: null,
     scope: 'system',
     accessibleOrgIds: null,
@@ -741,6 +1122,7 @@ describe('manage_patches handler', () => {
 
   const orgAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     partnerId: 'partner-1',
     scope: 'organization',
@@ -771,12 +1153,22 @@ describe('manage_patches handler', () => {
   it('setup_auto_approval is disabled (managed via configuration policies)', async () => {
     const result = JSON.parse(await tool.handler({ action: 'setup_auto_approval' }, noOrgAuth));
     expect(result.error).toContain('Action "setup_auto_approval" is disabled');
-    expect(result.error).toContain('configuration policies');
+    expect(result.error).toContain('manage_update_rings');
+    expect(result.error).toContain('manage_policy_feature_link');
+    expect(result.error).not.toMatch(/auto-approval rules on a policy/i);
+  });
+
+  it('setup_auto_approval no longer advertises policy auto-approve fields', () => {
+    const props = tool.definition.input_schema.properties as Record<string, unknown>;
+    expect(props.autoApprove).toBeUndefined();
+    expect(props.autoApproveSeverities).toBeUndefined();
   });
 
   it('list requires org context (never returns the unscoped global catalog)', async () => {
+    // System scope reaches every org, so a read that names none is refused
+    // rather than run platform-wide (#10396).
     const result = JSON.parse(await tool.handler({ action: 'list' }, noOrgAuth));
-    expect(result.error).toContain('Organization context required');
+    expect(result.error).toMatch(/orgId is required/);
     expect(result.patches).toBeUndefined();
   });
 
@@ -830,6 +1222,64 @@ describe('manage_patches handler', () => {
     }
 
     expect(upsertPatchApproval).not.toHaveBeenCalled();
+  });
+
+  it('refuses approve, decline, defer and bulk_approve on a catalog row no caller device reported', async () => {
+    const patchId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+    vi.mocked(upsertPatchApproval).mockClear();
+    vi.mocked(declineAllRingApprovals).mockClear();
+    vi.mocked(visibleCatalogIds).mockClear();
+    vi.mocked(visibleCatalogIds).mockImplementation(async () => new Set());
+    try {
+      for (const input of [
+        { action: 'approve', patchId },
+        { action: 'decline', patchId },
+        { action: 'decline', patchId, allRings: true },
+        { action: 'defer', patchId, deferUntil: '2030-01-01T00:00:00.000Z' },
+      ]) {
+        const result = JSON.parse(await tool.handler(input, fullPartnerAuth));
+        expect(result.error, input.action).toMatch(/not found/i);
+      }
+      const bulk = JSON.parse(await tool.handler({ action: 'bulk_approve', patchIds: [patchId] }, fullPartnerAuth));
+      expect(bulk.success).toBe(false);
+      expect(bulk.approved).toBe(0);
+      expect(bulk.failed).toEqual([patchId]);
+
+      expect(visibleCatalogIds).toHaveBeenCalledWith(fullPartnerAuth, [patchId]);
+      expect(upsertPatchApproval).not.toHaveBeenCalled();
+      expect(declineAllRingApprovals).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(visibleCatalogIds).mockImplementation(async (_auth, ids) => new Set(ids));
+    }
+  });
+
+  // Postgres returns uuids lowercase; the tool schema accepts any case. An
+  // uppercase id the caller can see must still be found, and acted on as the
+  // lowercase catalog id.
+  it('approve and bulk_approve accept a patch id in any case', async () => {
+    const lower = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const upper = lower.toUpperCase();
+    vi.mocked(upsertPatchApproval).mockClear();
+    vi.mocked(visibleCatalogIds).mockClear();
+    vi.mocked(visibleCatalogIds).mockImplementation(async (_auth, ids) => new Set(ids.map((id) => id.toLowerCase())));
+    try {
+      const single = JSON.parse(await tool.handler({ action: 'approve', patchId: upper }, fullPartnerAuth));
+      expect(single.error).toBeUndefined();
+      expect(upsertPatchApproval).toHaveBeenCalledTimes(1);
+      expect(upsertPatchApproval).toHaveBeenLastCalledWith(expect.objectContaining({ patchId: lower, status: 'approved' }), fullPartnerAuth);
+
+      vi.mocked(upsertPatchApproval).mockClear();
+      vi.mocked(visibleCatalogIds).mockClear();
+      const bulk = JSON.parse(await tool.handler({ action: 'bulk_approve', patchIds: [upper, lower] }, fullPartnerAuth));
+      expect(bulk.success).toBe(true);
+      expect(bulk.failed).toBeUndefined();
+      expect(bulk.approved).toBe(1);
+      expect(visibleCatalogIds).toHaveBeenCalledWith(fullPartnerAuth, [lower]);
+      expect(upsertPatchApproval).toHaveBeenCalledTimes(1);
+      expect(upsertPatchApproval).toHaveBeenLastCalledWith(expect.objectContaining({ patchId: lower, status: 'approved' }), fullPartnerAuth);
+    } finally {
+      vi.mocked(visibleCatalogIds).mockImplementation(async (_auth, ids) => new Set(ids));
+    }
   });
 
   // #5585: decline must be able to clear every ring approval, not just the
@@ -1002,6 +1452,7 @@ describe('manage_service_monitors handler', () => {
 
   const mockAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     scope: 'organization',
     accessibleOrgIds: ['org-1'],
@@ -1011,6 +1462,7 @@ describe('manage_service_monitors handler', () => {
 
   const noOrgAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: null,
     scope: 'system',
     accessibleOrgIds: null,
@@ -1045,6 +1497,7 @@ describe('get_fleet_findings handler', () => {
 
   const mockAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     scope: 'organization',
     accessibleOrgIds: ['org-1'],
@@ -1184,6 +1637,13 @@ describe('exported builders for export_dataset reuse', () => {
   });
 });
 
+/** #12492: the rollback's two reads, the patch and then the devices joined to their `installed` observation. */
+function mockRollbackLookups(devices: Array<{ id: string; orgId: string; siteId: string | null; observationId: string | null }>) {
+  vi.mocked(db.select)
+    .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'patch-row' }]) }) }) } as never)
+    .mockReturnValueOnce({ from: () => ({ leftJoin: () => ({ where: () => Promise.resolve(devices) }) }) } as never);
+}
+
 describe('user-owned release attribution (#6200)', () => {
   const toolMap = new Map<string, AiTool>();
   registerFleetTools(toolMap);
@@ -1192,6 +1652,7 @@ describe('user-owned release attribution (#6200)', () => {
   const approverId = 'approver-1';
   const approverAuth = {
     user: { id: approverId, email: 'approver@test.com', name: 'Approver' },
+    token: { mfa: true },
     orgId: 'org-1',
     partnerId: 'partner-1',
     scope: 'organization',
@@ -1260,14 +1721,9 @@ describe('user-owned release attribution (#6200)', () => {
   });
 
   it("manage_patches:rollback with a matching approverRelease.approverUserId inserts patch_rollbacks.initiatedBy from the approver's auth.user.id", async () => {
-    vi.mocked(db.select).mockReturnValueOnce({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([{ id: deviceId, siteId: null, orgId: 'org-1' }]),
-        }),
-      }),
-    } as never);
-    const insertValuesSpy = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'rollback-1' }]) }));
+    mockRollbackLookups([{ id: deviceId, siteId: null, orgId: 'org-1', observationId: 'dp-1' }]);
+    mockAiQueue.mockResolvedValueOnce({ command: { id: 'cmd-1', status: 'sent' } });
+    const insertValuesSpy = vi.fn(() => Promise.resolve());
     vi.mocked(db.insert).mockReturnValueOnce({ values: insertValuesSpy } as never);
 
     const result = JSON.parse(await tool.handler(
@@ -1277,9 +1733,9 @@ describe('user-owned release attribution (#6200)', () => {
     ));
 
     expect(result.success).toBe(true);
-    expect(insertValuesSpy).toHaveBeenCalledWith(
+    expect(insertValuesSpy).toHaveBeenCalledWith([
       expect.objectContaining({ initiatedBy: approverId }),
-    );
+    ]);
   });
 
   it("manage_deployments:create with a matching approverRelease.approverUserId inserts deployments.createdBy from the approver's auth.user.id", async () => {
@@ -1329,6 +1785,133 @@ describe('user-owned release attribution (#6200)', () => {
   });
 });
 
+// Follow-up to #12927: the shared helper now refuses ids that are not
+// uuid-shaped and lists longer than MAX_TARGET_DEVICE_IDS; the create
+// action must surface both refusals verbatim, and the malformed cases
+// must never reach the database.
+describe('manage_deployments:create refuses target device ids it cannot own (#12927 follow-up)', () => {
+  const toolMap = new Map<string, AiTool>();
+  registerFleetTools(toolMap);
+  const deploymentsTool = toolMap.get('manage_deployments')!;
+  const approverId = 'approver-1';
+  const approverAuth = {
+    user: { id: approverId, email: 'approver@test.com', name: 'Approver' },
+    token: { mfa: true },
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+    scope: 'organization',
+    accessibleOrgIds: ['org-1'],
+    canAccessOrg: (id: string) => id === 'org-1',
+    orgCondition: () => undefined,
+  } as any;
+
+  const FOREIGN_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+  afterEach(() => {
+    vi.mocked(db.insert).mockClear();
+    vi.mocked(db.select).mockClear();
+  });
+
+  it('returns the foreign-target refusal instead of inserting', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([]),
+      }),
+    } as never);
+
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds: [FOREIGN_DEVICE_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.error).toBe('Deployment targets devices outside this organization');
+    expect(result.code).toBe('FOREIGN_TARGET_DEVICE_IDS');
+    expect(result.deviceIds).toEqual([FOREIGN_DEVICE_ID]);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses ids that are not uuid-shaped without querying the database', async () => {
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds: ['not-a-uuid'] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.code).toBe('FOREIGN_TARGET_DEVICE_IDS');
+    expect(result.deviceIds).toEqual(['not-a-uuid']);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a list longer than MAX_TARGET_DEVICE_IDS without querying the database', async () => {
+    const deviceIds = Array.from({ length: MAX_TARGET_DEVICE_IDS + 1 }, () => FOREIGN_DEVICE_ID);
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'device',
+        targetConfig: { type: 'devices', deviceIds },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result.code).toBe('VALIDATION_FAILED');
+    expect(result.limit).toBe(MAX_TARGET_DEVICE_IDS);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns the broken-group refusal for a groups target instead of inserting', async () => {
+    const GROUP_ID = 'a0000000-0000-4000-8000-000000000001';
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+      allowedGroupIds: [],
+      refusedGroups: [{ id: GROUP_ID, refusedFields: [], reason: 'unreadable_rules', causeGroupId: GROUP_ID }],
+    });
+    // The disclosure rule's read of the refused group (groupRefusalDisclosure.ts).
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => Promise.resolve([{ id: GROUP_ID, orgId: 'org-1', partnerId: null, siteId: null }]) }),
+    } as any);
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'groups',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groupIds: [GROUP_ID], groups: [{ groupId: GROUP_ID, reason: 'unreadable_rules' }] });
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP_ID], { members: { scope: 'group' }, orgId: 'org-1' });
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
 // #7827: partner-scope callers have orgId=null; the org must come from the
 // device row, never from accessibleOrgIds[0].
 describe('manage_patches device-scoped actions resolve the device org (#7827)', () => {
@@ -1338,6 +1921,7 @@ describe('manage_patches device-scoped actions resolve the device org (#7827)', 
   const deviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
   const partnerAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: null,
     partnerId: 'partner-1',
     scope: 'partner',
@@ -1348,6 +1932,7 @@ describe('manage_patches device-scoped actions resolve the device org (#7827)', 
   } as any;
   afterEach(() => {
     vi.mocked(db.insert).mockClear();
+    mockAiQueue.mockClear();
   });
   const dialect = new PgDialect();
   const paramsOf = (cond: unknown) => dialect.sqlToQuery(cond as any).params;
@@ -1410,18 +1995,19 @@ describe('manage_patches device-scoped actions resolve the device org (#7827)', 
   });
 
   it('rollback resolves the device under a partner-scope caller', async () => {
-    const lookupWhere = lookupMock();
-    const insertValues = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'rb-1' }]) }));
+    mockRollbackLookups([{ id: deviceId, siteId: null, orgId: 'org-device', observationId: 'dp-1' }]);
+    mockAiQueue.mockResolvedValueOnce({ command: { id: 'cmd-1', status: 'sent' } });
+    const insertValues = vi.fn(() => Promise.resolve());
     vi.mocked(db.insert).mockReturnValueOnce({ values: insertValues } as never);
 
     const result = JSON.parse(await tool.handler(inputFor('rollback'), partnerAuth));
 
     expect(result.success).toBe(true);
-    expect(paramsOf(lookupWhere.mock.calls[0]![0])).not.toContain('org-first');
-    expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ deviceId }));
+    expect(mockAiQueue.mock.lastCall![5]).toEqual(expect.objectContaining({ expectedOrgId: 'org-device' }));
+    expect(insertValues).toHaveBeenCalledWith([expect.objectContaining({ deviceId })]);
   });
 
-  it.each(['list', 'rollback', 'device_history'])('%s denies a device outside caller scope', async (action) => {
+  it.each(['list', 'device_history'])('%s denies a device outside caller scope', async (action) => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
     } as never);
@@ -1429,7 +2015,15 @@ describe('manage_patches device-scoped actions resolve the device org (#7827)', 
     expect(result.error).toMatch(/not found or access denied/i);
   });
 
-  it.each(['list', 'rollback', 'device_history'])('%s denies a site-restricted caller for an out-of-site device', async (action) => {
+  it('rollback denies a device outside caller scope', async () => {
+    mockRollbackLookups([]);
+    const result = JSON.parse(await tool.handler(inputFor('rollback'), partnerAuth));
+    expect(result.error).toMatch(/not found or access denied/i);
+    expect(mockAiQueue).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each(['list', 'device_history'])('%s denies a site-restricted caller for an out-of-site device', async (action) => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: deviceId, siteId: 'site-other', orgId: 'org-device' }]) }),
@@ -1438,6 +2032,15 @@ describe('manage_patches device-scoped actions resolve the device org (#7827)', 
     const restricted = { ...partnerAuth, allowedSiteIds: ['site-ok'], canAccessSite: (id: string | null) => id === 'site-ok' };
     const result = JSON.parse(await tool.handler(inputFor(action), restricted));
     expect(result.error).toMatch(/not found or access denied/i);
+  });
+
+  it('rollback denies a site-restricted caller for an out-of-site device', async () => {
+    mockRollbackLookups([{ id: deviceId, siteId: 'site-other', orgId: 'org-device', observationId: 'dp-1' }]);
+    const restricted = { ...partnerAuth, allowedSiteIds: ['site-ok'], canAccessSite: (id: string | null) => id === 'site-ok' };
+    const result = JSON.parse(await tool.handler(inputFor('rollback'), restricted));
+    expect(result.error).toMatch(/not found or access denied/i);
+    expect(mockAiQueue).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });
 
@@ -1452,6 +2055,7 @@ describe('manage_patches:device_history (#6665)', () => {
   const deviceId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
   const otherOrgAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' },
+    token: { mfa: true },
     orgId: 'org-1',
     partnerId: 'partner-1',
     scope: 'organization',
@@ -1686,6 +2290,7 @@ describe('tier-2 fleet writes refuse an ai_agent principal (#6206)', () => {
     principal: undefined,
     aiOrigin: undefined,
     user: { id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', email: 'tech@test.com', name: 'Tech' },
+    token: { mfa: true },
   } as any;
 
   const patchId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -1803,6 +2408,7 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
   // shape that silently picked accessibleOrgIds[0] before the fix.
   const multiOrgAuth = {
     user: { id: 'u1', email: 'tech@test.com', name: 'Tech' },
+    token: { mfa: true },
     orgId: null,
     partnerId: 'partner-1',
     scope: 'partner',
@@ -1857,6 +2463,10 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
     }
 
     it('refuses with the ambiguous-org error and inserts nothing when orgId is omitted', async () => {
+      // #10431's split check reads the device's org; one org means no split.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ id: deviceId, siteId: null, orgId: 'org-2' }]) }),
+      } as never);
       const result = JSON.parse(await tool().handler(baseInput, multiOrgAuth));
       expect(result.error).toBe('orgId is required: you have access to multiple organizations');
       expect(db.insert).not.toHaveBeenCalled();
@@ -1881,6 +2491,27 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
       const result = JSON.parse(await tool().handler(baseInput, multiOrgAuth));
       expect(result.error).toBe('orgId is required: you have access to multiple organizations');
       expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a name that is only spaces and inserts nothing', async () => {
+      const result = JSON.parse(await tool().handler({ action: 'create', name: '   ', orgId: 'org-2' }, multiOrgAuth));
+      expect(result.error).toMatch(/name/i);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed name', async () => {
+      const insertValuesSpy = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Name' }]) }));
+      vi.mocked(db.insert).mockReturnValueOnce({ values: insertValuesSpy } as never);
+
+      const result = JSON.parse(await tool().handler({ action: 'create', name: '  Name  ', orgId: 'org-2' }, multiOrgAuth));
+      expect(result.success).toBe(true);
+      expect(insertValuesSpy).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
+    });
+
+    it('refuses a name that is only spaces on update before any lookup', async () => {
+      const result = JSON.parse(await tool().handler({ action: 'update', groupId: 'g1', name: '   ' }, multiOrgAuth));
+      expect(result.error).toMatch(/name/i);
+      expect(db.update).not.toHaveBeenCalled();
     });
 
     it('uses the explicit accessible orgId for the insert', async () => {
@@ -1911,5 +2542,80 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
       expect(result.success).toBe(true);
       expect(insertValuesSpy).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-2' }));
     });
+  });
+});
+
+
+describe('manage_groups partner ownership W3', () => {
+  const tools = new Map<string, AiTool>();
+  registerFleetTools(tools);
+  const tool = tools.get('manage_groups');
+  if (!tool) throw new Error('manage_groups missing');
+  const dialect = new PgDialect();
+  const group = { id: '00000000-0000-4000-8000-0000000000a1', orgId: null, partnerId: 'partner-1', name: 'Fleet', siteId: null,
+    filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'secret' }] } };
+  const partnerAuth = {
+    user: { id: 'u1', email: 'test@test.com', name: 'Test' }, orgId: null, partnerId: 'partner-1',
+    scope: 'partner', partnerOrgAccess: 'selected', accessibleOrgIds: ['org-1'],
+    canAccessOrg: (id: string) => id === 'org-1',
+    orgCondition: () => inArray(sql.raw('org_id'), ['org-1']),
+  } as any;
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(findPartnerOwnedGroupIds).mockResolvedValue([]); });
+
+  function selectRows(rows: unknown[]) {
+    const chain: any = { limit: vi.fn().mockResolvedValue(rows), orderBy: vi.fn(() => chain),
+      where: vi.fn(() => chain), leftJoin: vi.fn(() => chain), from: vi.fn(() => chain) };
+    vi.mocked(db.select).mockReturnValueOnce(chain);
+    return chain;
+  }
+
+  it.each(['list', 'get', 'membership_log'])('%s includes own partner groups in its query', async (action) => {
+    const lookup = selectRows([group]);
+    if (action !== 'list') selectRows([]);
+    const response = JSON.parse(await tool.handler({ action, groupId: group.id }, partnerAuth));
+    expect(response.error).toBeUndefined();
+    const query = dialect.sqlToQuery(lookup.where.mock.calls[0][0]);
+    expect(query.params).toContain('partner-1');
+    expect(query.sql).toContain('is null');
+  });
+
+  it.each(['get', 'membership_log'])('%s clamps partner members/log to accessible orgs', async (action) => {
+    selectRows([group]);
+    const members = selectRows([]);
+    await tool.handler({ action, groupId: group.id }, partnerAuth);
+    const query = dialect.sqlToQuery(members.where.mock.calls[0][0]);
+    expect(query.params).toContain('org-1');
+    expect(query.sql).toContain(' in ');
+  });
+
+  it.each(['organization', 'none'])('list has no partner branch for %s scope/access', async (kind) => {
+    const lookup = selectRows([]);
+    const auth = kind === 'organization'
+      ? { ...partnerAuth, scope: 'organization', orgId: 'org-1' }
+      : { ...partnerAuth, partnerOrgAccess: 'none', accessibleOrgIds: [] };
+    await tool.handler({ action: 'list' }, auth);
+    expect(dialect.sqlToQuery(lookup.where.mock.calls[0][0]).params).not.toContain('partner-1');
+  });
+
+  it.each(['organization', 'none', 'other'])('get denies partner rows to %s callers even if selected by RLS', async (kind) => {
+    selectRows([group]);
+    const auth = kind === 'organization' ? { ...partnerAuth, scope: 'organization', orgId: 'org-1' }
+      : kind === 'none' ? { ...partnerAuth, partnerOrgAccess: 'none' }
+      : { ...partnerAuth, partnerId: 'partner-2' };
+    expect(JSON.parse(await tool.handler({ action: 'get', groupId: group.id }, auth)))
+      .toEqual({ error: 'Group not found or access denied' });
+    expect(db.select).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['create', 'update'])('%s refuses org filters referencing a partner group', async (action) => {
+    vi.mocked(findPartnerOwnedGroupIds).mockResolvedValue([group.id]);
+    if (action === 'create') vi.mocked(db.insert).mockReturnValueOnce({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'org-group' }]) }) } as never);
+    if (action === 'update') selectRows([{ ...group, orgId: 'org-1', partnerId: null, type: 'dynamic' }]);
+    const response = JSON.parse(await tool.handler({ action, orgId: 'org-1', groupId: 'org-group', name: 'Org',
+      filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: group.id }] },
+    }, partnerAuth));
+    expect(response.code).toBe('PARTNER_GROUP_FILTER_UNSUPPORTED');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
   });
 });

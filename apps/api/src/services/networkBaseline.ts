@@ -1,10 +1,13 @@
-import { and, desc, eq, gte, inArray, or, sql, type SQL } from 'drizzle-orm';
-import { db } from '../db';
+import { and, desc, eq, gte, isNotNull, or, sql, type SQL } from 'drizzle-orm';
+import { captureException } from './sentry';
+import { safeErrorMessage } from './aiModels/safeDbError';
+import { db, withDbTransactionIfHeld } from '../db';
 import {
   alerts,
   alertTemplates,
   discoveredAssetTypeEnum,
   discoveredAssets,
+  discoveryJobs,
   deviceNetwork,
   devices,
   networkBaselines,
@@ -22,6 +25,14 @@ type NetworkEventType = typeof networkEventTypeEnum.enumValues[number];
 
 type EnrichedDiscoveredHost = DiscoveredHostResult & {
   linkedDeviceId?: string | null;
+  /** The stored hostname is the operator's (a scan never overwrites it), so it says nothing about the host. */
+  hostnameSetByOperator?: boolean;
+  /**
+   * Values deliberately left out because the asset belongs to another site.
+   * They are cleared, not filled from an earlier baseline record, which may
+   * still hold them from before they were withheld.
+   */
+  withheld?: { hostname?: boolean; manufacturer?: boolean; linkedDeviceId?: boolean };
 };
 
 export interface OrgNetworkPolicy {
@@ -33,8 +44,15 @@ export interface CompareBaselineInput {
   baselineId: string;
   orgId: string;
   siteId: string;
+  /** The discovery job whose stored result is compared; it must be the baseline's last scan. */
   jobId: string;
-  hosts: DiscoveredHostResult[];
+  /**
+   * False for a comparison that runs after the scan committed (a job an
+   * earlier release queued, or a redelivered one): a later scan may have
+   * re-stamped the rows read as this scan's hosts, so a known device missing
+   * from them is not reported as disappeared. Default true.
+   */
+  reportDisappeared?: boolean;
 }
 
 export interface CompareBaselineResult {
@@ -144,7 +162,8 @@ export function parseKnownDevices(value: unknown): KnownNetworkDevice[] {
       manufacturer: typeof record.manufacturer === 'string' ? record.manufacturer : null,
       linkedDeviceId: resolveLinkedDeviceId(record.linkedDeviceId),
       firstSeen: firstSeenDate ? toIso(firstSeenDate) : toIso(new Date()),
-      lastSeen: lastSeenDate ? toIso(lastSeenDate) : toIso(new Date())
+      lastSeen: lastSeenDate ? toIso(lastSeenDate) : toIso(new Date()),
+      ...(record.fieldsFrom === 'stored_scan' ? { fieldsFrom: 'stored_scan' as const } : {})
     });
   }
 
@@ -307,16 +326,20 @@ export function mergeKnownDevices(
 
     const current = existingByIp.get(host.ip);
     const extendedHost = host as unknown as Record<string, unknown>;
+    const withheld = (host as EnrichedDiscoveredHost).withheld ?? {};
 
     merged.push({
       ip: host.ip,
       mac: host.mac ?? current?.mac ?? null,
-      hostname: host.hostname ?? current?.hostname ?? null,
+      hostname: withheld.hostname ? null : host.hostname ?? current?.hostname ?? null,
       assetType: normalizeAssetType(host.assetType ?? current?.assetType ?? 'unknown'),
-      manufacturer: host.manufacturer ?? current?.manufacturer ?? null,
-      linkedDeviceId: resolveLinkedDeviceId(extendedHost.linkedDeviceId) ?? current?.linkedDeviceId ?? null,
+      manufacturer: withheld.manufacturer ? null : host.manufacturer ?? current?.manufacturer ?? null,
+      linkedDeviceId: withheld.linkedDeviceId
+        ? null
+        : resolveLinkedDeviceId(extendedHost.linkedDeviceId) ?? current?.linkedDeviceId ?? null,
       firstSeen: current?.firstSeen ?? nowIso,
-      lastSeen: nowIso
+      lastSeen: nowIso,
+      fieldsFrom: 'stored_scan'
     });
 
     existingByIp.delete(host.ip);
@@ -432,28 +455,60 @@ interface AlertDeviceResolution {
 async function resolveAlertDeviceForChangeEvent(
   changeEvent: typeof networkChangeEvents.$inferSelect
 ): Promise<AlertDeviceResolution> {
-  // Strategy 1: Direct link from the change event
+  // Strategy 1: Direct link from the change event — only while the linked
+  // device is still in the event's org and site. The link is a single-column
+  // FK, so a device that has since moved to another org stays named here; it
+  // must not carry this org's alert, so fall through to the strategies below.
+  // Another site's device is withheld from the event by the comparison, so a
+  // link stored before that, or a device moved since, counts no more here.
   if (changeEvent.linkedDeviceId) {
-    return {
-      deviceId: changeEvent.linkedDeviceId,
-      shouldPersistLink: true,
-      strategy: 'event_link'
-    };
+    try {
+      const [linkedDevice] = await withDbTransactionIfHeld(() => db
+        .select({ id: devices.id })
+        .from(devices)
+        .where(and(
+          eq(devices.id, changeEvent.linkedDeviceId!),
+          eq(devices.orgId, changeEvent.orgId),
+          eq(devices.siteId, changeEvent.siteId)
+        ))
+        .limit(1));
+
+      if (linkedDevice?.id) {
+        return {
+          deviceId: linkedDevice.id,
+          shouldPersistLink: true,
+          strategy: 'event_link'
+        };
+      }
+    } catch (error) {
+      console.error(
+        `[NetworkBaseline] resolveAlertDevice strategy 'event_link' failed for event ${changeEvent.id}:`,
+        safeErrorMessage(error)
+      );
+      captureException(error, undefined, { strategy: 'event_link', changeEventId: changeEvent.id });
+    }
   }
 
   // Strategy 2: Discovered asset with exact IP match
   try {
-    const [linkedAsset] = await db
-      .select({ linkedDeviceId: discoveredAssets.linkedDeviceId })
+    // Only an asset, and a linked device, of the event's own org and site
+    // count (see Strategy 1): the same IP on another site is another host.
+    const [linkedAsset] = await withDbTransactionIfHeld(() => db
+      .select({ linkedDeviceId: devices.id })
       .from(discoveredAssets)
+      .innerJoin(devices, and(
+        eq(devices.id, discoveredAssets.linkedDeviceId),
+        eq(devices.orgId, changeEvent.orgId),
+        eq(devices.siteId, changeEvent.siteId)
+      ))
       .where(
         and(
           eq(discoveredAssets.orgId, changeEvent.orgId),
-          eq(discoveredAssets.ipAddress, changeEvent.ipAddress),
-          sql`${discoveredAssets.linkedDeviceId} is not null`
+          eq(discoveredAssets.siteId, changeEvent.siteId),
+          eq(discoveredAssets.ipAddress, changeEvent.ipAddress)
         )
       )
-      .limit(1);
+      .limit(1));
 
     if (linkedAsset?.linkedDeviceId) {
       return {
@@ -465,8 +520,9 @@ async function resolveAlertDeviceForChangeEvent(
   } catch (error) {
     console.error(
       `[NetworkBaseline] resolveAlertDevice strategy 'discovered_asset_exact_ip' failed for event ${changeEvent.id}:`,
-      error instanceof Error ? error.message : error
+      safeErrorMessage(error)
     );
+    captureException(error, undefined, { strategy: 'discovered_asset_exact_ip', changeEventId: changeEvent.id });
   }
 
   // Strategy 3: Device network table match by IP or MAC
@@ -480,7 +536,7 @@ async function resolveAlertDeviceForChangeEvent(
     }
 
     if (candidateConditions.length > 0) {
-      const [candidate] = await db
+      const [candidate] = await withDbTransactionIfHeld(() => db
         .select({ deviceId: deviceNetwork.deviceId })
         .from(deviceNetwork)
         .innerJoin(devices, eq(devices.id, deviceNetwork.deviceId))
@@ -491,7 +547,7 @@ async function resolveAlertDeviceForChangeEvent(
             or(...candidateConditions)
           )
         )
-        .limit(1);
+        .limit(1));
 
       if (candidate?.deviceId) {
         return {
@@ -504,13 +560,14 @@ async function resolveAlertDeviceForChangeEvent(
   } catch (error) {
     console.error(
       `[NetworkBaseline] resolveAlertDevice strategy 'device_network_match' failed for event ${changeEvent.id}:`,
-      error instanceof Error ? error.message : error
+      safeErrorMessage(error)
     );
+    captureException(error, undefined, { strategy: 'device_network_match', changeEventId: changeEvent.id });
   }
 
   // Strategy 4: Most recently seen device at the same site
   try {
-    const [siteAnchorDevice] = await db
+    const [siteAnchorDevice] = await withDbTransactionIfHeld(() => db
       .select({ id: devices.id })
       .from(devices)
       .where(
@@ -520,7 +577,7 @@ async function resolveAlertDeviceForChangeEvent(
         )
       )
       .orderBy(desc(devices.lastSeenAt), desc(devices.enrolledAt))
-      .limit(1);
+      .limit(1));
 
     if (siteAnchorDevice?.id) {
       return {
@@ -532,18 +589,19 @@ async function resolveAlertDeviceForChangeEvent(
   } catch (error) {
     console.error(
       `[NetworkBaseline] resolveAlertDevice strategy 'site_anchor_device' failed for event ${changeEvent.id}:`,
-      error instanceof Error ? error.message : error
+      safeErrorMessage(error)
     );
+    captureException(error, undefined, { strategy: 'site_anchor_device', changeEventId: changeEvent.id });
   }
 
   // Strategy 5: Most recently seen device in the same org
   try {
-    const [orgAnchorDevice] = await db
+    const [orgAnchorDevice] = await withDbTransactionIfHeld(() => db
       .select({ id: devices.id })
       .from(devices)
       .where(eq(devices.orgId, changeEvent.orgId))
       .orderBy(desc(devices.lastSeenAt), desc(devices.enrolledAt))
-      .limit(1);
+      .limit(1));
 
     if (orgAnchorDevice?.id) {
       return {
@@ -555,8 +613,9 @@ async function resolveAlertDeviceForChangeEvent(
   } catch (error) {
     console.error(
       `[NetworkBaseline] resolveAlertDevice strategy 'org_anchor_device' failed for event ${changeEvent.id}:`,
-      error instanceof Error ? error.message : error
+      safeErrorMessage(error)
     );
+    captureException(error, undefined, { strategy: 'org_anchor_device', changeEventId: changeEvent.id });
   }
 
   return {
@@ -637,9 +696,10 @@ export async function createNetworkChangeAlert(
     : eventMessageFallback(normalizedEventType, context);
   const severity = template?.severity ?? EVENT_SEVERITY_FALLBACK[normalizedEventType];
 
-  // Routed through createSourcedAlert so the row is rolled back if the
-  // alert.triggered publish fails — a committed-but-unpublished alert would be
-  // linked to the change event yet never notify anyone (#5325).
+  // Routed through createSourcedAlert so alert.triggered is staged on the row
+  // and published by the alert outbox after COMMIT, retried until it goes out:
+  // an alert linked to the change event is never left unannounced (#5325,
+  // #10926).
   const alertId = await createSourcedAlert({
     deviceId: alertDeviceId,
     orgId: changeEvent.orgId,
@@ -677,14 +737,25 @@ export async function createNetworkChangeAlert(
   }
 }
 
+/**
+ * Whether a scanned host differs from its known record. MAC is compared always.
+ * A hostname the operator set is not compared: editing it is not a host change.
+ * The type is compared only for a record taken from a stored scan result; a
+ * record taken from the agent's raw result holds a type the stored result does
+ * not, and the merge after this comparison replaces it.
+ */
 export function hasHostChanged(existing: KnownNetworkDevice, current: EnrichedDiscoveredHost): boolean {
   const existingMac = normalizeMac(existing.mac);
   const currentMac = normalizeMac(current.mac);
   if (existingMac !== currentMac) return true;
 
-  const existingHostname = normalizeHostname(existing.hostname);
-  const currentHostname = normalizeHostname(current.hostname);
-  if (existingHostname !== currentHostname) return true;
+  if (!current.hostnameSetByOperator) {
+    const existingHostname = normalizeHostname(existing.hostname);
+    const currentHostname = normalizeHostname(current.hostname);
+    if (existingHostname !== currentHostname) return true;
+  }
+
+  if (existing.fieldsFrom !== 'stored_scan') return false;
 
   const existingType = normalizeAssetType(existing.assetType ?? 'unknown');
   const currentType = normalizeAssetType(current.assetType ?? 'unknown');
@@ -693,12 +764,15 @@ export function hasHostChanged(existing: KnownNetworkDevice, current: EnrichedDi
   return false;
 }
 
-function buildPreviousState(existing: KnownNetworkDevice): Record<string, unknown> {
+function buildPreviousState(
+  existing: KnownNetworkDevice,
+  withheld: EnrichedDiscoveredHost['withheld'] = {},
+): Record<string, unknown> {
   return {
-    hostname: existing.hostname,
+    hostname: withheld.hostname ? null : existing.hostname,
     macAddress: existing.mac,
     assetType: existing.assetType,
-    manufacturer: existing.manufacturer,
+    manufacturer: withheld.manufacturer ? null : existing.manufacturer,
     lastSeen: existing.lastSeen
   };
 }
@@ -744,70 +818,107 @@ export async function compareBaselineScan(input: CompareBaselineInput): Promise<
     }
 
     const now = new Date();
+
+    // The comparison is owed only for the baseline's own last scan, once that
+    // scan's result is stored (processResults marks the job completed in the
+    // same transaction that writes the assets). Anything else compares
+    // nothing: a newer scan delivers its own comparison, and comparing an
+    // empty or partial host set would read every known device as gone.
+    const [scanJob] = await tx
+      .select({ id: discoveryJobs.id })
+      .from(discoveryJobs)
+      .where(
+        and(
+          eq(discoveryJobs.id, input.jobId),
+          eq(discoveryJobs.orgId, input.orgId),
+          eq(discoveryJobs.siteId, input.siteId),
+          eq(discoveryJobs.status, 'completed')
+        )
+      )
+      .limit(1);
+
+    if (!scanJob || baseline.lastScanJobId !== input.jobId) {
+      console.warn(
+        `[NetworkBaseline] Skipping comparison of baseline ${input.baselineId} for job ${input.jobId}: ` +
+        (scanJob ? 'not the baseline\'s last scan' : 'no completed scan of this baseline\'s org and site')
+      );
+      return {
+        baselineId: input.baselineId,
+        processedHosts: 0,
+        newDevices: 0,
+        disappearedDevices: 0,
+        changedDevices: 0,
+        rogueDevices: 0,
+        eventsCreated: 0
+      };
+    }
+
     const knownDevices = parseKnownDevices(baseline.knownDevices);
     const alertSettings = normalizeBaselineAlertSettings(baseline.alertSettings);
 
-    const scannedHosts = input.hosts.filter((host): host is DiscoveredHostResult => typeof host.ip === 'string' && host.ip.length > 0);
-    const scannedIps = Array.from(new Set(scannedHosts.map((host) => host.ip)));
+    // The hosts this scan saw, as the scan stored them: every asset of the org
+    // whose last writer is this job. The comparison runs in the transaction
+    // that stored the scan (discoveryWorker `compareOwedBaseline`), so no later
+    // scan can re-stamp those rows before this read. Asset identity is
+    // (org, ip), so an asset of another site of the org that this scan
+    // re-found is included. Only an asset of the baseline's own site lends its
+    // stored operator values (a manual hostname or manufacturer) and its linked
+    // device; for another site's asset only what a scan writes is used. The
+    // type is the scan-side classification (detected; 'unknown' when no scan
+    // has classified it), never an operator override. A linked device counts
+    // only while it is in the org.
+    const storedRows = await tx
+      .select({
+        ipAddress: discoveredAssets.ipAddress,
+        siteId: discoveredAssets.siteId,
+        macAddress: discoveredAssets.macAddress,
+        hostname: discoveredAssets.hostname,
+        source: discoveredAssets.source,
+        detectedAssetType: discoveredAssets.detectedAssetType,
+        manufacturer: discoveredAssets.manufacturer,
+        openPorts: discoveredAssets.openPorts,
+        discoveryMethods: discoveredAssets.discoveryMethods,
+        linkedDeviceId: devices.id
+      })
+      .from(discoveredAssets)
+      .leftJoin(devices, and(
+        eq(devices.id, discoveredAssets.linkedDeviceId),
+        eq(devices.orgId, input.orgId)
+      ))
+      .where(
+        and(
+          eq(discoveredAssets.orgId, input.orgId),
+          eq(discoveredAssets.lastJobId, input.jobId),
+          isNotNull(discoveredAssets.ipAddress)
+        )
+      );
 
-    const discoveredByIp = new Map<string, {
-      linkedDeviceId: string | null;
-      macAddress: string | null;
-      hostname: string | null;
-      assetType: typeof discoveredAssetTypeEnum.enumValues[number] | null;
-      manufacturer: string | null;
-      openPorts: unknown;
-    }>();
-
-    if (scannedIps.length > 0) {
-      const discoveredRows = await tx
-        .select({
-          ipAddress: discoveredAssets.ipAddress,
-          linkedDeviceId: discoveredAssets.linkedDeviceId,
-          macAddress: discoveredAssets.macAddress,
-          hostname: discoveredAssets.hostname,
-          assetType: discoveredAssets.assetType,
-          manufacturer: discoveredAssets.manufacturer,
-          openPorts: discoveredAssets.openPorts
-        })
-        .from(discoveredAssets)
-        .where(
-          and(
-            eq(discoveredAssets.orgId, input.orgId),
-            inArray(discoveredAssets.ipAddress, scannedIps)
-          )
-        );
-
-      for (const row of discoveredRows) {
-        // #5213: ip_address is nullable now (manual website / DNS-only assets).
-        // This map is keyed by the scanned IP, so an IP-less row has nothing to
-        // key on — and the inArray() filter above can never have matched one.
-        if (!row.ipAddress) continue;
-        discoveredByIp.set(row.ipAddress, {
-          linkedDeviceId: row.linkedDeviceId,
-          macAddress: row.macAddress,
-          hostname: row.hostname,
-          assetType: row.assetType,
-          manufacturer: row.manufacturer,
-          openPorts: row.openPorts
-        });
-      }
+    const enrichedHosts: EnrichedDiscoveredHost[] = [];
+    const seenIps = new Set<string>();
+    for (const row of storedRows) {
+      if (!row.ipAddress || seenIps.has(row.ipAddress)) continue;
+      seenIps.add(row.ipAddress);
+      const ownSite = row.siteId === input.siteId;
+      const operatorValues = row.source === 'manual';
+      enrichedHosts.push({
+        ip: row.ipAddress,
+        mac: row.macAddress ?? undefined,
+        hostname: ownSite || !operatorValues ? row.hostname ?? undefined : undefined,
+        assetType: normalizeAssetType(row.detectedAssetType ?? 'unknown'),
+        manufacturer: ownSite || !operatorValues ? row.manufacturer ?? undefined : undefined,
+        openPorts: Array.isArray(row.openPorts)
+          ? (row.openPorts as Array<{ port: number; service: string }>)
+          : undefined,
+        methods: row.discoveryMethods ?? [],
+        linkedDeviceId: ownSite ? row.linkedDeviceId ?? null : null,
+        // Another site's operator hostname is withheld, so this host carries
+        // no hostname to compare either way.
+        hostnameSetByOperator: operatorValues,
+        withheld: ownSite
+          ? undefined
+          : { hostname: operatorValues, manufacturer: operatorValues, linkedDeviceId: true },
+      });
     }
-
-    const enrichedHosts: EnrichedDiscoveredHost[] = scannedHosts.map((host) => {
-      const discovered = discoveredByIp.get(host.ip);
-      return {
-        ...host,
-        mac: host.mac ?? discovered?.macAddress ?? undefined,
-        hostname: host.hostname ?? discovered?.hostname ?? undefined,
-        assetType: normalizeAssetType(host.assetType ?? discovered?.assetType ?? 'unknown'),
-        manufacturer: host.manufacturer ?? discovered?.manufacturer ?? undefined,
-        openPorts: host.openPorts ?? (Array.isArray(discovered?.openPorts)
-          ? (discovered?.openPorts as Array<{ port: number; service: string }>)
-          : undefined),
-        linkedDeviceId: discovered?.linkedDeviceId ?? null
-      };
-    });
 
     const knownByIp = new Map<string, KnownNetworkDevice>();
     for (const device of knownDevices) {
@@ -928,9 +1039,9 @@ export async function compareBaselineScan(input: CompareBaselineInput): Promise<
           macAddress: host.mac ?? null,
           hostname: host.hostname ?? null,
           assetType: normalizeAssetType(host.assetType),
-          previousState: buildPreviousState(existing),
+          previousState: buildPreviousState(existing, host.withheld),
           currentState,
-          linkedDeviceId: host.linkedDeviceId ?? existing.linkedDeviceId ?? null,
+          linkedDeviceId: host.withheld?.linkedDeviceId ? null : host.linkedDeviceId ?? existing.linkedDeviceId ?? null,
           detectedAt: now
         });
 
@@ -942,7 +1053,7 @@ export async function compareBaselineScan(input: CompareBaselineInput): Promise<
 
     const disappearedCutoff = new Date(now.getTime() - DISAPPEARED_THRESHOLD_MS);
 
-    for (const known of knownDevices) {
+    for (const known of input.reportDisappeared === false ? [] : knownDevices) {
       if (scanByIp.has(known.ip)) continue;
 
       const lastSeen = toDateOrNull(known.lastSeen);

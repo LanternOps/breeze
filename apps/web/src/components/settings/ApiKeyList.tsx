@@ -2,6 +2,7 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { FilterSelect } from '../shared/FilterSelect';
 
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired';
@@ -19,6 +20,12 @@ export type ApiKey = {
   expiresAt: string | null;
   rateLimit: number | null;
   source?: ApiKeySource;
+  /** B-W02 #6156: null/absent = every MCP tool area. Only meaningful with an `ai:*` scope. */
+  mcpDomains?: McpGrantableDomain[] | null;
+  /** #12429: null/absent = follow the deployment default. Only meaningful with an `ai:*` scope. */
+  mcpToolListMode?: McpToolListMode | null;
+  /** What the stored mode resolves to, and from where. */
+  mcpToolListModeEffective?: ResolvedMcpToolListMode;
 };
 
 type ApiKeyListProps = {
@@ -53,6 +60,7 @@ export default function ApiKeyList({
   onPageChange
 }: ApiKeyListProps) {
   const { t } = useTranslation('settings');
+  const { t: tc } = useTranslation('common');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ApiKeyStatus | 'all'>('all');
 
@@ -135,6 +143,7 @@ export default function ApiKeyList({
               <th className="px-4 py-3">{t('apiKeyList.scopes')}</th>
               <th className="px-4 py-3">{t('apiKeyList.created')}</th>
               <th className="px-4 py-3">{t('apiKeyList.lastUsed')}</th>
+              <th className="px-4 py-3">{t('apiKeyList.expires')}</th>
               <th className="px-4 py-3">{t('apiKeyList.status')}</th>
               <th className="px-4 py-3 text-right">{t('apiKeyList.actions')}</th>
             </tr>
@@ -142,7 +151,7 @@ export default function ApiKeyList({
           <tbody className="divide-y">
             {filteredApiKeys.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center">
+                <td colSpan={8} className="px-4 py-12 text-center">
                   <div className="flex flex-col items-center gap-2">
                     <svg
                       className="h-12 w-12 text-muted-foreground/50"
@@ -186,9 +195,22 @@ export default function ApiKeyList({
                   </td>
                   <td className="px-4 py-3 text-sm text-muted-foreground" title={apiKey.scopes.join(', ')}>
                     {formatScopes(apiKey.scopes)}
+                    {apiKey.scopes.some(s => s.startsWith('ai:')) && (
+                      <span
+                        data-testid={`api-key-mcp-domains-${apiKey.id}`}
+                        className="ml-2 inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700"
+                      >
+                        {apiKey.mcpDomains
+                          ? tc('longTail.mcpDomains.areaCount', { count: apiKey.mcpDomains.length })
+                          : tc('longTail.mcpDomains.allTools')}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(apiKey.createdAt)}</td>
                   <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(apiKey.lastUsedAt)}</td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground" data-testid={`api-key-expires-${apiKey.id}`}>
+                    {apiKey.expiresAt ? formatDate(apiKey.expiresAt) : t('apiKeyList.neverExpires')}
+                  </td>
                   <td className="px-4 py-3 text-sm">
                     <span
                       className={cn(

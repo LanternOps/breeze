@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeErrorState,
   groupSupplies,
   lowestSupply,
   PRINTER_OIDS,
@@ -69,29 +68,6 @@ describe('readPageCount', () => {
   });
 });
 
-describe('decodeErrorState', () => {
-  it('decodes a hex bitmask, MSB-first per RFC 3805 BITS', () => {
-    // 0x80 = bit 0 = lowPaper
-    expect(decodeErrorState('0x80')).toEqual(['lowPaper']);
-    // 0x24 = bits 2 and 5 = lowToner + jammed
-    expect(decodeErrorState('0x24')).toEqual(['lowToner', 'jammed']);
-    // Second byte: 0x0020 -> bit 10 = markerSupplyMissing
-    expect(decodeErrorState('0x0020')).toEqual(['markerSupplyMissing']);
-  });
-
-  it('accepts spaced hex and a bare decimal byte', () => {
-    expect(decodeErrorState('24 00')).toEqual(['lowToner', 'jammed']);
-    expect(decodeErrorState('128')).toEqual(['lowPaper']);
-  });
-
-  it('returns [] for no errors, an empty value, or an unparseable one', () => {
-    expect(decodeErrorState('0x00')).toEqual([]);
-    expect(decodeErrorState('')).toEqual([]);
-    expect(decodeErrorState(null)).toEqual([]);
-    expect(decodeErrorState('not-a-bitmask')).toEqual([]);
-  });
-});
-
 describe('readStatusWords', () => {
   it('decodes both status enums and the error bits', () => {
     expect(readStatusWords(xerox)).toMatchObject({
@@ -117,6 +93,13 @@ describe('summariseDeltas', () => {
       ['2026-09-12', 60], ['2026-09-13', 50], ['2026-09-14', 40], ['2026-09-15', 30],
     ];
     expect(summariseDeltas(points)).toEqual({ yesterday: 30, lastWeek: 420 });
+  });
+
+  it('reports whole pages even when a series arrives with fractions', () => {
+    // An older API averaged the counter per day, and "49.88780487804797 since
+    // yesterday" reached the printer card. A page is never fractional.
+    const points: Array<[string, number]> = Array.from({ length: 7 }, (_, i) => [`2026-09-0${i + 1}`, 25.6]);
+    expect(summariseDeltas(points)).toEqual({ yesterday: 26, lastWeek: 179 });
   });
 
   it('returns nulls when there is not enough history to claim either number', () => {

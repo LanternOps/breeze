@@ -47,19 +47,34 @@ beforeEach(() => {
   decideIntentApproval.mockReset();
 });
 
+describe('AiApprovalDialog — standing instruction conflict banner (W06)', () => {
+  it('renders the banner with the interpolated instruction text when present', () => {
+    render(<AiApprovalDialog {...baseProps} standingInstructionConflict={{ text: "don't reboot PC-01" }} />);
+
+    const banner = screen.getByTestId('approval-standing-instruction-banner');
+    expect(banner).toHaveTextContent("Conflicts with a remembered instruction: “don't reboot PC-01”");
+  });
+
+  it('renders no banner when there is no conflict', () => {
+    render(<AiApprovalDialog {...baseProps} />);
+
+    expect(screen.queryByTestId('approval-standing-instruction-banner')).toBeNull();
+  });
+});
+
 describe('AiApprovalDialog', () => {
-  it('renders Approve/Reject buttons for a non-intent-backed (legacy Tier-2) execution', () => {
+  it('renders Approve/Deny buttons for a non-intent-backed (legacy Tier-2) execution', () => {
     render(<AiApprovalDialog {...baseProps} />);
 
     expect(screen.getByRole('button', { name: /approve/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /reject/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /deny/i })).toBeInTheDocument();
   });
 
   it('renders a waiting-for-an-approver state instead of a self-approve button when intentBacked', () => {
     render(<AiApprovalDialog {...baseProps} intentBacked />);
 
     expect(screen.queryByRole('button', { name: /^approve$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^reject$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^deny$/i })).not.toBeInTheDocument();
     expect(screen.getByText(/waiting for an approver/i)).toBeInTheDocument();
     expect(
       screen.getByText(/needs approval in the approvals area or the breeze mobile app/i),
@@ -120,7 +135,10 @@ describe('intent-backed self-approve (sole operator)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /approve/i }));
     await waitFor(() => expect(onIntentDecided).toHaveBeenCalled());
-    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, undefined);
+    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, undefined, {
+      // #13279: every approve carries its own `reauth_required` copy.
+      reauthRequiredMessage: expect.stringMatching(/critical request/i),
+    });
     // Does not sit frozen on a disabled "Waiting for verification…" button if
     // the parent's pendingApproval clear lags or never lands.
     expect(screen.queryByText(/waiting for verification/i)).toBeNull();
@@ -285,6 +303,34 @@ describe('intent-backed self-approve (sole operator)', () => {
     fireEvent.click(screen.getByRole('button', { name: /deny/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent(/expired/i);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/removed/i);
+    expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
+  });
+
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('%i naming target_removed → terminal state saying the target was removed', async (status, error) => {
+    decideIntentApproval.mockRejectedValue(
+      new ActionError(error, status, undefined, {
+        error,
+        finalStatus: 'expired',
+        reason: 'target_removed',
+      }),
+    );
+    render(
+      <AiApprovalDialog
+        {...selfProps}
+        intentBacked
+        selfApprovalRequestId="ap-1"
+        onIntentDecided={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /deny/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The device, session or request this approval was for has been removed.',
+    );
     expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
   });
 
@@ -332,7 +378,7 @@ describe('intent-backed self-approve (sole operator)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /approve/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
-    expect(screen.getByRole('alert')).toHaveTextContent(/approval refused/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/your approval was blocked/i);
     // The decided-approve state renders "Action approved"; a refusal never does.
     expect(screen.queryByText(/action approved/i)).toBeNull();
     expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
@@ -374,7 +420,9 @@ describe('intent-backed self-approve (sole operator)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /approve/i }));
     await waitFor(() => expect(onIntentDecided).toHaveBeenCalled());
-    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised');
+    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', {
+      reauthRequiredMessage: expect.stringMatching(/critical request/i),
+    });
   });
 
   it('disables both buttons while the ceremony is in flight', async () => {
@@ -464,6 +512,50 @@ describe('intent-backed self-approve (sole operator)', () => {
   });
 });
 
+// #9534: a supervised self-approve runs no WebAuthn ceremony (#5600), yet the
+// button read "Verify & Approve" with a fingerprint icon. It promises a
+// verification only when one is actually required: four_eyes (or an unknown
+// scope, which decides with the ceremony) and fresh-factor tools.
+describe('self-approve button copy matches whether a verification runs (#9534)', () => {
+  const props = (toolName = 'file_operations') => ({
+    toolName,
+    description: 'Read a file',
+    input: {} as Record<string, unknown>,
+    onApprove: vi.fn<() => void>(),
+    onReject: vi.fn<() => void>(),
+    intentBacked: true,
+    selfApprovalRequestId: 'ap-1',
+    onIntentDecided: vi.fn(),
+  });
+
+  it('supervised: plain "Approve", no fingerprint icon', () => {
+    render(<AiApprovalDialog {...props()} approvalScope="supervised" />);
+    const approve = screen.getByTestId('ai-approval-approve');
+    expect(approve).toHaveTextContent(/^Approve$/);
+    expect(approve.querySelector('[class*="lucide-fingerprint"]')).toBeNull();
+  });
+
+  it('supervised: the in-flight label does not claim to wait for a verification', async () => {
+    decideIntentApproval.mockReturnValue(new Promise(() => {}));
+    render(<AiApprovalDialog {...props()} approvalScope="supervised" />);
+    fireEvent.click(screen.getByTestId('ai-approval-approve'));
+    await waitFor(() => expect(screen.getByTestId('ai-approval-approve')).toBeDisabled());
+    expect(screen.getByTestId('ai-approval-approve')).toHaveTextContent(/approving/i);
+    expect(screen.queryByText(/waiting for verification/i)).toBeNull();
+  });
+
+  it.each([
+    ['four_eyes', 'file_operations'],
+    [undefined, 'file_operations'],
+    ['supervised', 'diagnose_connectivity'],
+  ] as const)('scope %s / %s: "Verify & Approve" with the fingerprint icon', (scope, tool) => {
+    render(<AiApprovalDialog {...props(tool)} approvalScope={scope} />);
+    const approve = screen.getByTestId('ai-approval-approve');
+    expect(approve).toHaveTextContent(/verify & approve/i);
+    expect(approve.querySelector('[class*="lucide-fingerprint"]')).not.toBeNull();
+  });
+});
+
 describe('fresh approver factor (topology diagnose_connectivity, M4-D3)', () => {
   const props = () => ({
     toolName: 'diagnose_connectivity',
@@ -479,7 +571,10 @@ describe('fresh approver factor (topology diagnose_connectivity, M4-D3)', () => 
     render(<AiApprovalDialog {...props()} intentBacked selfApprovalRequestId="ap-1" approvalScope="supervised" onIntentDecided={onIntentDecided} testIdPrefix="topology-proposal" />);
     fireEvent.click(screen.getByTestId('topology-proposal-approve'));
     await waitFor(() => expect(onIntentDecided).toHaveBeenCalled());
-    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', { freshFactor: true });
+    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', {
+      freshFactor: true,
+      reauthRequiredMessage: expect.stringMatching(/critical request/i),
+    });
   });
 
   it('fresh_factor_required keeps Approve available for another passkey scan and says why', async () => {
@@ -750,7 +845,7 @@ describe('AiApprovalDialog — script run context (#4888)', () => {
 
     const row = screen.getByTestId('approval-run-context');
     expect(row).toHaveTextContent(/system/i);
-    expect(row).toHaveTextContent(/chosen by the assistant/i);
+    expect(row).toHaveTextContent(/chosen by Breeze AI/i);
   });
 
   it('calls out an assistant override of the script’s saved default', () => {
@@ -791,7 +886,7 @@ describe('AiApprovalDialog — script run context (#4888)', () => {
     const row = screen.getByTestId('approval-run-context');
     expect(row).toHaveTextContent(/logged-in user/i);
     expect(row).toHaveTextContent(/saved default/i);
-    expect(row).not.toHaveTextContent(/chosen by the assistant/i);
+    expect(row).not.toHaveTextContent(/chosen by Breeze AI/i);
   });
 
   it('names the pinned Windows session for a session-targeted user run', () => {

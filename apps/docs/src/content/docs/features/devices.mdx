@@ -5,7 +5,7 @@ description: Work with the device list and device Info tab — customizable colu
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-The **Devices** page is the home view for every managed endpoint — servers, workstations, laptops, discovered network devices, and hand-entered manual assets across all the organizations you can access. This page covers the device list itself (columns and filters) and the device detail **Info** tab, including VPN presence and battery status.
+The **Devices** page is the home view for every managed endpoint — servers, workstations, laptops, discovered network devices, and hand-entered manual assets across all the organizations you can access. This page covers the device list itself (columns and filters) and the device **Details** tab, including VPN presence and battery status.
 
 ---
 
@@ -13,7 +13,7 @@ The **Devices** page is the home view for every managed endpoint — servers, wo
 
 ### Columns
 
-The list shows a compact set of columns by default — hostname, class, organization, site, OS, role, status, CPU, RAM, and last seen. Many more columns are available but hidden until you enable them through the **column-visibility picker** in the list toolbar, including:
+The list shows a compact set of columns by default — hostname, class, organization, site, OS, role, status, **Attention** (v0.124.0: the device's open alerts by severity and open tickets, or **Nothing open**), CPU, RAM, and last seen. Many more columns are available but hidden until you enable them through the **Columns** chooser in the list toolbar (v0.124.0: type to filter the column list by name), including:
 
 - **OS version / OS build / architecture**
 - **Pending reboot** and **headless** indicators
@@ -24,7 +24,9 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **WAN IP** and **LAN IP** — the device's public (egress) address as seen from the server, and its local network interface address. Both are sortable; see [IP History](/features/ip-history/) for the timeline of address changes.
 - **Tags, last logged-in user, uptime, enrollment date**
 - **Desktop access** and **reliability score**
+- **Warranty Ends** (v0.126.0, in the chooser's Inventory group) — the warranty end date with the same status badge as the device's Warranty card. It sorts by end date, with devices that have no warranty record last (shown as a dash).
 - **Serial, asset tag, location** — inventory fields for manual assets (asset tag and location) and, where reported, serial number (manual assets and agent devices); see [Manual Assets](#manual-assets).
+- **Product Number** (v0.127.0, in the chooser's Inventory group) — the manufacturer's product or machine code reported by Windows and Linux agents 0.127.0 and later, such as an HP product number or a Lenovo or Dell machine type. macOS has no equivalent, so the cell stays empty. Like other columns, it is included in the CSV export when visible.
 
 Your column selection and order are remembered per browser, so each technician can tailor the list to their workflow. Most columns are sortable by clicking the header.
 
@@ -44,10 +46,38 @@ Since v0.117.0 an **Updates withheld** badge appears next to the version when th
 
 Above the list you can:
 
-- **Search** by display name or hostname.
-- Build **structured filters** with the filter toolbar — status, OS, role, organization, site, group, hardware attributes, and more, combinable into saved filter conditions.
+- **Search** by display name, hostname, IP address, serial number, asset tag, or last logged-in user. Typing a user's name (for example `harry`) finds the PC they last signed in to.
+- Build **structured filters** with the filter toolbar — status, OS, role, organization, site, group, hardware attributes, and more. To keep a filter, save it as a [device group](/features/device-groups/#saving-a-filter-as-a-group); the **Groups** menu applies a saved group to the list.
 - Switch the **class facet** between All, Agent (endpoints running the Breeze agent), Network (devices found by network discovery), and Manual (hand-entered assets — see [Manual Assets](#manual-assets)). The list opens on **Agent** by default and remembers the last facet you chose.
 - Filter by **VPN** when the VPN column is enabled (see below).
+- Filter by **Warranty Status** (v0.126.0, under Hardware in **+ Add filter**): Active, Expiring, Expired, Unknown or Subscription Active. A device that has never had a warranty lookup counts as Unknown. The status is the one stored at the last warranty sync, so a warranty that ended since then keeps its old status until the next sync; the **Warranty Ends** date is always current.
+
+### Exporting the list to CSV
+
+**Export CSV** (v0.126.0), next to **Columns** in the list header, downloads `devices-YYYY-MM-DD.csv`. It includes **every device matching the current view** (search, organization, class facet, filters, and whether removed devices are shown), in the sort order shown, not just the current page. If you have checked rows, only those are exported and the button reads **Export CSV (N selected)**.
+
+The file has the columns you have visible, in the same order, with hostname first, plus any visible custom-field columns. Headers use the English column names from the **Columns** chooser, and timestamps are in ISO format. If open alerts and tickets can't be loaded for some devices, those **Attention** cells read `unavailable` and a warning is shown. An organization's **Devices** tab has the same button.
+
+### Bulk power and lock actions
+
+Selecting several devices and choosing **Reboot**, **Reboot into safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions).
+
+### Moving devices to another site
+
+To move devices between sites of the same organization, use **Move to site** (v0.125.0+):
+
+- **One device:** choose **Move to site** from the row's actions in the device list, or change the site on the device page.
+- **Several devices:** select them and choose **Move to site** from the bulk actions bar. You can move up to 100 devices at once, and they must all belong to one organization; the action is disabled, with the reason shown, when the selection spans organizations or is too large.
+
+Pick the target site and confirm with MFA. Each device is moved on its own, so one failure does not stop the others: the result says how many moved and names any that did not (a device already at that site is skipped, and one that was moved by someone else in the meantime is reported as a conflict). Each move is audited. Moving a device needs `devices:write` and access to both its current site and the target site. To move devices to a different organization, see [Moving a Device to Another Organization](#moving-a-device-to-another-organization).
+
+### Adding devices to a static group
+
+Select devices and choose **Add to group…** or **Remove from group…** from the bulk actions bar (v0.126.0). The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
+
+### Force reboot now
+
+**Force reboot now**, in the device page's **Power** menu, restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
 
 ---
 
@@ -115,6 +145,8 @@ Once a device is removed, its detail page shows a badge next to the **Removed** 
 | Agent uninstall failed / cancelled | The command errored, or was cancelled (for example, by a Restore). |
 | Agent was left installed | The device was removed with "Leave the agent installed" selected. |
 
+On Windows, from the release after v0.127.0, the agent reports the uninstall only after the teardown has finished. It runs the Windows Installer uninstall, which also removes the **Programs and Features** entry. Installs that did not come from the MSI are removed by hand. The agent then checks that its services and processes are gone, and that Windows Installer no longer lists it, before it reports **Agent uninstalled**. A leftover scheduled task, a file queued for removal at the next reboot, a config folder it could not fully delete, or a Windows Installer that could not be queried does not fail the uninstall; the command's recorded result lists them as warnings. If a step fails, the badge shows **Agent uninstall failed** and the command's recorded error names the step (the badge itself does not show it). A failure before the agent's services are removed starts the agent service again; a failure after that leaves the agent partly removed, to finish by hand. Older agents, and macOS and Linux agents, report the uninstall as soon as the teardown starts.
+
 ### Restoring and permanently deleting
 
 A removed device's **Actions** menu offers two choices in place of Remove:
@@ -122,7 +154,15 @@ A removed device's **Actions** menu offers two choices in place of Remove:
 - **Restore** -- returns the device to the active fleet and cancels any still-pending agent uninstall. A restored device counts toward the partner's device limit again, so Restore is refused with **Device limit reached** when the partner is already at its limit, the same as enrolling a new device. Quick Support devices and devices waiting in the holding area never count, so restoring one of those is not limited.
 - **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). This cannot be undone.
 
-From v0.118.0, **Delete permanently** (and the automatic purge below) is refused while the device has a backup snapshot under legal hold or inside its immutability window. Release the hold, or wait for the window to end, then try again.
+From v0.118.0, **Delete permanently** (and the automatic purge below) is refused while the device has a backup snapshot under legal hold or inside its immutability window. From v0.122.1, a legal hold set on the device's backup policy or on a configuration policy's backup settings blocks it too. Release the hold, or wait for the window to end, then try again.
+
+From v0.122.1, deleting a device permanently no longer removes its backup files from storage, even those past retention, so purging a device does not reclaim backup storage.
+
+From v0.127.0, **Delete permanently** first checks that the agent confirmed it was uninstalled. If the uninstall failed, expired before the agent came back for it, or was cancelled, or if none was queued (the device was removed with "Leave the agent installed"), you are told that the agent did not confirm removal and asked whether to **Delete anyway**. Deleting anyway can leave the agent installed and running on the machine with nothing managing it, so uninstall it there by hand if it is still present. The audit log records that the delete was forced. A device removed through a reattach, a Quick Support device, and a device whose installer reported its own uninstall do not need the confirmation.
+
+API callers get `409` with `code: "UNINSTALL_NOT_CONFIRMED"` and an `uninstallState` (`failed`, `expired`, `cancelled`, `agent_returned` or `none`). Re-send `DELETE /devices/:id/permanent` with the JSON body `{ "force": true }` to delete anyway.
+
+Bulk **Delete Permanently…** and the automatic purge below never delete anyway. They skip these devices and report how many were skipped, and the devices stay until you delete them one at a time.
 
 Selecting several removed devices at once in the device list adds bulk equivalents: **Restore Selected** applies immediately, while **Delete Permanently…** asks you to type the device count to confirm, then runs as a background job (up to 500 devices per run) with a progress indicator -- deleting a large batch touches too many records to finish inside a single request.
 
@@ -154,15 +194,75 @@ If the device's tickets carry unbilled time or parts in a currency other than th
 
 The agent is disconnected and reconnects under the new organization within its normal heartbeat interval. The device page refreshes to the new organization and site. Two audit events are written, one in each organization's trail (`device.move_org.source` and `device.move_org.target`).
 
+From v0.122.1 the agent also picks up its new organization and site itself, through a signed identity update. When it applies the update, the agent restarts after a random delay of 0–60 seconds, first letting commands that are already running finish (it waits at most 5 minutes). Two cases keep the agent on the organization and site it enrolled with (the device record still moves):
+
+- **No deployment signing key.** The identity update is signed with the server's agent deployment signing key. The server creates one the first time it signs anything: registering its own agent binaries (`BINARY_SOURCE=local`), issuing an agent rollback directive, or approving a diagnostic file access grant. Until then (the usual state on the default `BINARY_SOURCE=github`) no identity update is sent, as before this release, and the API logs a one-time warning.
+- **Environment overrides.** An agent with `BREEZE_ORG_ID` or `BREEZE_SITE_ID` set in its environment cannot take the new identity.
+
 <Aside type="note">
 Moving is refused while durable PAM lifecycle evidence exists for the device, and while any of its tickets is pinned to a service deliverable. Both refusals leave the device untouched.
 </Aside>
 
 ---
 
+## Reattaching a Reinstalled Machine
+
+When a machine is reformatted or reimaged and the agent is installed again, the new install enrolls as a new device. Breeze compares what the new install reports (its TPM endorsement key, system UUID, serial number and manufacturer, hostname) with the partner's existing records. The TPM key is compared only when TPM key collection is turned on for your Breeze server (`TPM_ATTESTATION_ENABLED`) and the device has a TPM. When an older record matches and has gone silent, the new device is flagged as a possible reinstall of it. **Reattach** lets the new install take over the existing record, so the machine keeps its history, policies, custom fields and tickets instead of starting over as a new device.
+
+### Where to start a reattach
+
+- **The device page.** A flagged device shows the possible-replacement banner. When the old record is in the same organization, the banner offers **Reattach** beside **Remove old device**.
+- **Unassigned Devices.** When a device waiting in the holding area matches an existing record, its **Assign** dialog offers **Reattach to *name*** beside **Assign as a new device**.
+
+The action is offered only to partner users with `devices:write` and `devices:delete`. Others still see the banner and its **Remove old device** action, without **Reattach**. A user who cannot see the matching record at all, such as an organization user or a technician without access to that record's organization or site, is told only that a possible reinstall awaits partner review. While a reattach is pending, the banner says so instead of offering another, and assigning the device as new from Unassigned Devices asks you to confirm that it cancels the pending reattach.
+
+### The reattach dialog
+
+The dialog shows the new install and the existing record side by side, with what matched. The identifiers come from the device itself and are not verified, and the dialog says so.
+
+**TPM key match.** When the new install proved the same TPM endorsement key the existing record proved, the dialog says so and the hostname does not need to be typed. This shows key continuity, not a genuine TPM: the key's certificate is not checked, and cloned virtual machines share their TPM keys. The key does not count when another record of the partner carries it too (a cloned template, for example), when either device holds a key change waiting for review, or when the key was proven before the new install started. The dialog then says why and asks for the hostname.
+
+To request the reattach you:
+
+<Steps>
+1. **Confirm possession.** Tick the box to confirm, outside Breeze, that the new install runs on the machine the existing record describes.
+
+2. **Type the existing record's hostname**, unless the TPM key matched. Other matching identifiers are only a hint, so the name must be typed (case does not matter).
+
+3. **Acknowledge an operating system change**, when the new install reports a different operating system than the record.
+
+4. **Choose to restore a removed record**, when the existing record was removed.
+
+5. **Verify with your second factor**, when two-factor authentication is enabled. The verification is bound to this device pair and to the existing record's current install, so it cannot be reused for another reattach.
+</Steps>
+
+Only partner users with `devices:write` and `devices:delete` reattach devices, from an interactive session. A technician limited to selected organizations needs both devices' organizations. Reattaching a device from the holding area on matching identifiers alone needs a full partner administrator.
+
+### After the request
+
+The request is pending until the new install's agent picks it up the next time it checks in and completes it. Nothing else is needed in the console. When it completes:
+
+- the new install rebuilds the existing record's inventory;
+- queued work, grants and sessions of the old install are cancelled;
+- the new device record is retired;
+- the existing record shows a **Reinstalled on *date*** badge, and the reattach appears in its activity feed.
+
+A request expires if the agent does not complete it in time. Breeze refuses a reattach with an explanation when the existing record is still in use (its install authenticated recently), when either device is already in a pending reattach, when the new install's agent is too old to reattach, when the existing record changed since the dialog was opened, or when the TPM key match no longer holds. In that last case the dialog reloads and asks for the hostname.
+
+### Reviewing a TPM key change
+
+The first TPM endorsement key a device proves becomes its baseline, shown under **TPM key** on the device's **Security** tab. When the device later proves a different key, Breeze keeps the baseline and holds the new key for review; until then, the device's TPM key does not count as reattach evidence.
+
+- **Accept the new key** when the TPM was replaced or reset on purpose. It becomes the baseline. When two-factor authentication is enabled, you verify with a passkey or an authenticator app (text-message codes cannot be used here); the verification is bound to that device and that held key.
+- **Keep the current key** to discard the held key. If the TPM really changed, the device holds the new key again the next time it proves it.
+
+Reviewing needs the same access as a reattach: a partner user with `devices:write` and `devices:delete` and access to the device's organization; a device in the holding area needs a full partner administrator. A device in a pending reattach cannot be reviewed until the reattach finishes or is cancelled. Both decisions appear in the device's activity feed.
+
+---
+
 ## Billing Coverage
 
-The device **Overview** tab carries a **Billing** card answering "which contract line bills this device?". It needs **Contracts read** access and a partner-scoped login, so techs without billing access do not see it at all. It shows one of four things:
+The device **Details** tab carries a **Billing** card, in its **Asset record** section, answering "which contract line bills this device?". It needs **Contracts read** access and a partner-scoped login, so techs without billing access do not see it at all. It shows one of four things:
 
 - **Covered** -- one row per active contract line that bills the device, with the contract name, the line description, and *why* it matches: **Org-wide**, **This site**, **Role: Server**, or **Group: VIP Laptops**. Two contracts can both bill the same device; both rows show.
 - **Not billed by any line** -- no active contract line reaches this device.
@@ -183,6 +283,11 @@ Agents on Windows, macOS, and Linux detect active VPN and overlay-network client
 - **ZeroTier**
 - **OpenVPN**
 - **Cloudflare WARP**
+- **Zscaler** (Zscaler Client Connector)
+- **GlobalProtect**
+- **Cisco Secure Client** (including AnyConnect)
+- **FortiClient**
+- **Netskope**
 - A generic **VPN** fallback for active tunnel interfaces that don't match a known provider
 
 Detection works purely from **local signals on the device** — tunnel interface names and addresses, corroborated by the provider's running service or process. It is read-only telemetry: Breeze does not read keys, peer lists, or any VPN configuration, and cannot manage the VPN. For Tailscale, the device's own DNS name is also reported.
@@ -199,6 +304,14 @@ A provider is only ever reported when the device gives a concrete signal for it 
 <Aside type="note">
   A VPN whose client is not running at all is not reported. "Disconnected" means the client is running with no tunnel up, which is the state operators usually care about; a stopped client is indistinguishable from an uninstalled one without scanning the filesystem, which the agent deliberately does not do.
 </Aside>
+
+### Clients without a tunnel adapter
+
+Some security-service clients do not create a network adapter of their own. **Zscaler Client Connector on Windows** steers traffic through a filter driver bound to the existing Ethernet and Wi-Fi adapters, so there is normally no tunnel interface for the agent to see. Breeze can confirm the client is running, but not whether its tunnel is up, so on Windows Zscaler is usually shown as **Disconnected** (client running). Treat that state as "installed and running", not as proof the tunnel is down. Netskope may behave the same way.
+
+For Cisco Secure Client and FortiClient, only the VPN component counts: the Cisco VPN agent and the FortiClient SSL-VPN daemon. Their other modules (Cisco Umbrella, FortiClient antivirus and web filtering) are not reported as a VPN. Cisco's VPN agent is part of the core install, so a device running Cisco Secure Client only for Umbrella can still show **Cisco Secure Client — Disconnected**.
+
+On macOS, Zscaler's tunnel is a plain `utun` with no network-extension owner, so it is named by the single-running-client rule described below.
 
 ### Naming tunnels on macOS
 
@@ -222,7 +335,7 @@ Hovering a VPN badge shows the full detail — interface, addresses, and DNS nam
 
 ### On the device Info tab
 
-When a device has reported at least one VPN, its **Info** tab shows a **VPN** section with a card per VPN — connected tunnels first, then any disconnected clients:
+When a device has reported at least one VPN, its **Details** tab shows a **VPN** section with a card per VPN — connected tunnels first, then any disconnected clients:
 
 | Field | Description |
 |-------|-------------|
@@ -283,22 +396,36 @@ The same data is available outside the UI:
 
 ---
 
-## The Device Info Tab
+## The Device Details Tab
 
-Opening a device and selecting **Info** shows the device's identity and inventory at a glance:
+The device page header (v0.124.0) shows the display name once, with the hostname in the sub-line, and an **Offline · last seen …** pill when the device is not checking in; CPU and RAM read **—** while the device is offline or its last sample is stale. When the device belongs to an organization other than your working organization, the header says **Viewing a *Org* device** with a **Switch to *Org*** action that changes your working organization and keeps you on the record.
+
+Below the name, a facts row (v0.131.0) shows what a technician looks up first, when the device has it: the model, the serial number and LAN IP (each with a copy button), the responsible contact, the warranty status, the rack placement and any linked network asset. The warranty and contact facts open a short panel: the warranty panel shows the dates and **Warranty details**, which opens the warranty section on the **Details** tab, and the contact panel offers **Manage contacts**. A linked network asset links to its page. The row stays on one line; facts that do not fit fold behind **N more**. If a fact fails to load, the row shows **Some details didn't load** with **Retry**.
+
+The device's display name, tags and purchase date are edited on the **Details** tab, which replaces the earlier Device Settings dialog. **Edit details** in the device menu, the device list and the device card opens that tab. Warranty and purchase date share the **Warranty & purchase** section.
+
+Opening a device and selecting **Details** shows the device's identity and inventory at a glance:
 
 | Section | Contents |
 |---------|----------|
-| **System** | Hostname, display name (editable), serial number, manufacturer, model. |
+| **System** | Hostname, display name (editable), serial number, product number (v0.127.0, when the agent reports one), manufacturer, model. |
 | **Device Role** | The device's assigned role and how it was determined. |
 | **Function** | What the device is *for* (domain controller, kiosk, finance workstation, …), assessed by the AI Fleet designer or set by hand — see [Device function](#device-function) below. |
 | **Operating System** | OS type, version, build, and architecture. |
 | **Hardware Summary** | CPU model, cores/threads, RAM, disk, GPU, motherboard, BIOS version. |
 | **Power** | Battery and power status (portable devices only — see above). |
 | **VPN** | Active VPN/overlay clients (only when at least one is active — see above). |
-| **Agent** | Agent, watchdog and helper (Breeze Assist) versions, status, last seen, enrollment date, system uptime, logged-in user. A warning appears here when agent updates are withheld from the device. |
+| **Agent** | Agent, watchdog and helper (Breeze Assist) versions, status, last seen, enrollment date, system uptime, logged-in user. A warning appears here when agent updates are withheld from the device. A **Breeze Assist** row (v0.125.0+) reads **Installed**, **Not deployed**, or **Unavailable** with the reason; see [Breeze Assist availability](/agents/helper/#enabling--disabling-helper-chat). |
 | **Desktop Access** | macOS remote-desktop readiness (macOS devices only). |
-| **Tags** and **Custom Fields** | Organizational metadata, when present. |
+| **Tags** and **Custom Fields** | Organizational metadata. Tags always show (**No tags** when empty) and are edited with the **Edit tags** pencil button. |
+
+The device's **Details** tab also has a **Responsible contacts** card, in its **Asset record** section: who to contact about this device for each role (billing, technical, escalation and so on), resolved from its device group, site or organization. See [Responsible contacts](/reference/organizations-and-sites/#responsible-contacts).
+
+The device **Details** tab also has a **Physical placement** card (v0.125.0+), in its **Asset record** section, for the room, rack, rack unit and height (rack unit and height are whole numbers from 1 to 100). **Add** or **Edit** needs `devices:write` and an MFA check; clearing every field removes the placement. Discovered network assets have the same card on their detail page; an asset that is linked to a managed device shows the device's placement read-only, with a link to the device. The API is `GET`/`PUT`/`DELETE /devices/:id/placement` and `/discovery/assets/:id/placement`.
+
+### System Restore tab
+
+Separately from the Info tab, Windows devices have a **System Restore** tab (`#system-restore`) that lists each time Breeze asked for a System Restore checkpoint: when it was requested, what triggered it (patch install, script run or software install) and the outcome. From **agent 0.124.0** the device takes one restore point per command, just before its first change, and reports the outcome here; a device on an older agent keeps reading **Awaiting the device**. The list records requests and what the device reported; it does not mean a restore point still exists. See [System Protection](/features/configuration-policies/#system-protection). Entries are kept for 90 days from the request (set `RESTORE_POINT_ATTEMPT_RETENTION_DAYS`, up to 365). An entry still awaiting the device is removed only once it is past that window and its command can no longer report back.
 
 ### Device function
 
@@ -306,7 +433,7 @@ Opening a device and selecting **Info** shows the device's identity and inventor
 
 A function is either assessed by the [Fleet designer](/features/ai-agents/#fleet-designer) AI agent — badged **AI**, with a confidence percentage and a **Why the designer thinks so** explanation — or set by a technician with **Change function**, badged **Manual**. A manual assessment supersedes the AI one and the designer never overwrites it; **Clear** removes the assessment and the field reads **Not assessed**. Changing or clearing a function needs `devices:write` and a fresh MFA check.
 
-Function is also available as the **Device Function** field in the device catalog filters and saved filters.
+Function is also available as the **Device Function** field in the device filters and in dynamic group rules.
 
 ---
 
@@ -324,7 +451,10 @@ there if you no longer want it to run.
 
 Elsewhere in the product a waiting step reads **"Queued — device offline"**
 rather than Failed, so a nightly automation over a fleet of sleeping laptops no
-longer shows a wall of red. The trade-off is worth knowing: **work that used to
+longer shows a wall of red. A script run reads **"Queued — waiting for the
+device to pick it up"** instead when the device itself still reports online but
+no agent session has taken the command yet; it is delivered on the agent's next
+check-in. The trade-off is worth knowing: **work that used to
 fail fast now sits pending for up to a week.** If a step is only meaningful
 against a live device, set it to skip instead — see the offline behaviour control
 in [Automations](/features/automations/) and the patch-policy equivalent in
@@ -387,4 +517,4 @@ Two filters narrow the list: a **Type** filter (including dedicated **Hardware**
 
 ---
 
-Related pages: [Device Groups](/features/device-groups/) for organizing devices into collections, [Tags](/features/tags/) and [Custom Fields](/features/custom-fields/) for metadata, [Change Tracking](/features/change-tracking/) for software and configuration change auditing, and [IP History](/features/ip-history/) for the timeline of a device's network addresses.
+Related pages: [Device Groups](/features/device-groups/) for organizing devices into collections, [Tags](/features/tags/) and [Custom Fields](/features/custom-fields/) for metadata, [Change Tracking](/features/change-tracking/) for software and configuration change auditing, [IP History](/features/ip-history/) for the timeline of a device's network addresses, and [Workload Inventory](/features/workload-inventory/) for the containers and VMs on a host (the **Workloads** tab).

@@ -81,6 +81,18 @@ describe('DeviceVaultStatus — failures are surfaced (#3531)', () => {
     expect(await screen.findByText("Couldn't start the sync. Please try again.")).toBeTruthy();
   });
 
+  it('labels the local vault card with the backup_local_vault Beta badge', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.includes('/backup/vault')) return json({ data: [vault] });
+      return json({}, false, 404);
+    });
+
+    render(<DeviceVaultStatus deviceId="dev-1" />);
+    await screen.findByText('Sync Now');
+
+    expect(screen.getByTestId('maturity-badge-backup_local_vault').dataset.variant).toBe('badge');
+  });
+
   it('does not surface an inline error on a 401 (session expiry redirects instead)', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input.includes('/sync') && init?.method === 'POST') return json({}, false, 401);
@@ -311,3 +323,35 @@ describe('DeviceVaultStatus — failures are surfaced (#3531)', () => {
     expect(screen.queryByText("Couldn't load vault status.")).toBeNull();
   });
 });
+
+describe('DeviceVaultStatus — picks the vault the device actually holds (#8385)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const mk = (over: Record<string, unknown>) => ({ ...vault, createdAt: '2026-01-01T00:00:00.000Z', isActive: true, ...over });
+
+  it('shows the newest ACTIVE vault, not an inactive list[0]', async () => {
+    fetchMock.mockImplementation(async () =>
+      json({
+        data: [
+          mk({ id: 'v-inactive', vaultPath: '/inactive-newest', isActive: false, createdAt: '2026-03-01T00:00:00.000Z' }),
+          mk({ id: 'v-old', vaultPath: '/active-old', createdAt: '2026-01-01T00:00:00.000Z' }),
+          mk({ id: 'v-new', vaultPath: '/active-new', createdAt: '2026-02-01T00:00:00.000Z' }),
+        ],
+      }),
+    );
+    render(<DeviceVaultStatus deviceId="dev-1" />);
+    expect(await screen.findByText('/active-new')).toBeTruthy();
+    expect(screen.queryByText('/inactive-newest')).toBeNull();
+    expect(screen.queryByText('/active-old')).toBeNull();
+  });
+
+  it('treats a device whose vaults are all inactive as having no vault', async () => {
+    fetchMock.mockImplementation(async () => json({ data: [mk({ id: 'v-x', vaultPath: '/inactive', isActive: false })] }));
+    render(<DeviceVaultStatus deviceId="dev-1" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await flush();
+    expect(screen.queryByText('/inactive')).toBeNull();
+    expect(screen.queryByText('Sync Now')).toBeNull();
+  });
+});
+

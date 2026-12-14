@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { acquireScrollLock } from './scrollLock';
+import { tabbableNodes } from './tabbable';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -7,26 +8,6 @@ import { useTranslation } from 'react-i18next';
 // which still carries its own inline copy and was NOT migrated onto this
 // primitive — the two are independent duplicates; changes here do not
 // propagate there.
-const FOCUSABLE =
-  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
-
-/**
- * The genuinely TABBABLE nodes, in DOM order.
- *
- * `FOCUSABLE` alone is not that list. Its `button:not([disabled])` clause
- * matches a button whatever its tabindex, so a roving-tabindex radiogroup — the
- * pattern every option-card group in this app uses — contributes its
- * `tabindex="-1"` members too. Initial focus then landed on an UNSELECTED
- * option, and the group's own arrow handler moved selection off it on the first
- * ArrowRight: one keystroke from silently changing a privileged choice.
- * `node.tabIndex` reads the resolved value, so this filter is what the
- * selector's `[tabindex]:not([tabindex="-1"])` clause was always meant to do.
- */
-function tabbableNodes(root: HTMLElement | null): HTMLElement[] {
-  if (!root) return [];
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((node) => node.tabIndex >= 0);
-}
-
 export interface DrawerProps {
   open: boolean;
   onClose: () => void;
@@ -47,6 +28,12 @@ export interface DrawerProps {
    * keyboard users — the repo's tooltip rule.
    */
   closeDisabledReason?: string;
+  /**
+   * Ref to the title heading. When given, the heading is programmatically
+   * focusable (tabIndex -1, not a tab stop) so a call site can move focus to
+   * it after the body changes underneath the reader.
+   */
+  headingRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }
 
@@ -58,6 +45,7 @@ export function Drawer({
   dataTestId = 'drawer',
   closeDisabled = false,
   closeDisabledReason,
+  headingRef,
   children,
 }: DrawerProps) {
   const { t } = useTranslation('common');
@@ -78,6 +66,10 @@ export function Drawer({
       // detail view always put keyboard focus on "exit" instead of the task.
       // Falls back to the panel itself (not the close button) when the body
       // has nothing focusable.
+      // Runs once per open, and only if nothing has moved focus into the
+      // panel yet: a frame can land after the caller (or the person) already
+      // put focus somewhere deliberate, and must not take it back.
+      if (panelRef.current?.contains(document.activeElement)) return;
       const [first] = tabbableNodes(bodyRef.current);
       (first ?? panelRef.current)?.focus();
     });
@@ -144,7 +136,12 @@ export function Drawer({
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 id={titleId} className="min-w-0 text-base font-semibold">
+          <h2
+            id={titleId}
+            ref={headingRef}
+            tabIndex={headingRef ? -1 : undefined}
+            className="min-w-0 text-base font-semibold focus:outline-hidden"
+          >
             {title}
           </h2>
           {/* aria-disabled, never `disabled`: a `disabled` button drops out of

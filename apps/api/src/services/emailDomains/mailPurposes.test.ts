@@ -47,40 +47,76 @@ describe('MAIL_PURPOSES registry (spec §8.1, §8.2)', () => {
       'account.deletion_requested': { lane: 'platform' },
       'account.deletion_declined': { lane: 'platform' },
       'account.purge_warning': { lane: 'platform' },
+      'account.trust_review_received': { lane: 'platform' },
+      'account.trust_approved': { lane: 'platform' },
       'ops.alert': { lane: 'platform' },
       'staff.ai_budget_alert': { lane: 'platform' },
       'staff.autopay': { lane: 'platform' },
       'staff.contract_renewal': { lane: 'platform' },
+      'staff.trust_declaration_reminder': { lane: 'platform' },
       'staff.quote_outcome': { lane: 'platform' },
+      'staff.agreement_outcome': { lane: 'platform' },
+      'staff.audit_retention_reduction': { lane: 'platform' },
       'staff.sending_domain_status': { lane: 'platform' },
       'staff.alert_notification': { lane: 'platform' },
       'staff.workspace_drift_report': { lane: 'platform' },
       'staff.report_failure': { lane: 'platform' },
       'staff.access_review_notice': { lane: 'platform' },
+      'staff.trust_access_request': { lane: 'platform' },
+      'staff.pam_elevation_request': { lane: 'platform' },
+      'staff.connection_health_digest': { lane: 'platform' },
+      'partner.portal_entra_tenant.displaced': { lane: 'platform' },
+      'partner.portal_domain_verification.lost': { lane: 'platform' },
+      'partner.portal_directory.held': { lane: 'platform' },
       'deployment.invite': { lane: 'platform' },
       'ticket.staff_notification': { lane: 'platform' },
-      'ticket.customer_notification': { lane: 'partner', stream: 'support', fallbackFrom: 'default' },
-      'portal.invite': { lane: 'partner', stream: 'support', fallbackFrom: 'default' },
-      'portal.password_reset': { lane: 'partner', stream: 'support', fallbackFrom: 'default' },
+      'ticket.customer_notification': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'portal.invite': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'portal.password_reset': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'portal.access_request.approved': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'portal.access_request.declined': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'portal.self_registration.verify': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'portal.self_registration.existing_account': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'security.caller_verification_link': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
       'quote.sent': { lane: 'partner', stream: 'billing', fallbackFrom: 'partner_display_name' },
       'quote.acceptance_recorded': { lane: 'partner', stream: 'billing', fallbackFrom: 'partner_display_name' },
+      'agreement.sent': { lane: 'partner', stream: 'billing', fallbackFrom: 'partner_display_name' },
+      'agreement.signed_copy': { lane: 'partner', stream: 'billing', fallbackFrom: 'partner_display_name' },
       'billing.notice': { lane: 'partner', stream: 'billing', fallbackFrom: 'default' },
       'invoice.sent': { lane: 'partner', stream: 'billing', fallbackFrom: 'partner_display_name' },
-      'report.delivery': { lane: 'partner', stream: 'general', fallbackFrom: 'default' },
+      'report.delivery': { lane: 'partner', stream: 'general', fallbackFrom: 'partner_display_name' },
+      'customer.connection_health_digest': { lane: 'partner', stream: 'general', fallbackFrom: 'partner_display_name' },
+      'trust.access_verification': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'trust.access_granted': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
+      'trust.access_denied': { lane: 'partner', stream: 'support', fallbackFrom: 'partner_display_name' },
     });
   });
 
-  // Spec §8.3: the display-name From is what quote and invoice sends produce
-  // TODAY, and nothing else. Extending it to more purposes is a separate
-  // product change, so it must not happen by accident in a later wave.
-  // #6635 added quote.acceptance_recorded deliberately: the customer notice
-  // on an on-behalf acceptance must arrive in the same envelope as the quote.
-  it('uses the partner_display_name fallback only for the quote/invoice customer documents', () => {
+  it('uses the company name for every customer purpose', () => {
     const branded = ALL_PURPOSES.filter((p) => {
       const policy = mailPurposePolicy(p);
       return policy.lane === 'partner' && policy.fallbackFrom === 'partner_display_name';
     });
-    expect(branded.sort()).toEqual(['invoice.sent', 'quote.acceptance_recorded', 'quote.sent']);
+    expect(branded.sort()).toEqual([
+      'agreement.sent',
+      'agreement.signed_copy',
+      'customer.connection_health_digest',
+      'invoice.sent',
+      'portal.access_request.approved',
+      'portal.access_request.declined',
+      'portal.invite',
+      'portal.password_reset',
+      'portal.self_registration.existing_account',
+      'portal.self_registration.verify',
+      'quote.acceptance_recorded',
+      'quote.sent',
+      'report.delivery',
+      'security.caller_verification_link',
+      'ticket.customer_notification',
+      'trust.access_denied',
+      'trust.access_granted',
+      'trust.access_verification',
+    ]);
   });
 
   // Index amendment 5: the test send bypasses sendEmail entirely, so its

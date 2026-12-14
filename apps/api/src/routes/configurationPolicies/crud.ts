@@ -20,11 +20,29 @@ import {
   InvalidParentPolicyError,
   PolicyHasChildrenError,
   parentPolicyEnablesHpCmslCollection,
+  parentPolicyArmsOemUpdates,
+  parentPolicyArmsSecurityAgents,
+  parentPolicyCarriesPamLink,
+  parentPolicyRunsDeviceActingAutomation,
+  parentPolicyBringsExecutableRules,
+  policyViewerAccess,
+  readablePolicyIds,
 } from '../../services/configurationPolicy';
+import { checkOemUpdatesArmAllowed } from './oemUpdatesGate';
+import { checkSecurityAgentsArmAllowed } from './securityAgentsGate';
+import { checkAddArming } from './assignmentGates';
+import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
+import { PamLinkWriteError } from '../../services/configPolicyPamLink';
+import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
+import { checkAutomationReachAllowed } from './automationExecuteGate';
+import { checkExecutableRulesArmAllowed } from './executableRulesGate';
+import { loadAppliesToSummaries } from '../../services/configPolicyAppliesTo';
+import { copyConfigPolicy, ConfigPolicyCopyRefusedError } from '../../services/configPolicyCopy';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import {
   createConfigPolicySchema,
+  copyConfigPolicySchema,
   updateConfigPolicySchema,
   listConfigPoliciesSchema,
   idParamSchema,
@@ -47,13 +65,32 @@ crudRoutes.get(
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(Math.max(1, Number(query.limit) || 25), 100);
 
+    // W03a: the org a list is filtered to must be one the caller can access.
+    if (query.appliesToOrgId && !auth.canAccessOrg(query.appliesToOrgId)) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+
     const result = await listConfigPolicies(auth, {
       status: query.status,
       search: query.search,
       orgId: query.orgId,
+      appliesToOrgId: query.appliesToOrgId,
+      notApplied: query.notApplied === 'true',
     }, { page, limit });
 
-    return c.json(result);
+    // Applies-to summary (#12306 W01a). Merged here, not in listConfigPolicies,
+    // because that service also feeds AI tools whose output must not grow (D3).
+    // Only the page's ids, read in the caller's own request context. A row the
+    // read model did not return carries no `appliesTo`, which the web treats as
+    // unknown rather than "Not applied".
+    const summaries = await loadAppliesToSummaries(auth, result.data.map((row) => row.id));
+    return c.json({
+      ...result,
+      data: result.data.map((row) => {
+        const appliesTo = summaries.get(row.id);
+        return appliesTo ? { ...row, appliesTo } : row;
+      }),
+    });
   }
 );
 
@@ -71,6 +108,19 @@ crudRoutes.post(
     }
     const data = c.req.valid('json');
 
+    // A parent the caller may not read is refused with the same 400 as every
+    // other invalid parent (W03a). Without this, naming any MSP-managed policy
+    // id as the parent of a new org-owned policy would make that parent
+    // readable through D14 clause 5. It runs before the parent gates below,
+    // whose 403s would otherwise reveal a hidden parent's armed state.
+    if (data.parentPolicyId) {
+      const [readable] = await readablePolicyIds(auth, [data.parentPolicyId]);
+      if (!readable) {
+        const err = new InvalidParentPolicyError();
+        return c.json({ error: err.code, message: err.message }, 400);
+      }
+    }
+
     // #5511 W02 (contract D4): gating follows EFFECTIVENESS, not the verb.
     // Creating a child of a parent whose warranty link collects HP warranty
     // data makes that collection effective on the new policy immediately — the
@@ -79,6 +129,46 @@ crudRoutes.post(
     // the only re-parenting door there is.
     if (data.parentPolicyId && await parentPolicyEnablesHpCmslCollection(data.parentPolicyId)) {
       const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #11070: the same door for vendor updates. A child inherits its parent's
+    // oem_updates link whole, so a child of an armed parent is armed on creation.
+    if (data.parentPolicyId && await parentPolicyArmsOemUpdates(data.parentPolicyId)) {
+      const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // The same door for security agents: a child inherits its parent's
+    // security_agents link whole, so a child of a parent that enables a vendor
+    // installs it wherever the child is assigned.
+    if (data.parentPolicyId && await parentPolicyArmsSecurityAgents(data.parentPolicyId)) {
+      const gate = checkSecurityAgentsArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // The same door for PAM: a child inherits its parent's pam link whole, so
+    // a child of a parent that carries one takes its PAM settings wherever the
+    // child is assigned. Needs pam.manage_policy + MFA, like writing the link.
+    if (data.parentPolicyId && await parentPolicyCarriesPamLink(data.parentPolicyId)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13622 (Strix, round 2): the same door for automations. A child inherits
+    // its parent's automation link whole, so a child of a parent whose
+    // automation runs a script or command or deploys software runs it too.
+    if (data.parentPolicyId && await parentPolicyRunsDeviceActingAutomation(data.parentPolicyId)) {
+      const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // The same door for executable rules: a child inherits its parent's
+    // software_policy link whole, so a child of a parent whose linked software
+    // policy has executable allow/deny rules in force applies them wherever the
+    // child is assigned. Needs pam.manage_policy + MFA, like writing the link.
+    if (data.parentPolicyId && await parentPolicyBringsExecutableRules(data.parentPolicyId)) {
+      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -200,9 +290,8 @@ crudRoutes.post(
 //
 // MUST stay above `GET /:id`, or Hono captures "eligible-parents" as an id.
 // Returns NAMES ONLY. For an org-scoped caller this includes their partner's
-// partner-wide policies — the one narrow widening of org-scoped read
-// visibility, and the whole point of the feature (an org tech inheriting the
-// MSP baseline). policyAccessCondition is NOT relaxed anywhere else.
+// partner-wide policies that apply to their organization (W03a read rule), so
+// an org tech can inherit the MSP baseline that governs them.
 crudRoutes.get(
   '/eligible-parents',
   requireScope('organization', 'partner', 'system'),
@@ -236,10 +325,65 @@ crudRoutes.get(
     const auth = c.get('auth') as AuthContext;
     const { id } = c.req.valid('param');
 
-    const policy = await getConfigPolicy(id, auth);
+    // The read predicate (W03a): an org admin opens the MSP-managed policies
+    // that apply to its organization, read-only; `access` says why it cannot
+    // edit, so the page can state the reason up front.
+    const policy = await getConfigPolicy(id, auth, { access: 'read' });
     if (!policy) return c.json({ error: 'Configuration policy not found' }, 404);
 
-    return c.json(policy);
+    const access = policyViewerAccess(auth, policy);
+    // After the 404, never before: an invisible policy loads nothing (D3).
+    const appliesTo = (await loadAppliesToSummaries(auth, [policy.id])).get(policy.id);
+    return c.json(appliesTo ? { ...policy, appliesTo, access } : { ...policy, access });
+  }
+);
+
+// POST /:id/copy — copy a policy, to the same owner or to another
+// organization or the MSP (#12309, #11776). The copy is always inactive and
+// applies nowhere. `dryRun: true` answers what would be carried and what left
+// behind, and writes nothing. The service (services/configPolicyCopy.ts) owns
+// every gate: the read predicate on the source, write access to the new owner
+// from this body (canManagePartnerWidePolicies for the MSP), the parent, and
+// each carried link's arming gates with this caller's own permissions.
+crudRoutes.post(
+  '/:id/copy',
+  requireScope('organization', 'partner', 'system'),
+  requireConfigPolicyWrite,
+  requireMfa(),
+  zValidator('param', idParamSchema),
+  zValidator('json', copyConfigPolicySchema),
+  async (c) => {
+    const auth = c.get('auth') as AuthContext;
+    if (!canMutateOrgWideGovernance(auth)) {
+      return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+    }
+    const { id } = c.req.valid('param');
+    const data = c.req.valid('json');
+
+    let result;
+    try {
+      result = await copyConfigPolicy(auth, id, data, {
+        permissions: c.get('permissions') as UserPermissions | undefined,
+      });
+    } catch (err) {
+      if (err instanceof ConfigPolicyCopyRefusedError) return c.json(err.body, err.status);
+      throw err;
+    }
+    if (result.dryRun) return c.json(result);
+
+    writeRouteAudit(c, {
+      orgId: result.orgId,
+      action: 'config_policy.copy',
+      resourceType: 'configuration_policy',
+      resourceId: result.policyId,
+      resourceName: data.name,
+      details: {
+        sourcePolicyId: id,
+        ownerScope: data.ownerScope,
+        dropped: result.dropped.map((d) => d.featureType),
+      },
+    });
+    return c.json(result, 201);
   }
 );
 
@@ -263,11 +407,40 @@ crudRoutes.patch(
       return c.json({ error: 'No updates provided' }, 400);
     }
 
+    // Activating a policy brings every one of its assignments into force at
+    // once, so it runs the assignment-add arming check (HP CMSL #5511, vendor
+    // updates #11070, security agents, executable rules, PAM, device-acting
+    // automations #13622) over the policy
+    // as it stands. Only an actual change to active is gated. Taking an active
+    // policy out of force (inactive or archived) is gated only for PAM: its
+    // devices then follow the next policy's PAM settings or the organization's
+    // fallback, which can switch elevation capture on or off. An unreadable
+    // policy falls through to the service's own 404.
+    if (data.status !== undefined) {
+      const current = await getConfigPolicy(id, auth);
+      if (current && (data.status === 'active') !== (current.status === 'active')) {
+        if (data.status === 'active') {
+          const gate = await checkAddArming(auth, c.get('permissions') as UserPermissions | undefined, current);
+          if (!gate.ok) return c.json(gate.body, gate.status);
+        } else if (policyCarriesPamLink(current)) {
+          const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+          if (!gate.allowed) return c.json(gate.body, 403);
+        }
+      }
+    }
+
     let updated;
     try {
-      updated = await updateConfigPolicy(id, data, auth);
+      // Activating a policy that runs a script, a command or a software
+      // deployment needs the caller's authority to author that code (the
+      // shared check in updateConfigPolicy; configPolicyCodeAuthoring.ts).
+      updated = await updateConfigPolicy(id, data, auth, undefined, {
+        codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+      });
     } catch (err) {
       if (err instanceof PartnerWideWriteDeniedError) return c.json({ error: err.message }, 403);
+      if (err instanceof ConfigPolicyCodeAuthoringError) return c.json(err.body, err.status);
+      if (err instanceof PamLinkWriteError) return c.json(err.body, err.status);
       throw err;
     }
     if (!updated) return c.json({ error: 'Configuration policy not found' }, 404);
@@ -301,11 +474,24 @@ crudRoutes.delete(
     }
     const { id } = c.req.valid('param');
 
+    // PAM: deleting a policy that carries a pam link (own or inherited) hands
+    // its devices to the next policy's settings or the organization's
+    // fallback. Needs pam.manage_policy + MFA; the service judges the same
+    // authority again. An unreadable policy falls through to the 404.
+    const current = await getConfigPolicy(id, auth);
+    if (current && policyCarriesPamLink(current)) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
     let deleted;
     try {
-      deleted = await deleteConfigPolicy(id, auth);
+      deleted = await deleteConfigPolicy(id, auth, { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) });
     } catch (err) {
       if (err instanceof PartnerWideWriteDeniedError) return c.json({ error: err.message }, 403);
+      if (err instanceof PamLinkWriteError) return c.json(err.body, err.status);
+      // The next policy in line runs code the caller may not author.
+      if (err instanceof ConfigPolicyCodeAuthoringError) return c.json(err.body, err.status);
       // Deleting a baseline would un-configure every policy inheriting from it.
       // Name the blockers so the confirm modal can explain the refusal.
       if (err instanceof PolicyHasChildrenError) {

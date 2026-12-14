@@ -9,6 +9,7 @@ import {
   vpnList,
   getVpnBadgeClass,
   INACTIVE_VPN_BADGE_CLASS,
+  isVpnTunnelStateUnknown,
 } from './vpnProviders';
 
 function vpn(overrides: Partial<VpnPresence>): VpnPresence {
@@ -27,6 +28,20 @@ describe('getVpnProviderLabel', () => {
     expect(getVpnProviderLabel('wireguard')).toBe('WireGuard');
     expect(getVpnProviderLabel('cloudflare-warp')).toBe('Cloudflare WARP');
     expect(getVpnProviderLabel('generic')).toBe('VPN');
+  });
+
+  it('maps the enterprise VPN / SSE clients (#8763) to vendor labels', () => {
+    expect(getVpnProviderLabel('zscaler')).toBe('Zscaler');
+    expect(getVpnProviderLabel('globalprotect')).toBe('GlobalProtect');
+    expect(getVpnProviderLabel('cisco-secure-client')).toBe('Cisco Secure Client');
+    expect(getVpnProviderLabel('forticlient')).toBe('FortiClient');
+    expect(getVpnProviderLabel('netskope')).toBe('Netskope');
+  });
+
+  it('gives each enterprise client its own badge, not the generic one', () => {
+    for (const provider of ['zscaler', 'globalprotect', 'cisco-secure-client', 'forticlient', 'netskope']) {
+      expect(getVpnProviderBadgeClass(provider)).not.toBe(getVpnProviderBadgeClass('generic'));
+    }
   });
 
   it('falls back to the generic label for unknown providers', () => {
@@ -172,5 +187,17 @@ describe('getVpnBadgeClass', () => {
 
   it('returns INACTIVE_VPN_BADGE_CLASS when inactive', () => {
     expect(getVpnBadgeClass(vpn({ provider: 'tailscale', active: false }))).toBe(INACTIVE_VPN_BADGE_CLASS);
+  });
+});
+
+describe('isVpnTunnelStateUnknown (#12588)', () => {
+  it('is true for an inactive row seen only by service or process', () => {
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'service' }))).toBe(true);
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'process' }))).toBe(true);
+  });
+  it('is false for active rows and for inactive rows from other sources', () => {
+    expect(isVpnTunnelStateUnknown(vpn({ active: true, detectionSource: 'service' }))).toBe(false);
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'interface' }))).toBe(false);
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'adapter' }))).toBe(false);
   });
 });

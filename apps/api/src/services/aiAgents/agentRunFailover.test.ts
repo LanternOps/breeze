@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({
   checkBudgetDetailed: vi.fn(async (): Promise<{ message: string } | null> => null),
   markIndeterminate: vi.fn(async () => undefined),
   updates: [] as Array<Record<string, unknown>>,
-  reservationRows: {} as Record<string, { id: string; status: string }>,
+  reservationRows: {} as Record<string, { id?: string; status?: string; sessionId?: string | null }>,
   lastKey: '' as string,
 }));
 vi.mock('../aiModels/resolveModel', () => ({ resolveModel: h.resolveModel }));
@@ -37,7 +37,7 @@ vi.mock('../../db', () => ({
 }));
 
 import { makeResolvedModel } from '../aiModels/__fixtures__/resolvedModel';
-import { markStaleHopReservations, nextAgentHop, probeAgentHop, startHopFor } from './agentRunFailover';
+import { hopReservationSessionId, markStaleHopReservations, nextAgentHop, probeAgentHop, startHopFor } from './agentRunFailover';
 
 const ORIGIN = { offeringId: 'p', funding: 'platform' as const, connectionId: null };
 const base = {
@@ -61,7 +61,10 @@ describe('nextAgentHop', () => {
       excludeOfferingIds: ['p'], failoverCause: 'overloaded', failoverOrigin: ORIGIN,
     }));
     expect(h.checkBudgetDetailed).toHaveBeenCalledWith('org-1', 'partner_key');
-    expect(h.updates).toEqual([{ servedOfferingId: 'k', servedFundingSource: 'partner_key', servedFailoverHop: 1, servedFailoverCause: 'overloaded' }]);
+    expect(h.updates).toEqual([{ servedOfferingId: 'k', servedFundingSource: 'partner_key', servedFailoverHop: 1, servedFailoverCause: 'overloaded',
+      // #7787: a run-loop hop clears any failover source admission recorded.
+      servedFailoverFromOfferingId: null,
+    }]);
     expect(r).toMatchObject({ ok: true, resolved: { offering: { id: 'k' } } });
   });
 
@@ -133,11 +136,25 @@ describe('markStaleHopReservations (crash between recording hop n and settling h
   });
 });
 
+describe('hopReservationSessionId (#11971: a re-driven hop keeps its claim\'s session binding)', () => {
+  it('reports no claim, a sessionless claim, and a session-bound claim apart', async () => {
+    const key = 'ai-agent-run:run-1';
+    expect(await hopReservationSessionId({ orgId: 'org-1', idempotencyKey: key })).toBeUndefined();
+    h.reservationRows = { [key]: { sessionId: null } };
+    expect(await hopReservationSessionId({ orgId: 'org-1', idempotencyKey: key })).toBeNull();
+    h.reservationRows = { [key]: { sessionId: 'session-1' } };
+    expect(await hopReservationSessionId({ orgId: 'org-1', idempotencyKey: key })).toBe('session-1');
+  });
+});
+
 describe('startHopFor (re-drive resume)', () => {
   it('a fresh run starts at hop 0 on the admitted offering', () => {
     expect(startHopFor({ admittedOfferingId: 'p' })).toEqual({ requestedOfferingId: 'p', hop: 0 });
   });
   it('a re-driven run resumes on the hop it last reserved', () => {
     expect(startHopFor({ admittedOfferingId: 'p', servedOfferingId: 'k', servedFailoverHop: 1 })).toEqual({ requestedOfferingId: 'k', hop: 1 });
+  });
+  it('#7787: provenance stamped at ADMISSION (served = admitted) is not a hop: the run stays on hop 0\'s key', () => {
+    expect(startHopFor({ admittedOfferingId: 'k', servedOfferingId: 'k', servedFailoverHop: 2 })).toEqual({ requestedOfferingId: 'k', hop: 0 });
   });
 });

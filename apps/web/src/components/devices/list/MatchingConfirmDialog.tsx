@@ -1,0 +1,117 @@
+/**
+ * The confirm step of "select all matching" on the device list (spec §3.3,
+ * contract C7): what the server resolved for one action, read in one
+ * statement at confirm time, so the counts are the ones the ids came from.
+ *
+ * - Included: the eligible count. Skipped: one line per reason the server gave.
+ * - Over the action's cap, blocked (`mixedOrg`, `belowMin`) or with nothing
+ *   eligible, the dialog says why and Confirm stays disabled (no ids came back).
+ * - When fields devices report about themselves chose the set, it says which
+ *   (field labels), or the generic note for a device group whose rule the
+ *   user cannot read (owner answer 1, 2026-12-12).
+ */
+import type { JSX } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { formatNumber } from '../../../lib/i18n/format';
+import type { MatchingResolution, MatchingSkipReason } from '../../shared/list/types';
+import { getFieldDef } from '../filterFields';
+import type { DeviceAction } from './deviceActions';
+
+/** The marker the server sends for a device group whose rule the user cannot read. */
+export const GROUP_HIDDEN_FIELD = 'group:hidden';
+
+const SKIP_ORDER: readonly MatchingSkipReason[] = ['excluded', 'notAgent', 'notManual', 'decommissioned', 'status'];
+
+export interface MatchingConfirmDialogProps {
+  action: DeviceAction;
+  resolution: MatchingResolution;
+  onClose(): void;
+  onConfirm(): void;
+  testId: string;
+}
+
+/** Why the resolved selection cannot run, or null when it can. */
+function blockedReason(
+  action: DeviceAction,
+  resolution: MatchingResolution,
+  t: ReturnType<typeof useTranslation>['t'],
+): string | null {
+  if (resolution.overCap) {
+    return t('common:list.bulk.overCap', {
+      action: action.label,
+      max: formatNumber(resolution.maxTargets),
+      eligible: formatNumber(resolution.eligibleCount),
+    });
+  }
+  if (resolution.blockReason === 'mixedOrg') return t('common:list.bulk.mixedOrg');
+  if (resolution.blockReason === 'belowMin') {
+    return t('common:list.bulk.belowMin', { action: action.label, min: formatNumber(action.minTargets ?? 1) });
+  }
+  if (resolution.eligibleIds.length === 0) return t('common:list.bulk.noneEligible', { action: action.label });
+  return null;
+}
+
+export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
+  const { t } = useTranslation('devices');
+  const blocked = blockedReason(action, resolution, t);
+  const skipped = SKIP_ORDER.filter((reason) => (resolution.skipped[reason] ?? 0) > 0);
+  const groupHidden = resolution.deviceReportedFields.includes(GROUP_HIDDEN_FIELD);
+  const fieldLabels = resolution.deviceReportedFields
+    .filter((field) => field !== GROUP_HIDDEN_FIELD)
+    .map((field) => getFieldDef(field)?.label ?? field);
+
+  const message = (
+    <span data-testid={`${testId}-eligible`}>
+      {t('deviceListV2.matching.included', { formatted: formatNumber(resolution.eligibleCount) })}
+    </span>
+  );
+
+  const details = (
+    <div className="space-y-3 text-sm">
+      {skipped.length > 0 && (
+        <div>
+          <p className="font-medium">{t('deviceListV2.matching.skippedHeading')}</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5" data-testid={`${testId}-skipped`}>
+            {skipped.map((reason) => (
+              <li key={reason} data-testid={`${testId}-skipped-${reason}`}>
+                {t(/* i18n-dynamic */ `deviceListV2.matching.skipped.${reason}`, {
+                  formatted: formatNumber(resolution.skipped[reason] ?? 0),
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(fieldLabels.length > 0 || groupHidden) && (
+        <p className="text-muted-foreground" data-testid={`${testId}-device-reported`}>
+          {fieldLabels.length > 0 && t('deviceListV2.matching.deviceReported', { fields: fieldLabels.join(', ') })}
+          {fieldLabels.length > 0 && groupHidden && ' '}
+          {groupHidden && t('deviceListV2.matching.groupHidden')}
+        </p>
+      )}
+      {blocked && (
+        <p className="font-medium text-destructive" role="alert" data-testid={`${testId}-blocked`}>
+          {blocked}
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      onConfirm={onConfirm}
+      title={t('deviceListV2.matching.title', { action: action.label })}
+      message={message}
+      confirmLabel={action.label}
+      variant={action.confirm === 'destructive' ? 'destructive' : 'warning'}
+      confirmDisabled={blocked !== null}
+      confirmTestId={`${testId}-confirm-button`}
+      dialogTestId={`${testId}-confirm`}
+    >
+      {details}
+    </ConfirmDialog>
+  );
+}

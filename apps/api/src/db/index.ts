@@ -1,7 +1,11 @@
 import { config } from 'dotenv';
-// Load .env from monorepo root (when running from apps/api) or cwd (when running from root)
-config({ path: '../../.env', quiet: true });
-config({ quiet: true }); // Also try cwd
+// Load .env from monorepo root (when running from apps/api) or cwd (when running from root).
+// Never under vitest (#9344): a developer's root .env must not change what unit
+// tests do, and the integration / RLS-coverage configs load .env.test themselves.
+if (!process.env.VITEST) {
+  config({ path: '../../.env', quiet: true });
+  config({ quiet: true }); // Also try cwd
+}
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql, type SQL } from 'drizzle-orm';
@@ -20,34 +24,42 @@ import {
 } from './requestDatabaseRoleSafety';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import {
+  DbAccessContextPrologueTimeoutError,
+  DbPoolAcquireAbortedError,
+  DbPoolAcquireTimeoutError,
   getDbAccessContextPrologueTimeoutMs,
   withAcquireAndPrologueDeadline,
   withPrologueDeadline,
   type PoolAcquisition,
   type PrologueDeadline,
+  type PrologueDeadlineExpiry,
 } from './prologueDeadline';
-import { requestWedgedBackendReclaim } from './wedgedBackends';
 import {
-  claimDbPoolHealthCaptureSlot,
-  getDbPoolHealthCaptureThrottleMs,
-} from './dbPoolHealthMonitor';
+  classifyPoolSlotSettlement,
+  createPoolAdmission,
+  registerRequestPoolAdmission,
+  type PoolSlot,
+} from './poolAdmission';
+import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
+import { getDbPoolMax } from './poolSize';
+import { countDbContext } from './dbContextCounts';
+import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
+import { getRequestStatementBudgetMs, runDetachedFromRequest } from './requestStatementBudget';
+import {
+  installProcessAutoPrepareAdmission,
+  resolveAutoPrepareConfig,
+  stopAutoPrepareLog,
+} from './autoPrepare';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
 
-// Pool sizing: postgres-js defaults to max=10, which causes cascading 504s
-// under heartbeat storms (e.g. a 1000-agent fleet reconnecting at once).
-// Default to 30 and allow tuning via DB_POOL_MAX.
-function getDbPoolMax(): number {
-  const raw = Number.parseInt(process.env.DB_POOL_MAX ?? '', 10);
-  if (!Number.isFinite(raw) || raw <= 0) {
-    return 30;
-  }
-  return raw;
-}
+// Pool sizing (default 30, DB_POOL_MAX to tune) lives in ./poolSize so the
+// alert worker can size its concurrency against it (#10859).
+const requestPoolMax = getDbPoolMax();
 
 const client = postgres(requestDatabaseConfig.url, {
-  max: getDbPoolMax(),
+  max: requestPoolMax,
   idle_timeout: 20,
   max_lifetime: 60 * 30,
   // #3022. This timer is a plain setTimeout inside the driver, so it expires
@@ -69,6 +81,20 @@ const client = postgres(requestDatabaseConfig.url, {
   connection: { application_name: 'breeze-api' },
 });
 
+// #8143. One permit per outermost transaction, DB_POOL_MAX of them, granted
+// inside #8229's acquire budget. See db/poolAdmission.ts.
+const requestPoolAdmission = createPoolAdmission({ permits: requestPoolMax });
+registerRequestPoolAdmission(requestPoolAdmission);
+if (requestPoolAdmission.snapshot().nestedReserve === 0) {
+  console.warn(
+    `[database] DB_POOL_MAX=${requestPoolMax} leaves no nested-escalation reserve (needs >= 3): `
+      + 'a nested withResolvedDbAccessContext / runOutsideDbContext transaction competes with '
+      + 'top-level requests for the same permits, so it can wait out its acquire budget while its '
+      + 'own parent holds the last one (#8143).',
+  );
+}
+const abandonedSlotReclaimScheduler = createAbandonedSlotReclaimScheduler();
+
 export type { RequestDatabaseRole } from './requestDatabaseRoleSafety';
 
 /**
@@ -82,7 +108,13 @@ export async function getRequestDatabaseRole(): Promise<RequestDatabaseRole> {
     rows = await client`
       SELECT current_user AS "currentUser",
              rolsuper AS "isSuperuser",
-             rolbypassrls AS "bypassesRls"
+             rolbypassrls AS "bypassesRls",
+             -- 'SET' on 16+: a membership granted WITH SET FALSE is still
+             -- 'MEMBER' but cannot SET ROLE (#11929).
+             (SELECT CASE WHEN current_setting('server_version_num')::int >= 160000
+                          THEN pg_has_role(current_user, a.oid, 'SET')
+                          ELSE pg_has_role(current_user, a.oid, 'MEMBER') END
+                FROM pg_roles a WHERE a.rolname = 'breeze_audit_admin') AS "auditAdminMember"
       FROM pg_roles
       WHERE rolname = current_user
     `;
@@ -119,7 +151,17 @@ export async function assertRequestDatabaseRoleSafe(): Promise<RequestDatabaseRo
 // for every table (~570) each time it constructs a `PgDatabase` — on every
 // transaction and savepoint — and no production code uses `db.query.*` /
 // `tx.query.*`. Use the core builder (`db.select().from(...)`) instead.
-const baseDb = drizzle(client);
+//
+// #13913: DB_AUTO_PREPARE=on passes an admission callback (db/autoPrepare.ts)
+// that the patched drizzle adapter consults at execution, here and in every
+// transaction and savepoint session it opens. Off (the default) calls
+// drizzle exactly as before. This is the only drizzle instance given one: the
+// audit-admin pool (auditAdminPool.ts) and the raw migration / extension
+// clients never see it (autoPrepareScope.test.ts).
+const autoPrepareAdmission = installProcessAutoPrepareAdmission(resolveAutoPrepareConfig());
+const baseDb = autoPrepareAdmission.callback
+  ? drizzle(client, { autoPrepare: autoPrepareAdmission.callback })
+  : drizzle(client);
 const dbContextStorage = new AsyncLocalStorage<typeof baseDb>();
 // Parallel store holding the DbAccessContext METADATA (scope + allowlists) for
 // the active request transaction. Kept separate from dbContextStorage (which
@@ -132,8 +174,20 @@ const dbContextMetaStorage = new AsyncLocalStorage<DbAccessContext>();
 // Work deferred until the OUTERMOST context's transaction has settled (see
 // runAfterDbContextExit). One list per outermost context; joined inner
 // contexts and savepoints share it.
-type AfterContextExitTask = { label: string; run: () => unknown };
+type AfterContextExitTask = { label: string; run: () => unknown; commitOnly?: boolean };
 const afterContextExitStorage = new AsyncLocalStorage<AfterContextExitTask[]>();
+// #8143. The pool permit of the OUTERMOST context in this async scope.
+// Deliberately NOT exited by runOutsideDbContext: a context opened from inside
+// runOutsideDbContext while this permit is still held is a NESTED acquisition
+// (the #1105 escalation) and is served from the nested reserve. That includes
+// fire-and-forget runOutsideDbContext work started while the parent permit is
+// still held: it is queued ahead of top-level waiters and may take the reserve.
+// That is a fairness cost only; the gate never grants more than its permits.
+// A parent permit already released no longer counts. Prologue expiry
+// handlers do NOT read this store from inside their timer callback (timer ALS
+// propagation is not something to bet the abandon path on): each opener binds
+// the slot into its handler synchronously, when the prologue starts.
+const poolSlotStorage = new AsyncLocalStorage<PoolSlot>();
 
 function getCurrentDb(): typeof baseDb {
   return dbContextStorage.getStore() ?? baseDb;
@@ -486,11 +540,18 @@ interface GucExecutor {
  * `withResolvedDbAccessContext` and `withArchivedOrgReadContext` all call this,
  * so a new context opener cannot silently ship a partial context — the exact
  * failure mode that turns "RLS denies" into "RLS returns zero rows".
+ *
+ * `statementTimeoutMs` (positive integer only) adds a transaction-local
+ * `statement_timeout` to the same statement. Only the openers of a new
+ * top-level transaction (`withDbAccessContext`, `withArchivedOrgReadContext`)
+ * pass it, resolved by `effectiveStatementTimeoutMs`; this function never
+ * looks up a default itself.
  */
 async function applyAccessContextGucs(
   executor: GucExecutor,
   context: DbAccessContext,
   deadline?: PrologueDeadline,
+  statementTimeoutMs?: number,
 ): Promise<void> {
   const serializedOrgIds = serializeAccessibleIds(context.scope, context.accessibleOrgIds);
   const serializedPartnerIds = serializeAccessibleIds(context.scope, context.accessiblePartnerIds);
@@ -520,6 +581,14 @@ async function applyAccessContextGucs(
   // onto a connection that is being torn down — or worse, has already been
   // recycled to a different tenant's request.
   const statement = sql`select set_config('breeze.scope', ${context.scope}, true), set_config('breeze.org_id', ${context.orgId ?? ''}, true), set_config('breeze.accessible_org_ids', ${serializedOrgIds}, true), set_config('breeze.accessible_partner_ids', ${serializedPartnerIds}, true), set_config('breeze.user_id', ${serializedUserId}, true), set_config('breeze.current_partner_id', ${context.currentPartnerId ?? ''}, true), set_config('breeze.report_history_org_ids', ${serializedReportHistoryOrgIds}, true)`;
+  // The per-statement limit for a request transaction rides in the SAME
+  // statement, so it costs no extra round trip and the text keeps its prefix.
+  // Transaction-local like the GUCs, so it never outlives this transaction on
+  // the pooled connection. Only the opener of a new top-level transaction
+  // passes it; openers that re-apply GUCs mid-transaction never do.
+  if (statementTimeoutMs !== undefined && Number.isInteger(statementTimeoutMs) && statementTimeoutMs > 0) {
+    statement.append(sql`, set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`);
+  }
 
   deadline?.throwIfAborted();
   await executor.execute(statement);
@@ -535,95 +604,134 @@ function prologueLabel(opener: string, context: DbAccessContext): string {
 }
 
 /**
- * The expiry handler shared by every context opener. Logs the structured
- * warning the issue asks for and kicks off a single-flight reclamation pass.
- * Never awaited — recovery must not extend the caller's bounded latency.
+ * Prologue expiry (#6048, re-scoped by #8143). Works for BOTH prologue sites:
+ * the opener's own (runInPoolSlot binds its permit) and the narrowing prologue
+ * of withResolvedDbAccessContext (same connection, same permit, bound by
+ * withContextPrologueDeadline when the prologue starts). Abandoning the permit
+ * releases the outermost caller at once through `slot.abandonment` and makes
+ * COMMIT impossible. No reclaim pass is requested
+ * here: the set_config cannot be old enough yet. The scheduler asks if the
+ * permit is still held one prologue budget + 1 s later; its outcome reporting
+ * (log + throttled Sentry on failure) lives in abandonedSlotReclaim.ts.
  */
-function onPrologueDeadlineExpired(expiry: {
-  contextLabel: string;
-  elapsedMs: number;
-  timeoutMs: number;
-}): void {
+function onPrologueDeadlineExpired(expiry: PrologueDeadlineExpiry, slot: PoolSlot | undefined): void {
   console.warn(
-    `[db-prologue-deadline] RLS GUC prologue for ${expiry.contextLabel} exceeded `
-      + `${expiry.timeoutMs}ms (elapsed ${expiry.elapsedMs}ms). The pooled connection has been `
-      + 'abandoned; requesting a wedged-backend reclamation pass (#6048). If this fires without a '
-      + 'matching [db-wedged-backend] termination, suspect event-loop starvation rather than a '
-      + 'wedged connection (#3022).',
+    `[db-prologue-deadline] RLS GUC prologue for ${expiry.contextLabel} exceeded ${expiry.timeoutMs}ms `
+      + `(elapsed ${expiry.elapsedMs}ms, timer ${expiry.timer}). The transaction is abandoned and will roll back; `
+      + 'its pool permit returns when it settles. '
+      + (expiry.timer === 'late' ? 'The timer fired late, so the event loop was stalled (#3022). ' : '')
+      + 'A permit still held one more prologue budget plus ~1 s later triggers a wedged-backend reclaim pass (#6048, #8143).',
   );
-  const pass = requestWedgedBackendReclaim({
-    // The reclaimer must not consider a backend wedged on a shorter clock than
-    // the one that just expired, or a merely slow prologue elsewhere in the
-    // fleet becomes a termination candidate.
-    minAgeMs: expiry.timeoutMs,
-  });
-  if (pass === null) {
-    console.warn(
-      '[db-prologue-deadline] reclamation pass declined (disabled, or inside the retry floor). '
-        + 'The pool slot stays lost until the next accepted pass.',
-    );
-    return;
-  }
-  void pass
-    .then((outcome) => {
-      if (outcome.error) {
-        console.warn('[db-wedged-backend] reclamation pass failed:', outcome.error);
-        // Sentry too, not console only. The detector alerts that something is
-        // wedged; THIS alerts that we cannot clear it — and a repair path broken
-        // for days while the pool bleeds slots is the same invisible failure
-        // #6048 was filed for, one layer up. Throttled on its own key (a broken
-        // reclaimer fails on every expiry, and this repo has twice blacked out
-        // Sentry with an unthrottled recurring warning) and wrapped, because the
-        // reporter may be what is failing.
-        if (
-          claimDbPoolHealthCaptureSlot(
-            'wedged-backend-reclaim-failed',
-            Date.now(),
-            getDbPoolHealthCaptureThrottleMs(),
-          )
-        ) {
-          try {
-            // Stable headline, no interpolated error text: Sentry groups by
-            // message, and a varying message mints a fresh issue per occurrence.
-            captureMessage('[db-wedged-backend] reclamation pass failed (#6048)', {
-              eventCode: 'db_wedged_backend_reclaim_failed',
-              tags: { db_pool_health_verdict: 'wedged-backend-reclaim-failed' },
-            });
-          } catch (captureErr) {
-            console.error('[db-wedged-backend] failed to report reclaim failure to Sentry:', captureErr);
-          }
-        }
-        return;
-      }
-      console.warn(
-        `[db-wedged-backend] reclamation pass: scanned=${outcome.scanned} `
-          + `confirmed=${outcome.confirmed} terminated=[${outcome.terminated.join(',')}] `
-          + `cappedAt=${outcome.cappedAt ?? 'none'} in ${outcome.elapsedMs}ms.`,
-      );
-    })
-    .catch((err: unknown) => {
-      console.warn('[db-wedged-backend] reclamation pass threw unexpectedly:', err);
-    });
+  // No permit: a prologue outside any gated opener (the test-only context entry).
+  if (!slot) return;
+  slot.abandon(new DbAccessContextPrologueTimeoutError(expiry));
+  // Synchronous on purpose: the scheduler stamps abandonedAt at track time.
+  abandonedSlotReclaimScheduler.track(slot, expiry.timeoutMs);
 }
 
 /**
- * Run a context-opening transaction that checks a connection out of the pool
- * under the #8229 pool-acquire budget followed by the #6048 prologue deadline.
- * The transaction callback MUST call `acquisition.acquired()` first: that is
- * what stops the acquire clock, starts the prologue clock, and — when the
- * connection arrived after the acquire budget expired — throws so the driver
- * releases it. An acquire timeout requests no reclaim pass (nothing is
- * wedged); only a prologue expiry reaches `onPrologueDeadlineExpired`.
+ * Every OUTERMOST opener that checks a connection out goes through here.
+ *
+ *   1. #8229's acquire clock starts. Inside it, take a pool permit; if the
+ *      budget expires first, `acquisition.signal` removes us from the gate
+ *      queue, so the request never reaches the driver (#8143).
+ *   2. The transaction callback calls `acquisition.acquired()` first, which
+ *      starts the prologue clock (#8229) and refuses a late connection.
+ *   3. The permit is released when the UNDERLYING transaction settles, never
+ *      when the caller is answered.
+ *   4. The caller is answered from a race of the transaction against the
+ *      permit's abandonment, so any prologue on this connection, including the
+ *      narrowing one in withResolvedDbAccessContext, releases the caller.
+ *   5. runAfterDbContextExit work starts when the transaction has settled.
  */
-function withContextAcquireAndPrologueDeadline<T>(
+function runInPoolSlot<T>(
   opener: string,
   context: DbAccessContext,
-  work: (acquisition: PoolAcquisition) => Promise<T>,
+  open: (acquisition: PoolAcquisition, slot: PoolSlot) => Promise<T>,
 ): Promise<T> {
-  return withAcquireAndPrologueDeadline(prologueLabel(opener, context), work, {
-    onExpired: onPrologueDeadlineExpired,
-    onAcquireExpired: onPoolAcquireExpired,
-  });
+  const label = prologueLabel(opener, context);
+  const parent = poolSlotStorage.getStore();
+  const nested = parent !== undefined && !parent.released;
+  // Bound before the prologue clock can start (acquired() runs inside `open`).
+  let boundSlot: PoolSlot | undefined;
+  return withAcquireAndPrologueDeadline(
+    label,
+    async (acquisition) => {
+      const slot = await requestPoolAdmission.acquire(label, { nested, signal: acquisition.signal });
+      boundSlot = slot;
+      if (acquisition.signal.aborted) {
+        // Granted in the same turn the acquire budget expired: the caller has
+        // already been rejected, so hand the permit straight back rather than
+        // spend a connection on BEGIN + ROLLBACK for nobody.
+        slot.release('rejected');
+        throw new DbPoolAcquireAbortedError(label);
+      }
+      const pending: AfterContextExitTask[] = [];
+      // Deferred work held by an abandoned transaction runs only when it
+      // settles, which may be much later (or never, with reclaim disabled).
+      // Name it once, at abandonment, so a missing side effect is traceable.
+      slot.abandonment.catch(() => {
+        if (pending.length === 0) return;
+        console.warn(
+          `[db-pool-admission] ${label} was abandoned holding ${pending.length} after-exit task(s) `
+            + `[${pending.map((task) => task.label).join(', ')}]; they run only when its transaction settles (#8143).`,
+        );
+      });
+      let transaction: Promise<T>;
+      try {
+        transaction = afterContextExitStorage.run(pending, () =>
+          poolSlotStorage.run(slot, () => open(acquisition, slot)),
+        );
+      } catch (err) {
+        slot.release(classifyPoolSlotSettlement(err));
+        throw err;
+      }
+      // Exactly one release, when the UNDERLYING transaction settles: commit,
+      // rollback, a late connection refused with DbPoolAcquireAbortedError, or
+      // a connection closed by the reclaimer. Deferred work starts after it.
+      // #7277: `commitOnly` tasks run only when the transaction COMMITTED.
+      let committed = false;
+      void transaction
+        .then(
+          () => {
+            committed = true;
+            slot.release('resolved');
+          },
+          (err: unknown) => slot.release(classifyPoolSlotSettlement(err)),
+        )
+        .finally(() => {
+          dbContextMemos.set(pending, null);
+          for (const task of pending.splice(0)) {
+            if (task.commitOnly && !committed) continue;
+            startAfterContextExitTask(task);
+          }
+        })
+        // Terminal: nobody awaits this chain, so a throw from release/drain or
+        // a task start must be logged here, never become an unhandled rejection.
+        .catch((err: unknown) => {
+          console.error(`[db-pool-admission] settle path for ${label} threw (#8143):`, err);
+        });
+      return Promise.race([transaction, slot.abandonment]);
+    },
+    {
+      onExpired: (expiry) => onPrologueDeadlineExpired(expiry, boundSlot),
+      onAcquireExpired: (expiry) => {
+        // A permit already GRANTED whose BEGIN is still queued (or hung) in the
+        // driver is genuinely held: mark it abandoned so in_use, abandoned and
+        // effective_permits (and the alert) show it until the transaction
+        // settles. When the late connection arrives, acquired() refuses it with
+        // DbPoolAcquireAbortedError, the driver rolls back and the permit
+        // returns once. NOT tracked for wedged-backend reclaim: the reclaimer's
+        // predicate only matches the set_config prologue, so it can never clear
+        // a hung BEGIN. The caller still sees DbPoolAcquireTimeoutError: the
+        // acquire race rejects first, and the abandon reason is the same type.
+        const slot = boundSlot;
+        const granted = slot !== undefined && !slot.released;
+        if (granted) slot.abandon(new DbPoolAcquireTimeoutError(expiry));
+        onPoolAcquireExpired(expiry, granted);
+      },
+    },
+  );
 }
 
 /**
@@ -637,11 +745,7 @@ const POOL_ACQUIRE_WARN_WINDOW_MS = 60_000;
 let poolAcquireWarnedAt: number | null = null;
 let poolAcquireSuppressed = 0;
 
-function onPoolAcquireExpired(expiry: {
-  contextLabel: string;
-  elapsedMs: number;
-  timeoutMs: number;
-}): void {
+function onPoolAcquireExpired(expiry: PrologueDeadlineExpiry, permitGranted: boolean): void {
   const nowMs = Date.now();
   if (poolAcquireWarnedAt !== null && nowMs - poolAcquireWarnedAt < POOL_ACQUIRE_WARN_WINDOW_MS) {
     poolAcquireSuppressed += 1;
@@ -652,10 +756,13 @@ function onPoolAcquireExpired(expiry: {
   poolAcquireSuppressed = 0;
   console.warn(
     `[db-pool-acquire] ${expiry.contextLabel} waited ${expiry.elapsedMs}ms for a pooled connection `
-      + `(budget ${expiry.timeoutMs}ms) and gave up`
+      + `(budget ${expiry.timeoutMs}ms, timer ${expiry.timer}) and gave up`
       + (folded > 0 ? `; ${folded} more such timeout(s) since the last warning` : '')
-      + '. The pool is saturated or the event loop is starved — no reclamation requested, nothing '
-      + 'is wedged (#8229).',
+      + (permitGranted
+        ? '. Its pool permit was already granted (BEGIN still queued in the driver), so the permit is marked '
+          + 'abandoned and returns when that transaction settles; no reclamation requested (#8229, #8143).'
+        : '. The pool is saturated or the event loop is starved — no reclamation requested, nothing '
+          + 'is wedged (#8229).'),
   );
 }
 
@@ -670,8 +777,11 @@ function withContextPrologueDeadline<T>(
   context: DbAccessContext,
   work: (deadline: PrologueDeadline) => Promise<T>,
 ): Promise<T> {
+  // The permit of the transaction this prologue runs on, read NOW (we are
+  // inside its callback), so its expiry abandons that transaction (#8143).
+  const slot = poolSlotStorage.getStore();
   return withPrologueDeadline(prologueLabel(opener, context), work, {
-    onExpired: onPrologueDeadlineExpired,
+    onExpired: (expiry) => onPrologueDeadlineExpired(expiry, slot),
   });
 }
 
@@ -736,7 +846,12 @@ function reportAfterContextExitFailure(label: string, err: unknown): void {
 function startAfterContextExitTask(task: AfterContextExitTask): void {
   runOutsideDbContext(() => {
     try {
-      Promise.resolve(task.run()).catch((err: unknown) => reportAfterContextExitFailure(task.label, err));
+      // Deferred work is not part of the request's response, so it does not
+      // carry the request statement budget (immediate, post-commit and
+      // post-rollback starts alike). Only the budget store is exited here: the
+      // pool-slot store keeps its live-parent behaviour.
+      Promise.resolve(runDetachedFromRequest(() => task.run()))
+        .catch((err: unknown) => reportAfterContextExitFailure(task.label, err));
     } catch (err) {
       reportAfterContextExitFailure(task.label, err);
     }
@@ -756,9 +871,36 @@ function startAfterContextExitTask(task: AfterContextExitTask): void {
  * held, `work` starts immediately. `work` also runs when the transaction rolls
  * back, so it must be safe to run either way (e.g. an idempotent queue
  * request).
+ *
+ * "Settled" means the UNDERLYING transaction, not the caller's answer (#8143).
+ * When a prologue expiry abandons a wedged transaction, its caller is released
+ * at once but `work` waits until that transaction actually ends. Usually the
+ * late statement completes and the transaction rolls back on its own;
+ * otherwise the wedged-backend reclaim closes the connection. If the
+ * connection is truly wedged and the reclaim is disabled or keeps being
+ * declined, the transaction never settles and `work` never runs (the held
+ * task labels are logged when the transaction is abandoned).
  */
 export function runAfterDbContextExit(label: string, work: () => unknown): void {
-  const task = { label, run: work };
+  deferAfterContextExit({ label, run: work });
+}
+
+/**
+ * Like {@link runAfterDbContextExit}, but `work` runs ONLY if the outermost
+ * transaction COMMITTED — a rollback silently drops it (#7277). Use it to
+ * publish an event that announces a state change: a subscriber must never be
+ * told about a row that was rolled back. Everything else (fire-and-forget,
+ * outside any context, runs immediately with no context held) is identical.
+ *
+ * Caveat: a savepoint that rolls back inside a transaction that still commits
+ * does NOT drop work registered inside that savepoint; register after the
+ * state change is final.
+ */
+export function runAfterDbContextCommit(label: string, work: () => unknown): void {
+  deferAfterContextExit({ label, run: work, commitOnly: true });
+}
+
+function deferAfterContextExit(task: AfterContextExitTask): void {
   const pending = dbContextStorage.getStore() ? afterContextExitStorage.getStore() : undefined;
   if (pending) {
     pending.push(task);
@@ -771,16 +913,6 @@ export function runAfterDbContextExit(label: string, work: () => unknown): void 
     return;
   }
   startAfterContextExitTask(task);
-}
-
-/** Runs an outermost context opener, then starts the work deferred inside it. */
-async function withAfterContextExit<T>(open: () => Promise<T>): Promise<T> {
-  const pending: AfterContextExitTask[] = [];
-  try {
-    return await afterContextExitStorage.run(pending, open);
-  } finally {
-    for (const task of pending.splice(0)) startAfterContextExitTask(task);
-  }
 }
 
 /**
@@ -800,22 +932,63 @@ export function assertIsolationNotNested(contextHeld: boolean): void {
   );
 }
 
+export interface DbAccessContextOptions {
+  /** Opens a new top-level transaction at this isolation level; refused while a context is held. */
+  isolationLevel?: 'repeatable read' | 'serializable';
+  /**
+   * Transaction-local `statement_timeout` (ms) for a NEW top-level transaction,
+   * set in the RLS prologue statement. A statement that runs longer is
+   * cancelled by Postgres (57014). Ignored unless it is a positive integer, and
+   * ignored entirely when a context is already held: the call then joins that
+   * context and keeps whatever limit it has.
+   *
+   * When omitted, a new non-system transaction opened inside a user-facing
+   * request takes the request's default limit (`./requestStatementBudget`).
+   * An explicit value, `0` included, replaces that default.
+   */
+  statementTimeoutMs?: number;
+}
+
+/**
+ * The limit a NEW top-level transaction opens with: the caller's explicit
+ * `statementTimeoutMs` if given (`0` included), otherwise, for a non-system
+ * context, the default limit of the user-facing request this runs in (none
+ * outside one). System-scope transactions are exempt from that default.
+ *
+ * Only the openers of a fresh transaction call this, never
+ * `applyAccessContextGucs`, which also re-applies GUCs mid-transaction
+ * (narrowing, scope restoration) where no limit may be added.
+ */
+function effectiveStatementTimeoutMs(context: DbAccessContext, explicitMs: number | undefined): number | undefined {
+  if (explicitMs !== undefined) return explicitMs;
+  return context.scope !== 'system' ? getRequestStatementBudgetMs() : undefined;
+}
+
+/**
+ * Runs `fn` in a transaction carrying `context`'s RLS GUCs. When a DB context
+ * is already held, `fn` runs in it and `options.statementTimeoutMs` is ignored
+ * (`options.isolationLevel` is refused instead; see assertIsolationNotNested).
+ * A new non-system transaction opened inside a user-facing request carries
+ * that request's default per-statement limit unless `options` gives one.
+ */
 export async function withDbAccessContext<T>(
   context: DbAccessContext,
   fn: () => Promise<T>,
-  options?: { isolationLevel: 'repeatable read' | 'serializable' }
+  options?: DbAccessContextOptions,
 ): Promise<T> {
   // An explicit isolation level requires a new top-level transaction: Drizzle
   // savepoints ignore isolation options, and our GUC SELECTs already took a
   // snapshot. Keep the ambient caller's permissions even on this new connection.
   // This transaction is independent of any outer writes; callers must pass all writes through it.
-  if (options) {
+  const isolationLevel = options?.isolationLevel;
+  if (isolationLevel) {
     assertIsolationNotNested(!!dbContextStorage.getStore());
     context = dbContextMetaStorage.getStore() ?? context;
   }
   if (dbContextStorage.getStore()) {
     return fn();
   }
+  const statementTimeoutMs = effectiveStatementTimeoutMs(context, options?.statementTimeoutMs);
 
   const warnMs = getHeldContextWarnMs();
   // Capture the OPENER's stack HERE — at function entry, before any await and
@@ -838,27 +1011,36 @@ export async function withDbAccessContext<T>(
   // serialization, and only when the tripwire is armed at all.
   const opener = warnMs > 0 ? new Error('withDbAccessContext opened here') : undefined;
 
-  return withAfterContextExit(() => withContextAcquireAndPrologueDeadline('withDbAccessContext', context, (acquisition) =>
+  return runInPoolSlot('withDbAccessContext', context, (acquisition, slot) =>
     baseDb.transaction(async (tx) => {
       // FIRST, before any statement: the pool has handed us a connection, so
       // the prologue clock starts here, not at call time (#8229). Throws — and
       // so releases the connection — if the acquire budget already expired.
       const deadline = acquisition.acquired();
-      await applyAccessContextGucs(tx as unknown as GucExecutor, context, deadline);
+      await applyAccessContextGucs(tx as unknown as GucExecutor, context, deadline, statementTimeoutMs);
       // Disarmed the instant the prologue lands: `fn` below is the caller's own
       // work and must never be bounded by the prologue budget (#6048). A context
       // held too long is a different fault, already reported by the #1105
       // tripwire underneath.
       deadline.disarm();
+      // #13611: a new top-level transaction is open (a joined context returned
+      // earlier). Synchronous and non-throwing.
+      countDbContext(context.label, context.scope);
 
       // Timed from HERE, not from function entry: the hold being measured is the
       // one on a pooled connection, which only starts once the transaction owns
       // one. Time spent waiting for the pool is a different problem.
       const startedAt = warnMs > 0 ? Date.now() : 0;
       try {
-        return await dbContextStorage.run(tx as unknown as typeof baseDb, () =>
+        const result = await dbContextStorage.run(tx as unknown as typeof baseDb, () =>
           dbContextMetaStorage.run(context, fn),
         );
+        // #8143: an abandoned transaction must never COMMIT. Its caller already
+        // has a typed error; a caller that swallowed an inner timeout and
+        // returned normally would otherwise commit work nobody is waiting for,
+        // on a connection whose RLS context may not be the one it believes.
+        slot.throwIfAbandoned();
+        return result;
       } finally {
         reportHeldContextIfNeeded({
           scope: context.scope,
@@ -868,8 +1050,30 @@ export async function withDbAccessContext<T>(
           warnMs,
         });
       }
-    }, options),
-  ));
+    }, isolationLevel ? { isolationLevel } : undefined),
+  );
+}
+
+/**
+ * `withDbAccessContext` with the default per-statement limit for user-facing
+ * requests (`DB_REQUEST_STATEMENT_TIMEOUT_MS`, default 60 s, `0` = off), so a
+ * request statement that runs longer than the limit is cancelled and cannot
+ * hold a pooled connection indefinitely.
+ *
+ * For the middlewares that wrap a whole user-facing request in one
+ * transaction: web app sessions, API keys, OAuth and MCP connections, partner
+ * service principals, the client AI, the Office add-ins and the customer
+ * portal (the partner API's read requests use
+ * `withResolvedRequestDbAccessContext`). Background jobs, device
+ * check-ins and `withSystemDbAccessContext` are deliberately not bounded by
+ * it. Transactions a request opens for itself carry the same limit through the
+ * request statement budget (`./requestStatementBudget`), which the same
+ * middlewares enter. A route that needs a longer limit for one statement can raise it locally
+ * with `set_config('statement_timeout', …, true)` inside its transaction.
+ * Joining an already-held context leaves that context's limit as it is.
+ */
+export function withRequestDbAccessContext<T>(context: DbAccessContext, fn: () => Promise<T>): Promise<T> {
+  return withDbAccessContext(context, fn, { statementTimeoutMs: getDbRequestStatementTimeoutMs() });
 }
 
 /**
@@ -920,8 +1124,16 @@ export async function withSystemDbAccessContext<T>(fn: () => Promise<T>, label?:
 export async function withResolvedDbAccessContext<T, R>(
   resolve: () => Promise<{ context: DbAccessContext; value: R }>,
   fn: (value: R) => Promise<T>,
+  options?: { statementTimeoutMs?: number },
 ): Promise<T> {
-  return withSystemDbAccessContext(async () => {
+  // `statementTimeoutMs` rides in the FIRST prologue, the system-scope one
+  // that opens the transaction, so it covers `resolve` as well as `fn`. The
+  // narrowing prologue below never carries it. Ignored when a context is
+  // already held (this then joins it, as before).
+  const openOptions = options?.statementTimeoutMs !== undefined
+    ? { statementTimeoutMs: options.statementTimeoutMs }
+    : undefined;
+  return withDbAccessContext(systemDbAccessContext(), async () => {
     const resolved = await resolve();
     const activeDb = getCurrentDb();
     // A SECOND prologue, on the connection the system-scope transaction already
@@ -936,7 +1148,78 @@ export async function withResolvedDbAccessContext<T, R>(
       },
     );
     return dbContextMetaStorage.run(resolved.context, () => fn(resolved.value));
-  });
+  }, openOptions);
+}
+
+/**
+ * `withResolvedDbAccessContext` with the default per-statement limit for
+ * user-facing requests (`DB_REQUEST_STATEMENT_TIMEOUT_MS`, default 60 s, `0` =
+ * off), so a request statement that runs longer than the limit is cancelled
+ * and cannot hold a pooled connection indefinitely. The limit covers the
+ * resolve phase and the narrowed request work alike.
+ *
+ * For the partner API's read requests, which resolve their allowlist in the
+ * same transaction as the request work. Background jobs and
+ * `withSystemDbAccessContext` are deliberately not bounded by it. A route that
+ * needs a longer limit for one statement can raise it locally with
+ * `set_config('statement_timeout', …, true)` inside its transaction. Joining an
+ * already-held context leaves that context's limit as it is.
+ */
+export function withResolvedRequestDbAccessContext<T, R>(
+  resolve: () => Promise<{ context: DbAccessContext; value: R }>,
+  fn: (value: R) => Promise<T>,
+): Promise<T> {
+  return withResolvedDbAccessContext(resolve, fn, { statementTimeoutMs: getDbRequestStatementTimeoutMs() });
+}
+
+/**
+ * One named read with system visibility, inside a READ ONLY transaction that a
+ * caller's own context opened, on that SAME transaction (so the same
+ * snapshot), then the opener's context again.
+ *
+ * For a report that reads in the caller's context and has a few numbers the
+ * caller's row policy cannot give right (for example approval decisions made
+ * by other people), without a second pooled connection or a second snapshot.
+ * Each use states, at its call site, why the caller's context would give a
+ * wrong answer, and pins its statements to the org the route already checked.
+ *
+ * - Refused unless the transaction is READ ONLY (`transaction_read_only`):
+ *   no write can ever happen under the raised scope.
+ * - Inside it, `getCurrentDbAccessContext()` reads system, so readers that
+ *   join an ambient system context join this one instead of opening their own.
+ * - Statements of the transaction must not run beside `fn` (no Promise.all
+ *   across the boundary): while it runs, every statement on the transaction
+ *   has system visibility.
+ * - The opener's GUCs are written back after `fn`, also when `fn` throws. If
+ *   that write fails the transaction is aborted, so nothing more can run on it.
+ * - Already in system scope: runs `fn` as it is.
+ */
+export async function withSystemReadInReadOnlyTransaction<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  const context = dbContextMetaStorage.getStore();
+  const tx = dbContextStorage.getStore();
+  if (!context || !tx) {
+    throw new Error(`withSystemReadInReadOnlyTransaction(${label}): runs inside a caller's transaction`);
+  }
+  if (context.scope === 'system') return fn();
+  const executor = tx as unknown as GucExecutor;
+  const [row] = Array.from(
+    (await executor.execute(sql`select current_setting('transaction_read_only') as read_only`)) as unknown as Iterable<{ read_only: string }>,
+  );
+  if (row?.read_only !== 'on') {
+    throw new Error(`withSystemReadInReadOnlyTransaction(${label}): the transaction is not READ ONLY`);
+  }
+  const system = systemDbAccessContext(label);
+  await applyAccessContextGucs(executor, system);
+  let result: T;
+  try {
+    result = await dbContextMetaStorage.run(system, fn);
+  } catch (err) {
+    // A failed write-back leaves the transaction aborted: nothing can run on it.
+    await applyAccessContextGucs(executor, context).catch(() => undefined);
+    throw err;
+  }
+  await applyAccessContextGucs(executor, context);
+  return result;
 }
 
 // `PG_UUID_REGEX` is the same shape `breeze_accessible_org_ids()` pre-validates
@@ -1018,11 +1301,14 @@ export async function withArchivedOrgReadContext<T>(
     label: 'archivedOrgRead',
   };
 
+  // Partner scope, so it carries the request's default limit when opened
+  // inside a user-facing request, like withDbAccessContext without options.
+  const statementTimeoutMs = effectiveStatementTimeoutMs(context, undefined);
   const warnMs = getHeldContextWarnMs();
   // Captured at entry, before any await — see withDbAccessContext for why.
   const opener = warnMs > 0 ? new Error('withArchivedOrgReadContext opened here') : undefined;
 
-  return withAfterContextExit(() => withContextAcquireAndPrologueDeadline('withArchivedOrgReadContext', context, (acquisition) =>
+  return runInPoolSlot('withArchivedOrgReadContext', context, (acquisition, slot) =>
     baseDb.transaction(async (tx) => {
       // Before any statement — see withDbAccessContext (#8229).
       const deadline = acquisition.acquired();
@@ -1033,14 +1319,17 @@ export async function withArchivedOrgReadContext<T>(
       // transaction — a GUC write is not a data write).
       deadline.throwIfAborted();
       await executor.execute(sql`SET TRANSACTION READ ONLY`);
-      await applyAccessContextGucs(executor, context, deadline);
+      await applyAccessContextGucs(executor, context, deadline, statementTimeoutMs);
       deadline.disarm();
+      countDbContext(context.label, context.scope); // #13611
 
       const startedAt = warnMs > 0 ? Date.now() : 0;
       try {
-        return await dbContextStorage.run(tx as unknown as typeof baseDb, () =>
+        const result = await dbContextStorage.run(tx as unknown as typeof baseDb, () =>
           dbContextMetaStorage.run(context, fn),
         );
+        slot.throwIfAbandoned(); // #8143: never commit an abandoned transaction
+        return result;
       } finally {
         reportHeldContextIfNeeded({
           scope: context.scope,
@@ -1051,7 +1340,7 @@ export async function withArchivedOrgReadContext<T>(
         });
       }
     }),
-  ));
+  );
 }
 
 /**
@@ -1092,11 +1381,42 @@ export function assertInTransaction(label: string): void {
  * only the executor: the caller's RLS GUCs and access metadata are unchanged.
  * Using raw SQL SAVEPOINT here is insufficient: postgres.js also tracks errors
  * in its transaction callback, so a caught SQL failure would poison the outer
- * commit even after an explicit ROLLBACK TO. */
+ * commit even after an explicit ROLLBACK TO.
+ *
+ * Catch outside this call, and do not start it beside sibling statements in a
+ * Promise.all: they share one connection, so a sibling's next statement can land
+ * in the aborted transaction before the rollback runs, and fail on the outer
+ * scope (#11203). */
 export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
   assertInTransaction('withDbTransaction');
   const executor = dbContextStorage.getStore()!;
   return executor.transaction(tx => dbContextStorage.run(tx as unknown as typeof baseDb, fn));
+}
+
+/**
+ * `withDbTransaction` for code that may run with no context held, such as a
+ * helper shared by routes and workers. With none held, statements autocommit on
+ * the bare pool, so a caught failure poisons nothing and `fn` just runs. It never
+ * opens a context, so contextless code keeps its RLS scope: use
+ * `withSystemDbAccessContextIsolated` where the caller wants system scope then.
+ */
+export async function withDbTransactionIfHeld<T>(fn: () => Promise<T>): Promise<T> {
+  return hasDbAccessContext() ? withDbTransaction(fn) : fn();
+}
+
+/**
+ * `withSystemDbAccessContext` for a statement whose failure the caller catches.
+ * The scope is the same in both cases: with none held it opens a system context
+ * (its own transaction, so the catch already worked); with one held it stays in
+ * that context's scope and never escalates. The difference is that with one held
+ * `fn` runs in a savepoint, so the failure stops there instead of rethrowing when
+ * the held transaction ends (#11203, #11225).
+ *
+ * Catch outside this call. The `withDbTransaction` rules apply: do not start it
+ * beside sibling statements in a Promise.all.
+ */
+export async function withSystemDbAccessContextIsolated<T>(fn: () => Promise<T>): Promise<T> {
+  return hasDbAccessContext() ? withDbTransaction(fn) : withSystemDbAccessContext(fn);
 }
 
 /**
@@ -1111,6 +1431,57 @@ export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
  */
 export function getCurrentDbAccessContext(): DbAccessContext | undefined {
   return dbContextMetaStorage.getStore();
+}
+
+// Keyed by the outermost context's deferral list (one per outermost context,
+// shared by joined inner contexts and savepoints, new for every top-level
+// transaction), then by the active DbAccessContext object, so a scope change
+// inside one transaction gets its own maps. `null` once the context settled.
+type DbContextMemos = WeakMap<DbAccessContext, Map<symbol, Map<string, unknown>>>;
+const dbContextMemos = new WeakMap<AfterContextExitTask[], DbContextMemos | null>();
+
+/**
+ * A map that belongs to the OUTERMOST DB context in this async
+ * scope: one request transaction, or one job's system context. Joined inner
+ * contexts and savepoints see the same map; any other top-level context (the
+ * next request, or a nested escalation opened through runOutsideDbContext)
+ * gets a new one; outside any context this returns undefined. Use it to
+ * memoise a lookup within one request, never as a cache across requests.
+ *
+ * `namespace` keeps unrelated callers apart. A caller that changes the state
+ * its memo describes, inside the same context, must clear its own map.
+ *
+ * The map also belongs to the active access context: when the scope changes
+ * inside one outermost context (withResolvedDbAccessContext narrowing from
+ * system to the tenant, or withSystemReadInReadOnlyTransaction), the new scope
+ * gets its own map, so one scope's answer is never handed to another. Use a
+ * module-private `Symbol()` as the namespace, never `Symbol.for`, so two
+ * features cannot collide.
+ *
+ * Released when the outermost transaction settles: a continuation that
+ * outlives it gets undefined.
+ */
+export function getDbContextMemo<V>(namespace: symbol): Map<string, V> | undefined {
+  const owner = dbContextStorage.getStore() ? afterContextExitStorage.getStore() : undefined;
+  const scope = dbContextMetaStorage.getStore();
+  if (!owner || !scope) return undefined;
+  let byScope = dbContextMemos.get(owner);
+  if (byScope === null) return undefined;
+  if (!byScope) {
+    byScope = new WeakMap();
+    dbContextMemos.set(owner, byScope);
+  }
+  let byNamespace = byScope.get(scope);
+  if (!byNamespace) {
+    byNamespace = new Map();
+    byScope.set(scope, byNamespace);
+  }
+  let memo = byNamespace.get(namespace);
+  if (!memo) {
+    memo = new Map();
+    byNamespace.set(namespace, memo);
+  }
+  return memo as Map<string, V>;
 }
 
 export type RunOutsideDbContextFn = <T>(fn: () => T) => T;
@@ -1312,14 +1683,44 @@ export function shouldReportHeldContextSite(key: string): boolean {
   return true;
 }
 
-export function assertOutsideHeldDbContext(operation: string): void {
-  if (!hasDbAccessContext()) {
+/**
+ * True while this async scope's OUTERMOST context still holds its pooled
+ * connection, even inside `runOutsideDbContext`. That helper only re-routes
+ * new queries to the pool; the transaction that opened the context, and its
+ * connection, stay open until the context's callback returns. The permit store
+ * is the one runOutsideDbContext deliberately leaves in place, and a permit is
+ * released when its transaction settles, so work that outlives the context
+ * (deferred tasks, fire-and-forget promises) reads false here.
+ */
+export function isPooledConnectionHeld(): boolean {
+  if (hasDbAccessContext()) return true;
+  const slot = poolSlotStorage.getStore();
+  return slot !== undefined && !slot.released;
+}
+
+export interface AssertOutsideHeldDbContextOptions {
+  /**
+   * Also report when the caller sits inside `runOutsideDbContext` while an
+   * outer context still holds its connection. Use it for waits on another
+   * host, where runOutsideDbContext moves the queries but not the held
+   * connection.
+   */
+  includeOuterTransaction?: boolean;
+}
+
+export function assertOutsideHeldDbContext(operation: string, options: AssertOutsideHeldDbContextOptions = {}): void {
+  const inContext = hasDbAccessContext();
+  if (!inContext && !(options.includeOuterTransaction && isPooledConnectionHeld())) {
     return;
   }
-  const message =
-    `${operation} ran inside a held withDbAccessContext transaction — it pins a pooled `
-    + `connection idle-in-transaction across slow work (#1105). Move it after the context `
-    + `closes or wrap it in runOutsideDbContext().`;
+  const message = inContext
+    ? `${operation} ran inside a held withDbAccessContext transaction — it pins a pooled `
+      + `connection idle-in-transaction across slow work (#1105). Move it after the context `
+      + `closes or wrap it in runOutsideDbContext().`
+    : `${operation} ran inside runOutsideDbContext while an outer withDbAccessContext `
+      + `transaction still holds its pooled connection (#1105). runOutsideDbContext does not `
+      + `release that connection: run the work after the outer context closes, or let the `
+      + `route own its DB context (SELF_MANAGED_DB_CONTEXT_ROUTES).`;
   if (STRICT_TRIPWIRE_VALUES.has((process.env.DB_CONTEXT_TRIPWIRE_STRICT ?? '').trim().toLowerCase())) {
     throw new Error(message);
   }
@@ -1390,11 +1791,23 @@ export {
   DbPoolAcquireAbortedError,
   getDbAccessContextPrologueTimeoutMs,
   getDbPoolAcquireTimeoutMs,
+  getDeadlineExpiryTotals,
 } from './prologueDeadline';
+
+// #8143 — the process gate, for metrics and the pool-recovery integration suite.
+export {
+  getRequestPoolAdmission,
+  type PoolAdmissionSnapshot,
+  type PoolAdmissionTotals,
+} from './poolAdmission';
 
 import { closeAuditAdminPool as closeAuditAdminPoolInternal } from './auditAdminPool';
 
 export async function closeDb(): Promise<void> {
+  // No reclaim passes against a pool that is shutting down (#8143). stop() is
+  // idempotent; a later abandonment would re-arm it, as before close.
+  abandonedSlotReclaimScheduler.stop();
+  stopAutoPrepareLog();
   // Drain the dedicated audit-admin pool (#915) alongside the main pool so a
   // graceful shutdown doesn't leak its connection.
   await Promise.all([client.end(), closeAuditAdminPoolInternal()]);

@@ -136,6 +136,14 @@ export type BuildRunScriptSnapshotResult =
  */
 export interface RunScriptSnapshotDeps {
   loadScope: (orgIds: string[], database: Database) => Promise<TenantVariableScope>;
+  /**
+   * The device -> org lookup behind `deviceOrgIds`. Defaults to a `devices`
+   * read. Tool catalog W04 (#5219): `flows/preApproval.ts` supplies a
+   * placeholder org so it can build a device-less CONTENT snapshot at enable
+   * time (the pre-approval binding digest omits `deviceOrgIds` and
+   * `variableReferences`, so the placeholder never reaches a digest).
+   */
+  loadDeviceOrgs?: (deviceIds: string[], database: Database) => Promise<Array<{ id: string; orgId: string }>>;
 }
 
 const DEFAULT_DEPS: RunScriptSnapshotDeps = {
@@ -201,6 +209,51 @@ function readDeviceIds(value: unknown): string[] | null {
 }
 
 /**
+ * The identity of every tenant variable a script run will consult, per org —
+ * never a value (see the header). Shared with the remediation approval
+ * binding (`services/remediationApprovalBinding.ts`), which pins the same
+ * references for the one device a remediation runs on.
+ *
+ * Every org in `orgIds` must be in `scope` whenever the script references a
+ * variable (load the scope with the same `scriptNeedsVariableScope` gate).
+ * Code-point sorted by (orgId, key).
+ */
+export function pinVariableReferences(
+  scope: TenantVariableScope,
+  orgIds: readonly string[],
+  content: string,
+  parameters: unknown,
+): PinnedVariableReference[] {
+  const keys = referencedVariableKeys(content, parameters);
+  const variableReferences: PinnedVariableReference[] = [];
+  for (const orgId of keys.length === 0 ? [] : [...orgIds].sort(byCodePoint)) {
+    const resolved = resolveForOrg(scope, orgId);
+    const unreadable = unreadableForOrg(scope, orgId);
+    for (const key of keys) {
+      const variable = resolved.get(key);
+      if (variable) {
+        variableReferences.push({
+          orgId,
+          key,
+          state: 'present',
+          variableId: variable.variableId,
+          version: variable.version,
+          isSecret: variable.isSecret,
+          ownerScope: variable.ownerScope,
+        });
+        continue;
+      }
+      variableReferences.push({ orgId, key, state: unreadable.has(key) ? 'unreadable' : 'absent' });
+    }
+  }
+  // Already emitted in (orgId, key) order by the loops above; sorted anyway so
+  // the ordering is a stated property of the result rather than a side
+  // effect of iteration order that a later refactor could silently drop.
+  variableReferences.sort((a, b) => byCodePoint(a.orgId, b.orgId) || byCodePoint(a.key, b.key));
+  return variableReferences;
+}
+
+/**
  * Gather everything the approval pins about one `run_script` call.
  *
  * `missing_arg` / `target_absent` carry the same meaning they do in
@@ -243,10 +296,12 @@ export async function buildRunScriptSnapshot(
     .limit(1);
   if (!script) return { kind: 'target_absent' };
 
-  const deviceRows: Array<{ id: string; orgId: string }> = await database
-    .select({ id: devices.id, orgId: devices.orgId })
-    .from(devices)
-    .where(inArray(devices.id, deviceIds));
+  const deviceRows: Array<{ id: string; orgId: string }> = deps.loadDeviceOrgs
+    ? await deps.loadDeviceOrgs(deviceIds, database)
+    : await database
+      .select({ id: devices.id, orgId: devices.orgId })
+      .from(devices)
+      .where(inArray(devices.id, deviceIds));
 
   // Fail closed on an unresolvable device rather than skipping it. Dropping it
   // would shrink `deviceOrgIds`, which shrinks the reference set, which can
@@ -256,7 +311,6 @@ export async function buildRunScriptSnapshot(
 
   const deviceOrgIds = [...new Set(deviceRows.map((row) => row.orgId))].sort(byCodePoint);
   const content = script.content;
-  const keys = referencedVariableKeys(content, script.parameters);
 
   // Same gate dispatch uses, so the snapshot's scope is exactly the scope
   // dispatch would have loaded — including the empty, query-free scope for the
@@ -268,31 +322,7 @@ export async function buildRunScriptSnapshot(
   // token or from a parsed `tenantVariable` binding, and each of those is one
   // of the gate's two disjuncts), so every org below is in the scope and
   // `resolveForOrg`'s membership check cannot throw here.
-  const variableReferences: PinnedVariableReference[] = [];
-  for (const orgId of keys.length === 0 ? [] : deviceOrgIds) {
-    const resolved = resolveForOrg(variableScope, orgId);
-    const unreadable = unreadableForOrg(variableScope, orgId);
-    for (const key of keys) {
-      const variable = resolved.get(key);
-      if (variable) {
-        variableReferences.push({
-          orgId,
-          key,
-          state: 'present',
-          variableId: variable.variableId,
-          version: variable.version,
-          isSecret: variable.isSecret,
-          ownerScope: variable.ownerScope,
-        });
-        continue;
-      }
-      variableReferences.push({ orgId, key, state: unreadable.has(key) ? 'unreadable' : 'absent' });
-    }
-  }
-  // Already emitted in (orgId, key) order by the loops above; sorted anyway so
-  // the ordering is a stated property of the snapshot rather than a side
-  // effect of iteration order that a later refactor could silently drop.
-  variableReferences.sort((a, b) => byCodePoint(a.orgId, b.orgId) || byCodePoint(a.key, b.key));
+  const variableReferences = pinVariableReferences(variableScope, deviceOrgIds, content, script.parameters);
 
   return {
     kind: 'snapshot',

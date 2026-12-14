@@ -18,6 +18,7 @@ import {
   topologyDiagnosticSteps,
 } from '../../db/schema';
 import { hasSatisfiedMfa } from '../../middleware/auth';
+import { isAutomationPrincipal } from '../../middleware/principalKind';
 import { getPermissionAuthorityVersion, getUserPermissions } from '../permissions';
 import { requireTopologySiteAccess, TopologyError, type TopologyRequestContext } from './access';
 import {
@@ -211,7 +212,7 @@ async function requireDiagnosticAuthority(ctx: TopologyRequestContext): Promise<
   if (current.scope.orgId !== ctx.scope.orgId) {
     throw new TopologyOperationError('topology_site_not_found', 404);
   }
-  if (!hasSatisfiedMfa(ctx.auth) || ctx.auth.principal?.kind === 'ai_agent') {
+  if (!hasSatisfiedMfa(ctx.auth) || isAutomationPrincipal(ctx.auth)) {
     throw new TopologyOperationError('mfa_required', 403);
   }
   const flags = await loadTopologyFlags(ctx);
@@ -353,17 +354,16 @@ async function acceptTopologyDiagnosticRun(
     throw new TopologyOperationError('topology_site_not_found', 404);
   }
 
-  // M3-D13: a routed trace carries its requester authority so every later
-  // boundary (enqueue, delivery, result publication) can re-derive it live.
-  // A scheduled occurrence carries it too: its requester is the policy's
-  // arming actor, re-derived at every later boundary (generalized M3-D13).
-  // A scheduled occurrence pins the arming actor's version it was verified
-  // at; a live trace request re-verifies its grants at the frozen generation.
-  const requesterAuthority = plan.recipeId === 'trace_route' || occurrence
-    ? options.requesterPermissionVersion !== undefined
-      ? await freezeTopologyTraceRequester(ctx, { permissionVersion: async () => options.requesterPermissionVersion! })
-      : await freezeVerifiedRequesterAuthority(ctx)
-    : null;
+  // Every run carries its requester authority, whatever the recipe, so every
+  // later boundary (enqueue, delivery, result publication) re-derives it live
+  // (M3-D13, generalized): a requester who loses access, or is signed out,
+  // between acceptance and dispatch never has a command minted on their
+  // behalf. A scheduled occurrence's requester is the policy's arming actor
+  // and pins the version it was verified at; a live request re-verifies its
+  // grants at the frozen generation.
+  const requesterAuthority = options.requesterPermissionVersion !== undefined
+    ? await freezeTopologyTraceRequester(ctx, { permissionVersion: async () => options.requesterPermissionVersion! })
+    : await freezeVerifiedRequesterAuthority(ctx);
 
   const inserted = await db.transaction(async (tx) => {
     // The budget is a check-then-insert, so it only holds if nothing else can
@@ -537,7 +537,7 @@ export async function createVerifiedTopologyDiagnosticRun(
 
   const current = await requireTopologySiteAccess(ctx.auth, ctx.permissions, ctx.scope.siteId, 'execute');
   if (current.scope.orgId !== ctx.scope.orgId) throw new TopologyOperationError('topology_site_not_found', 404);
-  if (ctx.auth.principal?.kind === 'ai_agent') throw new TopologyOperationError('human_approval_required', 403);
+  if (isAutomationPrincipal(ctx.auth)) throw new TopologyOperationError('human_approval_required', 403);
   const flags = await loadTopologyFlags(ctx);
   if (!flags.materialization || !flags.diagnostics) throw new TopologyOperationError('diagnostics_disabled', 409);
   await start.authorize(ctx);

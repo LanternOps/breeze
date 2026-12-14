@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import M365TenantSection from "./M365TenantSection";
 import { fetchWithAuth } from "../../stores/auth";
-import { navigateTo } from "@/lib/navigation";
+import { navigateTo, navigateToMicrosoftLogin } from "@/lib/navigation";
 
 // Renders the REAL legacy card and both consent steps behind a URL-routed
 // fetch mock, so the availability ordering is exercised against the envelopes
@@ -64,6 +64,7 @@ vi.mock("@/lib/dateTimeFormat", () => ({
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const navigateToMock = vi.mocked(navigateTo);
+const navigateToMicrosoftLoginMock = vi.mocked(navigateToMicrosoftLogin);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000";
@@ -83,8 +84,13 @@ const READ_GRANTS = [
   ["df021288-bdef-4463-88db-98f22de89214", "User.Read.All"],
 ].map(([appRoleId, value]) => ({ resourceApplicationId: GRAPH_APP_ID, appRoleId, value }));
 const ACTIONS_GRANTS = [
-  ["204e0828-b5ca-4ad8-b9f3-f32a958e7cc4", "User.ReadWrite.All"],
-  ["56760768-b641-451f-8906-e1b8ab31bca7", "User-PasswordProfile.ReadWrite.All"],
+  ["741f803b-c850-494e-b5df-cde7c675a1ca", "User.ReadWrite.All"],
+  ["cc117bb9-00cf-4eb8-b580-ea2a878fe8f7", "User-PasswordProfile.ReadWrite.All"],
+  ["77f3a031-c388-4f99-b373-dc68676a979e", "User.RevokeSessions.All"],
+  ["dbaae8cf-10b5-4b86-a4a1-f871c94c6695", "GroupMember.ReadWrite.All"],
+  ["5b07b0dd-2377-4e44-a38d-703f09a0dc3c", "DeviceManagementManagedDevices.PrivilegedOperations.All"],
+  ["6931bccd-447a-43d1-b442-00a195474933", "MailboxSettings.ReadWrite"],
+  ["498476ce-e0fe-48b0-b801-37ba7e2685c6", "Organization.Read.All"],
 ].map(([appRoleId, value]) => ({ resourceApplicationId: GRAPH_APP_ID, appRoleId, value }));
 
 const TENANT_ID = "44444444-4444-4444-8444-444444444444";
@@ -112,7 +118,7 @@ function graphConnection(grants: typeof READ_GRANTS, manifestVersion: number, ov
 const readConnection = (overrides: Record<string, unknown> = {}) =>
   graphConnection(READ_GRANTS, 3, overrides);
 const actionsConnection = (overrides: Record<string, unknown> = {}) =>
-  graphConnection(ACTIONS_GRANTS, 1, { id: "66666666-6666-4666-8666-666666666666", ...overrides });
+  graphConnection(ACTIONS_GRANTS, 3, { id: "66666666-6666-4666-8666-666666666666", ...overrides });
 
 function readEnvelope(onboardingEnabled: boolean, connection: unknown = null) {
   return {
@@ -134,7 +140,7 @@ function actionsEnvelope(onboardingEnabled: boolean, connection: unknown = null)
     profile: {
       id: "customer-graph-actions",
       displayName: "Customer Graph Actions",
-      manifestVersion: 1,
+      manifestVersion: 3,
       requiredGrants: ACTIONS_GRANTS,
     },
     onboardingEnabled,
@@ -159,9 +165,12 @@ type Scenario = {
   legacy: "none" | "connected" | "error";
   read?: unknown;
   actions?: unknown;
+  // Sent as `onboardingAvailability` when set (#9319); absent = older API.
+  availability?: "instance_disabled" | "org_not_enabled";
 };
 
-function mockScenario({ consent, legacy, read = null, actions = null }: Scenario) {
+function mockScenario({ consent, legacy, read = null, actions = null, availability }: Scenario) {
+  const availabilityField = availability ? { onboardingAvailability: availability } : {};
   fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = url.split("?")[0];
     if (path === "/m365/connection") {
@@ -180,9 +189,9 @@ function mockScenario({ consent, legacy, read = null, actions = null }: Scenario
           : { connected: false },
       );
     }
-    if (path === "/m365/connections") return makeResponse(readEnvelope(consent, read));
+    if (path === "/m365/connections") return makeResponse({ ...readEnvelope(consent, read), ...availabilityField });
     if (path === "/m365/customer-graph-actions/connections") {
-      return makeResponse(actionsEnvelope(consent, actions));
+      return makeResponse({ ...actionsEnvelope(consent, actions), ...availabilityField });
     }
     if (path === "/m365/customer-graph-actions/connections/consent") {
       return makeResponse({
@@ -235,6 +244,23 @@ describe("M365TenantSection — availability ordering", () => {
       expect(screen.queryByTestId("m365-legacy-disclosure")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Save & verify/i })).toBeVisible();
       expect(screen.queryByTestId("m365-legacy-badge")).not.toBeInTheDocument();
+    });
+
+    it("says the org is not enabled (not the instance) when the server reports org_not_enabled (#9319)", async () => {
+      mockScenario({ consent: false, legacy: "none", availability: "org_not_enabled" });
+      await renderSettled();
+      expect(screen.getByTestId("m365-consent-unavailable")).toHaveTextContent(
+        "Consent-based connection isn't enabled for this organization yet. Ask your Breeze administrator to enable it.",
+      );
+      expect(screen.queryByText(/isn't available on this Breeze instance/)).not.toBeInTheDocument();
+    });
+
+    it("keeps the instance copy when the server reports instance_disabled (#9319)", async () => {
+      mockScenario({ consent: false, legacy: "none", availability: "instance_disabled" });
+      await renderSettled();
+      expect(screen.getByTestId("m365-consent-unavailable")).toHaveTextContent(
+        "Consent-based connection isn't available on this Breeze instance yet.",
+      );
     });
 
     it("keeps a connected legacy card first and expanded with a Legacy badge but no precedence note", async () => {
@@ -330,7 +356,7 @@ describe("M365TenantSection — availability ordering", () => {
     expect(screen.getByTestId("m365-tenant-panel")).toBeVisible();
     // The last known tenant identity survives the reload, and Actions does not
     // flash the "needs Read access" warning while Read is merely reloading.
-    expect(screen.getByRole("heading", { level: 2, name: "Northwind Traders" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Northwind Traders · connected to Contoso Ltd" })).toBeInTheDocument();
     expect(within(screen.getByTestId("m365-tenant-identity")).getByText(TENANT_ID)).toBeInTheDocument();
     expect(screen.queryByTestId("m365-actions-read-note")).not.toBeInTheDocument();
 
@@ -397,6 +423,35 @@ describe("M365TenantSection — tenant panel", () => {
     expect(screen.getByRole("button", { name: "Grant admin actions…" })).toBeEnabled();
   });
 
+  it("names the organization in the heading when a tenant IS connected (#9318)", async () => {
+    mockScenario({ consent: true, legacy: "none", read: readConnection() });
+    await renderSettled();
+    const identity = screen.getByTestId("m365-tenant-identity");
+    expect(
+      within(identity).getByRole("heading", { level: 2, name: "Northwind Traders · connected to Contoso Ltd" }),
+    ).toBeInTheDocument();
+  });
+
+  it("follows the org store: the heading names the org the store points at (#9318)", async () => {
+    mockScenario({ consent: true, legacy: "none", read: readConnection() });
+    state.organizations = [
+      { id: ORG_A, name: "Contoso Ltd" },
+      { id: "22222222-2222-4222-8222-222222222222", name: "Fabrikam Inc" },
+    ];
+    state.currentOrgId = "22222222-2222-4222-8222-222222222222";
+    await renderSettled();
+    expect(screen.getByTestId("m365-tenant-identity")).toHaveTextContent("connected to Fabrikam Inc");
+    expect(screen.getByTestId("m365-tenant-identity")).not.toHaveTextContent("Contoso Ltd");
+  });
+
+  it("shows the bare tenant name when connected but the org name is unavailable (#9318)", async () => {
+    state.organizations = undefined;
+    mockScenario({ consent: true, legacy: "none", read: readConnection() });
+    await renderSettled();
+    const heading = screen.getByRole("heading", { level: 2, name: "Northwind Traders" });
+    expect(heading).toHaveAttribute("title", "Northwind Traders");
+  });
+
   it("falls back to generic copy when the org name is not available client-side", async () => {
     state.organizations = undefined;
     mockScenario({ consent: true, legacy: "none" });
@@ -413,7 +468,7 @@ describe("M365TenantSection — tenant panel", () => {
     await renderSettled();
 
     const identity = screen.getByTestId("m365-tenant-identity");
-    expect(within(identity).getByRole("heading", { level: 2, name: "Northwind Traders" })).toBeInTheDocument();
+    expect(within(identity).getByRole("heading", { level: 2, name: "Northwind Traders · connected to Contoso Ltd" })).toBeInTheDocument();
     expect(within(identity).getByText(TENANT_ID)).toBeInTheDocument();
     expect(within(identity).getByText(/formatted 2026-07-14T18:01:00.000Z/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("m365-copy-tenant-id"));
@@ -428,14 +483,14 @@ describe("M365TenantSection — tenant panel", () => {
       actions: actionsConnection({ displayName: "Fabrikam Holdings" }),
     });
     await renderSettled();
-    expect(screen.getByRole("heading", { level: 2, name: "Fabrikam Holdings" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Fabrikam Holdings · connected to Contoso Ltd" })).toBeInTheDocument();
     expect(screen.getByTestId("m365-actions-read-note")).toBeInTheDocument();
   });
 
   it("shows the tenant ID only when the connection has no display name", async () => {
     mockScenario({ consent: true, legacy: "none", read: readConnection({ displayName: null }) });
     await renderSettled();
-    expect(screen.getByRole("heading", { level: 2, name: TENANT_ID })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: `${TENANT_ID} · connected to Contoso Ltd` })).toBeInTheDocument();
   });
 
   it("does not claim Read is missing when the Read envelope failed to load", async () => {
@@ -462,9 +517,9 @@ describe("M365TenantSection — tenant panel", () => {
     const longName = "Northwind Traders International Holdings Group Worldwide Operations Limited";
     mockScenario({ consent: true, legacy: "none", read: readConnection({ displayName: longName }) });
     await renderSettled();
-    const heading = screen.getByRole("heading", { level: 2, name: longName });
+    const heading = screen.getByRole("heading", { level: 2, name: `${longName} · connected to Contoso Ltd` });
     expect(heading).toHaveClass("truncate");
-    expect(heading).toHaveAttribute("title", longName);
+    expect(heading).toHaveAttribute("title", `${longName} · connected to Contoso Ltd`);
   });
 
   it("has no h1 of its own and uses h2 for the panel and h3 for each step", async () => {
@@ -486,10 +541,12 @@ describe("M365TenantSection — tenant panel", () => {
     );
     fireEvent.click(within(preflight).getByRole("button", { name: "Continue to Microsoft" }));
     await waitFor(() =>
-      expect(navigateToMock).toHaveBeenCalledWith(
+      expect(navigateToMicrosoftLoginMock).toHaveBeenCalledWith(
         "https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=server-owned",
       ),
     );
+    // The cross-origin Microsoft hand-off must not go through the same-origin helper.
+    expect(navigateToMock).not.toHaveBeenCalled();
   });
 
   it("names the organization in the pre-flight before any tenant is connected", async () => {

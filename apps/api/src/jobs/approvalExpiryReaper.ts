@@ -11,7 +11,10 @@ import { attachWorkerObservability } from './workerObservability';
 
 /**
  * Reaps `approval_requests` rows whose `expires_at` is in the past while still
- * `status='pending'`, flipping them to `expired`. Mirrors the deny-path
+ * `status='pending'`, flipping them to `expired`. That includes a row whose
+ * target was deleted: the database ends its window at the removal
+ * (`approval_requests_close_on_target_removal`), and the audit event then
+ * carries `removedTargetKind`. Mirrors the deny-path
  * behavior for any linked `ai_tool_executions` row so the AI Agent SDK's
  * `waitForApproval` poll resolves promptly instead of waiting the full 5-minute
  * ceiling.
@@ -67,6 +70,8 @@ export async function reapExpiredApprovals(): Promise<number> {
     risk_tier: string;
     requesting_client_label: string;
     expires_at: Date;
+    target_removed_at: Date | null;
+    removed_target_kind: string | null;
   }>(sql`
     WITH due AS (
       SELECT id
@@ -91,7 +96,9 @@ export async function reapExpiredApprovals(): Promise<number> {
       a.action_tool_name,
       a.risk_tier,
       a.requesting_client_label,
-      a.expires_at;
+      a.expires_at,
+      a.target_removed_at,
+      a.removed_target_kind;
   `);
 
   const rows = (transitioned as unknown as { rows?: Array<{
@@ -103,6 +110,8 @@ export async function reapExpiredApprovals(): Promise<number> {
     risk_tier: string;
     requesting_client_label: string;
     expires_at: Date;
+    target_removed_at: Date | null;
+    removed_target_kind: string | null;
   }> }).rows ?? (transitioned as unknown as Array<{
     id: string;
     user_id: string;
@@ -112,6 +121,8 @@ export async function reapExpiredApprovals(): Promise<number> {
     risk_tier: string;
     requesting_client_label: string;
     expires_at: Date;
+    target_removed_at: Date | null;
+    removed_target_kind: string | null;
   }>);
 
   if (!Array.isArray(rows) || rows.length === 0) {
@@ -132,6 +143,8 @@ export async function reapExpiredApprovals(): Promise<number> {
         .set({
           status: 'rejected',
           completedAt: new Date(),
+          // #12079: AI_APPROVAL_REQUEST_EXPIRED_MESSAGE in services/aiAgent.ts —
+          // the chat card reads this exact text as "expired", not "denied".
           errorMessage: 'Approval request expired',
         })
         .where(
@@ -172,6 +185,16 @@ export async function reapExpiredApprovals(): Promise<number> {
           expiresAt: row.expires_at instanceof Date
             ? row.expires_at.toISOString()
             : row.expires_at,
+          // Set when the window ended because the request's target (PAM
+          // elevation, diagnostic grant or AI tool execution) was deleted.
+          ...(row.removed_target_kind
+            ? {
+                removedTargetKind: row.removed_target_kind,
+                targetRemovedAt: row.target_removed_at instanceof Date
+                  ? row.target_removed_at.toISOString()
+                  : row.target_removed_at,
+              }
+            : {}),
         },
       });
     } catch (err) {

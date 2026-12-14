@@ -3,10 +3,11 @@
  *
  * GFS (Grandfather-Father-Son) retention tags every completed backup snapshot
  * with daily/weekly/monthly/yearly labels. Retention cleanup respects legal
- * holds and immutability windows.
+ * holds (the row's own flag and any hold in effect now for its device) and
+ * immutability windows, and never retires the newest snapshot of a device and
+ * configuration that can still be restored.
  */
 
-import { realpath as fsRealpath } from 'node:fs/promises';
 import { db, withSystemDbAccessContext, assertOutsideHeldDbContext } from '../db';
 import {
   backupSnapshots,
@@ -16,12 +17,14 @@ import {
   backupConfigs,
   restoreJobs,
   backupSnapshotRetirements,
+  backupSnapshotIdReservations,
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   devices,
 } from '../db/schema';
 import { recoveryTokens } from '../db/schema/recoveryTokens';
+import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { backupChains } from '../db/schema/applicationBackup';
-import { eq, and, or, lt, gt, gte, desc, inArray, notInArray, isNull, isNotNull, sql } from 'drizzle-orm';
+import { eq, and, or, lt, gt, gte, desc, inArray, notInArray, isNull, isNotNull, sql, type SQL } from 'drizzle-orm';
 import {
   resolveMsKnob,
   resolveBackupRestorePinLingerMs,
@@ -30,7 +33,26 @@ import {
   resolveBackupOrphanManifestMaxAgeMs,
 } from '../services/backupGcKnobs';
 import { backupHelperSupportsServerBase } from '../services/backupHelperCapabilities';
-import { BACKUP_KEY_LAYOUTS, isSupportedKeyLayout } from '../services/backupKeyLayout';
+import {
+  GC_SUPPORTED_KEY_LAYOUTS,
+  isGcSupportedKeyLayout,
+  keyRootId,
+  logicalKeyFrom,
+  physicalKeyFor,
+  snapshotKeyRootOf,
+  type SnapshotKeyRoot,
+} from '../services/backupKeyLayout';
+import { erasureTargetKeyRoot, keyRootsIndexAllowsOrigin, listIdentityKeyRoots, type IdentityKeyRoots } from '../services/backupKeyRoots';
+import { classifyBackupObjectKey } from '../services/backupObjectKey';
+import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
+import {
+  deleteRootedObjectKeys,
+  fetchRootedObjectText,
+  iterateRootedObjects,
+  openRootedObjectStream,
+  type RootedStorage,
+} from '../services/backupRootedStorage';
+import { scanManifest } from '../services/backupManifestScanner';
 import {
   BACKUP_SNAPSHOT_ROOT_DIR,
   BACKUP_SNAPSHOT_MANIFEST_KEY,
@@ -39,14 +61,16 @@ import {
   backupSnapshotRootPrefix,
   backupSystemStateArtifactKey,
   backupSystemStateManifestKey,
-  deleteBackupObjectKeys,
-  fetchBackupObjectText,
   isBackupObjectNotFound,
-  iterateBackupObjectsUnderPrefix,
   MANIFEST_FETCH_MAX_BYTES,
+  MANIFEST_STREAM_MAX_BYTES,
   type BackupObjectListing,
 } from '../services/backupSnapshotStorage';
 import { asRecord, getStringValue } from '../services/recoveryBootstrap';
+import { attestationJoinColumns, evaluateRestoreIntegrity, joinedAttestation } from '../services/backupRestoreIntegrity';
+import { restoreGateRefusesSnapshot } from '../services/backupRestoreGate';
+import { findPolicyBackupLegalHoldInContext } from '../services/erasureBackupLegalHold';
+import { apiLocalBackupUnavailableReason } from '../services/apiLocalBackupStorage';
 import { normalizeStorageIdentity } from '../services/backupStorageIdentity';
 import {
   fencedIdsForeignTo,
@@ -228,9 +252,66 @@ export type RetentionCleanupResult = {
   // (services/backupKeyLayout.ts) is never retired: retiring it would hand
   // its prefix to storage GC. Left in place, and in its max-versions slot.
   skippedUnsupportedLayout: number;
+  // Each device and configuration keeps a snapshot that can still be restored
+  // (`retentionKeeperId`): an expired one is kept when it is the last such
+  // snapshot. Also counts a row left for a later run because that kept
+  // snapshot changed, went, or was locked by another transaction under it.
+  skippedLastRestorable: number;
 };
 
-type DeleteSnapshotOutcome = 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved';
+type DeleteSnapshotOutcome =
+  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable';
+
+/**
+ * Whether the snapshot row can still be restored, by the restore gate's own
+ * definition (services/backupRestoreGate.ts): false when the gate refuses it
+ * outright (it did not match its attestation, or is still being checked).
+ * Null when the row is gone, or when another transaction holds a lock on it.
+ *
+ * Takes FOR SHARE on the `backup_snapshots` row with SKIP LOCKED: it never
+ * waits. A row another transaction is updating or deleting (organization
+ * erasure, device purge, a hold change) reads as gone, so the caller keeps its
+ * candidate and the next run decides; retention never waits on a second
+ * snapshot row while holding its candidate's lock, which is what keeps it out
+ * of a lock cycle with erasure and purge (they lock a device's snapshot rows
+ * together, in no fixed order). Once taken, the share lock keeps the row from
+ * being deleted before the caller commits. It does not lock the attestation
+ * row; a non-pending attestation's status cannot change (the attestation
+ * status rules allow only pending -> verified | mismatch), so the integrity
+ * read here stays true until commit.
+ */
+async function readSnapshotRestorable(id: string): Promise<boolean | null> {
+  const [row] = await db
+    .select({
+      deviceId: backupSnapshots.deviceId,
+      jobId: backupSnapshots.jobId,
+      snapshotId: backupSnapshots.snapshotId,
+      storageIdentity: backupSnapshots.storageIdentity,
+      keyLayout: backupSnapshots.keyLayout,
+      integrityStatus: backupSnapshots.integrityStatus,
+      attestation: attestationJoinColumns(),
+    })
+    .from(backupSnapshots)
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(eq(backupSnapshots.id, id))
+    .limit(1)
+    .for('share', { of: backupSnapshots, skipLocked: true });
+  if (!row) return null;
+  return !restoreGateRefusesSnapshot(evaluateRestoreIntegrity(row, joinedAttestation(row.attestation)));
+}
+
+/**
+ * True when retiring snapshot `id` still leaves its device and configuration
+ * a snapshot that can be restored. `keeperId` is the group's kept restore
+ * point as enumerated (`retentionKeeperId`): it must still exist, be
+ * restorable and not be locked by another transaction now. With no keeper the group had nothing restorable, and the
+ * row may go only if it cannot be restored itself (it may have become
+ * restorable since it was enumerated).
+ */
+async function retirementLeavesRestorableSnapshot(id: string, keeperId: string | null): Promise<boolean> {
+  if (keeperId && keeperId !== id) return (await readSnapshotRestorable(keeperId)) === true;
+  return (await readSnapshotRestorable(id)) === false;
+}
 
 /**
  * Deletes a `backup_snapshots` ROW ONLY, after RE-READING legal hold /
@@ -283,12 +364,30 @@ async function deleteSnapshotRow(params: {
   storageIdentity: string | null;
   backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
   reason: 'expired' | 'max_versions';
+  /** The row's recorded key root (#7081; immutable, so the enumeration copy is current). */
+  keyRoot: SnapshotKeyRoot;
+  /** The kept restore point of the row's device and configuration (`retentionKeeperId`), as enumerated. */
+  keeperId: string | null;
 }): Promise<DeleteSnapshotOutcome> {
   const now = new Date();
   const restoreLingerMs = resolveBackupRestorePinLingerMs();
   const restoreLingerCutoff = new Date(Date.now() - restoreLingerMs);
   const publishMarginMs = resolveBackupPublishMarginMs();
   const publishMarginCutoff = new Date(Date.now() - publishMarginMs);
+
+  // The device row first, before any snapshot row. The retirement insert below
+  // references the device, so it takes a key-share lock on that row anyway;
+  // taking it here puts retention in the same order as device purge and device
+  // deletion (services/deviceLifecycle.ts, services/deviceDeletion.ts, the
+  // purge jobs), which lock the device FOR UPDATE and then delete its snapshot
+  // rows. Taken last, the two could each hold what the other needs until
+  // Postgres aborted one. Taken first, retention waits behind a purge holding
+  // nothing, and a purge waits behind retention only for this one row's
+  // transaction. A key-share lock does not conflict with ordinary updates of
+  // the device row (heartbeats, status changes).
+  if (params.deviceId) {
+    await db.execute(sql`SELECT id FROM devices WHERE id = ${params.deviceId} FOR KEY SHARE`);
+  }
 
   const [locked] = await db
     .select({
@@ -309,6 +408,22 @@ async function deleteSnapshotRow(params: {
   // Re-read under the lock -- authoritative, not the enumeration pass's copy.
   if (locked.legalHold) return 'legalHold';
   if (locked.isImmutable && locked.immutableUntil && locked.immutableUntil > now) return 'immutable';
+
+  // A legal hold in effect now for the device covers every snapshot of it,
+  // including ones written before the hold was set (the row's own flag only
+  // records the hold that applied at creation). Resolved exactly as device
+  // purge resolves it -- a held backup policy the device's backups ran under,
+  // or a held configuration policy effective for the device -- with the rows
+  // that carry such a hold locked FOR SHARE, so a hold set concurrently
+  // cannot commit between this check and the delete.
+  if (
+    params.deviceId &&
+    await findPolicyBackupLegalHoldInContext(params.orgId, { deviceId: params.deviceId, lockForShare: true })
+  ) {
+    return 'legalHold';
+  }
+
+  if (!(await retirementLeavesRestorableSnapshot(params.id, params.keeperId))) return 'lastRestorable';
 
   if (!params.storageIdentity) return 'unresolved';
   const storageIdentity = params.storageIdentity;
@@ -412,6 +527,10 @@ async function deleteSnapshotRow(params: {
     storageIdentity,
     backupType: params.backupType,
     reason: params.reason,
+    // The retirement keeps the root the snapshot's objects were written
+    // under, so the sweep reclaims them there and nowhere else (#7081).
+    keyLayout: params.keyRoot.layout,
+    keyPrefix: params.keyRoot.prefix,
   });
 
   await db.delete(backupSnapshots).where(eq(backupSnapshots.id, params.id));
@@ -442,6 +561,8 @@ async function tryDeleteSnapshotRow(snap: {
   storageIdentity: string | null;
   backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
   reason: 'expired' | 'max_versions';
+  keyRoot: SnapshotKeyRoot;
+  keeperId: string | null;
 }): Promise<DeleteSnapshotOutcome | 'failed'> {
   try {
     return await withSystemDbAccessContext(() => deleteSnapshotRow(snap));
@@ -468,7 +589,10 @@ async function tryDeleteSnapshotRow(snap: {
  * ONLY inside that call, re-read under the row's FOR UPDATE lock; the
  * enumeration selects below no longer fetch legalHold/isImmutable/
  * immutableUntil at all (review fix — the stale comment this replaces
- * claimed they were still fetched "incidentally"; they are not).
+ * claimed they were still fetched "incidentally"; they are not). The same
+ * per-row call also checks the legal hold in effect now for the row's device
+ * and that the group's kept restore point (`retentionKeeperId`) is still there
+ * and still restorable, and refuses to retire that snapshot itself.
  */
 function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnapshotOutcome | 'failed'): void {
   switch (outcome) {
@@ -478,8 +602,292 @@ function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnaps
     case 'legalHold': result.skippedLegalHold++; break;
     case 'immutable': result.skippedImmutable++; break;
     case 'unresolved': result.skippedUnresolved++; break;
+    case 'lastRestorable': result.skippedLastRestorable++; break;
     case 'failed': result.failed++; break;
   }
+}
+
+function retentionGroupKey(deviceId: string | null, configId: string | null): string {
+  return `${deviceId}:${configId ?? 'none'}`;
+}
+
+type RetentionGroupRow = {
+  id: string;
+  /** Its expiry had passed when this run started. */
+  expired: boolean;
+  snapshotId: string;
+  deviceId: string;
+  configId: string | null;
+  storageIdentity: string | null;
+  keyLayout: string;
+  keyPrefix: string | null;
+  backupType: (typeof backupSnapshots.$inferSelect)['backupType'];
+  retention: unknown;
+  /** The restore gate refuses this snapshot outright. */
+  refused: boolean;
+  /** Its key layout is one this server can read (`gcRetirableKeyRoot`). */
+  readable: boolean;
+};
+
+type RetentionGroup = {
+  /** Newest first. */
+  rows: RetentionGroupRow[];
+  /** The group's restore point retention keeps whatever else it retires (`retentionKeeperId`). */
+  keeperId: string | null;
+};
+
+/**
+ * The snapshot of a device and configuration that guarantees it a restore
+ * point: the newest one that can still be restored (the restore gate does not
+ * refuse it outright, and it is in a key layout this server can read) and
+ * whose expiry has not passed. When every such snapshot has expired, the
+ * newest of them, which the age pass then keeps.
+ *
+ * Choosing a live snapshot first means the age pass keeps an expired one only
+ * when it is the last restorable snapshot left: with every row restorable,
+ * retention retires exactly what it retired before, except that a group whose
+ * snapshots have all expired keeps its newest. The keeper is never retired by
+ * either pass, and every retirement re-reads it under the candidate's lock.
+ *
+ * `rows` is newest first.
+ */
+export function retentionKeeperId(
+  rows: ReadonlyArray<{ id: string; refused: boolean; expired: boolean; readable: boolean }>,
+): string | null {
+  let newestRestorable: string | null = null;
+  for (const row of rows) {
+    if (row.refused || !row.readable) continue;
+    if (!row.expired) return row.id;
+    newestRestorable ??= row.id;
+  }
+  return newestRestorable;
+}
+
+/**
+ * The rows the version pass nominates, given the group's rows newest first.
+ * A row the restore gate does not refuse is kept when it is among the newest
+ * `maxVersions` such rows; a refused row (failed its integrity check, or
+ * still being checked) takes no slot, and is kept only when it is among the
+ * newest `maxVersions` rows, as every row was before. So failed snapshots
+ * never push usable ones out, and do not pile up either. With every row
+ * restorable this is the rows past the newest `maxVersions`, as before.
+ *
+ * The caller leaves out the rows the age pass kept as the group's last
+ * restorable snapshot: they take no slot and are not nominated.
+ */
+export function versionPassCandidates<T extends { refused: boolean }>(
+  rows: readonly T[],
+  maxVersions: number,
+): T[] {
+  const candidates: T[] = [];
+  let restorableKept = 0;
+  rows.forEach((row, index) => {
+    if (row.refused) {
+      if (index >= maxVersions) candidates.push(row);
+    } else if (restorableKept < maxVersions) {
+      restorableKept++;
+    } else {
+      candidates.push(row);
+    }
+  });
+  return candidates;
+}
+
+/**
+ * Every snapshot row of the org, grouped by device and configuration, newest
+ * first, with whether the restore gate refuses each one outright, whether its
+ * expiry had passed at `cutoff`, and the group's keeper (`retentionKeeperId`).
+ * A snapshot-in-time read: every retirement it nominates is re-verified under
+ * the row's own lock. Opens its own system context: call it with none held.
+ */
+async function loadRetentionGroups(orgId: string, cutoff: Date): Promise<Map<string, RetentionGroup>> {
+  return groupRetentionRows(await withSystemDbAccessContext(() => selectRetentionRows(orgId)), cutoff);
+}
+
+/** The rows `loadRetentionGroups` groups, read in the caller's DB context. */
+function selectRetentionRows(orgId: string, deviceIds?: readonly string[], narrowing?: SQL) {
+  return db
+    .select({
+      id: backupSnapshots.id,
+      snapshotId: backupSnapshots.snapshotId,
+      timestamp: backupSnapshots.timestamp,
+      deviceId: backupSnapshots.deviceId,
+      jobId: backupSnapshots.jobId,
+      configId: backupSnapshots.configId,
+      storageIdentity: backupSnapshots.storageIdentity,
+      keyLayout: backupSnapshots.keyLayout,
+      keyPrefix: backupSnapshots.keyPrefix,
+      backupType: backupSnapshots.backupType,
+      integrityStatus: backupSnapshots.integrityStatus,
+      expiresAt: backupSnapshots.expiresAt,
+      retention: configPolicyBackupSettings.retention,
+      attestation: attestationJoinColumns(),
+    })
+    .from(backupSnapshots)
+    .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
+    .leftJoin(
+      configPolicyBackupSettings,
+      eq(backupJobs.featureLinkId, configPolicyBackupSettings.featureLinkId),
+    )
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(
+      deviceIds
+        ? and(eq(backupSnapshots.orgId, orgId), inArray(backupSnapshots.deviceId, [...deviceIds]), narrowing)
+        : eq(backupSnapshots.orgId, orgId),
+    )
+    .orderBy(
+      backupSnapshots.deviceId,
+      backupSnapshots.configId,
+      desc(backupSnapshots.timestamp),
+      desc(backupSnapshots.id),
+    );
+}
+
+function groupRetentionRows(
+  rows: Awaited<ReturnType<typeof selectRetentionRows>>,
+  cutoff: Date,
+): Map<string, RetentionGroup> {
+  const groups = new Map<string, RetentionGroup>();
+  for (const row of rows) {
+    const refused = restoreGateRefusesSnapshot(evaluateRestoreIntegrity(row, joinedAttestation(row.attestation)));
+    const groupKey = retentionGroupKey(row.deviceId, row.configId);
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = { rows: [], keeperId: null };
+      groups.set(groupKey, group);
+    }
+    group.rows.push({
+      id: row.id,
+      expired: row.expiresAt != null && row.expiresAt < cutoff,
+      snapshotId: row.snapshotId,
+      deviceId: row.deviceId,
+      configId: row.configId,
+      storageIdentity: row.storageIdentity,
+      keyLayout: row.keyLayout,
+      keyPrefix: row.keyPrefix,
+      backupType: row.backupType,
+      retention: row.retention,
+      refused,
+      // A row this server cannot read is never retired, and is never the
+      // restore point kept for the group either.
+      readable: gcRetirableKeyRoot(row) !== null,
+    });
+  }
+  for (const group of groups.values()) group.keeperId = retentionKeeperId(group.rows);
+  return groups;
+}
+
+/**
+ * Snapshots of the given devices that retention keeps past their expiry
+ * because each is its device and configuration's last restore point (the
+ * keeper of a group whose restorable snapshots have all expired). Read in the
+ * caller's DB context, so under the caller's row-level security.
+ *
+ * A live keeper is not reported, even where retention keeps it past
+ * `maxVersions` because newer expired rows it cannot retire yet (immutable,
+ * pinned) take the version slots: whether that happens depends on pins read
+ * under each row's lock during the run, which this read does not repeat.
+ */
+export type ListedRetentionSnapshot = {
+  id: string;
+  deviceId: string | null;
+  configId: string | null;
+  timestamp: Date;
+  expiresAt: Date | null;
+};
+
+/**
+ * Expired groups read per statement by `snapshotsKeptPastExpiry`: each costs
+ * about five bind parameters plus its device id, far below the 65,535 a
+ * statement may carry.
+ */
+const KEPT_PAST_EXPIRY_GROUPS_PER_READ = 1_000;
+
+export async function snapshotsKeptPastExpiry(
+  orgId: string,
+  deviceIds: readonly string[],
+  /**
+   * The snapshot rows the caller lists. Given, only these are reported, and
+   * only the rows that can decide whether one of them is its group's keeper
+   * are read (see keptPastExpiryNarrowing); without it every snapshot of the
+   * devices is read.
+   */
+  listed?: readonly ListedRetentionSnapshot[],
+): Promise<Set<string>> {
+  const kept = new Set<string>();
+  if (deviceIds.length === 0) return kept;
+  const now = new Date();
+  const addKeepers = (groups: Map<string, RetentionGroup>, listedIds: Set<string> | null) => {
+    for (const group of groups.values()) {
+      const keeper = group.rows.find((row) => row.id === group.keeperId);
+      if (keeper?.expired && (!listedIds || listedIds.has(keeper.id))) kept.add(keeper.id);
+    }
+  };
+  if (!listed) {
+    addKeepers(groupRetentionRows(await selectRetentionRows(orgId, deviceIds), now), null);
+    return kept;
+  }
+  const listedIds = new Set(listed.map((row) => row.id));
+  const devices = new Set(deviceIds);
+  const expiredGroups = [...oldestExpiredListedByGroup(listed, now).values()]
+    .filter((group) => devices.has(group.deviceId));
+  // One statement per chunk of groups, naming only the chunk's devices, so a
+  // listing with very many expired groups stays within the database's bind
+  // parameter limit. Groups are disjoint, so the chunks' keepers are their union.
+  // In sequence: the caller may hold one connection (a savepoint).
+  for (let start = 0; start < expiredGroups.length; start += KEPT_PAST_EXPIRY_GROUPS_PER_READ) {
+    const chunk = expiredGroups.slice(start, start + KEPT_PAST_EXPIRY_GROUPS_PER_READ);
+    const chunkDeviceIds = [...new Set(chunk.map((group) => group.deviceId))];
+    addKeepers(groupRetentionRows(await selectRetentionRows(orgId, chunkDeviceIds, keptPastExpiryNarrowing(chunk, now)), now), listedIds);
+  }
+  return kept;
+}
+
+type ExpiredListedGroup = { deviceId: string; configId: string | null; timestamp: Date };
+
+/** Per (device, configuration) group, its oldest listed snapshot that has expired. */
+function oldestExpiredListedByGroup(listed: readonly ListedRetentionSnapshot[], now: Date): Map<string, ExpiredListedGroup> {
+  const oldestByGroup = new Map<string, ExpiredListedGroup>();
+  for (const row of listed) {
+    if (!row.deviceId || !row.expiresAt || !(row.expiresAt < now)) continue;
+    const key = retentionGroupKey(row.deviceId, row.configId);
+    const seen = oldestByGroup.get(key);
+    if (!seen || row.timestamp < seen.timestamp) {
+      oldestByGroup.set(key, { deviceId: row.deviceId, configId: row.configId, timestamp: row.timestamp });
+    }
+  }
+  return oldestByGroup;
+}
+
+/**
+ * The rows that decide whether a listed snapshot of these expired groups is
+ * kept past its expiry. A group's keeper is its newest restorable row that has
+ * not expired, else its newest restorable row (retentionKeeperId). So for the
+ * groups of the expired listed snapshots, the rows needed are those not
+ * expired (any age) and those at or after the group's oldest expired listed
+ * snapshot; older expired rows cannot change the answer for any of them.
+ */
+function keptPastExpiryNarrowing(groups: readonly ExpiredListedGroup[], now: Date): SQL | undefined {
+  return or(...groups.map((group) => and(
+    eq(backupSnapshots.deviceId, group.deviceId),
+    group.configId === null ? isNull(backupSnapshots.configId) : eq(backupSnapshots.configId, group.configId),
+    or(
+      isNull(backupSnapshots.expiresAt),
+      gte(backupSnapshots.expiresAt, now),
+      gte(backupSnapshots.timestamp, group.timestamp),
+    ),
+  )));
+}
+
+/**
+ * The key root a snapshot row is retired under, or null when the row may not
+ * be retired: its layout is one storage GC cannot sweep, or its recorded root
+ * is unreadable (#7081, I5). Such a row is kept and counted, never retired
+ * with a guessed root.
+ */
+function gcRetirableKeyRoot(row: { keyLayout: unknown; keyPrefix?: unknown }): SnapshotKeyRoot | null {
+  if (!isGcSupportedKeyLayout(row.keyLayout)) return null;
+  return snapshotKeyRootOf({ keyLayout: row.keyLayout, keyPrefix: row.keyPrefix });
 }
 
 export async function cleanupExpiredSnapshots(
@@ -504,7 +912,12 @@ export async function cleanupExpiredSnapshots(
     prunedByMaxVersions: 0,
     failed: 0,
     skippedUnsupportedLayout: 0,
+    skippedLastRestorable: 0,
   };
+
+  // One cutoff for the whole run: the expiry read and the keeper choice must
+  // agree on which rows have expired.
+  const cutoff = new Date();
 
   // D18 section 3.7: this read runs with no ambient context
   // (cleanupExpiredSnapshots is no longer called from inside one) -- a
@@ -520,20 +933,35 @@ export async function cleanupExpiredSnapshots(
         configId: backupSnapshots.configId,
         storageIdentity: backupSnapshots.storageIdentity,
         keyLayout: backupSnapshots.keyLayout,
+        keyPrefix: backupSnapshots.keyPrefix,
         backupType: backupSnapshots.backupType,
       })
       .from(backupSnapshots)
       .where(
         and(
           eq(backupSnapshots.orgId, orgId),
-          lt(backupSnapshots.expiresAt, new Date())
+          lt(backupSnapshots.expiresAt, cutoff)
         )
       )
   );
 
+  // Read only when something has expired: each group's keeper.
+  const expiryGroups = expired.length > 0 ? await loadRetentionGroups(orgId, cutoff) : new Map<string, RetentionGroup>();
+  // Rows the age pass kept only as their group's last restorable snapshot:
+  // the version pass gives them no slot and does not nominate them, so they
+  // never push out a row the version pass would otherwise keep.
+  const keptAsLastRestorable = new Set<string>();
+
   for (const snap of expired) {
-    if (!isSupportedKeyLayout(snap.keyLayout)) {
+    const keyRoot = gcRetirableKeyRoot(snap);
+    if (!keyRoot) {
       result.skippedUnsupportedLayout++;
+      continue;
+    }
+    const keeperId = expiryGroups.get(retentionGroupKey(snap.deviceId, snap.configId))?.keeperId ?? null;
+    if (keeperId === snap.id) {
+      result.skippedLastRestorable++;
+      keptAsLastRestorable.add(snap.id);
       continue;
     }
     const outcome = await tryDeleteSnapshotRow({
@@ -545,52 +973,26 @@ export async function cleanupExpiredSnapshots(
       storageIdentity: snap.storageIdentity,
       backupType: snap.backupType,
       reason: 'expired',
+      keyRoot,
+      keeperId,
     });
+    if (outcome === 'lastRestorable') keptAsLastRestorable.add(snap.id);
     applyDeleteOutcome(result, outcome);
   }
 
-  const versionBoundSnapshots = await withSystemDbAccessContext(() =>
-    db
-      .select({
-        id: backupSnapshots.id,
-        snapshotId: backupSnapshots.snapshotId,
-        timestamp: backupSnapshots.timestamp,
-        deviceId: backupSnapshots.deviceId,
-        configId: backupSnapshots.configId,
-        storageIdentity: backupSnapshots.storageIdentity,
-        keyLayout: backupSnapshots.keyLayout,
-        backupType: backupSnapshots.backupType,
-        retention: configPolicyBackupSettings.retention,
-      })
-      .from(backupSnapshots)
-      .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
-      .leftJoin(
-        configPolicyBackupSettings,
-        eq(backupJobs.featureLinkId, configPolicyBackupSettings.featureLinkId),
-      )
-      .where(eq(backupSnapshots.orgId, orgId))
-      .orderBy(
-        backupSnapshots.deviceId,
-        backupSnapshots.configId,
-        desc(backupSnapshots.timestamp),
-      )
-  );
+  // Read after the expiry pass, so rows it retired no longer take a version
+  // slot.
+  const versionGroups = await loadRetentionGroups(orgId, cutoff);
 
-  const snapshotsByGroup = new Map<string, typeof versionBoundSnapshots>();
-  for (const row of versionBoundSnapshots) {
-    const groupKey = `${row.deviceId}:${row.configId ?? 'none'}`;
-    const existing = snapshotsByGroup.get(groupKey);
-    if (existing) existing.push(row);
-    else snapshotsByGroup.set(groupKey, [row]);
-  }
-
-  for (const groupRows of snapshotsByGroup.values()) {
+  for (const group of versionGroups.values()) {
+    const groupRows = group.rows.filter((row) => !keptAsLastRestorable.has(row.id));
     const retention = groupRows[0]?.retention as Record<string, unknown> | null | undefined;
     const maxVersions = typeof retention?.maxVersions === 'number' ? retention.maxVersions : null;
     if (!maxVersions || maxVersions < 1 || groupRows.length <= maxVersions) continue;
 
-    for (const snap of groupRows.slice(maxVersions)) {
-      if (!isSupportedKeyLayout(snap.keyLayout)) {
+    for (const snap of versionPassCandidates(groupRows, maxVersions)) {
+      const keyRoot = gcRetirableKeyRoot(snap);
+      if (!keyRoot) {
         result.skippedUnsupportedLayout++;
         continue;
       }
@@ -603,6 +1005,8 @@ export async function cleanupExpiredSnapshots(
         storageIdentity: snap.storageIdentity,
         backupType: snap.backupType,
         reason: 'max_versions',
+        keyRoot,
+        keeperId: group.keeperId,
       });
       if (outcome === 'deleted') result.prunedByMaxVersions++;
       applyDeleteOutcome(result, outcome);
@@ -612,13 +1016,15 @@ export async function cleanupExpiredSnapshots(
   if (
     result.deleted > 0 || result.skippedLegalHold > 0 || result.skippedImmutable > 0 ||
     result.skippedPinned > 0 || result.skippedUnresolved > 0 || result.skippedChainBase > 0 ||
-    result.prunedByMaxVersions > 0 || result.failed > 0 || result.skippedUnsupportedLayout > 0
+    result.prunedByMaxVersions > 0 || result.failed > 0 || result.skippedUnsupportedLayout > 0 ||
+    result.skippedLastRestorable > 0
   ) {
     console.log(
       `[BackupRetention] Org ${orgId}: deleted ${result.deleted}, ` +
       `skipped ${result.skippedLegalHold} (legal hold), ${result.skippedImmutable} (immutable), ` +
       `${result.skippedPinned} (pinned), ${result.skippedUnresolved} (unresolved identity), ` +
       `${result.skippedChainBase} (active chain base), ` +
+      `${result.skippedLastRestorable} (kept restore point), ` +
       `pruned ${result.prunedByMaxVersions} by maxVersions` +
       (result.skippedUnsupportedLayout > 0
         ? `, kept ${result.skippedUnsupportedLayout} written in a key layout this server cannot read`
@@ -825,9 +1231,31 @@ export type BackupGcResult = {
   orphansSwept: number;
   deferredIdentities: number;
   unreachableIdentities: number;
+  // #12061: set only when the run stopped before every storage identity was
+  // visited (time budget or deletion cap). Pass it back as
+  // `BackupGcRunOptions.resumeCursor` and the next run starts there.
+  resumeCursor?: string;
 };
 
-type BackupGcManifest = { files?: Array<{ backupPath?: unknown }> };
+export type BackupGcRunOptions = {
+  // #12061: wall-clock deadline (epoch ms). Checked between storage
+  // identities, never inside one, so a run can overrun it by at most one
+  // identity's sweep. The first identity always runs.
+  deadlineMs?: number;
+  // A `resumeCursor` from an earlier run. The sweep starts at that identity
+  // and wraps around to the ones before it, so a run that keeps stopping early
+  // does not keep starving the identities after the first few. A cursor that
+  // matches no current identity starts from the first one.
+  resumeCursor?: string | null;
+};
+
+/**
+ * Opaque, stable cursor for one sweep unit (#12061). Hashed so the storage
+ * identity (bucket, endpoint, path) is not copied into Redis.
+ */
+export function backupGcResumeCursorFor(groupKey: string): string {
+  return createHash('sha256').update(groupKey).digest('hex').slice(0, 32);
+}
 
 // D15 bare-metal-recovery contract (Option A): a system_image snapshot
 // publishes a SEPARATE manifest under system-state/manifest.json, describing
@@ -866,18 +1294,6 @@ export function resolveBackupGcMaxDeletesPerRun(): number {
   return 2000;
 }
 
-function parseBackupGcManifest(raw: string): BackupGcManifest {
-  const parsed: unknown = JSON.parse(raw);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('manifest is not a JSON object');
-  }
-  const files = (parsed as { files?: unknown }).files;
-  if (files !== undefined && !Array.isArray(files)) {
-    throw new Error('manifest.files is not an array');
-  }
-  return parsed as BackupGcManifest;
-}
-
 // ── Storage identity grouping ────────────────────────────────────────────────
 
 type BackupGcDestination = { id: string; orgId: string; provider: string; providerConfig: unknown };
@@ -914,13 +1330,27 @@ function identityOrgMapKey(identityKey: string, orgId: string): string {
   return `${identityKey}\u0000${orgId}`;
 }
 
+/**
+ * The API and worker read a `local` destination only from its own
+ * <BACKUP_LOCAL_ROOT>/<org id>/<config id> directory
+ * (services/apiLocalBackupStorage.ts), so two local destinations with the
+ * same stored path are still two directories. Each local configuration is
+ * therefore its own GC unit and its own listing; S3 identities stay grouped
+ * per (bucket, org) as before.
+ */
+function isPerConfigurationStorage(provider: string): boolean {
+  return provider === 'local';
+}
+
 function groupBackupConfigsByStorageIdentity(
   configs: BackupGcDestination[],
 ): Map<string, BackupGcStorageIdentity> {
   const identities = new Map<string, BackupGcStorageIdentity>();
   for (const config of configs) {
     const key = normalizeStorageIdentity(config.provider, asRecord(config.providerConfig));
-    const mapKey = identityOrgMapKey(key, config.orgId);
+    const mapKey = isPerConfigurationStorage(config.provider)
+      ? `${identityOrgMapKey(key, config.orgId)}\u0000${config.id}`
+      : identityOrgMapKey(key, config.orgId);
     const existing = identities.get(mapKey);
     if (existing) {
       existing.configIds.push(config.id);
@@ -953,42 +1383,17 @@ function groupBackupConfigsByStorageIdentity(
  * cruder collapse than normalizeStorageIdentity's own (virtual-hosted vs
  * path-style, an IP vs its hostname, or a non-default port some
  * self-hosted/MinIO deployments ignore).
- * local: resolved via the REAL filesystem (`fs.realpath`, follows symlinks
- * and bind mounts) — normalizeStorageIdentity's own `path.resolve` is purely
- * LEXICAL and does not collapse a symlink/bind-mount alias, which is exactly
- * review round 1's second finding (local was previously exempted from this
- * check entirely).
- *
- * Review round 2 (HOLD): a `local` root that `fs.realpath` CANNOT resolve is
- * reported, not swallowed. The lexical key is still returned as `signature`
- * (so grouping/matching stays total), but `unresolved` carries the errno so
- * the caller can fail closed — a silent lexical fallback here would be the
- * same non-symlink-following comparison normalizeStorageIdentity already
- * did, i.e. the alias guard would contribute NOTHING in exactly the failure
- * mode it exists for (EACCES / ELOOP / EMFILE / an NFS hiccup on that run).
- * ENOENT is deliberately reported too rather than special-cased here: what
- * it means depends on WHOSE root it is (a current config vs a stale
- * identity string), so that decision lives with the caller — see
- * sweepUnreferencedBackupObjects.
+ * local: the identity string itself. A local destination is read only from
+ * its own <BACKUP_LOCAL_ROOT>/<org>/<config> directory and the sweep handles
+ * it per configuration, so its stored path (the agent's path on the device)
+ * is never resolved on the server. Destinations whose directories are
+ * mounts of the same storage are told apart by the records that name each
+ * listed snapshot id (see loadListedSnapshotClaims), not by path.
  */
-type CoarseStorageSignature = {
-  signature: string;
-  /** Non-null when a `local` root could not be resolved through the real filesystem. */
-  unresolved: { code: string; message: string } | null;
-};
+type CoarseStorageSignature = { signature: string };
 
 async function coarseStorageSignatureFromKey(key: string): Promise<CoarseStorageSignature> {
-  if (key.startsWith('local::')) {
-    const rawPath = key.slice('local::'.length);
-    if (!rawPath) return { signature: 'local::', unresolved: null };
-    try {
-      return { signature: `local::${await fsRealpath(rawPath)}`, unresolved: null };
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException)?.code ?? 'UNKNOWN';
-      const message = error instanceof Error ? error.message : String(error);
-      return { signature: `local::${rawPath}`, unresolved: { code, message } };
-    }
-  }
+  if (key.startsWith('local::')) return { signature: key };
   // Normalized non-local keys are always `${provider}::${endpoint}::${bucket}`
   // (see normalizeStorageIdentity) — endpoint never itself contains `::`, so
   // splitting on the first two occurrences and rejoining the remainder keeps
@@ -997,7 +1402,7 @@ async function coarseStorageSignatureFromKey(key: string): Promise<CoarseStorage
   const [provider = '', endpoint = '', ...bucketParts] = key.split('::');
   const bucket = bucketParts.join('::').toLowerCase();
   const hostOnly = endpoint.split(':')[0];
-  return { signature: `${provider}::${hostOnly}::${bucket}`, unresolved: null };
+  return { signature: `${provider}::${hostOnly}::${bucket}` };
 }
 
 /**
@@ -1331,51 +1736,174 @@ async function logUnreachableStorageIdentities(
 }
 
 /**
- * Mark phase for one storage identity. Returns null (never throws) on any
- * fetch/parse failure so the caller can fail-closed and skip the sweep.
+ * Thrown by the mark phase when a row-backed manifest under one key root
+ * references an object of an origin snapshot recorded under another root, or
+ * with no recorded root under a prefixed one (#7081, I4). The sweep of the
+ * storage identity stops for the rest of the run (`cross_root_reference`):
+ * GC marks logical keys, so such a reference would protect nothing where the
+ * origin's objects live.
+ */
+class BackupGcCrossRootReferenceError extends Error {
+  constructor(readonly snapshotId: string, readonly originSnapshotId: string, readonly rootId: string) {
+    super(
+      `cross_root_reference: snapshot ${snapshotId} (key root ${rootId}) references objects of snapshot ` +
+      `${originSnapshotId}, which is not recorded under that key root`,
+    );
+    this.name = 'BackupGcCrossRootReferenceError';
+  }
+}
+
+/** Called for each manifest reference while marking; throws on a cross-root origin. */
+type BackupGcOriginGuard = (snapshotId: string, backupPath: string) => void;
+
+/** Throws BackupGcCrossRootReferenceError for a manifest reference that crosses key roots. */
+function originGuardFor(root: SnapshotKeyRoot, keyRoots: Pick<IdentityKeyRoots, 'rootIdsBySnapshotId'>): BackupGcOriginGuard {
+  return (snapshotId, backupPath) => {
+    const scope = classifyBackupObjectKey(backupPath, snapshotId);
+    // A path that is not a snapshot object key, or one under the snapshot's
+    // own prefix, cannot cross roots.
+    if (!scope || scope.kind === 'own') return;
+    if (!keyRootsIndexAllowsOrigin(keyRoots.rootIdsBySnapshotId, root, scope.originSnapshotId)) {
+      throw new BackupGcCrossRootReferenceError(snapshotId, scope.originSnapshotId, keyRootId(root));
+    }
+  };
+}
+
+/**
+ * A manifest entry's object key, or null for an entry that names none (a
+ * dir/symlink entry's backupPath is ""). An entry that is not an object is not
+ * something an agent writes, so it fails the mark phase rather than being
+ * skipped.
+ */
+function entryBackupPath(entry: unknown, index: number): string | null {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    throw new Error(`manifest entry ${index} is not an object`);
+  }
+  const backupPath = (entry as { backupPath?: unknown }).backupPath;
+  return typeof backupPath === 'string' && backupPath.length > 0 ? backupPath : null;
+}
+
+/**
+ * Most memory one mark pass's live-key set may hold (#11232). Its keys come
+ * from device-written manifests, and a manifest may now be as large as the
+ * stream cap, so nothing else bounds their total: past this budget the mark
+ * phase fails closed and the identity is not swept this run. Each new key is
+ * charged its characters (two bytes each when it holds one above U+00FF, as V8
+ * stores it) plus LIVE_KEY_OVERHEAD_BYTES for its set entry and its share of
+ * the per-snapshot fingerprints. Measured live sets cost 170-180 bytes per
+ * 132-character key, so the default holds about 1.7 million keys of that shape
+ * and stays well inside the 1 GiB heap the split worker runs with. A positive
+ * integer in BACKUP_GC_LIVE_SET_MAX_BYTES replaces it; anything else keeps it.
+ */
+export const BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES = 384 * 1024 * 1024;
+const LIVE_KEY_OVERHEAD_BYTES = 96;
+
+export function resolveBackupGcLiveSetMaxBytes(): number {
+  const trimmed = process.env.BACKUP_GC_LIVE_SET_MAX_BYTES?.trim();
+  if (!trimmed) return BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES;
+  const raw = Number(trimmed);
+  return Number.isSafeInteger(raw) && raw > 0 ? raw : BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES;
+}
+
+const ABOVE_LATIN1 = /[^\u0000-\u00ff]/;
+
+function liveKeyCostBytes(key: string): number {
+  return (ABOVE_LATIN1.test(key) ? 2 * key.length : key.length) + LIVE_KEY_OVERHEAD_BYTES;
+}
+
+class BackupGcLiveSetBudgetError extends Error {
+  constructor(maxBytes: number) {
+    super(`live-key set is over its ${maxBytes}-byte budget (BACKUP_GC_LIVE_SET_MAX_BYTES)`);
+    this.name = 'BackupGcLiveSetBudgetError';
+  }
+}
+
+/**
+ * A copy of a key that holds only its own characters. V8 may represent a
+ * string the manifest scanner builds as a slice of, or a rope over, the larger
+ * text it came from, which keeps that text alive, and the live set keeps every
+ * key for the whole sweep: measured on a 200,000-entry
+ * manifest with 132-character keys, the set held 365 bytes per key as the
+ * scanner returned them and 180 once copied (#11232). The JSON round trip is
+ * exact for every UTF-16 code unit; a UTF-8 one would rewrite a lone surrogate.
+ */
+function ownedKeyCopy(key: string): string {
+  return JSON.parse(JSON.stringify(key)) as string;
+}
+
+/**
+ * Mark phase for one storage identity under one key root. Returns null on any
+ * manifest read or scan failure, any system-state manifest fetch/parse
+ * failure, or a live set past its budget, so the caller can fail closed and
+ * skip the sweep. The one error it throws is BackupGcCrossRootReferenceError
+ * (from `originGuard`, for a reference that crosses key roots), raised only
+ * after that manifest has read in full. Live keys are LOGICAL (what manifests
+ * reference); the storage view maps them to the root's physical keys.
  */
 async function markLiveBackupObjects(
-  identity: { provider: string; providerConfig: unknown },
+  storage: RootedStorage,
   snapshotIds: Iterable<string>,
+  originGuard?: BackupGcOriginGuard,
 ): Promise<Set<string> | null> {
   const live = new Set<string>();
+  const maxBytes = resolveBackupGcLiveSetMaxBytes();
+  let heldBytes = 0;
+  // Throws BackupGcLiveSetBudgetError rather than let the set grow past maxBytes.
+  const addLive = (key: string): void => {
+    if (live.has(key)) return;
+    heldBytes += liveKeyCostBytes(key);
+    if (heldBytes > maxBytes) throw new BackupGcLiveSetBudgetError(maxBytes);
+    live.add(ownedKeyCopy(key));
+  };
 
   for (const snapshotId of snapshotIds) {
     const manifestKey = backupSnapshotManifestKey(snapshotId);
-    live.add(manifestKey);
 
-    let raw: string;
+    // Streamed (#11232): the manifest is never held, so a manifest past the
+    // whole-object fetch cap no longer stops the sweep, and its references are
+    // all this pass keeps. Any read or scan failure, a connection dropped
+    // partway included, fails the mark phase: a partial live set must never
+    // reach the sweep. A cross-root reference is raised only once the whole
+    // manifest has read cleanly, the same order as the whole-document parse
+    // this replaces.
+    let crossRoot: BackupGcCrossRootReferenceError | null = null;
     try {
-      raw = await fetchBackupObjectText({
-        provider: identity.provider,
-        providerConfig: identity.providerConfig,
-        key: manifestKey,
-        maxBytes: MANIFEST_FETCH_MAX_BYTES,
+      // The manifest and layout keys are marked live without being read; see below.
+      addLive(manifestKey);
+      addLive(backupLayoutManifestKey(snapshotId));
+      const source = await openRootedObjectStream(storage, manifestKey, MANIFEST_STREAM_MAX_BYTES);
+      const scanned = await scanManifest(source, {
+        onEntry(entry, index) {
+          const backupPath = entryBackupPath(entry, index);
+          if (backupPath === null) return;
+          if (originGuard && !crossRoot) {
+            try {
+              originGuard(snapshotId, backupPath);
+            } catch (error) {
+              if (!(error instanceof BackupGcCrossRootReferenceError)) throw error;
+              crossRoot = error;
+            }
+          }
+          addLive(backupPath);
+        },
       });
-    } catch (error) {
-      console.error(
-        `[BackupGC] Manifest fetch failed for snapshot ${snapshotId} (key ${manifestKey}) — aborting sweep for this identity:`,
-        error,
-      );
-      return null;
-    }
-
-    let manifest: BackupGcManifest;
-    try {
-      manifest = parseBackupGcManifest(raw);
-    } catch (error) {
-      console.error(
-        `[BackupGC] Manifest parse failed for snapshot ${snapshotId} (key ${manifestKey}) — aborting sweep for this identity:`,
-        error,
-      );
-      return null;
-    }
-
-    for (const file of manifest.files ?? []) {
-      if (typeof file.backupPath === 'string' && file.backupPath.length > 0) {
-        live.add(file.backupPath);
+      // A document with no `files` key at all is not a manifest (the agent
+      // writes `files: null` for an empty one), and one naming another
+      // snapshot is not this snapshot's: either would mark nothing it holds.
+      if (!scanned.hasFilesKey) throw new Error('manifest has no files key');
+      if (scanned.id !== null && scanned.id !== snapshotId) {
+        throw new Error(`manifest declares snapshot ${scanned.id}`);
       }
+    } catch (error) {
+      const kind = error instanceof Error ? error.name : 'non-Error';
+      console.error(
+        `[BackupGC] Manifest of snapshot ${snapshotId} (key ${manifestKey}) could not be read or marked (${kind}) — ` +
+        'aborting sweep for this identity:',
+        error,
+      );
+      return null;
     }
+    if (crossRoot) throw crossRoot;
 
     // D15 bare-metal-recovery contract (Option A): system-state artifacts
     // live under their own manifest/prefix, never inside manifest.files[]
@@ -1399,18 +1927,13 @@ async function markLiveBackupObjects(
     // and every listed manifest under the deferred-identity algorithm) —
     // markLiveBackupObjects is the single call site all of them funnel
     // through. Marking a key that doesn't exist is harmless; fetching it
-    // would only add a round-trip and a new failure mode.
-    live.add(backupLayoutManifestKey(snapshotId));
+    // would only add a round-trip and a new failure mode. (It is added with
+    // the manifest key, above.)
 
     const stateManifestKey = backupSystemStateManifestKey(snapshotId);
     let stateRaw: string;
     try {
-      stateRaw = await fetchBackupObjectText({
-        provider: identity.provider,
-        providerConfig: identity.providerConfig,
-        key: stateManifestKey,
-        maxBytes: MANIFEST_FETCH_MAX_BYTES,
-      });
+      stateRaw = await fetchRootedObjectText(storage, stateManifestKey, MANIFEST_FETCH_MAX_BYTES);
     } catch (error) {
       if (isBackupObjectNotFound(error)) continue;
       console.error(
@@ -1433,11 +1956,19 @@ async function markLiveBackupObjects(
       return null;
     }
 
-    live.add(stateManifestKey);
-    for (const artifact of stateManifest.artifacts ?? []) {
-      if (typeof artifact.path === 'string' && artifact.path.length > 0) {
-        live.add(backupSystemStateArtifactKey(snapshotId, artifact.path));
+    try {
+      addLive(stateManifestKey);
+      for (const artifact of stateManifest.artifacts ?? []) {
+        if (typeof artifact.path === 'string' && artifact.path.length > 0) {
+          addLive(backupSystemStateArtifactKey(snapshotId, artifact.path));
+        }
       }
+    } catch (error) {
+      console.error(
+        `[BackupGC] Marking system state artifacts failed for snapshot ${snapshotId} — aborting sweep for this identity:`,
+        error,
+      );
+      return null;
     }
   }
 
@@ -1562,12 +2093,14 @@ class OldestFirstCandidates {
 }
 
 async function deleteSelectedCandidates(
-  identity: { provider: string; providerConfig: unknown },
+  storage: RootedStorage,
   selected: BackupObjectListing[],
 ): Promise<{ deletedKeys: string[]; failedKeys: { key: string; error: string }[]; attempted: number }> {
   if (selected.length === 0) return { deletedKeys: [], failedKeys: [], attempted: 0 };
   const toDelete = selected.map((c) => c.key);
-  const result = await deleteBackupObjectKeys({ provider: identity.provider, providerConfig: identity.providerConfig, keys: toDelete });
+  // Logical keys in, logical keys out: the delete goes to the root's
+  // physical keys only (backupRootedStorage.ts).
+  const result = await deleteRootedObjectKeys(storage, toDelete);
   // `attempted` (not `deletedKeys.length`) is what the caller charges against
   // the per-run cap — a failed attempt still cost a real provider call this
   // run and must not be retried unboundedly within the same run.
@@ -1618,18 +2151,42 @@ function manifestOlderThanWindow(item: BackupObjectListing, nowMs: number, windo
  * `groups` summary for every org's own `sweepStorageIdentity` call.
  */
 async function listStorageIdentityGroups(
-  identity: { provider: string; providerConfig: unknown },
+  storage: RootedStorage,
 ): Promise<Map<string, BackupGcSnapshotSummary>> {
   assertOutsideHeldDbContext('backupGC.listStorageIdentityGroups');
-  return summarizeListingBySnapshotId(iterateBackupObjectsUnderPrefix({
+  // One key root's `snapshots/` (#7081): `snapshots` for the legacy root,
+  // `<prefix>/snapshots` for a prefixed one, with keys handed back logical.
+  return summarizeListingBySnapshotId(iterateRootedObjects(storage, backupSnapshotRootPrefix()));
+}
+
+/**
+ * One (identity, org) unit's storage view under one key root. `key` is the
+ * physical identity; `skipSetKey` names its failed-delete skip set (the
+ * identity alone for the legacy root, as it always has been, so existing
+ * entries keep applying); `label` is what logs call the unit.
+ */
+type GcUnitStorage = RootedStorage & { key: string; skipSetKey: string; label: string };
+
+function gcUnitStorage(
+  identity: { key: string; provider: string; providerConfig: unknown; orgId: string; configIds: string[] },
+  root: SnapshotKeyRoot,
+): GcUnitStorage {
+  const legacy = root.layout === 'legacy_flat';
+  return {
+    key: identity.key,
     provider: identity.provider,
     providerConfig: identity.providerConfig,
-    prefix: backupSnapshotRootPrefix(),
-  }));
+    orgId: identity.orgId,
+    configId: identity.configIds[0],
+    root,
+    skipSetKey: legacy ? identity.key : `${identity.key}::${keyRootId(root)}`,
+    label: (legacy ? identity.key : `${identity.key} root ${keyRootId(root)}`)
+      + (isPerConfigurationStorage(identity.provider) ? ` config ${identity.configIds[0]}` : ''),
+  };
 }
 
 async function sweepStorageIdentity(
-  identity: { key: string; provider: string; providerConfig: unknown },
+  identity: GcUnitStorage,
   // Already fetched by the caller via listStorageIdentityGroups(), ONCE per
   // physical identity -- never re-listed per org. Read-only from here; this
   // function partitions it into `ownGroups` via `foreignOwnedSnapshotIds`
@@ -1663,6 +2220,9 @@ async function sweepStorageIdentity(
     extraLiveKeys: ReadonlySet<string>;
     recheck: (snapshotIds: string[], objectKeys: string[]) => Promise<{ snapshotIds: Set<string>; objectKeys: Set<string> }>;
   } | null = null,
+  // #7081: throws on a manifest reference that crosses key roots (the
+  // caller skips the whole identity).
+  originGuard?: BackupGcOriginGuard,
 ): Promise<{
   deleted: number;
   retiredSweptIds: string[]; // retirement row ids CONFIRMED fully gone from THIS run's fresh listing
@@ -1714,6 +2274,13 @@ async function sweepStorageIdentity(
   const unresolvedNullIdentityCount = unresolvedNullRows.length;
   const unresolvedSnapshotIds = unresolvedNullRows.map((r) => r.snapshotId);
   const alwaysRootedIds = new Set([...retainedSnapshotIds, ...resolvedNullRows.map((r) => r.snapshotId)]);
+  // Rule 5 applies to snapshots a row makes restorable. A row-less manifest
+  // (an orphan, or any listed manifest in deferred mode) can only become a
+  // restore point through reconcile, which refuses a base under another root,
+  // so a cross-root reference there protects nothing worth stopping for.
+  const rowRootedGuard: BackupGcOriginGuard | undefined = originGuard
+    ? (snapshotId, backupPath) => { if (alwaysRootedIds.has(snapshotId)) originGuard(snapshotId, backupPath); }
+    : undefined;
 
   // §3.4: EITHER condition defers the WHOLE identity to exactly today's
   // (pre-D18) algorithm — no retired/orphan reclamation at all this run.
@@ -1721,7 +2288,7 @@ async function sweepStorageIdentity(
 
   const graceThreshold = nowMs - graceMs;
   const manifestlessThreshold = nowMs - manifestlessWindowMs;
-  const skipSet = await loadGcFailedKeySkipSet(identity.key);
+  const skipSet = await loadGcFailedKeySkipSet(identity.skipSetKey);
   let deleted = 0;
   let orphansSwept = 0;
   let remaining = deletesRemaining;
@@ -1750,35 +2317,37 @@ async function sweepStorageIdentity(
       onItem(rootSummary.bareItem);
     }
     if (!rootSummary.hasPathKeys) return summary;
-    const pages = iterateBackupObjectsUnderPrefix({
-      provider: identity.provider,
-      providerConfig: identity.providerConfig,
-      prefix: `${BACKUP_SNAPSHOT_ROOT_DIR}/${snapshotId}`,
-    });
-    for (;;) {
-      // Only the storage read is classified as a re-list failure; an error
-      // from the per-item logic below propagates unwrapped (and fails the
-      // identity like any other sweep error) so it is never misreported as
-      // a provider outage.
-      let next: IteratorResult<BackupObjectListing[]>;
-      try {
-        next = await pages.next();
-      } catch (error) {
-        throw new BackupGcGroupRelistError(snapshotId, error);
+    const pages = iterateRootedObjects(identity, `${BACKUP_SNAPSHOT_ROOT_DIR}/${snapshotId}`);
+    try {
+      for (;;) {
+        // Only the storage read is classified as a re-list failure; an error
+        // from the per-item logic below propagates unwrapped (and fails the
+        // identity like any other sweep error) so it is never misreported as
+        // a provider outage.
+        let next: IteratorResult<BackupObjectListing[]>;
+        try {
+          next = await pages.next();
+        } catch (error) {
+          throw new BackupGcGroupRelistError(snapshotId, error);
+        }
+        if (next.done) break;
+        for (const item of next.value) {
+          if (snapshotIdOfKey(item.key) !== snapshotId) continue;
+          if (item.key === bareKey) continue; // already replayed from the root pass (a provider ignoring Prefix)
+          foldIntoSnapshotSummary(summary, snapshotId, item);
+          onItem(item);
+        }
       }
-      if (next.done) break;
-      for (const item of next.value) {
-        if (snapshotIdOfKey(item.key) !== snapshotId) continue;
-        if (item.key === bareKey) continue; // already replayed from the root pass (a provider ignoring Prefix)
-        foldIntoSnapshotSummary(summary, snapshotId, item);
-        onItem(item);
-      }
+    } finally {
+      // Ends the listing on every exit so it releases what it holds open
+      // (local listings hold directory handles).
+      await pages.return(undefined).catch(() => undefined);
     }
     return summary;
   }
 
   function logGroupChanged(snapshotId: string, what: string): void {
-    console.warn(`[BackupGC] identity ${identity.key}: snapshot ${snapshotId} ${what} between listing passes — skipped this run`);
+    console.warn(`[BackupGC] identity ${identity.label}: snapshot ${snapshotId} ${what} between listing passes — skipped this run`);
   }
 
   // #6843 review: BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP truncating a
@@ -1796,7 +2365,7 @@ async function sweepStorageIdentity(
   ): void {
     if (groupCap < remainingAtGroupStart && candidates.droppedCount > 0) {
       console.warn(
-        `[BackupGC] identity ${identity.key}: snapshot ${snapshotId} candidate buffer capped at ` +
+        `[BackupGC] identity ${identity.label}: snapshot ${snapshotId} candidate buffer capped at ` +
         `${BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP} — ${candidates.droppedCount} object(s) deferred to a later run`,
       );
     }
@@ -1818,7 +2387,7 @@ async function sweepStorageIdentity(
       return !fresh.objectKeys.has(c.key) && !(id !== null && fresh.snapshotIds.has(id));
     });
     console.warn(
-      `[BackupGC] identity ${identity.key}: ${selected.length - kept.length} candidate(s) fenced by an org erasure ` +
+      `[BackupGC] identity ${identity.label}: ${selected.length - kept.length} candidate(s) fenced by an org erasure ` +
       'during this sweep — kept, not deleted',
     );
     return kept;
@@ -1828,7 +2397,7 @@ async function sweepStorageIdentity(
     const result = await deleteSelectedCandidates(identity, await dropNewlyFenced(selected));
     deleted += result.deletedKeys.length;
     remaining -= result.attempted;
-    if (result.failedKeys.length > 0) await recordGcFailedKeys(identity.key, result.failedKeys);
+    if (result.failedKeys.length > 0) await recordGcFailedKeys(identity.skipSetKey, result.failedKeys);
     return result.deletedKeys;
   }
 
@@ -1942,7 +2511,7 @@ async function sweepStorageIdentity(
     const everyListedManifestIds: string[] = [];
     for (const [snapshotId, group] of ownGroups) if (group.manifestItem) everyListedManifestIds.push(snapshotId);
     const rootsForMark = new Set([...alwaysRootedIds, ...everyListedManifestIds]);
-    const liveSet = await markLiveBackupObjects(identity, rootsForMark);
+    const liveSet = await markLiveBackupObjects(identity, rootsForMark, rowRootedGuard);
     if (liveSet === null) throw new Error('mark phase failed — see prior log line for the specific snapshot/manifest');
     for (const key of fenceProtection?.extraLiveKeys ?? []) liveSet.add(key);
     const liveFingerprints = fingerprintLiveKeysBySnapshotId(liveSet);
@@ -1957,7 +2526,7 @@ async function sweepStorageIdentity(
   } else {
     const orphanIds = orphanManifestSnapshotIds(ownGroups, alwaysRootedIds, retiredSnapshotIds, nowMs, orphanWindowMs);
     const rootsForMark = new Set([...alwaysRootedIds, ...orphanIds]);
-    const liveSet = await markLiveBackupObjects(identity, rootsForMark);
+    const liveSet = await markLiveBackupObjects(identity, rootsForMark, rowRootedGuard);
     if (liveSet === null) throw new Error('mark phase failed — see prior log line for the specific snapshot/manifest');
     for (const key of fenceProtection?.extraLiveKeys ?? []) liveSet.add(key);
     const liveFingerprints = fingerprintLiveKeysBySnapshotId(liveSet);
@@ -2057,32 +2626,60 @@ async function identityHasLegacyHelper(
   return { deferred: false };
 }
 
-/** Per-identity DB reads gathered in ONE short system context, per §3.7. */
+/**
+ * Rows recorded under exactly this key root (#7081, rule 2): `key_layout`
+ * and `key_prefix` both equal. Every row is under exactly one root, so the
+ * per-root states of an identity partition its rows.
+ */
+function recordedUnderRoot(
+  table: { keyLayout: typeof backupSnapshots.keyLayout | typeof backupSnapshotRetirements.keyLayout; keyPrefix: typeof backupSnapshots.keyPrefix | typeof backupSnapshotRetirements.keyPrefix },
+  root: SnapshotKeyRoot,
+) {
+  return root.prefix === null
+    ? and(eq(table.keyLayout, root.layout), isNull(table.keyPrefix))
+    : and(eq(table.keyLayout, root.layout), eq(table.keyPrefix, root.prefix));
+}
+
+/** Per-identity DB reads gathered in ONE short system context, per §3.7, for one key root. */
 async function loadIdentityGcState(
   identity: BackupGcStorageIdentity,
   nowMs: number,
+  root: SnapshotKeyRoot,
 ): Promise<{
   retainedSnapshotIds: string[];
   nullIdentityRows: { id: string; snapshotId: string }[];
   retiredSnapshotIds: Map<string, string>;
+  /** Local only: this configuration's retained snapshots recorded under another identity string. */
+  retainedElsewhereIds: string[];
   legacyHelper: { deferred: boolean; deviceId?: string; version?: string | null };
 }> {
   return withSystemDbAccessContext(async () => {
-    // Storage-identity-scoped retained set, now ALSO org-scoped
-    // Two orgs can share the same physical `key`, and
-    // this org's root set must never include another org's live snapshots —
-    // that is what `foreignOwnedSnapshotIds` (built by the caller from the
-    // UNION of this query across every org sharing `key`) protects against
-    // during the sweep. NOT filtered by backupType (every mode publishes
+    // Storage-identity-scoped retained set, also org- and key-root-scoped.
+    // Two orgs can share the same physical `key`, and this org's root set
+    // must never include another org's live snapshots — that is what
+    // `foreignOwnedSnapshotIds` (from the run-start owner map across every
+    // org sharing `key`) protects against during the sweep. NOT filtered by backupType (every mode publishes
     // snapshots/<id>/manifest.json — the spec's own investigation found the
     // file's earlier "hyperv/mssql use a different namespace" comment
     // factually wrong; see the PR description for the reasoning) and NOT
     // filtered by configId (storage_identity is denormalized onto the row
     // at publish time, so it survives a later providerConfig edit).
+    //
+    // A local unit is one configuration's directory, so its rows are chosen
+    // by configuration, not by the identity string: a row recorded before
+    // the destination's stored path was edited still belongs to it.
+    const perConfiguration = isPerConfigurationStorage(identity.provider);
+    const unitConfigId = identity.configIds[0]!;
     const retainedRows = await db
-      .select({ snapshotId: backupSnapshots.snapshotId })
+      .select({ snapshotId: backupSnapshots.snapshotId, storageIdentity: backupSnapshots.storageIdentity })
       .from(backupSnapshots)
-      .where(and(eq(backupSnapshots.storageIdentity, identity.key), eq(backupSnapshots.orgId, identity.orgId)));
+      .where(and(
+        perConfiguration
+          ? eq(backupSnapshots.configId, unitConfigId)
+          : eq(backupSnapshots.storageIdentity, identity.key),
+        eq(backupSnapshots.orgId, identity.orgId),
+        recordedUnderRoot(backupSnapshots, root),
+      ));
 
     // P1 fix: fetch the primary key `id`, not just `snapshotId` — snapshot_id
     // is NOT unique across identities, so the self-heal write-back below
@@ -2091,26 +2688,72 @@ async function loadIdentityGcState(
     const nullIdentityRows = await db
       .select({ id: backupSnapshots.id, snapshotId: backupSnapshots.snapshotId })
       .from(backupSnapshots)
-      .where(and(isNull(backupSnapshots.storageIdentity), inArray(backupSnapshots.configId, identity.configIds)));
+      .where(and(
+        isNull(backupSnapshots.storageIdentity),
+        inArray(backupSnapshots.configId, identity.configIds),
+        recordedUnderRoot(backupSnapshots, root),
+      ));
 
+    // A local unit reclaims and confirms only its own configuration's
+    // retirements, whatever identity string they were recorded under.
     const retirementRows = await db
       .select({ id: backupSnapshotRetirements.id, snapshotId: backupSnapshotRetirements.snapshotId })
       .from(backupSnapshotRetirements)
       .where(and(
-        eq(backupSnapshotRetirements.storageIdentity, identity.key),
+        perConfiguration
+          ? eq(backupSnapshotRetirements.configId, unitConfigId)
+          : eq(backupSnapshotRetirements.storageIdentity, identity.key),
         eq(backupSnapshotRetirements.orgId, identity.orgId),
         isNull(backupSnapshotRetirements.sweptAt),
+        recordedUnderRoot(backupSnapshotRetirements, root),
       ));
 
     const legacyHelper = await identityHasLegacyHelper(identity, nowMs);
 
     return {
       retainedSnapshotIds: retainedRows.map((r) => r.snapshotId),
+      // Local only: own rows recorded under another identity string. They are
+      // roots only if their manifest is in this directory.
+      retainedElsewhereIds: perConfiguration
+        ? retainedRows.filter((r) => r.storageIdentity !== identity.key).map((r) => r.snapshotId)
+        : [],
       nullIdentityRows,
       retiredSnapshotIds: new Map(retirementRows.map((r) => [r.snapshotId, r.id])),
       legacyHelper,
     };
   });
+}
+
+type ListedSnapshotClaim = { snapshotId: string; orgId: string; configId: string | null; kind: 'snapshot' | 'retirement' | 'reservation' };
+
+/**
+ * Every record that names one of `snapshotIds`, in any organization, under
+ * any identity or key root: snapshot rows, unswept retirements and id
+ * reservations. A local unit treats a listed id with any such record that is
+ * not its own configuration's as not its own to reclaim (a directory can be
+ * a mount of storage another destination also uses).
+ */
+async function loadListedSnapshotClaims(snapshotIds: string[]): Promise<ListedSnapshotClaim[]> {
+  const claims: ListedSnapshotClaim[] = [];
+  for (let i = 0; i < snapshotIds.length; i += 1000) {
+    const chunk = snapshotIds.slice(i, i + 1000);
+    const snapshots = await db
+      .select({ snapshotId: backupSnapshots.snapshotId, orgId: backupSnapshots.orgId, configId: backupSnapshots.configId })
+      .from(backupSnapshots)
+      .where(inArray(backupSnapshots.snapshotId, chunk));
+    for (const row of snapshots) claims.push({ ...row, kind: 'snapshot' });
+    const retirements = await db
+      .select({ snapshotId: backupSnapshotRetirements.snapshotId, orgId: backupSnapshotRetirements.orgId, configId: backupSnapshotRetirements.configId })
+      .from(backupSnapshotRetirements)
+      .where(and(inArray(backupSnapshotRetirements.snapshotId, chunk), isNull(backupSnapshotRetirements.sweptAt)));
+    for (const row of retirements) claims.push({ ...row, kind: 'retirement' });
+    const reservations = await db
+      .select({ snapshotId: backupSnapshotIdReservations.snapshotId, orgId: backupSnapshotIdReservations.orgId, configId: backupSnapshotIdReservations.configId })
+      .from(backupSnapshotIdReservations)
+      .where(inArray(backupSnapshotIdReservations.snapshotId, chunk));
+    for (const row of reservations) claims.push({ ...row, kind: 'reservation' });
+  }
+  return claims;
 }
 
 /** Per-identity DB writes applied in ONE short system context, per §3.7 — always AFTER every storage call for this identity has already returned. */
@@ -2184,15 +2827,41 @@ export const __backupGcTestHooks: {
  * carries results across the orgs sharing one physical identity in a run.
  */
 async function resolveErasureFencedReferences(
-  identity: { provider: string; providerConfig: unknown },
+  storage: RootedStorage,
   physicalKey: string,
   fencedSnapshotIds: Iterable<string>,
   groups: Map<string, BackupGcSnapshotSummary>,
   cache: Map<string, Set<string> | 'unresolved'>,
   nowMs: number,
+  // #7081: the root each fenced id's targets record (NULL = legacy, see
+  // erasureTargetKeyRoot). A fenced manifest is read only under its own
+  // root; one with an unreadable or ambiguous root stays unresolved.
+  fenceRoots: ReadonlyMap<string, ReadonlyArray<{ keyLayout: unknown; keyPrefix: unknown }>>,
 ): Promise<{ liveKeys: Set<string>; unresolved: string[] }> {
   const fencedIds = [...new Set(fencedSnapshotIds)];
-  const pending = fencedIds.filter((id) => groups.get(id)?.manifestItem && !cache.has(id));
+  const listed = fencedIds.filter((id) => groups.get(id)?.manifestItem && !cache.has(id));
+  const pending: string[] = [];
+  for (const snapshotId of listed) {
+    // A fenced id with no root entry was never fenced by these rows: unresolved.
+    const targetRoots = (fenceRoots.get(snapshotId) ?? []).map(erasureTargetKeyRoot);
+    const rootIds = new Set(targetRoots.map((r) => (r ? keyRootId(r) : null)));
+    if (rootIds.has(null) || rootIds.size !== 1) {
+      const message =
+        `[BackupGC] identity ${physicalKey}: erasure-fenced snapshot ${snapshotId} has no single readable key root ` +
+        'on its fence; its own prefix stays protected, retired/orphan reclamation on this identity is deferred.';
+      console.error(message);
+      captureException(new Error(message));
+      cache.set(snapshotId, 'unresolved');
+      continue;
+    }
+    // Fenced under another root: the group listed here is not that
+    // snapshot's prefix (it stays protected as foreign); nothing to read.
+    if (!rootIds.has(keyRootId(storage.root))) {
+      cache.set(snapshotId, new Set());
+      continue;
+    }
+    pending.push(snapshotId);
+  }
   if (pending.length > 0) {
     const stored = await withSystemDbAccessContext(() => loadFenceRefs(physicalKey, pending));
     for (const snapshotId of pending) {
@@ -2205,7 +2874,9 @@ async function resolveErasureFencedReferences(
         cache.set(snapshotId, 'unresolved');
         continue;
       }
-      const marked = await markLiveBackupObjects(identity, [snapshotId]);
+      // No origin guard: an erased org's snapshot is never restored again,
+      // so its references only need protecting under its own root.
+      const marked = await markLiveBackupObjects(storage, [snapshotId]);
       if (marked === null) {
         const attempts = await withSystemDbAccessContext(() =>
           recordFenceRefsUnreadable(physicalKey, snapshotId, 'manifest fetch/parse failed', nowMs));
@@ -2235,6 +2906,53 @@ async function resolveErasureFencedReferences(
 }
 
 /**
+ * Rule 10: an org's unit runs under a root when the org has a row recorded
+ * under it on this identity, or its destination writes new snapshots there
+ * (the mint root: `<prefix>` for an S3 destination with a valid prefix, the
+ * legacy root otherwise). An org with an unprefixed destination therefore
+ * always runs under the legacy root; an org whose destination has a prefix
+ * runs under the legacy root only while it still has rows recorded there, so
+ * a prefix-scoped credential never lists the bucket root on its account.
+ */
+function orgRunsUnderRoot(
+  identity: BackupGcStorageIdentity,
+  root: SnapshotKeyRoot,
+  keyRoots: Pick<IdentityKeyRoots, 'orgIdsByRootId'>,
+): boolean {
+  const rootId = keyRootId(root);
+  if (keyRoots.orgIdsByRootId.get(rootId)?.has(identity.orgId)) return true;
+  const writes = resolveMintKeyRoot(identity.provider, asRecord(identity.providerConfig));
+  return writes.ok && keyRootId(writes.root) === rootId;
+}
+
+/** Key of `listedIdsByIdentityKey`: one physical identity's listing of one key root. */
+function listedIdsKey(identityKey: string, root: SnapshotKeyRoot): string {
+  return `${identityKey}::${keyRootId(root)}`;
+}
+
+/** Key of `listedIdsByIdentityKey` for a local destination: its own directory's listing of one key root. */
+function localListedIdsKey(orgId: string, configId: string, root: SnapshotKeyRoot): string {
+  return `local\u0000${orgId}\u0000${configId}::${keyRootId(root)}`;
+}
+
+/**
+ * Fenced recovery-media keys are physical; the live set is logical. Each key
+ * is kept as is and, when it lies under this root, also in its logical form.
+ * (Recovery media never lives under `snapshots/`, so today neither form can
+ * match a listed key; this keeps the fence exact if that ever changes.)
+ */
+function fencedObjectKeysUnderRoot(objectKeys: Iterable<string>, root: SnapshotKeyRoot): string[] {
+  const out: string[] = [];
+  for (const key of objectKeys) {
+    out.push(key);
+    if (root.layout === 'legacy_flat') continue;
+    const logical = logicalKeyFrom(root, key);
+    if (logical !== null) out.push(logical);
+  }
+  return out;
+}
+
+/**
  * Mark-and-sweep GC over every backup storage identity (provider + endpoint +
  * bucket, grouped across backupConfigs rows). Per-identity failure isolation:
  * one bad/unreachable identity never blocks GC for the others. Bounded total
@@ -2250,7 +2968,7 @@ async function resolveErasureFencedReferences(
  * Name and signature deliberately unchanged from pre-D18 — W01's
  * backupWorker.ts call site depends on this exact export.
  */
-export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> {
+export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions = {}): Promise<BackupGcResult> {
   const nowMs = Date.now();
   const graceMs = resolveBackupGcGraceMs();
   const orphanWindowMs = Math.max(resolveBackupOrphanManifestMaxAgeMs(), resolveBackupBaseLeaseMs() + graceMs);
@@ -2320,10 +3038,10 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
           // index instead of scanning every snapshot row each run.
           .where(and(
             sql`${backupSnapshots.keyLayout} <> 'legacy_flat'`,
-            notInArray(backupSnapshots.keyLayout, [...BACKUP_KEY_LAYOUTS]),
+            notInArray(backupSnapshots.keyLayout, [...GC_SUPPORTED_KEY_LAYOUTS]),
           ));
         for (const row of unsupportedLayoutRows) {
-          if (isSupportedKeyLayout(row.keyLayout)) continue;
+          if (isGcSupportedKeyLayout(row.keyLayout)) continue;
           if (row.storageIdentity !== null) layoutBlockedIdentityKeys.add(row.storageIdentity);
           const configKey = row.configId ? identityKeyByConfigId.get(row.configId) : undefined;
           if (configKey) layoutBlockedIdentityKeys.add(configKey);
@@ -2357,6 +3075,8 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
     return {
       deleted: 0, skippedIdentities: identities.size, blockedIdentities: 0,
       retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities,
+      // Nothing was visited: keep the caller's place for the next run.
+      ...(options.resumeCursor ? { resumeCursor: options.resumeCursor } : {}),
     };
   }
 
@@ -2385,45 +3105,9 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
   // bucket/directory may still hold objects a stale identity string's rows
   // still reference", so that identity is forced into the deferred
   // (rooted-prefix-rule-only) path instead of reclaiming anything unrooted.
-  //
-  // Review round 2 (HOLD): a STALE `local` key whose root fs.realpath cannot
-  // resolve is split by errno. ENOENT is the routine, expected case — the
-  // old directory is simply gone, so there is no physical directory left for
-  // any current identity to alias; its lexical signature is still added
-  // (harmless: it can only ever match a lexically-identical current key,
-  // which normalizeStorageIdentity would already have merged). ANY OTHER
-  // errno (EACCES, ELOOP, EMFILE, an NFS hiccup, …) means the stale root may
-  // well still exist and we simply could not look — the alias cannot be
-  // ruled out against ANY current local identity, so every local identity
-  // is deferred for this run and the failure is escalated.
-  //
-  // The same reasoning applies to a CURRENT local root that fails with a
-  // non-ENOENT errno (review round 2 code-reviewer finding): its coarse
-  // signature degrades to the lexical path while a symlink-aliased sibling
-  // config's resolves to the real directory, so the two no longer collide
-  // in detectSuspiciousStorageIdentityCollisions and the HEALTHY sibling
-  // would run the full algorithm over the shared physical directory.
-  // Deferring only the failing identity is therefore not enough — every
-  // local identity is deferred for the run. ENOENT on a current root is
-  // exempt from the broadcast: a path that resolves to no inode cannot be
-  // the same inode as any sibling's, so only that identity is deferred.
   const unreachableCoarseSignatures = new Set<string>();
-  const unresolvedLocalKeys: string[] = []; // non-ENOENT failures, stale AND current
   for (const staleKey of unreachableIdentityKeys) {
-    const coarse = await coarseStorageSignatureFromKey(staleKey);
-    unreachableCoarseSignatures.add(coarse.signature);
-    if (coarse.unresolved && coarse.unresolved.code !== 'ENOENT') {
-      unresolvedLocalKeys.push(staleKey);
-      const message =
-        `[BackupGC] stale/unreachable identity ${staleKey}: fs.realpath failed with ${coarse.unresolved.code} ` +
-        `(${coarse.unresolved.message}) — cannot rule out that a current local identity aliases this directory; ` +
-        `deferring reclamation for EVERY local identity this run (fail-closed).`;
-      console.error(message);
-      captureException(new Error(message));
-    }
-  }
-  for (const [key, coarse] of coarseByKey) {
-    if (coarse.unresolved && coarse.unresolved.code !== 'ENOENT') unresolvedLocalKeys.push(key);
+    unreachableCoarseSignatures.add((await coarseStorageSignatureFromKey(staleKey)).signature);
   }
 
   // Snapshot id reservations, across EVERY organization: an id still being
@@ -2431,8 +3115,12 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
   // never a candidate on any identity, whoever's storage it sits in. Loaded
   // system-scoped — RLS visibility must not decide what is protected.
   const reservationState = await withSystemDbAccessContext(() => loadReservationGcState(nowMs, orphanWindowMs));
-  // Snapshot ids present in each identity's fresh (pre-sweep) listing, for
-  // confirming an abandoned prefix is gone before its reservation is deleted.
+  // Snapshot ids present in each identity's fresh (pre-sweep) listing of
+  // each key root (listedIdsKey), for confirming an abandoned prefix is gone
+  // before its reservation is deleted.
+  // A local destination's listing is keyed by its own organization and
+  // configuration (localListedIdsKey): its directory is the only place its
+  // reservations' prefixes can be.
   const listedIdsByIdentityKey = new Map<string, Set<string>>();
 
   let deleted = 0;
@@ -2442,6 +3130,8 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
   let orphansSwept = 0;
   let deferredIdentities = 0;
   let deletesRemaining = resolveBackupGcMaxDeletesPerRun();
+  // #7081 rule 3: ids protected because a row records them under another root.
+  let crossRootProtected = 0;
 
   // Group the (identity, org) units of work back by their shared PHYSICAL
   // key. An MSP routinely points every one of its orgs' configs at one
@@ -2451,18 +3141,47 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
   // incident). Insertion order is preserved (Map iteration order = first-
   // seen order from `identities`), so run behavior/ordering is otherwise
   // unchanged from a single flat loop.
+  // A local destination is listed from its own directory only (see
+  // isPerConfigurationStorage), so it is never grouped with another unit.
   const identityGroupsByKey = new Map<string, BackupGcStorageIdentity[]>();
   for (const identity of identities.values()) {
-    const group = identityGroupsByKey.get(identity.key);
+    const groupKey = isPerConfigurationStorage(identity.provider)
+      ? `${identityOrgMapKey(identity.key, identity.orgId)}\u0000${identity.configIds[0]}`
+      : identity.key;
+    const group = identityGroupsByKey.get(groupKey);
     if (group) group.push(identity);
-    else identityGroupsByKey.set(identity.key, [identity]);
+    else identityGroupsByKey.set(groupKey, [identity]);
   }
 
-  for (const [physicalKey, orgIdentities] of identityGroupsByKey) {
+  // #12061: start at the resume cursor (if it still names a unit) and wrap
+  // around, so a run that stops early hands the rest to the next run instead
+  // of revisiting the same first units every time.
+  const groupEntries = [...identityGroupsByKey.entries()];
+  const resumeIndex = options.resumeCursor
+    ? groupEntries.findIndex(([groupKey]) => backupGcResumeCursorFor(groupKey) === options.resumeCursor)
+    : -1;
+  const groupsInRunOrder = resumeIndex > 0
+    ? [...groupEntries.slice(resumeIndex), ...groupEntries.slice(0, resumeIndex)]
+    : groupEntries;
+  let resumeCursor: string | undefined;
+  let groupsStarted = 0;
+
+  for (const [groupKey, orgIdentities] of groupsInRunOrder) {
+    const physicalKey = orgIdentities[0]!.key;
     if (deletesRemaining <= 0) {
       console.log('[BackupGC] Deletion cap reached for this run — stopping cleanly; remaining identities resume next run');
+      resumeCursor = backupGcResumeCursorFor(groupKey);
       break;
     }
+    if (groupsStarted > 0 && options.deadlineMs !== undefined && Date.now() >= options.deadlineMs) {
+      console.log(
+        `[BackupGC] Time budget spent after ${groupsStarted} of ${groupsInRunOrder.length} storage identities — ` +
+        'stopping cleanly; the next run resumes at the next identity',
+      );
+      resumeCursor = backupGcResumeCursorFor(groupKey);
+      break;
+    }
+    groupsStarted++;
 
     if (suspiciousIdentityKeys.has(physicalKey)) {
       skippedIdentities += orgIdentities.length;
@@ -2498,214 +3217,428 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
     // Review round 1 (CRITICAL): defer, don't reclaim, on an identity that
     // coarsely aliases a STALE (unreachable) identity — see the comment on
     // unreachableCoarseSignatures above.
-    const identityCoarse = coarseByKey.get(physicalKey) ?? { signature: physicalKey, unresolved: null };
+    const identityCoarse = coarseByKey.get(physicalKey) ?? { signature: physicalKey };
     const aliasDeferred = unreachableCoarseSignatures.has(identityCoarse.signature);
 
-    // Review round 2 (HOLD): a CURRENT local root fs.realpath cannot resolve
-    // is deferred for the run on ANY errno, ENOENT included. Non-ENOENT
-    // (EACCES / ELOOP / EMFILE / …) is the case the HOLD was about: the
-    // alias guard would otherwise silently degrade to the lexical comparison
-    // and two `local` configs on one physical directory could sweep each
-    // other's objects — that is logged with key + errno and escalated.
-    // ENOENT is deferred too, deliberately, but NOT escalated: a current
-    // config whose root does not exist is either brand-new with nothing
-    // written yet (deferring costs nothing — there is nothing to reclaim)
-    // or sitting on a missing/unmounted volume (deferring is exactly right —
-    // a listing of the mount point would be empty and must not be trusted).
-    // Either way there is no legitimate reclamation to lose by deferring.
-    const realpathDeferred = identityCoarse.unresolved !== null
-      || (representative.provider === 'local' && unresolvedLocalKeys.length > 0);
-
-    // ONE streamed listing pass for this physical key, reused below by
-    // every org sharing it — see listStorageIdentityGroups().
-    let groups: Map<string, BackupGcSnapshotSummary>;
+    // #7081 — KEY ROOTS. A storage identity holds one `snapshots/` tree per
+    // key root: `snapshots/` for the legacy root and `<P>/snapshots/` for each
+    // prefixed root (disjoint by construction, I3). The sweep runs once per
+    // (identity, root, org) unit, under these rules:
+    //  1. Each root is listed once per physical identity, through a storage
+    //     view that maps every listed key back to its LOGICAL key
+    //     (backupRootedStorage.ts); a key that does not map back aborts that
+    //     root. Summaries, marking and every age rule then run on logical
+    //     keys exactly as before, and every fetch / delete goes to the root's
+    //     physical keys only.
+    //  2. Retained snapshots, retirements and NULL-identity rows are filtered
+    //     to the unit's root (loadIdentityGcState). Reservations and fences
+    //     protect ids across roots; only their proof of absence (rule 6) and
+    //     manifest reads (rule 8) are per root.
+    //  3. Cross-root protection: an id listed under root R that any row on
+    //     the identity records under another root is never deleted under R;
+    //     it is logged per id and reported once per run.
+    //  4. A row whose recorded root this server cannot read, or a prefixed
+    //     root on a destination other than S3, skips the whole identity
+    //     (`key_root_invalid`), like an unsupported layout.
+    //  5. A reference, in the manifest of a snapshot a row makes restorable,
+    //     into an origin not recorded under the marking root (or with no
+    //     recorded root, under a prefixed root) stops the sweep of the
+    //     identity for the rest of the run (`cross_root_reference`). It is
+    //     detected while marking, so prefixed roots are swept before the
+    //     legacy root: a prefixed run referencing a legacy base is caught
+    //     before the legacy root is touched (units already swept are not
+    //     undone). Row-less manifests (orphans) and erasure-fenced ones are
+    //     not checked: neither can become a restore point with such a chain.
+    //     Chains never span roots (I4, enforced at dispatch and mint) and
+    //     readers refuse such a chain, so this guards against a defect, not a
+    //     supported state.
+    //  6. Absence is proven only by a root's own listing: a retirement's
+    //     swept_at and an abandoned reservation's release are decided only
+    //     from the listing of the root the row records, and only when that
+    //     listing succeeded (`listedIdsByIdentityKey` is keyed per root).
+    //  7. Foreign-owner checks stay bucket-wide: the run-start owner map and
+    //     `foreignOwnedSnapshotIds` cover every root of the physical identity.
+    //  8. Erasure-fenced manifests are read under the root their fence
+    //     records; an unreadable or ambiguous fence root stays unresolved.
+    //  9. The run-wide deletion cap is checked before each unit; the
+    //     failed-delete skip set is per root (the legacy root keeps the
+    //     identity's own set); the helper-version gate is evaluated per unit.
+    //     The coarse alias checks compare identities, which never include a
+    //     prefix, so they are unchanged.
+    // 10. An org's unit runs under a root only when the org has a row
+    //     recorded there or writes there now (orgRunsUnderRoot), and the root
+    //     is listed with such an org's destination, so an org whose
+    //     credentials are scoped to its own prefix never lists or reads
+    //     another org's root. A root no org is in scope for is not listed.
+    // skipped/blocked/deferred counts are per (root, org) unit.
+    let keyRoots: IdentityKeyRoots;
     try {
-      groups = await listStorageIdentityGroups(representative);
+      keyRoots = await listIdentityKeyRoots({
+        storageIdentity: physicalKey,
+        nullIdentityConfigIds: orgIdentities.flatMap((identity) => identity.configIds),
+      });
     } catch (error) {
       skippedIdentities += orgIdentities.length;
       blockedIdentities += orgIdentities.length;
-      console.error(`[BackupGC] Identity ${physicalKey}: listing failed — isolated, other identities proceed:`, error);
+      console.error(`[BackupGC] Identity ${physicalKey}: key roots could not be read — isolated, other identities proceed:`, error);
       captureException(error instanceof Error ? error : new Error(String(error)));
       continue;
     }
+    const prefixedOnNonS3 = representative.provider !== 's3' && keyRoots.roots.some((root) => root.layout !== 'legacy_flat');
+    if (keyRoots.invalid.length > 0 || prefixedOnNonS3) {
+      skippedIdentities += orgIdentities.length;
+      const sample = keyRoots.invalid.slice(0, 5)
+        .map((row) => `${row.source} ${row.snapshotId ?? '(no id)'} [${String(row.keyLayout)}, ${String(row.keyPrefix)}]`)
+        .join(', ');
+      const message =
+        `[BackupGC] identity ${physicalKey}: key_root_invalid — ` +
+        (keyRoots.invalid.length > 0
+          ? `${keyRoots.invalid.length} row(s) record a storage key root this server cannot read (${sample})`
+          : `a prefixed key root is recorded on a ${representative.provider} destination`) +
+        '; sweep skipped for every organization on it (fail-closed).';
+      console.error(message);
+      captureException(new Error(message));
+      continue;
+    }
 
-    for (const identity of orgIdentities) listedIdsByIdentityKey.set(identity.key, new Set(groups.keys()));
-    const fencedRefsCache = new Map<string, Set<string> | 'unresolved'>();
+    const rootsInSweepOrder = [
+      ...keyRoots.roots.filter((root) => root.layout !== 'legacy_flat'),
+      ...keyRoots.roots.filter((root) => root.layout === 'legacy_flat'),
+    ];
+    // Rule 10: the orgs whose units run under each root, in identity order.
+    const unitsByRootId = new Map(rootsInSweepOrder.map((root) => [
+      keyRootId(root),
+      orgIdentities.filter((identity) => orgRunsUnderRoot(identity, root, keyRoots)),
+    ]));
+    const unitsTotal = [...unitsByRootId.values()].reduce((n, units) => n + units.length, 0);
+    let unitsAccounted = 0;
+    let identityStopped = false;
+    let unitsStoppedEarly = false;
 
-    for (const identity of orgIdentities) {
+    for (const root of rootsInSweepOrder) {
+      if (identityStopped) break;
       if (deletesRemaining <= 0) {
         console.log('[BackupGC] Deletion cap reached for this run — stopping cleanly; remaining identities resume next run');
         break;
       }
+      const rootId = keyRootId(root);
+      const rootUnits = unitsByRootId.get(rootId) ?? [];
+      // No org has rows under this root or writes there now: nothing on it
+      // is any unit's to reclaim, so it is not listed at all.
+      if (rootUnits.length === 0) continue;
+      // Listed, and fenced manifests read, with an in-scope org's
+      // destination: an org whose credentials are scoped to its own prefix
+      // never lists another org's root.
+      const rootStorage = gcUnitStorage(rootUnits[0]!, root);
 
+      // ONE streamed listing pass for this physical key and root, reused
+      // below by every org sharing it — see listStorageIdentityGroups().
+      let groups: Map<string, BackupGcSnapshotSummary>;
       try {
-        await __backupGcTestHooks.beforeIdentityState?.(identity);
-        const state = await loadIdentityGcState(identity, nowMs);
-
-        // Erasure fences. Ordering rule: read AFTER every ownership read this
-        // unit relies on (the run-start owner map and loadIdentityGcState just
-        // above). Erasure commits its fences before deleting a single row
-        // (services/backupErasureFence.ts), so a snapshot whose rows this unit
-        // did not see was already fenced when those reads ran — and is
-        // therefore visible here. Anything fenced after this read is caught by
-        // the pre-delete recheck in sweepStorageIdentity.
-        const fences = await withSystemDbAccessContext(() => loadBackupErasureFences(groups.keys()));
-        await __backupGcTestHooks.afterFenceRead?.(identity);
-        // Ids this org still holds a live row for: an id fenced by this org's
-        // OWN (aborted) erasure stays this org's to decide while that row
-        // exists — see fencedIdsForeignTo.
-        const unitOwnedSnapshotIds = new Set([
-          ...state.retainedSnapshotIds,
-          ...state.retiredSnapshotIds.keys(),
-          ...state.nullIdentityRows.map((r) => r.snapshotId),
-        ]);
-        const fencedForeignIds = fencedIdsForeignTo(fences.snapshotSubjects, identity.orgId, unitOwnedSnapshotIds);
-        const fencedRefs = await resolveErasureFencedReferences(
-          representative, physicalKey, fences.snapshotSubjects.keys(), groups, fencedRefsCache, nowMs,
-        );
-        const fenceProtection = {
-          extraLiveKeys: new Set([...fencedRefs.liveKeys, ...fences.objectKeys]),
-          // Re-reads the fences AND, for ids fenced by this org's own
-          // erasure, whether the org still holds a live row NOW — the
-          // unit's loaded state may predate an erasure that has since
-          // deleted it.
-          recheck: (snapshotIds: string[], objectKeys: string[]) => withSystemDbAccessContext(async () => {
-            const fresh = await loadBackupErasureFences(snapshotIds, objectKeys);
-            const ownFenced = [...fresh.snapshotSubjects].filter(([, subjects]) => subjects.has(identity.orgId)).map(([id]) => id);
-            const stillOwned = await loadOrgLiveSnapshotIds(identity.orgId, ownFenced);
-            return {
-              snapshotIds: fencedIdsForeignTo(fresh.snapshotSubjects, identity.orgId, stillOwned),
-              objectKeys: fresh.objectKeys,
-            };
-          }),
-        };
-        const fenceRefsDeferred = fencedRefs.unresolved.length > 0;
-        if (fenceRefsDeferred) {
+        groups = await listStorageIdentityGroups(rootStorage);
+      } catch (error) {
+        skippedIdentities += rootUnits.length;
+        unitsAccounted += rootUnits.length;
+        // Not provisioned for API-side access (no BACKUP_LOCAL_ROOT, or no
+        // directory for this destination): skipped, nothing read or deleted.
+        // A directory that exists but cannot be used (a link, not a
+        // directory, not accessible) is a fault and is reported below.
+        const unavailable = apiLocalBackupUnavailableReason(error);
+        if (unavailable === 'not_configured' || unavailable === 'missing') {
           console.warn(
-            `[BackupGC] identity ${identity.key}: reclamation deferred — ${fencedRefs.unresolved.length} erasure-fenced ` +
-            `manifest(s) not yet readable (${fencedRefs.unresolved.slice(0, 10).join(', ')})`,
+            `[BackupGC] Identity ${rootStorage.label}: skipped — ` +
+            (unavailable === 'not_configured'
+              ? 'API-side local storage is not configured (BACKUP_LOCAL_ROOT)'
+              : 'no API-side local storage directory for this destination'),
           );
+          continue;
         }
-        const identityDeferred = state.legacyHelper.deferred || aliasDeferred || realpathDeferred || fenceRefsDeferred;
-        if (identityDeferred) deferredIdentities++; // counted once per identity regardless of how many reasons apply
-        if (state.legacyHelper.deferred) {
-          console.warn(`[BackupGC] identity ${identity.key}: reclamation deferred (legacy helper ${state.legacyHelper.deviceId} ${state.legacyHelper.version})`);
+        blockedIdentities += rootUnits.length;
+        console.error(`[BackupGC] Identity ${rootStorage.label}: listing failed — isolated, other identities proceed:`, error);
+        captureException(error instanceof Error ? error : new Error(String(error)));
+        continue;
+      }
+
+      listedIdsByIdentityKey.set(
+        isPerConfigurationStorage(representative.provider)
+          ? localListedIdsKey(rootUnits[0]!.orgId, rootUnits[0]!.configIds[0]!, root)
+          : listedIdsKey(physicalKey, root),
+        new Set(groups.keys()),
+      );
+      const fencedRefsCache = new Map<string, Set<string> | 'unresolved'>();
+      const originGuard = originGuardFor(root, keyRoots);
+
+      // Rule 3: listed here, recorded under another root.
+      const crossRootIds = new Set<string>();
+      for (const snapshotId of groups.keys()) {
+        const otherRoots = [...(keyRoots.rootIdsBySnapshotId.get(snapshotId) ?? [])].filter((id) => id !== rootId);
+        if (otherRoots.length === 0) continue;
+        crossRootIds.add(snapshotId);
+        console.warn(
+          `[BackupGC] identity ${physicalKey} root ${rootId}: snapshot ${snapshotId} is recorded under root ` +
+          `${otherRoots.join(', ')} — protected`,
+        );
+      }
+      crossRootProtected += crossRootIds.size;
+
+      for (const identity of rootUnits) {
+        if (deletesRemaining <= 0) {
+          console.log('[BackupGC] Deletion cap reached for this run — stopping cleanly; remaining identities resume next run');
+          break;
         }
-        if (aliasDeferred) {
-          // Review round 2 follow-up 4: escalate like suspiciousIdentityKeys —
-          // this is the same "identity variant needs operator investigation"
-          // class, and it will otherwise silently defer forever.
-          const message =
-            `[BackupGC] identity ${identity.key}: reclamation deferred — coarsely aliases a stale/unreachable ` +
-            `identity (${identityCoarse.signature}); a config edit may have changed the identity string while ` +
-            `still pointing at the same physical bucket/directory. Investigate before reclamation resumes.`;
-          console.warn(message);
-          captureException(new Error(message));
-        }
-        if (identityCoarse.unresolved) {
-          const { code, message: cause } = identityCoarse.unresolved;
-          if (code === 'ENOENT') {
+        unitsAccounted++;
+        const unit = gcUnitStorage(identity, root);
+
+        try {
+          await __backupGcTestHooks.beforeIdentityState?.(identity);
+          const state = await loadIdentityGcState(identity, nowMs, root);
+
+          // Erasure fences. Ordering rule: read AFTER every ownership read this
+          // unit relies on (the run-start owner map and loadIdentityGcState just
+          // above). Erasure commits its fences before deleting a single row
+          // (services/backupErasureFence.ts), so a snapshot whose rows this unit
+          // did not see was already fenced when those reads ran — and is
+          // therefore visible here. Anything fenced after this read is caught by
+          // the pre-delete recheck in sweepStorageIdentity.
+          const fences = await withSystemDbAccessContext(() => loadBackupErasureFences(groups.keys()));
+          await __backupGcTestHooks.afterFenceRead?.(identity);
+          // Ids this org still holds a live row for: an id fenced by this org's
+          // OWN (aborted) erasure stays this org's to decide while that row
+          // exists — see fencedIdsForeignTo.
+          const unitOwnedSnapshotIds = new Set([
+            ...state.retainedSnapshotIds,
+            ...state.retiredSnapshotIds.keys(),
+            ...state.nullIdentityRows.map((r) => r.snapshotId),
+          ]);
+          const fencedForeignIds = fencedIdsForeignTo(fences.snapshotSubjects, identity.orgId, unitOwnedSnapshotIds);
+          const fencedRefs = await resolveErasureFencedReferences(
+            rootStorage, physicalKey, fences.snapshotSubjects.keys(), groups, fencedRefsCache, nowMs,
+            fences.snapshotRoots,
+          );
+          const fenceProtection = {
+            extraLiveKeys: new Set([...fencedRefs.liveKeys, ...fencedObjectKeysUnderRoot(fences.objectKeys, root)]),
+            // Re-reads the fences AND, for ids fenced by this org's own
+            // erasure, whether the org still holds a live row NOW — the
+            // unit's loaded state may predate an erasure that has since
+            // deleted it. Fenced object keys are physical: candidates are
+            // checked under both spellings.
+            recheck: (snapshotIds: string[], objectKeys: string[]) => withSystemDbAccessContext(async () => {
+              const logicalOf = new Map(objectKeys.map((key) => [physicalKeyFor(root, key), key]));
+              const fresh = await loadBackupErasureFences(snapshotIds, [...new Set([...objectKeys, ...logicalOf.keys()])]);
+              const ownFenced = [...fresh.snapshotSubjects].filter(([, subjects]) => subjects.has(identity.orgId)).map(([id]) => id);
+              const stillOwned = await loadOrgLiveSnapshotIds(identity.orgId, ownFenced);
+              const fencedKeys = new Set<string>();
+              for (const key of fresh.objectKeys) {
+                fencedKeys.add(key);
+                const logical = logicalOf.get(key);
+                if (logical !== undefined) fencedKeys.add(logical);
+              }
+              return {
+                snapshotIds: fencedIdsForeignTo(fresh.snapshotSubjects, identity.orgId, stillOwned),
+                objectKeys: fencedKeys,
+              };
+            }),
+          };
+          const fenceRefsDeferred = fencedRefs.unresolved.length > 0;
+          if (fenceRefsDeferred) {
             console.warn(
-              `[BackupGC] identity ${identity.key}: reclamation deferred — local root does not exist (fs.realpath ENOENT: ` +
-              `${cause}). Expected for a fresh config with no backups yet; if backups DO exist here, the volume is not mounted.`,
+              `[BackupGC] identity ${unit.label}: reclamation deferred — ${fencedRefs.unresolved.length} erasure-fenced ` +
+              `manifest(s) not yet readable (${fencedRefs.unresolved.slice(0, 10).join(', ')})`,
             );
-          } else {
+          }
+          const identityDeferred = state.legacyHelper.deferred || aliasDeferred || fenceRefsDeferred;
+          if (identityDeferred) deferredIdentities++; // counted once per unit regardless of how many reasons apply
+          if (state.legacyHelper.deferred) {
+            console.warn(`[BackupGC] identity ${unit.label}: reclamation deferred (legacy helper ${state.legacyHelper.deviceId} ${state.legacyHelper.version})`);
+          }
+          if (aliasDeferred) {
+            // Review round 2 follow-up 4: escalate like suspiciousIdentityKeys —
+            // this is the same "identity variant needs operator investigation"
+            // class, and it will otherwise silently defer forever.
             const message =
-              `[BackupGC] identity ${identity.key}: reclamation deferred — fs.realpath failed with ${code} (${cause}); ` +
-              `cannot verify this local root is not a symlink/bind-mount alias of another identity, so every local ` +
-              `identity is deferred this run (fail-closed).`;
-            console.error(message);
+              `[BackupGC] identity ${unit.label}: reclamation deferred — coarsely aliases a stale/unreachable ` +
+              `identity (${identityCoarse.signature}); a config edit may have changed the identity string while ` +
+              `still pointing at the same physical bucket/directory. Investigate before reclamation resumes.`;
+            console.warn(message);
             captureException(new Error(message));
           }
-        } else if (realpathDeferred) {
-          console.warn(
-            `[BackupGC] identity ${identity.key}: reclamation deferred — another local identity's root could not be ` +
-            `resolved this run (${unresolvedLocalKeys.join(', ')}), so a symlink/bind-mount alias with this one ` +
-            `cannot be ruled out; see the error logged for that identity.`,
+
+          // A local unit's directory may be a mount of storage another
+          // destination also uses. Every listed id that some record names and
+          // that is not this configuration's own is left alone; a listed
+          // manifest of any recorded snapshot is marked so its references
+          // stay. Own rows recorded under another identity string are roots
+          // only when their manifest is in this directory (otherwise left
+          // alone); own rows under this identity must be here, as before.
+          //
+          // Another destination's live snapshot outranks this destination's
+          // own retirement of the same id: the prefix is kept and the
+          // retirement stays open (it is not confirmed swept this run).
+          let unitRetainedSnapshotIds = state.retainedSnapshotIds;
+          let unitRetiredSnapshotIds = state.retiredSnapshotIds;
+          const otherDestinationIds = new Set<string>();
+          if (isPerConfigurationStorage(identity.provider)) {
+            const unitConfigId = identity.configIds[0]!;
+            const ownLiveIds = new Set([
+              ...state.retainedSnapshotIds,
+              ...state.nullIdentityRows.map((r) => r.snapshotId),
+            ]);
+            const claims = await withSystemDbAccessContext(() => loadListedSnapshotClaims([...groups.keys()]));
+            const listedRecordedRoots = new Set<string>();
+            const heldRetirements = new Set<string>();
+            for (const claim of claims) {
+              const own = claim.orgId === identity.orgId && claim.configId === unitConfigId;
+              if (own || ownLiveIds.has(claim.snapshotId)) continue;
+              const ownRetired = state.retiredSnapshotIds.has(claim.snapshotId);
+              // Another destination's retirement or reservation of an id this
+              // destination retired: both want it gone, so this one proceeds.
+              if (ownRetired && claim.kind !== 'snapshot') continue;
+              otherDestinationIds.add(claim.snapshotId);
+              if (ownRetired) heldRetirements.add(claim.snapshotId);
+              if (claim.kind === 'snapshot' && groups.get(claim.snapshotId)?.manifestItem) listedRecordedRoots.add(claim.snapshotId);
+            }
+            if (heldRetirements.size > 0) {
+              unitRetiredSnapshotIds = new Map([...state.retiredSnapshotIds].filter(([snapshotId]) => !heldRetirements.has(snapshotId)));
+              console.warn(
+                `[BackupGC] identity ${unit.label}: ${heldRetirements.size} retired snapshot(s) kept — another destination ` +
+                `still records them as live (${[...heldRetirements].slice(0, 10).join(', ')})`,
+              );
+            }
+            const elsewhere = new Set(state.retainedElsewhereIds);
+            for (const snapshotId of elsewhere) {
+              if (!groups.get(snapshotId)?.manifestItem) otherDestinationIds.add(snapshotId);
+            }
+            unitRetainedSnapshotIds = [
+              ...state.retainedSnapshotIds.filter((snapshotId) => !elsewhere.has(snapshotId) || groups.get(snapshotId)?.manifestItem),
+              ...listedRecordedRoots,
+            ];
+          }
+
+          const owners = snapshotOwnersByIdentityKey.get(identity.key);
+          const foreignOwnedSnapshotIds: ReadonlySet<string> = new Set([
+            ...(owners
+              ? [...owners].filter(([, ownerOrgId]) => ownerOrgId !== identity.orgId).map(([snapshotId]) => snapshotId)
+              : []),
+            // Reserved / sealing / recently abandoned ids: skipped entirely,
+            // exactly like another org's snapshot.
+            ...reservationState.protectedIds,
+            // Prefixes of an erased org: owned forever by the erasure record,
+            // never this org's to reclaim (unless it is this org's own, still
+            // live — see fencedIdsForeignTo).
+            ...fencedForeignIds,
+            // Rule 3: recorded under another key root.
+            ...crossRootIds,
+            // Local: recorded by another destination (or own rows whose
+            // manifest is not in this directory).
+            ...otherDestinationIds,
+          ]);
+
+          const identityResult = await sweepStorageIdentity(
+            unit, groups, unitRetainedSnapshotIds, state.nullIdentityRows, unitRetiredSnapshotIds,
+            foreignOwnedSnapshotIds,
+            nowMs, deletesRemaining, graceMs, orphanWindowMs, manifestlessWindowMs,
+            identityDeferred,
+            fenceProtection,
+            originGuard,
           );
-        }
 
-        const owners = snapshotOwnersByIdentityKey.get(identity.key);
-        const foreignOwnedSnapshotIds: ReadonlySet<string> = new Set([
-          ...(owners
-            ? [...owners].filter(([, ownerOrgId]) => ownerOrgId !== identity.orgId).map(([snapshotId]) => snapshotId)
-            : []),
-          // Reserved / sealing / recently abandoned ids: skipped entirely,
-          // exactly like another org's snapshot.
-          ...reservationState.protectedIds,
-          // Prefixes of an erased org: owned forever by the erasure record,
-          // never this org's to reclaim (unless it is this org's own, still
-          // live — see fencedIdsForeignTo).
-          ...fencedForeignIds,
-        ]);
+          if (identityResult.unresolvedNullIdentityCount > 0) {
+            console.warn(
+              `[BackupGC] identity ${unit.label}: deferred — ${identityResult.unresolvedNullIdentityCount} unresolved ` +
+              `row(s) (snapshot ids: ${identityResult.unresolvedSnapshotIds.join(', ')})`,
+            );
+            if (!identityDeferred) deferredIdentities++; // avoid double-counting one identity across all deferral reasons
+          }
 
-        const identityResult = await sweepStorageIdentity(
-          identity, groups, state.retainedSnapshotIds, state.nullIdentityRows, state.retiredSnapshotIds,
-          foreignOwnedSnapshotIds,
-          nowMs, deletesRemaining, graceMs, orphanWindowMs, manifestlessWindowMs,
-          identityDeferred,
-          fenceProtection,
-        );
+          deleted += identityResult.deleted;
+          retiredSwept += identityResult.retiredSweptIds.length;
+          orphansSwept += identityResult.orphansSwept;
+          deletesRemaining -= identityResult.deletesUsed;
 
-        if (identityResult.unresolvedNullIdentityCount > 0) {
-          console.warn(
-            `[BackupGC] identity ${identity.key}: deferred — ${identityResult.unresolvedNullIdentityCount} unresolved ` +
-            `row(s) (snapshot ids: ${identityResult.unresolvedSnapshotIds.join(', ')})`,
-          );
-          if (!identityDeferred) deferredIdentities++; // avoid double-counting one identity across all deferral reasons
-        }
+          await applyIdentityGcWriteBacks(identity, {
+            retiredSweptIds: identityResult.retiredSweptIds,
+            selfHealRowIds: identityResult.selfHealRowIds,
+          });
 
-        deleted += identityResult.deleted;
-        retiredSwept += identityResult.retiredSweptIds.length;
-        orphansSwept += identityResult.orphansSwept;
-        deletesRemaining -= identityResult.deletesUsed;
+          if (identityResult.deleted > 0) {
+            console.log(`[BackupGC] Identity ${unit.label}: deleted ${identityResult.deleted} object(s)`);
+          } else {
+            console.debug(`[BackupGC] Identity ${unit.label}: 0 objects deleted`);
+          }
 
-        await applyIdentityGcWriteBacks(identity, {
-          retiredSweptIds: identityResult.retiredSweptIds,
-          selfHealRowIds: identityResult.selfHealRowIds,
-        });
-
-        if (identityResult.deleted > 0) {
-          console.log(`[BackupGC] Identity ${identity.key}: deleted ${identityResult.deleted} object(s)`);
-        } else {
-          console.debug(`[BackupGC] Identity ${identity.key}: 0 objects deleted`);
-        }
-
-        // #6834: a per-group re-list failed mid-sweep. The sweep already
-        // stopped at that group; its deletions, cap usage and write-backs
-        // above are accurate, so they are kept — but the identity is reported
-        // exactly like any other failed sweep (the catch below).
-        if (identityResult.relistFailure) {
-          const failure = identityResult.relistFailure;
+          // #6834: a per-group re-list failed mid-sweep. The sweep already
+          // stopped at that group; its deletions, cap usage and write-backs
+          // above are accurate, so they are kept — but the identity is reported
+          // exactly like any other failed sweep (the catch below).
+          if (identityResult.relistFailure) {
+            const failure = identityResult.relistFailure;
+            skippedIdentities++;
+            blockedIdentities++;
+            console.error(
+              `[BackupGC] Identity ${unit.label}: sweep stopped — ${failure.message}; later snapshot prefixes were not swept this run:`,
+              failure.cause,
+            );
+            captureException(failure);
+          }
+        } catch (error) {
+          // A sweep abort here is a fail-closed failure path — an unfetchable
+          // or unparseable manifest, or a delete/other sweep error (a failed
+          // per-snapshot re-list is reported above, not thrown; a failed ROOT
+          // listing is caught once per physical key and root, above this
+          // inner loop). Count it as BOTH skipped (broad "not swept" total)
+          // and blocked (the distinct signal that unreclaimed storage, which
+          // will not clear on its own, may be accumulating for this identity).
           skippedIdentities++;
           blockedIdentities++;
-          console.error(
-            `[BackupGC] Identity ${identity.key}: sweep stopped — ${failure.message}; later snapshot prefixes were not swept this run:`,
-            failure.cause,
-          );
-          captureException(failure);
+          if (error instanceof BackupGcCrossRootReferenceError) {
+            // Rule 5: nothing more on this identity this run.
+            identityStopped = true;
+            unitsStoppedEarly = true;
+            const message =
+              `[BackupGC] identity ${physicalKey}: ${error.message}. Sweep stopped for this identity for the rest of ` +
+              `the run (fail-closed). A backup chain never spans key roots, so this is a defect to investigate before ` +
+              `storage here is reclaimed again.`;
+            console.error(message);
+            captureException(new Error(message));
+            break;
+          }
+          console.error(`[BackupGC] Identity ${unit.label}: sweep failed — isolated, other identities proceed:`, error);
+          captureException(error instanceof Error ? error : new Error(String(error)));
         }
-      } catch (error) {
-        // A sweep abort here is a fail-closed failure path — an unfetchable
-        // or unparseable manifest, or a delete/other sweep error (a failed
-        // per-snapshot re-list is reported above, not thrown; a failed ROOT
-        // listing is caught once per physical key, above this inner loop).
-        // Count it as BOTH skipped (broad "not swept" total) and blocked
-        // (the distinct signal that unreclaimed storage, which will not
-        // clear on its own, may be accumulating for this identity).
-        skippedIdentities++;
-        blockedIdentities++;
-        console.error(`[BackupGC] Identity ${identity.key}: sweep failed — isolated, other identities proceed:`, error);
-        captureException(error instanceof Error ? error : new Error(String(error)));
       }
     }
+    // Units the stop above left unswept: reported like the failed unit.
+    if (unitsStoppedEarly) {
+      skippedIdentities += unitsTotal - unitsAccounted;
+      blockedIdentities += unitsTotal - unitsAccounted;
+    }
+  }
+
+  if (crossRootProtected > 0) {
+    // Constant text so repeat runs group as one issue; the count and ids are
+    // in the log.
+    const message =
+      '[BackupGC] snapshot id(s) listed under one storage key root are recorded under another key root — ' +
+      'protected, not swept (see the per-id warnings in the log).';
+    console.error(`${message} Count this run: ${crossRootProtected}.`);
+    captureException(new Error(message));
   }
 
   // Abandoned ids past the orphan window whose prefix this run's listing no
   // longer shows (the previous run reclaimed it): the reservation goes, the
   // id is tombstoned. Re-checked at delete time.
+  // #7081 rule 6: only the listing of the root the reservation records
+  // proves its prefix gone; an unreadable root never does. A local
+  // reservation is proved gone only by its own destination's directory, so
+  // one without a configuration is never released here.
   const reclaimable = reservationState.reclaimable
-    .filter((r) => listedIdsByIdentityKey.get(r.storageIdentity)?.has(r.snapshotId) === false)
+    .filter((r) => {
+      if (r.root === null) return false;
+      const local = r.storageIdentity.startsWith('local::');
+      if (local && !r.configId) return false;
+      const key = local ? localListedIdsKey(r.orgId, r.configId!, r.root) : listedIdsKey(r.storageIdentity, r.root);
+      return listedIdsByIdentityKey.get(key)?.has(r.snapshotId) === false;
+    })
     .map((r) => r.snapshotId);
   if (reclaimable.length > 0) {
     try {
@@ -2723,5 +3656,8 @@ export async function sweepUnreferencedBackupObjects(): Promise<BackupGcResult> 
     `${unreachableIdentities} unreachable` + (blockedIdentities > 0 ? ` (${blockedIdentities} blocked — sweep failed fail-closed: manifest fetch/parse, listing, or delete; see errors above)` : ''),
   );
 
-  return { deleted, skippedIdentities, blockedIdentities, retiredSwept, orphansSwept, deferredIdentities, unreachableIdentities };
+  return {
+    deleted, skippedIdentities, blockedIdentities, retiredSwept, orphansSwept, deferredIdentities, unreachableIdentities,
+    ...(resumeCursor !== undefined ? { resumeCursor } : {}),
+  };
 }

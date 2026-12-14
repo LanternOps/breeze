@@ -3,6 +3,7 @@ import { inArray, or, sql } from 'drizzle-orm';
 import { refreshTokenFamilies } from '../db/schema/refreshTokenFamilies';
 import { users } from '../db/schema/users';
 import {
+  AuthIssuanceCapabilityError,
   completeTerminalLogout,
   isTerminalLogoutPending,
   withTerminalLogoutTransition,
@@ -13,12 +14,15 @@ import {
   advanceUserEpochs,
   revokeAllRefreshFamilies,
   revokeRefreshFamilyById,
+  type Tx,
 } from './authLifecycle';
+import { cancelPendingEmailChange } from './pendingEmailCancellation';
 import {
   classifyRefreshTokenAuthority,
   type RefreshAuthority,
 } from './refreshTokenFamily';
 import { verifyToken } from './jwt';
+import { clearPermissionCache } from './permissions';
 import { revokeAllUserTokens, revokeRefreshTokenJti } from './tokenRevocation';
 
 const TERMINAL_LOGOUT_TTL_SECONDS = 5 * 60;
@@ -168,7 +172,11 @@ async function revokeTerminalSubjects(
   refreshToken: string | null,
   refresh: RefreshCandidate | null,
 ): Promise<readonly string[]> {
-  if (tx.transition.state !== 'active') {
+  // A retired binding reaches here only on the ordinary path, when a
+  // concurrent or earlier logout already won (#13567). Re-running is safe:
+  // global sign-out runs only for a still-live user (so no second epoch
+  // advance), and family revocation keeps the first revoked_at/reason.
+  if (tx.transition.state !== 'active' && tx.transition.state !== 'retired') {
     throw new Error('Authentication binding is not active');
   }
   const userIds = sortedUnique([
@@ -230,6 +238,10 @@ export function createTerminalLogoutService(dependencies: TerminalLogoutDependen
     const logoutId = mode === 'cf' ? dependencies.randomUuid() : null;
 
     const durable = await dependencies.withLockedTransition(input.binding, async (tx) => {
+      // CF logout must mark C1 pending, which a retired C1 can never be.
+      if (mode === 'cf' && tx.transition.state !== 'active') {
+        throw new AuthIssuanceCapabilityError();
+      }
       const globalUserIds = await revokeTerminalSubjects(
         tx,
         input.access,
@@ -297,6 +309,47 @@ export function createTerminalLogoutService(dependencies: TerminalLogoutDependen
   });
 }
 
+/**
+ * Sign one user out of every session inside the terminal-logout transaction:
+ * advance auth_epoch, durably revoke every refresh family, and cancel a
+ * pending email-address change.
+ */
+export async function revokeAllSessionsForTerminalLogout(tx: Tx, userId: string): Promise<void> {
+  await advanceUserEpochs(tx, userId, { auth: true });
+  await revokeAllRefreshFamilies(tx, userId, 'terminal_logout');
+  await cancelPendingEmailChange(tx, userId);
+}
+
+/** Post-commit Redis cleanup of a terminal logout. Every step runs; failures are reported together. */
+export async function terminalLogoutCleanup(
+  { userIds, refreshJti }: { userIds: readonly string[]; refreshJti?: string | null },
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const userId of userIds) {
+    try {
+      await revokeAllUserTokens(userId);
+    } catch (error) {
+      failures.push(error);
+    }
+    // Signing out everywhere advances auth_epoch only; work queued under the
+    // user's authority (a diagnostic waiting for its device) is re-checked
+    // against the permission version, which this advances.
+    try {
+      await clearPermissionCache(userId);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (refreshJti) {
+    try {
+      await revokeRefreshTokenJti(refreshJti);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, 'Terminal logout Redis cleanup failed');
+}
+
 const productionDependencies: TerminalLogoutDependencies = {
   verifyRefreshToken: verifyToken,
   withLockedTransition: (binding, callback) =>
@@ -342,10 +395,7 @@ const productionDependencies: TerminalLogoutDependencies = {
           return new Map(rows.map((row) => [row.familyId, row]));
         },
         classifyRefreshAuthority: (token) => classifyRefreshTokenAuthority(mutation.tx, token),
-        globallyRevokeUser: async (userId) => {
-          await advanceUserEpochs(mutation.tx, userId, { auth: true });
-          await revokeAllRefreshFamilies(mutation.tx, userId, 'terminal_logout');
-        },
+        globallyRevokeUser: (userId) => revokeAllSessionsForTerminalLogout(mutation.tx, userId),
         exactlyRevokeFamily: (familyId) =>
           revokeRefreshFamilyById(mutation.tx, familyId, 'terminal_logout'),
         retireWithSuccessor: mutation.retireWithSuccessor,
@@ -356,24 +406,7 @@ const productionDependencies: TerminalLogoutDependencies = {
       };
       return callback(tx);
     }),
-  cleanup: async ({ userIds, refreshJti }) => {
-    const failures: unknown[] = [];
-    for (const userId of userIds) {
-      try {
-        await revokeAllUserTokens(userId);
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (refreshJti) {
-      try {
-        await revokeRefreshTokenJti(refreshJti);
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length > 0) throw new AggregateError(failures, 'Terminal logout Redis cleanup failed');
-  },
+  cleanup: terminalLogoutCleanup,
   randomUuid: randomUUID,
   randomNonce: () => randomBytes(32).toString('hex'),
 };

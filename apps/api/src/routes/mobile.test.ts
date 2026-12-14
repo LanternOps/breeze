@@ -63,7 +63,7 @@ const {
   assertDeviceExecuteAllowedMock: vi.fn(),
   rateLimitState: { allowed: true },
   authState: {
-    permissions: undefined as { allowedSiteIds?: string[] } | undefined,
+    permissions: undefined as { permissions?: ReadonlyArray<{ resource: string; action: string }>; allowedSiteIds?: string[] } | undefined,
     token: undefined as { mdid?: string } | undefined
   }
   };
@@ -94,6 +94,7 @@ vi.mock('../db', () => ({
     delete: vi.fn(),
     transaction: vi.fn()
   },
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
   runOutsideDbContext: vi.fn((fn: () => any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn())
 }));
@@ -180,8 +181,10 @@ vi.mock('../middleware/userRateLimit', () => ({
 import { db } from '../db';
 import { inArray, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { devices, alerts, mobileDevices } from '../db/schema';
+import { devices, alerts, mobileDevices, aiSessions } from '../db/schema';
+import { PERMISSIONS } from '../services/permissions';
 import { authMiddleware, requirePermission } from '../middleware/auth';
+import { tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const mockSelectLimitChain = (result: unknown) => ({
   from: vi.fn().mockReturnValue({
@@ -429,6 +432,24 @@ describe('mobile routes', () => {
   });
 
   describe('POST /mobile/notifications/register', () => {
+    it.each(['1.1.0', undefined])('writes appVersion only when supplied (%s)', async (appVersion) => {
+      vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([]) as any);
+      const insert = mockInsertOnConflictReturning([{ id: 'mobile-1' }]);
+      vi.mocked(db.insert).mockReturnValue(insert as any);
+      const res = await app.request('/mobile/notifications/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'expo-token-1', platform: 'android', appVersion })
+      });
+
+      expect(res.status).toBe(200);
+      const upsert = insert.values.mock.results[0]!.value.onConflictDoUpdate;
+      for (const fields of [insert.values.mock.calls[0]![0], upsert.mock.calls[0][0].set]) {
+        if (appVersion === undefined) expect(fields).not.toHaveProperty('appVersion');
+        else expect(fields).toHaveProperty('appVersion', appVersion);
+      }
+    });
+
     it('should register push token through compatibility endpoint', async () => {
       // Pre-insert lookup checks if a blocked row already exists with this
       // deviceId. Returns empty so the route inserts under the unsalted id.
@@ -661,6 +682,7 @@ describe('mobile routes', () => {
       vi.mocked(db.delete).mockReturnValue(
         mockDeleteReturning([{ id: 'mobile-1' }]) as any
       );
+      vi.mocked(db.update).mockReturnValue(mockUpdateReturning([]) as any);
 
       const res = await app.request('/mobile/notifications/unregister', {
         method: 'POST',
@@ -694,7 +716,7 @@ describe('mobile routes', () => {
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'device-123' },
         body: JSON.stringify({
           deviceId: 'device-123',
           platform: 'android',
@@ -711,7 +733,7 @@ describe('mobile routes', () => {
     it('should validate platform token requirements', async () => {
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'device-123' },
         body: JSON.stringify({
           deviceId: 'device-123',
           platform: 'ios'
@@ -729,14 +751,14 @@ describe('mobile routes', () => {
         mockSelectLimitChain([{ status: 'active', userId: 'victim-user-999' }]) as any
       );
       vi.mocked(db.insert).mockReturnValue(
-        mockInsertOnConflictReturning([{ id: 'stolen', deviceId: 'victim-device', platform: 'android' }]) as any
+        mockInsertOnConflictReturning([{ id: 'upserted-row', deviceId: 'other-users-install-id', platform: 'android' }]) as any
       );
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'other-users-install-id' },
         body: JSON.stringify({
-          deviceId: 'victim-device',
+          deviceId: 'other-users-install-id',
           platform: 'android',
           fcmToken: 'attacker-fcm'
         })
@@ -761,7 +783,7 @@ describe('mobile routes', () => {
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'device-123' },
         body: JSON.stringify({
           deviceId: 'device-123',
           platform: 'android',
@@ -774,6 +796,61 @@ describe('mobile routes', () => {
       expect(body.deviceId).toBe('device-123');
     });
 
+    describe('device identity keying', () => {
+      function registerDevice(headers: Record<string, string> = {}) {
+        return app.request('/mobile/devices', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ deviceId: 'body-device-id', platform: 'android', fcmToken: 'fcm-1' })
+        });
+      }
+
+      function captureWrites() {
+        const where = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) });
+        vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as any);
+        const values = vi.fn().mockReturnValue({
+          onConflictDoUpdate: vi.fn().mockReturnValue({
+            returning: vi.fn().mockImplementation(async () => [
+              { id: 'mobile-1', deviceId: values.mock.calls[0]?.[0]?.deviceId, platform: 'android' }
+            ])
+          })
+        });
+        vi.mocked(db.insert).mockReturnValue({ values } as any);
+        return { values };
+      }
+
+      it('keys the row on the signed installation id, not the body or header', async () => {
+        authState.token = { mdid: 'signed-install-id' };
+        const { values } = captureWrites();
+
+        const res = await registerDevice({ 'X-Breeze-Mobile-Device-Id': 'header-install-id' });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'signed-install-id' }));
+        expect((await res.json()).deviceId).toBe('signed-install-id');
+      });
+
+      it('uses the installation header for a token without a signed installation id', async () => {
+        const { values } = captureWrites();
+
+        const res = await registerDevice({ 'X-Breeze-Mobile-Device-Id': 'header-install-id' });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'header-install-id' }));
+      });
+
+      it('refuses a caller that sends neither, without touching the table', async () => {
+        captureWrites();
+
+        const res = await registerDevice();
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('installation_id_required');
+        expect(db.select).not.toHaveBeenCalled();
+        expect(db.insert).not.toHaveBeenCalled();
+      });
+    });
+
     it('returns 409 when the conflict upsert matches no owned row (race defense, SR-002)', async () => {
       // No row visible at pre-check time, but the conflicting row turns out
       // not to be owned by the caller → setWhere matches 0 rows → empty
@@ -783,7 +860,7 @@ describe('mobile routes', () => {
 
       const res = await app.request('/mobile/devices', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Breeze-Mobile-Device-Id': 'raced-device' },
         body: JSON.stringify({
           deviceId: 'raced-device',
           platform: 'android',
@@ -846,6 +923,7 @@ describe('mobile routes', () => {
   describe('DELETE /mobile/devices/:id', () => {
     it('should return 404 when device is missing', async () => {
       vi.mocked(db.delete).mockReturnValue(mockDeleteReturning([]) as any);
+      vi.mocked(db.update).mockReturnValue(mockUpdateReturning([]) as any);
 
       const res = await app.request('/mobile/devices/mobile-1', {
         method: 'DELETE'
@@ -858,6 +936,7 @@ describe('mobile routes', () => {
       vi.mocked(db.delete).mockReturnValue(
         mockDeleteReturning([{ id: 'mobile-1' }]) as any
       );
+      vi.mocked(db.update).mockReturnValue(mockUpdateReturning([]) as any);
 
       const res = await app.request('/mobile/devices/mobile-1', {
         method: 'DELETE'
@@ -866,6 +945,23 @@ describe('mobile routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.success).toBe(true);
+    });
+
+    it('keeps a blocked device as a blocked marker and clears its push tokens', async () => {
+      vi.mocked(db.delete).mockReturnValue(mockDeleteReturning([]) as any);
+      const update = mockUpdateReturning([{ id: 'mobile-1', deviceId: 'install-1' }]);
+      vi.mocked(db.update).mockReturnValue(update as any);
+
+      const res = await app.request('/mobile/devices/mobile-1', {
+        method: 'DELETE'
+      });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).success).toBe(true);
+      expect(update.set).toHaveBeenCalledWith(
+        expect.objectContaining({ fcmToken: null, apnsToken: null, notificationsEnabled: false })
+      );
+      expect(update.set).not.toHaveBeenCalledWith(expect.objectContaining({ status: expect.anything() }));
     });
   });
 
@@ -1292,7 +1388,7 @@ describe('mobile routes', () => {
       expect(db.update).toHaveBeenCalled();
     });
 
-    it('should leave deviceless alert visible to a site-restricted caller', async () => {
+    it('should hide deviceless alert to a site-restricted caller', async () => {
       authState.permissions = { allowedSiteIds: [SITE_A] };
       vi.mocked(db.select).mockReturnValue(
         mockSelectLimitChain([
@@ -1307,8 +1403,8 @@ describe('mobile routes', () => {
         method: 'POST'
       });
 
-      expect(res.status).toBe(200);
-      expect(db.update).toHaveBeenCalled();
+      expect(res.status).toBe(404);
+      expect(db.update).not.toHaveBeenCalled();
     });
 
     it('should not narrow an unrestricted caller (allowedSiteIds undefined)', async () => {
@@ -1449,7 +1545,7 @@ describe('mobile routes', () => {
       expect(db.update).toHaveBeenCalled();
     });
 
-    it('should leave deviceless alert visible to a site-restricted caller', async () => {
+    it('should hide deviceless alert to a site-restricted caller', async () => {
       authState.permissions = { allowedSiteIds: [SITE_A] };
       vi.mocked(db.select).mockReturnValue(
         mockSelectLimitChain([
@@ -1466,8 +1562,8 @@ describe('mobile routes', () => {
         body: JSON.stringify({ note: 'done' })
       });
 
-      expect(res.status).toBe(200);
-      expect(db.update).toHaveBeenCalled();
+      expect(res.status).toBe(404);
+      expect(db.update).not.toHaveBeenCalled();
     });
 
     it('should not narrow an unrestricted caller (allowedSiteIds undefined)', async () => {
@@ -2252,6 +2348,27 @@ describe('mobile routes', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    it('refuses a device action for a device whose organization or partner is not active', async () => {
+      vi.mocked(db.select).mockReturnValue(
+        mockSelectLimitChain([
+          { id: '11111111-2222-4333-8444-555555555555', orgId: 'org-123', status: 'online', siteId: null }
+        ]) as any
+      );
+      tenantStateByDevice.set('11111111-2222-4333-8444-555555555555', null);
+      try {
+        const res = await app.request('/mobile/devices/11111111-2222-4333-8444-555555555555/actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reboot' })
+        });
+        expect(res.status).toBe(409);
+        await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+      } finally {
+        tenantStateByDevice.clear();
+      }
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('should reject decommissioned devices', async () => {
       vi.mocked(db.select).mockReturnValue(
         mockSelectLimitChain([
@@ -2586,7 +2703,7 @@ describe('mobile routes', () => {
         expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
       });
 
-      it('keeps wake in one context: lookup and the relay dispatch', async () => {
+      it('keeps wake preparation in one context and delivers after it commits', async () => {
         const depths: Record<string, number> = {};
         vi.mocked(db.select).mockImplementation((() => {
           depths.select = dbContextState.depth;
@@ -2594,7 +2711,7 @@ describe('mobile routes', () => {
         }) as any);
         dispatchWakeMock.mockImplementationOnce(async () => {
           depths.wake = dbContextState.depth;
-          return {
+          const prepared = {
             ok: true,
             commandId: 'cmd-wake',
             wakeAttemptId: 'attempt-1',
@@ -2603,6 +2720,13 @@ describe('mobile routes', () => {
             network: '10.0.0.0/24',
             broadcast: '10.0.0.255',
             macs: ['aa:bb:cc:dd:ee:ff'],
+          };
+          return {
+            ...prepared,
+            deliver: async () => {
+              depths.deliver = dbContextState.depth;
+              return prepared;
+            },
           };
         });
 
@@ -2614,9 +2738,56 @@ describe('mobile routes', () => {
 
         expect(res.status).toBe(202);
         expect(await res.json()).toMatchObject({ action: 'wake', commandId: 'cmd-wake', wakeAttemptId: 'attempt-1' });
-        expect(depths).toEqual({ select: 1, wake: 1 });
+        expect(depths).toEqual({ select: 1, wake: 1, deliver: 0 });
         expect(withAuthDbAccessContextMock).toHaveBeenCalledTimes(1);
         expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+      });
+
+      it('returns 412 when wake delivery fails after the commit', async () => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([onlineDevice]) as any);
+        dispatchWakeMock.mockResolvedValueOnce({
+          ok: true,
+          commandId: 'cmd-wake',
+          deliver: async () => ({ ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline' }),
+        });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'wake' })
+        });
+
+        expect(res.status).toBe(412);
+        expect(await res.json()).toEqual({ error: 'Relay agent went offline', code: 'WS_SEND_FAILED' });
+      });
+
+      it('surfaces WAKE_LOOKUP_FAILED as 503 (transient), not 412', async () => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([onlineDevice]) as any);
+        dispatchWakeMock.mockResolvedValueOnce({ ok: false, code: 'WAKE_LOOKUP_FAILED', message: 'Could not check. Try again.' });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'wake' })
+        });
+
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: 'Could not check. Try again.', code: 'WAKE_LOOKUP_FAILED' });
+      });
+
+      it('surfaces WAKE_NOT_READY as 412 and never passes testWake', async () => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([onlineDevice]) as any);
+        dispatchWakeMock.mockResolvedValueOnce({ ok: false, code: 'WAKE_NOT_READY', message: 'not ready' });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'wake', testWake: true })
+        });
+
+        expect(res.status).toBe(412);
+        expect(await res.json()).toEqual({ error: 'not ready', code: 'WAKE_NOT_READY' });
+        expect(dispatchWakeMock.mock.calls.at(-1)![2] ?? {}).not.toHaveProperty('testWake');
       });
 
       it('returns the device gate result from inside the context without running the action', async () => {
@@ -2807,8 +2978,7 @@ describe('mobile routes', () => {
   });
 
   describe('GET /mobile/summary', () => {
-    it.skip('should return summary statistics', async () => {
-      // Skipped: Complex aggregation mock required
+    it('should return summary statistics', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce(
           mockSelectWhereChain([
@@ -2831,8 +3001,7 @@ describe('mobile routes', () => {
       expect(body.alerts.critical).toBe(1);
     });
 
-    it.skip('should return zeros when partner has no orgs', async () => {
-      // Skipped: Complex partner scope mock required
+    it('should return zeros when partner has no orgs', async () => {
       vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
         c.set('auth', {
           user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -3016,8 +3185,12 @@ describe('mobile routes', () => {
       })
     });
 
+    // A caller who can open every result group; tests narrow it where needed.
+    const SEARCH_GRANTS = [PERMISSIONS.DEVICES_READ, PERMISSIONS.ALERTS_READ, PERMISSIONS.AI_SESSIONS_USE];
+
     beforeEach(() => {
       rateLimitState.allowed = true;
+      authState.permissions = { permissions: SEARCH_GRANTS };
     });
 
     it('rejects empty query with 400', async () => {
@@ -3088,7 +3261,7 @@ describe('mobile routes', () => {
     });
 
     it('narrows device and alert search results for a site-restricted caller', async () => {
-      authState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      authState.permissions = { permissions: SEARCH_GRANTS, allowedSiteIds: [SITE_ALLOWED] };
       const captured: { deviceWhere?: unknown; alertWhere?: unknown } = {};
       const deviceRow = {
         id: DEVICE_ALLOWED,
@@ -3200,6 +3373,106 @@ describe('mobile routes', () => {
       const body = await res.json();
       expect(body.results.map((result: { id: string }) => result.id)).toEqual(['alert-1', DEVICE_DENIED]);
       expect(db.select).toHaveBeenCalledTimes(3);
+    });
+
+    describe('result groups follow the permission of the route that opens them', () => {
+      const deviceRow = {
+        id: 'dev-1', orgId: 'org-123', siteId: 'site-1', hostname: 'macbook', displayName: 'Tech Mac',
+        osType: 'macos', status: 'online', lastSeenAt: new Date('2026-05-01T12:00:00Z'), siteName: 'HQ'
+      };
+      const alertRow = {
+        id: 'alert-1', orgId: 'org-123', severity: 'critical', status: 'active', title: 'Disk full',
+        message: 'macbook is at 99%', triggeredAt: new Date('2026-05-02T09:00:00Z'), deviceId: 'dev-1',
+        deviceHostname: 'macbook', deviceDisplayName: 'Tech Mac', source: null
+      };
+      const sessionRow = {
+        id: 'sess-1', orgId: 'org-123', title: 'macbook diagnostics', status: 'active', turnCount: 4,
+        lastActivityAt: new Date('2026-05-03T10:00:00Z'), createdAt: new Date('2026-05-03T09:55:00Z')
+      };
+      // Answers each search query by the table it reads, whatever the call order.
+      const rowsByTable = (table: unknown) =>
+        table === devices ? [deviceRow] : table === alerts ? [alertRow] : table === aiSessions ? [sessionRow] : [];
+      const tail = (table: unknown) => ({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rowsByTable(table)) })
+        })
+      });
+      const queriedTables: unknown[] = [];
+      const mockByTable = () => {
+        queriedTables.length = 0;
+        vi.mocked(db.select).mockImplementation((() => ({
+          from: vi.fn((table: unknown) => {
+            queriedTables.push(table);
+            return { ...tail(table), leftJoin: vi.fn().mockReturnValue(tail(table)) };
+          })
+        })) as any);
+      };
+      const grants = (...names: Array<keyof typeof PERMISSIONS>) => ({
+        permissions: names.map((name) => PERMISSIONS[name])
+      });
+
+      it('returns every group when the caller holds device, alert and AI permissions', async () => {
+        authState.permissions = grants('DEVICES_READ', 'ALERTS_READ', 'AI_SESSIONS_USE');
+        mockByTable();
+
+        const res = await app.request('/mobile/search?q=macbook', { method: 'GET' });
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.results.map((r: { kind: string }) => r.kind).sort()).toEqual(['alert', 'device', 'session']);
+      });
+
+      it('leaves out alerts when the caller cannot read alerts', async () => {
+        authState.permissions = grants('DEVICES_READ', 'AI_SESSIONS_USE');
+        mockByTable();
+
+        const res = await app.request('/mobile/search?q=macbook', { method: 'GET' });
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.results.map((r: { kind: string }) => r.kind).sort()).toEqual(['device', 'session']);
+        expect(queriedTables).not.toContain(alerts);
+      });
+
+      it('leaves out AI conversations when the caller cannot use the AI assistant', async () => {
+        authState.permissions = grants('DEVICES_READ', 'ALERTS_READ');
+        mockByTable();
+
+        const res = await app.request('/mobile/search?q=macbook', { method: 'GET' });
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.results.map((r: { kind: string }) => r.kind).sort()).toEqual(['alert', 'device']);
+        expect(queriedTables).not.toContain(aiSessions);
+      });
+    });
+
+    it('matches only AI conversations the caller created', async () => {
+      let sessionWhere: SQL | undefined;
+      vi.mocked(db.select)
+        .mockReturnValueOnce(mockSearchChain([]) as any)
+        .mockReturnValueOnce(mockSearchChain([]) as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn((where: SQL) => {
+              sessionWhere = where;
+              return {
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockResolvedValue([])
+                })
+              };
+            })
+          })
+        } as any);
+
+      const res = await app.request('/mobile/search?q=macbook', { method: 'GET' });
+
+      expect(res.status).toBe(200);
+      expect(sessionWhere).toBeDefined();
+      const query = new PgDialect().sqlToQuery(sessionWhere!);
+      const ownerMatch = query.sql.match(/"ai_sessions"\."user_id" = \$(\d+)/);
+      expect(ownerMatch).not.toBeNull();
+      expect(query.params[Number(ownerMatch![1]) - 1]).toBe('user-123');
     });
 
     it('returns 429 when rate limit is exceeded', async () => {

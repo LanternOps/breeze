@@ -25,6 +25,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isValidIanaTimezone } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
+import { refuseReservedBrandName } from '../../lib/reservedBrandName';
 import { createHash } from 'node:crypto';
 import {
   db,
@@ -51,7 +52,7 @@ import {
   type PartnerApiPrincipalContext,
 } from '../../middleware/partnerApiAuth';
 import { writeAuditEventAsync } from '../../services/auditEvents';
-import { assertTtlWithinCap } from '../../services/enrollmentDefaults';
+import { assertTtlWithinCap, clampTtlToCap } from '../../services/enrollmentDefaults';
 import { syncSiteContactRow } from '../../services/contacts/compat';
 import {
   generateEnrollmentKey,
@@ -133,7 +134,7 @@ function partnerEnrollmentKeyMaxTtlMinutes(): number {
 // partner always wins, and zod strips unrecognized keys on non-strict objects,
 // so a caller-supplied `partnerId` is silently ignored rather than trusted.
 const createOrganizationBodySchema = z.object({
-  name: z.string().min(1).max(255),
+  name: refuseReservedBrandName(z.string().min(1).max(255)),
   slug: z.string().min(1).max(100),
   type: z.enum(['customer', 'internal']).optional(),
   // Narrower than the human create schema on purpose: an unattended
@@ -445,6 +446,8 @@ partnerProvisioningRoutes.post(
       name: organization.name,
       slug: organization.slug,
       type: organization.type,
+      // Same record shape as the org export; a just-created org has no links.
+      externalLinks: [],
     });
     return c.json(organizationCreateResponseSchema.parse({
       schemaVersion: '1' as const,
@@ -486,7 +489,7 @@ partnerProvisioningRoutes.post(
       // same predicate the `sites` insert above just satisfied. actorId is null
       // because a partner API principal is an API key, not a user.
       if (data.contact) {
-        await syncSiteContactRow(db, site.orgId, site.id, data.contact, null);
+        await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'import', null);
       }
       const [stamped] = await db
         .select({ partnerExportUpdatedAt: sites.partnerExportUpdatedAt })
@@ -746,13 +749,17 @@ partnerProvisioningRoutes.post(
       : hashEnrollmentSecret(rawEnrollmentSecret);
     // An unrequested default is clamped rather than rejected: the caller asked
     // for nothing, so there is no request to refuse. A caller-supplied TTL over
-    // the ceiling is rejected above instead of being silently shortened.
-    const defaultTtlMinutes = Math.min(getDefaultEnrollmentKeyTtlMinutes(), operatorTtlCap);
+    // the ceiling is rejected above instead of being silently shortened. The
+    // default is bounded by both the operator ceiling and the partner cap, the
+    // same as the console key-create route.
+    const defaultTtlMinutes = data.ttlMinutes === undefined && !data.expiresAt
+      ? await clampTtlToCap(data.orgId, Math.min(getDefaultEnrollmentKeyTtlMinutes(), operatorTtlCap))
+      : null;
     const expiresAt = data.ttlMinutes !== undefined
       ? new Date(Date.now() + data.ttlMinutes * 60 * 1000)
       : data.expiresAt
         ? new Date(data.expiresAt)
-        : new Date(Date.now() + defaultTtlMinutes * 60 * 1000);
+        : new Date(Date.now() + defaultTtlMinutes! * 60 * 1000);
 
     const outcome = await withDbAccessContext(partnerScopedDbContext(principal), async () => {
       if (data.siteId) {

@@ -9,7 +9,7 @@ import type { LiveSession } from '@/services/deviceActions';
  * Before this, only the Scripts-library Run modal and the device/bulk script
  * picker let the operator choose a run context; every other way to launch a
  * script used the saved default, and nothing anywhere showed which context a
- * run had actually used — which is a large part of why the OliveTech GCPW
+ * run had actually used — which is a large part of why the GCPW rollout
  * failures (#4882) looked random: the same script ran alternately as SYSTEM
  * and as the user with no visible control over which.
  *
@@ -26,6 +26,20 @@ export type RunContextValue = 'system' | 'user' | 'elevated';
 
 export function isRunContextValue(value: unknown): value is RunContextValue {
   return value === 'system' || value === 'user' || value === 'elevated';
+}
+
+/**
+ * The launch-time run context a "run it now" control starts from, given the
+ * script's SAVED `runAs` (#13076).
+ *
+ * One mapping for every launch surface — the Scripts page Run dialog and the
+ * device/bulk script picker — so the same script never starts as the user on
+ * one page and as SYSTEM on another. `elevated` is save-time only (the launch
+ * enum cannot express it) and a missing value falls back to `system`, as the
+ * Scripts page always has.
+ */
+export function launchRunContextFor(saved: unknown): RunContextChoice {
+  return saved === 'user' ? 'user' : 'system';
 }
 
 const SELECT_CLASS =

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
@@ -29,6 +30,9 @@ vi.mock('./VMRestoreWizard', () => ({
 vi.mock('./InstantBootStatus', () => ({
   default: () => <div>Instant Boot Status Stub</div>,
 }));
+vi.mock('./EncryptionKeyList', () => ({
+  default: () => <div>Encryption Key List Stub</div>,
+}));
 // #6349: the file RestoreWizard shipped fully built but was never mounted, so
 // file restores were API-only. This stub proves the Restore tab reaches it.
 vi.mock('./RestoreWizard', () => ({
@@ -45,9 +49,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
 
+// The hidden backup features in the feature maturity registry, all previewed.
+const ALL_BACKUP_PREVIEWS = ['backup_client_encryption', 'backup_vm_restore_new', 'backup_instant_boot'] as const;
+
 describe('BackupDashboard usage history chart', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [...ALL_BACKUP_PREVIEWS] });
     scopeState.scope = 'org';
     scopeState.orgId = 'org-1';
     window.location.hash = '';
@@ -175,6 +183,47 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText(/No storage providers configured yet/i)).toBeNull();
     // No capacity is known for object storage, so no "/ --" placeholder.
     expect(screen.queryByText(/\/ --/)).toBeNull();
+  });
+
+  it('renders a destination-level attention item from its structured fields (#11768)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            latestJobs: [],
+            storageProviders: [],
+            attentionItems: [
+              {
+                id: 'backup-destination-cfg-1',
+                kind: 'destination_failing',
+                // Server fallback text must not be what the user sees.
+                title: 'SERVER FALLBACK TITLE',
+                description: 'SERVER FALLBACK DESCRIPTION',
+                severity: 'critical',
+                configId: 'cfg-1',
+                destinationName: 'Primary S3',
+                failureCategory: 'storage',
+                failureCause: 'storage_access_denied',
+                failingDevices: 3,
+                totalDevices: 3,
+              },
+            ],
+          },
+        });
+      }
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    expect(await screen.findByText('Primary S3: the latest backup failed on 3 of 3 devices')).toBeTruthy();
+    expect(screen.queryByText('SERVER FALLBACK TITLE')).toBeNull();
+    expect(screen.getByText(/refused the request/)).toBeTruthy();
+    expect(screen.getByTestId('backup-destination-attention-link').getAttribute('href')).toBe('/backup#profiles');
   });
 
   it('shows the recovery bootstrap tab', async () => {
@@ -509,6 +558,174 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText('Warning')).toBeNull();
   });
 
+  it('renders a pending catch-up recent job as "Queued", not the generic Warning bucket (#11036)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            stats: [],
+            recentJobs: [
+              { id: 'job-pending', device: 'edge-03', config: 'Primary S3', status: 'pending', started: '1m ago', duration: '-', size: '-' },
+            ],
+            storageProviders: [],
+            attentionItems: [],
+          },
+        });
+      }
+
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    await screen.findByText('edge-03');
+    expect(screen.getByText('Queued')).toBeTruthy();
+    expect(screen.queryByText('Warning')).toBeNull();
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Unmapped backup job status'));
+    warn.mockRestore();
+  });
+
+  it('renders a cancelled recent job as "Cancelled", not the generic Warning bucket (#11036)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            stats: [],
+            recentJobs: [
+              { id: 'job-cancelled', device: 'edge-03', config: 'Primary S3', status: 'cancelled', started: '1m ago', duration: '-', size: '-' },
+            ],
+            storageProviders: [],
+            attentionItems: [],
+          },
+        });
+      }
+
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    await screen.findByText('edge-03');
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    expect(screen.queryByText('Warning')).toBeNull();
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Unmapped backup job status'));
+    warn.mockRestore();
+  });
+
+  it('keeps skipped reparse points out of a recent job\'s red error line (#9543)', async () => {
+    const reparseNote =
+      '1 reparse point(s) were not backed up (junctions and mount points are skipped, not followed; 1 other): ' +
+      'C:\\a.exe (other reparse point, tag 0x8000001B)';
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            stats: [],
+            recentJobs: [
+              { id: 'job-stopped', device: 'edge-03', config: 'Primary S3', status: 'failed', started: '5m ago', duration: '3m', size: '85 B', errorLog: `backup stopped; ${reparseNote}` },
+              { id: 'job-clean', device: 'edge-04', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: reparseNote },
+            ],
+            storageProviders: [],
+            attentionItems: [],
+          },
+        });
+      }
+
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    await screen.findByText('edge-04');
+    expect(screen.getByText('backup stopped')).toBeTruthy();
+    expect(screen.queryByText(/reparse point/i)).toBeNull();
+  });
+
+  it('labels a recent job diagnostic with its failure category (#11027)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            stats: [],
+            // The key the API actually sends (GET /backup/dashboard → latestJobs).
+            latestJobs: [
+              { id: 'job-bad', device: 'edge-05', config: 'Primary S3', status: 'failed', started: '5m ago', duration: '3m', size: '85 B', errorLog: 'Agent not connected', failureCategory: 'device_offline' },
+              { id: 'job-ok', device: 'edge-06', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: null, failureCategory: null },
+            ],
+            storageProviders: [],
+            attentionItems: [],
+          },
+        });
+      }
+
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    await screen.findByText('edge-06');
+    const badges = screen.getAllByTestId('backup-failure-category');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.getAttribute('data-category')).toBe('device_offline');
+    expect(screen.getByText('Agent not connected')).toBeTruthy();
+  });
+
+  it('keeps the recoverable index drop note out of a recent job\'s red error line (#11026)', async () => {
+    const indexNote = 'snapshot file index omitted (17950 entries): the result exceeded the 4934464 byte server result budget, so per-file restore browsing is unavailable for this snapshot';
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            stats: [],
+            recentJobs: [
+              { id: 'job-stopped', device: 'edge-03', config: 'Primary S3', status: 'failed', started: '5m ago', duration: '3m', size: '85 B', errorLog: `backup stopped || bounded: ${indexNote}` },
+              { id: 'job-clean', device: 'edge-04', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: `bounded: ${indexNote}` },
+            ],
+            storageProviders: [],
+            attentionItems: [],
+          },
+        });
+      }
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    await screen.findByText('edge-04');
+    expect(screen.getByText('backup stopped')).toBeTruthy();
+    expect(screen.queryByText(/snapshot file index/i)).toBeNull();
+  });
+
   it('counts completed_with_errors jobs as successful restore points in the 24h success rate (#5396)', async () => {
     // completed_with_errors is a restorable snapshot, so it belongs in the
     // numerator (like completed) as well as the denominator — not just the
@@ -597,5 +814,96 @@ describe('BackupDashboard usage history chart', () => {
     render(<BackupDashboard />);
     expect(await screen.findByTestId('stub-health-overview')).toBeInTheDocument();
     expect(fetchWithAuthMock.mock.calls.map(([u]) => String(u))).toContain('/backup/dashboard');
+  });
+});
+
+describe('BackupDashboard hidden features (feature maturity registry)', () => {
+  const emptyDashboard = async (input: unknown) => {
+    const url = String(input);
+    if (url === '/backup/dashboard') {
+      return makeJsonResponse({ data: { stats: [], recentJobs: [], storageProviders: [], attentionItems: [] } });
+    }
+    if (url === '/backup/usage-history?days=14') return makeJsonResponse({ data: { points: [] } });
+    return makeJsonResponse({}, false, 404);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    scopeState.scope = 'org';
+    scopeState.orgId = 'org-1';
+    window.location.hash = '';
+    fetchWithAuthMock.mockImplementation(emptyDashboard);
+  });
+
+  it('client encryption not previewed: no Encryption tab', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    expect(await screen.findByRole('button', { name: /Recovery Bootstrap/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Encryption/i })).toBeNull();
+  });
+
+  it('client encryption not previewed: the #encryption hash falls back to the overview', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    window.location.hash = '#encryption';
+    render(<BackupDashboard />);
+
+    expect(await screen.findByTestId('stub-health-overview')).toBeInTheDocument();
+    expect(screen.queryByText('Encryption Key List Stub')).toBeNull();
+  });
+
+  it('Beta tabs carry their registry badge; the others carry none', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    const tabButton = async (name: RegExp) => within(await screen.findByRole('button', { name }));
+    const expected: Array<[RegExp, string]> = [
+      [/SQL Server/i, 'backup_mssql'],
+      [/Hyper-V/i, 'backup_hyperv'],
+      [/Recovery Bootstrap/i, 'backup_bare_metal'],
+      [/SLA/i, 'backup_sla'],
+      [/Vault/i, 'backup_local_vault'],
+    ];
+    for (const [name, key] of expected) {
+      expect((await tabButton(name)).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
+    }
+    for (const name of [/Overview/i, /Verification/i, /Profiles/i, /Snapshots/i, /Restore/i]) {
+      const btn = await screen.findByRole('button', { name: new RegExp(`^${name.source}$`, 'i') });
+      expect(btn.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+      expect(btn.textContent).not.toMatch(/alpha|beta/i);
+    }
+  });
+
+  it('client encryption previewed: the Encryption tab is offered without the Alpha chip and mounts the key list', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
+    render(<BackupDashboard />);
+
+    const tab = await screen.findByRole('button', { name: /Encryption/i });
+    expect(tab.textContent?.trim()).toBe('Encryption');
+    // The other Beta tabs keep their badge.
+    expect(within(screen.getByRole('button', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
+    fireEvent.click(tab);
+    expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
+    expect(window.location.hash).toBe('#encryption');
+  });
+
+  it('client encryption previewed: deep-links to the Encryption tab from the hash', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
+    window.location.hash = '#encryption';
+    render(<BackupDashboard />);
+
+    expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
+  });
+
+  it('instant boot not previewed: the Hyper-V tab has no Active instant boots card', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<BackupDashboard />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Hyper-V/i }));
+
+    expect(await screen.findByText('Hyper-V Dashboard Stub')).toBeTruthy();
+    expect(screen.getByText('VM Restore Wizard')).toBeTruthy();
+    expect(screen.queryByText('Active instant boots')).toBeNull();
+    expect(screen.queryByText('Instant Boot Status Stub')).toBeNull();
   });
 });

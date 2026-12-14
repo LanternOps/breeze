@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 // jsdom doesn't implement scrollIntoView; ChatView's messages-end effect
 // calls it unconditionally on every render, which would otherwise throw the
@@ -45,6 +45,7 @@ vi.mock('./stores/workspaceStore', () => {
 import App from './App';
 import { useChatStore } from './stores/chatStore';
 import { useWorkspaceStore } from './stores/workspaceStore';
+import { setUiContext } from './i18n/uiContext';
 
 function setChatState(overrides: Record<string, unknown> = {}) {
   const state = {
@@ -56,14 +57,13 @@ function setChatState(overrides: Record<string, unknown> = {}) {
     isStreaming: false,
     error: null,
     username: 'todd',
-    pendingApproval: null,
+    approvalNeeded: false,
     isFlagged: false,
     initialize: vi.fn(),
     sendMessage: vi.fn(),
     clearMessages: vi.fn(),
-    approveExecution: vi.fn(),
     flagSession: vi.fn(),
-    setUsername: vi.fn(),
+    principalChanged: vi.fn(),
     ...overrides,
   };
   (useChatStore as unknown as { setState: (s: unknown) => void }).setState(state);
@@ -112,6 +112,9 @@ function setWorkspaceState(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  setUiContext(null);
+  // Welcome has been seen unless a test says otherwise (#13240 W01 Task 5).
+  localStorage.setItem('breeze-assist-welcome-seen', '1');
   setChatState();
   setWorkspaceState();
 });
@@ -125,22 +128,14 @@ it('probes the workspace capability once connected with an unknown availability'
   expect(ws.probe).toHaveBeenCalledTimes(1);
 });
 
-it('lands on Files when the workspace capability is available (today\'s land-on-Files behavior)', () => {
+it.each([true, false])('opens on Home once connected (workspace available: %s)', (available) => {
   setChatState({ connectionState: 'connected', username: 'todd' });
-  setWorkspaceState({ available: true });
+  setWorkspaceState({ available });
 
   render(<App />);
 
-  expect(screen.getByTestId('workspace-panel')).toBeInTheDocument();
-});
-
-it('falls back to the chat view when the workspace capability is unavailable', () => {
-  setChatState({ connectionState: 'connected', username: 'todd' });
-  setWorkspaceState({ available: false });
-
-  render(<App />);
-
-  expect(screen.getByTestId('chat-view')).toBeInTheDocument();
+  expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+  expect(screen.queryByTestId('workspace-panel')).not.toBeInTheDocument();
 });
 
 it('shows a Retry button when the connection errors', () => {
@@ -152,11 +147,86 @@ it('shows a Retry button when the connection errors', () => {
   expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
 });
 
-it('shows the username prompt when no username is set yet', () => {
-  setChatState({ connectionState: 'connected', username: null });
-  setWorkspaceState({ available: true });
+// #13240 W01 Task 5: the name prompt is gone; the first open shows Welcome.
+describe('Welcome replaces the name prompt', () => {
+  beforeEach(() => localStorage.clear());
 
-  render(<App />);
+  it('Assist no longer asks for a name', () => {
+    localStorage.setItem('breeze-assist-welcome-seen', '1');
+    setChatState({ connectionState: 'connected', username: null });
+    render(<App />);
+    expect(screen.queryByText("What's your name?")).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /name/i })).toBeNull();
+    expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+  });
 
-  expect(screen.getByText("What's your name?")).toBeInTheDocument();
+  it('Welcome shows on first open and not after Get started', () => {
+    setChatState({ connectionState: 'connected', username: null });
+    const { unmount } = render(<App />);
+    expect(screen.getByTestId('welcome')).toBeInTheDocument();
+    expect(screen.getByText('Welcome.')).toBeInTheDocument();
+    expect(screen.getByText('Your IT team looks after this computer. This app is how you reach them.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+    expect(screen.queryByTestId('welcome')).toBeNull();
+    expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+    expect(localStorage.getItem('breeze-assist-welcome-seen')).toBe('1');
+    unmount();
+
+    render(<App />);
+    expect(screen.queryByTestId('welcome')).toBeNull();
+  });
+
+  it('What is this app? reopens Welcome', () => {
+    localStorage.setItem('breeze-assist-welcome-seen', '1');
+    setChatState({ connectionState: 'connected', username: null });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'What is this app?' }));
+    expect(screen.getByTestId('welcome')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+    expect(screen.getByTestId('home-tab')).toBeInTheDocument();
+  });
+
+  it('Welcome uses the MSP welcomeTitle and welcomeMessage when set', () => {
+    setUiContext({ locale: 'en', branding: { welcomeTitle: 'Hi from Example', welcomeMessage: 'Your IT team is here.' } });
+    setChatState({ connectionState: 'connected', username: null });
+    render(<App />);
+    expect(screen.getByText('Hi from Example')).toBeInTheDocument();
+    expect(screen.getByText('Your IT team is here.')).toBeInTheDocument();
+    expect(screen.queryByText('Welcome.')).toBeNull();
+  });
+
+  it('Welcome follows the session locale', () => {
+    setUiContext({ locale: 'pt-BR' });
+    setChatState({ connectionState: 'connected', username: null });
+    render(<App />);
+    expect(screen.getByText('Boas-vindas.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Começar' })).toBeInTheDocument();
+  });
+
+  it('invalid branding sent to the webview is dropped, not rendered', () => {
+    setUiContext({ branding: { displayName: 'x'.repeat(200), welcomeMessage: 'a\nb' } });
+    setChatState({ connectionState: 'connected', username: null });
+    render(<App />);
+    expect(screen.getByText('Welcome.')).toBeInTheDocument();
+    expect(screen.queryByText('a\nb')).toBeNull();
+    expect(screen.getAllByText('Breeze Assist').length).toBeGreaterThan(0);
+  });
+});
+
+describe('drops before the shell', () => {
+  it('a link dropped on the connecting screen is cancelled, and text in no text box either', () => {
+    setChatState({ connectionState: 'connecting' });
+    setWorkspaceState();
+    const view = render(<App />);
+    const fire = (type: 'dragover' | 'drop', types: string[]) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types, files: [] } });
+      view.container.firstElementChild!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(fire('dragover', ['text/uri-list'])).toBe(true);
+    expect(fire('drop', ['text/uri-list'])).toBe(true);
+    expect(fire('drop', ['text/plain'])).toBe(true);
+    view.unmount();
+  });
 });

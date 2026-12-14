@@ -8,9 +8,16 @@ import { isReusableState } from '../services/bullmqUtils';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
 import {
   evaluateSoftwarePolicyArming,
+  normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
 } from '../services/softwarePolicyService';
+import { resolveSecurityAgentsLinkForDevice } from '../services/featureConfigResolver';
+import {
+  loadManagedRuleApplicability,
+  type ManagedRuleApplicability,
+} from '../services/securityAgents/managedRuleApplicability';
+import type { ReadinessReason } from '../services/securityAgents/installerReadiness';
 import {
   createPolicyOwnedInstallDeployment,
   hasUnfinishedPolicyOwnedInstall,
@@ -19,6 +26,7 @@ import {
   type PolicyInstallTarget,
 } from '../services/softwarePolicyInstallRemediation';
 import { captureException } from '../services/sentry';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 
@@ -594,6 +602,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const inFlightKeys = await readInFlightUninstallKeys(data.deviceId, policy.id);
     let skippedInFlight = 0;
     let commandsQueued = 0;
+    let tenantInactive = false;
 
     for (const violation of unauthorizedViolations) {
       const softwareName = violation.software?.name?.trim();
@@ -621,19 +630,54 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
             complianceStatusId: compliance.id,
             source: 'software_policy',
           },
-          undefined,
+          // A verified manual uninstall is the requester's action: the row
+          // carries them (from the consumed authorization record, never the
+          // job data) so the claim checks they are still active. An automatic
+          // uninstall has no requester.
+          trigger === 'manual' ? manualAuth.requestedByUserId ?? undefined : undefined,
           { submittedOrgId: deviceRow.orgId },
         );
         commandsQueued += 1;
         inFlightKeys.add(key);
         recordSoftwareRemediationDecision('command_queued');
       } catch (error) {
+        // The organization or partner is not active: every other uninstall for
+        // this device would be refused the same way. An expected skip on each
+        // evaluation, not a failed remediation to audit.
+        if (error instanceof TenantInactiveCommandRefusedError) {
+          tenantInactive = true;
+          break;
+        }
         remediationErrors.push({
           softwareName,
           message: error instanceof Error ? error.message : 'Failed to queue uninstall command',
         });
         recordSoftwareRemediationDecision('command_failed');
       }
+    }
+
+    if (tenantInactive) {
+      console.debug(`[SoftwareRemediationWorker] skipped device ${data.deviceId}: organization or partner not active`);
+      recordSoftwareRemediationDecision('tenant_inactive');
+    }
+    // An uninstall still in flight keeps the row pending (below), as without
+    // the refusal; the refusal itself is never recorded as an error.
+    if (tenantInactive && commandsQueued === 0 && skippedInFlight === 0 && remediationErrors.length === 0) {
+      // Not left at 'in_progress', and not 'completed': nothing ran.
+      await db
+        .update(softwareComplianceStatus)
+        .set({
+          remediationStatus: 'failed',
+          lastRemediationAttempt: now,
+          remediationErrors: [{ message: 'Remediation skipped: organization or partner is not active.' }],
+        })
+        .where(eq(softwareComplianceStatus.id, compliance.id));
+      return {
+        policyId: data.policyId,
+        deviceId: data.deviceId,
+        commandsQueued: 0,
+        errors: 0,
+      };
     }
 
     const remediationStatus = (() => {
@@ -775,6 +819,8 @@ async function admitRemediateDeviceInstall(
       enforceMode: softwarePolicies.enforceMode,
       remediationOptions: softwarePolicies.remediationOptions,
       approvalGeneration: softwarePolicies.approvalGeneration,
+      rules: softwarePolicies.rules,
+      managedByLinkId: softwarePolicies.managedByLinkId,
     })
     .from(softwarePolicies)
     .where(eq(softwarePolicies.id, data.policyId))
@@ -797,7 +843,9 @@ async function admitRemediateDeviceInstall(
   // assigns to this wave: the policy was edited after this job was queued, so
   // its premise no longer holds. Refuse rather than enforce a shape the
   // operator has already replaced. Mirrors softwareComplianceWorker.ts:487.
-  if (data.generation !== undefined && policy.approvalGeneration !== data.generation) {
+  // Every producer stamps the generation, so a job without a numeric one cannot
+  // show its premise still holds and is refused the same way.
+  if (typeof data.generation !== 'number' || policy.approvalGeneration !== data.generation) {
     console.warn(
       `[SoftwareRemediationWorker] Policy ${data.policyId} generation mismatch (job=${data.generation}, current=${policy.approvalGeneration}) — skipping superseded install job`
     );
@@ -950,6 +998,49 @@ async function admitRemediateDeviceInstall(
 
   const now = new Date();
 
+  // #6960: a policy generated from a security_agents link is re-resolved
+  // immediately before dispatch. Its device set is "the link's assignments,
+  // where that link wins the security_agents walk"; an assignment removed, or a
+  // closer link (an opt-out with no agents, or another vendor set) added since
+  // the job was queued, means this device is no longer the policy's to install
+  // on. Vendor removal within the same link is caught earlier, by the
+  // generation gate (the generator bumps approval_generation).
+  let managedApplicability: ManagedRuleApplicability | null = null;
+  if (policy.managedByLinkId) {
+    const winner = await resolveSecurityAgentsLinkForDevice(data.deviceId);
+    if (winner?.linkId !== policy.managedByLinkId) {
+      console.warn('[SoftwareRemediationWorker] Device no longer resolves to the managed policy link, skipping install', {
+        policyId: policy.id, deviceId: data.deviceId, winningLinkId: winner?.linkId ?? null,
+      });
+      recordSoftwareRemediationDecision('install_no_longer_targeted');
+      await db
+        .update(softwareComplianceStatus)
+        .set({ installRemediationStatus: 'skipped', lastInstallRemediationAttempt: now })
+        .where(eq(softwareComplianceStatus.id, compliance.id));
+      fireAudit({
+        orgId: auditOrgId,
+        partnerId: policy.partnerId,
+        policyId: policy.id,
+        deviceId: data.deviceId,
+        action: SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS.skipped,
+        actor: 'system',
+        details: {
+          policyName: policy.name,
+          reason: 'no_longer_targeted',
+          managedByLinkId: policy.managedByLinkId,
+          winningLinkId: winner?.linkId ?? null,
+        },
+      });
+      return nothing;
+    }
+    // Second line of the installer-readiness preflight (the compliance pass is
+    // the first): readiness can change between enqueue and now.
+    managedApplicability = await loadManagedRuleApplicability(
+      { id: policy.id, managedByLinkId: policy.managedByLinkId, rules: normalizeSoftwarePolicyRules(policy.rules) },
+      [{ deviceId: data.deviceId, orgId: deviceRow.orgId, osType: deviceRow.osType }],
+    );
+  }
+
   // Dedup gate, evaluated ONCE per job: unfinished policy-owned work for this
   // (policy, device) means queue nothing at all this pass. Checked before the
   // in_progress write so a deduped pass does not churn the status column, and
@@ -1027,7 +1118,7 @@ async function admitRemediateDeviceInstall(
       return nothing;
     }
 
-    const skips: Array<{ rule: string; catalogId?: string; reason: PolicyInstallSkipReason }> = [];
+    const skips: Array<{ rule: string; catalogId?: string; reason: PolicyInstallSkipReason; readiness?: ReadinessReason }> = [];
     const targets: Array<{ rule: string; target: PolicyInstallTarget }> = [];
 
     // A missing rule that names nothing to install can never produce a
@@ -1040,6 +1131,23 @@ async function admitRemediateDeviceInstall(
     }
 
     for (const entry of requested) {
+      if (managedApplicability) {
+        const { notApplicable } = managedApplicability.filterViolations(data.deviceId, [{
+          type: 'missing',
+          rule: { name: entry.ruleName, catalogId: entry.catalogId },
+          severity: 'high',
+          detectedAt: now.toISOString(),
+        }]);
+        if (notApplicable.length > 0) {
+          skips.push({
+            rule: entry.ruleName,
+            catalogId: entry.catalogId,
+            reason: 'installer_not_ready',
+            readiness: notApplicable[0]!.reason,
+          });
+          continue;
+        }
+      }
       const resolution = await resolvePolicyInstallTarget({
         catalogId: entry.catalogId,
         deviceOrgId: deviceRow.orgId,

@@ -65,6 +65,8 @@ import {
   createRole,
   createUser,
   grantRolePermissions,
+  userEpochs,
+  ensurePartnerServicePrincipalOwner,
 } from './db-utils';
 import { getTestDb } from './setup';
 import { seedHoldingOrg } from './unassignedPoolFixtures';
@@ -140,11 +142,13 @@ describe('partner API principal discovery', () => {
       createdBy: user.id,
       updatedBy: user.id,
     }).returning();
+    await ensurePartnerServicePrincipalOwner(user.id, partnerId);
     const { rawKey } = await issuePartnerServicePrincipalKey(db as unknown as Database, {
       partnerServicePrincipalId: principal!.id,
       partnerId,
       name: 'holding reach key',
       actorId: user.id,
+      actorSessionEpochs: await userEpochs(user.id),
     });
     const app = new Hono();
     app.use('*', partnerApiAuthMiddleware);

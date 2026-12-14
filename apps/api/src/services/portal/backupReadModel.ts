@@ -1,4 +1,4 @@
-import { and, asc, countDistinct, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, countDistinct, desc, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   backupConfigs,
@@ -12,12 +12,16 @@ import {
   DEGRADED_BACKUP_JOB_STATUSES,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../../db/schema';
+import { deriveBackupHealth } from '@breeze/shared';
+import { isConnectionStale, providerLabelFor } from '../backupHealthRows';
+import { loadBackupConnectionFreshness } from '../backupConnectionFreshness';
 import type {
   BackupDeviceRow,
   BackupDevicesDto,
   BackupHealth,
   BackupHealthRow,
   BackupOverviewDto,
+  BackupSaasWorkloadDto,
   ExternalBackupStatus,
 } from '@breeze/shared';
 import { getFirstPartyCoverageForDevices, listBackupHealthRows } from '../backupHealthReadModel';
@@ -51,8 +55,8 @@ function firstPartyConfiguredSql(orgId: string, deviceId: SQL) {
  * "Devices protected" tile is a different concept (endpoint security) and is
  * labelled as such.
  *
- * The dashboard tile is built for every org unconditionally
- * (`portal/dashboard.ts`), so third-party backup rows fold in only when the
+ * The Backups page builds this for every org; the dashboard row is gated by
+ * `dashboardBackupTile` below. Third-party backup rows fold in only when the
  * org has turned portal Backups on — the same gate as the Backups page (spec
  * "Client portal"). With it off, or with no third-party rows, the tile is
  * exactly what it was before #6012.
@@ -95,6 +99,8 @@ export async function backupTile(orgId: string, now: Date) {
       .from(backupVerifications)
       .where(and(
         eq(backupVerifications.orgId, orgId),
+        sql`not exists (select 1 from backup_jobs j where j.org_id = ${orgId}
+          and j.id = backup_verifications.backup_job_id and j.status = 'checkpointed')`,
         eq(backupVerifications.status, 'passed'),
       ))
       .orderBy(desc(backupVerifications.completedAt))
@@ -131,7 +137,7 @@ export async function backupTile(orgId: string, now: Date) {
         devices,
         and(eq(devices.id, backupProviderDevices.breezeDeviceId), eq(devices.orgId, orgId)),
       )
-      .where(eq(backupProviderDevices.orgId, orgId));
+      .where(and(eq(backupProviderDevices.orgId, orgId), notInArray(backupProviderDevices.accountType, ['m365', 'gws'])));
     const linkedOnly = Number(counts?.linkedOnly ?? 0);
     const unlinked = Number(counts?.unlinked ?? 0);
     // One population for the count AND the Backups table (#7505): the table
@@ -158,18 +164,35 @@ export async function backupTile(orgId: string, now: Date) {
   };
 }
 
+/**
+ * Dashboard row. `null` = portal Backups is off (or no branding row), in which
+ * case `dashboardForOrg` omits the `backup` key entirely — the same pattern as
+ * `serviceTile`, so a customer whose backup Breeze does not report on is not
+ * told "Not set up" (#9351). No backup data is read in that case.
+ */
+export async function dashboardBackupTile(orgId: string, now: Date) {
+  const [branding] = await db
+    .select({ enableBackups: portalBranding.enableBackups })
+    .from(portalBranding)
+    .where(eq(portalBranding.orgId, orgId))
+    .limit(1);
+  if (branding?.enableBackups !== true) return null;
+  return backupTile(orgId, now);
+}
+
 // ── third-party rows, merged onto the device ledger (#6012) ────────────────
 
 const PROVIDER_PAGE_SIZE = 500;
 const PROVIDER_MAX_PAGES = 20;
 
 /**
- * Every third-party backup row for the org, from the unified read model with
+ * Every third-party endpoint backup row for the org, from the unified read model with
  * CUSTOMER labels (`labels: 'portal'`): the vendor is named only where the
  * MSP turned the per-connection toggle on (spec D5). The portal runs under an
  * org token, so the read model's own org + RLS scoping already fences this;
  * the `orgId` filter here is defence in depth on a customer-facing surface.
- * Portal users carry no site restriction, so unlinked rows are theirs to see.
+ * Portal users carry no site restriction, so unlinked endpoint rows are theirs
+ * to see. SaaS rows belong to backupSaasWorkloads, never the device ledger.
  */
 async function loadPortalProviderRows(orgId: string, now: Date): Promise<BackupHealthRow[]> {
   const out: BackupHealthRow[] = [];
@@ -180,7 +203,7 @@ async function loadPortalProviderRows(orgId: string, now: Date): Promise<BackupH
       { sources: ['provider'], labels: 'portal', page: { limit: PROVIDER_PAGE_SIZE, cursor }, now },
     );
     for (const row of result.rows) {
-      if (row.orgId === orgId) out.push(row);
+      if (row.orgId === orgId && row.accountType !== 'm365' && row.accountType !== 'gws') out.push(row);
     }
     if (!result.nextCursor) return out;
     cursor = result.nextCursor;
@@ -189,6 +212,44 @@ async function loadPortalProviderRows(orgId: string, now: Date): Promise<BackupH
     `[portal/backupReadModel] org ${orgId} has more than ${PROVIDER_PAGE_SIZE * PROVIDER_MAX_PAGES} third-party backup rows; the portal shows the first ${out.length}`,
   );
   return out;
+}
+
+/** Customer-safe SaaS projection. The denormalized visibility flag remains
+ * readable under portal org RLS even when the partner connection is hidden. */
+export async function backupSaasWorkloads(orgId: string, args: { now: Date }): Promise<BackupSaasWorkloadDto[]> {
+  const rows = await db.select({
+    connectionId: backupProviderDevices.connectionId,
+    provider: backupProviderDevices.provider,
+    portalShowProviderName: backupProviderDevices.portalShowProviderName,
+    accountType: backupProviderDevices.accountType,
+    dataSources: backupProviderDevices.dataSources,
+    status: backupProviderDevices.status,
+    lastSuccessAt: backupProviderDevices.lastSuccessAt,
+    errorsCount: backupProviderDevices.errorsCount,
+    vendorRaw: backupProviderDevices.vendorRaw,
+  }).from(backupProviderDevices).where(and(
+    eq(backupProviderDevices.orgId, orgId),
+    inArray(backupProviderDevices.accountType, ['m365', 'gws']),
+  )).orderBy(asc(backupProviderDevices.provider), asc(backupProviderDevices.vendorDeviceId));
+
+  const connections = await loadBackupConnectionFreshness(rows.map((row) => row.connectionId));
+  return rows.flatMap((row) => {
+    if (row.accountType !== 'm365' && row.accountType !== 'gws') return [];
+    const itemCount = row.vendorRaw?.itemCount;
+    const connection = connections.get(row.connectionId);
+    const stale = !connection || isConnectionStale(connection, args.now);
+    return [{
+      providerLabel: row.portalShowProviderName
+        ? providerLabelFor(row.provider, { portalShowProviderName: true, labels: 'portal' })
+        : null,
+      workload: row.dataSources?.[0] ?? row.accountType,
+      accountType: row.accountType,
+      health: stale ? 'unknown' as const : deriveBackupHealth({ status: row.status, lastSuccessAt: row.lastSuccessAt, errorsCount: row.errorsCount, now: args.now }).health,
+      status: row.status,
+      lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
+      itemCount: typeof itemCount === 'number' && Number.isSafeInteger(itemCount) && itemCount >= 0 ? itemCount : null,
+    }];
+  });
 }
 
 /** The third-party row that speaks for a managed device. Two rows per device is
@@ -209,7 +270,7 @@ function linkedProviderByDevice(rows: BackupHealthRow[]): Map<string, BackupHeal
   return out;
 }
 
-type FirstPartyState = { status: ExternalBackupStatus; health: BackupHealth; lastSuccessAt: string | null };
+type FirstPartyState = { seeding?: boolean; status: ExternalBackupStatus; health: BackupHealth; lastSuccessAt: string | null };
 
 /** ISO-8601 strings in one format compare lexicographically in time order. */
 function maxIso(a: string | null | undefined, b: string | null | undefined): string | null {
@@ -227,7 +288,7 @@ function maxIso(a: string | null | undefined, b: string | null | undefined): str
  * "Critical" on the customer's screen.
  */
 function mergeDeviceBackup(firstParty: FirstPartyState | undefined, provider: BackupHealthRow | undefined) {
-  const firstPartyHasEvidence = firstParty !== undefined && firstParty.status !== 'no_backups';
+  const firstPartyHasEvidence = firstParty !== undefined && (firstParty.seeding || firstParty.status !== 'no_backups');
   const headline = firstPartyHasEvidence ? firstParty : provider;
   return {
     hasEvidence: firstPartyHasEvidence || provider !== undefined,
@@ -294,6 +355,8 @@ export async function backupOverview(
       .from(backupVerifications)
       .where(and(
         eq(backupVerifications.orgId, orgId),
+        sql`not exists (select 1 from backup_jobs j where j.org_id = ${orgId}
+          and j.id = backup_verifications.backup_job_id and j.status = 'checkpointed')`,
         eq(backupVerifications.verificationType, 'test_restore'),
       ))
       .orderBy(sql`${backupVerifications.completedAt} desc nulls last`)
@@ -422,6 +485,8 @@ export async function backupDevicesPage(
           where bv.org_id = ${orgId}
             and bv.device_id = ${devices.id}
             and bv.verification_type = 'test_restore'
+            and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+              and j.id = bv.backup_job_id and j.status = 'checkpointed')
           order by bv.completed_at desc nulls last
           limit 1
         )`,
@@ -431,6 +496,8 @@ export async function backupDevicesPage(
           where bv.org_id = ${orgId}
             and bv.device_id = ${devices.id}
             and bv.verification_type = 'test_restore'
+            and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+              and j.id = bv.backup_job_id and j.status = 'checkpointed')
         )`,
         restoreTimeSeconds: sql<number | null>`(
           select bv.restore_time_seconds
@@ -438,6 +505,8 @@ export async function backupDevicesPage(
           where bv.org_id = ${orgId}
             and bv.device_id = ${devices.id}
             and bv.verification_type = 'test_restore'
+            and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+              and j.id = bv.backup_job_id and j.status = 'checkpointed')
           order by bv.completed_at desc nulls last
           limit 1
         )`,
@@ -504,6 +573,7 @@ export async function backupDevicesPage(
       readinessScore: row.readinessScore,
       estimatedRtoMinutes: row.estimatedRtoMinutes,
       estimatedRpoMinutes: row.estimatedRpoMinutes,
+      ...(firstParty.get(row.id)?.seeding ? { seeding: true } : {}),
       source: merged.source,
       providerLabel: merged.providerLabel,
       status: merged.status,

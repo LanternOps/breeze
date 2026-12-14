@@ -5,12 +5,13 @@ package updater
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/procspawn"
+	"github.com/breeze-rmm/agent/internal/psscript"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -126,8 +127,8 @@ type restartScriptOptions struct {
 // buildRestartScript renders the PowerShell helper script. Extracted from
 // RestartWithHelper so it can be unit-tested for shell-injection safety and
 // for backward-compatible behavior when the user-helper paths are unset
-// (issue #816). Single-quote escaping doubles single quotes, matching the
-// established convention for the agent path.
+// (issue #816). Paths are escaped with psscript.EscapeSingleQuoted, which
+// doubles every PowerShell single-quote character.
 //
 // Error handling: PowerShell's Copy-Item is a non-terminating cmdlet by
 // default — a failed Copy (locked file, ACL denied, disk full) does NOT
@@ -148,8 +149,8 @@ type restartScriptOptions struct {
 //     we've tried and the failure log captures the cause),
 //   - keeps Remove-Item cleanups outside the try/catch so they always run.
 func buildRestartScript(opts restartScriptOptions) string {
-	safeAgent := strings.ReplaceAll(opts.Agent.Temp, "'", "''")
-	safeAgentTarget := strings.ReplaceAll(opts.Agent.Target, "'", "''")
+	safeAgent := psscript.EscapeSingleQuoted(opts.Agent.Temp)
+	safeAgentTarget := psscript.EscapeSingleQuoted(opts.Agent.Target)
 
 	// nil-as-absent: the type system now guarantees both helper paths come as
 	// a single unit, so we cannot land in the half-set state the pre-PR-B
@@ -157,15 +158,15 @@ func buildRestartScript(opts restartScriptOptions) string {
 	hasHelper := opts.UserHelper != nil
 	var safeHelper, safeHelperTarget string
 	if hasHelper {
-		safeHelper = strings.ReplaceAll(opts.UserHelper.Temp, "'", "''")
-		safeHelperTarget = strings.ReplaceAll(opts.UserHelper.Target, "'", "''")
+		safeHelper = psscript.EscapeSingleQuoted(opts.UserHelper.Temp)
+		safeHelperTarget = psscript.EscapeSingleQuoted(opts.UserHelper.Target)
 	}
 
 	hasBackup := opts.Backup != nil
 	var safeBackup, safeBackupTarget string
 	if hasBackup {
-		safeBackup = strings.ReplaceAll(opts.Backup.Temp, "'", "''")
-		safeBackupTarget = strings.ReplaceAll(opts.Backup.Target, "'", "''")
+		safeBackup = psscript.EscapeSingleQuoted(opts.Backup.Temp)
+		safeBackupTarget = psscript.EscapeSingleQuoted(opts.Backup.Target)
 	}
 
 	// The exe lock on a running breeze-backup.exe would otherwise block its
@@ -222,11 +223,23 @@ func buildRestartScript(opts restartScriptOptions) string {
 		// Success path: start the service.
 		"  Start-Service -Name '"+serviceName+"'",
 		"} catch {",
+		// Nothing in this block may abort it before the closing Start-Service.
+		// Under the script-wide 'Stop' preference a failed Out-File (TEMP
+		// unwritable, disk full) would end the script and leave the service
+		// stopped; under 'Continue' it only drops the log (#9751).
+		"  $ErrorActionPreference = 'Continue'",
 		// Failure path: log structured diagnostics. ${env:TEMP} always exists
 		// on Windows (unlike C:\ProgramData\Breeze, which may not exist yet
 		// on a fresh install — see #609 / HardenProgramDataAcl sequencing).
-		"  $stamp = [int][double]::Parse((Get-Date -UFormat %s))",
-		"  $logPath = Join-Path $env:TEMP (\"breeze-update-failure-$stamp.log\")",
+		// Culture-invariant stamp. `[double]::Parse((Get-Date -UFormat %s))`
+		// throws on hosts whose number format rejects "." (PowerShell 5.1
+		// emits a fractional value), which aborted this catch block before
+		// the log and the Start-Service below (#9751).
+		"  $stamp = [DateTime]::UtcNow.Ticks",
+		// The heartbeat reads this file after a swap that did not take
+		// (heartbeat/update_outcome.go): keep the prefix and the
+		// "operation:" / "exception:" lines in step with that parser.
+		"  $logPath = Join-Path $env:TEMP (\""+UpdateHelperFailureLogPrefix+"$stamp.log\")",
 		"  $op = if ($_.InvocationInfo) { $_.InvocationInfo.Line } else { '<unknown>' }",
 		"  $msg = @(",
 		"    \"Breeze update-helper failure at $(Get-Date -Format o)\",",
@@ -285,16 +298,10 @@ func RestartWithHelper(agent BinaryPair, userHelper *BinaryPair, backup *BinaryP
 		Backup:     backup,
 	})
 
-	scriptFile, err := os.CreateTemp("", "breeze-update-*.ps1")
+	scriptPath, err := psscript.CreateTemp("breeze-update-*.ps1", script)
 	if err != nil {
-		return fmt.Errorf("failed to create update script: %w", err)
-	}
-	if _, err := scriptFile.WriteString(script); err != nil {
-		scriptFile.Close()
-		os.Remove(scriptFile.Name())
 		return fmt.Errorf("failed to write update script: %w", err)
 	}
-	scriptFile.Close()
 
 	userHelperTemp := ""
 	userHelperTarget := ""
@@ -309,7 +316,7 @@ func RestartWithHelper(agent BinaryPair, userHelper *BinaryPair, backup *BinaryP
 		backupTarget = backup.Target
 	}
 	log.Info("spawning update helper script",
-		"script", scriptFile.Name(),
+		"script", scriptPath,
 		"newBinary", agent.Temp,
 		"target", agent.Target,
 		"userHelperTemp", userHelperTemp,
@@ -318,14 +325,14 @@ func RestartWithHelper(agent BinaryPair, userHelper *BinaryPair, backup *BinaryP
 		"backupTarget", backupTarget,
 	)
 
-	cmd := exec.Command("powershell.exe",
+	cmd := procspawn.Command("powershell.exe",
 		"-NoProfile", "-ExecutionPolicy", "Bypass",
-		"-File", scriptFile.Name(),
+		"-File", scriptPath,
 	)
 	cmd.SysProcAttr = detachedHelperSysProcAttr()
 
 	if err := cmd.Start(); err != nil {
-		os.Remove(scriptFile.Name())
+		os.Remove(scriptPath)
 		return fmt.Errorf("failed to start update helper: %w", err)
 	}
 
@@ -336,32 +343,31 @@ func RestartWithHelper(agent BinaryPair, userHelper *BinaryPair, backup *BinaryP
 	return nil
 }
 
-func startWindowsRollbackHelper(journalPath string, operation windowsRollbackOperation) error {
-	journal, err := readRollbackJournal(journalPath)
+// startWindowsRollbackHelper runs the detached helper for a journal that has
+// already been verified (loadBoundRollbackJournal). It never reads the file
+// again: the script is built from the verified journal, so the paths it
+// receives are the agent's own, each quoted as one PowerShell literal.
+func startWindowsRollbackHelper(journalPath string, journal rollbackSwapJournal, operation windowsRollbackOperation) error {
+	// The helper copies by path after the services stop; it copies a backup
+	// only if its bytes still have the digest taken here from the checked
+	// file (rollbackBackupDigests), so a backup changed in between is never
+	// installed.
+	digests, err := rollbackBackupDigests(journal)
 	if err != nil {
 		return err
 	}
-	script, err := buildWindowsRollbackScript(windowsRollbackScriptOptions{JournalPath: journalPath, Journal: journal, Operation: operation})
+	script, err := buildWindowsRollbackScript(windowsRollbackScriptOptions{JournalPath: journalPath, Journal: journal, Operation: operation, BackupDigests: digests})
 	if err != nil {
 		return err
 	}
-	scriptFile, err := os.CreateTemp("", "breeze-rollback-restart-*.ps1")
+	scriptPath, err := psscript.CreateTemp("breeze-rollback-restart-*.ps1", script)
 	if err != nil {
 		return err
 	}
-	if _, err := scriptFile.WriteString(script); err != nil {
-		_ = scriptFile.Close()
-		_ = os.Remove(scriptFile.Name())
-		return err
-	}
-	if err := scriptFile.Close(); err != nil {
-		_ = os.Remove(scriptFile.Name())
-		return err
-	}
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile.Name())
+	cmd := procspawn.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
 	cmd.SysProcAttr = detachedHelperSysProcAttr()
 	if err := cmd.Start(); err != nil {
-		_ = os.Remove(scriptFile.Name())
+		_ = os.Remove(scriptPath)
 		return err
 	}
 	return cmd.Process.Release()
@@ -370,48 +376,48 @@ func startWindowsRollbackHelper(journalPath string, operation windowsRollbackOpe
 // RestartAfterRollback delegates the stop/swap/start boundary to a detached
 // process. A prepared journal means the live executable set has not changed
 // yet; the helper stops every owned Windows process before applying it.
-func RestartAfterRollback(journalPath string) error {
+func RestartAfterRollback(journalPath string, binding RollbackJournalBinding) error {
 	if rollbackRecoveryRestartScheduled.Swap(false) {
 		return nil
 	}
 	if journalPath != "" {
-		journal, err := readRollbackJournal(journalPath)
+		journal, err := loadBoundRollbackJournal(journalPath, binding)
 		if err == nil && journal.State == "prepared" {
-			return startWindowsRollbackHelper(journalPath, windowsRollbackSwap)
+			return startWindowsRollbackHelper(journalPath, journal, windowsRollbackSwap)
 		}
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
+	return startDetachedServiceRestart("breeze-rollback-restart-*.ps1")
+}
 
-	scriptFile, err := os.CreateTemp("", "breeze-rollback-restart-*.ps1")
+// RestartSelf restarts the agent service from inside the service process.
+// Restart() cannot be used for that on Windows: it stops the service it runs
+// in and dies before it can start it again. A detached helper outlives the
+// stop and starts the service once it has stopped.
+func RestartSelf() error {
+	return startDetachedServiceRestart("breeze-restart-*.ps1")
+}
+
+func startDetachedServiceRestart(tempPattern string) error {
+	script := "Start-Sleep -Seconds 2\r\nRestart-Service -Name '" + serviceName + "' -Force\r\nRemove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue"
+	scriptPath, err := psscript.CreateTemp(tempPattern, script)
 	if err != nil {
 		return err
 	}
-	script := "Start-Sleep -Seconds 2\r\nRestart-Service -Name '" + serviceName + "' -Force\r\nRemove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue"
-	if _, err := scriptFile.WriteString(script); err != nil {
-		_ = scriptFile.Close()
-		_ = os.Remove(scriptFile.Name())
-		return err
-	}
-	if err := scriptFile.Close(); err != nil {
-		_ = os.Remove(scriptFile.Name())
-		return err
-	}
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile.Name())
+	cmd := procspawn.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
 	cmd.SysProcAttr = detachedHelperSysProcAttr()
 	if err := cmd.Start(); err != nil {
-		_ = os.Remove(scriptFile.Name())
+		_ = os.Remove(scriptPath)
 		return err
 	}
 	return cmd.Process.Release()
 }
 
-func recoverRollbackSwapPlatform(journalPath string) error {
-	journal, err := readRollbackJournal(journalPath)
-	if err != nil {
-		return err
-	}
+// recoverRollbackSwapPlatform applies a journal RecoverRollbackSwap verified:
+// its paths are the agent's own, including those the prepared branch deletes.
+func recoverRollbackSwapPlatform(journalPath string, journal rollbackSwapJournal) error {
 	if journal.State == "prepared" || journal.State == "committed" {
 		// A prepared Windows journal has not touched live executables, and a
 		// committed one only retains cleanup material. Both are safe in-process.
@@ -421,12 +427,12 @@ func recoverRollbackSwapPlatform(journalPath string) error {
 				return err
 			}
 		}
-		return recoverRollbackSwapInline(journalPath)
+		return recoverRollbackSwapInline(journalPath, journal)
 	}
 	if journal.State != "swapping" && journal.State != "swapped" {
 		return fmt.Errorf("unsupported Windows rollback journal state %q", journal.State)
 	}
-	if err := startWindowsRollbackHelper(journalPath, windowsRollbackRecover); err != nil {
+	if err := startWindowsRollbackHelper(journalPath, journal, windowsRollbackRecover); err != nil {
 		return err
 	}
 	rollbackRecoveryRestartScheduled.Store(true)

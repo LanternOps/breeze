@@ -7,7 +7,7 @@ import { getBullMQConnection } from '../services/redis';
 import { publishEvent, type EventType } from '../services/eventBus';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
-import { emitTicketEvent, enqueueTicketEvent } from '../services/ticketEvents';
+import { emitTicketEvent, enqueueTicketEvent, type TicketEventInput } from '../services/ticketEvents';
 
 /**
  * Drains the `ticket_outbox` transactional outbox (#3828 wave-6-3 task 2 —
@@ -22,21 +22,15 @@ import { emitTicketEvent, enqueueTicketEvent } from '../services/ticketEvents';
  *     eventBus subscribers exist (Task 3's durable ticket-helpdesk subscriber,
  *     webhookDelivery, automationWorker's wildcard handler, etc.), unlike
  *     intent_outbox's single named consumer.
- *  2. Only THREE of the six `ticket_outbox` event types are bridged onto the
- *     bus in this PR — `ticket.created`, `ticket.commented`,
- *     `ticket.status_changed` (the only three with `EventType` literals so
- *     far — see eventBus.ts). `ticket.updated` / `ticket.assigned` /
- *     `ticket.restored` rows are claimed and marked published exactly the
- *     same as the other three (the outbox always drains — a type with no
- *     bus mapping is not an error condition), but no `publishEvent` call is
- *     made for them: there is no subscriber need yet, and every additional
- *     type published widens what every wildcard eventBus subscriber
- *     (automationWorker, webhookDelivery) sees for free. Extending the
- *     mapping later is additive — a new EventType literal + an entry in
- *     TICKET_OUTBOX_EVENT_BUS_TYPES, no outbox/schema change.
- *     `ticket.assigned` is still not on the bus, but its committed row is
- *     what queues the assignee notification on the `ticket-events` queue
- *     (#7963 — see queueAssigneeNotification).
+ *  2. Six types reach bus subscribers (including wildcard webhooks and
+ *     automations): ticket.created, ticket.commented, ticket.status_changed,
+ *     ticket.updated, ticket.assigned and ticket.merged. Neither ticket.restored
+ *     nor ticket.requester_replied reaches the bus. Restores simply drain,
+ *     and requester replies only queue an internal notification job.
+ *     A committed `ticket.assigned` or `ticket.created` row is ALSO what
+ *     queues the assignee notification on the `ticket-events` queue (#7963 —
+ *     see queueAssigneeNotification), before the row is published onto the
+ *     bus.
  *
  * Payload shape: `{ ticketId, ...row.payload }`. `row.payload` was written
  * id-only by `ticketService.ts`'s `writeTicketOutbox` (structured ids/enum
@@ -55,12 +49,17 @@ const MAX_PUBLISH_PER_RUN = 200;
 export const MAX_PUBLISH_ATTEMPTS = 5;
 
 // The bounded subset of TicketOutboxEvent that currently has a corresponding
-// eventBus EventType literal. See the file doc comment above for why the
-// other three ticket_outbox event types are intentionally NOT mapped here.
-const TICKET_OUTBOX_EVENT_BUS_TYPES: Partial<Record<TicketOutboxEvent, EventType>> = {
+// eventBus EventType literal. See the file doc comment above for why
+// ticket.restored is intentionally NOT mapped here.
+export const TICKET_OUTBOX_EVENT_BUS_TYPES: Partial<Record<TicketOutboxEvent, EventType>> = {
   'ticket.created': 'ticket.created',
   'ticket.commented': 'ticket.commented',
   'ticket.status_changed': 'ticket.status_changed',
+  'ticket.updated': 'ticket.updated',
+  'ticket.assigned': 'ticket.assigned',
+  // #8972 ticket merge: { sourceTicketId, targetTicketId, sourceInternalNumber,
+  // targetInternalNumber } on the survivor's row.
+  'ticket.merged': 'ticket.merged',
 };
 
 type PublisherJobData = { type: 'publish-ticket-outbox'; queuedAt: string };
@@ -179,40 +178,90 @@ async function scanAndClaimOutboxRows(): Promise<ClaimResult> {
 
 const optionalString = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
+type CreatedTicketSource = Extract<TicketEventInput, { type: 'ticket.created' }>['payload']['source'];
+
 /**
- * #7963: queue the assignee-notification job for a committed `ticket.assigned`
- * row. assignTicket used to queue it from inside the request transaction, so a
- * fast worker could read the PRE-commit assignee, conclude "reassigned since"
- * and drop the notification with no retry. Queuing from the committed row
- * means the worker can only ever see the committed assignment, so its
- * "reassigned since" rule is accurate again.
+ * #7963: the assignee-notification job a committed `ticket.assigned` or
+ * `ticket.created` row queues, or null when it queues none.
  *
- * The eventId is deterministic (`ticket-outbox-<row id>`): if this pass queues
- * the job but fails to mark the row published, the next pass queues it again
+ * assignTicket used to queue its job from inside the request transaction, so
+ * a fast worker could read the PRE-commit assignee, conclude "reassigned
+ * since" and drop the notification with no retry. createTicket did the same,
+ * so a create that rolled back afterwards (a Partner API
+ * `409 EXTERNAL_ID_CONFLICT`, any later failure in the request) still
+ * notified the assignee of a ticket that never existed. Queuing from the
+ * committed row fixes both: the worker only ever sees what committed. On a
+ * create the worker notifies only the assignee, under the same dedupe key.
+ *
+ * The eventId is deterministic (`ticket-outbox-<row id>`): if a pass queues
+ * the job but the row is not marked published, the next pass queues it again
  * and the worker's dedupe key (`ticket:<id>:assigned:<assignee>:<eventId>`)
- * suppresses the second notification. Throws when the job cannot be queued,
- * so the caller leaves the row for the next pass.
+ * suppresses the second notification.
  *
- * Skipped (the row still drains) when there is nobody to notify — an
- * unassign, or revalidateTicketAssignee's eligibility clear — and for rows
- * written before this change, which carry no actor fields: assignTicket had
- * already queued their job itself, and queuing again under a new eventId
+ * Null (the row still drains) when there is nobody to notify — an unassign,
+ * revalidateTicketAssignee's eligibility clear, an unassigned create — and for
+ * rows written before this change, which carry no actor fields: the service
+ * had already queued their job itself, and queuing again under a new eventId
  * would notify twice.
+ *
+ * Pure, and exported so the producer→consumer contract test can feed a row
+ * createTicket wrote through this exact mapping into the worker.
  */
-async function queueAssigneeNotification(row: ClaimedOutboxRow): Promise<void> {
+export function assigneeNotificationFromOutboxRow(
+  row: Pick<ClaimedOutboxRow, 'id' | 'org_id' | 'ticket_id' | 'event_type' | 'payload'>,
+): TicketEventInput | null {
+  if (row.event_type !== 'ticket.assigned' && row.event_type !== 'ticket.created') return null;
   const payload = row.payload ?? {};
   const assigneeId = optionalString(payload.assigneeId);
-  if (!assigneeId || !('actorUserId' in payload)) return;
-  await enqueueTicketEvent({
-    type: 'ticket.assigned',
+  if (!assigneeId || !('actorUserId' in payload)) return null;
+  const common = {
     ticketId: row.ticket_id,
     orgId: row.org_id,
     partnerId: optionalString(payload.partnerId),
     actorUserId: optionalString(payload.actorUserId),
     actorPrincipalId: optionalString(payload.actorPrincipalId),
     eventId: `ticket-outbox-${row.id}`,
-    payload: { assigneeId },
-  });
+  };
+  if (row.event_type === 'ticket.created') {
+    return {
+      type: 'ticket.created',
+      ...common,
+      payload: {
+        internalNumber: optionalString(payload.internalNumber) ?? '',
+        assigneeId,
+        source: payload.source as CreatedTicketSource,
+      },
+    };
+  }
+  return { type: 'ticket.assigned', ...common, payload: { assigneeId } };
+}
+
+export function requesterReplyNotificationFromOutboxRow(
+  row: Pick<ClaimedOutboxRow, 'id' | 'org_id' | 'ticket_id' | 'event_type' | 'payload'>,
+): TicketEventInput | null {
+  if (row.event_type !== 'ticket.requester_replied') return null;
+  const { channel, commentId, previousTicketId, liveUserId } = row.payload ?? {};
+  if (channel !== 'assist' && channel !== 'email' && channel !== 'portal') return null;
+  return {
+    type: row.event_type,
+    ticketId: row.ticket_id,
+    orgId: row.org_id,
+    partnerId: null,
+    actorUserId: null,
+    eventId: `ticket-outbox-${row.id}`,
+    payload: {
+      channel,
+      commentId: optionalString(commentId),
+      previousTicketId: optionalString(previousTicketId),
+      liveUserId: optionalString(liveUserId),
+    },
+  };
+}
+
+/** Throws when the job cannot be queued, so the caller leaves the row for the next pass. */
+async function queueAssigneeNotification(row: ClaimedOutboxRow): Promise<void> {
+  const job = assigneeNotificationFromOutboxRow(row);
+  if (job) await enqueueTicketEvent(job);
 }
 
 /**
@@ -224,28 +273,31 @@ async function publishClaimedRows(rows: ClaimedOutboxRow[]): Promise<number[]> {
   const publishedIds: number[] = [];
   for (const row of rows) {
     const busType = TICKET_OUTBOX_EVENT_BUS_TYPES[row.event_type as TicketOutboxEvent];
-    if (row.event_type === 'ticket.assigned') {
-      try {
-        await queueAssigneeNotification(row);
-        publishedIds.push(row.id);
-      } catch (err) {
-        console.error(`[TicketOutboxPublisher] Failed to queue ticket.assigned for outbox row ${row.id}:`, err);
-        captureException(err instanceof Error ? err : new Error(String(err)));
-        // Leave published_at NULL — next pass retries; attempt already counted above.
-      }
-      continue;
-    }
-    if (!busType) {
-      // No eventBus mapping for this outbox event type yet (ticket.updated /
-      // ticket.restored) — the row still drains cleanly; there is simply
-      // nothing to publish. See the file doc comment.
-      publishedIds.push(row.id);
-      continue;
-    }
     try {
+      // #7963: queue the assignee notification (assigned, created) before the
+      // bus publish. Its eventId is deterministic, so when a later step of
+      // this row fails and the next pass queues it again, the worker's dedupe
+      // key suppresses the second notification.
+      await queueAssigneeNotification(row);
+      const reply = requesterReplyNotificationFromOutboxRow(row);
+      if (reply) {
+        await enqueueTicketEvent(reply);
+      } else if (row.event_type === 'ticket.requester_replied') {
+        const message = `[TicketOutboxPublisher] Invalid outbox row ${row.id} (${row.event_type})`;
+        console.error(message);
+        captureException(new Error(message));
+      }
+      if (!busType) {
+        // No eventBus mapping for this outbox event type (ticket.restored) —
+        // the row still drains cleanly; there is simply nothing to publish.
+        // See the file doc comment.
+        publishedIds.push(row.id);
+        continue;
+      }
       // id-only by construction: ticketId + whatever id-only fields
       // ticketService.ts's writeTicketOutbox stored in row.payload (commentId,
-      // assigneeId, from/to status labels — never subject/description/content).
+      // assigneeId, actor and partner ids, from/to status labels — never
+      // subject/description/content).
       await publishEvent(
         busType,
         row.org_id,

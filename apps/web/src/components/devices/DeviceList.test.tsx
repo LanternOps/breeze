@@ -1,7 +1,10 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import DeviceList, { type Device } from './DeviceList';
+import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '../../lib/partnerPreviewsCache';
 import { COLUMN_IDS } from './columnVisibility';
 import {
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -17,6 +20,14 @@ vi.mock('../../stores/auth', () => ({
 // Fleet view by default so the Organization column (fleet-only) is available
 // to the column/sort tests; individual tests flip this to org scope.
 const orgScopeState = { currentOrgId: null as string | null, allOrgs: true };
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['device_compare'] as const),
+  };
+});
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (selector: (s: typeof orgScopeState) => unknown) => selector(orgScopeState),
 }));
@@ -43,6 +54,12 @@ const baseDevice: Device = {
   agentVersion: '0.67.0',
   tags: [],
 };
+
+// Compare is a hidden feature: every case below covers the list once it is previewed, except the
+// gate case in the Compare describe.
+beforeEach(() => {
+  useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['device_compare'] });
+});
 
 describe('DeviceList — OS version display', () => {
   beforeEach(() => {
@@ -386,7 +403,9 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
   // Hostnames of rendered rows, in DOM order. Each fixture uses a unique
   // hostname so order assertions read naturally.
   const rowOrder = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll('tbody tr td:nth-child(2) span')).map(el => el.textContent);
+    // The hostname cell's name span (an EntityLink nests its own label span
+    // inside it since #9033, so a bare `td span` would count each name twice).
+    Array.from(container.querySelectorAll('tbody tr td:nth-child(2) > div > span:first-child')).map(el => el.textContent);
 
   const clickHeader = (title: string) => fireEvent.click(screen.getByTitle(title));
 
@@ -531,7 +550,7 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
 
     clickHeader('Sort by agent version');
     // agentVersion was stored first, so it renders as the first data column.
-    const hostCol = Array.from(container.querySelectorAll('tbody tr td:nth-child(3) span')).map(el => el.textContent);
+    const hostCol = Array.from(container.querySelectorAll('tbody tr td:nth-child(3) > div > span:first-child')).map(el => el.textContent);
     expect(hostCol).toEqual(['host-nine', 'host-ten']);
   });
 
@@ -572,7 +591,14 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
     // click-actually-reorders behavior is covered by the row-order tests.)
     const dataHeaders = headers.slice(1, -1);
     expect(dataHeaders.length).toBe(COLUMN_IDS.length);
-    for (const th of dataHeaders) {
+    // #9038: Attention is deliberately unsortable until the counts are part of
+    // the list query (a client sort would only reorder one page). Pin that it
+    // is the ONLY exception and is still a proper column header.
+    const unsortable = dataHeaders.filter((th) => th.getAttribute('data-testid') === 'device-list-header-attention');
+    expect(unsortable).toHaveLength(1);
+    expect(unsortable[0]!.querySelector('button')).toBeNull();
+    expect(unsortable[0]!.getAttribute('scope')).toBe('col');
+    for (const th of dataHeaders.filter((h) => !unsortable.includes(h))) {
       // The hint lives on a real <button> inside the cell so sorting is
       // reachable by keyboard; the cell itself carries scope + aria-sort.
       const button = th.querySelector('button');
@@ -657,10 +683,10 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
     expect(screen.getByTestId('device-e2e2e2e2-0000-0000-0000-000000000002-helper-version')).toHaveTextContent('0.9.0');
     expect(screen.getByTestId('device-e2e2e2e2-0000-0000-0000-000000000003-helper-version')).toHaveTextContent('N/A');
 
-    clickHeader('Sort by helper version');
+    clickHeader('Sort by Assist version');
     expect(rowOrder(container)).toEqual(['host-nine', 'host-ten', 'host-none']);
 
-    clickHeader('Sort by helper version');
+    clickHeader('Sort by Assist version');
     expect(rowOrder(container)).toEqual(['host-ten', 'host-nine', 'host-none']);
   });
 
@@ -727,6 +753,29 @@ describe('DeviceList — sortable columns (every column sorts on header click)',
     // Em-dash dash cell for the missing score — asserted exactly so a future
     // `score ?? 0` regression (which would render a bare "0") fails here.
     expect(unscored.textContent).toContain('—');
+  });
+
+  it('renders a provisional score muted with a provisional title, not the success band (#5876)', () => {
+    seedColumns('reliability');
+    const id = 'c7c7c7c7-0000-0000-0000-000000000001';
+    render(<DeviceList devices={[{ ...baseDevice, id, hostname: 'host-prov', reliabilityScore: 95, reliabilityProvisional: true }]} />);
+
+    const cell = screen.getByTestId(`device-${id}-reliability`);
+    const badge = cell.querySelector('span') as HTMLElement;
+    expect(badge.getAttribute('title')).toBe('Reliability 95/100 · provisional (recent fix or reimage)');
+    expect(badge.className).toContain('bg-muted');
+    expect(badge.className).toContain('text-muted-foreground');
+    expect(badge.className).not.toContain('success');
+  });
+
+  it('omits the trend glyph on a provisional score so it cannot contradict the title (#5876)', () => {
+    seedColumns('reliability');
+    const id = 'c7c7c7c7-0000-0000-0000-000000000002';
+    render(<DeviceList devices={[{ ...baseDevice, id, hostname: 'host-prov-trend', reliabilityScore: 95, reliabilityProvisional: true, reliabilityTrend: 'stable' }]} />);
+
+    const cell = screen.getByTestId(`device-${id}-reliability`);
+    expect(cell.textContent).toBe('95');
+    expect(screen.queryByLabelText('Stable')).toBeNull();
   });
 
   it('does not render a trend glyph for a scored device with no trend (#1720)', () => {
@@ -1040,7 +1089,7 @@ describe('DeviceList — hidden-decommissioned hint (#2251)', () => {
 
     // 1 visible of 1 non-decommissioned — the hidden row is called out by the
     // hint instead of silently vanishing from the denominator.
-    expect(screen.getByText(/1 of 1 devices/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 1 device\b/)).toBeInTheDocument();
   });
 
   it('renders no hint when decommissioned devices are already visible (includeDecommissioned)', () => {
@@ -1106,7 +1155,7 @@ describe('DeviceList — hidden-decommissioned hint (#2251)', () => {
     );
     expect(screen.queryByTestId('decommissioned-hidden-hint')).toBeNull();
     // Denominator still excludes the hidden removed row.
-    expect(screen.getByText(/1 of 1 devices/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 1 device\b/)).toBeInTheDocument();
 
     rerender(
       <DeviceList
@@ -1309,6 +1358,18 @@ describe('DeviceList — row-menu action gating (#2426)', () => {
     expect(runScriptBtn()).toBeEnabled();
     fireEvent.click(runScriptBtn());
     expect(onAction).toHaveBeenCalledWith('run-script', baseDevice);
+  });
+
+  // The item that opened the retired Device Settings modal now emits
+  // "edit-details"; DevicesPage is tested by firing that string from a stub.
+  it('emits edit-details with the device from the row menu', () => {
+    const onAction = vi.fn();
+    render(<DeviceList devices={[baseDevice]} onAction={onAction} />);
+    openRowMenu();
+
+    fireEvent.click(screen.getByRole('button', { name: /^edit details$/i }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith('edit-details', baseDevice);
   });
 
   // Remote Terminal really IS a live session (terminalWs rejects anything but
@@ -1778,6 +1839,59 @@ describe('DeviceList — Compare bulk action gating', () => {
     expect((onBulkAction.mock.calls[0]![1] as Device[])).toHaveLength(4);
   });
 
+  it('hides Compare for a 2-device selection while device_compare is hidden', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+    selectAllAndOpenMenu();
+    expect(screen.queryByTestId('bulk-compare')).toBeNull();
+  });
+
+  it('the Compare bulk item shows for a partner granted device_compare and not for another partner', async () => {
+    const answerAs = (partnerPreviews: Array<{ key: string; enabledAt: string }>) => {
+      vi.mocked(fetchWithAuth).mockImplementation((async (url: string) => {
+        const payload = url === '/config' ? { previewFeatures: [] }
+          : url === '/config/preview-features' ? { partnerPreviews }
+          : {};
+        return { ok: true, status: 200, json: async () => payload } as unknown as Response;
+      }) as never);
+    };
+    const signInAsNewPartner = () => {
+      setPartnerPreviewsSignedIn(true);
+      resetPartnerPreviewsCache();
+      useFeaturesStore.setState({
+        loaded: false,
+        configOk: false,
+        serverPreviewFeatures: [],
+        partnerPreviews: [],
+        partnerPreviewsSettled: false,
+        previewFeatures: [],
+      });
+    };
+
+    try {
+      // Partner A holds the grant.
+      answerAs([{ key: 'device_compare', enabledAt: '2026-12-01T10:00:00.000Z' }]);
+      signInAsNewPartner();
+      const first = render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+      selectAllAndOpenMenu();
+      expect(await screen.findByTestId('bulk-compare')).toBeInTheDocument();
+      first.unmount();
+
+      // Partner B signs in on the same document with no grant and no server-wide preview.
+      answerAs([]);
+      signInAsNewPartner();
+      render(<DeviceList devices={fleet(2)} onBulkAction={vi.fn()} />);
+      selectAllAndOpenMenu();
+      await waitFor(() => {
+        expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+      });
+      expect(screen.queryByTestId('bulk-compare')).toBeNull();
+    } finally {
+      vi.mocked(fetchWithAuth).mockReset();
+      setPartnerPreviewsSignedIn(false);
+    }
+  });
+
   it('hides Compare for a single-device selection', () => {
     render(<DeviceList devices={fleet(1)} onBulkAction={vi.fn()} />);
     selectAllAndOpenMenu();
@@ -1925,9 +2039,75 @@ describe('DeviceList filter action scope (RMM-QA-153)', () => {
   });
 });
 
+describe('DeviceList — entity links (ui-flow W03)', () => {
+  it('links the organization and site cells to their records', () => {
+    render(<DeviceList devices={[baseDevice]} />);
+    expect(screen.getByTestId('org-record-link')).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('site-record-link')).toHaveAttribute('href', '/settings/sites/site-1');
+  });
+
+  it('links the hostname to the device and keeps row click working', () => {
+    const onSelect = vi.fn();
+    render(<DeviceList devices={[baseDevice]} onSelect={onSelect} />);
+    const link = screen.getByTestId('device-record-link');
+    expect(link).toHaveAttribute('href', `/devices/${baseDevice.id}`);
+    fireEvent.click(link);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(link.closest('tr')!);
+    expect(onSelect).toHaveBeenCalledWith(baseDevice);
+  });
+
+  it('prints a manual asset hostname as text (no detail page)', () => {
+    const manual: Device = {
+      ...baseDevice,
+      id: 'c3333333-3333-3333-3333-333333333333',
+      hostname: 'spare-laptop',
+      deviceClass: 'manual',
+      assetType: 'workstation',
+      status: 'unknown',
+    };
+    render(<DeviceList devices={[manual]} />);
+    expect(screen.queryByTestId('device-record-link')).toBeNull();
+    expect(screen.getAllByText('spare-laptop').length).toBeGreaterThan(0);
+  });
+
+  it('prints the site name as text when the device has no site', () => {
+    render(<DeviceList devices={[{ ...baseDevice, siteId: '', siteName: 'Unknown Site' }]} />);
+    expect(screen.queryByTestId('site-record-link')).toBeNull();
+    expect(screen.getByText('Unknown Site')).toBeInTheDocument();
+  });
+});
+
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+
 // #7215: Wake is gated on devices:execute; grant everything here (role-aware
 // behaviour is covered in DeviceList.permissions.test.tsx).
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
   hasPermission: () => true,
 }));
+
+// #10838 W02 — the row menu honours the server's `wakeAvailability.show`.
+describe('DeviceList — row menu wake availability (#10838)', () => {
+  const wakeItem = () => screen.queryByRole('button', { name: /^wake$/i });
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Device actions' }));
+  const off = (extra: Partial<Device>): Device => ({ ...baseDevice, status: 'offline', ...extra });
+
+  it('hides Wake when show is false', () => {
+    render(<DeviceList devices={[off({ wakeAvailability: { show: false, mode: 'verified', state: 'not_configured', testWakeAllowed: false, flaggedTimeouts: false } })]} onAction={vi.fn()} />);
+    open();
+    expect(wakeItem()).toBeNull();
+  });
+
+  it('shows Wake for an offline device with no policy (show true)', () => {
+    render(<DeviceList devices={[off({ wakeAvailability: { show: true, mode: 'none', state: 'no_data', testWakeAllowed: false, flaggedTimeouts: false } })]} onAction={vi.fn()} />);
+    open();
+    expect(wakeItem()).not.toBeNull();
+  });
+
+  it('shows Wake when the API predates wakeAvailability', () => {
+    render(<DeviceList devices={[off({})]} onAction={vi.fn()} />);
+    open();
+    expect(wakeItem()).not.toBeNull();
+  });
+});

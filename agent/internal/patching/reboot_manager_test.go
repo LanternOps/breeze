@@ -5,6 +5,7 @@ package patching
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -214,6 +215,42 @@ func TestCircuitBreakerBlocksRebootAndTellsTheUser(t *testing.T) {
 	}
 }
 
+func TestCircuitBreakerSuppressesTheClosingRestartingNowPrompt(t *testing.T) {
+	rm, timers, notifications, _ := newTestManager(t, 1)
+	rm.rebootHistory = []time.Time{time.Now().Add(-time.Hour)}
+	if err := rm.Schedule(5*time.Minute, time.Time{}, "Patch install", "patch_job"); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	at := PlanReboot(5 * time.Minute).OSInvokeAt
+	timers.runAt(at)
+
+	if len(*notifications) != 1 || (*notifications)[0].title != "Restart Blocked" {
+		t.Errorf("want only the Restart Blocked message, got %+v", *notifications)
+	}
+}
+
+func TestClosingPromptStillShowsForTheLastAllowedRestartWhenTheOSTimerRunsFirst(t *testing.T) {
+	rm, timers, notifications, _ := newTestManager(t, 3)
+	rm.rebootHistory = []time.Time{time.Now().Add(-time.Hour), time.Now().Add(-2 * time.Hour)}
+	if err := rm.Schedule(5*time.Minute, time.Time{}, "Patch install", "patch_job"); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	at := PlanReboot(5 * time.Minute).OSInvokeAt
+	// Fire only the OS timer first: it records this restart, making the count 3.
+	timers.mu.Lock()
+	fns := timers.fns[at]
+	timers.mu.Unlock()
+	for _, fn := range slices.Backward(fns) {
+		fn()
+	}
+	for _, n := range *notifications {
+		if n.title == "Restarting Now" {
+			return
+		}
+	}
+	t.Errorf("closing prompt missing for an allowed restart: %+v", *notifications)
+}
+
 func TestCancelBeforeOSCountdownDoesNotAbortTheOS(t *testing.T) {
 	rm, timers, notifications, osCalls := newTestManager(t, 3)
 	aborts := 0
@@ -314,8 +351,8 @@ func TestCancelIsIdempotentAfterAborting(t *testing.T) {
 	if err := rm.Cancel(); err != nil {
 		t.Fatalf("first Cancel: %v", err)
 	}
-	if err := rm.Cancel(); err == nil {
-		t.Error("second Cancel returned nil, want an error — nothing was left scheduled")
+	if err := rm.Cancel(); !errors.Is(err, ErrNoRebootScheduled) {
+		t.Errorf("second Cancel = %v, want ErrNoRebootScheduled — nothing was left scheduled", err)
 	}
 	if aborts != 1 {
 		t.Errorf("abortOSReboot called %d times across two cancels, want 1", aborts)
@@ -324,8 +361,8 @@ func TestCancelIsIdempotentAfterAborting(t *testing.T) {
 
 func TestCancelWithNothingScheduled(t *testing.T) {
 	rm, _, _, _ := newTestManager(t, 3)
-	if err := rm.Cancel(); err == nil {
-		t.Fatal("Cancel with no reboot scheduled returned nil, want an error")
+	if err := rm.Cancel(); !errors.Is(err, ErrNoRebootScheduled) {
+		t.Fatalf("Cancel with no reboot scheduled = %v, want ErrNoRebootScheduled", err)
 	}
 }
 

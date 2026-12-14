@@ -53,7 +53,7 @@ import { checkRemoteAccess, invalidateRemoteAccessCache } from '../../services/r
 import { verifyDeviceAccess } from '../../services/aiTools';
 import { ParkedDeviceCommandRefusedError } from '../../services/unassignedPool/deliveryEligibility';
 import { isParkedDeliverableCommandType } from '../../services/unassignedPool/deliveryEligibility';
-import { createOrganization, createPartner, createSite } from './db-utils';
+import { createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
 import { insertDevice, seedHoldingOrg, seedParkedDevice } from './unassignedPoolFixtures';
 
@@ -199,7 +199,7 @@ describe('a parked device receives nothing (real Postgres)', () => {
 
   describe('fan-out selectors select the control and never the parked device', () => {
     it('policy assignment-target resolution', async () => {
-      const ids = await withSystemDbAccessContext(() => __resolveDevicesForAssignmentTarget('partner', f.partnerId));
+      const ids = await withSystemDbAccessContext(() => __resolveDevicesForAssignmentTarget('partner', f.partnerId, { orgId: null, partnerId: f.partnerId }));
       expect(ids).toContain(f.control);
       expect(ids).not.toContain(f.parked);
     });
@@ -237,7 +237,7 @@ describe('a parked device receives nothing (real Postgres)', () => {
     });
 
     it('the claim path hands the parked device no non-removal work', async () => {
-      const claimed = await withSystemDbAccessContext(() => claimPendingCommandsForDevice(f.parked, 10, 'agent'));
+      const claimed = await withSystemDbAccessContext(async () => claimPendingCommandsForDevice({ deviceId: f.parked, agentId: await deviceAgentId(f.parked), installIncarnation: 1 }, 10, 'agent'));
       expect(claimed.filter((c) => !isParkedDeliverableCommandType(c.type))).toEqual([]);
     });
 
@@ -251,6 +251,9 @@ describe('a parked device receives nothing (real Postgres)', () => {
     });
 
     it('mark-offline writes the parked device offline, counts it as a transition, and persists no effect', async () => {
+      // mark-offline only flips a device that is still past the offline threshold.
+      await getTestDb().update(devices).set({ lastSeenAt: new Date(Date.now() - 10 * 60_000) })
+        .where(eq(devices.id, f.parked));
       const [row] = await getTestDb().select({ lastSeenAt: devices.lastSeenAt, orgId: devices.orgId })
         .from(devices).where(eq(devices.id, f.parked)).limit(1);
       const observed = row!.lastSeenAt!.toISOString();

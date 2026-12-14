@@ -54,6 +54,7 @@ import {
   createSite,
   createUser,
   grantRolePermissions,
+  userEpochs,
 } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -128,10 +129,13 @@ async function insertKey(opts: {
   partnerId: string;
   principalId: string;
   createdBy: string;
+  /** The principal's owner, whose epochs bind the key. Defaults to createdBy. */
+  ownerId?: string;
   status?: 'active' | 'revoked';
   expiresAt?: Date | null;
 }): Promise<{ rawKey: string; id: string }> {
   const rawKey = `brz_sp_${randomBytes(32).toString('base64url')}`;
+  const ownerEpochs = await userEpochs(opts.ownerId ?? opts.createdBy);
   const [row] = await getTestDb()
     .insert(partnerServicePrincipalKeys)
     .values({
@@ -144,6 +148,8 @@ async function insertKey(opts: {
       expiresAt: opts.expiresAt ?? null,
       rateLimit: 10000,
       createdBy: opts.createdBy,
+      ownerCredentialEpoch: ownerEpochs.credentialEpoch,
+      ownerMfaEpoch: ownerEpochs.mfaEpoch,
     })
     .returning();
   return { rawKey, id: row!.id };
@@ -293,6 +299,46 @@ describe('partner service principal key on MCP: fail closed', () => {
     expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(401);
   });
 
+  it('keeps working after the owner signs out, and ends when the owner\'s password changes', async () => {
+    const p = await partnerFixture(['ai:read']);
+    expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(200);
+
+    // Ordinary (global) logout advances only the session epoch.
+    await getTestDb().update(users)
+      .set({ authEpoch: sql`${users.authEpoch} + 1` })
+      .where(eq(users.id, p.owner.id));
+    expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(200);
+
+    // A password change/reset also advances the credential epoch.
+    await getTestDb().update(users)
+      .set({ authEpoch: sql`${users.authEpoch} + 1`, credentialEpoch: sql`${users.credentialEpoch} + 1` })
+      .where(eq(users.id, p.owner.id));
+    expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(401);
+
+    // A key issued after the change works again.
+    const fresh = await insertKey({ partnerId: p.partner.id, principalId: p.principal.id, createdBy: p.owner.id });
+    expect((await mcp(fresh.rawKey, 'tools/list')).status).toBe(200);
+  });
+
+  it('ends when the owner\'s MFA factors change', async () => {
+    const p = await partnerFixture(['ai:read']);
+    expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(200);
+    await getTestDb().update(users)
+      .set({ authEpoch: sql`${users.authEpoch} + 1`, mfaEpoch: sql`${users.mfaEpoch} + 1` })
+      .where(eq(users.id, p.owner.id));
+    expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(401);
+  });
+
+  it('refuses a key that someone other than the owner issued', async () => {
+    const p = await partnerFixture(['ai:read']);
+    const { owner: otherAdmin } = await partnerOwner(p.partner.id);
+    const foreign = await insertKey({
+      partnerId: p.partner.id, principalId: p.principal.id, createdBy: otherAdmin.id, ownerId: p.owner.id,
+    });
+    expect((await mcp(foreign.rawKey, 'tools/list')).status).toBe(401);
+    expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(200);
+  });
+
   it('refuses a principal that holds no MCP scope (Partner API scopes do not admit MCP)', async () => {
     const p = await partnerFixture(['devices:read', 'organizations:read']);
     const res = await mcp(p.key.rawKey, 'tools/list');
@@ -341,6 +387,34 @@ describe('partner service principal key on MCP: fail closed', () => {
       .where(eq(partnerUsers.id, p.membership.id));
     await clearPermissionCache(p.owner.id);
     expect((await mcp(p.key.rawKey, 'tools/list')).status).toBe(401);
+  });
+
+  it('a principal that also carries Partner API write scopes is denied when its owner is reduced to a read-only role or cut to no org access', async () => {
+    const scopes = ['ai:read', 'ai:write', 'tickets:write', 'organizations:write'];
+    const reduced = await partnerFixture(scopes);
+    expect((await mcp(reduced.key.rawKey, 'tools/list')).status).toBe(200);
+    await getTestDb().delete(rolePermissions).where(eq(rolePermissions.roleId, reduced.role.id));
+    await grantRolePermissions(reduced.role.id, READ_ONLY_ROLE_PERMS);
+    await clearPermissionCache(reduced.owner.id);
+    expect((await mcp(reduced.key.rawKey, 'tools/list')).status).toBe(401);
+
+    const cut = await partnerFixture(scopes);
+    expect((await mcp(cut.key.rawKey, 'tools/list')).status).toBe(200);
+    await getTestDb().update(partnerUsers)
+      .set({ orgAccess: 'none', orgIds: [] })
+      .where(eq(partnerUsers.id, cut.membership.id));
+    await clearPermissionCache(cut.owner.id);
+    expect((await mcp(cut.key.rawKey, 'tools/list')).status).toBe(401);
+  });
+
+  it('refuses a principal owned by a platform admin who is not a partner member', async () => {
+    const partner = await createPartner();
+    await createOrganization({ partnerId: partner.id });
+    const platformAdmin = await createUser({ partnerId: partner.id, orgId: null, status: 'active', email: `platform-${randomUUID()}@example.test` });
+    await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, platformAdmin.id));
+    const principal = await insertPrincipal({ partnerId: partner.id, ownerId: platformAdmin.id, scopes: ['ai:read'] });
+    const key = await insertKey({ partnerId: partner.id, principalId: principal.id, createdBy: platformAdmin.id });
+    expect((await mcp(key.rawKey, 'tools/list')).status).toBe(401);
   });
 
   it('sees an owner demotion on the next request even when the permission cache was never invalidated', async () => {

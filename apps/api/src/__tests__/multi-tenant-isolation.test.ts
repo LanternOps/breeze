@@ -45,12 +45,18 @@ vi.mock('../db', () => ({
   withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
+  // The real module always exports this; the requester-authority admission
+  // check (scriptRequesterAuthority.ts) reads it to decide whether to join an
+  // ambient system context. No context is open in these route tests.
+  getCurrentDbAccessContext: vi.fn(() => undefined),
   SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null },
 }));
 
 // ─── Mock DB schema (prevents Drizzle from trying to connect) ─────────────────
 
 vi.mock('../db/schema', () => ({
+  deviceReliability: { deviceId: 'deviceId', details: 'details', reliabilityScore: 'reliabilityScore', trendDirection: 'trendDirection' },
+  deviceReliabilityBaselines: { id: 'id', deviceId: 'deviceId', baselineAt: 'baselineAt', createdAt: 'createdAt', clearedAt: 'clearedAt', reason: 'reason', source: 'source' },
   devices:                  { id: 'id', orgId: 'orgId', siteId: 'siteId', status: 'status', osType: 'osType', agentId: 'agentId' },
   deviceHardware:           { deviceId: 'deviceId' },
   deviceNetwork:            { deviceId: 'deviceId' },

@@ -24,6 +24,7 @@ const {
   fireEscalationLatchMock,
   isCooldownActiveMock,
   isFlappingMock,
+  scheduleStagedAlertDispatchMock,
   callOrder,
 } = vi.hoisted(() => {
   const resultsQueue: unknown[][] = [];
@@ -79,9 +80,12 @@ const {
     fireEscalationLatchMock: vi.fn(),
     isCooldownActiveMock: vi.fn(),
     isFlappingMock: vi.fn(),
+    scheduleStagedAlertDispatchMock: vi.fn(),
   };
 });
 
+vi.mock('./alertLifecycle/resolve', async (importOriginal) =>
+  (await import('../testUtils/alertLifecycleMock')).legacyLifecycleModule(await importOriginal()));
 vi.mock('drizzle-orm', () => ({
   eq: (col: unknown, val: unknown) => ({ op: 'eq', col, val }),
   and: (...args: unknown[]) => ({ op: 'and', args }),
@@ -97,7 +101,14 @@ vi.mock('drizzle-orm', () => ({
   desc: (col: unknown) => ({ op: 'desc', col }),
 }));
 
-vi.mock('../db', () => ({ db: dbMock, withDbTransaction: async (fn: () => Promise<unknown>) => fn() }));
+vi.mock('../db', () => ({
+  db: dbMock,
+  withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
+  // #10859 — the evaluator scopes its own contexts; their boundaries are
+  // asserted in alertService.contextScoping.test.ts.
+  withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
+  withSystemDbAccessContextIsolated: async (fn: () => Promise<unknown>) => fn(),
+}));
 vi.mock('./alertSubjects', () => ({ evaluateSubjectAlerts: vi.fn(async () => 'ok') }));
 
 vi.mock('../db/schema', () => ({
@@ -145,9 +156,11 @@ vi.mock('./monitors/escalationLatch', () => ({
 }));
 
 vi.mock('./alertConditions', () => ({
+  evidenceLeafPaths: vi.fn(() => []),
   evaluateConditions: evaluateConditionsMock,
   evaluateAutoResolveConditions: vi.fn(),
   interpolateTemplate: vi.fn((template: string) => template),
+  withMetConditionDescriptions: vi.fn((context: Record<string, unknown>) => context),
 }));
 
 vi.mock('./alertCooldown', () => ({
@@ -164,8 +177,14 @@ vi.mock('./featureConfigResolver', () => ({
 
 vi.mock('./eventBus', () => ({ publishEvent: vi.fn(() => Promise.resolve()) }));
 vi.mock('./sentry', () => ({ captureException: captureExceptionMock }));
+// The sweep eligibility re-check has its own suite (alertService.sweepEligibility.test.ts).
+vi.mock('./alertSweepEligibility', () => ({ isDeviceEligibleForAlertEvaluation: vi.fn(async () => true) }));
 vi.mock('./deviceSiteResolver', () => ({ resolveDeviceSiteId: vi.fn(() => Promise.resolve('site-1')) }));
 vi.mock('../jobs/alertCorrelation', () => ({ enqueueAlertCorrelation: vi.fn(() => Promise.resolve('job-1')) }));
+// #10926 — create stages `alert.triggered` on the row and hands the id to the
+// outbox; the after-commit publish and its follow-ups are covered by
+// alertPublishAfterCommit.integration.test.ts.
+vi.mock('./subjectAlertOutbox', () => ({ scheduleStagedAlertDispatch: scheduleStagedAlertDispatchMock }));
 
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
 import { evaluateSubjectAlerts } from './alertSubjects';
@@ -194,6 +213,8 @@ function pushSweepQueue(opts: {
   triggered: boolean;
   /** monitor_device_state rows with an open episode, for the detach scan. */
   openStateRows?: Array<{ monitorId: string }>;
+  /** Maintenance suppression: the sweep skips the open-episode read. */
+  suppressed?: boolean;
   /** Partner-wide rule: rule.orgId null. */
   ruleOrgId?: string | null;
 } = { triggered: true }) {
@@ -241,6 +262,8 @@ function pushSweepQueue(opts: {
   // The batched monitor-definition read only happens when at least one rule is
   // monitor-managed, so an unmanaged sweep must NOT consume a queue slot here.
   if (managedByMonitorId) resultsQueue.push(monitorRow ? [monitorRow] : []);
+  // #13610 — the open-episode read is in the prelude, before the sweep's device read.
+  if (!opts.suppressed) resultsQueue.push(opts.openStateRows ?? []); // detach scan read
   resultsQueue.push([{ id: DEVICE_ID, orgId: DEVICE_ORG, siteId: 'site-1', displayName: 'WS-1', hostname: 'ws-1' }]); // device (sweep)
 
   if (opts.triggered) {
@@ -249,7 +272,6 @@ function pushSweepQueue(opts: {
     resultsQueue.push([]); // createAlert open-alert dedupe
   }
 
-  resultsQueue.push(opts.openStateRows ?? []); // detach scan
 }
 
 beforeEach(() => {
@@ -366,13 +388,15 @@ describe('evaluateDeviceAlerts — monitor episodes (#5290)', () => {
     expect(linkEpisodeAlertMock).toHaveBeenCalledWith('episode-1', 'alert-1');
   });
 
-  it('keeps a published legacy alert when episode linking fails', async () => {
+  it('keeps a staged legacy alert when episode linking fails', async () => {
     pushSweepQueue({ triggered: true });
     linkEpisodeAlertMock.mockRejectedValueOnce(new Error('episode bookkeeping unavailable'));
 
     expect(await evaluateDeviceAlerts(DEVICE_ID)).toContain('alert-1');
     expect(insertedAlerts).toHaveLength(1);
     expect(linkEpisodeAlertMock).toHaveBeenCalledWith('episode-1', 'alert-1');
+    // The alert still goes to the outbox for announcement.
+    expect(scheduleStagedAlertDispatchMock).toHaveBeenCalledExactlyOnceWith('alert-1');
   });
 
   it('opens the episode even when createAlert returns null because of cooldown', async () => {
@@ -472,7 +496,7 @@ describe('evaluateDeviceAlerts — monitor episodes (#5290)', () => {
     await evaluateDeviceAlerts(DEVICE_ID);
 
     expect(detachMonitorFromDeviceMock).toHaveBeenCalledTimes(1);
-    expect(detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-gone', DEVICE_ID);
+    expect(detachMonitorFromDeviceMock).toHaveBeenCalledWith('monitor-gone', DEVICE_ID, expect.any(Date));
   });
 
   it('does not let an episode-service failure abort the sweep or the alert', async () => {
@@ -522,7 +546,7 @@ describe('monitor maintenance suppression', () => {
           { subjectKey: 'disk:failed', status: 'breaching' },
         ],
       });
-      pushSweepQueue({ triggered: false, monitorRow: { id: MONITOR_ID, kind } });
+      pushSweepQueue({ triggered: false, suppressed: true, monitorRow: { id: MONITOR_ID, kind } });
 
       expect(await evaluateDeviceAlerts(DEVICE_ID)).toEqual([]);
 
@@ -553,7 +577,7 @@ describe('monitor maintenance suppression', () => {
   ])('active=$active suppressAlerts=$suppressAlerts creates=$creates', async ({ active, suppressAlerts, creates }) => {
     vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValue({ suppressAlerts } as never);
     vi.mocked(isInMaintenanceWindow).mockReturnValue({ active, suppressAlerts } as never);
-    pushSweepQueue({ triggered: true });
+    pushSweepQueue({ triggered: true, suppressed: active && suppressAlerts });
     const ids = await evaluateDeviceAlerts(DEVICE_ID);
     expect(ids).toHaveLength(creates ? 1 : 0);
     expect(insertedAlerts).toHaveLength(creates ? 1 : 0);

@@ -58,7 +58,14 @@ export async function exchangeDesktopConnectCode(
   apiUrl: string,
   sessionId: string,
   code: string
-): Promise<{ accessToken: string; expiresInSeconds: number; hostname?: string | null; osType?: string | null } | null> {
+): Promise<{
+  accessToken: string;
+  expiresInSeconds: number;
+  hostname?: string | null;
+  osType?: string | null;
+  /** Hidden features the server previews. Absent on an older API, which the viewer treats as none. */
+  previewFeatures?: string[];
+} | null> {
   const resp = await fetch(buildApiUrl(apiUrl, '/api/v1/desktop-ws/connect/exchange'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -66,7 +73,12 @@ export async function exchangeDesktopConnectCode(
   });
 
   if (!resp.ok) return null;
-  return resp.json();
+  const body = await resp.json();
+  // Normalise: an older API omits the field and a malformed one must not leak a non-array to callers.
+  const previewFeatures: string[] = Array.isArray(body?.previewFeatures)
+    ? body.previewFeatures.filter((k: unknown): k is string => typeof k === 'string')
+    : [];
+  return { ...body, previewFeatures };
 }
 
 export async function exchangeVncConnectCode(
@@ -99,4 +111,47 @@ export async function createDesktopWsTicket(
   if (!resp.ok) return null;
   const body = await resp.json() as { ticket?: string };
   return typeof body.ticket === 'string' ? body.ticket : null;
+}
+
+export type EndDesktopSessionResult = 'ended' | 'already_ended' | 'failed';
+
+/** How long a hang-up waits for End before closing anyway. */
+export const END_DESKTOP_SESSION_TIMEOUT_MS = 2000;
+
+/**
+ * #11931: tell the API the technician hung up, so the session history records
+ * `operator_ended` and not the `peer_disconnected` the agent's peer-drop report
+ * would write. Viewer-token route: the viewer holds no user session, so it
+ * cannot call `POST /remote/sessions/:id/end`.
+ *
+ * Best effort and bounded. It never throws, and it gives up after `timeoutMs`,
+ * so a slow or unreachable API never holds the hang-up or the window close;
+ * the session then still ends, as `peer_disconnected`. A 400 means another
+ * writer ended it first, which is also done.
+ */
+export async function endDesktopSession(
+  apiUrl: string,
+  token: string,
+  sessionId: string,
+  timeoutMs: number = END_DESKTOP_SESSION_TIMEOUT_MS,
+): Promise<EndDesktopSessionResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await apiFetch(
+      apiUrl,
+      `/api/v1/desktop-ws/${encodeURIComponent(sessionId)}/viewer/end`,
+      token,
+      { method: 'POST', signal: controller.signal },
+    );
+    if (resp.ok) return 'ended';
+    if (resp.status === 400) return 'already_ended';
+    console.warn(`End session request was refused (HTTP ${resp.status}); the session will end when the connection closes.`);
+    return 'failed';
+  } catch (err) {
+    console.warn('End session request failed; the session will end when the connection closes:', err);
+    return 'failed';
+  } finally {
+    clearTimeout(timer);
+  }
 }

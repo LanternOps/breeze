@@ -1,5 +1,5 @@
-import { opendir, readFile, rm, stat } from 'node:fs/promises';
-import { join as joinLocalPath, posix as pathPosix, resolve as resolvePath } from 'node:path';
+import { posix as pathPosix } from 'node:path';
+import { pipeline, Transform, type Readable } from 'node:stream';
 import {
   DeleteObjectsCommand,
   GetObjectCommand,
@@ -11,11 +11,23 @@ import {
 import { deriveS3RegionFromEndpoint } from '@breeze/shared';
 import { buildS3Client, type S3ClientOverrides } from './recoveryMediaService';
 import { asRecord, getStringValue } from './recoveryBootstrap';
+import { physicalKeyFor, snapshotKeyRootOf } from './backupKeyLayout';
+import {
+  listApiLocalBackupObjects,
+  openApiLocalBackupObject,
+  removeApiLocalBackupObject,
+  removeApiLocalBackupTree,
+} from './apiLocalBackupStorage';
 
 type SnapshotStorageInput = {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
   snapshotId: string;
+  /** The snapshot row's recorded key root (#7081); see snapshotStoragePrefixFor. */
+  keyLayout: unknown;
+  keyPrefix: unknown;
   metadata: unknown;
 };
 
@@ -25,15 +37,19 @@ type SnapshotStorageInput = {
 export const BACKUP_SNAPSHOT_ROOT_DIR = 'snapshots';
 export const BACKUP_SNAPSHOT_MANIFEST_KEY = 'manifest.json';
 
-// A legitimate manifest is one JSON entry per backed-up file; 200MB comfortably
-// covers very large fleets while still bounding the heap buffer a manifest
-// fetch holds. Every manifest-shaped object this API reads (file-index
-// hydration, GC mark-phase liveness checks, orphan reconcile) is written
-// directly by the reporting agent at a predictable key, so its size is not
-// otherwise bounded — shared here (rather than in backupSnapshotFileIndex.ts,
-// its original home) because backupRetention.ts and backupSnapshotReconcile.ts
-// both need it too and both already sit upstream of that module.
+// Largest manifest-shaped object read WHOLE into memory. Every such object is
+// written directly by the reporting agent at a predictable key, so its size is
+// not otherwise bounded. The snapshot manifest itself is no longer read this
+// way anywhere (file-index hydration, GC marking and orphan reconcile all
+// stream it, under MANIFEST_STREAM_MAX_BYTES); the GC still reads the much
+// smaller system-state manifest whole, under this cap.
 export const MANIFEST_FETCH_MAX_BYTES = 200 * 1024 * 1024;
+
+// Largest snapshot manifest read as a stream (#11026, #11232, #11233): about
+// 4M entries. Bounds the spool's disk use in file-index hydration; GC marking
+// and orphan reconcile read it straight from storage. Nothing holds these
+// bytes in memory.
+export const MANIFEST_STREAM_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 
 export type BackupObjectListing = { key: string; lastModified: Date | null };
 export type BackupObjectDeleteResult = {
@@ -57,6 +73,19 @@ export type ProviderCapabilityStatus = {
   };
 };
 
+type BackupS3ClientFactory = (providerConfig: Record<string, unknown>) => Pick<S3Client, 'send'>;
+let s3ClientFactoryForTests: BackupS3ClientFactory | null = null;
+
+/**
+ * Test seam: routes this module's S3 calls (list / get / delete) to a fake
+ * client, so integration tests exercise the real key handling against an
+ * in-memory bucket (src/__tests__/helpers/inMemoryS3.ts). Never set in
+ * production code; null restores the real client.
+ */
+export function __setBackupS3ClientFactoryForTests(factory: BackupS3ClientFactory | null): void {
+  s3ClientFactoryForTests = factory;
+}
+
 export function buildS3StorageClient(providerConfig: Record<string, unknown>, overrides: S3ClientOverrides = {}) {
   const bucket = getStringValue(providerConfig, 'bucket') || getStringValue(providerConfig, 'bucketName');
   const region =
@@ -64,6 +93,9 @@ export function buildS3StorageClient(providerConfig: Record<string, unknown>, ov
     deriveS3RegionFromEndpoint(getStringValue(providerConfig, 'endpoint'));
   if (!bucket || !region) {
     throw new Error('S3 backup storage is misconfigured');
+  }
+  if (s3ClientFactoryForTests) {
+    return { bucket, client: s3ClientFactoryForTests(providerConfig) as S3Client };
   }
 
   return {
@@ -103,15 +135,6 @@ function normalizeCapabilityError(error: unknown, fallback: string): string {
   return message || fallback;
 }
 
-function ensureContainedLocalPath(rootPath: string, relativePath: string): string {
-  const base = resolvePath(rootPath);
-  const resolved = resolvePath(base, relativePath);
-  if (resolved !== base && !resolved.startsWith(`${base}/`)) {
-    throw new Error('path traversal detected');
-  }
-  return resolved;
-}
-
 function normalizeStoragePrefix(
   provider: string | null | undefined,
   snapshotMetadata: Record<string, unknown>,
@@ -128,14 +151,30 @@ function normalizeStoragePrefix(
     }
   }
 
-  // #6398: deliberately NOT `providerConfig.prefix`. The agent writes every
-  // snapshot object at `snapshots/<id>/...` verbatim (its providers take no
-  // prefix — see the KNOWN GAP note below), so applying the destination prefix
-  // here pointed immutability and deletion at a region that holds nothing:
-  // object lock threw "No snapshot objects found" and deletion silently
-  // stranded the real objects. Only a per-snapshot recorded `storagePrefix`
-  // (above) may relocate a snapshot.
+  // #6398: deliberately NOT `providerConfig.prefix`. This function serves
+  // legacy_flat snapshots only, whose objects are at `snapshots/<id>/...`
+  // whatever the destination's prefix is now; applying the prefix here once
+  // pointed immutability and deletion at a region that held nothing. A
+  // snapshot written under a destination prefix records `prefixed_flat` and
+  // is resolved by snapshotStoragePrefixFor from its own recorded root
+  // (#7081, backupKeyLayout.ts). Only a per-snapshot recorded `storagePrefix`
+  // (above) may relocate a legacy snapshot.
   return `${BACKUP_SNAPSHOT_ROOT_DIR}/${snapshotId}`;
+}
+
+/**
+ * The storage prefix a snapshot's objects live under, from its RECORDED key
+ * root (#7081 I1): `<prefix>/snapshots/<id>` for prefixed_flat, which never
+ * consults helper-reported metadata; for legacy_flat, exactly what it has
+ * always been (normalizeStoragePrefix). A root this server cannot read is
+ * refused before any storage call (I5).
+ */
+function snapshotStoragePrefixFor(input: SnapshotStorageInput, provider: string | null): string {
+  const root = snapshotKeyRootOf({ keyLayout: input.keyLayout, keyPrefix: input.keyPrefix });
+  if (!root) throw new Error(`Snapshot ${input.snapshotId} has a storage key root this server cannot read`);
+  if (root.layout === 'legacy_flat') return normalizeStoragePrefix(provider, asRecord(input.metadata), input.snapshotId);
+  if (provider !== 's3') throw new Error(`Snapshot ${input.snapshotId} has a prefixed storage key root on a non-S3 destination`);
+  return physicalKeyFor(root, `${BACKUP_SNAPSHOT_ROOT_DIR}/${input.snapshotId}`);
 }
 
 function normalizeObjectPrefix(storagePrefix: string): string {
@@ -153,26 +192,15 @@ function keyMatchesSnapshotPrefix(key: string, normalizedPrefix: string): boolea
 // "snapshot root" GC lists once per storage identity, and the manifest key
 // GC expects every retained snapshot to have.
 //
-// KNOWN GAP: these deliberately IGNORE `providerConfig.prefix` entirely — the agent
-// (agent/internal/backup/snapshot.go's snapshotRootDir) writes every object
-// under `snapshots/<id>/...` VERBATIM regardless of any configured prefix,
-// so applying a prefix here made GC 404 on manifest fetches for any
-// destination with a configured prefix. If/when the agent gains real prefix
-// support, this function and the agent's snapshotRootDir usage must change
-// TOGETHER — applying a prefix on only one side either 404s manifest fetches
-// (GC prefixed, agent didn't) or sweeps/lists the wrong bucket region
-// (agent prefixed, GC didn't). This is also why GC groups destinations by
-// storage identity EXCLUDING prefix (see backupRetention.ts) — two configs
-// that only differ by a cosmetically-configured prefix are, in reality, the
-// exact same physical object namespace as far as the agent is concerned.
-//
-// #6398: every OTHER snapshot-key reader now agrees — normalizeStoragePrefix
-// (immutability, deletion) and recoveryDownloadService's
-// deriveRemoteStorageKey (token-mode recovery) no longer apply the prefix
-// either. Making the prefix real later means recording the key layout per
-// snapshot (metadata.storagePrefix already carries one) so pre-change
-// snapshots stay reachable and GC never sweeps across layouts; do not
-// re-introduce a config-level prefix on any one reader.
+// These return LOGICAL keys (`snapshots/...`), the keys the helper writes
+// and manifests reference. Callers compose physical keys through the
+// snapshot's recorded key root (#7081: backupKeyLayout.ts, and
+// backupRootedStorage.ts for GC and reconcile, which list and sweep one root
+// at a time). The destination's `providerConfig.prefix` is never read here;
+// it is read once, when a new snapshot id is reserved (keyRootForNewSnapshot).
+// GC groups destinations by storage identity EXCLUDING the prefix: the
+// prefix selects a key root inside the identity, never another identity.
+// Do not re-introduce a config-level prefix on any one reader.
 
 export function backupSnapshotRootPrefix(): string {
   return BACKUP_SNAPSHOT_ROOT_DIR;
@@ -267,6 +295,8 @@ const LOCAL_LISTING_PAGE_SIZE = 1000;
 async function* iterateLocalObjectsWithLastModified(
   providerConfig: Record<string, unknown>,
   prefix: string,
+  orgId?: string,
+  configId?: string,
 ): AsyncGenerator<BackupObjectListing[]> {
   const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
   if (!rootPath) {
@@ -274,43 +304,9 @@ async function* iterateLocalObjectsWithLastModified(
   }
 
   const normalizedPrefix = pathPosix.normalize(prefix).replace(/^\/+/, '');
-  const targetPath = ensureContainedLocalPath(rootPath, normalizedPrefix);
-
-  // #6843: entries are pulled one at a time from fs.opendir's async-iterable
-  // Dir handle, not from fs.readdir({ withFileTypes: true }) — readdir
-  // materializes the ENTIRE directory's entries into one array before
-  // returning, so a single snapshot prefix with millions of files would hold
-  // all of them in memory at once even though this walk only ever needs
-  // LOCAL_LISTING_PAGE_SIZE at a time. Depth-first, in directory-iteration
-  // order (the same key order the pre-#6834 array walk produced): consecutive
-  // files are batched into one page, flushed before descending into a
-  // subdirectory.
-  async function* walk(dirPath: string, keyPrefix: string): AsyncGenerator<BackupObjectListing[]> {
-    let dir;
-    try {
-      dir = await opendir(dirPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return;
-      throw error;
-    }
-
-    let files: BackupObjectListing[] = [];
-    for await (const entry of dir) {
-      const childKey = keyPrefix ? `${keyPrefix}/${entry.name}` : entry.name;
-      const childPath = joinLocalPath(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        if (files.length > 0) { yield files; files = []; }
-        yield* walk(childPath, childKey);
-      } else if (entry.isFile()) {
-        const info = await stat(childPath);
-        files.push({ key: childKey, lastModified: info.mtime });
-        if (files.length >= LOCAL_LISTING_PAGE_SIZE) { yield files; files = []; }
-      }
-    }
-    if (files.length > 0) yield files;
-  }
-
-  yield* walk(targetPath, normalizedPrefix);
+  // #6843: entries are read one at a time from fs.opendir and paged, never
+  // materialized per directory (see listApiLocalBackupObjects).
+  yield* listApiLocalBackupObjects(normalizedPrefix === '.' ? '' : normalizedPrefix, orgId, configId, LOCAL_LISTING_PAGE_SIZE);
 }
 
 /**
@@ -325,6 +321,8 @@ async function* iterateLocalObjectsWithLastModified(
 export async function* iterateBackupObjectsUnderPrefix(input: {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
   prefix: string;
 }): AsyncGenerator<BackupObjectListing[]> {
   const provider = input.provider ?? null;
@@ -334,7 +332,7 @@ export async function* iterateBackupObjectsUnderPrefix(input: {
     return;
   }
   if (provider === 'local') {
-    yield* iterateLocalObjectsWithLastModified(providerConfig, input.prefix);
+    yield* iterateLocalObjectsWithLastModified(providerConfig, input.prefix, input.orgId, input.configId);
     return;
   }
   throw new Error(`Provider ${provider ?? 'unknown'} does not support object listing for GC`);
@@ -348,6 +346,8 @@ export async function* iterateBackupObjectsUnderPrefix(input: {
 export async function listBackupObjectsUnderPrefix(input: {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
   prefix: string;
 }): Promise<BackupObjectListing[]> {
   const results: BackupObjectListing[] = [];
@@ -381,20 +381,21 @@ async function fetchS3ObjectText(providerConfig: Record<string, unknown>, key: s
   return text;
 }
 
-async function fetchLocalObjectText(providerConfig: Record<string, unknown>, key: string, maxBytes?: number): Promise<string> {
+async function fetchLocalObjectText(providerConfig: Record<string, unknown>, key: string, maxBytes?: number, orgId?: string, configId?: string): Promise<string> {
   const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
   if (!rootPath) {
     throw new Error('Local backup storage is misconfigured');
   }
   const normalizedKey = pathPosix.normalize(key).replace(/^\/+/, '');
-  const targetPath = ensureContainedLocalPath(rootPath, normalizedKey);
-  if (maxBytes !== undefined) {
-    const stats = await stat(targetPath);
-    if (stats.size > maxBytes) {
-      throw new BackupObjectTooLargeError(key, stats.size, maxBytes);
+  const object = await openApiLocalBackupObject(normalizedKey, orgId, configId);
+  try {
+    if (maxBytes !== undefined && object.size > maxBytes) {
+      throw new BackupObjectTooLargeError(key, object.size, maxBytes);
     }
+    return await object.handle.readFile('utf8');
+  } finally {
+    await object.handle.close();
   }
-  return readFile(targetPath, 'utf8');
 }
 
 /** Thrown by fetchBackupObjectBytes when an object's declared/actual size exceeds `maxBytes`. */
@@ -427,21 +428,22 @@ async function fetchS3ObjectBytes(providerConfig: Record<string, unknown>, key: 
   return bytes;
 }
 
-async function fetchLocalObjectBytes(providerConfig: Record<string, unknown>, key: string, maxBytes?: number): Promise<Uint8Array> {
+async function fetchLocalObjectBytes(providerConfig: Record<string, unknown>, key: string, maxBytes?: number, orgId?: string, configId?: string): Promise<Uint8Array> {
   const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
   if (!rootPath) {
     throw new Error('Local backup storage is misconfigured');
   }
   const normalizedKey = pathPosix.normalize(key).replace(/^\/+/, '');
-  const targetPath = ensureContainedLocalPath(rootPath, normalizedKey);
-  if (maxBytes !== undefined) {
-    const stats = await stat(targetPath);
-    if (stats.size > maxBytes) {
-      throw new BackupObjectTooLargeError(key, stats.size, maxBytes);
+  const object = await openApiLocalBackupObject(normalizedKey, orgId, configId);
+  try {
+    if (maxBytes !== undefined && object.size > maxBytes) {
+      throw new BackupObjectTooLargeError(key, object.size, maxBytes);
     }
+    const buffer = await object.handle.readFile(); // no encoding argument — raw bytes
+    return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  } finally {
+    await object.handle.close();
   }
-  const buffer = await readFile(targetPath); // no encoding argument — raw bytes
-  return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 }
 
 /**
@@ -461,13 +463,15 @@ async function fetchLocalObjectBytes(providerConfig: Record<string, unknown>, ke
 export async function fetchBackupObjectBytes(input: {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
   key: string;
   maxBytes?: number;
 }): Promise<Uint8Array> {
   const provider = input.provider ?? null;
   const providerConfig = asRecord(input.providerConfig);
   if (provider === 's3') return fetchS3ObjectBytes(providerConfig, input.key, input.maxBytes);
-  if (provider === 'local') return fetchLocalObjectBytes(providerConfig, input.key, input.maxBytes);
+  if (provider === 'local') return fetchLocalObjectBytes(providerConfig, input.key, input.maxBytes, input.orgId, input.configId);
   throw new Error(`Provider ${provider ?? 'unknown'} does not support object fetch for GC`);
 }
 
@@ -476,9 +480,92 @@ export function isBackupObjectTooLarge(err: unknown): err is BackupObjectTooLarg
 }
 
 /**
- * Fetches one object's contents as text (used by GC to fetch/parse retained
- * snapshot manifests, and by snapshot reconcile to read an adopted
- * snapshot's manifest). Throws on any failure — callers must treat a throw
+ * Passes bytes through while enforcing the cap on what actually arrives, and,
+ * when a length was declared, that all of it did: a connection dropped between
+ * chunks must read as an error, never as the end of the object.
+ */
+function boundedObjectStream(source: Readable, key: string, maxBytes: number, declared?: number): Readable {
+  let received = 0;
+  const guard = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      received += chunk.length;
+      if (received > maxBytes) {
+        callback(new BackupObjectTooLargeError(key, received, maxBytes));
+        return;
+      }
+      callback(null, chunk);
+    },
+    flush(callback) {
+      if (declared !== undefined && received !== declared) {
+        callback(new Error(`Object ${key} ended early: received ${received} of ${declared} bytes`));
+        return;
+      }
+      callback();
+    },
+  });
+  // pipeline carries an error from either side to the reader and destroys both.
+  // Its callback has nothing left to do: the reader sees the error on `guard`.
+  pipeline(source, guard, () => {});
+  return guard;
+}
+
+async function openS3ObjectStream(providerConfig: Record<string, unknown>, key: string, maxBytes: number): Promise<Readable> {
+  const { bucket, client } = buildS3StorageClient(providerConfig);
+  const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  const body = response.Body as Readable | undefined;
+  if (!body) {
+    throw new Error(`Empty response body for ${key}`);
+  }
+  const declared = typeof response.ContentLength === 'number' ? response.ContentLength : undefined;
+  if (declared !== undefined && declared > maxBytes) {
+    // Otherwise the unread response holds its connection until it is collected.
+    body.destroy();
+    throw new BackupObjectTooLargeError(key, declared, maxBytes);
+  }
+  return boundedObjectStream(body, key, maxBytes, declared);
+}
+
+async function openLocalObjectStream(providerConfig: Record<string, unknown>, key: string, maxBytes: number, orgId?: string, configId?: string): Promise<Readable> {
+  const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
+  if (!rootPath) {
+    throw new Error('Local backup storage is misconfigured');
+  }
+  const normalizedKey = pathPosix.normalize(key).replace(/^\/+/, '');
+  const object = await openApiLocalBackupObject(normalizedKey, orgId, configId);
+  if (object.size > maxBytes) {
+    await object.handle.close();
+    throw new BackupObjectTooLargeError(key, object.size, maxBytes);
+  }
+  // Streams from the handle that was checked; the stream closes it.
+  return boundedObjectStream(object.handle.createReadStream({ autoClose: true }), key, maxBytes);
+}
+
+/**
+ * One object as a stream, for a manifest too large to hold in memory (#11026).
+ * Rejects with BackupObjectTooLargeError from the declared length or file size
+ * before anything is read. When no length is declared, the stream itself errors
+ * with it once `maxBytes` have passed. Not-found and other failures follow
+ * fetchBackupObjectBytes: classify them with isBackupObjectNotFound.
+ */
+export async function openBackupObjectStream(input: {
+  provider: string | null | undefined;
+  providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
+  key: string;
+  maxBytes: number;
+}): Promise<NodeJS.ReadableStream> {
+  const provider = input.provider ?? null;
+  const providerConfig = asRecord(input.providerConfig);
+  if (provider === 's3') return openS3ObjectStream(providerConfig, input.key, input.maxBytes);
+  if (provider === 'local') return openLocalObjectStream(providerConfig, input.key, input.maxBytes, input.orgId, input.configId);
+  throw new Error(`Provider ${provider ?? 'unknown'} does not support object fetch for GC`);
+}
+
+/**
+ * Fetches one object's contents as text (used by GC to fetch/parse a retained
+ * snapshot's system-state manifest; snapshot manifests themselves are
+ * streamed, see openBackupObjectStream). Throws on any failure — callers must treat a throw
  * as "mark phase failed, no sweep this run" per the fail-closed GC contract.
  *
  * `maxBytes`, when passed, rejects (via `BackupObjectTooLargeError`, checked
@@ -490,13 +577,15 @@ export function isBackupObjectTooLarge(err: unknown): err is BackupObjectTooLarg
 export async function fetchBackupObjectText(input: {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
   key: string;
   maxBytes?: number;
 }): Promise<string> {
   const provider = input.provider ?? null;
   const providerConfig = asRecord(input.providerConfig);
   if (provider === 's3') return fetchS3ObjectText(providerConfig, input.key, input.maxBytes);
-  if (provider === 'local') return fetchLocalObjectText(providerConfig, input.key, input.maxBytes);
+  if (provider === 'local') return fetchLocalObjectText(providerConfig, input.key, input.maxBytes, input.orgId, input.configId);
   throw new Error(`Provider ${provider ?? 'unknown'} does not support object fetch for GC`);
 }
 
@@ -579,6 +668,8 @@ async function deleteS3ObjectKeys(
 async function deleteLocalObjectKeys(
   providerConfig: Record<string, unknown>,
   keys: string[],
+  orgId?: string,
+  configId?: string,
 ): Promise<BackupObjectDeleteResult> {
   const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
   if (!rootPath) {
@@ -591,8 +682,7 @@ async function deleteLocalObjectKeys(
   for (const key of keys) {
     try {
       const normalizedKey = pathPosix.normalize(key).replace(/^\/+/, '');
-      const targetPath = ensureContainedLocalPath(rootPath, normalizedKey);
-      await rm(targetPath, { force: true });
+      await removeApiLocalBackupObject(normalizedKey, orgId, configId);
       deletedKeys.push(key);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -612,13 +702,15 @@ async function deleteLocalObjectKeys(
 export async function deleteBackupObjectKeys(input: {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
   keys: string[];
 }): Promise<BackupObjectDeleteResult> {
   if (input.keys.length === 0) return { deletedKeys: [], failedKeys: [] };
   const provider = input.provider ?? null;
   const providerConfig = asRecord(input.providerConfig);
   if (provider === 's3') return deleteS3ObjectKeys(providerConfig, input.keys);
-  if (provider === 'local') return deleteLocalObjectKeys(providerConfig, input.keys);
+  if (provider === 'local') return deleteLocalObjectKeys(providerConfig, input.keys, input.orgId, input.configId);
   throw new Error(`Provider ${provider ?? 'unknown'} does not support object deletion for GC`);
 }
 
@@ -628,6 +720,13 @@ async function deleteS3Prefix(
 ): Promise<void> {
   const { bucket, client } = buildS3StorageClient(providerConfig);
   const normalizedPrefix = normalizeObjectPrefix(storagePrefix);
+
+  // S3 reports per-key failures (object lock, permissions, provider quirks)
+  // inside a 200 response, and still does so with Quiet: true. Collect those
+  // per-key failures across all pages (delete as much as possible; a
+  // whole-request transport/auth error still aborts immediately), then throw so the caller
+  // never treats a prefix with surviving objects as deleted (#8364).
+  const failures: { key: string; error: string }[] = [];
 
   let continuationToken: string | undefined;
   do {
@@ -645,22 +744,42 @@ async function deleteS3Prefix(
       );
 
     if (objects.length > 0) {
-      await client.send(new DeleteObjectsCommand({
+      const response = await client.send(new DeleteObjectsCommand({
         Bucket: bucket,
         Delete: {
           Objects: objects.map((Key) => ({ Key })),
           Quiet: true,
         },
       }));
+      for (const err of response?.Errors ?? []) {
+        failures.push({
+          key: typeof err.Key === 'string' ? err.Key : '(unknown key)',
+          // Code distinguishes object-lock from IAM denials; keep both.
+          error: [err.Code, err.Message].filter(Boolean).join(': ') || 'unknown S3 delete error',
+        });
+      }
     }
 
     continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
   } while (continuationToken);
+
+  if (failures.length > 0) {
+    const sample = failures
+      .slice(0, 5)
+      .map((f) => `${f.key} (${f.error})`)
+      .join('; ');
+    const more = failures.length > 5 ? `; +${failures.length - 5} more` : '';
+    throw new Error(
+      `Failed to delete ${failures.length} object(s) under S3 prefix ${normalizedPrefix}: ${sample}${more}`,
+    );
+  }
 }
 
 async function deleteLocalPrefix(
   providerConfig: Record<string, unknown>,
   storagePrefix: string,
+  orgId?: string,
+  configId?: string,
 ): Promise<void> {
   const rootPath = getStringValue(providerConfig, 'path') || getStringValue(providerConfig, 'basePath');
   if (!rootPath) {
@@ -668,16 +787,7 @@ async function deleteLocalPrefix(
   }
 
   const normalizedRelative = pathPosix.normalize(storagePrefix).replace(/^\/+/, '');
-  const targetPath = ensureContainedLocalPath(rootPath, normalizedRelative);
-  try {
-    const fileInfo = await stat(targetPath);
-    await rm(targetPath, { recursive: fileInfo.isDirectory(), force: true });
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code !== 'ENOENT') {
-      throw error;
-    }
-  }
+  await removeApiLocalBackupTree(normalizedRelative, orgId, configId);
 }
 
 async function applyS3PrefixRetention(
@@ -738,15 +848,14 @@ export async function deleteBackupSnapshotArtifacts(input: SnapshotStorageInput)
   }
 
   const providerConfig = asRecord(input.providerConfig);
-  const snapshotMetadata = asRecord(input.metadata);
-  const storagePrefix = normalizeStoragePrefix(provider, snapshotMetadata, input.snapshotId);
+  const storagePrefix = snapshotStoragePrefixFor(input, provider);
 
   if (provider === 's3') {
     await deleteS3Prefix(providerConfig, storagePrefix);
     return;
   }
 
-  await deleteLocalPrefix(providerConfig, storagePrefix);
+  await deleteLocalPrefix(providerConfig, storagePrefix, input.orgId, input.configId);
 }
 
 export async function applyBackupSnapshotImmutability(
@@ -754,8 +863,7 @@ export async function applyBackupSnapshotImmutability(
 ): Promise<SnapshotImmutabilityResult> {
   const provider = input.provider ?? null;
   const providerConfig = asRecord(input.providerConfig);
-  const snapshotMetadata = asRecord(input.metadata);
-  const storagePrefix = normalizeStoragePrefix(provider, snapshotMetadata, input.snapshotId);
+  const storagePrefix = snapshotStoragePrefixFor(input, provider);
 
   if (provider === 's3') {
     return applyS3PrefixRetention(providerConfig, storagePrefix, input.retainUntil);
@@ -767,6 +875,8 @@ export async function applyBackupSnapshotImmutability(
 export async function checkBackupProviderCapabilities(input: {
   provider: string | null | undefined;
   providerConfig: unknown;
+  orgId?: string;
+  configId?: string;
 }): Promise<ProviderCapabilityStatus> {
   const provider = input.provider ?? null;
   if (provider !== 's3') {

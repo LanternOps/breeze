@@ -1,6 +1,7 @@
-import { createAuditLogAsync, type InitiatedByType } from './auditService';
+import { createAuditLog, createAuditLogAsync, type CreateAuditLogParams, type InitiatedByType } from './auditService';
 import { getTrustedClientIpOrUndefined } from './clientIp';
 import { sanitizeAuditPayload } from './auditPayloadSanitizer';
+import { boundAuditLogFields } from './auditFieldBounds';
 import * as dbModule from '../db';
 
 export const ANONYMOUS_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
@@ -136,7 +137,23 @@ export function derivePartnerAttribution(c: RequestLike, event: Pick<AuditEventI
 }
 
 export function writeAuditEventAsync(c: RequestLike, event: AuditEventInput): Promise<void> {
+  return createAuditLogAsync(buildAuditLogParams(c, event));
+}
 
+/**
+ * Rejects when the row did not land, for a path that must not proceed unaudited.
+ * Otherwise identical to `writeAuditEventAsync`.
+ */
+export function writeAuditEventStrict(c: RequestLike, event: AuditEventInput): Promise<void> {
+  return createAuditLog(buildAuditLogParams(c, event));
+}
+
+/**
+ * The audit row `writeAuditEvent*` would write, for a service that inserts it
+ * itself inside the transaction of the change it records (so the two commit
+ * or roll back together). The caller then calls `markRequestAuditWritten`.
+ */
+export function buildAuditLogParams(c: RequestLike, event: AuditEventInput): CreateAuditLogParams {
   const details = (event.details && typeof event.details === 'object')
     ? { ...event.details }
     : {};
@@ -175,7 +192,9 @@ export function writeAuditEventAsync(c: RequestLike, event: AuditEventInput): Pr
     ? (sanitizeAuditPayload(details) as Record<string, unknown>)
     : undefined;
 
-  return createAuditLogAsync({
+  // Bounded here too (not only at persist time) because some services insert
+  // this row themselves inside their own transaction.
+  return boundAuditLogFields({
     orgId: event.orgId ?? undefined,
     // Resolved now, not at persist time: a failed write is replayed from the
     // retry queue long after the request (and its auth) is gone.

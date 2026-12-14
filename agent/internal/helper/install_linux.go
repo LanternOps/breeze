@@ -1,16 +1,19 @@
 package helper
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/breeze-rmm/agent/internal/patching/linuxsession"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 const desktopEntryPath = "/etc/xdg/autostart/breeze-helper.desktop"
@@ -106,33 +109,53 @@ func spawnWithConfig(binaryPath, sessionKey, configPath string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("lookup uid %s: %w", sessionKey, err)
 	}
-	gid, err := strconv.ParseUint(u.Gid, 10, 32)
-	if err != nil {
-		return 0, fmt.Errorf("parse gid %q: %w", u.Gid, err)
-	}
 
-	cmd := exec.Command(binaryPath, "--config", configPath)
+	cmd := procspawn.Command(binaryPath, "--config", configPath)
 	cmd.Dir = filepath.Dir(binaryPath)
 	if os.Geteuid() == 0 && uint32(uid) != uint32(os.Geteuid()) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{
-			Credential: &syscall.Credential{
-				Uid: uint32(uid),
-				Gid: uint32(gid),
-			},
+		// spawnCredential carries the user's supplementary groups (notably
+		// breeze) across the drop; see #8398.
+		cred, err := spawnCredential(u)
+		if err != nil {
+			return 0, fmt.Errorf("build credential for uid %s: %w", sessionKey, err)
 		}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: cred}
+		procspawn.Prepare(cmd)
 	}
-	cmd.Env = append(os.Environ(),
-		"HOME="+u.HomeDir,
-		"USER="+u.Username,
-		"LOGNAME="+u.Username,
-	)
+	env, err := desktopSessionEnv(sessionKey)
+	if err != nil {
+		return 0, err
+	}
+	cmd.Env = env
 
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("start helper for uid %s: %w", sessionKey, err)
 	}
 	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
+	// Reap Assist when it exits. Release would leave every crashed instance as
+	// a zombie under the agent, and a zombie still answers a liveness probe.
+	go func() { _ = cmd.Wait() }()
 	return pid, nil
+}
+
+// listGraphicalSessions is a seam so tests need no live logind.
+var listGraphicalSessions = linuxsession.List
+
+// desktopSessionEnv is the environment Assist needs to reach the user's
+// desktop. The agent runs as a service with no DISPLAY, D-Bus or
+// XDG_RUNTIME_DIR; launched with that, GTK fails to start and Assist exits at
+// once, so the agent gives up on it as "keeps closing".
+func desktopSessionEnv(uid string) ([]string, error) {
+	sessions, err := listGraphicalSessions(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("list desktop sessions: %w", err)
+	}
+	for _, s := range sessions {
+		if s.UID == uid {
+			return s.CommandEnv(), nil
+		}
+	}
+	return nil, fmt.Errorf("%w for uid %s", errNoDesktopSession, uid)
 }
 
 func isHelperRunning() bool {

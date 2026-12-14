@@ -1,8 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketChecklistCard from './TicketChecklistCard';
@@ -146,12 +154,19 @@ describe('TicketChecklistCard', () => {
     });
   });
 
-  it('shows the edit warning for a DONE step', async () => {
+  it('warns on a DONE step only once the LABEL is changed (a note-only edit keeps the tick)', async () => {
     fetchWithAuth.mockImplementation(
       fakeServer([item({ id: 'i-1', done: true, doneAt: '2026-09-10T00:00:00.000Z', doneByUserId: 'u-1' })]),
     );
     render(<TicketChecklistCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-checklist-edit-i-1'));
+    await screen.findByTestId('ticket-checklist-edit-label-i-1');
+    // Unchanged label (note-only edit): no warning.
+    expect(screen.queryByTestId('ticket-checklist-edit-warning')).toBeNull();
+    fireEvent.change(screen.getByTestId('ticket-checklist-edit-detail-i-1'), { target: { value: 'a note' } });
+    expect(screen.queryByTestId('ticket-checklist-edit-warning')).toBeNull();
+    // Changing the label clears the tick, so the warning appears.
+    fireEvent.change(screen.getByTestId('ticket-checklist-edit-label-i-1'), { target: { value: 'Different text' } });
     expect(await screen.findByTestId('ticket-checklist-edit-warning')).toBeTruthy();
   });
 
@@ -443,7 +458,7 @@ describe('operator_task items (recipe spec §6.5)', () => {
     fireEvent.click(await screen.findByTestId('ticket-checklist-delete-it-op'));
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'An Operator task is still waiting on this step, so it can\'t be deleted. Tick it when the work is done, or stop the task first.' }),
+        expect.objectContaining({ message: 'An AI task is still waiting on this step, so it can\'t be deleted. Tick it when the work is done, or stop the task first.' }),
       );
     });
     // The item must still be present — the delete was refused, not silently dropped.
@@ -481,10 +496,150 @@ describe('operator_task items (recipe spec §6.5)', () => {
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: 'An Operator task is waiting on one of this ticket\'s unticked steps, so the template can\'t replace them. Choose \u201cAdd these steps to the existing checklist\u201d instead, tick the step when the work is done, or stop the task first.',
+          message: 'An AI task is waiting on one of this ticket\'s unticked steps, so the template can\'t replace them. Choose \u201cAdd these steps to the existing checklist\u201d instead, tick the step when the work is done, or stop the task first.',
         }),
       );
     });
     expect(screen.getByTestId('ticket-checklist-item-it-op')).toBeInTheDocument();
+  });
+
+  describe('save as template (#9180)', () => {
+    const saveUrl = () => `${checklistUrl()}/save-as-template`;
+
+    function serverWithSave(items: Item[], saveRes: () => Response) {
+      const base = fakeServer(items);
+      return vi.fn(async (url: string, init?: RequestInit) =>
+        url === saveUrl() && init?.method === 'POST' ? saveRes() : base(url, init));
+    }
+
+    it('is offered only when the ticket has steps', async () => {
+      fetchWithAuth.mockImplementation(fakeServer([item()]));
+      render(<TicketChecklistCard ticketId="tk-1" />);
+      expect(await screen.findByTestId('ticket-checklist-save-template')).toBeTruthy();
+    });
+
+    it('is not offered in compact mode', async () => {
+      fetchWithAuth.mockImplementation(fakeServer([item()]));
+      render(<TicketChecklistCard ticketId="tk-1" mode="compact" />);
+      await screen.findByTestId('ticket-checklist-progress');
+      expect(screen.queryByTestId('ticket-checklist-save-template')).toBeNull();
+    });
+
+    it('POSTs the name as an org-owned template and reports what was left out', async () => {
+      const saved = template({ id: 'tpl-new', name: 'Runbook' });
+      fetchWithAuth.mockImplementation(
+        serverWithSave([item()], () => jsonRes({ template: saved, skipped: { operator: 1, duplicates: 2 } }, 201)),
+      );
+      render(<TicketChecklistCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-checklist-save-template'));
+      expect(screen.getByTestId('ticket-checklist-save-template-submit')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('ticket-checklist-save-template-name'), { target: { value: '  Runbook ' } });
+      fireEvent.click(screen.getByTestId('ticket-checklist-save-template-submit'));
+
+      await waitFor(() => {
+        const call = fetchWithAuth.mock.calls.find((c) => c[0] === saveUrl());
+        expect(call).toBeTruthy();
+        expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ name: 'Runbook', ownerScope: 'organization' });
+      });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', message: expect.stringContaining('Runbook') }),
+      ));
+      const toast = vi.mocked(showToast).mock.calls.at(-1)![0] as { message: string };
+      expect(toast.message).toContain('1 AI task');
+      expect(toast.message).toContain('2 repeated');
+      await waitFor(() => expect(screen.queryByTestId('ticket-checklist-save-template-form')).toBeNull());
+    });
+
+    it('shows the all-organizations option only when the host allows it, and sends partner scope', async () => {
+      fetchWithAuth.mockImplementation(
+        serverWithSave([item()], () => jsonRes({ template: template(), skipped: { operator: 0, duplicates: 0 } }, 201)),
+      );
+      const { unmount } = render(<TicketChecklistCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-checklist-save-template'));
+      expect(screen.queryByTestId('ticket-checklist-save-template-partner')).toBeNull();
+      unmount();
+
+      render(<TicketChecklistCard ticketId="tk-1" canSavePartnerWide />);
+      fireEvent.click(await screen.findByTestId('ticket-checklist-save-template'));
+      fireEvent.click(screen.getByTestId('ticket-checklist-save-template-partner'));
+      fireEvent.change(screen.getByTestId('ticket-checklist-save-template-name'), { target: { value: 'Shared' } });
+      fireEvent.click(screen.getByTestId('ticket-checklist-save-template-submit'));
+      await waitFor(() => {
+        const call = fetchWithAuth.mock.calls.filter((c) => c[0] === saveUrl()).at(-1);
+        expect(JSON.parse((call![1] as RequestInit).body as string)).toEqual({ name: 'Shared', ownerScope: 'partner' });
+      });
+    });
+
+    it('surfaces a failure (toast) and keeps the form open', async () => {
+      fetchWithAuth.mockImplementation(
+        serverWithSave([item()], () => ({ ok: false, status: 409, json: async () => ({ error: 'exists', code: 'DUPLICATE_CHECKLIST_TEMPLATE_NAME' }) }) as Response),
+      );
+      render(<TicketChecklistCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-checklist-save-template'));
+      fireEvent.change(screen.getByTestId('ticket-checklist-save-template-name'), { target: { value: 'Dup' } });
+      fireEvent.click(screen.getByTestId('ticket-checklist-save-template-submit'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('ticket-checklist-save-template-form')).toBeTruthy();
+    });
+  });
+
+  describe('readOnly (merged tombstone ticket, #10025)', () => {
+    it('keeps the steps readable but offers no write control', async () => {
+      fetchWithAuth.mockImplementation(fakeServer(
+        [item({ id: 'i-1', done: true }), item({ id: 'i-2', label: 'Second step' })],
+        [template()],
+      ));
+      render(<TicketChecklistCard ticketId="tk-1" readOnly />);
+      expect(await screen.findByTestId('ticket-checklist-progress')).toHaveTextContent('1 / 2');
+      expect(screen.getByTestId('ticket-checklist-item-i-2')).toHaveTextContent('Second step');
+      expect(screen.getByTestId('ticket-checklist-toggle-i-1')).toBeDisabled();
+      expect(screen.getByTestId('ticket-checklist-toggle-i-2')).toBeDisabled();
+      for (const id of [
+        'ticket-checklist-edit-i-1', 'ticket-checklist-delete-i-1', 'ticket-checklist-up-i-1',
+        'ticket-checklist-down-i-1', 'ticket-checklist-add-form', 'ticket-checklist-apply-template',
+        'ticket-checklist-save-template',
+      ]) {
+        expect(screen.queryByTestId(id), id).toBeNull();
+      }
+      const writes = fetchWithAuth.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+      expect(writes).toEqual([]);
+    });
+
+    it('renders nothing for an empty checklist and never fetches templates', async () => {
+      fetchWithAuth.mockImplementation(fakeServer([], [template()]));
+      const { container } = render(<TicketChecklistCard ticketId="tk-1" readOnly />);
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(checklistUrl()));
+      await act(async () => { await Promise.resolve(); });
+      expect(container.querySelector('[data-testid="ticket-checklist-card"]')).toBeNull();
+      expect(fetchWithAuth.mock.calls.some(([u]) => String(u).startsWith('/ticket-checklist-templates'))).toBe(false);
+    });
+
+    it('still surfaces a failed load with a retry (GET only)', async () => {
+      fetchWithAuth.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({}) }) as Response);
+      render(<TicketChecklistCard ticketId="tk-1" readOnly />);
+      expect(await screen.findByTestId('ticket-checklist-error')).toBeTruthy();
+      expect(screen.getByTestId('ticket-checklist-retry')).toBeTruthy();
+    });
+  });
+});
+
+describe('TicketChecklistCard scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests nothing and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    fetchWithAuth.mockImplementation(fakeServer([item()], [template()]));
+    const { container } = render(<TicketChecklistCard ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-checklist-card"]')).toBeNull();
+  });
+
+  it('partner scope: still loads the checklist', async () => {
+    authToken.value = tokenFor('partner');
+    fetchWithAuth.mockImplementation(fakeServer([item()]));
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(checklistUrl()));
+    expect(await screen.findByTestId('ticket-checklist-card')).toBeInTheDocument();
   });
 });

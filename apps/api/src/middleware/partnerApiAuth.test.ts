@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getRedis: vi.fn(),
   getTrustedClientIpOrUndefined: vi.fn(),
   writeAuditEvent: vi.fn(),
+  authorizeOwner: vi.fn(),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   insideSystemContext: false,
   insidePartnerContext: false,
@@ -21,49 +22,60 @@ const mocks = vi.hoisted(() => ({
   partnerContexts: [] as unknown[],
 }));
 
-vi.mock('../db', () => ({
-  db: {
-    select: mocks.dbSelect,
-    execute: mocks.dbExecute,
-    update: mocks.dbUpdate,
-  },
-  runOutsideDbContext: mocks.runOutsideDbContext,
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
-    mocks.systemContextCalls += 1;
-    mocks.insideSystemContext = true;
-    try {
-      return await fn();
-    } finally {
+vi.mock('../db', () => {
+  const dbMock = {
+    db: {
+      select: mocks.dbSelect,
+      execute: mocks.dbExecute,
+      update: mocks.dbUpdate,
+    },
+    runOutsideDbContext: mocks.runOutsideDbContext,
+    withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
+      mocks.systemContextCalls += 1;
+      mocks.insideSystemContext = true;
+      try {
+        return await fn();
+      } finally {
+        mocks.insideSystemContext = false;
+      }
+    }),
+    withDbAccessContext: vi.fn(async (context: unknown, fn: () => Promise<unknown>) => {
+      expect(mocks.insideSystemContext).toBe(false);
+      mocks.partnerContexts.push(context);
+      mocks.insidePartnerContext = true;
+      try {
+        return await fn();
+      } finally {
+        mocks.insidePartnerContext = false;
+      }
+    }),
+    withResolvedDbAccessContext: vi.fn(async (
+      resolve: () => Promise<{ context: unknown; value: unknown }>,
+      fn: (value: unknown) => Promise<unknown>,
+    ) => {
+      expect(mocks.insideSystemContext).toBe(false);
+      mocks.insideSystemContext = true;
+      const resolved = await resolve();
       mocks.insideSystemContext = false;
-    }
-  }),
-  withDbAccessContext: vi.fn(async (context: unknown, fn: () => Promise<unknown>) => {
-    expect(mocks.insideSystemContext).toBe(false);
-    mocks.partnerContexts.push(context);
-    mocks.insidePartnerContext = true;
-    try {
-      return await fn();
-    } finally {
-      mocks.insidePartnerContext = false;
-    }
-  }),
-  withResolvedDbAccessContext: vi.fn(async (
-    resolve: () => Promise<{ context: unknown; value: unknown }>,
-    fn: (value: unknown) => Promise<unknown>,
-  ) => {
-    expect(mocks.insideSystemContext).toBe(false);
-    mocks.insideSystemContext = true;
-    const resolved = await resolve();
-    mocks.insideSystemContext = false;
-    mocks.partnerContexts.push(resolved.context);
-    mocks.insidePartnerContext = true;
-    try {
-      return await fn(resolved.value);
-    } finally {
-      mocks.insidePartnerContext = false;
-    }
-  }),
-}));
+      mocks.partnerContexts.push(resolved.context);
+      mocks.insidePartnerContext = true;
+      try {
+        return await fn(resolved.value);
+      } finally {
+        mocks.insidePartnerContext = false;
+      }
+    }),
+  };
+  return {
+    ...dbMock,
+    // The read path's request-limited variant delegates to the plain mock, so
+    // the assertions on withResolvedDbAccessContext keep their meaning.
+    withResolvedRequestDbAccessContext: vi.fn((
+      resolve: () => Promise<{ context: unknown; value: unknown }>,
+      fn: (value: unknown) => Promise<unknown>,
+    ) => dbMock.withResolvedDbAccessContext(resolve, fn)),
+  };
+});
 
 vi.mock('../db/schema', () => ({
   apiKeys: {},
@@ -125,12 +137,19 @@ vi.mock('../services/clientIp', async () => {
   };
 });
 
+// The owner check has its own suite (and real-database coverage); here it is
+// a seam whose calls and refusals the middleware must honour.
+vi.mock('../services/partnerServicePrincipalOwnerAuthority', () => ({
+  authorizePartnerServicePrincipalOwner: mocks.authorizeOwner,
+}));
+
 vi.mock('../services/auditEvents', () => ({
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
   writeAuditEventAsync: mocks.writeAuditEvent,
 }));
 
-import { db, withResolvedDbAccessContext } from '../db';
+import { db, withResolvedDbAccessContext, withResolvedRequestDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { rateLimiter } from '../services';
 import {
   partnerApiAuthMiddleware,
@@ -146,6 +165,7 @@ const PRINCIPAL_ID = '22222222-2222-4222-8222-222222222222';
 const PARTNER_ID = '33333333-3333-4333-8333-333333333333';
 const ORG_1 = '44444444-4444-4444-8444-444444444444';
 const ORG_2 = '55555555-5555-4555-8555-555555555555';
+const OWNER_ID = '66666666-6666-4666-8666-666666666666';
 
 type TestContext = Context & { _headers: Record<string, string> };
 
@@ -186,6 +206,13 @@ function credential(overrides: Record<string, unknown> = {}) {
     sourceCidrs: [],
     partnerStatus: 'active',
     partnerDeletedAt: null,
+    ownerStatus: 'active',
+    keyOwnerCredentialEpoch: 2,
+    keyOwnerMfaEpoch: 3,
+    ownerCredentialEpoch: 2,
+    ownerMfaEpoch: 3,
+    principalCreatedBy: OWNER_ID,
+    keyCreatedBy: OWNER_ID,
     ...overrides,
   };
 }
@@ -209,7 +236,9 @@ function credentialSelectResult(rows: unknown[]) {
     from: vi.fn(() => ({
       innerJoin: vi.fn(() => ({
         innerJoin: vi.fn(() => ({
-          where: vi.fn(() => ({ limit: vi.fn().mockResolvedValue(rows) })),
+          innerJoin: vi.fn(() => ({
+            where: vi.fn(() => ({ limit: vi.fn().mockResolvedValue(rows) })),
+          })),
         })),
       })),
     })),
@@ -264,6 +293,8 @@ describe('partnerApiAuthMiddleware', () => {
     mocks.getTrustedClientIpOrUndefined.mockReset();
     mocks.runOutsideDbContext.mockReset();
     mocks.writeAuditEvent.mockReset();
+    mocks.authorizeOwner.mockReset();
+    mocks.authorizeOwner.mockResolvedValue({ orgIds: [] });
     mocks.insideSystemContext = false;
     mocks.insidePartnerContext = false;
     mocks.systemContextCalls = 0;
@@ -353,6 +384,9 @@ describe('partnerApiAuthMiddleware', () => {
     ['expired principal', { principalExpiresAt: new Date(Date.now() - 1000) }],
     ['inactive partner', { partnerStatus: 'suspended' }],
     ['deleted partner', { partnerDeletedAt: new Date() }],
+    ['owner whose password changed', { ownerCredentialEpoch: 3 }],
+    ['owner whose MFA factors changed', { ownerMfaEpoch: 4 }],
+    ['owner whose account is disabled', { ownerStatus: 'disabled' }],
   ])('sanitizes authentication failure for a %s', async (_label, overrides) => {
     mockBootstrap(credential(overrides));
 
@@ -411,6 +445,8 @@ describe('partnerApiAuthMiddleware', () => {
       sourceCidrs: [],
     });
     expect(withResolvedDbAccessContext).toHaveBeenCalledOnce();
+    // The read path carries the request statement limit.
+    expect(withResolvedRequestDbAccessContext).toHaveBeenCalledOnce();
     expect(mocks.partnerContexts).toEqual([{
       scope: 'partner',
       orgId: null,
@@ -706,6 +742,46 @@ describe('partnerApiAuthMiddleware', () => {
     );
   });
 
+  it('re-checks the owner against the Partner API scopes on every request, before rate limiting', async () => {
+    mockBootstrap(credential({ scopes: ['organizations:read', 'tickets:write', 'ai:read'] }));
+    mocks.authorizeOwner.mockImplementationOnce(async () => {
+      expect(mocks.insideSystemContext).toBe(false);
+      expect(mocks.rateLimiter).toHaveBeenCalledTimes(1);
+      return { orgIds: [] };
+    });
+    const next = vi.fn();
+
+    await partnerApiAuthMiddleware(createContext(), next);
+
+    expect(mocks.authorizeOwner).toHaveBeenCalledOnce();
+    expect(mocks.authorizeOwner).toHaveBeenCalledWith({
+      ownerUserId: OWNER_ID,
+      partnerId: PARTNER_ID,
+      surface: 'partner_api',
+      scopes: ['organizations:read', 'tickets:write'],
+    });
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it.each(['GET', 'POST'])('refuses a %s request when the owner is no longer authorized, before rate limiting or routing', async (method) => {
+    mockBootstrap(credential({ scopes: ['organizations:read', 'organizations:write'] }));
+    mocks.authorizeOwner.mockRejectedValueOnce(
+      new HTTPException(401, { message: 'Partner service principal owner is no longer authorized' }),
+    );
+    const context = createContext(RAW_KEY, method);
+    const next = vi.fn();
+
+    await expect(partnerApiAuthMiddleware(context, next)).rejects.toMatchObject({
+      status: 401,
+      message: 'Partner service principal owner is no longer authorized',
+    });
+    // Only the pre-lookup probe limiter ran; no principal or write bucket was spent.
+    expect(mocks.rateLimiter).toHaveBeenCalledTimes(1);
+    expect(withResolvedDbAccessContext).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(context.get('partnerApiPrincipal')).toBeUndefined();
+  });
+
   it('applies a principal-specific rate limit after the system bootstrap closes', async () => {
     mockBootstrap();
     const resetAt = new Date(Date.now() + 30_000);
@@ -756,6 +832,28 @@ describe('partnerApiAuthMiddleware', () => {
 
     expect(withResolvedDbAccessContext).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a read (the resolved request-long wrap)', 'GET'],
+    ['a write (handlers open their own contexts)', 'POST'],
+  ])('runs the route with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, method) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      mockBootstrap();
+      let seen: number | undefined;
+      const next = vi.fn(async () => { seen = getRequestStatementBudgetMs(); });
+
+      await partnerApiAuthMiddleware(createContext(RAW_KEY, method), next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(seen).toBe(4321);
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 
   describe('non-GET write branch (#3243)', () => {

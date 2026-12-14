@@ -14,7 +14,11 @@ const authenticatorMock = vi.hoisted(() => ({
 }));
 
 // registerOrgIdProvider: orgStore (read by the approver-device notice) registers itself on import.
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/authenticator', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/authenticator')>()),
@@ -25,6 +29,16 @@ vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: true, subscribe: vi.fn(), unsubscribe: vi.fn() }),
 }));
 
+// #9939: the always-allow graduation prefetch is gated on the policy-decide
+// flag (/config) and `ai_agents:read`. Both open here so the existing
+// always-allow cases keep exercising the prefetch; the closed gate is pinned
+// in ApprovalsInbox.requests.test.tsx.
+vi.mock('../../stores/featuresStore', () => ({
+  useAiAgentsPolicyDecideGate: () => ({ enabled: true, loaded: true }),
+}));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
 const fetchMock = vi.mocked(fetchWithAuth);
 const response = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({

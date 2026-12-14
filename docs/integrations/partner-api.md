@@ -5,6 +5,10 @@ The partner API is a partner-wide API for durable reconstruction facts
 principals; human JWTs and ordinary organization API keys are not accepted at
 `/api/v1/partner-api`.
 
+> The endpoint table and scopes are also summarised in the published
+> [API reference](https://docs.breezermm.com/reference/api/#partner-api-service-principals).
+> This page is the full contract (envelope, cursors, enrollment keys).
+
 ## Provision a service principal
 
 An authenticated partner or system operator with organization-write permission
@@ -53,7 +57,8 @@ Weavestream delegation. They must be granted explicitly, per principal:
 | `sites:write` | Create sites within an accessible organization |
 | `enrollment-keys:write` | Mint device-join enrollment credentials |
 | `contracts:write` | Create a contract, update header fields, add/patch/remove lines, and GET one contract to confirm contents. Does not grant activate/pause/cancel, documents, or the human JWT `/api/v1/contracts` surface. Line removal is contents, not tenancy deletion. |
-| `tickets:write` | Create, update, change status, assign and comment on tickets in any accessible organization (the `/api/v1/partner-api/tickets` surface). Does not grant delete, restore, move-org, bulk actions, attachments, time entries, AI drafts or the mailbox — those stay human, MFA-gated actions on the main API. The principal acts as **itself**: comments and audit rows name the principal, never a person. |
+| `tickets:write` | Create, update, change status, assign and comment on tickets in any accessible organization (the `/api/v1/partner-api/tickets` surface). Does not grant delete, restore, move-org, bulk actions, attachments, time entries, AI drafts or the mailbox — those stay with signed-in staff on the main API, under each person's own ticket permissions (moving a ticket between organizations and changing a ticket mailbox connection also require MFA). The principal acts as **itself**: comments and audit rows name the principal, never a person. |
+| `alerts:write` | Acknowledge and resolve alerts, and set or delete the principal's external ticket references, in accessible organizations. Opt-in, never a default or preset; does not imply `alerts:read` or grant alert suppression, dismissal, deletion, bulk actions, or rules. |
 
 `tickets:read` is a further **opt-in read** scope, like `alerts:read`: ticket
 subjects, descriptions and comments are customer-authored data across every
@@ -128,6 +133,11 @@ See the MCP server documentation.
 | `GET /api/v1/partner-api/custom-fields` | `custom-fields:read` |
 | `GET /api/v1/partner-api/custom-field-values` | `custom-fields:read` |
 | `GET /api/v1/partner-api/alerts` | `alerts:read` (opt-in) |
+| `POST /api/v1/partner-api/alerts/<alert-uuid>/acknowledge` | `alerts:write` (opt-in) |
+| `POST /api/v1/partner-api/alerts/<alert-uuid>/resolve` | `alerts:write` (opt-in) |
+| `PUT /api/v1/partner-api/alerts/<alert-uuid>/external-ticket` | `alerts:write` (opt-in) |
+| `DELETE /api/v1/partner-api/alerts/<alert-uuid>/external-ticket` | `alerts:write` (opt-in) |
+| `GET /api/v1/partner-api/alerts/<alert-uuid>/external-tickets` | `alerts:read` (opt-in) |
 | `GET /api/v1/partner-api/tickets` | `tickets:read` (opt-in) |
 | `GET /api/v1/partner-api/tickets/ids` | `tickets:read` (opt-in) |
 | `GET /api/v1/partner-api/tickets/<ticket-uuid>` | `tickets:read` (opt-in) |
@@ -217,6 +227,30 @@ Disable the principal to stop all of its keys. Revoke one key to contain a
 single credential without affecting another active key. Revocation is
 idempotent and cannot be undone; issue a replacement instead.
 
+### The principal's owner
+
+A principal acts within the authority of its owner, the operator who created
+it. Every request re-checks the owner's current access:
+
+- the owner's account is active, and their password and MFA factors have not
+  changed since the key was issued;
+- the owner is still a member of the partner, on that partner's role, with
+  access to all of its organizations;
+- the owner's current role still grants the permission behind every Partner
+  API scope the principal holds (for example `tickets:write` needs
+  `tickets.write`, `organizations:write` and `enrollment-keys:write` need
+  `organizations.write`).
+
+If any of these stops holding, every request with the principal's keys returns
+`401`. The principal's access is never narrowed to the scopes the owner still
+covers. Restoring the owner's role or organization access restores the
+principal. A password or MFA change, or removing the owner from the partner,
+ends the existing keys for good; the owner issues new ones. A principal that a
+system operator created for a partner they are not a member of is accepted
+while that operator is still a platform administrator.
+Before an owner leaves or changes role, create a replacement principal under
+an operator who holds the needed access and move the consumer to its key.
+
 ## Pagination, checkpoints, and versioning
 
 Every resource except `/alerts` returns the same strict envelope (the alerts feed has its own checkpoint envelope, described under "Alerts feed" below):
@@ -284,7 +318,7 @@ around the limit.
 | Status | Consumer action |
 |---|---|
 | `400` | Stop; correct invalid filters, cursor, timestamp, or schema handling. |
-| `401` | Stop; verify key capture, expiry, revocation, principal/partner state, and CIDR trust. |
+| `401` | Stop; verify key capture, expiry, revocation, principal/partner state, the owner's current access, and CIDR trust. |
 | `403` | Stop; add only the exact missing read scope. |
 | `404` | Stop; the requested organization is not accessible to this partner. |
 | `429` | Preserve the checkpoint and retry after `Retry-After`, with a bounded attempt count. |
@@ -363,6 +397,15 @@ Every signed v1 cursor binds the traversal to its exact material filters. The si
 
 Organizations, sites, devices, and device hardware maintain a dedicated millisecond-precision `partner_export_updated_at` watermark. The columns are database-owned and direct caller updates are ignored. Only durable fields projected by the partner DTO advance them; volatile heartbeat, online/offline, health, and last-seen changes do not. Device group membership changes advance the owning device watermark. Device hardware identity is folded into the effective device watermark, and deleting hardware advances the parent device so the null identity is emitted incrementally.
 
+Organization records include `externalLinks`, an array of
+`{ system: string, externalId: string, label: string | null }` objects, ordered
+by `system` then `externalId`. Only links owned by the exporting partner are
+included; an organization without links has `externalLinks: []`. Link inserts,
+changes to exported link fields (including `label`), and deletes advance the
+organization's export watermark. The organization therefore reappears in the
+next incremental `since` traversal, including when its last link is deleted.
+Links and the organization record are read in the same locked snapshot.
+
 Foundational exports use transaction-scoped PostgreSQL advisory locks. The fixed hierarchy is:
 
 1. Partner discovery/intent — namespace `1000202`, keyed by the partner UUID hash.
@@ -384,12 +427,18 @@ Content-Type: application/json
 
 {
   "orgId": "<organization-uuid>",
-  "siteId": "<optional-site-uuid>",
+  "siteId": "<site-uuid>",
   "name": "Automated device enrollment",
   "maxUsage": 1,
   "ttlMinutes": 60
 }
 ```
+
+`siteId` is required in practice. The mint endpoint accepts a request without
+it and stores a key with `siteId: null`, but agents cannot enroll with such a
+key: enrollment is rejected with `400 Enrollment key must be associated with a
+site`. Always pass the `siteId` the devices should land in (it must belong to
+`orgId`).
 
 Pass either `ttlMinutes` or `expiresAt`, never both. `X-Idempotency-Key` is
 optional; supplying it is strongly recommended for automated callers.
@@ -403,7 +452,7 @@ no-secret allowlist:
   "data": {
     "id": "<enrollment-key-uuid>",
     "orgId": "<organization-uuid>",
-    "siteId": null,
+    "siteId": "<site-uuid>",
     "name": "Automated device enrollment",
     "usageCount": 0,
     "maxUsage": 1,
@@ -495,6 +544,12 @@ Query parameters (all optional): `orgId`, `status` and `severity` (comma
 lists), `triggeredSince` (offset ISO timestamp), `limit` (1-500, default
 100), and exactly one of `since` or `cursor`.
 
+Each alert DTO includes a required `owner` object: `{ kind, ref }`.
+`kind` is `device`, `topology_site`, or `backup_workload`. `ref` is the
+corresponding device ID, topology site ID, or backup workload reference; it is
+nullable when that reference is unavailable. Use `owner` to identify the affected
+object, including alerts with no device. The owner participates in `revision`.
+
 Sync contract:
 
 1. First sync: call without `since`. Follow `nextCursor` (as `cursor`) while
@@ -537,6 +592,124 @@ Guarantees and limits:
 - Checkpoints and cursors are signed, bound to the partner, filters and
   organization set, and cursors expire after 24 hours.
 
+## Alert write-back (`alerts:write`)
+
+`alerts:write` is an explicit opt-in scope, never part of a default scope set
+or preset. The granter must hold `alerts.write`. It grants acknowledge,
+resolve, and management of the principal's external ticket reference, with the
+principal acting as itself; it does not imply
+`alerts:read` or grant alert suppression, dismissal, deletion, bulk actions, or rule changes.
+
+| Endpoint | Body |
+|---|---|
+| `POST /api/v1/partner-api/alerts/<alertId>/acknowledge` | No body or `{}`. Any key is rejected. |
+| `POST /api/v1/partner-api/alerts/<alertId>/resolve` | No body, `{}`, or `{ "note": "Closed in the helpdesk" }`. The optional note is at most 2,000 characters, allows newlines and tabs but no other control characters, and is trimmed; an empty trimmed note is stored as no note. |
+
+Acknowledgment accepts an active alert. Resolution accepts active,
+acknowledged, or suppressed alerts. A repeated acknowledge on an acknowledged
+alert or resolve on a resolved alert returns `200` with `changed: false`,
+without another event or action audit. Concurrent requests use the same
+compare-and-set transition; only the request that changes the row emits an event.
+
+Both endpoints return `404 partner_alert_not_found` for an unknown alert or
+one outside the principal's accessible organizations, including another
+partner's alert or an alert in an organization that is not active. A missing
+`alerts:write` scope returns `403`.
+
+| Status | Code | Cause |
+|---|---|---|
+| `409` | `partner_alert_not_acknowledgeable` | The alert is resolved, dismissed, or suppressed, or a competing transition made it no longer acknowledgeable. `details.status` gives the current status. |
+| `409` | `partner_alert_not_resolvable` | The alert is dismissed, or a competing transition made it no longer resolvable. `details.status` gives the current status. |
+
+A successful response has this shape:
+
+```json
+{
+  "schemaVersion": "1",
+  "changed": true,
+  "data": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "orgId": "22222222-2222-4222-8222-222222222222",
+    "status": "resolved",
+    "acknowledgedAt": null,
+    "resolvedAt": "2027-01-12T12:00:00.000Z",
+    "resolutionReason": "manual",
+    "acknowledgedByPrincipalId": null,
+    "resolvedByPrincipalId": "33333333-3333-4333-8333-333333333333"
+  }
+}
+```
+
+Timestamps and the resolution reason are nullable. The response contains no
+alert content, resolution note, device, rule, or user ids. Grant `alerts:read`
+separately to read alert details.
+
+The alert records `acknowledgedByPrincipalId` or `resolvedByPrincipalId`, while
+its corresponding user attribution (`acknowledgedBy` or `resolvedBy`) is
+null. A principal resolve records `resolution_reason = 'manual'` and counts
+as a person's resolve, so it starts no automatic AI verdict run.
+
+v2 alert webhooks always carry both principal attribution keys, nullable when
+absent. V1 `alert.acknowledged` and `alert.resolved` data gains the corresponding
+principal key only when a principal acted, with `acknowledgedBy` or `resolvedBy`
+null; existing human and system payloads retain their shape. To suppress echoes,
+skip webhook events whose acknowledging or resolving principal id is your own.
+
+These endpoints use the default write budget of 120 requests per hour per
+principal and key, shared with provisioning writes on that key. Use a dedicated
+principal for write-back so provisioning traffic does not consume its budget.
+
+## Alert external ticket references
+
+These routes attach an existing external helpdesk ticket to a Breeze alert;
+they do not create a ticket in the external system.
+
+| Endpoint | Scope | Body and result |
+|---|---|---|
+| `PUT /api/v1/partner-api/alerts/<alertId>/external-ticket` | `alerts:write` | `{ "externalId": "CW-123", "externalUrl": "https://helpdesk.example.com/tickets/123", "externalNumber": "123" }`; creates with `201`, replaces with `200`. |
+| `DELETE /api/v1/partner-api/alerts/<alertId>/external-ticket` | `alerts:write` | No body; `200 { "schemaVersion": "1", "deleted": true }`, or `deleted: false` when the caller has no reference. |
+| `GET /api/v1/partner-api/alerts/<alertId>/external-tickets` | `alerts:read` | `200 { "schemaVersion": "1", "data": [...] }`; all principals' references plus eligible PSA mappings. |
+
+`externalId` is required, trimmed, and 1–255 characters. `externalNumber`
+is optional or null; when present it is trimmed and 1–255 characters. Both
+fields reject control characters other than newlines and tabs. `externalUrl` is optional or null, must be
+an HTTPS URL, and is limited to 2,048 characters. HTTP and other schemes,
+unknown body keys, and invalid values return `400`.
+
+Each principal owns one reference per alert. PUT and DELETE affect only that
+principal's row; rotating its key preserves ownership. Multiple alerts may
+reference the same external ticket. PUT is full replacement: omitting
+`externalUrl` or `externalNumber` clears it to null. A successful PUT returns
+`{ schemaVersion: "1", changed, data }`, where `data` contains `alertId`,
+`orgId`, `partnerServicePrincipalId`, `externalId`, `externalUrl`,
+`externalNumber`, `createdAt`, and `updatedAt`. Timestamps are ISO 8601 strings.
+Repeating an identical PUT returns `200` with `changed: false` and preserves
+the timestamps; it makes no write or action audit. DELETE is also idempotent.
+These operations do not require an `X-Idempotency-Key`. Real changes are audited
+as `alert.external_ticket.set` or `alert.external_ticket.delete`, attributed
+to the caller's principal. URL query strings are not included in the audit.
+
+GET items contain `source` (`partner_api` or `psa`),
+`partnerServicePrincipalId` (null for PSA mappings), `externalId`,
+`externalUrl`, `externalNumber`, `state`, `createdAt`, and nullable `updatedAt`.
+`externalUrl`, `externalNumber`, and `state` are nullable. Partner-level readers
+can see every principal's references on an alert they can read, plus PSA
+mappings from connections owned by that partner or by the alert's organization;
+another partner's connection is never included. Org-scoped users and org-owned
+webhooks see only mappings from PSA connections owned by the alert's organization
+(with no partner owner). They do not receive partner-principal references or
+partner-owned PSA connection mappings. Staff use
+`GET /api/v1/alerts/<alertId>/external-tickets` under the alert's usual
+permission, organization, and site restrictions. The alert page displays these
+references as read-only chips, linking only HTTPS URLs.
+
+All three Partner API routes return `404 partner_alert_not_found` for an
+unknown alert or one outside the principal's accessible organizations, and
+`403` without the route's required scope. PUT and DELETE use the default
+partner write budget (120 requests per hour per principal and key). V2
+webhooks include the references permitted for their owner at enrichment time;
+use GET for current state, subject to the same viewer restrictions.
+
 ## Tickets feed (`tickets:read`)
 
 `GET /api/v1/partner-api/tickets` is a read-only, **coalesced latest-state**
@@ -551,11 +724,18 @@ Three companion routes:
 |---|---|
 | `GET /partner-api/tickets/ids` | `{ schemaVersion, data: [{ id, orgId, changeVersion }], nextCursor, hasMore }` — every **live** ticket in the accessible set, keyset-paged by `id`; `orgId` narrows it. A mirror diffs it on a schedule (daily is enough) and drops anything it holds that is absent — the only way to observe a ticket that moved to an organization outside the principal's set |
 | `GET /partner-api/tickets/<ticket-uuid>` | `{ schemaVersion, data }` — one ticket record, or `404 partner_ticket_not_found` for a ticket that is soft-deleted, in another partner, or in an organization the principal cannot reach |
-| `GET /partner-api/tickets/<ticket-uuid>/comments` | `{ schemaVersion, ticketId, data, nextCursor, hasMore }` — the ticket's comments and feed entries (status changes, assignments, system notes) in creation order, keyset-paged with a signed `cursor`. Includes the principal's **internal notes** (`isPublic: false`) alongside public replies. `since` (offset ISO timestamp) returns only comments **created** strictly after that instant, so it never surfaces an edit or a delete of an older comment |
+| `GET /partner-api/tickets/<ticket-uuid>/comments` | `{ schemaVersion, ticketId, data, nextCursor, hasMore }` — the ticket's comments and feed entries (status changes, assignments, system notes) in creation order, keyset-paged with a signed `cursor`. Includes **every internal note** on the ticket (`isPublic: false`), whoever wrote it — technicians, AI agents, other integrations and this principal — alongside public replies; see the note below the table. `since` (offset ISO timestamp) returns only comments **created** strictly after that instant, so it never surfaces an edit or a delete of an older comment |
 
 `tickets:read` is an opt-in scope: ticket subjects, descriptions and
 comments are customer-authored data, so it is never part of the default
 delegation and must be requested explicitly. Nothing is written through it.
+
+**Internal notes are included.** The comments route returns every comment on
+a ticket the principal can reach, including all internal notes, not only the
+ones this principal wrote. Internal notes are the MSP's own working notes, so
+an integration that shows ticket activity to end customers (a customer portal,
+a PSA's customer view, an outbound email) must filter on `isPublic` and pass on
+only `isPublic: true` comments.
 
 Feed query parameters (all optional): `orgId`, `status` and `priority`
 (comma lists of the core values `new`, `open`, `pending`, `on_hold`,
@@ -571,7 +751,12 @@ Each feed item is one of two shapes:
   (`requester.contactId` / `requester.portalUserId`, plus the name/email
   snapshot taken at creation), `tags`, `externalTicketId` /
   `externalTicketUrl` (this principal's ref), SLA targets and stamps,
-  `source`, `workKind`, `changeVersion` and `revision`. Free text
+  `source`, `workKind`, `ticketType` (`incident` | `service_request` |
+  `problem` | `change`), `migrationWindowId`, `changeVersion` and
+  `revision`. `migrationWindowId` is the migration window that imported the
+  ticket from another helpdesk, and null for a ticket created in Breeze: a
+  mirror that feeds a helpdesk skips imported rows with it, so an import is
+  never pushed back into its own source. Free text
   (`description`, `resolutionNote`, `pendingReason`) is capped at 12,000
   characters with a trailing `…`. Raw `custom_fields`, `field_provenance`,
   attachments and time entries are not exported.
@@ -602,7 +787,11 @@ Guarantees and limits, in addition to the alerts feed's:
 - Comments carry `originPrincipalKind` (`user`, `ai_agent`, `system`,
   `service_principal`) and `originPrincipalId`: compare the latter to your
   own principal id to skip exactly the comments your integration wrote, even
-  when several integrations share one partner. An edited comment carries
+  when several integrations share one partner. An imported comment also
+  carries `migrationWindowId` and `originalAuthor` (`{ name, email, kind }`,
+  `kind` being `staff` or `requester`): who wrote it in the source helpdesk,
+  for display only. It keeps the source's `createdAt`, so it can appear
+  before comments you already hold; the re-read below picks it up. An edited comment carries
   `editedAt` and a changed `revision`; a deleted one is returned in its
   creation-order slot as `{ id, ticketId, orgId, removed: true, deletedAt,
   createdAt }` with no content. Re-read the (bounded) list **without `since`**
@@ -614,9 +803,12 @@ Guarantees and limits, in addition to the alerts feed's:
 - A ticket (or comment) whose text contains a detected secret is withheld and
   listed in `blocked` (`GET /tickets/<id>` answers `422
   partner_export_record_blocked`). It reappears only when written again.
-- Checkpoints, cursors and comment cursors are signed, bound to the partner
-  (and to the filters, organization set, or ticket they were minted for),
-  and expire after 24 hours.
+- Checkpoints, cursors and comment cursors are signed and bound to the
+  partner (and to the filters, organization set, or ticket they were minted
+  for). Page cursors and comment cursors expire after 24 hours; a checkpoint
+  does not expire. A stored checkpoint stays valid until the principal's
+  organization set changes or the database is restored or replaced; either
+  answers `409 partner_tickets_resync_required`.
 
 ## Device status feed (`device-status:read`)
 
@@ -685,11 +877,16 @@ partner, Service Management must be on, and the status FSM is enforced.
 
 | Route | Body | Notes |
 |---|---|---|
-| `POST /tickets` | `orgId`, `subject`, `description?`, `priority?`, `dueDate?`, `deviceId?`, `categoryId?`, `assigneeId?`, `requesterContactId?`, `submitterName?`, `submitterEmail?`, `externalTicketId?`, `externalTicketUrl?` | `source` is always `api`. `orgId` outside the principal's organizations → `403 partner_tickets_org_access_denied`. Supports `X-Idempotency-Key`. Returns `201` with the record. |
-| `PATCH /tickets/<id>` | any of `subject`, `description`, `priority`, `dueDate`, `deviceId`, `categoryId`, `tags`, `requesterContactId`, `submitterName`, `submitterEmail`, `externalTicketId`, `externalTicketUrl` (`null` clears a nullable field) | Not `status` or `assigneeId` (use the dedicated routes), never SLA targets or the portal login. Unknown keys are a `400`. |
+| `POST /tickets` | `orgId`, `subject`, `description?`, `priority?`, `ticketType?`, `dueDate?`, `deviceId?`, `alertId?`, `categoryId?`, `assigneeId?`, `requesterContactId?`, `submitterName?`, `submitterEmail?`, `externalTicketId?`, `externalTicketUrl?` | `source` is always `api`. `ticketType` defaults to `incident`. `orgId` outside the principal's organizations → `403 partner_tickets_org_access_denied`. Supports `X-Idempotency-Key`. Returns `201` with the record. |
+| `PATCH /tickets/<id>` | any of `subject`, `description`, `priority`, `ticketType`, `dueDate`, `deviceId`, `categoryId`, `tags`, `requesterContactId`, `submitterName`, `submitterEmail`, `externalTicketId`, `externalTicketUrl` (`null` clears a nullable field) | Not `status` or `assigneeId` (use the dedicated routes), never SLA targets or the portal login. Unknown keys are a `400`. |
 | `POST /tickets/<id>/status` | exactly one of `status` (core value) or `statusId` (a custom status of the partner); `resolutionNote` (required when resolving), `pendingReason?` | Same coherence rules as the staff route, without AI drafts. Invalid transitions → `400 INVALID_TRANSITION`. |
 | `POST /tickets/<id>/assign` | `assigneeId` (a technician of the partner, or `null` to unassign) | Assigning a `new` ticket opens it. |
 | `POST /tickets/<id>/comments` | `content`, `isPublic` (**required**, no default) | `isPublic: true` is a customer-visible reply and emails the requester; `false` is an internal note. Supports `X-Idempotency-Key`. Returns `201` with the comment. |
+
+`submitterEmail` is not verified, the same as on the staff routes: a public
+comment emails whatever address a create or `PATCH` set. A `tickets:write` key
+can therefore send ticket mail to any address, so issue it only to systems you
+trust with that.
 
 Every write answers with `{ schemaVersion, id, orgId, data }` (comments add
 `ticketId`), where `data` is the same record shape the feed returns — or
@@ -698,7 +895,17 @@ text; the ids are always present. A ticket in another partner, outside the
 principal's organizations, or soft-deleted is a `404 partner_ticket_not_found`
 on every by-id route.
 
-**Attribution.** A partner service principal has no human owner and acts as
+**Create from an alert.** `POST /tickets` accepts an optional UUID `alertId`.
+The alert must be reachable by the principal and belong to `orgId`. An unknown
+or out-of-reach alert returns `404 partner_alert_not_found`; an alert in a
+different accessible organization returns `422 partner_ticket_alert_org_mismatch`.
+Success creates one `ticket_alert_links` row with `link_type = created_from`
+in the same transaction as the ticket, external reference, and idempotency
+claim. A linking failure rolls the entire create back. `alertId` is included
+in the request fingerprint: reusing an `X-Idempotency-Key` with a different
+`alertId` returns `409 partner_tickets_idempotency_key_reused`.
+
+**Attribution.** On the Partner API a partner service principal acts as
 itself, identified by the principal id (stable across key rotations):
 comments and feed entries name the principal (`authorName`,
 `originPrincipalKind: "service_principal"`, `originPrincipalId`), users-FK
@@ -738,7 +945,6 @@ key with the same body against a different ticket is a reuse, not a replay:
 | `404` | `partner_ticket_not_found` | The ticket that request created has since been deleted or moved out of the principal's organizations |
 | `400` | `partner_tickets_invalid_idempotency_key` | Header is empty, too long, or not printable ASCII |
 | `409` | `partner_tickets_idempotency_key_reused` | Same key, different body or different ticket |
-| `409` | `partner_tickets_idempotency_in_flight` | A concurrent request holds the claim; retry |
 
 Authorization comes first: an unknown or foreign ticket is a `404` before
 any idempotency state is read, so a key cannot probe for existence. The
@@ -746,16 +952,44 @@ claim, the resource and their link commit together, so a claim is never
 visible without its result. Claims are kept for the retry window
 (`PARTNER_API_IDEMPOTENCY_RETENTION_DAYS`, default 7 days) and then reaped
 by a daily job (`PARTNER_API_IDEMPOTENCY_RETENTION_ENABLED`); after that a
-retry with the old key is a fresh request. A claim follows its ticket: if
-the ticket moves to another organization the claim moves with it, and if
-that organization leaves the principal's accessible set the claim becomes
-unreadable — a retry then answers `409 partner_tickets_idempotency_in_flight`
-until it is reaped; use a new key.
+retry with the old key is a fresh request. Two concurrent requests with one
+key never both write: the second waits for the first to commit and then gets
+its answer, a replay or a reuse. A claim follows its ticket: if the ticket
+moves to another organization the claim moves with it, and if that
+organization leaves the principal's accessible set the claim becomes
+unreadable. A retry of the create then answers `404 partner_ticket_not_found`,
+like a replay whose ticket moved out, and the same key on a comment to another
+ticket answers `409 partner_tickets_idempotency_key_reused`.
 
 **Not offered here.** Delete and restore, moving a ticket between
 organizations, bulk actions, attachments, time entries and parts, AI drafts,
-the mailbox, and editing or deleting comments stay human, MFA-gated actions
-on the main API.
+the mailbox, and editing or deleting comments stay with signed-in staff on
+the main API, under each person's own ticket permissions; moving a ticket
+between organizations and changing a ticket mailbox connection also require
+MFA there.
+
+This list describes the Partner API only. If the same principal also holds
+MCP scopes (`ai:*`), its key can reach ticket actions through the MCP server's
+ticketing tools, and that lane has its own rules: the principal acts with its
+owner's live partner role, re-checked on every request, and Tier 3 actions
+(for example moving a ticket between organizations) stay approval-gated
+unless the operator lists the principal in `MCP_UNATTENDED_TIER3_PRINCIPALS`
+as `partner_sp:<id>`. Grant MCP scopes only to a principal that needs them.
+
+**Pairing the feed with webhooks.** An organization webhook (Settings →
+Webhooks) subscribed to `ticket.created`, `ticket.commented`,
+`ticket.status_changed`, `ticket.updated` and `ticket.assigned` tells an
+integration *that* something changed with id-only payloads (`ticketId`,
+`commentId`, `changed` field names, `assigneeId`, `from`/`to`); the feed
+and `GET /tickets/<id>` are how it reads *what* changed — including this
+principal's `externalTicketId`, which no webhook carries because the key
+is namespaced per integration. `ticket.commented` carries
+`originPrincipalKind` and `originPrincipalId`, the same values the feed
+returns for that comment, so a mirror can ignore exactly the comments it
+posted itself, even when several integrations share
+one partner; `ticket.created` and `ticket.assigned` carry `actorPrincipalId`
+for the same purpose. Webhooks are per organization today; a partner-wide
+subscription is a tracked follow-up.
 
 **Rate limits.** Ticket writes have their own hourly buckets, separate from
 the 120/hour provisioning write budget, so a busy mirror can neither starve

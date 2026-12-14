@@ -21,8 +21,16 @@ export default function HelpPanel() {
   // first open means zero docs traffic until the user asks for help, and it
   // stays mounted afterwards so reopening on the same page is instant.
   const [hasOpened, setHasOpened] = useState(isOpen);
-  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  // The origin is only known in the browser. Reading it during render made the
+  // first client render differ from the server HTML (SSR assumes embeddable),
+  // which failed hydration on every page for non-embeddable origins. Start from
+  // the server's answer and resolve the real origin after mount.
+  const [currentOrigin, setCurrentOrigin] = useState('');
   const canEmbedDocs = currentOrigin ? isDocsEmbeddableOrigin(currentOrigin) : true;
+
+  useEffect(() => {
+    setCurrentOrigin(window.location.origin);
+  }, []);
   const localizedLabel = label === 'Documentation'
     ? t('longTail.help.HelpPanel.documentation')
     : label;
@@ -65,102 +73,77 @@ export default function HelpPanel() {
   };
 
   return (
-    <>
-      <div
-        data-testid="help-panel"
-        // When collapsed the panel slides off-screen via transform but stays
-        // mounted (transition:persist). `inert` + pointer-events-none make the
-        // off-canvas shell truly non-interactive so it can't intercept clicks
-        // meant for page content on wide layouts, and its (off-viewport) Close
-        // control drops out of the focus/hit-test order (#1419).
-        //
-        // shadow-2xl is applied only while open (#7150): once collapsed, the
-        // shell's left edge sits exactly on the viewport's right edge, and an
-        // always-on shadow's blur spilled back into view as a grey band on
-        // every page.
-        inert={!isOpen}
-        className={`fixed right-0 top-0 z-40 flex h-full w-[400px] flex-col border-l bg-card transition-transform duration-300 ${
-          isOpen ? 'translate-x-0 shadow-2xl' : 'translate-x-full pointer-events-none'
-        }`}
-      >
-        <div className="flex items-center justify-between border-b bg-card px-4 py-3">
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-primary" />
-            <span className="text-sm font-semibold text-foreground">{localizedLabel}</span>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleOpenInNewTab}
-              className="flex items-center gap-1 rounded px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              title={t('longTail.help.HelpPanel.openInNewTab')}
-            >
-              <ExternalLink className="h-4 w-4" />
-              <span>{t('longTail.help.HelpPanel.openInNewTab')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={close}
-              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              title={t('longTail.help.HelpPanel.closeShortcut')}
-              aria-label={t('longTail.help.HelpPanel.closeShortcut')}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+    <div data-testid="help-panel" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between border-b px-4 py-3">
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-primary" />
+          <span className="text-sm font-semibold text-foreground">{localizedLabel}</span>
         </div>
 
-        <div className="relative flex flex-1">
-          {canEmbedDocs && hasOpened && !iframeLoaded && !iframeError && (
-            <div className="absolute inset-0 flex items-center justify-center bg-card">
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-            </div>
-          )}
-
-          {(!canEmbedDocs || iframeError) && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card">
-              <p className="max-w-xs text-center text-sm text-muted-foreground">
-                {canEmbedDocs
-                  ? t('longTail.help.HelpPanel.loadError')
-                  : t('longTail.help.HelpPanel.embedBlocked')}
-              </p>
-              {!canEmbedDocs && currentOrigin && (
-                <code className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">{currentOrigin}</code>
-              )}
-              <button
-                type="button"
-                onClick={handleOpenInNewTab}
-                className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                {t('longTail.help.HelpPanel.openInNewTab')}
-              </button>
-            </div>
-          )}
-
-          {canEmbedDocs && hasOpened && (
-            <iframe
-              key={docsUrl}
-              src={docsUrl}
-              title={localizedLabel}
-              onLoad={() => setIframeLoaded(true)}
-              onError={(e) => {
-                console.error('[HelpPanel] Iframe failed to load:', docsUrl, e);
-                setIframeError(true);
-              }}
-              className="h-full w-full flex-1 border-0 bg-background"
-            />
-          )}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleOpenInNewTab}
+            className="flex items-center gap-1 rounded px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title={t('longTail.help.HelpPanel.openInNewTab')}
+          >
+            <ExternalLink className="h-4 w-4" />
+            <span>{t('longTail.help.HelpPanel.openInNewTab')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={close}
+            className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title={t('longTail.help.HelpPanel.closeShortcut')}
+            aria-label={t('longTail.help.HelpPanel.closeShortcut')}
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/30 lg:hidden"
-          onClick={close}
-        />
-      )}
-    </>
+      <div className="relative flex flex-1">
+        {canEmbedDocs && hasOpened && !iframeLoaded && !iframeError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-card">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        )}
+
+        {(!canEmbedDocs || iframeError) && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card">
+            <p className="max-w-xs text-center text-sm text-muted-foreground">
+              {canEmbedDocs
+                ? t('longTail.help.HelpPanel.loadError')
+                : t('longTail.help.HelpPanel.embedBlocked')}
+            </p>
+            {!canEmbedDocs && currentOrigin && (
+              <code className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">{currentOrigin}</code>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenInNewTab}
+              className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {t('longTail.help.HelpPanel.openInNewTab')}
+            </button>
+          </div>
+        )}
+
+        {canEmbedDocs && hasOpened && (
+          <iframe
+            key={docsUrl}
+            src={docsUrl}
+            title={localizedLabel}
+            onLoad={() => setIframeLoaded(true)}
+            onError={(e) => {
+              console.error('[HelpPanel] Iframe failed to load:', docsUrl, e);
+              setIframeError(true);
+            }}
+            className="h-full w-full flex-1 border-0 bg-background"
+          />
+        )}
+      </div>
+    </div>
   );
 }

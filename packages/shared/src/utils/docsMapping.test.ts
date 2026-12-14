@@ -21,6 +21,41 @@ describe('getDocsForPath', () => {
       expect(result.url).toBe(`${DOCS_BASE_URL}/features/ai-agents/`);
     });
 
+    it('/security/detection-rules maps to the Detection rules section (not generic security)', () => {
+      const result = getDocsForPath('/security/detection-rules');
+      expect(result.label).toBe('Detection Rules');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/security/#detection-rules`);
+    });
+
+    it('/settings/ai (the AI settings hub) maps to the AI docs, not generic settings', () => {
+      const result = getDocsForPath('/settings/ai');
+      expect(result.label).toBe('AI Settings');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/ai/`);
+    });
+
+    it('/settings/ai-script-authoring maps to the AI script authoring docs', () => {
+      const result = getDocsForPath('/settings/ai-script-authoring');
+      expect(result.label).toBe('AI Script Authoring');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/ai-script-authoring/`);
+    });
+
+    it('maps /ai/wisp/thread/:id to the Wisp feature page', () => {
+      expect(getDocsForPath('/ai/wisp/thread/abc').url).toContain('/features/wisp/');
+    });
+
+    it('maps /settings/wisp-memory and /admin/wisp to the Wisp feature page', () => {
+      expect(getDocsForPath('/settings/wisp-memory').url).toBe(`${DOCS_BASE_URL}/features/wisp/#memory`);
+      expect(getDocsForPath('/admin/wisp').url).toBe(`${DOCS_BASE_URL}/features/wisp/`);
+    });
+
+    it('maps the Wisp home to the Wisp docs and the Breeze AI chat page (and its redirect hops) to the Breeze AI docs (W05 #10136)', () => {
+      expect(getDocsForPath('/wisp')).toEqual({ url: `${DOCS_BASE_URL}/features/wisp/`, label: 'Wisp' });
+      const breezeAi = { url: `${DOCS_BASE_URL}/features/breeze-ai/`, label: 'Breeze AI' };
+      expect(getDocsForPath('/ai/chat')).toEqual(breezeAi);
+      expect(getDocsForPath('/wisp/chat')).toEqual(breezeAi);
+      expect(getDocsForPath('/workspace')).toEqual(breezeAi);
+    });
+
     it('/approvals maps to AI Agents docs', () => {
       const result = getDocsForPath('/approvals');
       expect(result.label).toBe('Approvals');
@@ -31,6 +66,12 @@ describe('getDocsForPath', () => {
       const result = getDocsForPath('/ai-agents/runs');
       expect(result.label).toBe('AI Agents');
       expect(result.url).toBe(`${DOCS_BASE_URL}/features/ai-agents/`);
+    });
+
+    it('/ai/wisp/thread/:id maps to the Wisp docs with a Wisp label (W06 #9918, W07)', () => {
+      const result = getDocsForPath('/ai/wisp/thread/abc-123');
+      expect(result.label).toBe('Wisp');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/wisp/`);
     });
 
     it('/ai-agents/runs/:id maps to AI Agents docs', () => {
@@ -219,7 +260,8 @@ describe('getDocsForPath', () => {
     it('/alerts/rules matches Alert Rules, not generic Alerts', () => {
       const result = getDocsForPath('/alerts/rules');
       expect(result.label).toBe('Alert Rules');
-      expect(result.url).toContain('/features/alert-templates/');
+      // alert-templates.mdx was folded into monitors.mdx (v0.124.0 sweep)
+      expect(result.url).toContain('/features/monitors/');
     });
   });
 
@@ -363,6 +405,12 @@ describe('getDocsForPath', () => {
       expect(result.url).toContain('/features/ticketing/');
     });
 
+    it('/tickets/import maps to ticket import docs', () => {
+      const result = getDocsForPath('/tickets/import');
+      expect(result.label).toBe('Ticket Import');
+      expect(result.url).toContain('/features/ticket-import/');
+    });
+
     it('/tickets/abc-123 matches ticketing', () => {
       const result = getDocsForPath('/tickets/abc-123');
       expect(result.label).toBe('Ticketing');
@@ -449,6 +497,47 @@ describe('getDocsForPath', () => {
     });
   });
 
+  describe('disk space over time help links', () => {
+    const page = `${DOCS_BASE_URL}/features/disk-space-over-time/`;
+
+    it('maps the device Storage card (#performance/storage) to the feature page', () => {
+      const r = getDocsForPath('/devices/abc', '#performance/storage');
+      expect(r.url).toBe(page);
+      expect(r.label).toBe('Disk Space Over Time');
+    });
+
+    it('keeps #performance on Performance Metrics', () => {
+      expect(getDocsForPath('/devices/abc', '#performance').url).toBe(`${DOCS_BASE_URL}/features/performance-metrics/`);
+    });
+
+    it('falls back to the first-segment tab for an unknown second segment', () => {
+      const r = getDocsForPath('/devices/abc', '#performance/other');
+      expect(r.url).toBe(`${DOCS_BASE_URL}/features/performance-metrics/`);
+      expect(r.label).toBe('Performance Metrics');
+    });
+
+    it('maps the Analytics #capacity tab to the feature page', () => {
+      const r = getDocsForPath('/analytics', '#capacity');
+      expect(r.url).toBe(page);
+      expect(r.label).toBe('Disk Space Over Time');
+    });
+
+    it('treats edge hashes as no tab or the first-segment tab', () => {
+      expect(getDocsForPath('/devices/abc', 'performance/storage').label).toBe('Disk Space Over Time');
+      expect(getDocsForPath('/devices/abc', '#performance/').label).toBe('Performance Metrics');
+      expect(getDocsForPath('/analytics', '#/').label).toBe('Analytics');
+    });
+
+    it('ignores inherited object keys as tab ids', () => {
+      expect(getDocsForPath('/analytics', '#constructor').label).toBe('Analytics');
+      expect(getDocsForPath('/devices/abc', '#toString').label).toBe('Devices');
+    });
+
+    it('leaves other Analytics hashes on the page-level doc', () => {
+      expect(getDocsForPath('/analytics', '#other').label).toBe('Analytics');
+    });
+  });
+
   describe('previously-missing mappings', () => {
     it('/dns-security now maps to DNS Security docs', () => {
       const result = getDocsForPath('/dns-security');
@@ -479,6 +568,74 @@ describe('getDocsForPath', () => {
       const result = getDocsForPath('/operator');
       expect(result.label).toBe('AI Operator');
       expect(result.url).toContain('/features/ai-agents/#ai-operator-preview');
+    });
+  });
+
+  describe('v0.124.0 mappings', () => {
+    it('/settings/ticket-checklist-templates beats the generic /settings entry', () => {
+      const result = getDocsForPath('/settings/ticket-checklist-templates');
+      expect(result.label).toBe('Checklist Templates');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/ticketing/`);
+    });
+
+    it('/settings/tool-sources maps to the Tool Sources doc', () => {
+      const result = getDocsForPath('/settings/tool-sources/abc-123');
+      expect(result.label).toBe('Tool Sources');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/tool-sources/`);
+    });
+
+    it('/agreements maps to the Agreements doc', () => {
+      const result = getDocsForPath('/agreements/signed');
+      expect(result.label).toBe('Agreements');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/agreements/`);
+    });
+
+    it('/settings/partner#trust-center opens the partner defaults section of the Trust Center doc', () => {
+      const result = getDocsForPath('/settings/partner', '#trust-center');
+      expect(result.label).toBe('Trust Center');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/security/trust-center/#partner-defaults`);
+    });
+
+    it('/settings/partner#ai-features opens the AI doc', () => {
+      const result = getDocsForPath('/settings/partner', '#ai-features');
+      expect(result.label).toBe('AI Features');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/ai/`);
+    });
+
+    it('/settings/organization#ai opens the AI doc', () => {
+      const result = getDocsForPath('/settings/organization', '#ai');
+      expect(result.label).toBe('AI');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/ai/`);
+    });
+
+    it('/organizations/:id#trust opens the Trust Center doc', () => {
+      const result = getDocsForPath('/organizations/9f1c0c8e-0000-4000-8000-000000000000', '#trust');
+      expect(result.label).toBe('Trust Center');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/security/trust-center/`);
+    });
+
+    it('/organizations/:id without a hash still opens the record page section', () => {
+      const result = getDocsForPath('/organizations/9f1c0c8e-0000-4000-8000-000000000000');
+      expect(result.label).toBe('Organization Record');
+    });
+
+    it('/devices/:id#system-restore opens the System Restore tab section', () => {
+      const result = getDocsForPath('/devices/9f1c0c8e-0000-4000-8000-000000000000', '#system-restore');
+      expect(result.label).toBe('System Restore');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/devices/#system-restore-tab`);
+    });
+
+    it('/configuration-policies/:id#security_agents opens the Security Agents section', () => {
+      const result = getDocsForPath('/configuration-policies/9f1c0c8e-0000-4000-8000-000000000000', '#security_agents');
+      expect(result.label).toBe('Security Agents');
+      expect(result.url).toBe(`${DOCS_BASE_URL}/features/configuration-policies/#security-agents`);
+    });
+
+    it('retired docs: alert-templates and service-monitoring targets now point at /features/monitors/', () => {
+      expect(getDocsForPath('/settings/alert-templates').url).toBe(`${DOCS_BASE_URL}/features/monitors/`);
+      expect(getDocsForPath('/alerts/rules').url).toBe(`${DOCS_BASE_URL}/features/monitors/`);
+      expect(getDocsForPath('/devices/abc', '#monitoring').url).toBe(`${DOCS_BASE_URL}/features/monitors/`);
+      expect(getDocsForPath('/configuration-policies/abc', '#monitoring').url).toBe(`${DOCS_BASE_URL}/features/monitors/`);
     });
   });
 });

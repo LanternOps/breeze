@@ -28,11 +28,13 @@ import ScheduledTasks, { type ScheduledTask, type TaskDetails, type TaskHistory,
 import RegistryEditor from './RegistryEditor';
 import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
-import ConnectDesktopButton from './ConnectDesktopButton';
+import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
 import { showToast } from '@/components/shared/Toast';
 import { getInitialFilePath } from './filePathUtils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import MaturityBadge from '../shared/MaturityBadge';
+import { maturityForOs } from '@/lib/maturityForOs';
 
 type RemoteToolsPageProps = {
   deviceId: string;
@@ -47,7 +49,7 @@ type ToolTab = 'processes' | 'services' | 'registry' | 'eventlog' | 'tasks' | 't
 
 const tabs: { id: ToolTab; label: string; icon: typeof Activity; windowsOnly?: boolean }[] = [
   { id: 'processes', label: 'Processes', icon: Activity },
-  { id: 'services', label: 'Services', icon: Settings2, windowsOnly: true },
+  { id: 'services', label: 'Services', icon: Settings2 },
   { id: 'registry', label: 'Registry', icon: Database, windowsOnly: true },
   { id: 'eventlog', label: 'Event Log', icon: FileText, windowsOnly: true },
   { id: 'tasks', label: 'Scheduled Tasks', icon: Clock, windowsOnly: true },
@@ -70,6 +72,9 @@ type DeviceApiResponse = {
   desktopAccess?: DesktopAccessState | null;
   remoteAccessPolicy?: RemoteAccessPolicy | null;
   helperLifecycleMode?: 'always-on' | 'on-demand' | null;
+  // #10922 — the Connect button's tool menu.
+  remoteAccessProviders?: RemoteToolOption[];
+  remoteAccessDefaultProviderId?: string | null;
 };
 
 type ApiProcess = {
@@ -213,6 +218,8 @@ const mapStartupType = (value: string): StartupType => {
       return 'Manual';
     case 'disabled':
       return 'Disabled';
+    case 'masked':
+      return 'Masked';
     default:
       return 'Manual';
   }
@@ -420,6 +427,10 @@ export default function RemoteToolsPage({
   const [desktopAccess, setDesktopAccess] = useState<DesktopAccessState | null>(null);
   const [remoteAccessPolicy, setRemoteAccessPolicy] = useState<RemoteAccessPolicy | null>(null);
   const [helperLifecycleMode, setHelperLifecycleMode] = useState<'always-on' | 'on-demand' | null>(null);
+  const [remoteTools, setRemoteTools] = useState<{ providers: RemoteToolOption[]; defaultProviderId: string | null }>({
+    providers: [],
+    defaultProviderId: null,
+  });
 
   // Process state
   const [processes, setProcesses] = useState<Process[]>([]);
@@ -451,6 +462,7 @@ export default function RemoteToolsPage({
   const [taskError, setTaskError] = useState<string | null>(null);
 
   const isWindows = resolvedDeviceOs === 'windows';
+  const desktopMaturity = maturityForOs(resolvedDeviceOs);
   const availableTabs = tabs.filter(tab => !tab.windowsOnly || isWindows);
   const shouldShowClose = showClose || Boolean(onClose);
   const deviceOsLabel = formatDeviceOs(resolvedDeviceOs);
@@ -529,6 +541,10 @@ export default function RemoteToolsPage({
       setDesktopAccess(data.desktopAccess ?? null);
       setRemoteAccessPolicy(data.remoteAccessPolicy ?? null);
       setHelperLifecycleMode(data.helperLifecycleMode ?? null);
+      setRemoteTools({
+        providers: Array.isArray(data.remoteAccessProviders) ? data.remoteAccessProviders : [],
+        defaultProviderId: data.remoteAccessDefaultProviderId ?? null,
+      });
     } catch (error) {
       console.error('Failed to load device info:', error);
       Sentry.captureException(error, { extra: { deviceId } });
@@ -999,7 +1015,7 @@ export default function RemoteToolsPage({
         fetchProcesses();
         break;
       case 'services':
-        if (isWindows) fetchServices();
+        fetchServices();
         break;
       case 'eventlog':
         if (isWindows) fetchEventLogs();
@@ -1024,7 +1040,16 @@ export default function RemoteToolsPage({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <ConnectDesktopButton deviceId={deviceId} isHeadless={isHeadless} desktopAccess={desktopAccess} remoteAccessPolicy={remoteAccessPolicy} helperLifecycleMode={helperLifecycleMode} />
+          {desktopMaturity && <MaturityBadge feature={desktopMaturity} />}
+          <ConnectDesktopButton
+            deviceId={deviceId}
+            isHeadless={isHeadless}
+            desktopAccess={desktopAccess}
+            remoteAccessPolicy={remoteAccessPolicy}
+            helperLifecycleMode={helperLifecycleMode}
+            remoteAccessProviders={remoteTools.providers}
+            remoteAccessDefaultProviderId={remoteTools.defaultProviderId}
+          />
           {shouldShowClose && (
             <button
               onClick={handleClose}
@@ -1100,7 +1125,7 @@ export default function RemoteToolsPage({
             </div>
           </div>
         )}
-        {activeTab === 'services' && isWindows && (
+        {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
             deviceName={resolvedDeviceName}
@@ -1172,6 +1197,7 @@ export default function RemoteToolsPage({
             deviceId={deviceId}
             deviceHostname={resolvedDeviceName}
             initialPath={getInitialFilePath(resolvedDeviceOs)}
+            osType={resolvedDeviceOs}
             onError={(msg) => console.error('[RemoteToolsPage] File manager error:', msg)}
           />
         )}

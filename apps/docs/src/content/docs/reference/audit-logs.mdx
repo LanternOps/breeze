@@ -87,11 +87,12 @@ The following actions are flagged as security events and appear in the security 
 - `policy.create`
 - `policy.evaluate`
 - `automation.policy.evaluate`
-- `agent.source.ip.changed` — emitted when an agent's source IP changes between heartbeats; can indicate NAT changes, mobility, or stolen tokens.
+- `agent.source.ip.changed` — emitted when an agent's source IP changes between heartbeats; can indicate NAT changes, mobility, or stolen tokens. Repeats are suppressed for 24 hours per address group (an IPv4 address, or an IPv6 /64), and each device writes at most 24 of these per 24-hour window. The first one of a window carries `unwrittenChangesPreviousWindow` when changes in the previous window went unwritten.
+- `agent.source.ip.change_limit_reached` — emitted once per window when a device reaches that ceiling. Further changes in the window are counted, not written one by one; the device's last-seen IP is still kept current.
 
 ### Remote Session Consent Events
 
-Remote desktop consent outcomes are recorded as `session_consent_granted`, `session_consent_denied`, `session_consent_bypassed`, `session_consent_blocked_unanswered`, and `session_consent_blocked_unavailable` entries. Their details carry the `reason` (for example `user`, `timeout`, `no_user_session` when nobody is signed in, or `helper_unreachable` when a signed-in user could not be asked), `consentProtocol` (`1` for older agents, `2` for current ones), and, from protocol 2 agents, `consentOutcome` (whether the prompt was shown and answered) and `consentOccupancy` (whether anyone was signed in). See [Remote Access → Session Consent](/features/remote-access/#session-consent--end-user-notification).
+Remote desktop consent outcomes are recorded as `session_consent_granted`, `session_consent_denied`, `session_consent_bypassed`, `session_consent_blocked_unanswered`, and `session_consent_blocked_unavailable` entries. Their details carry the `reason` (for example `user`, `timeout`, `no_user_session` when nobody is signed in, or `helper_unreachable` when a signed-in user could not be asked), `consentProtocol` (`1` for older agents, `2` for current ones), and, from protocol 2 agents, `consentOutcome` (whether the prompt was shown and answered) and `consentOccupancy` (whether anyone was signed in), and, from agents talking to a server that accepts it, `consentRenderer`: which renderer was asked to show the prompt (`assist` for the Breeze Assist card, `native` for the helper's system dialog, `unknown` for a value this server does not recognise). It is recorded even when that renderer failed to show the prompt; `consentOutcome` says whether it appeared. See [Remote Access → Session Consent](/features/remote-access/#session-consent--end-user-notification).
 
 ### Tamper Evidence
 
@@ -99,15 +100,15 @@ Audit log rows are append-only at the database layer. Postgres triggers refuse `
 
 The hash chain itself lives in a separate `audit_log_chain` table, not in the `checksum`/`prevChecksum` columns on `audit_logs` (those are a legacy, content-only pair kept for backward compatibility — see the field table above). A **deferred, commit-time database trigger** appends one entry per audit row to the chain table — its own content hash, a link to the previous chain entry's hash, and the resulting chain hash — under a per-organization advisory lock, so concurrent writes from agents and users are serialized into the chain and cannot fork it. Verifying the chain end-to-end detects insertion, deletion, or alteration of any audit row.
 
-A daily worker verifies every organization's chain (04:15 UTC) and raises a P1 security incident the moment any org's chain returns a break, so tampering pages an operator instead of sitting silently detectable-but-unobserved. It can be turned off with `AUDIT_CHAIN_VERIFY_ENABLED=false`, which stops the scheduled sweep entirely (manual verification calls still work).
+A daily worker verifies every organization's chain (04:15 UTC) and raises a P1 security incident the moment any org's chain returns a break, so tampering pages an operator instead of sitting silently detectable-but-unobserved. The same sweep verifies the chain of audit rows that belong to no organization (system and platform actions); a break there has no organization to own an incident, so it is reported to error tracking and the API's error log instead. A verify result the worker cannot read counts as an error for that chain, never as an intact chain. It can be turned off with `AUDIT_CHAIN_VERIFY_ENABLED=false`, which stops the scheduled sweep entirely (manual verification calls still work).
 
-A separate `audit_chain_anchors` table adds protection against a chain that is rewritten *after* rows are deleted, which could otherwise reconstruct into something internally consistent: it records periodic, append-only snapshots of each org's chain head (position, hash, entry count), signed with an Ed25519 key when `AUDIT_ANCHOR_SIGNING_KEY` is set. A forged chain that is shorter or older than a previously recorded anchor is caught even if the forged chain passes the ordinary walk on its own.
+A separate `audit_chain_anchors` table adds protection against a chain that is rewritten *after* rows are deleted, which could otherwise reconstruct into something internally consistent: it records periodic, append-only snapshots of each org's chain head (position, hash, entry count), signed with an Ed25519 key when `AUDIT_ANCHOR_SIGNING_KEY` is set. A forged chain that is shorter or older than a previously recorded anchor is caught even if the forged chain passes the ordinary walk on its own. A chain that held rows at its last anchor and is now completely empty is not raised as tampering, because retention can empty the chain of an organization with no activity inside its window, but it raises an operator alert (`audit_chain_emptied`) so someone confirms it.
 
 The anchor check runs inside the database and compares chain heads only, so on its own it guards against the API's database role, not against someone who can write to the database directly. The signature is for anchors you keep **outside** the database: each anchor is also logged to the API's stdout with its signature, and a copy forwarded off the server can be checked against the public key. Setup, the public key, and a verification script are in [Environment → Anchor signing](/deploy/environment/#anchor-signing). Breeze has no built-in off-server store for anchors yet; forwarding the log lines is up to you.
 
 Retention pruning is the one supported path that removes audit rows, and it operates by **prefix-cut**: the contiguous oldest segment of the chain that has aged past the retention window is deleted, and the first surviving chain entry becomes the new head. There is **no re-anchoring** — the verifier accepts a null previous-hash on the earliest retained entry as evidence of a pruned prefix rather than a break, so the integrity check continues to pass after old data ages out.
 
-Pruning is protected by **connection-level privilege separation**. The API's normal database role (`breeze_app`) holds only `SELECT`/`INSERT` on the audit tables and cannot delete rows at all. Retention runs on a separate, dedicated connection authenticated as `breeze_audit_admin` (configured via `AUDIT_ADMIN_DATABASE_URL`) and still gated behind the `breeze.allow_audit_retention='1'` session GUC. Because deletion lives on a connection the request path never touches, a compromise of the API cannot destroy audit history. The platform's audit retention worker is the only caller — operators do not prune by hand.
+Pruning is protected by **connection-level privilege separation**. The API's normal database role (`breeze_app`) holds only `SELECT`/`INSERT` on the audit tables. Deleting goes through the `breeze_audit_admin` role and is gated behind the `breeze.allow_audit_retention='1'` session GUC. With `AUDIT_ADMIN_DATABASE_URL` set, retention and organization erasure use a dedicated connection that logs in as `breeze_audit_admin`; once you also revoke the membership (`REVOKE breeze_audit_admin FROM breeze_app;`), SQL run on the API's request connection cannot delete audit rows. Permanent device delete still switches role on the request connection, because it removes the device's evidence in the same transaction as the device, so it stops working after the revoke. Without the URL (the default), all of these paths use `SET LOCAL ROLE breeze_audit_admin` on the request connection. Operators do not prune by hand.
 
 ### Compliance Actions
 
@@ -137,11 +138,12 @@ The audit log list endpoints support the following query parameters for filterin
 |---|---|---|
 | `page` | String (number) | Page number (default: `1`) |
 | `limit` | String (number) | Results per page (default: `50`, max: `100`) |
-| `user` | String | Filter by actor email or user name (ILIKE match) |
+| `userId` | UUID | Filter by actor identity (`actor_id`). Matches every row the user caused, including device-command rows (`agent.command.*`) that carry no actor email. Combined with the org scope, so it only narrows what you can already see. A value that is not a UUID returns `400`. The audit log page's user picker sends this. |
+| `user` | String | Free-text match on the stored actor email, or the joined user's email or name (ILIKE). The joined user is visible only when your session can see that user (an organization-scoped session cannot see MSP staff), so prefer `userId` when you know the user. |
 | `action` | String | Filter by action name (ILIKE match) |
 | `resource` | String | Filter by resource type or resource name (ILIKE match) |
-| `from` | ISO 8601 datetime | Start of date range |
-| `to` | ISO 8601 datetime | End of date range |
+| `from` | ISO 8601 datetime | Start of date range (inclusive) |
+| `to` | ISO 8601 datetime | End of date range (inclusive). The audit log page's **Custom** range sends the start of the first day and the last millisecond of the last day in your browser's time zone, converted to UTC. |
 | `skipCount` | Boolean | When `true`, the list endpoint skips the `count(*)` over the filtered set and returns only the page itself. Use it on high-frequency dashboard widgets where the total isn't displayed. |
 
 The search endpoint (`GET /search`) adds a `q` parameter that performs a full-text ILIKE search across action, actor email, resource type, resource name, and the JSON-cast details field. Search conditions are combined with any active filters using AND logic.
@@ -157,6 +159,8 @@ Audit log retention is configured per organization in the `audit_retention_polic
 | `retentionDays` | Integer | `365` | Number of days to retain audit logs |
 | `archiveToS3` | Boolean | `false` | Whether to archive logs to S3 before deletion (not yet implemented — the column is reserved) |
 | `lastCleanupAt` | Timestamp | null | When the last cleanup ran |
+| `pendingRetentionDays` | Integer | null | A shorter window waiting out its seven-day grace period |
+| `pendingEffectiveAt` | Timestamp | null | When `pendingRetentionDays` replaces `retentionDays` |
 
 From v0.110.0, **an organization created on this version or later gets a policy automatically** — 365 days, enforced from the moment the organization exists, whichever way it was created.
 
@@ -173,6 +177,10 @@ Body: { "retentionDays": 365 }
 ```
 
 The `GET` response includes `configured: false` when no row exists yet, so an integration can distinguish "365 days, actively enforced" from "365 shown as a suggested default, not actually pruning anything."
+
+**Shortening retention.** An organization-scoped caller cannot set fewer than 90 days, and its change applies at once. A partner- or system-scoped caller can set any value from 1 to 3650 days, but a value **shorter** than the current one does not apply at once: it is saved as pending and takes effect seven days later, on the retention job's first daily run after that time. Until then the previous window still applies. The partner's admins are notified by email, where one can be sent, when the shorter window is saved and again when it takes effect. A value at least as long as the current one applies at once and cancels a pending reduction. The `GET` and `PUT` responses carry `pendingRetentionDays` and `pendingEffectiveAt` (both `null` when nothing is pending), and `retentionDays` is always the window being enforced now. An organization with no policy row prunes nothing, so a partner- or system-scoped caller's first save for it keeps 3650 days in force during the seven days and then applies the requested value; a first save of 3650 days applies at once.
+
+A partner- or system-scoped change is recorded twice: in the organization's audit log, and at partner level (`organization.audit_retention.update` with no organization), where the organization's retention window does not reach it.
 
 For a self-hosted install running a version without this settings page, set it directly:
 
@@ -547,10 +555,10 @@ The export action itself is recorded as an audit event with action `audit_logs.e
 #### Export Audit Logs (GET)
 
 ```
-GET /audit-logs/export?userId=<uuid>
+GET /audit-logs/export?from=<iso>&to=<iso>&action=<action>&q=<text>
 ```
 
-CSV-only export endpoint used by the AuditLogViewer export button. Optionally filter by a specific user's `actorId`. Maximum 10,000 rows.
+CSV-only export endpoint used by the **Export** button on the audit log page. From v0.123.0 it accepts the same filters as the list and search endpoints (`from`, `to`, `userId`, `user`, `action`, `resource`, `q`, `orgId`, `excludeActions`), so the file contains exactly what the filtered list shows; earlier releases ignored every filter except `userId`. An `orgId` you cannot access returns `403`. Maximum 10,000 rows. The `audit_logs.export` event records the filters that were applied.
 
   </TabItem>
   <TabItem label="Reports">

@@ -32,7 +32,11 @@ import {
   PATCH_PLAN_MAX_PATCH_IDS_PER_ITEM,
   PATCH_PLAN_SUMMARY_MAX_CHARS,
   PATCH_PLAN_TITLE_MAX_CHARS,
+  TICKET_DEVICE_WORK_GOAL_MAX,
+  TICKET_DEVICE_WORK_GOAL_MIN,
+  TICKET_REPLY_CLASSES,
   TICKET_TRIAGE_PRIORITIES,
+  TICKET_WORK_FINDING_BASES,
   alertVerdictOutcomeSchema,
   fleetDesignOutcomeFromSubmission,
   fleetDesignSubmissionSchema,
@@ -46,6 +50,7 @@ import {
   RESEARCH_SUBMISSION_SHAPE,
   sweepFindingsOutcomeSchema,
   ticketTriageProposalSchema,
+  ticketWorkFindingsSchema,
   type AiAgentRunProfile,
   type AlertVerdictOutcome,
   type AnalysisOutcome,
@@ -58,7 +63,20 @@ import {
   type ResearchOutcome,
   type SweepFindingsOutcome,
   type TicketTriageProposal,
+  type TicketWorkFindings,
   type SubmitTaskStepPayload,
+  nudgeSchema,
+  proposeActionSchema,
+  raiseConcernSchema,
+  requestSpecialistSchema,
+  updateConcernSchema,
+  updateConcernToolShape,
+  validateRequestSpecialist,
+  type NudgeInput,
+  type ProposeActionInput,
+  type RaiseConcernInput,
+  type RequestSpecialistInput,
+  type UpdateConcernInput,
 } from '@breeze/shared';
 import {
   SUBMIT_TASK_STEP_DESCRIPTION,
@@ -86,6 +104,21 @@ export const OUTCOME_TOOL_NAMES = [
   'submit_task_step',
   // AI Suggested Fixes W2 — see outcomeToolsForProfile's 'remediation_research' arm.
   'submit_suggestions',
+  // Wisp W05b — the `assessment` profile's FIVE outcome tools (the first
+  // profile with more than one). Unlike every `submit_*` tool above, each may
+  // be called many times per run: capture APPENDS to `outcome.assessment.<list>`
+  // and `finalizeAssessment` (assessmentFinalizer.ts) applies them after the
+  // run. `record_concern`, not `raise_concern`: that name is the CHAT tool in
+  // TOOL_TIERS (W05a Task 11b), and `createBreezeMcpServer` refuses an extra
+  // tool whose name is a TOOL_TIERS key.
+  'record_concern',
+  'update_concern',
+  'nudge',
+  'propose_action',
+  'request_specialist',
+  // AI-run helpdesk loop W04 (#4176) — the `ticket_work` profile's one
+  // outcome tool. See `outcomeToolsForProfile`'s `'ticket_work'` arm.
+  'submit_ticket_findings',
 ] as const;
 export type OutcomeToolName = (typeof OUTCOME_TOOL_NAMES)[number];
 // `ReturnType<typeof tool>` does not resolve usefully here: `tool` is generic
@@ -95,6 +128,10 @@ export type OutcomeToolName = (typeof OUTCOME_TOOL_NAMES)[number];
 // that instantiation. The SDK's own `CreateSdkMcpServerOptions.tools` field
 // sidesteps this the same way: `Array<SdkMcpToolDefinition<any>>`.
 export type SdkTool = SdkMcpToolDefinition<any>;
+
+/** Wisp W05b — what one assessment outcome-tool call validates to. */
+export type AssessmentToolInput =
+  | RaiseConcernInput | UpdateConcernInput | NudgeInput | ProposeActionInput | RequestSpecialistInput;
 
 export const OUTCOME_MCP_TOOL_NAMES: Record<OutcomeToolName, string> = {
   submit_task_step: 'mcp__breeze__submit_task_step',
@@ -106,6 +143,12 @@ export const OUTCOME_MCP_TOOL_NAMES: Record<OutcomeToolName, string> = {
   submit_patch_plan: 'mcp__breeze__submit_patch_plan',
   submit_analysis: 'mcp__breeze__submit_analysis',
   submit_suggestions: 'mcp__breeze__submit_suggestions',
+  record_concern: 'mcp__breeze__record_concern',
+  update_concern: 'mcp__breeze__update_concern',
+  nudge: 'mcp__breeze__nudge',
+  propose_action: 'mcp__breeze__propose_action',
+  request_specialist: 'mcp__breeze__request_specialist',
+  submit_ticket_findings: 'mcp__breeze__submit_ticket_findings',
 };
 
 /**
@@ -205,6 +248,22 @@ export function outcomeToolsForProfile(profile: AiAgentRunProfile): OutcomeToolN
     // AI Suggested Fixes W2 — a research run's ONE output channel.
     case 'remediation_research':
       return ['submit_suggestions'];
+    // Wisp W05b — five tools, in the order the assessment prompt lists the
+    // outcomes. The drill-down floor (`assessmentProfile.ts`'s
+    // `ASSESSMENT_TOOL_ALLOWLIST`) is not an outcome tool and is never
+    // returned here.
+    case 'assessment':
+      return ['record_concern', 'update_concern', 'nudge', 'propose_action', 'request_specialist'];
+    // Wisp delegation W1 (#11084) — no outcome tool: the run's output is its
+    // summary plus the approval intents its proposals mint.
+    case 'device_troubleshooting':
+      return [];
+    // AI-run helpdesk loop W04 (#4176) — a ticket work run's one output
+    // channel besides its approval cards. The server turns the stored
+    // findings into a private ticket note (ticketWorkNotes.ts); the run has
+    // no ticket-write, reply or draft tool.
+    case 'ticket_work':
+      return ['submit_ticket_findings'];
     default: {
       const exhaustive: never = profile;
       throw new Error(`[outcomeToolsForProfile] Unknown run profile: ${String(exhaustive)}`);
@@ -291,15 +350,47 @@ export function validateOutcomeToolInput(
  * pinned to 0).
  */
 export function validateOutcomeToolInput(toolName: 'submit_analysis', input: unknown): AnalysisOutcome;
+/**
+ * Wisp W05b — the five assessment tools' validated outcome IS the raw tool
+ * input, parsed by the shared W05a schemas (`validators/wispConcerns.ts`).
+ * Every id in it is model-supplied and therefore untrusted: `finalizeAssessment`
+ * re-reads each concern under the grant ceiling and pins it to the run's org
+ * before it writes anything.
+ */
+export function validateOutcomeToolInput(toolName: 'record_concern', input: unknown): RaiseConcernInput;
+export function validateOutcomeToolInput(toolName: 'update_concern', input: unknown): UpdateConcernInput;
+export function validateOutcomeToolInput(toolName: 'nudge', input: unknown): NudgeInput;
+export function validateOutcomeToolInput(toolName: 'propose_action', input: unknown): ProposeActionInput;
+export function validateOutcomeToolInput(toolName: 'request_specialist', input: unknown): RequestSpecialistInput;
+/**
+ * AI-run helpdesk loop W04 (#4176) — `submit_ticket_findings`' validated
+ * outcome IS the tool input after the strict shared schema (control and bidi
+ * codepoints stripped). `finalizeTicketWork` later downgrades an `observed`
+ * claim whose evidence tool the run never called; the note renderer
+ * sanitizes and caps every field again.
+ */
+export function validateOutcomeToolInput(toolName: 'submit_ticket_findings', input: unknown): TicketWorkFindings;
 export function validateOutcomeToolInput(
   toolName: OutcomeToolName, input: unknown, refs?: FleetDesignOutcomeRefs | PatchPlanToolRefs | ResearchToolRefs,
 ): AlertVerdictOutcome | SweepFindingsOutcome | NarrativeOutcome | TicketTriageProposal | SubmitTaskStepPayload
-  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome;
+  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome | AssessmentToolInput | TicketWorkFindings;
 export function validateOutcomeToolInput(
   toolName: OutcomeToolName, input: unknown, refs?: FleetDesignOutcomeRefs | PatchPlanToolRefs | ResearchToolRefs,
 ): AlertVerdictOutcome | SweepFindingsOutcome | NarrativeOutcome | TicketTriageProposal | SubmitTaskStepPayload
-  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome {
+  | FleetDesignOutcome | PatchPlanOutcome | AnalysisOutcome | ResearchOutcome | AssessmentToolInput | TicketWorkFindings {
   switch (toolName) {
+    case 'submit_ticket_findings':
+      return ticketWorkFindingsSchema.parse(input);
+    case 'record_concern':
+      return raiseConcernSchema.parse(input);
+    case 'update_concern':
+      return updateConcernSchema.parse(input);
+    case 'nudge':
+      return nudgeSchema.parse(input);
+    case 'propose_action':
+      return proposeActionSchema.parse(input);
+    case 'request_specialist':
+      return validateRequestSpecialist(input);
     case 'submit_analysis':
       return analysisOutcomeSchema.parse(input);
     case 'submit_suggestions':
@@ -481,6 +572,30 @@ const SUBMIT_NARRATIVE_SHAPE = {
 };
 
 /**
+ * AI-run helpdesk loop W04 (#4176). Keys and guidance only, like
+ * SUBMIT_TICKET_PROPOSAL_SHAPE: `ticketWorkFindingsSchema` (strict, shared)
+ * is what accepts or rejects a submission.
+ */
+const SUBMIT_TICKET_FINDINGS_SHAPE = {
+  summary: z.string().min(1).max(1000).describe(
+    'What you found on the device, for the technician (becomes a private note). 1 to 1000 characters, plain text.',
+  ),
+  checked: z.array(z.string().min(1).max(200)).max(10).describe(
+    'Up to 10 short items naming what you checked (for example "service state", "recent error events").',
+  ),
+  findings: z.array(z.object({
+    claim: z.string().min(1).max(300).describe('One finding, in your own words. 1 to 300 characters.'),
+    basis: z.enum(TICKET_WORK_FINDING_BASES).describe(
+      'observed: a tool you called in THIS run showed it (name that tool in evidenceTool). inferred: anything else.',
+    ),
+    evidenceTool: z.string().min(1).max(64).optional().describe('The read tool that showed an observed claim.'),
+  }).strict()).max(10).describe('Up to 10 findings.'),
+  proposedNext: z.string().min(1).max(500).optional().describe(
+    'Optional: the next step you recommend to the technician. 1 to 500 characters.',
+  ),
+};
+
+/**
  * Phase 2 wave P2-4 (#4191, ticket triage) — the model-facing mirror of
  * `ticketTriageProposalSchema` (packages/shared/src/validators/ticketTriage.ts).
  * Same split as `SUBMIT_NARRATIVE_SHAPE`: this shape exists only to give the
@@ -497,7 +612,7 @@ const SUBMIT_NARRATIVE_SHAPE = {
  * should not have to submit an empty placeholder for it.
  */
 const SUBMIT_TICKET_PROPOSAL_SHAPE = {
-  version: z.literal(1).describe('Always 1.'),
+  version: z.literal(2).describe('Always 2.'),
   summary: z.string().min(1).max(2000).describe(
     'What you found and why, for the technician\'s eyes only (becomes a private note). 1 to 2000 characters, plain text.',
   ),
@@ -538,6 +653,26 @@ const SUBMIT_TICKET_PROPOSAL_SHAPE = {
   draftReply: z.string().min(1).max(4000).optional().describe(
     'A draft customer-facing reply. Never sent automatically — a technician must explicitly review and send it as '
     + 'themselves.',
+  ),
+  // W01 (#4176, W00 C3): a plain string, NOT z.enum. The SDK's MCP server
+  // parses tool arguments against this shape before the handler runs, so an
+  // enum here would turn an invented label into an error result and a model
+  // retry. The shared schema coerces anything unknown to 'other' instead.
+  draftReplyClass: z.string().optional().describe(
+    `Required when you write draftReply. One of: ${TICKET_REPLY_CLASSES.join(', ')}. What the reply does: `
+    + 'info_request asks the requester for information, status_update says where things stand, '
+    + 'fix_confirmation asks whether a fix worked, resolution_summary says what was wrong and what was done, '
+    + 'other is anything else.',
+  ),
+  deviceWork: z.object({
+    warranted: z.boolean().describe('Whether checking the requester\'s device would help resolve this ticket.'),
+    goal: z.string().min(TICKET_DEVICE_WORK_GOAL_MIN).max(TICKET_DEVICE_WORK_GOAL_MAX).optional().describe(
+      `Only when warranted: your own one-sentence restatement of what to check, ${TICKET_DEVICE_WORK_GOAL_MIN} `
+      + `to ${TICKET_DEVICE_WORK_GOAL_MAX} characters. Never copy ticket text.`,
+    ),
+  }).strict().optional().describe(
+    'Whether checking the requester\'s device would help, and your own one-sentence restatement of what to '
+    + 'check. Never copy ticket text. It does not start anything by itself.',
   ),
   draftResolutionNote: z.string().min(1).max(2000).optional().describe(
     'A draft resolution note offered when the ticket is closed. Never applied automatically.',
@@ -781,9 +916,19 @@ const SUBMIT_PATCH_PLAN_SHAPE = {
   })).max(PATCH_PLAN_MAX_ITEMS).describe('The plan items, most important first. An empty array is valid.'),
 };
 
+/** Wisp assessment — the run's own org, the only id an `org` concern subject may name (#10387). */
+export interface AssessmentToolRefs {
+  orgId: string;
+}
+
 export function buildOutcomeSdkTools(
   names: readonly OutcomeToolName[],
-  refs?: { design?: FleetDesignOutcomeRefs; patch?: PatchPlanToolRefs; research?: ResearchToolRefs },
+  refs?: {
+    design?: FleetDesignOutcomeRefs;
+    patch?: PatchPlanToolRefs;
+    research?: ResearchToolRefs;
+    assessment?: AssessmentToolRefs;
+  },
 ): SdkTool[] {
   return names.map((name) => {
     switch (name) {
@@ -855,6 +1000,19 @@ export function buildOutcomeSdkTools(
             return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
           },
         ) as SdkTool;
+      case 'submit_ticket_findings':
+        // AI-run helpdesk loop W04 (#4176). Same construction-site cast and
+        // validate-only static ack as submit_ticket_proposal: the server
+        // writes the note after the run (ticketWorkNotes.ts), never here.
+        return tool(
+          'submit_ticket_findings',
+          'Record what you checked and found on the device for this ticket. Call exactly once, as your last action.',
+          SUBMIT_TICKET_FINDINGS_SHAPE,
+          async (input) => {
+            validateOutcomeToolInput('submit_ticket_findings', input); // throws → model retries
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
       case 'submit_fleet_design': {
         // Unlike every sibling case above, this tool cannot be built without
         // run-specific refs (the evidence's device-id set and the
@@ -909,6 +1067,88 @@ export function buildOutcomeSdkTools(
           },
         ) as SdkTool;
       }
+      // Wisp W05b — the assessment tools. Raw shapes come straight from the
+      // shared W05a schemas; the AUTHORITY is still the full schema's `.parse()`
+      // in `validateOutcomeToolInput`, which carries what a raw shape cannot
+      // (`update_concern`'s refine and its outcome-implies-resolved transform,
+      // #11427). The handlers validate only; the run loop captures the parsed
+      // value, so the finalizer always sees the transformed call. Validate-only, static ack, no DB — `finalizeAssessment`
+      // applies the captured calls after the run.
+      case 'record_concern': {
+        // #10387: an `org` subject can only be the run's org; `finalizeAssessment`
+        // drops any other (`raise_subject_not_in_org`). Refuse it HERE as an
+        // error result naming the right id, so the model can correct the call
+        // instead of being told `recorded` for a concern that will never exist.
+        // The run loop's post hook never captures an error result, and the
+        // finalizer's check stays the authority. Same wiring-time refusal as
+        // submit_fleet_design: no run org, no tool.
+        const assessment = refs?.assessment;
+        if (!assessment) throw new Error("[buildOutcomeSdkTools] record_concern requires the run's org id");
+        return tool(
+          'record_concern',
+          'Record something Wisp should keep tracking for this org. One subject per call. A concern about the '
+          + 'organization as a whole uses subject kind "org" with the organization id from the task.',
+          raiseConcernSchema.shape,
+          async (input) => {
+            const raise = validateOutcomeToolInput('record_concern', input); // throws → model retries
+            if (raise.subject.kind === 'org' && raise.subject.id !== assessment.orgId) {
+              const error = `Not recorded: an org subject must be this assessment's organization id ${assessment.orgId}. `
+                + `Call record_concern again with subject { kind: 'org', id: '${assessment.orgId}' }.`;
+              return { content: [{ type: 'text', text: JSON.stringify({ error }) }], isError: true };
+            }
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
+      }
+      case 'update_concern':
+        return tool(
+          'update_concern',
+          'Change severity/summary/evidence of an open concern, or close it. To close a concern send '
+          + "status: 'resolved' with an outcome (one sentence on how it ended); a summary edit alone keeps it open.",
+          updateConcernToolShape,
+          async (input) => {
+            validateOutcomeToolInput('update_concern', input); // throws → model retries
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
+      case 'nudge':
+        return tool(
+          'nudge',
+          'Tell the person Wisp works for about one concern with one suggested next step. Respect the eligibility '
+          + 'shown in the concerns list.',
+          nudgeSchema.shape,
+          async (input) => {
+            validateOutcomeToolInput('nudge', input); // throws → model retries
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
+      case 'propose_action':
+        return tool(
+          'propose_action',
+          'Propose a Tier-2/3 tool call for approval. Never executes directly.',
+          proposeActionSchema.shape,
+          async (input) => {
+            validateOutcomeToolInput('propose_action', input); // throws → model retries
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
+      case 'request_specialist':
+        // Wisp W07 (spec §7.5): validate-only, like its siblings. The post-hook
+        // captures the call into `outcome.assessment.specialistRequests`; the
+        // deterministic coordinator admits it AFTER the model's turn
+        // (`wisp/specialistDispatch.ts`). No model-callable tool launches a run.
+        return tool(
+          'request_specialist',
+          'Ask Wisp for a specialist (sweep, analysis, operator_recipe, patch_plan, remediation_research, '
+          + 'bulk_ticket_reply, device_troubleshooting) on this org. The request is recorded now and handled by Wisp\'s coordinator after '
+          + 'the assessment ends — nothing launches during this run. Kinds that ask first become an approval card '
+          + 'for the person Wisp works for. At most 3 requests per assessment; extra requests are refused.',
+          requestSpecialistSchema.shape,
+          async (input) => {
+            validateOutcomeToolInput('request_specialist', input); // throws → model retries
+            return { content: [{ type: 'text', text: JSON.stringify({ status: 'recorded' }) }] };
+          },
+        ) as SdkTool;
       case 'submit_analysis':
         return tool(
           'submit_analysis',

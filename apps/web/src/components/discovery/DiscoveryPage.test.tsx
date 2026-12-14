@@ -42,7 +42,7 @@ vi.mock('../shared/Toast', () => ({
 // that hands the page whatever values the test sets, plus a hook to drive the
 // count loader the page passes it in edit mode.
 const { mockFormValues } = vi.hoisted(() => ({
-  mockFormValues: { current: null as Record<string, unknown> | null }
+  mockFormValues: { current: null as Record<string, unknown> | null, loadedAgents: null as unknown }
 }));
 vi.mock('./DiscoveryProfileForm', () => ({
   defaultAlertSettings: {
@@ -50,12 +50,20 @@ vi.mock('./DiscoveryProfileForm', () => ({
     severity: 'warning',
     channels: []
   },
-  default: ({ onSubmit, loadMovableAssetCount }: {
+  default: ({ onSubmit, loadMovableAssetCount, loadSiteAgents }: {
     onSubmit: (values: unknown) => void;
     loadMovableAssetCount?: () => Promise<number>;
+    loadSiteAgents?: (siteId: string) => Promise<unknown>;
   }) => (
     <div>
       <button type="button" data-testid="mock-form-submit" onClick={() => onSubmit(mockFormValues.current)}>submit</button>
+      {loadSiteAgents && (
+        <button
+          type="button"
+          data-testid="mock-form-load-agents"
+          onClick={() => void loadSiteAgents('site-1').then((agents) => { mockFormValues.loadedAgents = agents; })}
+        >agents</button>
+      )}
       {loadMovableAssetCount && (
         <button type="button" data-testid="mock-form-load-count" onClick={() => void loadMovableAssetCount()}>count</button>
       )}
@@ -152,6 +160,7 @@ describe('DiscoveryPage', () => {
     orgStoreState.sites = [];
     orgStoreState.allOrgs = false;
     mockFormValues.current = null;
+    mockFormValues.loadedAgents = null;
     window.history.pushState({}, '', '/discovery#profiles');
   });
 
@@ -207,6 +216,73 @@ describe('DiscoveryPage', () => {
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ siteId: 'site-1', moveDiscoveredAssets: false });
     });
 
+    it('#7969: a new profile POST carries the chosen scan agent', async () => {
+      orgStoreState.sites = [{ id: 'site-1', name: 'HQ' }];
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
+      render(<DiscoveryPage />);
+      await screen.findAllByText('HQ sweep');
+      fireEvent.click(screen.getAllByRole('button', { name: /New Profile/ })[0]!);
+      await screen.findByTestId('mock-form-submit');
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ ...profilesPayload.data[0], id: 'profile-new' }));
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
+      mockFormValues.current = { ...editFormValues, pinnedDeviceId: 'dev-1' };
+
+      fireEvent.click(screen.getByTestId('mock-form-submit'));
+
+      await waitFor(() => {
+        expect(fetchWithAuthMock).toHaveBeenCalledWith('/discovery/profiles', expect.objectContaining({ method: 'POST' }));
+      });
+      const postCall = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/discovery/profiles' && init?.method === 'POST');
+      expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({ pinnedDeviceId: 'dev-1', siteId: 'site-1' });
+    });
+
+    it('#7969: sends the chosen scan agent, and null for Automatic', async () => {
+      await openEditor();
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload.data[0]));
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
+      mockFormValues.current = { ...editFormValues, pinnedDeviceId: 'dev-1', moveDiscoveredAssets: false };
+      fireEvent.click(screen.getByTestId('mock-form-submit'));
+      await waitFor(() => {
+        expect(fetchWithAuthMock).toHaveBeenCalledWith('/discovery/profiles/profile-1', expect.objectContaining({ method: 'PATCH' }));
+      });
+      const patchCall = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/discovery/profiles/profile-1' && init?.method === 'PATCH');
+      expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ pinnedDeviceId: 'dev-1' });
+    });
+
+    it('#7969: Automatic (empty pin) is sent as null so the API clears the pin', async () => {
+      await openEditor();
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload.data[0]));
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
+      mockFormValues.current = { ...editFormValues, pinnedDeviceId: '', moveDiscoveredAssets: false };
+      fireEvent.click(screen.getByTestId('mock-form-submit'));
+      await waitFor(() => {
+        expect(fetchWithAuthMock).toHaveBeenCalledWith('/discovery/profiles/profile-1', expect.objectContaining({ method: 'PATCH' }));
+      });
+      const patchCall = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/discovery/profiles/profile-1' && init?.method === 'PATCH');
+      expect(JSON.parse(String(patchCall?.[1]?.body)).pinnedDeviceId).toBeNull();
+    });
+
+    it('#7969: loads the site\'s devices for the scan-agent picker, scoped to the current org', async () => {
+      await openEditor();
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [
+        { id: 'dev-2', hostname: 'zulu', status: 'offline' },
+        { id: 'dev-1', hostname: 'alpha', displayName: 'Alpha desk', status: 'online' },
+      ] }));
+
+      fireEvent.click(screen.getByTestId('mock-form-load-agents'));
+
+      await waitFor(() => expect(mockFormValues.loadedAgents).not.toBeNull());
+      const url = String(fetchWithAuthMock.mock.calls.at(-1)?.[0]);
+      expect(url).toMatch(/^\/devices\?/);
+      const params = new URLSearchParams(url.split('?')[1]);
+      expect(params.get('siteId')).toBe('site-1');
+      expect(params.get('orgId')).toBe('org-1');
+      expect(mockFormValues.loadedAgents).toEqual([
+        { id: 'dev-1', name: 'Alpha desk', online: true },
+        { id: 'dev-2', name: 'zulu', online: false },
+      ]);
+    });
+
     it('loads the movable-asset count from the profile endpoint', async () => {
       await openEditor();
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ count: 7, siteId: 'site-1' }));
@@ -217,6 +293,16 @@ describe('DiscoveryPage', () => {
         expect(fetchWithAuthMock).toHaveBeenCalledWith('/discovery/profiles/profile-1/movable-assets');
       });
     });
+  });
+
+  it('only the topology tab carries the topology_map Beta tag', async () => {
+    render(<DiscoveryPage />);
+    const tag = await screen.findByTestId('maturity-badge-topology_map');
+    const topology = tag.closest('button');
+    expect(topology).toHaveAccessibleName('Topology (Beta)');
+    const others = Array.from(topology!.parentElement!.children).filter((el) => el !== topology);
+    expect(others).toHaveLength(5);
+    for (const tab of others) expect(tab.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
   });
 
   it('derives the initial tab from window.location.hash', async () => {
@@ -244,7 +330,7 @@ describe('DiscoveryPage', () => {
     render(<DiscoveryPage />);
     await screen.findByText('Assets tab');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Topology' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Topology (Beta)' }));
 
     expect(window.location.hash).toBe('#topology');
     expect(await screen.findByText('Topology tab')).toBeInTheDocument();
@@ -271,6 +357,30 @@ describe('DiscoveryPage', () => {
 
     expect(window.location.hash).toBe('#changes');
     expect(await screen.findByText('Changes tab')).toBeInTheDocument();
+  });
+
+  it('deletes a profile through a confirm dialog and toasts the outcome', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ success: true }));
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [] }));
+
+    render(<DiscoveryPage />);
+    await screen.findAllByText('HQ sweep');
+
+    fireEvent.click(desktop().getByTitle('Delete profile'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/discovery/profiles/profile-1', expect.objectContaining({ method: 'DELETE' }));
+
+    fireEvent.click(await screen.findByTestId('discovery-profile-delete-confirm'));
+
+    await waitFor(() => {
+      expect(fetchWithAuthMock).toHaveBeenCalledWith('/discovery/profiles/profile-1', { method: 'DELETE' });
+    });
+    await waitFor(() => {
+      expect(showToastMock).toHaveBeenCalledWith({ message: 'Discovery profile "HQ sweep" deleted', type: 'success' });
+    });
+    confirmSpy.mockRestore();
   });
 
   it('toasts and shows a per-profile loading state while queuing a scan', async () => {
@@ -402,7 +512,7 @@ describe('DiscoveryPage', () => {
 
       // No tab content is rendered (none of the org-scoped tabs mount).
       expect(screen.queryByText('Assets tab')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Topology' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Topology (Beta)' })).not.toBeInTheDocument();
 
       // Crucially, the page never fires the org-scoped request that would 400.
       expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/discovery/profiles');

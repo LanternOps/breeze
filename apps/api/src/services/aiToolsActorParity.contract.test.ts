@@ -246,8 +246,8 @@ const ACTORS_WITHOUT_SITE_AXIS: Readonly<Record<string, string>> = {
   TicketActor: 'write provenance; ticket site scope lives in routes/tickets/siteScope.ts',
   // `time_entries` carry no site column; they hang off a ticket, whose own site
   // scope is enforced on the ticket query.
-  TimeEntryActor: 'time entries are ticket-keyed — no site_id',
-  SuggestionActor: 'extends TimeEntryActor — same reason',
+  // TimeEntryActor carries allowedSiteIds since #4186 (time_entries.site_id).
+  SuggestionActor: 'extends TimeEntryActor, which declares the site axis; the interface body itself adds none',
   // Recipe library E2 (#6167). Not an authorization actor at all: it is the
   // `actor_kind` (+ user id for a human) recorded on an append-only AI
   // Operator task event. Every writer runs under the coordinator's system
@@ -261,16 +261,42 @@ const ACTORS_WITHOUT_SITE_AXIS: Readonly<Record<string, string>> = {
   ChecklistActor: 'ticket checklist write provenance — { userId } only, no allowlist',
   ContactActor: 'contact write provenance — { userId } only, no allowlist',
   ContactImportActor: 'contact import provenance — { userId } only, no allowlist',
+  // #4617 W02. ticket_approval_requests is ticket-scoped (org_id + ticket_id,
+  // no site column); the decider is a frozen approver email or a staff
+  // on-behalf recorder, and the route gates ticket access before the call.
+  DecisionActor: 'customer approval decision on a ticket-scoped request — no site_id on ticket_approval_requests',
   DefinitionImportActor: 'custom-field definition import provenance — { userId } only',
   OrgImportActor: 'org import provenance — { userId } only, no allowlist',
   ValueImportActor: 'custom-field value import provenance — { userId } only',
   WarrantyConsentActor: 'a `{ userId } | null` consent stamp, not an authorization struct',
+  // #5219 (flow runner). The audit-row actor derived from an AI/flow origin
+  // (aiOriginColumns.ts aiOriginAuditActor): who to record on the audit row for
+  // a dispatched command. Authorization already happened upstream.
+  AiOriginAuditActor: 'audit-row attribution derived from aiOrigin — no allowlist of any axis, not an authorization struct',
   // `GET /devices/:id/billing` is the only caller and it enforces BOTH axes at
   // the door (`getDeviceWithOrgAndSiteCheck`) before calling the service, and is
   // `requireScope('partner','system')` — a scope that never carries
   // `allowedSiteIds` at all. Worth re-reading if a second caller appears: the
   // service itself would then be site-blind.
+  // #10532 (alerts:write). `AlertActor` in services/alertActions.ts is who
+  // acknowledged — a user id or a Partner API service principal id stamped on
+  // the alert row and event. No allowlist of any axis: the staff route checks
+  // org + site access on its pre-read (`getAlertWithOrgCheck`) before calling,
+  // and the Partner API route reads the alert under the principal's partner
+  // RLS context with its accessible-org set (principals are not site-scoped).
+  AlertActor: 'acknowledge provenance (user or service principal id); callers gate org/site access before the CAS write',
   DeviceCoverageActor: 'org axis only; its single route gates the site axis at the door and is partner/system scope',
+  // #8318 wave D-1. partner_deploy_keys is partner-axis with no site column;
+  // the routes require a full partner admin, and every read and write runs in a
+  // system context scoped to the partner the route resolved.
+  DeployKeyActor: 'partner deploy keys are partner-axis — no site_id on partner_deploy_keys',
+  // #12951. `RunStopActor` in services/aiAgents/runStop.ts names the person on
+  // the audit row of a stop that switching an agent off causes. It gates
+  // nothing: the agent mutation that schedules the sweep already passed the
+  // agent routes' org/partner write gates, and an agent (org or partner row)
+  // has no site axis. The person-initiated stop route takes the full
+  // AuthContext and applies the site condition itself.
+  RunStopActor: 'audit provenance (user id + email) for a switch-off sweep; ai_agents has no site axis and the caller already passed the agent write gate',
 };
 
 describe('contract: the actor types with no site axis are a frozen, reasoned list', () => {

@@ -16,7 +16,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { googleWorkspaceConnections } from '../db/schema/google';
-import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
+import { authMiddleware, withAuthDbAccessContext, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
 import { encryptSecret } from '../services/secretCrypto';
@@ -25,8 +25,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { GOOGLE_WORKSPACE_ENABLED } from '../config/env';
 import { getDirectoryClient, parseServiceAccountKey, normalizeGoogleError } from '../services/googleClient';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const googleRoutes = new Hono();
 
 const requireOrgsRead = requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action);
@@ -98,8 +97,11 @@ googleRoutes.post(
     }
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
     if (!orgId) return c.json({ error: 'orgId is required for this scope' }, 400);
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const payload = c.req.valid('json');
 
@@ -133,7 +135,7 @@ googleRoutes.post(
     if (!encryptedKey) return c.json({ error: 'Failed to encrypt the service-account key' }, 500);
 
     const now = new Date();
-    const [row] = await db
+    const [row] = await withAuthDbAccessContext(auth, () => db
       .insert(googleWorkspaceConnections)
       .values({
         orgId,
@@ -144,6 +146,11 @@ googleRoutes.post(
         status: 'active',
         createdBy: auth.user?.id ?? null,
         lastVerifiedAt: now,
+        // The live Directory call above just verified it: clear any failed
+        // connection-health probe so the incident resolves (spec §3, W4).
+        lastProbeAt: now,
+        lastProbeStatus: 'ok',
+        lastProbeError: null,
         createdAt: now,
         updatedAt: now,
       })
@@ -156,10 +163,13 @@ googleRoutes.post(
           serviceAccountKey: encryptedKey,
           status: 'active',
           lastVerifiedAt: now,
+          lastProbeAt: now,
+          lastProbeStatus: 'ok',
+          lastProbeError: null,
           updatedAt: now,
         },
       })
-      .returning();
+      .returning());
 
     if (!row) {
       captureException(new Error('google_workspace_connection upsert returned no row'), c);

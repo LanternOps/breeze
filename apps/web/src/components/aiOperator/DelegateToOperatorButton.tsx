@@ -18,6 +18,7 @@ import { useAiOperatorTasksGate } from '../../stores/featuresStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
+import { randomUuid } from '@/lib/randomUuid';
 
 const SERVICE_NAME_MAX_LENGTH = 255;
 
@@ -59,7 +60,7 @@ export function DelegateToOperatorButton({
 
   useEffect(() => {
     if (open) {
-      idempotencyKeyRef.current = `delegate-${crypto.randomUUID()}`;
+      idempotencyKeyRef.current = `delegate-${randomUuid()}`;
       setServiceName(defaultServiceName ?? '');
       setTouched(false);
     }

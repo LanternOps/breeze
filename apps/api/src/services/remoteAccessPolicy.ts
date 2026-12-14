@@ -9,12 +9,18 @@
  * except the hosted clipboard host→viewer direction; see policyBaselineDefaults.ts.
  */
 
-import { resolveEffectiveConfig } from './configurationPolicy';
+import { resolveEffectiveConfig, type EffectiveConfiguration } from './configurationPolicy';
+import { reportInvalidStoredSettings, type InvalidStoredSettingsReport } from './invalidStoredSettingsReport';
 import { remoteAccessInlineSettingsSchema } from '@breeze/shared/validators';
 import type { AuthContext } from '../middleware/auth';
 import { getRemoteAccessBaseline } from './policyBaselineDefaults';
-import { db, runAfterDbContextExit } from '../db';
+import { db, withDbTransaction } from '../db';
+import { registerClusterInvalidator } from './clusterInvalidator';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_CODE } from './unassignedPool/deliveryEligibility';
+import {
+  MOST_RESTRICTIVE_REMOTE_ACCESS_SETTINGS,
+  stricterRemoteAccessSettings,
+} from './remoteAccessRestriction';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -146,10 +152,31 @@ export function clampSettings(
 // Cache — in-memory, max age chosen per caller
 // ---------------------------------------------------------------------------
 
+/**
+ * A `remote_access` row that may only restrict the device (it comes from a
+ * device group keyed on fields the device reports about itself). `settings`
+ * are that row's own; the resolved settings are already the stricter of it
+ * and the winner. Kept so a refusal can name the policy that caused it.
+ */
+export interface RemoteAccessRestriction {
+  settings: RemoteAccessSettings;
+  policyName: string | null;
+  policyId: string | null;
+  /**
+   * True when the restricting row's stored settings could not be read, so
+   * `settings` are the most restrictive ones (every remote capability off).
+   */
+  unreadable: boolean;
+}
+
+/** What the audit entry for an unreadable restriction says the resolver used instead. */
+export const UNREADABLE_REMOTE_ACCESS_RESTRICTION_FALLBACK = 'every remote capability turned off';
+
 interface CacheEntry {
   settings: RemoteAccessSettings;
   policyName: string | null;
   policyId: string | null;
+  restriction: RemoteAccessRestriction | null;
   resolvedAt: number;
 }
 
@@ -168,11 +195,11 @@ const DEFAULT_CACHE_MAX_AGE_MS = 30_000;
  * default could never hit and every beat re-ran the full effective-config
  * resolution inside the org transaction. Three minutes lets two beats in three
  * reuse it. The policy CRUD, assignment and remote_access feature-link routes
- * call `invalidateRemoteAccessCache()`, so on this process those changes land
- * on the next beat. Everything else that can change a device's effective
- * policy (device-group membership, a device moving site/org, writes on another
- * API instance) is bounded by this max age instead. Never pass it from a
- * capability gate.
+ * call `invalidateRemoteAccessCache()`, so on every API instance (W05 cluster
+ * cache bus, #8636) those changes land on the next beat. Everything else that
+ * can change a device's effective policy (device-group membership, a device
+ * moving site/org, and other instances while Redis is down) is bounded by this
+ * max age instead. Never pass it from a capability gate.
  */
 export const HEARTBEAT_REMOTE_ACCESS_MAX_AGE_MS = 180_000;
 
@@ -201,15 +228,17 @@ function dropCached(deviceId?: string): void {
   }
 }
 
+const remoteAccessInvalidator = registerClusterInvalidator('device-remote-access-policy', dropCached);
+
 /**
  * Drop cached resolutions now AND again once the caller's DB transaction has
  * settled. Policy routes call this from inside their request transaction,
  * before COMMIT; without the second drop, a heartbeat resolving in that window
  * would re-cache the pre-change policy for the heartbeat's whole max age.
+ * After COMMIT the drop is also announced to every other API instance (#8636).
  */
 export function invalidateRemoteAccessCache(deviceId?: string): void {
-  dropCached(deviceId);
-  runAfterDbContextExit('remoteAccessPolicy.invalidateCache', () => dropCached(deviceId));
+  remoteAccessInvalidator.invalidateAroundCommit(deviceId);
 }
 
 // ---------------------------------------------------------------------------
@@ -236,59 +265,154 @@ interface ResolvedRemoteAccess {
   settings: RemoteAccessSettings;
   policyName: string | null;
   policyId: string | null;
+  /**
+   * #8616: true when an effective config was found for the device (including
+   * "no remote_access policy applies", a real decision). False when it was not
+   * (e.g. the device is not visible), in which case `settings` are the
+   * defaults, not a decision; the heartbeat then retains the agent's state for
+   * a protocol-aware agent. Additive: existing callers keep reading `settings`.
+   */
+  resolved: boolean;
+  /** Set when a restrict-only row narrowed `settings`; see RemoteAccessRestriction. */
+  restriction: RemoteAccessRestriction | null;
 }
 
 export async function resolveRemoteAccessForDevice(
   deviceId: string,
-  options: { bypassCache?: boolean; maxAgeMs?: number } = {},
+  options: { bypassCache?: boolean; maxAgeMs?: number; savepoint?: boolean } = {},
 ): Promise<ResolvedRemoteAccess> {
   // Check cache
   const now = Date.now();
   const maxAgeMs = Math.min(options.maxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS, CACHE_RETENTION_MS);
   const cached = options.bypassCache ? undefined : cache.get(deviceId);
   if (cached && now - cached.resolvedAt < maxAgeMs) {
-    return { settings: cached.settings, policyName: cached.policyName, policyId: cached.policyId };
+    // Only resolutions that found an effective config are cached (below).
+    return {
+      settings: cached.settings,
+      policyName: cached.policyName,
+      policyId: cached.policyId,
+      restriction: cached.restriction,
+      resolved: true,
+    };
   }
 
   // Resolve via the generic config policy engine
   const generationAtStart = cacheGeneration;
-  const effective = await resolveEffectiveConfig(deviceId, systemAuth);
+  // #8997: `savepoint` (caller must be inside a DB context) confines a failed
+  // read to a savepoint so a caller that catches the error does not leave the
+  // surrounding transaction aborted. Only the cache-miss path pays for it.
+  const effective = options.savepoint
+    ? await withDbTransaction(() => resolveEffectiveConfig(deviceId, systemAuth))
+    : await resolveEffectiveConfig(deviceId, systemAuth);
 
-  let settings = { ...DEFAULTS };
-  let policyName: string | null = null;
-  let policyId: string | null = null;
-
-  if (effective?.features?.remote_access) {
-    const feature = effective.features.remote_access;
-    // The inlineSettings blob is untyped JSONB — validate it through Zod before
-    // it can flow to the agent. A bad value (non-boolean clipboard flag, a
-    // zero/negative/huge maxSessionDurationHours) would otherwise be trusted
-    // verbatim. On parse failure fall back to DEFAULTS rather than shipping
-    // garbage. Numeric lifetime fields are additionally clamped below.
-    const parsed = remoteAccessInlineSettingsSchema.safeParse(feature.inlineSettings ?? {});
-    if (parsed.success) {
-      settings = clampSettings(
-        { ...DEFAULTS, ...parsed.data },
-        { policyId: feature.sourcePolicyId ?? null, deviceId },
-      );
-    } else {
-      console.warn(
-        `[RemoteAccessPolicy] Invalid remote_access inlineSettings for device ${deviceId}; falling back to defaults:`,
-        parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
-      );
-      settings = { ...DEFAULTS };
-    }
-    policyName = feature.sourcePolicyName ?? null;
-    policyId = feature.sourcePolicyId ?? null;
-  }
+  const { settings, policyName, policyId, restriction, unreadableRestrictionReport } = remoteAccessFromEffective(effective, deviceId);
+  // Recorded once per link per hour (the report dedupes), as for containment.
+  if (unreadableRestrictionReport) reportInvalidStoredSettings(unreadableRestrictionReport);
 
   // Only cache successful resolutions (don't cache when device not found), and
   // only when no invalidation landed while this one was in flight.
   if (effective && generationAtStart === cacheGeneration) {
-    cache.set(deviceId, { settings, policyName, policyId, resolvedAt: now });
+    cache.set(deviceId, { settings, policyName, policyId, restriction, resolvedAt: now });
   }
 
-  return { settings, policyName, policyId };
+  return { settings, policyName, policyId, restriction, resolved: effective != null };
+}
+
+/**
+ * The remote-access settings a device gets from one resolved effective
+ * configuration: the winning row (or the baseline when none), narrowed by a
+ * restrict-only row when there is one. Shared by enforcement and by the views
+ * that show an administrator what the device gets, so the two cannot differ.
+ * A synthesized defaults layer (`sourceLevel: 'default'`) counts as no winner.
+ */
+export function remoteAccessFromEffective(
+  effective: Pick<EffectiveConfiguration, 'features' | 'restrictOnlyFeatures'> | null,
+  deviceId: string,
+): {
+  settings: RemoteAccessSettings;
+  policyName: string | null;
+  policyId: string | null;
+  restriction: RemoteAccessRestriction | null;
+  /** Set when the restriction could not be read and can be recorded (its link and the device's org are known). */
+  unreadableRestrictionReport: InvalidStoredSettingsReport | null;
+} {
+  let settings = { ...DEFAULTS };
+  let policyName: string | null = null;
+  let policyId: string | null = null;
+  let restriction: RemoteAccessRestriction | null = null;
+  let unreadableRestrictionReport: InvalidStoredSettingsReport | null = null;
+
+  const winner = effective?.features?.remote_access;
+  if (winner && winner.sourceLevel !== 'default') {
+    settings = settingsFromFeature(winner, deviceId).settings;
+    policyName = winner.sourcePolicyName ?? null;
+    policyId = winner.sourcePolicyId ?? null;
+  }
+
+  // A remote_access row from a device group keyed on fields the device reports
+  // about itself may only restrict: the device gets the stricter of it and
+  // what it resolved to above (the winner, or the baseline).
+  const restrictOnly = effective?.restrictOnlyFeatures?.remote_access;
+  if (restrictOnly) {
+    // An unreadable restriction narrows everything (never the open baseline).
+    const read = settingsFromFeature(restrictOnly, deviceId, {
+      ...MOST_RESTRICTIVE_REMOTE_ACCESS_SETTINGS,
+      defaultAllowedPorts: [],
+    });
+    restriction = {
+      settings: read.settings,
+      policyName: restrictOnly.sourcePolicyName ?? null,
+      policyId: restrictOnly.sourcePolicyId ?? null,
+      unreadable: read.issues !== null,
+    };
+    if (read.issues !== null && restrictOnly.featureLinkId && restrictOnly.deviceOrgId) {
+      unreadableRestrictionReport = {
+        feature: 'remote_access',
+        orgId: restrictOnly.deviceOrgId,
+        deviceId,
+        featureLinkId: restrictOnly.featureLinkId,
+        sourcePolicyId: restrictOnly.sourcePolicyId ?? null,
+        issues: read.issues,
+        fallback: UNREADABLE_REMOTE_ACCESS_RESTRICTION_FALLBACK,
+      };
+    }
+    settings = stricterRemoteAccessSettings(settings, restriction.settings);
+  }
+
+  return { settings, policyName, policyId, restriction, unreadableRestrictionReport };
+}
+
+/**
+ * Validated, clamped settings of one resolved `remote_access` row, over the
+ * defaults. The inlineSettings blob is untyped JSONB — validate it through Zod
+ * before it can flow to the agent. A bad value (non-boolean clipboard flag, a
+ * zero/negative/huge maxSessionDurationHours) would otherwise be trusted
+ * verbatim. On parse failure return `onInvalid` (DEFAULTS for the winning row;
+ * the most restrictive settings for a restriction) rather than shipping
+ * garbage, with the schema issue paths. Numeric lifetime fields are
+ * additionally clamped.
+ */
+function settingsFromFeature(
+  feature: { inlineSettings?: unknown; sourcePolicyId?: string | null },
+  deviceId: string,
+  onInvalid: RemoteAccessSettings = { ...DEFAULTS },
+): { settings: RemoteAccessSettings; issues: string[] | null } {
+  const parsed = remoteAccessInlineSettingsSchema.safeParse(feature.inlineSettings ?? {});
+  if (parsed.success) {
+    return {
+      settings: clampSettings(
+        { ...DEFAULTS, ...parsed.data },
+        { policyId: feature.sourcePolicyId ?? null, deviceId },
+      ),
+      issues: null,
+    };
+  }
+  console.warn(
+    `[RemoteAccessPolicy] Invalid remote_access inlineSettings on policy ${feature.sourcePolicyId ?? '(none)'} for device ${deviceId}; using the fallback settings:`,
+    parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
+  );
+  // Paths only for the audit entry: messages can echo rejected values.
+  return { settings: onInvalid, issues: parsed.error.issues.map((i) => i.path.join('.') || '(root)') };
 }
 
 // ---------------------------------------------------------------------------
@@ -303,6 +427,7 @@ export async function checkRemoteAccess(
   let settings: RemoteAccessSettings;
   let policyName: string | null = null;
   let policyId: string | null = null;
+  let restriction: RemoteAccessRestriction | null = null;
 
   try {
     // A device parked in its partner's holding org gets no remote capability,
@@ -320,6 +445,7 @@ export async function checkRemoteAccess(
     settings = resolved.settings;
     policyName = resolved.policyName;
     policyId = resolved.policyId;
+    restriction = resolved.restriction;
   } catch (err) {
     // Fail-closed: deny access when policy resolution fails
     console.error(
@@ -337,6 +463,13 @@ export async function checkRemoteAccess(
 
   if (allowed) {
     return { allowed: true };
+  }
+
+  // Name the policy that actually turned the capability off: the restriction
+  // when it did, otherwise the winner.
+  if (restriction && restriction.settings[settingsKey] !== true) {
+    policyName = restriction.policyName;
+    policyId = restriction.policyId;
   }
 
   const label = CAPABILITY_LABELS[capability];
@@ -364,7 +497,8 @@ export interface DesktopSessionPolicy {
 
 // Safe-but-restrictive policy shipped to the agent when policy resolution
 // fails. Clipboard is OFF in both directions (no silent exfil, no paste) and
-// the session gets a short idle timeout + the default max duration so a
+// the session gets a 5-minute idle timeout (deliberately shorter than the
+// 30-minute baseline in policyBaselineDefaults.ts) + the default max duration so a
 // resolution outage can't leave a long-lived, fully-permissive session. The
 // capability gate itself is already enforced fail-closed by `checkRemoteAccess`
 // (which the offer handlers call first), so this only governs the in-session

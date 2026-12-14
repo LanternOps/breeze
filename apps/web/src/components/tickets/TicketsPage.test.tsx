@@ -1,16 +1,28 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { flushSync } from 'react-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketSummary } from './ticketConfig';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
+import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
+import { useUiStore } from '../../stores/uiStore';
+
+vi.mock('../../stores/ticketSessionStore', async () => {
+  const { create } = await import('zustand');
+  return { useTicketSessionStore: create(() => ({ repliesRead: null })) };
+});
 
 // Mutable grant set the mocked auth store reads from. usePermissions() reads
 // `user.permissions` via the selector form; assignMe reads `getState().user.id`.
 type Perm = { resource: string; action: string };
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
-const userState = () => ({ id: 'user-1', permissions: authState.permissions });
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[], canManagePartnerWide: undefined as boolean | undefined }));
+const userState = () => ({ id: 'user-1', permissions: authState.permissions, canManagePartnerWide: authState.canManagePartnerWide });
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
@@ -40,15 +52,25 @@ import type { JwtClaims } from '../../lib/authScope';
 const mockGetJwtClaims = vi.fn((): JwtClaims => ({ scope: 'partner', orgId: null, partnerId: 'p-1' }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => mockGetJwtClaims(),
+  useJwtClaims: () => ({ status: 'resolved', claims: mockGetJwtClaims() }),
   loginPathWithNext: () => '/login?next=%2F'
 }));
 
 // Keep the page test focused on the queue: the workbench fetch/load cycle has its own suite.
 // Extended to accept refreshToken so the pane-refresh assertion can inspect props.
-const capturedWorkbenchProps: Array<{ ticketId: string; refreshToken?: number }> = [];
+type WorkbenchProps = {
+  ticketId: string;
+  focusCommentId?: string | null;
+  refreshToken?: number;
+  onTicketPatched?: (id: string, patch: Partial<TicketSummary>) => void;
+  onChanged?: () => void;
+  onDeleted?: (id: string) => void;
+};
+const capturedWorkbenchProps: WorkbenchProps[] = [];
+const lastWorkbenchProps = () => capturedWorkbenchProps[capturedWorkbenchProps.length - 1];
 vi.mock('./TicketWorkbench', () => ({
-  default: (props: { ticketId: string; refreshToken?: number }) => {
-    capturedWorkbenchProps.push({ ticketId: props.ticketId, refreshToken: props.refreshToken });
+  default: (props: WorkbenchProps) => {
+    capturedWorkbenchProps.push(props);
     return <div data-testid="ticket-workbench-mock" data-refresh={props.refreshToken}>{props.ticketId}</div>;
   }
 }));
@@ -184,9 +206,58 @@ describe('TicketsPage', () => {
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
-    // jsdom defaults to 1024, which is below the 1100px split-pane breakpoint;
-    // select() would navigate to the full page instead of selecting in-pane.
+    // Focus is in place at every width; a wide window keeps the old fixtures honest.
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+  });
+
+  it('keeps a reply marked while the queue request was in flight', async () => {
+    mockListApi([]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    fetchMock.mockImplementation((url, init) => String(url).startsWith('/tickets?') ? pending : fallback(url, init));
+    render(<TicketsPage />);
+    await waitFor(() => expect(ticketFetchUrls().length).toBeGreaterThan(0));
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    finish(makeJsonResponse({ data: [{ ...healthy, unreadReplies: 2 }] }));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+  });
+
+  it('clears only the marked ticket’s unread reply count', async () => {
+    mockListApi([{ ...healthy, unreadReplies: 2 }, { ...atRisk, unreadReplies: 1 }]);
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+    expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('1');
+  });
+
+  it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {
+    mockListApi([healthy]);
+    authState.canManagePartnerWide = true;
+    const { unmount } = render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.getByTestId('tickets-import-button')).toHaveAttribute('href', '/tickets/import');
+    unmount();
+
+    // A partner user with selected-org access: no button.
+    authState.canManagePartnerWide = false;
+    const second = render(<TicketsPage />);
+    await screen.findAllByTestId('ticket-row-tk-healthy');
+    expect(screen.queryByTestId('tickets-import-button')).toBeNull();
+    second.unmount();
+
+    // A system or organization session: no button, whatever the flag says.
+    authState.canManagePartnerWide = true;
+    for (const scope of ['system', 'organization'] as const) {
+      mockGetJwtClaims.mockReturnValue({ scope, orgId: scope === 'organization' ? 'org-1' : null, partnerId: null });
+      const view = render(<TicketsPage />);
+      await screen.findAllByTestId('ticket-row-tk-healthy');
+      expect(screen.queryByTestId('tickets-import-button')).toBeNull();
+      view.unmount();
+    }
+    authState.canManagePartnerWide = undefined;
   });
 
   it('breaching tab requests slaState=breaching from the API', async () => {
@@ -263,17 +334,30 @@ describe('TicketsPage', () => {
     expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-risk');
   });
 
-  it('auto-selects the first row when the hash matches nothing', async () => {
-    window.location.hash = '#garbage-hash';
-    mockListApi([healthy, atRisk, breached]);
+  it('does not auto-select another ticket when the hash names a ticket absent from the list, and says so', async () => {
+    window.location.hash = '#T-2026-0099';
+    mockListApi((url) => (url.includes('search=') ? [] : [healthy, atRisk, breached]));
     render(<TicketsPage />);
 
     await screen.findByTestId('ticket-row-tk-healthy');
 
+    expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('T-2026-0099');
+    expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
+    expect(window.location.hash).toBe('#T-2026-0099');
+  });
+
+  it('opens an absent-from-list ticket directly when the lookup by number finds it', async () => {
+    window.location.hash = '#T-2026-0099';
+    const closedOne = makeTicket({ id: 'tk-closed', internalNumber: 'T-2026-0099', status: 'closed', subject: 'Old one' });
+    mockListApi((url) => (url.includes('search=') ? [closedOne] : [healthy, atRisk, breached]));
+    render(<TicketsPage />);
+
     await waitFor(() => {
-      expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-closed');
     });
-    expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy');
+    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
   });
 
   it('picking a priority adds priority= to the fetch and re-renders from the result', async () => {
@@ -330,23 +414,46 @@ describe('TicketsPage', () => {
   });
 
   describe('queue sort control', () => {
+    it('passes the comment anchor to the focused workbench and clears it on sort', async () => {
+      window.location.hash = '#T-2026-0001&comment=c1';
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+
+      await waitFor(() => expect(lastWorkbenchProps()).toMatchObject({
+        ticketId: healthy.id, focusCommentId: 'c1'
+      }));
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+      await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&sort=newest'));
+      expect(lastWorkbenchProps().focusCommentId).toBeNull();
+    });
+
     it('sort select passes sort=newest to the API and persists in the location hash', async () => {
       mockListApi([healthy, atRisk, breached]);
       render(<TicketsPage />);
 
       await screen.findByTestId('ticket-row-tk-healthy');
-      // Auto-select writes the selection hash first; sort must coexist with it.
-      await waitFor(() => {
-        expect(window.location.hash).toContain('T-2026-0001');
-      });
+      // The board opens nothing on its own: the hash carries only the sort.
+      expect(window.location.hash).toBe('');
 
       fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
 
       await waitFor(() => {
         expect(ticketFetchUrls().at(-1)).toContain('sort=newest');
       });
-      expect(window.location.hash).toContain('sort=newest');
-      expect(window.location.hash).toContain('T-2026-0001');
+      expect(window.location.hash).toBe('#sort=newest');
+
+      // With a ticket in focus, the sort coexists with the focus key.
+      fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+      await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&sort=newest'));
+    });
+
+    it('Recently updated sort passes sort=updated to the API and persists in the hash (#12064)', async () => {
+      mockListApi([healthy, atRisk, breached]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'updated' } });
+      await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('sort=updated'));
+      expect(window.location.hash).toBe('#sort=updated');
     });
 
     it('restores sort and selection from a combined hash on load', async () => {
@@ -380,23 +487,345 @@ describe('TicketsPage', () => {
     });
   });
 
+  describe('ticket type filter (hash state, #7900)', () => {
+    it('#type=problem preselects the filter, sends ticketType=problem, and is not read as a selection', async () => {
+      window.location.hash = '#type=problem';
+      mockListApi([healthy, atRisk]);
+      render(<TicketsPage />);
+
+      await screen.findByTestId('ticket-row-tk-healthy');
+      await waitFor(() => {
+        expect(ticketFetchUrls().at(-1)).toContain('ticketType=problem');
+      });
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('problem');
+      // The `type=` segment is never read as a ticket to focus.
+      expect(screen.queryByTestId('tickets-focus')).toBeNull();
+      expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
+      expect(window.location.hash).toBe('#type=problem');
+    });
+
+    it('keeps selection, sort and type from a combined hash', async () => {
+      window.location.hash = '#T-2026-0002&sort=oldest&type=change';
+      mockListApi([healthy, atRisk]);
+      render(<TicketsPage />);
+
+      await screen.findByTestId('ticket-row-tk-risk');
+      await waitFor(() => {
+        expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'true');
+      });
+      expect(ticketFetchUrls().at(-1)).toContain('ticketType=change');
+      expect(ticketFetchUrls().at(-1)).toContain('sort=oldest');
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('change');
+    });
+
+    it('resolves a repeated type= segment the way the sidebar does (first valid)', async () => {
+      window.location.hash = '#type=problem&type=bogus';
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('problem');
+    });
+
+    it('ignores an invalid type value (no param, no filter)', async () => {
+      window.location.hash = '#T-2026-0001&type=banana';
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('');
+      expect(ticketFetchUrls().every((u) => !u.includes('ticketType='))).toBe(true);
+    });
+
+    it('the select rewrites the hash (keeping selection and sort), refetches, and notifies the sidebar', async () => {
+      window.location.hash = '#T-2026-0001&sort=newest';
+      mockListApi([healthy, atRisk]);
+      const urlChange = vi.fn();
+      window.addEventListener('breeze:urlchange', urlChange);
+      try {
+        render(<TicketsPage />);
+        await screen.findByTestId('ticket-row-tk-healthy');
+        urlChange.mockClear();
+
+        fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: 'service_request' } });
+
+        await waitFor(() => {
+          expect(ticketFetchUrls().at(-1)).toContain('ticketType=service_request');
+        });
+        expect(window.location.hash).toBe('#T-2026-0001&sort=newest&type=service_request');
+        expect(urlChange).toHaveBeenCalled();
+
+        // "All" must OMIT the param (a blank ticketType= is a 400).
+        fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: '' } });
+        await waitFor(() => {
+          expect(ticketFetchUrls().at(-1)).not.toContain('ticketType');
+        });
+        expect(window.location.hash).toBe('#T-2026-0001&sort=newest');
+      } finally {
+        window.removeEventListener('breeze:urlchange', urlChange);
+      }
+    });
+
+    it('keeps the type when the sort changes, and drops it when the hash is cleared', async () => {
+      window.location.hash = '#type=problem';
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+      await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem'));
+      expect(ticketFetchUrls().at(-1)).toContain('ticketType=problem');
+
+      // Back to "all tickets": a hash with no type segment resets the filter.
+      window.location.hash = '#T-2026-0001';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await waitFor(() => expect(screen.getByTestId('tickets-filter-type')).toHaveValue(''));
+      await waitFor(() => expect(ticketFetchUrls().at(-1)).not.toContain('ticketType'));
+    });
+
+    it('a hashchange (sidebar nav click while on the page) updates the filter without remount', async () => {
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('');
+      // No auto-select writes the hash on mount any more (#8880's gap is gone).
+      expect(window.location.hash).toBe('');
+
+      window.location.hash = '#type=incident';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tickets-filter-type')).toHaveValue('incident');
+      });
+      await waitFor(() => {
+        expect(ticketFetchUrls().at(-1)).toContain('ticketType=incident');
+      });
+      // Nothing rewrites the hash behind the sidebar's back.
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(window.location.hash).toBe('#type=incident');
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('incident');
+      expect(ticketFetchUrls().at(-1)).toContain('ticketType=incident');
+    });
+
+    it('counts as an active filter and clear-filters removes it from the hash', async () => {
+      window.location.hash = '#type=problem';
+      mockListApi((url) => (url.includes('ticketType=') ? [] : [healthy]));
+      render(<TicketsPage />);
+
+      await screen.findByTestId('tickets-queue-empty');
+      // Filtered-empty (not onboarding) proves filtersActive counts the type filter.
+      expect(screen.queryByTestId('tickets-empty')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(ticketFetchUrls().at(-1)).not.toContain('ticketType');
+      expect(window.location.hash).not.toContain('type=');
+    });
+  });
+
+  // #8682 sweep: the page also WRITES the hash from React state (auto-select,
+  // select, sort, type). An external hash change (sidebar click, bookmark,
+  // back/forward, typed URL) must win; the page must not rewrite it back from
+  // state that has not caught up with the URL yet.
+  describe('external hash changes win over the queue\'s own hash writer (#8682 sweep)', () => {
+    // problem → [healthy], change → [atRisk], untyped → all three.
+    const byType = (url: string) =>
+      url.includes('ticketType=problem') ? [healthy]
+        : url.includes('ticketType=change') ? [atRisk]
+          : [healthy, atRisk, breached];
+
+    /**
+     * Browser fidelity shim. React gives `hashchange` DiscreteEventPriority
+     * (SyncLane, flushed in a microtask), and a browser runs a microtask
+     * checkpoint after EACH listener of a natively dispatched event. So with
+     * one listener per `useHashState` hook, a real browser renders + commits
+     * (and runs sync-lane passive effects) after every listener, i.e. the page
+     * sees selection, sort and type update one at a time. jsdom invokes all
+     * listeners from one JS stack, so they batch and hide that. Wrapping each
+     * hashchange listener in flushSync restores the per-listener commit.
+     */
+    function emulateBrowserPerListenerCommit(): () => void {
+      const originalAdd = window.addEventListener;
+      const originalRemove = window.removeEventListener;
+      const wrapped = new Map<EventListenerOrEventListenerObject, EventListener>();
+      window.addEventListener = function (this: Window, type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
+        if (type === 'hashchange' && typeof listener === 'function') {
+          const w: EventListener = (e) => flushSync(() => listener(e));
+          wrapped.set(listener, w);
+          return originalAdd.call(this, type, w, options);
+        }
+        return originalAdd.call(this, type, listener, options);
+      } as typeof window.addEventListener;
+      window.removeEventListener = function (this: Window, type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) {
+        const w = wrapped.get(listener);
+        return originalRemove.call(this, type, w ?? listener, options);
+      } as typeof window.removeEventListener;
+      return () => {
+        window.addEventListener = originalAdd;
+        window.removeEventListener = originalRemove;
+      };
+    }
+
+    let restoreListeners: (() => void) | null = null;
+    afterEach(() => {
+      restoreListeners?.();
+      restoreListeners = null;
+    });
+
+    async function mountOnProblemQueue() {
+      history.replaceState({ index: 0, scrollX: 0, scrollY: 0 }, '', '/tickets#T-2026-0001&type=problem');
+      mockListApi(byType);
+      restoreListeners = emulateBrowserPerListenerCommit();
+    }
+
+    it('a native hash navigation to another ticket + sort is adopted, not rewritten back', async () => {
+      await mountOnProblemQueue();
+      render(<TicketsPage />);
+      await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy'));
+      expect(screen.getByTestId('tickets-filter-type')).toHaveValue('problem');
+
+      // Browser-native: jsdom fires a real (async) hashchange, no synthetic event.
+      window.location.hash = '#T-2026-0003&sort=newest';
+
+      await waitFor(() => expect(screen.getByTestId('tickets-filter-type')).toHaveValue(''));
+      await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-breach'));
+      expect(screen.getByTestId('ticket-sort')).toHaveValue('newest');
+      expect(ticketFetchUrls().at(-1)).not.toContain('ticketType');
+      expect(ticketFetchUrls().at(-1)).toContain('sort=newest');
+      expect(window.location.hash).toBe('#T-2026-0003&sort=newest');
+    });
+
+    it('a sidebar-style typed link (Astro router installed) switches the queue to that type', async () => {
+      await mountOnProblemQueue();
+      const router = installAstroClientRouterStandIn();
+      try {
+        const user = userEvent.setup();
+        render(
+          <>
+            <a href="/tickets#type=change" onClick={(e) => claimSamePageHashClick(e, '/tickets#type=change')}>
+              Changes
+            </a>
+            <TicketsPage />
+          </>
+        );
+        await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy'));
+
+        await user.click(screen.getByRole('link', { name: 'Changes' }));
+
+        await waitFor(() => expect(screen.getByTestId('tickets-filter-type')).toHaveValue('change'));
+        await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('ticketType=change'));
+        // The typed link names no ticket, so the queue shows that board.
+        await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+        expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
+        expect(window.location.hash).toBe('#type=change');
+        expect(router.intercepted).toHaveLength(0);
+      } finally {
+        router.uninstall();
+      }
+    });
+  });
+
+  describe('queue keyboard and screen-reader feedback', () => {
+    // The board loads with no active row; j makes the first one active.
+    const settleOnFirstRow = async () => {
+      await screen.findByTestId('ticket-row-tk-healthy');
+      resetTypingCadence();
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'true'));
+    };
+
+    it('j/k move DOM focus with the selection and announce the ticket politely', async () => {
+      mockListApi([healthy, atRisk, breached]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      const announcer = screen.getByTestId('tickets-queue-announcer');
+      expect(announcer).toHaveAttribute('role', 'status');
+      // Loading the board is not a user move: no active row, no announcement, no focus theft.
+      expect(announcer).toBeEmptyDOMElement();
+      expect(document.body).toHaveFocus();
+
+      fireEvent.keyDown(document.body, { key: 'j' });
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveFocus());
+      expect(announcer).toHaveTextContent('T-2026-0001 Healthy ticket, Normal priority');
+
+      resetTypingCadence();
+      fireEvent.keyDown(document.activeElement!, { key: 'j' });
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'true'));
+      expect(screen.getByTestId('ticket-row-tk-risk')).toHaveFocus();
+      expect(announcer).toHaveTextContent('T-2026-0002 At-risk ticket, Normal priority');
+
+      resetTypingCadence();
+      fireEvent.keyDown(document.activeElement!, { key: 'j' });
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-breach')).toHaveFocus());
+      expect(announcer).toHaveTextContent('T-2026-0003 Breached ticket, Normal priority, SLA breached');
+
+      resetTypingCadence();
+      fireEvent.keyDown(document.activeElement!, { key: 'k' });
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveFocus());
+      // Moving the active row never opens a ticket.
+      expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
+      // Roving tab stop follows the active row.
+      expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('tabindex', '0');
+      expect(screen.getByTestId('ticket-row-tk-breach')).toHaveAttribute('tabindex', '-1');
+    });
+
+    it('x adds and removes the active ticket from the bulk selection and says so', async () => {
+      mockListApi([healthy, atRisk, breached]);
+      render(<TicketsPage />);
+      await settleOnFirstRow();
+
+      resetTypingCadence();
+      fireEvent.keyDown(document.body, { key: 'x' });
+      await waitFor(() => expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('1 selected'));
+      expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('tickets-queue-announcer')).toHaveTextContent('1 selected');
+
+      resetTypingCadence();
+      fireEvent.keyDown(document.body, { key: 'x' });
+      await waitFor(() => expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull());
+      expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('Enter on a focused button belongs to the button, not to "open the ticket"', async () => {
+      mockListApi([healthy, atRisk, breached]);
+      render(<TicketsPage />);
+      await settleOnFirstRow();
+      const selectAll = screen.getByTestId('tickets-select-all-header');
+      selectAll.focus();
+      // fireEvent returns false when a handler called preventDefault — which
+      // cancels the button's own Enter activation.
+      expect(fireEvent.keyDown(selectAll, { key: 'Enter' })).toBe(true);
+      expect(navigateTo).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('tickets-focus')).toBeNull();
+    });
+
+    it('offers the keyboard shortcuts card from the queue header', async () => {
+      useUiStore.setState({ isShortcutsHelpOpen: false });
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+      const button = await screen.findByTestId('tickets-shortcuts-hint');
+      expect(button).toHaveAccessibleName('Keyboard shortcuts');
+      expect(button).toHaveAttribute('aria-keyshortcuts', '?');
+      fireEvent.click(button);
+      expect(useUiStore.getState().isShortcutsHelpOpen).toBe(true);
+      useUiStore.setState({ isShortcutsHelpOpen: false });
+    });
+  });
+
   describe('bulk selection', () => {
     it('selecting two rows shows the bulk bar with "2 selected" without changing the workbench selection', async () => {
       mockListApi([healthy, atRisk, breached]);
       render(<TicketsPage />);
 
       await screen.findByTestId('ticket-row-tk-healthy');
-      // Auto-select picks the first row for the workbench.
-      await waitFor(() => {
-        expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy');
-      });
 
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
 
       expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('2 selected');
-      // Checkbox clicks must NOT drive row selection (stopPropagation / sibling layout).
-      expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy');
+      // Checkbox clicks must NOT open a ticket (stopPropagation / sibling layout).
+      expect(screen.queryByTestId('tickets-focus')).toBeNull();
+      expect(window.location.hash).toBe('');
       expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'false');
     });
 
@@ -782,19 +1211,112 @@ describe('TicketsPage', () => {
 
     it('falls back to the core label when statusName is null', async () => {
       fetchConfigMock.mockResolvedValue(CONFIG);
-      const legacy = makeTicket({ id: 'tk-legacy', internalNumber: 'T-2026-0010', status: 'open', statusName: null });
+      const legacy = makeTicket({ id: 'tk-legacy', internalNumber: 'T-2026-0010', status: 'pending', statusName: null });
       mockListApi([legacy]);
       render(<TicketsPage />);
 
-      const row = await screen.findByTestId('ticket-row-tk-legacy');
+      await screen.findByTestId('ticket-row-tk-legacy');
       await waitFor(() => {
-        expect(row).toHaveTextContent('Open');
+        expect(screen.getByTestId('ticket-status-chip-tk-legacy')).toHaveTextContent('Pending');
       });
+    });
+
+    it('shows no status chip for Open, the default', async () => {
+      fetchConfigMock.mockResolvedValue(CONFIG);
+      mockListApi([makeTicket({ id: 'tk-plain', internalNumber: 'T-2026-0011', status: 'open', statusName: null })]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-plain');
+      expect(screen.queryByTestId('ticket-status-chip-tk-plain')).toBeNull();
+    });
+  });
+
+  // #9564: resolving from an open-only view used to drop the row on the
+  // reconcile, and the auto-select effect then swapped the workbench to the
+  // next ticket — the resolution note the user just wrote vanished.
+  describe('keeps the resolved ticket in the workbench (#9564)', () => {
+    async function resolveSelectedFromOpenView() {
+      window.location.hash = '#T-2026-0001';
+      let resolved = false;
+      mockListApi((url) => (url.includes('statusGroup=closed') ? [{ ...healthy, status: 'resolved' }] : resolved ? [atRisk, breached] : [healthy, atRisk, breached]));
+      render(<TicketsPage />);
+      await waitFor(() => {
+        expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'true');
+      });
+      const listCallsBefore = ticketFetchUrls().length;
+      resolved = true;
+      act(() => {
+        lastWorkbenchProps().onTicketPatched?.('tk-healthy', { status: 'resolved' });
+        lastWorkbenchProps().onChanged?.();
+      });
+      // The debounced reconcile refetches the list without the resolved row.
+      await waitFor(() => expect(ticketFetchUrls().length).toBeGreaterThan(listCallsBefore));
+      await waitFor(() => expect(screen.queryByTestId('ticket-row-tk-healthy')).toBeNull());
+    }
+
+    it('does not auto-select the next row when the resolved ticket drops out of the list', async () => {
+      await resolveSelectedFromOpenView();
+      // Give the auto-select effect every chance to run.
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+      expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy');
+      expect(window.location.hash).toBe('#T-2026-0001');
+      expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'false');
+    });
+
+    it('shows an inline "now under Closed" note whose link opens the Closed tab on that ticket', async () => {
+      await resolveSelectedFromOpenView();
+      const note = await screen.findByTestId('tickets-moved-to-closed');
+      expect(note).toHaveTextContent(/Resolved/);
+      expect(note).toHaveTextContent(/Closed/);
+      fireEvent.click(screen.getByTestId('tickets-moved-to-closed-view'));
+      await waitFor(() => expect(ticketFetchUrls().some((u) => u.includes('statusGroup=closed'))).toBe(true));
+      await waitFor(() => {
+        expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'true');
+      });
+      expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy');
+      expect(screen.queryByTestId('tickets-moved-to-closed')).toBeNull();
+    });
+
+    it('releases the hold when the held ticket is deleted from the workbench', async () => {
+      await resolveSelectedFromOpenView();
+      act(() => {
+        lastWorkbenchProps().onDeleted?.('tk-healthy');
+        lastWorkbenchProps().onChanged?.();
+      });
+      // The deleted ticket must not linger: the page goes back to the board.
+      await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+      expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(screen.queryByTestId('tickets-moved-to-closed')).toBeNull();
+    });
+
+    it('releases the hold after a bulk action', async () => {
+      await resolveSelectedFromOpenView();
+      // Bulk lives on the board.
+      fireEvent.click(screen.getByTestId('ticket-focus-back'));
+      await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+      fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
+      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      // Re-opening the resolved ticket's key no longer finds the stale snapshot:
+      // the page looks it up and, outside this view, says so.
+      window.location.hash = '#T-2026-0001';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('T-2026-0001');
+      expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
+    });
+
+    it('releases the held ticket once the user selects another row', async () => {
+      await resolveSelectedFromOpenView();
+      fireEvent.click(screen.getByTestId('ticket-row-tk-risk'));
+      await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-risk'));
+      expect(screen.queryByTestId('tickets-moved-to-closed')).toBeNull();
     });
   });
 
   describe('pane refresh after bulk', () => {
     it('increments refreshToken on TicketWorkbench after a successful bulk apply', async () => {
+      window.location.hash = '#T-2026-0001';
       mockListApi([healthy, atRisk, breached]);
       render(<TicketsPage />);
 
@@ -825,7 +1347,7 @@ describe('TicketsPage', () => {
   // moved onto the shared OverflowTabs component; the search box moved to
   // its own row below the tabs (full-width on mobile, right-aligned at lg+).
   describe('tab row overflow (#7148)', () => {
-    it('renders the tabs as an OverflowTabs tablist and the search box on its own row', async () => {
+    it('renders the tabs as an OverflowTabs tablist and the search box on the filter row', async () => {
       mockListApi([healthy]);
       render(<TicketsPage />);
       await screen.findByTestId('ticket-row-tk-healthy');
@@ -835,9 +1357,9 @@ describe('TicketsPage', () => {
 
       const search = screen.getByTestId('tickets-search-input');
       expect(search.className).toContain('w-full');
-      expect(search.className).toContain('lg:w-56');
-      // The search box's row is not the tablist's row.
+      // The search box's row is not the tablist's row: it leads the filter row.
       expect(search.closest('[role="tablist"]')).toBeNull();
+      expect(search.closest('[data-testid="tickets-filter-bar"]')).not.toBeNull();
     });
 
     // Code review (#7233): OverflowTabs' `count` prop renders via CountBadge,
@@ -895,6 +1417,17 @@ describe('TicketsPage', () => {
       openMore();
       await screen.findByTestId('tickets-tab-review');
       expect(screen.getByTestId('tickets-tab-review-count')).toHaveTextContent('3');
+    });
+
+    it('organization scope never probes the review queue and shows no Review tab (#13578)', async () => {
+      mockGetJwtClaims.mockReturnValue({ scope: 'organization', orgId: 'o-1', partnerId: null });
+      mockListApi([healthy], { reviewTotal: 3 });
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      await waitFor(() => { openMore(); expect(screen.getByTestId('tickets-tab-open')).toBeInTheDocument(); });
+      expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/ticket-config/email-inbound'))).toBe(false);
+      expect(screen.queryByTestId('tickets-tab-review')).toBeNull();
+      expect(fetchConfigMock).not.toHaveBeenCalled();
     });
 
     it('omits the badge when there is nothing pending', async () => {
@@ -1009,5 +1542,274 @@ describe('TicketsPage', () => {
         expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Ticket restored' });
       });
     });
+  });
+});
+
+describe('TicketsPage — merged tickets (#8972)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearHash();
+    capturedWorkbenchProps.length = 0;
+    authState.permissions = [];
+    mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
+    fetchConfigMock.mockResolvedValue(null);
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+  });
+
+  it('"Show merged" sends showMerged=true and carries merged=1 in the hash; off removes both', async () => {
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001'));
+
+    const toggle = screen.getByTestId('ticket-list-show-merged');
+    expect(toggle).not.toBeChecked();
+    expect(ticketFetchUrls().every((u) => !u.includes('showMerged'))).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('showMerged=true'));
+    expect(window.location.hash).toBe('#T-2026-0001&merged=1');
+    expect(screen.getByTestId('ticket-list-show-merged')).toBeChecked();
+
+    fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).not.toContain('showMerged'));
+    expect(window.location.hash).toBe('#T-2026-0001');
+  });
+
+  it('"Imported only" sends imported=true and carries imported=1 in the hash; off removes both (#8313)', async () => {
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    const toggle = screen.getByTestId('ticket-list-imported-only');
+    expect(toggle).not.toBeChecked();
+    expect(ticketFetchUrls().every((u) => !u.includes('imported'))).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('imported=true'));
+    expect(window.location.hash).toBe('#imported=1');
+
+    // Other hash writers keep the segment, and it composes with merged=1.
+    fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+    await waitFor(() => expect(window.location.hash).toBe('#merged=1&imported=1'));
+    fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&merged=1&imported=1'));
+
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).not.toContain('imported'));
+    expect(window.location.hash).toBe('#T-2026-0001&merged=1');
+  });
+
+  it('"Imported only" counts as a filter, and clearing the filters turns it off (#8313)', async () => {
+    window.location.hash = '#imported=1';
+    mockListApi((url) => (url.includes('imported=true') ? [] : [healthy]));
+    render(<TicketsPage />);
+    await screen.findByTestId('tickets-queue-empty');
+    // Filtered-empty, not onboarding: filtersActive counts it.
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain('imported');
+    expect(window.location.hash).not.toContain('imported=');
+    expect(screen.getByTestId('ticket-list-imported-only')).not.toBeChecked();
+  });
+
+  it.each([
+    ['unreadReplies', 'ticket-filter-unread-replies'],
+    ['waitingForTechnician', 'ticket-filter-waiting-for-technician'],
+  ])('writes %s to the hash and request and resets it with Clear filters', async (flag, id) => {
+    mockListApi((url) => url.includes(`${flag}=true`) ? [] : [healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain(flag);
+    fireEvent.click(screen.getByTestId(id));
+    await screen.findByTestId('tickets-queue-empty');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    expect(screen.getByTestId(id)).toBeChecked();
+    expect(window.location.hash).toBe(`#${flag}=1`);
+    expect(ticketFetchUrls().at(-1)).toContain(`${flag}=true`);
+
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.getByTestId(id)).not.toBeChecked();
+    expect(window.location.hash).toBe('');
+    expect(ticketFetchUrls().at(-1)).not.toContain(flag);
+  });
+
+  it('offers to clear only unread replies and drops the one-time comment anchor', async () => {
+    window.location.hash = '#sort=due&unreadReplies=1&waitingForTechnician=1&comment=c1';
+    mockListApi((url) => url.includes('unreadReplies=true') ? [] : [healthy]);
+    render(<TicketsPage />);
+    const empty = await screen.findByTestId('tickets-queue-empty');
+    expect(empty).toHaveTextContent('No tickets have unread replies.');
+    const clear = screen.getByTestId('ticket-empty-clear-unread-replies');
+    expect(clear).toHaveAccessibleName('Show all tickets');
+    fireEvent.click(clear);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(window.location.hash).toBe('#sort=due&waitingForTechnician=1');
+    expect(ticketFetchUrls().at(-1)).toContain('waitingForTechnician=true');
+    expect(ticketFetchUrls().at(-1)).not.toContain('unreadReplies');
+    expect(screen.getByTestId('ticket-filter-waiting-for-technician')).toBeChecked();
+    expect(screen.getByTestId('ticket-filter-unread-replies')).not.toBeChecked();
+  });
+
+  it('the filter adds wantsPerson=true to the query and wantsPerson=1 to the hash; off removes both (#13240 W07)', async () => {
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    const toggle = screen.getByTestId('ticket-list-wants-person');
+    expect(toggle).not.toBeChecked();
+    expect(ticketFetchUrls().every((u) => !u.includes('wantsPerson'))).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(window.location.hash).toBe('#wantsPerson=1');
+
+    // Other hash writers keep the segment, and it composes with the other filters.
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(window.location.hash).toBe('#imported=1&wantsPerson=1'));
+    expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true');
+    fireEvent.click(screen.getByTestId('ticket-list-imported-only'));
+    await waitFor(() => expect(window.location.hash).toBe('#wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&wantsPerson=1'));
+
+    fireEvent.click(screen.getByTestId('ticket-list-wants-person'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).not.toContain('wantsPerson'));
+    expect(window.location.hash).toBe('#T-2026-0001');
+  });
+
+  it('the sort, type and Show merged writers keep wantsPerson=1 (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&wantsPerson=1'));
+    fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: 'problem' } });
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&wantsPerson=1'));
+    fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+    await waitFor(() => expect(window.location.hash).toBe('#sort=newest&type=problem&merged=1&wantsPerson=1'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(ticketFetchUrls().at(-1)).toContain('showMerged=true');
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+  });
+
+  it('Wants a person counts as a filter, and clearing the filters turns it off (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi((url) => (url.includes('wantsPerson=true') ? [] : [healthy]));
+    render(<TicketsPage />);
+    await screen.findByTestId('tickets-queue-empty');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain('wantsPerson');
+    expect(window.location.hash).not.toContain('wantsPerson=');
+    expect(screen.getByTestId('ticket-list-wants-person')).not.toBeChecked();
+  });
+
+  it('a reload with #wantsPerson=1 restores the filter and is not read as a selection (#13240 W07)', async () => {
+    window.location.hash = '#wantsPerson=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('wantsPerson=true'));
+    expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+  });
+
+  it('a reload with #imported=1 restores the filter and is not read as a selection (#8313)', async () => {
+    window.location.hash = '#imported=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('imported=true'));
+    expect(screen.getByTestId('ticket-list-imported-only')).toBeChecked();
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+  });
+
+  it('applies on every tab (closed included)', async () => {
+    window.location.hash = '#merged=1';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await selectTicketsTab('closed');
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('statusGroup=closed'));
+    expect(ticketFetchUrls().at(-1)).toContain('showMerged=true');
+  });
+
+  it('a reload with #…&merged=1 restores the toggle and is not read as a selection', async () => {
+    window.location.hash = '#T-2026-0002&sort=oldest&merged=1';
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-risk');
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('showMerged=true'));
+    expect(screen.getByTestId('ticket-list-show-merged')).toBeChecked();
+    expect(screen.getByTestId('ticket-sort')).toHaveValue('oldest');
+    await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'true'));
+    // Other hash writers keep the segment.
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0002&sort=newest&merged=1'));
+  });
+
+  it('#merged=1 alone is not a selection: opening a ticket keeps the segment', async () => {
+    window.location.hash = '#merged=1';
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&merged=1'));
+  });
+
+  it('merged=0 or another value reads as off', async () => {
+    window.location.hash = '#T-2026-0001&merged=true';
+    mockListApi([healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.getByTestId('ticket-list-show-merged')).not.toBeChecked();
+    expect(ticketFetchUrls().every((u) => !u.includes('showMerged'))).toBe(true);
+  });
+
+  it('the type filter and row selection keep merged=1', async () => {
+    window.location.hash = '#T-2026-0001&merged=1';
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-risk');
+    fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: 'problem' } });
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&type=problem&merged=1'));
+    await waitFor(() => expect(ticketFetchUrls().at(-1)).toContain('showMerged=true'));
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-risk'));
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0002&type=problem&merged=1'));
+  });
+
+  it('onMerged moves the selection to the survivor and reconciles the queue', async () => {
+    window.location.hash = '#T-2026-0001';
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-healthy'));
+    const before = ticketFetchUrls().length;
+
+    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null) => void }).onMerged;
+    expect(onMerged).toBeTypeOf('function');
+    act(() => onMerged!('tk-risk', 'T-2026-0002'));
+
+    await waitFor(() => expect(window.location.hash).toBe('#T-2026-0002'));
+    await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-risk'));
+    await waitFor(() => expect(ticketFetchUrls().length).toBeGreaterThan(before));
+  });
+
+  it('onMerged without a survivor number selects by id', async () => {
+    window.location.hash = '#T-2026-0001';
+    mockListApi([healthy, atRisk]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-healthy'));
+    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null) => void }).onMerged;
+    act(() => onMerged!('tk-risk', null));
+    await waitFor(() => expect(window.location.hash).toBe('#tk-risk'));
   });
 });

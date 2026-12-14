@@ -37,6 +37,7 @@ vi.mock('../../services/backupMetrics', () => ({
 }));
 
 import { dispatchTrackedDbRestore } from './dbRestoreJob';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 const base = {
   orgId: ORG_ID,
@@ -102,6 +103,29 @@ describe('dispatchTrackedDbRestore (#6974)', () => {
     expect(metricMock).toHaveBeenCalledWith('manual_restore', 'device_offline');
   });
 
+  it("carries the refusal out and marks the job failed when the device's organization or partner is not active", async () => {
+    insertMock.mockReturnValueOnce(chain([{ id: JOB_ID, status: 'pending' }]));
+    const failed = chain([]);
+    updateMock.mockReturnValueOnce(failed);
+    queueMock.mockResolvedValueOnce({ error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, refusal: 'tenant_inactive' });
+
+    const res = await dispatchTrackedDbRestore(base);
+
+    expect(res).toEqual({ ok: false, error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, refusal: 'tenant_inactive' });
+    expect(failed.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(metricMock).toHaveBeenCalledWith('manual_restore', 'enqueue_failed');
+  });
+
+  it('carries no refusal for another dispatch refusal', async () => {
+    insertMock.mockReturnValueOnce(chain([{ id: JOB_ID, status: 'pending' }]));
+    updateMock.mockReturnValueOnce(chain([]));
+    queueMock.mockResolvedValueOnce({ error: 'Device is not trusted', refusal: 'trust_denied' });
+
+    const res = await dispatchTrackedDbRestore(base);
+
+    expect(res).not.toHaveProperty('refusal');
+  });
+
   it('marks the job failed when the queue throws', async () => {
     insertMock.mockReturnValueOnce(chain([{ id: JOB_ID, status: 'pending' }]));
     const failed = chain([]);
@@ -110,7 +134,8 @@ describe('dispatchTrackedDbRestore (#6974)', () => {
 
     const res = await dispatchTrackedDbRestore(base);
 
-    expect(res).toEqual({ ok: false, error: 'redis down' });
+    // The raw error stays in the log; callers and target_config get a fixed message.
+    expect(res).toEqual({ ok: false, error: 'Failed to dispatch restore command to agent' });
     expect(failed.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
   });
 

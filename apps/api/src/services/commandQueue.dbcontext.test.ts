@@ -121,6 +121,22 @@ vi.mock('../routes/agentWs', () => ({
   isAgentConnected: (...args: unknown[]) => agentWsMocks.isAgentConnected(...(args as [])),
 }));
 
+// #4142: commandQueue pushes through the relay facade. This bridge keeps the
+// agentWs mock above as the transport, so `wsSend@depth<n>` still records the
+// depth at which the push happens.
+vi.mock('./agentCommandRelay', async () => {
+  const ws = await import('../routes/agentWs');
+  return {
+    dispatchCommandToAgent: async (agentId: string, frame: unknown) => (
+      ws.sendCommandToAgent(agentId, frame as never) ? { status: 'sent', via: 'local' } : { status: 'offline' }
+    ),
+    agentReachability: async (agentId: string) => (ws.isAgentConnected(agentId) ? 'connected' : 'absent'),
+    dispatchDisposition: (o: { status: string }) => (
+      o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered'
+    ),
+  };
+});
+
 vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: (...args: unknown[]) => {
     ctxState.events.push(`claim@depth${ctxState.depth}`);
@@ -212,7 +228,7 @@ describe('executeCommandWithSystemPrecheck (#4150/#1105)', () => {
 
     const result = await executeCommandWithSystemPrecheck('device-1', 'list_services', {}, { timeoutMs: 5_000, expectedOrgId: 'org-1' });
 
-    expect(result).toEqual({ status: 'failed', error: 'Device not found' });
+    expect(result).toEqual({ status: 'failed', error: 'Device not found', provenance: 'no_row' });
     expect(ctxState.events).toEqual(['ctx:enter', 'select:devices@depth1', 'ctx:exit']);
     expect(agentWsMocks.sendCommandToAgent).not.toHaveBeenCalled();
   });
@@ -294,6 +310,7 @@ describe('executeCommandWithSystemPrecheck (#4150/#1105)', () => {
       status: 'failed',
       error: 'TRUST_PROBATION',
       trust: { capability: 'device_execute', reason: 'probation_default_deny' },
+      provenance: 'no_row',
     });
     expect(ctxState.events).toEqual([
       'ctx:enter',
@@ -320,7 +337,7 @@ describe('executeCommandWithSystemPrecheck (#4150/#1105)', () => {
 
     const result = await executeCommandWithSystemPrecheck('device-1', 'list_services', {}, { timeoutMs: 5_000, expectedOrgId: 'org-1' });
 
-    expect(result).toEqual({ status: 'failed', error: 'Device is offline, cannot execute command' });
+    expect(result).toEqual({ status: 'failed', error: 'Device is offline, cannot execute command', provenance: 'no_row' });
     expect(ctxState.events).toEqual([
       'ctx:enter',
       'select:devices@depth1',
@@ -361,7 +378,7 @@ describe('executeCommandWithCallerPrecheck (#7918)', () => {
 
     const result = await executeCommandWithCallerPrecheck('device-1', 'list_services', {}, CALLER_CTX, { timeoutMs: 5_000 });
 
-    expect(result).toEqual({ status: 'failed', error: 'Device not found' });
+    expect(result).toEqual({ status: 'failed', error: 'Device not found', provenance: 'no_row' });
     expect(ctxState.events).toEqual(['ctx:enter', 'select:devices@depth1', 'ctx:exit']);
   });
 

@@ -135,7 +135,7 @@ beforeEach(async () => {
 
   // Known portal user for the default partner's org.
   const janeEmail = `jane-${suffix}@known.test`;
-  await db.insert(portalUsers).values({ orgId: org.id, email: janeEmail, name: 'Jane Known' });
+  await db.insert(portalUsers).values({ browserAccess: 'granted', orgId: org.id, email: janeEmail, name: 'Jane Known' });
   const puRows = await db.select({ id: portalUsers.id }).from(portalUsers)
     .where(eq(portalUsers.email, janeEmail)).limit(1);
   const portalUserId = puRows[0].id;
@@ -184,7 +184,7 @@ async function seedEmailTicket(opts: {
   orgId: string;
   submitterEmail: string;
   subject?: string;
-}): Promise<{ id: string; internalNumber: string | null; subject: string; emailThreadKey: string | null }> {
+}): Promise<{ id: string; internalNumber: string | null; ticketNumber: string; subject: string; emailThreadKey: string | null }> {
   const db = admin();
   const suffix = uniqueSuffix();
   const [row] = await db
@@ -202,6 +202,7 @@ async function seedEmailTicket(opts: {
     .returning({
       id: tickets.id,
       internalNumber: tickets.internalNumber,
+      ticketNumber: tickets.ticketNumber,
       subject: tickets.subject,
       emailThreadKey: tickets.emailThreadKey
     });
@@ -218,7 +219,7 @@ async function ticketById(id: string) {
 // ---------------------------------------------------------------------------
 
 describe('outbound threading + autoresponder + Reply-To + leak (real DB, captured email mock)', () => {
-  it('autoresponse: sends Auto-Submitted + [T-…] subject + Reply-To = slug@domain + Message-ID = anchor', async () => {
+  it('autoresponse: sends Auto-Submitted + [ticket_number] subject + Reply-To = slug@domain + Message-ID = anchor', async () => {
     const ticket = await seedEmailTicket({
       partnerId: fx.partner.id,
       orgId: fx.org.id,
@@ -253,9 +254,10 @@ describe('outbound threading + autoresponder + Reply-To + leak (real DB, capture
     // Recipient is the submitter.
     expect(arg.to).toBe(fx.janeEmail);
 
-    // Subject carries the [T-…] token.
-    expect(arg.subject).toMatch(/^\[T-/);
-    expect(arg.subject).toContain(ticket.internalNumber ?? '');
+    // Customer-facing subject carries the T-number token (#12865), not the 10-character code.
+    expect(arg.subject).toMatch(/^\[T-2026-/);
+    expect(arg.subject).toContain(ticket.internalNumber!);
+    expect(arg.subject).not.toContain(ticket.ticketNumber);
 
     // Reply-To = derived slug address (no override configured).
     expect(arg.replyTo).toBe(`${fx.partner.slug}@${INBOUND_DOMAIN}`);
@@ -343,8 +345,9 @@ describe('outbound threading + autoresponder + Reply-To + leak (real DB, capture
     // Sent to the requester.
     expect(arg.to).toBe(fx.janeEmail);
 
-    // Subject includes the ticket's internal number token.
-    expect(arg.subject).toContain(ticket.internalNumber ?? '');
+    // Subject includes the customer-facing T-number token (#12865), not the 10-character code.
+    expect(arg.subject).toContain(ticket.internalNumber!);
+    expect(arg.subject).not.toContain(ticket.ticketNumber);
 
     // Reply-To = derived slug address.
     expect(arg.replyTo).toBe(`${fx.partner.slug}@${INBOUND_DOMAIN}`);
@@ -468,7 +471,7 @@ describe('outbound threading + autoresponder + Reply-To + leak (real DB, capture
       messageId: customerMessageId,
       attachments: [],
       raw: { recipient: `${fx.partner.slug}@${INBOUND_DOMAIN}` },
-      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true },
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: (overrides.from ?? fx.janeEmail).split('@')[1]!.toLowerCase() },
       ...overrides
     });
 
@@ -581,7 +584,7 @@ describe('outbound threading + autoresponder + Reply-To + leak (real DB, capture
       messageId: customerMessageId,
       attachments: [],
       raw: { recipient: `${fx.partner.slug}@${INBOUND_DOMAIN}` },
-      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true },
+      senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: (overrides.from ?? fx.janeEmail).split('@')[1]!.toLowerCase() },
       ...overrides
     });
 

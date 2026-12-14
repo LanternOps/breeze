@@ -1,7 +1,8 @@
 {
   "aiInitiator": {
-    "assistant": "KI-Assistent",
+    "assistant": "Breeze AI",
     "agent": "KI-Agent",
+    "flow": "Ablauf",
     "originUnavailable": "Ursprung nicht verfügbar",
     "openSession": "Unterhaltung öffnen",
     "openAgentRun": "Agentenlauf öffnen",
@@ -16,20 +17,25 @@
     "dashboard": "Dashboard",
     "devices": "Geräte & Assets",
     "alerts": "Warnungen",
-    "approvals": "Genehmigungen",
+    "approvals": "Aktionsfreigaben",
     "pendingApprovals": "{{count}} ausstehende Genehmigungen",
     "pendingApprovals_one": "{{count}} ausstehende Genehmigung",
     "pendingApprovals_other": "{{count}} ausstehende Genehmigungen",
     "tickets": "Tickets",
-    "incidents": "Vorfälle",
+    "incidents": "Sicherheitsreaktion",
     "remoteAccess": "Fernzugriff",
     "scripts": "Skripte",
     "patches": "Patches",
     "vulnerabilities": "Schwachstellen",
     "oneDrive": "OneDrive",
-    "aiForOffice": "KI für Office",
+    "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Netzwerk",
+    "printers": "Drucker",
     "jobs": "Aufträge",
+    "flows": "Abläufe",
+    "previewTag": "Vorschau",
+    "automations": "Automatisierungen",
+    "automationsSections": "Abschnitte der Automatisierungen",
     "monitoring": "Überwachung",
     "networkDiscovery": "Netzwerkerkennung",
     "edr": "EDR",
@@ -47,6 +53,7 @@
     "timesheets": "Zeiterfassungen",
     "productCatalog": "Produktkatalog",
     "deviceGroups": "Gerätegruppen",
+    "sites": "Standorte",
     "unassignedDevices": "Nicht zugewiesene Geräte",
     "configPolicies": "Konfigurationsrichtlinien",
     "integrations": "Integrationen",
@@ -64,12 +71,7 @@
     "scriptAuthoring": "Skripterstellung",
     "toolSources": "Tool-Quellen",
     "aiAgents": "KI-Agenten",
-    "aiAgentRuns": "KI-Agenten-Läufe",
-    "aiImpact": "KI-Wirkung",
-    "fixMemory": "Fix-Gedächtnis",
-    "fleetDesign": "Flottendesign",
     "customFields": "Benutzerdefinierte Felder",
-    "savedFilters": "Gespeicherte Filter",
     "moreSettings": "Weitere Einstellungen",
     "users": "Benutzer",
     "roles": "Rollen",
@@ -88,17 +90,16 @@
     "variables": "Variablen",
     "llmProviderCatalog": "LLM-Anbieterkatalog",
     "aiKillSwitch": "KI-Notausschalter",
+    "wisp": "Wisp",
     "sectionAi": "KI",
     "sectionFleetManagement": "Flottenverwaltung",
     "sectionBilling": "Abrechnung",
     "sectionAdministration": "Administration",
-    "fleetOrchestration": "Flottenorchestrierung",
-    "aiAssistant": "KI-Assistent",
     "software": "Software",
     "softwareInventory": "Software-Inventar",
     "softwarePolicies": "Software-Richtlinien",
     "securityOverview": "Übersicht",
-    "aiRisk": "KI-Risiko",
+    "aiRisk": "KI-Governance",
     "deviceBackup": "Gerätesicherung",
     "sectionServiceDesk": "Service-Desk",
     "serviceManagement": "Service-Management",
@@ -107,10 +108,27 @@
     "securityScans": "IOC-Scans",
     "system": "System",
     "monitorConversion": "Monitor-Konvertierung",
+    "previewFeatures": "Vorschaufunktionen",
     "timeSync": "Zeitsynchronisierung",
     "aiModels": "KI-Modelle",
     "autopay": "Autopay",
-    "payments": "Payments"
+    "payments": "Zahlungen",
+    "ticketsIncidents": "Störungen",
+    "ticketsServiceRequests": "Serviceanfragen",
+    "ticketsProblems": "Probleme",
+    "ticketsChanges": "Änderungsanfragen",
+    "endpointMessages": "Nachrichten",
+    "securityDetectionRules": "Erkennungsregeln",
+    "planAndFeatures": "Tarif & Funktionen",
+    "breezeAi": "Breeze AI",
+    "workersHeading": "Worker",
+    "agents": "Agenten",
+    "runs": "Läufe",
+    "aiTasks": "KI-Aufgaben",
+    "findings": "Erkenntnisse",
+    "impact": "Wirkung",
+    "aiKnowledgeSources": "Wissensquellen",
+    "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar."
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -223,10 +241,6 @@
     },
     "help": "Hilfe",
     "more": "Mehr",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "Diese Funktion befindet sich im Early Access. Der Funktionsumfang kann sich ändern und einige Vorgänge funktionieren möglicherweise nicht wie erwartet. Ohne vorherige Tests wird der Einsatz in Produktionsumgebungen nicht empfohlen."
-    },
     "mcp": {
       "connecting": "Möchten Sie einen KI-Agenten verbinden?",
       "title": "KI-Agenten hierher weiterleiten",
@@ -256,6 +270,12 @@
       "searchPlaceholder": "Zeitzonen suchen…",
       "noResults": "Keine passende Zeitzone",
       "invalidStored": "„{{value}}“ ist keine bekannte Zeitzone. Wählen Sie eine aus der Liste — diese Einstellung kann bis dahin nicht gespeichert werden."
+    },
+    "sortableTh": {
+      "ascending": "Aufsteigend",
+      "descending": "Absteigend",
+      "sortBy": "Sortieren nach {{label}}",
+      "sortByWithDirection": "Sortieren nach {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -310,6 +330,17 @@
       "action": "Aktion",
       "target": "Ziel",
       "time": "Zeit"
+    },
+    "recentlyViewed": {
+      "title": "Weitermachen, wo Sie aufgehört haben",
+      "kind": {
+        "device": "Gerät",
+        "org": "Organisation",
+        "ticket": "Vorgang",
+        "alert": "Alarm",
+        "site": "Standort",
+        "page": "Seite"
+      }
     },
     "alerts": {
       "title": "Letzte Warnmeldungen",
@@ -408,13 +439,23 @@
       "unratedPending": "{{count}} unbewertete Patches ausstehend (werden nicht automatisch genehmigt)",
       "unratedPending_one": "{{count}} unbewerteter Patch ausstehend (wird nicht automatisch genehmigt)",
       "unratedPending_other": "{{count}} unbewertete Patches ausstehend (werden nicht automatisch genehmigt)",
-      "empty": "Noch keine Patch-Daten"
+      "empty": "Noch keine Patch-Daten",
+      "imagesNotChecked_one": "{{count}} Container-Image nicht geprüft",
+      "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft",
+      "devicesNeedPatches_one": "{{count}} Gerät benötigt Patches",
+      "devicesNeedPatches_other": "{{count}} Geräte benötigen Patches",
+      "viewPendingDevices": "Geräte mit ausstehenden Patches anzeigen",
+      "viewFailedDevices": "Geräte mit fehlgeschlagenen Patches anzeigen",
+      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen"
     },
     "vuln": {
       "title": "Schwachstellen",
       "criticalOpen": "Kritisch offen",
       "kev": "Bekannt ausgenutzt",
       "patchReady": "Patch verfügbar",
+      "viewCritical": "Kritische CVEs anzeigen",
+      "viewPatchReady": "CVEs mit verfügbarem Patch anzeigen",
+      "viewOpen": "Offene CVEs anzeigen",
       "totalOpen": "{{count}} offene Funde",
       "totalOpen_one": "{{count}} offener Fund",
       "totalOpen_other": "{{count}} offene Funde",
@@ -459,25 +500,6 @@
       "any": "Mindestens eine (ODER)",
       "remove": "Gruppe entfernen"
     },
-    "saved": {
-      "title": "Gespeicherte Filter",
-      "edit": "Filter bearbeiten",
-      "create": "Filter erstellen",
-      "new": "Neuer Filter",
-      "nameRequired": "Der Name ist erforderlich",
-      "namePlaceholder": "z. B. Windows-Server",
-      "description": "Beschreibung (optional)",
-      "descriptionPlaceholder": "Beschreiben Sie, welche Elemente dieser Filter erfasst",
-      "conditions": "Bedingungen",
-      "saveChanges": "Änderungen speichern",
-      "search": "Filter suchen…",
-      "noMatches": "Keine Filter entsprechen der Suche",
-      "empty": "Noch keine Filter gespeichert. Erstellen Sie einen Filter zur Wiederverwendung in Gruppen und Bereitstellungen.",
-      "createFirst": "Ersten Filter erstellen",
-      "created": "Erstellt am {{date}}",
-      "deleteConfirm": "Diesen Filter löschen?",
-      "duplicate": "Duplizieren"
-    },
     "targets": {
       "modes": {
         "all": "Alle Geräte",
@@ -493,8 +515,10 @@
       "selectedGroups": "{{count}} Gruppen ausgewählt",
       "noGroups": "Keine Gerätegruppen verfügbar",
       "deviceCount": "{{count}} Geräte",
-      "loadSaved": "Gespeicherten Filter laden:",
-      "select": "Auswählen"
+      "dynamic": "Dynamisch",
+      "savedGroupNotSelected": "„{{name}}“ wurde als Gerätegruppe gespeichert, aber nicht ausgewählt: Das Ziel ist weiterhin dieser Filter.",
+      "unavailableGroup": "Hier nicht als Ziel verfügbar (Gruppe {{id}}). Entfernen Sie das Häkchen, um sie zu entfernen.",
+      "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein."
     },
     "preview": {
       "title": "Übereinstimmende Geräte",
@@ -529,7 +553,9 @@
       "after": "liegt nach",
       "between": "liegt zwischen",
       "withinLast": "innerhalb der letzten",
-      "notWithinLast": "nicht innerhalb der letzten"
+      "notWithinLast": "nicht innerhalb der letzten",
+      "below": "niedriger als",
+      "atLeast": "mindestens"
     },
     "value": {
       "noValue": "Kein Wert erforderlich",
@@ -551,6 +577,32 @@
       },
       "enumOverrides": {
         "decommissioned": "Entfernt"
+      },
+      "softwareName": "Softwarename",
+      "softwareVersion": "Softwareversion"
+    },
+    "groupExecution": {
+      "skip": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe.",
+      "skipFields": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe: Ihre Regel verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+      "skipFieldsReferenced": "Skripte, Automatisierungen und Softwarebereitstellungen überspringen diese Gruppe: Eine in ihren Regeln referenzierte Gruppe verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+      "reasons": {
+        "unavailable": "Diese Gruppe konnte nicht aufgelöst werden: Sie existiert nicht mehr oder ist hier nicht sichtbar.",
+        "unavailableReferenced": "Eine in den Regeln dieser Gruppe referenzierte Gruppe konnte nicht aufgelöst werden: Sie existiert nicht mehr oder gehört nicht zur selben Organisation. Entfernen Sie den Verweis oder verweisen Sie auf eine Gruppe derselben Organisation.",
+        "unavailableUnnamed": "Diese Gruppe kann nicht aufgelöst werden: Sie selbst oder eine Gruppe, auf die ihre Regeln verweisen, steht Ihnen hier nicht zur Verfügung. Prüfen Sie die Gruppen, auf die ihre Regeln verweisen.",
+        "cycle": "Die Regeln dieser Gruppe verweisen auf Gruppen in einer Kette, die wieder zu einer davon zurückführt. Entfernen Sie einen der Verweise.",
+        "limit": "Die Regeln dieser Gruppe verweisen direkt oder über andere Gruppen auf mehr Gerätegruppen, als ein Ziel darf. Verringern Sie die Verschachtelungstiefe.",
+        "unexplainedMembers": "Diese Gruppe enthält Mitglieder, die ihre Definition nicht erklärt: Speichern Sie eine dynamische Gruppe ohne Regeln erneut, oder entfernen Sie die Geräte aus einer statischen Gruppe und fügen Sie sie erneut hinzu.",
+        "unexplainedMembersReferenced": "Eine referenzierte Gruppe enthält Mitglieder, die ihre Definition nicht erklärt: Speichern Sie eine dynamische Gruppe ohne Regeln erneut, oder entfernen Sie die Geräte aus einer statischen Gruppe und fügen Sie sie erneut hinzu.",
+        "unreadableRules": "Die Regeln dieser Gruppe können nicht gelesen werden. Öffnen Sie die Gruppe und speichern Sie ihre Regeln erneut.",
+        "unreadableRulesReferenced": "Die Regeln einer referenzierten Gruppe können nicht gelesen werden. Öffnen Sie diese Gruppe und speichern Sie ihre Regeln erneut."
+      },
+      "policy": {
+        "fields": "Die Regel dieser Gruppe verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+        "fieldsReferenced": "Eine in den Regeln dieser Gruppe referenzierte Gruppe verwendet {{fields}}, also Angaben, die das Gerät selbst meldet.",
+        "skips_one": "{{features}} überspringt diese Gruppe.",
+        "skips_other": "{{features}} überspringen diese Gruppe.",
+        "applies_one": "{{features}} gilt weiterhin.",
+        "applies_other": "{{features}} gelten weiterhin."
       }
     }
   },
@@ -635,7 +687,7 @@
     },
     "apps": {
       "title": "Verbundene Apps",
-      "description": "KI-Assistenten und andere MCP-Clients (Claude.ai, ChatGPT, Cursor, …), die Sie autorisiert haben, in Ihrem Namen zu handeln. Der Zugriff kann jederzeit widerrufen werden; die Token funktionieren innerhalb von 10 Minuten nicht mehr.",
+      "description": "KI-Clients (Claude.ai, ChatGPT, Cursor, …), die Sie autorisiert haben, in Ihrem Namen zu handeln. Der Zugriff kann jederzeit widerrufen werden – Tokens funktionieren dann nach spätestens 10 Minuten nicht mehr.",
       "empty": "Keine verbundenen Apps",
       "emptyDescription": "Wenn Sie einen Claude.ai-Chat, ChatGPT, Cursor oder einen anderen MCP-Client autorisieren, wird dieser hier angezeigt und kann später widerrufen werden.",
       "authorized": "Autorisiert",
@@ -645,7 +697,7 @@
       "revokeTitle": "{{app}} widerrufen?",
       "revokeDescription": "Alle Berechtigungen und Refresh-Token für diesen Client werden gelöscht. Die Token funktionieren innerhalb von 10 Minuten nicht mehr. Bei der nächsten Verwendung ist eine erneute Autorisierung erforderlich.",
       "onlyAppTitle": "Dies ist Ihre einzige autorisierte App.",
-      "onlyAppDescription": "Nach dem Widerruf müssen Sie erneut autorisieren, bevor ein KI-Assistent in Ihrem Mandanten handeln kann.",
+      "onlyAppDescription": "Nach dem Widerrufen müssen Sie erneut autorisieren, bevor ein KI-Client in Ihrem Mandanten handeln kann.",
       "reasonPlaceholder": "Nicht mehr benötigt, verdächtige Aktivität, …",
       "revokeAction": "Zugriff widerrufen"
     }
@@ -653,7 +705,6 @@
   "layout": {
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
-    "redirectingToLogin": "Weiterleitung zur Anmeldung…",
     "scope": {
       "catalogLine": "Katalog — für alle Organisationen gleich",
       "fleetLine": "Alle Organisationen · {{count}}",
@@ -674,20 +725,39 @@
       "toast": {
         "showingAll": "Alle Organisationen werden angezeigt",
         "showing": "{{name}} wird angezeigt",
-        "switched": "Zu {{name}} gewechselt"
+        "switched": "Zu {{name}} gewechselt",
+        "linkedOrgUnavailable": "Die verlinkte Organisation ist nicht verfügbar. Stattdessen wird Ihre aktuelle Auswahl angezeigt."
       },
-      "fleetView": "Flottenansicht · {{count}} Organisationen",
+      "fleetView_one": "Flottenansicht · {{count}} Organisation",
+      "fleetView_other": "Flottenansicht · {{count}} Organisationen",
       "noSelection": "Organisation auswählen",
       "searchOrganizations": "Organisationen durchsuchen…",
       "noMatches": "Keine passenden Organisationen",
-      "legacyFilterNotice": "Die Organisationsfilterung folgt jetzt der Kopfzeilen-Auswahl."
+      "legacyFilterNotice": "Die Organisationsfilterung folgt jetzt der Kopfzeilen-Auswahl.",
+      "recent": "Zuletzt",
+      "pane": {
+        "destinations": {
+          "overview": "Übersicht",
+          "devices": "Geräte",
+          "tickets": "Support-Tickets",
+          "alerts": "Warnungen",
+          "sites": "Standorte",
+          "billing": "Abrechnung"
+        },
+        "offlineCount": "{{count}} nicht erreichbar",
+        "openCount": "{{count}} offen",
+        "criticalCount": "{{count}} kritisch",
+        "noCritical": "keine",
+        "hint": "Namen anklicken zum Wechseln · Seite anklicken zum Wechseln und Öffnen"
+      }
     },
     "header": {
       "menu": "Menü",
       "openMenu": "Navigationsmenü öffnen",
-      "ai": "KI-Assistent",
-      "aiTitle": "KI-Assistent (Cmd+Shift+A)",
+      "ai": "Breeze AI",
+      "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Hilfe und Dokumentation",
+      "ticketReply": "Ticketantwort",
       "helpTitle": "Hilfe und Dokumentation (Cmd+Shift+H)",
       "theme": "Design",
       "themeOptions": {
@@ -730,9 +800,9 @@
     },
     "search": {
       "prompt": "Breeze durchsuchen",
-      "placeholder": "Geräte, Skripte, Warnmeldungen, Benutzer und Einstellungen durchsuchen…",
+      "placeholder": "Geräte, Skripte, Warnmeldungen und Einstellungen durchsuchen…",
       "searching": "Wird gesucht…",
-      "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Skripte, Warnmeldungen, Benutzer und Einstellungen zu durchsuchen.",
+      "startTyping": "Beginnen Sie mit der Eingabe, um Geräte, Skripte, Warnmeldungen und Einstellungen zu durchsuchen.",
       "noResults": "Keine Ergebnisse gefunden. Versuchen Sie eine andere Suchanfrage.",
       "navigationHint": "Mit den Pfeiltasten navigieren, mit Enter öffnen",
       "closeHint": "Mit Esc schließen",
@@ -742,6 +812,7 @@
         "devices": "Geräte",
         "scripts": "Skripte",
         "alerts": "Warnmeldungen",
+        "pages": "Seiten",
         "users": "Benutzer",
         "settings": "Einstellungen",
         "recent-devices": "Zuletzt geöffnete Geräte",
@@ -755,11 +826,20 @@
         "alertRules": "Alarmregeln",
         "alertRulesDescription": "Alarmierung in Konfigurationsrichtlinien verwalten",
         "keyboardShortcuts": "Tastenkürzel",
-        "keyboardShortcutsDescription": "Alle Tasten und Tastenfolgen auf einer Karte"
+        "keyboardShortcutsDescription": "Alle Tasten und Tastenfolgen auf einer Karte",
+        "askBreezeAi": "Breeze AI fragen",
+        "askBreezeAiDescription": "Den Breeze AI-Seitenbereich öffnen",
+        "wispHome": "Wisp öffnen",
+        "wispHomeDescription": "Zu Ihrer Wisp-Startseite wechseln"
       },
-      "numberHint": "{{mod}}1–9 zum Öffnen"
+      "numberHint": "{{mod}}1–9 zum Öffnen",
+      "thisCustomerOnly": "Nur dieser Kunde",
+      "partnerWide": "Partnerweit"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Öffnen"
+      },
       "title": "Benachrichtigungen",
       "ariaUnread": "Benachrichtigungen, {{count}} ungelesen",
       "ariaUnread_one": "Benachrichtigungen, {{count}} ungelesen",
@@ -769,6 +849,8 @@
       "unread_other": "{{count}} ungelesen",
       "markAllRead": "Alle als gelesen markieren",
       "markAllUnread": "Alle als ungelesen markieren",
+      "muteSound": "Genehmigungston stummschalten",
+      "unmuteSound": "Genehmigungston einschalten",
       "confirmClear": "Leeren bestätigen",
       "clearAll": "Alle löschen",
       "loading": "Benachrichtigungen werden geladen…",
@@ -797,9 +879,9 @@
       "expand": "Seitenleiste ausklappen",
       "collapseSections": "Alle Bereiche einklappen",
       "closeMenu": "Menü schließen",
-      "recentDevices": "Zuletzt geöffnete Geräte",
-      "hideRecentDevices": "Zuletzt geöffnete Geräte ausblenden",
-      "showRecentDevices": "Zuletzt geöffnete Geräte anzeigen"
+      "recent": "Zuletzt",
+      "hideRecent": "Zuletzt geöffnete ausblenden",
+      "showRecent": "Zuletzt geöffnete anzeigen"
     },
     "orgRequired": {
       "title": "Organisation auswählen",
@@ -822,6 +904,8 @@
       "cycleSidebar": "Seitenleisten-Modus wechseln",
       "help": "Hilfebereich öffnen",
       "showThis": "Diese Karte anzeigen",
+      "orgSwitcher": "Organisationsauswahl öffnen",
+      "aiSidebar": "Breeze AI ein- oder ausblenden",
       "close": "Dialog oder Menü schließen",
       "typingNote": "Einzeltasten-Kürzel pausieren, während Sie in ein Feld tippen.",
       "create": "Erstellen",
@@ -833,6 +917,22 @@
         "invoice": "Neue Rechnung",
         "contract": "Neuer Vertrag",
         "script": "Neues Skript"
+      },
+      "charKeysOn": "Einzeltasten-Kürzel sind aktiviert.",
+      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Nur Strg/Cmd-Kürzel funktionieren.",
+      "charKeysManage": "In den Profileinstellungen ändern",
+      "queueTitle": "Ticketwarteschlange",
+      "queueHint": "Auf der Ticketseite, außerhalb eines Textfelds.",
+      "queue": {
+        "next": "Nächstes Ticket",
+        "previous": "Vorheriges Ticket",
+        "open": "Ticket öffnen (nach dem Lösen: das angebotene nächste)",
+        "toggleBulk": "Zur Mehrfachauswahl hinzufügen oder daraus entfernen",
+        "assignMe": "Mir zuweisen",
+        "reply": "Antwort schreiben",
+        "internal": "Internen Hinweis schreiben",
+        "resolve": "Mit Notiz lösen",
+        "back": "Zurück zur Liste"
       }
     }
   },
@@ -1014,6 +1114,68 @@
       }
     },
     "psa": {
+      "PsaAlertTicketingCard": {
+        "title": "Alarm-Tickets",
+        "scopeNote": "Partnerweit; keine Überschreibung pro Organisation.",
+        "pausedBanner": "Pausiert: Das PSA hat die Zugangsdaten abgelehnt. Führen Sie „Verbindung testen“ aus, um fortzufahren.",
+        "yes": "An",
+        "no": "Aus",
+        "selectPlaceholder": "Auswählen …",
+        "priorityDefault": "PSA-Standard",
+        "closedSuffix": "{{name}} (geschlossen)",
+        "saved": "Einstellungen für Alarm-Tickets gespeichert",
+        "saving": "Wird gespeichert …",
+        "save": "Speichern",
+        "conflict": "Diese Einstellungen wurden an anderer Stelle geändert. Die aktuellen Werte wurden geladen; prüfen Sie sie und speichern Sie erneut.",
+        "errors": {
+          "save": "Einstellungen für Alarm-Tickets konnten nicht gespeichert werden"
+        },
+        "status": {
+          "active": "Alarm-Tickets sind für diese Verbindung aktiviert.",
+          "notExternal": "Binden Sie diese Verbindung als Service-Management-PSA (externer Modus), um Alarm-Tickets zu verwenden.",
+          "disabled": "Alarm-Tickets sind deaktiviert.",
+          "paused": "Alarm-Tickets sind pausiert, bis die PSA-Verbindung wieder funktioniert.",
+          "companyLinksUnverified": "Bestätigen Sie die Firmenzuordnungen für diese PSA-Instanz.",
+          "invalidConfig": "Die gespeicherten Einstellungen für Alarm-Tickets sind ungültig. Prüfen Sie sie und speichern Sie erneut.",
+          "unsupportedProvider": "Alarm-Tickets sind für diesen PSA-Anbieter nicht verfügbar.",
+          "credentialsUnusable": "Die Zugangsdaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein."
+        },
+        "fields": {
+          "enabled": "Alarm-Tickets aktivieren",
+          "board": "Service-Board",
+          "openStatus": "Status neuer Tickets",
+          "closedStatus": "Status „Geschlossen“",
+          "priorityHeading": "PSA-Priorität nach Alarm-Schweregrad",
+          "minSeverity": "Minimaler Schweregrad",
+          "minSeverityHelp": "„Niedrig“ umfasst Monitore auf Warnstufe",
+          "closeOnResolve": "Ticket schließen, wenn der Alarm behoben ist",
+          "noteOnAcknowledge": "Notiz hinzufügen, wenn der Alarm bestätigt wird",
+          "confirmCompanyLinks": "Die Firmenzuordnungen der Organisationen stimmen mit dieser PSA-Instanz überein"
+        },
+        "severity": {
+          "critical": "Kritisch",
+          "high": "Hoch",
+          "medium": "Mittel",
+          "low": "Niedrig",
+          "info": "Information"
+        },
+        "options": {
+          "error": "Optionen konnten nicht aus dem PSA geladen werden",
+          "retry": "Erneut versuchen",
+          "truncated": "Es werden nur die ersten Ergebnisse aus dem PSA angezeigt."
+        },
+        "readOnly": {
+          "enabled": "Alarm-Tickets"
+        },
+        "loadError": {
+          "message": "Einstellungen für Alarm-Tickets konnten nicht geladen werden",
+          "retry": "Erneut versuchen"
+        },
+        "configInvalid": {
+          "warning": "Die gespeicherten Einstellungen für Alarm-Tickets konnten nicht gelesen werden. Beim Speichern werden sie ersetzt.",
+          "confirm": "Die unlesbaren Einstellungen ersetzen"
+        }
+      },
       "PsaCompanyImport": {
         "title": "Firmen importieren",
         "subtitle": "Erstellen Sie Organisationen aus den Firmen in {{name}}.",
@@ -1106,28 +1268,7 @@
         "sections": {
           "basicInformation": "Grundlegende Informationen",
           "connectionDetails": "Verbindungsdetails",
-          "credentials": "Zugangsdaten",
-          "syncSettings": "Synchronisierungseinstellungen"
-        },
-        "sync": {
-          "autoClose": "PSA-Tickets automatisch schließen",
-          "autoCloseHelp": "Verknüpfte Tickets schließen, wenn Breeze-Warnmeldungen behoben wurden.",
-          "enable": "Synchronisierung aktivieren",
-          "enableHelp": "Tickets und Warnmeldungsverknüpfungen nach Zeitplan aktuell halten.",
-          "notes": "Warnmeldungsnotizen synchronisieren",
-          "notesHelp": "Breeze-Kommentare und -Aktualisierungen an die PSA-Ticket-Zeitleiste übertragen."
-        },
-        "syncDirections": {
-          "bidirectional": "Bidirektional",
-          "inbound": "PSA → Breeze",
-          "outbound": "Breeze → PSA"
-        },
-        "syncIntervals": {
-          "daily": "Täglich",
-          "every15Minutes": "Alle 15 Minuten",
-          "every30Minutes": "Alle 30 Minuten",
-          "every6Hours": "Alle 6 Stunden",
-          "everyHour": "Stündlich"
+          "credentials": "Zugangsdaten"
         },
         "testDirtyHint": "Zuerst speichern – der Test prüft die gespeicherten Zugangsdaten, nicht Ihre ungespeicherten Änderungen.",
         "validation": {
@@ -1151,7 +1292,7 @@
         },
         "connectionCount": "{{filtered}} von {{total}} Verbindungen",
         "empty": {
-          "noConnections": "Verbinden Sie einen PSA-Anbieter, um Tickets zu synchronisieren.",
+          "noConnections": "Verbinden Sie einen PSA-Anbieter, um ihn zu testen und seine Unternehmen zu importieren.",
           "noMatches": "Keine Verbindungen entsprechen Ihrer Suche oder den Filtern.",
           "title": "Keine PSA-Verbindungen konfiguriert"
         },
@@ -1185,7 +1326,7 @@
           "tryAgain": "Erneut versuchen"
         },
         "delete": {
-          "activeWarning": "Diese Verbindung ist aktiv. Die Ticket-Synchronisierung wird sofort beendet.",
+          "activeWarning": "Diese Verbindung ist aktiv. Beim Löschen wird die Verbindung sofort entfernt.",
           "confirm": "Möchten Sie {{name}} wirklich löschen?",
           "irreversible": "Diese Aktion kann nicht rückgängig gemacht werden.",
           "title": "PSA-Verbindung löschen",
@@ -1204,10 +1345,10 @@
         "modal": {
           "addDescription": "Richten Sie eine neue PSA-Verbindung für Ihre Organisation ein.",
           "addTitle": "PSA-Verbindung hinzufügen",
-          "editDescription": "Aktualisieren Sie die Details und Synchronisierungseinstellungen der PSA-Verbindung.",
+          "editDescription": "Aktualisieren Sie die Details der PSA-Verbindung.",
           "editTitle": "PSA-Verbindung bearbeiten"
         },
-        "subtitle": "Verbinden Sie Ihr PSA-System, um Tickets zu synchronisieren und Warnmeldungen zu verknüpfen.",
+        "subtitle": "Testen Sie PSA-Verbindungen und importieren Sie Unternehmen als Organisationen.",
         "test": {
           "failedMessage": "Verbindung mit dem PSA-Anbieter nicht möglich.",
           "failedTitle": "Verbindung fehlgeschlagen",
@@ -1215,15 +1356,15 @@
           "successTitle": "Verbindung erfolgreich",
           "testing": "{{name}} wird getestet",
           "title": "Ergebnis des Verbindungstests",
-          "verifyHelp": "Prüfen Sie die Zugangsdaten und API-Berechtigungen für diese Verbindung."
+          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung."
         },
         "title": "PSA-Integrationen"
       },
       "PsaTicketList": {
         "empty": {
           "noMatches": "Keine Tickets entsprechen Ihrer Suche oder den Filtern.",
-          "noTickets": "Synchronisieren Sie Ihre erste PSA-Verbindung, damit hier Tickets angezeigt werden.",
-          "title": "Keine PSA-Tickets synchronisiert"
+          "noTickets": "Noch keine Alarmtickets. Aktivieren Sie Alarmtickets für die zugeordnete ConnectWise-Manage-Verbindung.",
+          "title": "Keine PSA-Tickets"
         },
         "filters": {
           "allStatuses": "Alle Status",
@@ -1235,19 +1376,53 @@
           "updated": "Aktualisiert"
         },
         "searchPlaceholder": "Tickets suchen",
-        "status": {
-          "closed": "Geschlossen",
-          "inProgress": "In Bearbeitung",
-          "open": "Offen",
-          "resolved": "Gelöst",
-          "waiting": "Wartend"
-        },
         "ticketCount": "{{filtered}} von {{total}} Tickets",
-        "title": "Synchronisierte Tickets",
+        "title": "Alarmtickets",
         "unlinked": "Nicht verknüpft"
+      },
+      "PsaAlertTicketingActivity": {
+        "title": "Ticketaktivität",
+        "refresh": "Aktualisieren",
+        "redrive": "Erneut anstoßen",
+        "loading": "Ticketaktivität wird geladen…",
+        "loadFailed": "Ticketaktivität konnte nicht geladen werden. Bitte aktualisieren.",
+        "actionFailed": "Ticketaktivität konnte nicht aktualisiert werden.",
+        "actionSucceeded": "Ticketaktivität aktualisiert.",
+        "help": "Erneutes Anstoßen wiederholt fehlgeschlagene Erstellungen und Alarme ohne Firmenverknüpfung. Als erledigt markieren beendet die Verarbeitung, ohne das PSA-Ticket zu ändern.",
+        "empty": "Keine Tickets erfordern Aufmerksamkeit.",
+        "viewAlert": "Alarm anzeigen",
+        "createAnyway": "Trotzdem erstellen",
+        "markHandled": "Als erledigt markieren",
+        "duplicateWarning": "Möglicherweise existiert bereits ein Ticket im PSA. Prüfen Sie dies zuerst: Dieser einmalige Wiederholungsversuch kann ein Duplikat erstellen.",
+        "confirmCreate": "Ein weiteres Ticket erstellen",
+        "cancel": "Abbrechen",
+        "previous": "Zurück",
+        "next": "Weiter",
+        "page": "Seite {{page}} von {{total}}",
+        "states": {
+          "never_attempted": "In Warteschlange",
+          "create_in_flight": "Wird erstellt",
+          "created": "Erstellt",
+          "create_outcome_unknown": "Erstellungsergebnis unbekannt",
+          "rejected": "Abgelehnt",
+          "failed": "Fehlgeschlagen",
+          "needs_attention": "Aufmerksamkeit erforderlich",
+          "handled": "Erledigt",
+          "skipped_no_company": "Keine Firmenverknüpfung",
+          "skipped_ambiguous_company": "Mehrdeutige Firmenverknüpfung",
+          "skipped_resolved_before_create": "Vor Erstellung behoben"
+        }
       }
     },
     "webhooks": {
+      "ownership": {
+        "label": "Zuständigkeit",
+        "allOrganizations": "Alle Organisationen",
+        "thisOrganizationOnly": "Nur diese Organisation",
+        "all": "Alle",
+        "organization": "Organisation",
+        "test": "Testzustellung"
+      },
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} Zustellversuche",
         "empty": "Noch keine Zustellversuche.",
@@ -1300,6 +1475,14 @@
             "description": "Wird ausgelöst, wenn ein Gerät eine Verbindung herstellt.",
             "label": "Gerät online"
           },
+          "deviceReinstallSuspected": {
+            "description": "Wird ausgelöst, wenn ein neu registriertes Gerät wie eine Neuinstallation eines bestehenden, inaktiven Gerätedatensatzes aussieht.",
+            "label": "Mögliche Neuinstallation"
+          },
+          "deviceReinstalled": {
+            "description": "Wird ausgelöst, wenn ein neu installierter Rechner wieder mit seinem bestehenden Gerätedatensatz verknüpft wird.",
+            "label": "Gerät neu installiert"
+          },
           "scriptCompleted": {
             "description": "Wird ausgelöst, wenn ein Skript abgeschlossen ist.",
             "label": "Skript abgeschlossen"
@@ -1307,6 +1490,50 @@
           "ticketCreated": {
             "description": "Wird ausgelöst, wenn ein Ticket erstellt wird.",
             "label": "Ticket erstellt"
+          },
+          "ticketMerged": {
+            "description": "Wird ausgelöst, wenn ein Ticket mit einem anderen Ticket zusammengeführt wird.",
+            "label": "Ticket zusammengeführt"
+          },
+          "ticketCommented": {
+            "description": "Wird ausgelöst, wenn ein Kommentar oder eine Notiz zu einem Ticket hinzugefügt wird.",
+            "label": "Ticket kommentiert"
+          },
+          "ticketStatusChanged": {
+            "description": "Wird ausgelöst, wenn sich der Status eines Tickets ändert.",
+            "label": "Ticketstatus geändert"
+          },
+          "ticketUpdated": {
+            "description": "Wird ausgelöst, wenn Ticketfelder bearbeitet werden.",
+            "label": "Ticket aktualisiert"
+          },
+          "ticketAssigned": {
+            "description": "Wird ausgelöst, wenn ein Ticket zugewiesen oder die Zuweisung aufgehoben wird.",
+            "label": "Ticket zugewiesen"
+          },
+          "migrationWindowClosed": {
+            "description": "Wird einmal pro Organisation ausgelöst, wenn ein Ticket-Migrationsfenster geschlossen wird, mit den importierten Zählungen.",
+            "label": "Migrationsfenster geschlossen"
+          },
+          "integrationHealthOpened": {
+            "description": "Wird ausgelöst, wenn für die Verbindung einer Organisation ein Integritätsvorfall eröffnet wird.",
+            "label": "Integritätsvorfall bei Verbindung eröffnet"
+          },
+          "integrationHealthResolved": {
+            "description": "Wird ausgelöst, wenn ein Integritätsvorfall einer Verbindung behoben wird.",
+            "label": "Integritätsvorfall bei Verbindung behoben"
+          },
+          "alertAcknowledged": {
+            "label": "Alarm bestätigt",
+            "description": "Wird ausgelöst, wenn ein Alarm bestätigt wird."
+          },
+          "alertSuppressed": {
+            "label": "Alarm unterdrückt",
+            "description": "Wird ausgelöst, wenn ein Alarm unterdrückt wird."
+          },
+          "alertEscalated": {
+            "label": "Alarm eskaliert",
+            "description": "Wird ausgelöst, wenn ein Schritt einer Eskalationsrichtlinie für einen noch aktiven Alarm ausgeführt wird."
           }
         },
         "fields": {
@@ -1328,6 +1555,12 @@
           "signingSecret": "Verwenden Sie dieses Geheimnis, um Webhook-Signaturen zu prüfen."
         },
         "invalidJsonPreview": "Ungültiges JSON in der Vorlage.",
+        "otherEvents": {
+          "allEvents": "Alle Ereignisse (*)",
+          "allEventsHint": "Dieser Webhook abonniert alle Ereignisse, daher werden die einzelnen Ereignisse unten nicht verwendet. Entfernen Sie „Alle Ereignisse“, um bestimmte auszuwählen.",
+          "remove": "{{event}} entfernen",
+          "title": "Weitere abonnierte Ereignisse"
+        },
         "payload": {
           "previewEmpty": "Die Vorschau wird angezeigt, sobald das JSON gültig ist.",
           "subtitle": "Definieren Sie die Struktur der JSON-Nutzdaten, die an das Ziel gesendet werden.",
@@ -1341,7 +1574,7 @@
           "name": "Produktions-Webhook",
           "signingSecret": "Signaturgeheimnis eingeben"
         },
-        "subtitle": "Konfigurieren Sie Zustellung, Authentifizierung und Nutzdatenverhalten.",
+        "subtitle": "Legen Sie Ziel, Ereignisse, Authentifizierung und Header fest.",
         "title": "Webhook-Konfiguration",
         "validation": {
           "eventRequired": "Wählen Sie mindestens ein Ereignis aus",
@@ -1352,6 +1585,22 @@
           "secretRequired": "Für die HMAC-Authentifizierung ist ein Geheimnis erforderlich",
           "tokenRequired": "Für die Bearer-Authentifizierung ist ein Token erforderlich",
           "urlRequired": "Die URL ist erforderlich"
+        },
+        "neverDelivered": {
+          "marker": "Nie zugestellt",
+          "explanation": "Breeze sendet dieses Ereignis nie. Es wird beim Speichern dieses Webhooks entfernt.",
+          "banner": "Breeze sendet dieses Ereignis nie. Dieser Webhook hat daher noch nie etwas zugestellt. Wählen Sie vor dem Speichern ein anderes Ereignis."
+        },
+        "payloadVersion": {
+          "title": "Version der Nutzdaten",
+          "v2": {
+            "label": "v2 (empfohlen)",
+            "description": "Alarmereignisse enthalten Hostname, Standort, Organisation, Status und einen Link zum Alarm."
+          },
+          "v1": {
+            "label": "v1 (Original)",
+            "description": "Die ursprünglichen Alarmdaten für bestehende Integrationen."
+          }
         }
       },
       "WebhookList": {
@@ -1403,7 +1652,7 @@
           "noPayloadTemplate": "Noch keine Payload-Vorlage gespeichert.",
           "payloadPreview": "Vorschau der Nutzlastvorlage",
           "testEvent": "Testereignis",
-          "testEventHelp": "Tests verwenden das ausgewählte Ereignis und Ihre Nutzlastvorlage.",
+          "testEventHelp": "Sendet eine Beispiel-Nutzlast für das ausgewählte Ereignis an diesen Endpunkt.",
           "title": "Webhook-Details"
         },
         "emptySelection": "Wählen Sie einen Webhook aus, um den Übermittlungsverlauf und die Testtools anzuzeigen.",
@@ -1431,8 +1680,10 @@
           "created": "Webhook erstellt",
           "disabled": "Webhook deaktiviert",
           "enabled": "Webhook aktiviert",
+          "retryQueued": "Erneute Zustellung in die Warteschlange gestellt",
           "testQueued": "Testzustellung in die Warteschlange gestellt",
-          "updated": "Webhook aktualisiert"
+          "updated": "Webhook aktualisiert",
+          "deleted": "Webhook \"{{name}}\" gelöscht"
         },
         "title": "Webhooks"
       }
@@ -1688,7 +1939,8 @@
         "deleteEntry": "Eintrag {{id}} löschen",
         "deleteConfirmTitle": "Zeiteintrag löschen?",
         "deleteConfirmMessage": "Damit wird der Eintrag über {{duration}} im Ticket {{ticket}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "deleteConfirmMessageNoTicket": "Damit wird der Eintrag über {{duration}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden."
+        "deleteConfirmMessageNoTicket": "Damit wird der Eintrag über {{duration}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden."
       },
       "sourceBadge": {
         "timer": "Timer",
@@ -1921,8 +2173,8 @@
         "errors": {
           "loadFailed": "Die Flottenstatistiken konnten nicht geladen werden"
         },
-        "title": "Flottenorchestrierung",
-        "description": "Verwalten Sie Richtlinien, Bereitstellungen, Patches und Automatisierungen in Ihrer gesamten Flotte",
+        "title": "Erkenntnisse",
+        "description": "Geräteübergreifende Muster, die die Worker gefunden haben – eine Aktion statt vieler",
         "partialWarning": "Einige Daten sind möglicherweise unvollständig. Fehler beim Laden: {{endpoints}}",
         "cards": {
           "policies": "Richtlinien",
@@ -1936,7 +2188,7 @@
           "reports": "Berichte"
         },
         "aiFleetActions": "KI-Flottenaktionen",
-        "aiFleetActionsHint": "Klicken Sie hier, um den KI-Assistenten zu fragen",
+        "aiFleetActionsHint": "Klicken, um Breeze AI zu fragen",
         "quickActions": {
           "checkCompliance": "Überprüfen Sie die Einhaltung",
           "activeDeployments": "Aktive Bereitstellungen",
@@ -2149,7 +2401,7 @@
         },
         "loading": "Vorfälle werden geladen...",
         "tryAgain": "Versuchen Sie es erneut",
-        "title": "Vorfälle",
+        "title": "Sicherheitsreaktion",
         "description": "Verfolgen Sie Vorfälle und EDR-Befunde in all Ihren Organisationen.",
         "filters": {
           "tracked": "Verfolgt",
@@ -2173,11 +2425,19 @@
           "closed": "geschlossen"
         },
         "viewInSource": "Ansicht in {{source}}",
+        "disconnectedIntegration": "Getrennte Integration",
+        "disconnectedIntegrationTooltip": "Von einer Integration synchronisiert, die nicht mehr verbunden ist",
         "promoteFromEdr": "Aus EDR-Ansicht übernehmen",
         "pagination": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
-        "previous": "Zurück"
+        "previous": "Zurück",
+        "genericEdrProvider": "EDR-Anbieter"
       },
       "IncidentDetailPage": {
+        "actors": {
+          "brain": "Breeze AI",
+          "user": "Techniker",
+          "system": "System"
+        },
         "errors": {
           "notFound": "Vorfall nicht gefunden",
           "fetchFailed": "Vorfall konnte nicht abgerufen werden"
@@ -2225,6 +2485,7 @@
           "invalidTimeRange": "Die Startzeit muss vor der Endzeit liegen.",
           "searchFailed": "Protokolle konnten nicht durchsucht werden",
           "saveFailed": "Abfrage konnte nicht gespeichert werden",
+          "savedQueriesFailed": "Gespeicherte Abfragen konnten nicht geladen werden.",
           "noRowsExport": "Keine Zeilen zum Exportieren."
         },
         "savePrompt": "Benennen Sie diese gespeicherte Abfrage:",
@@ -2244,10 +2505,14 @@
         },
         "searchFleetLogs": "Flottenprotokolle durchsuchen",
         "saveQuery": "Abfrage speichern",
+        "usingSavedFilters": "Diese Suche verwendet die gespeicherten Filter.",
+        "customSearch": "Benutzerdefinierte Suche",
+        "savedQueries": "Gespeicherte Abfragen",
         "exportCsv": "CSV exportieren",
         "resultsTitle": "Suchergebnisse",
         "loading": "Laden...",
         "resultsCount": "{{shown}} angezeigt von {{total}} insgesamt",
+        "resultsCountWithoutTotal": "{{shown}} angezeigt",
         "table": {
           "timestamp": "Zeitstempel",
           "level": "Ebene",
@@ -2257,6 +2522,7 @@
         "unknownSite": "Unbekannte Seite",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
         "pageCount": "Seite {{page}} von {{totalPages}}",
+        "currentPage": "Seite {{page}}",
         "previous": "Zurück"
       }
     },
@@ -2265,7 +2531,8 @@
         "errors": {
           "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
           "submissionFailed": "Übermittlung fehlgeschlagen ({{status}})",
-          "network": "Netzwerkfehler"
+          "network": "Netzwerkfehler",
+          "notThisBrowser": "Diese Autorisierungsanfrage kann in diesem Browser nicht abgeschlossen werden. Sie wurde in einem anderen Browser gestartet, durch eine neuere Anfrage in diesem Browser ersetzt, oder die Sitzung, in der sie gestartet wurde, ist beendet oder hat sich geändert. Starten Sie die Verbindung in diesem Browser erneut."
         },
         "loading": "Autorisierungsanfrage wird geladen…",
         "signInTitle": "Melden Sie sich an, um fortzufahren",
@@ -2281,12 +2548,16 @@
         "clientId": "Kunden-ID: {{clientId}}",
         "unverifiedLabel": "Nicht verifizierte Integration",
         "unverifiedDescription": "Breeze hat diese Integration nicht überprüft. Sein Name ist selbst gemeldet und könnte eine vertrauenswürdige App imitieren. Genehmigen Sie nur, wenn Sie diese Verbindung gestartet haben und das unten stehende Rückrufziel kennen.",
+        "metadataHostedAt": "App-Details veröffentlicht von {{host}}",
+        "localhostRedirectWarning": "Diese App erhält den Zugriff auf diesem Computer. Fahren Sie nur fort, wenn Sie diese Verbindung selbst gestartet haben.",
         "callbackLabel": "Der Autorisierungscode wird gesendet an:",
         "missingRedirectTitle": "Das Rückrufziel kann nicht überprüft werden",
         "missingRedirectDescription": "Diese Autorisierungsanfrage enthielt kein Rückrufziel und kann daher nicht sicher genehmigt werden. Kehren Sie zu Ihrem MCP-Client zurück und starten Sie die Verbindung erneut.",
         "approving": "Genehmigen…",
         "approve": "Genehmigen",
         "deny": "Ablehnen",
+        "mfaNextStep": "Melden Sie sich zum Genehmigen erneut mit Ihrem zweiten Faktor an oder richten Sie zuerst einen ein:",
+        "mfaSetupAction": "Zweiten Faktor einrichten",
         "revokeHint": "Sie können diesen Zugriff jederzeit über Einstellungen → Verbundene Apps widerrufen.",
         "scopeIntro": "Dadurch kann die App:",
         "scopes": {
@@ -2308,15 +2579,15 @@
           },
           "search": {
             "title": "Alles durchsuchen",
-            "description": "Drücken Sie Cmd+K, um Geräte, Skripte, Warnungen, Benutzer oder Einstellungen sofort zu finden."
+            "description": "Drücken Sie Cmd+K, um Geräte, Skripte, Warnungen oder Einstellungen sofort zu finden."
           },
           "switchOrgs": {
             "title": "Wechseln Sie die Organisation",
             "description": "Mehrere Kunden verwalten? Wechseln Sie hier zwischen Organisationen."
           },
           "aiHelp": {
-            "title": "KI-gestützte Hilfe",
-            "description": "Stellen Sie Fragen zu Ihrer Flotte, beheben Sie Probleme oder erstellen Sie Berichte. Drücken Sie jederzeit Befehl+Umschalt+A."
+            "title": "Breeze AI",
+            "description": "Fragen Sie in einfacher Sprache nach Ihrer Flotte, beheben Sie Probleme oder erstellen Sie Berichte. Drücken Sie überall ⌘⇧A."
           }
         },
         "skipTour": "Tour überspringen",
@@ -2574,6 +2845,55 @@
         "sending": "Senden…",
         "send": "Senden"
       }
+    },
+    "mcpDomains": {
+      "legend": "Werkzeugzugriff",
+      "allLabel": "Alle Werkzeuge (einschließlich später hinzugefügter Bereiche)",
+      "selectedLabel": "Nur diese Bereiche",
+      "coreLabel": "Kern (immer enthalten)",
+      "error": "Wählen Sie mindestens einen Bereich oder „Alle Werkzeuge“.",
+      "allEquivalentNote": "Alle Bereiche sind ausgewählt. Das entspricht „Alle Werkzeuge“, einschließlich später hinzugefügter Bereiche.",
+      "reconnectNote": "Gilt für diese Verbindung. Um eine bestehende Verbindung einzuschränken, widerrufen Sie sie unter „Verbundene Apps“ und verbinden Sie sich erneut.",
+      "apiKeyHint": "Legen Sie fest, welche Werkzeugbereiche dieser Schlüssel über die KI-/MCP-Schnittstelle nutzen darf.",
+      "allTools": "Alle Werkzeuge",
+      "areaCount_one": "{{count}} Bereich",
+      "areaCount_other": "{{count}} Bereiche",
+      "labels": {
+        "devices": "Geräte",
+        "scripts": "Skripte & Automatisierung",
+        "patching": "Patching & Software",
+        "monitoring": "Überwachung & Warnungen",
+        "network": "Netzwerk",
+        "security": "Sicherheit & Compliance",
+        "backup": "Backup & Wiederherstellung",
+        "tickets": "Tickets & Zeiterfassung",
+        "billing": "Abrechnung",
+        "accounts": "Konten",
+        "integrations": "Integrationen",
+        "admin": "Verwaltung",
+        "ai": "KI-Agenten"
+      }
+    },
+    "mcpToolListMode": {
+      "label": "MCP-Werkzeugliste",
+      "inherit": "Übernehmen (Standard der Bereitstellung: {{mode}})",
+      "full": "Vollständig",
+      "progressive": "Progressiv",
+      "mixed": "Mehrere Werte",
+      "effective": "Aktuell angezeigt: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Wird angezeigt: {{mode}} — {{source}}",
+      "sourceKey": "für diesen Schlüssel festgelegt",
+      "sourceConnection": "für diese Verbindung festgelegt",
+      "sourceDeploymentDefault": "Standard der Bereitstellung",
+      "hint": "„Vollständig“ listet jedes Werkzeug auf. „Progressiv“ listet einen kleinen Kern plus die Werkzeugsuche auf, für Clients ohne eigene Werkzeugsuche. Das ändert, was aufgelistet wird, nie, was erlaubt ist.",
+      "perKey": "Wird pro Schlüssel festgelegt. Organisationen können es nicht überschreiben.",
+      "perConnection": "Wird pro Verbindung festgelegt. Organisationen können es nicht überschreiben.",
+      "allConnections": "Gilt für alle Ihre aktiven Verbindungen zu dieser App, über alle Partner hinweg.",
+      "mixedHelp": "Ihre Verbindungen zu dieser App haben unterschiedliche Werte. Wählen Sie einen Wert, der für alle gelten soll.",
+      "save": "Werkzeugliste speichern",
+      "saving": "Wird gespeichert …",
+      "saved": "MCP-Werkzeugliste gespeichert",
+      "saveFailed": "Die MCP-Werkzeugliste konnte nicht gespeichert werden"
     }
   },
   "whatsNew": {
@@ -2597,7 +2917,8 @@
     "dismiss": "Erinnerung an die Zwei-Faktor-Authentifizierung schließen"
   },
   "mfaPolicyOffBanner": {
-    "message": "Für Ihr Team ist keine Multi-Faktor-Authentifizierung erforderlich. Sitzungen nur mit Passwort können Skripte ausführen, Geräte verschieben und Richtlinien ändern.",
+    "label": "MFA-Erinnerung",
+    "message": "MFA ist für Ihr Team nicht Pflicht. Reine Passwort-Sitzungen können Skripte ausführen.",
     "cta": "MFA erzwingen",
     "dismiss": "Erinnerung an die MFA-Richtlinie für heute schließen"
   },
@@ -2667,5 +2988,104 @@
     "errors": {
       "loadFailed": "Fix-Gedächtnis konnte nicht geladen werden."
     }
+  },
+  "islandError": {
+    "title": "Dieser Bereich ist abgestürzt",
+    "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuche es erneut und gib bei wiederholtem Auftreten die folgende Meldung in deiner Fehlermeldung an.",
+    "retry": "Erneut versuchen"
+  },
+  "featureLock": {
+    "lockedLabel": "Gesperrt",
+    "upgrade": "Tarife ansehen"
+  },
+  "inheritChoice": {
+    "inherit": "Erben — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Alle auf dieser Seite auswählen",
+      "selectRow": "{{name}} auswählen",
+      "selectAllMatching": "Alle {{formatted}} Treffer auswählen",
+      "selectAllMatching_one": "Die {{formatted}} passende Zeile auswählen",
+      "selectAllMatching_other": "Alle {{formatted}} Treffer auswählen",
+      "pageSelected": "Alle {{formatted}} auf dieser Seite sind ausgewählt.",
+      "pageSelected_one": "Die {{formatted}} Zeile auf dieser Seite ist ausgewählt.",
+      "pageSelected_other": "Alle {{formatted}} auf dieser Seite sind ausgewählt.",
+      "clear": "Auswahl aufheben",
+      "announceSelected": "{{formatted}} ausgewählt",
+      "announceSelected_one": "{{formatted}} ausgewählt",
+      "announceSelected_other": "{{formatted}} ausgewählt",
+      "announceAllMatching": "Alle {{formatted}} Treffer ausgewählt",
+      "announceCleared": "Auswahl aufgehoben, da sich der Filter geändert hat"
+    },
+    "bulk": {
+      "toolbarLabel": "Sammelaktionen",
+      "more": "Weitere Sammelaktionen",
+      "overCap": "{{action}} ist auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "belowMin": "{{action}} erfordert mindestens {{min}} infrage kommende Zeilen.",
+      "noneEligible": "{{action}} ist auf keine der ausgewählten Zeilen anwendbar.",
+      "skipped": "{{skipped}} von {{selected}} ausgewählten Zeilen werden übersprungen.",
+      "mixedOrg": "Die Auswahl umfasst mehr als eine Organisation.",
+      "unavailable": "Sammelaktionen sind erst verfügbar, wenn die Liste geladen ist.",
+      "counting": "Infrage kommende Zeilen werden gezählt…",
+      "countFailed": "Die Anzahl infrage kommender Zeilen konnte nicht geladen werden. Heben Sie die Auswahl auf und wählen Sie erneut."
+    },
+    "row": {
+      "actionsHeader": "Zeilenaktionen",
+      "menuLabel": "Aktionen für {{name}}"
+    },
+    "columns": {
+      "trigger": "Spalten",
+      "title": "Spalten",
+      "searchLabel": "Spalten filtern",
+      "searchPlaceholder": "Spalten filtern…",
+      "noMatches": "Keine Spalten entsprechen „{{query}}“",
+      "shown": "Angezeigt, in dieser Reihenfolge",
+      "hidden": "Ausgeblendet",
+      "showColumn": "{{column}} anzeigen",
+      "hideColumn": "{{column}} ausblenden",
+      "alwaysShown": "Immer angezeigt",
+      "moveUp": "{{column}} nach oben verschieben",
+      "moveDown": "{{column}} nach unten verschieben",
+      "reset": "Auf Standard zurücksetzen"
+    },
+    "pager": {
+      "label": "Seitennavigation",
+      "range": "{{from}}–{{to}} von {{total}}",
+      "pageOnly": "Seite {{page}}",
+      "first": "Erste Seite",
+      "previous": "Vorherige Seite",
+      "next": "Nächste Seite",
+      "last": "Letzte Seite",
+      "goTo": "Seite {{page}}",
+      "pageSize": "Zeilen pro Seite"
+    },
+    "states": {
+      "loading": "Wird geladen…",
+      "emptyTitle": "Noch nichts vorhanden",
+      "noMatchTitle": "Keine passenden Ergebnisse",
+      "noMatchDescription": "Versuchen Sie es mit einem anderen Filter oder einer anderen Suche.",
+      "clearFilters": "Filter zurücksetzen",
+      "errorTitle": "Die Liste konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "timeoutTitle": "Das Laden der Liste dauert zu lange",
+      "timeoutDescription": "Engen Sie den Filter ein oder versuchen Sie es erneut.",
+      "orgRequiredTitle": "Organisation auswählen",
+      "orgRequiredDescription": "Diese Liste zeigt jeweils eine Organisation. Wählen Sie eine über die Organisationsauswahl oben auf der Seite aus."
+    },
+    "sort": {
+      "label": "Sortieren nach",
+      "none": "Standardreihenfolge",
+      "optionAsc": "{{column}}, aufsteigend",
+      "optionDesc": "{{column}}, absteigend",
+      "refused": "Die Liste kann hier nicht so sortiert werden und wird deshalb in ihrer Standardreihenfolge angezeigt."
+    },
+    "preset": {
+      "locked": "Dieser Filter ist Teil der Liste und kann nicht entfernt werden."
+    },
+    "preferences": {
+      "saveFailed": "Ihre Listeneinstellungen konnten nicht gespeichert werden. Sie bleiben in diesem Browser erhalten."
+    },
+    "actionFailed": "Die Aktion konnte nicht abgeschlossen werden."
   }
 }

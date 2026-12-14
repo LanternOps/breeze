@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('./deviceGroupOwnership', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
+  findPartnerOwnedGroupIds: vi.fn(async () => [] as string[]),
+}));
+import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -96,7 +102,7 @@ function mockUpdateSequence(rowsList: any[][]) {
 function makeAuth(): AuthContext {
   return {
     user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
-    token: {} as any,
+    token: { mfa: true } as any,
     partnerId: null,
     orgId: ORG_ID,
     scope: 'organization',
@@ -210,6 +216,18 @@ describe('aiToolsSLABackup handlers', () => {
     toolMap = buildToolMap();
   });
 
+  it.each(['create', 'update'])('%s refuses partner-group SLA targets without writes and checks the supplied group ids', async (action) => {
+    const groupId = '77777777-7777-4777-8777-777777777777';
+    vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([groupId]);
+    const result = JSON.parse(await toolMap.get('configure_backup_sla')!.handler({
+      action, configId: CONFIG_ID, name: 'SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetGroups: [groupId],
+    }, makeAuth()));
+    expect(result).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [groupId] });
+    expect(findPartnerOwnedGroupIds).toHaveBeenCalledWith([groupId]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['query_backup_sla', {}],
     ['get_sla_breaches', {}],
@@ -220,6 +238,21 @@ describe('aiToolsSLABackup handlers', () => {
     const result = await toolMap.get(toolName)!.handler(input as Record<string, unknown>, makeAuth());
     expect(typeof result).toBe('string');
     expect(() => JSON.parse(result)).not.toThrow();
+  });
+
+  it('update refuses an SLA config of the Quick Support org and writes nothing', async () => {
+    // The config row, then the organization type read by the managed-org check.
+    mockSelectSequence([
+      [{ id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID], targetGroups: [] }],
+      [{ type: 'quick_support' }],
+    ]);
+    const result = JSON.parse(await toolMap.get('configure_backup_sla')!.handler(
+      { action: 'update', configId: CONFIG_ID, name: 'Updated SLA' },
+      makeAuth(),
+    ));
+    expect(result.code).toBeTruthy();
+    expect(result.error).toMatch(/Quick Support/i);
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it('uses orgCondition for org-scoped SLA queries', async () => {
@@ -257,7 +290,7 @@ describe('configure_backup_sla:create write-org resolution (#6667)', () => {
   function multiOrgAuth(): AuthContext {
     return {
       user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
-      token: {} as any,
+      token: { mfa: true } as any,
       partnerId: 'partner-1',
       orgId: null,
       scope: 'partner',
@@ -267,7 +300,7 @@ describe('configure_backup_sla:create write-org resolution (#6667)', () => {
     } as any;
   }
 
-  const CREATE_INPUT = { action: 'create', name: 'Gold SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120 };
+  const CREATE_INPUT = { action: 'create', name: 'Gold SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetGroups: ['77777777-7777-4777-8777-777777777777'] };
 
   it('refuses with the ambiguous-org error and inserts nothing when orgId is omitted', async () => {
     const result = JSON.parse(await toolMap.get('configure_backup_sla')!.handler(CREATE_INPUT, multiOrgAuth()));

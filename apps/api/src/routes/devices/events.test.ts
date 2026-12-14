@@ -166,6 +166,35 @@ describe('formatActionMessage (automated command labels)', () => {
   });
 });
 
+describe('formatActionMessage (reinstall reattach, #8318)', () => {
+  it('labels every reattach lifecycle event instead of humanizing the key', () => {
+    expect(formatActionMessage('device.reinstall_suspected', 'PC-1', 'success')).toBe('Possible reinstall detected — PC-1');
+    expect(formatActionMessage('device.reinstall.requested', 'PC-1', 'success')).toBe('Reattach of a reinstalled machine requested — PC-1');
+    expect(formatActionMessage('device.reinstall.staged', null, 'success')).toBe('Reattach staged by the new install');
+    expect(formatActionMessage('device.reinstall.cancelled', null, 'success')).toBe('Reattach cancelled');
+    expect(formatActionMessage('device.reinstall.expired', null, 'success')).toBe('Reattach request expired');
+    expect(formatActionMessage('device.reinstall.reattached', 'PC-1', 'success')).toBe('Reinstalled machine reattached — PC-1');
+  });
+});
+
+describe('formatActionMessage (restart decisions made at the device, #10190 W05)', () => {
+  // services/rebootUserActionAudit.ts writes these; the person at the device
+  // is not a console user, so the copy says where the decision was made.
+  it('labels both restart decisions instead of humanizing the key', () => {
+    expect(formatActionMessage('device.reboot.user_postponed', null, 'success'))
+      .toBe('Restart postponed at the device');
+    expect(formatActionMessage('device.reboot.user_restart_now', null, 'success'))
+      .toBe('Restart now chosen at the device');
+  });
+
+  it('labels a restart the agent dropped instead of humanizing the key (#12833)', () => {
+    expect(formatActionMessage('device.reboot.expired', null, 'success'))
+      .toBe('Scheduled restart expired, not performed');
+    expect(formatActionMessage('device.reboot.expired_audit_log_disabled', null, 'success'))
+      .toBe('Scheduled restart expired, not performed: audit log disabled');
+  });
+});
+
 describe('GET /devices/:id/events validation', () => {
   let app: Hono;
 
@@ -614,5 +643,43 @@ describe('mergeFeedPage (two-arm page merge)', () => {
     const a = [row('a3', '20260103000000000000'), row('a2', '20260102000000000000'), row('a1', '20260101000000000000')];
     expect(mergeFeedPage(a, [], 1, 1).map((r) => r.id)).toEqual(['a2']);
     expect(mergeFeedPage([], a, 2, 5).map((r) => r.id)).toEqual(['a1']);
+  });
+});
+
+describe('GET /devices/:id/events search matches only returned fields', () => {
+  let app: Hono;
+
+  // Flatten a drizzle SQL tree into its literal text so a test can see which
+  // clauses a condition carries (the schema is mocked with string columns, so
+  // the tree cannot be rendered by a dialect here).
+  const sqlText = (node: unknown): string => {
+    if (node === null || node === undefined) return '';
+    if (typeof node !== 'object') return '';
+    const n = node as { queryChunks?: unknown[]; value?: unknown };
+    if (Array.isArray(n.queryChunks)) return n.queryChunks.map(sqlText).join('');
+    if (Array.isArray(n.value) && n.value.every((v) => typeof v === 'string')) return (n.value as string[]).join('');
+    return '';
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCappedCounts = [];
+    feedWhereArgs.length = 0;
+    app = new Hono();
+    app.route('/devices', eventsRoutes);
+  });
+
+  it('search never matches the stored details JSON, only action and resource name', async () => {
+    const res = await app.request('/devices/11111111-1111-1111-1111-111111111111/events?search=abc', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(200);
+    expect(feedWhereArgs.length).toBeGreaterThan(0);
+    for (const where of feedWhereArgs) {
+      const text = sqlText(where);
+      expect(text).toContain(' ilike ');
+      expect(text).not.toMatch(/::text ILIKE/i);
+    }
   });
 });

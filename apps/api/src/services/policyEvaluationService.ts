@@ -1,32 +1,49 @@
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   automationPolicies,
   automationPolicyCompliance,
   automationRuns,
   automations,
   configPolicyComplianceRules,
-  deviceConfigState,
   deviceDisks,
-  deviceGroupMemberships,
-  deviceRegistryState,
   deviceSoftware,
   devices,
   organizations,
   softwareInventory,
 } from '../db/schema';
 import { publishEvent } from './eventBus';
+import { loadDeviceConfigStateRows, loadDeviceRegistryStateRows } from './devicePolicyState';
+import { DEVICE_POLICY_STATE_ROW_LIMIT } from '../routes/agents/policyStateLimits';
 import { captureException } from './sentry';
 import {
   resolveComplianceRulesForDevice,
   scanDueComplianceChecks,
 } from './featureConfigResolver';
 import { isManagedAutomation } from './aiAgents/managedAutomation';
+import { deviceTenantAcceptsAutomationWork } from './tenantWorkEligibility';
+import { isAllowedPolicyConfigProbe, isAllowedPolicyRegistryProbe } from '../routes/agents/policyProbeSafety';
+import {
+  MAX_POLICY_STATE_PROBES_PER_ORG,
+  loadCollectedPolicyStateProbes,
+  policyConfigProbeKey,
+  policyRegistryProbeKey,
+  type CollectedPolicyStateProbes,
+} from './policyStateProbes';
 import { canReadPartnerWideRows, type PartnerWideReadAuth } from './partnerWideAccess';
-import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from './executionTargetGating';
+import { createExecutionTargetScan, auditRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
+import { readExecutionGroupMembers } from './executionGroupMembers';
+import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
+import { sqlTextArray } from '../db/sqlValues';
+import { pgErrorCode } from '../utils/pgErrors';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { targetDeviceIncarnationsSql } from './automationRunTargetIncarnations';
+import { comparePolicyRegistryValueMatchKey, isSecretPolicyRegistryValue } from '../routes/agents/policyProbeSafety';
 
-export type EvaluationStatus = 'compliant' | 'non_compliant' | 'error';
+// `pending` (#12130): no rule failed, but at least one rule could not be
+// assessed because its value is not collected. It raises no violation and runs
+// no remediation.
+export type EvaluationStatus = 'compliant' | 'non_compliant' | 'pending' | 'error';
 
 type PolicyRow = typeof automationPolicies.$inferSelect;
 
@@ -102,7 +119,8 @@ export type RemediationAfterCommit = { afterCommit?: () => Promise<void> };
 /**
  * A policy.* event whose publish waits for the caller's transaction to commit
  * (`evaluatePolicy` and `scanAndEvaluateConfigPolicyCompliance` under
- * `deferEnqueue`). publishEvent delivers the policy-alert-bridge on its own
+ * `deferEnqueue`; the scheduled `scanAndEvaluateConfigPolicyComplianceInBatches`
+ * buffers each batch's and hands them on after that batch commits). publishEvent delivers the policy-alert-bridge on its own
  * connection, and the bridge acts on the persisted automation_policy_compliance
  * row. Published inside the evaluation's transaction, it could not see that
  * row: the first failing configuration-policy check logged "no persisted
@@ -111,7 +129,7 @@ export type RemediationAfterCommit = { afterCommit?: () => Promise<void> };
  * failing transition raised nothing.
  */
 export type DeferredPolicyEvent = {
-  type: 'policy.evaluated' | 'policy.violation' | 'policy.compliant' | 'policy.remediation.triggered';
+  type: 'policy.evaluated' | 'policy.violation' | 'policy.compliant' | 'policy.remediation.triggered' | 'policy.not_assessed';
   orgId: string;
   payload: Record<string, unknown>;
   source: string;
@@ -213,20 +231,70 @@ type RegistryStateRecord = {
   valueName: string;
   valueData: string | null;
   valueType: string | null;
+  /** valueData is only the start of a longer reported value. */
+  valueTruncated?: boolean;
 };
 
 type ConfigStateRecord = {
   filePath: string;
   configKey: string;
   configValue: string | null;
+  /** configValue is only the start of a longer reported value. */
+  valueTruncated?: boolean;
 };
 
 type RuleEvaluationDetail = {
   ruleType: string;
-  passed: boolean;
+  /**
+   * `null` = not assessed (#12130): the value the rule checks is not collected
+   * from this org's devices, so there is no evidence either way. Readers that
+   * list failures match `passed === false` and skip it.
+   */
+  passed: boolean | null;
   message: string;
   data?: Record<string, unknown>;
 };
+
+/** What a registry_check / config_check found (#11976, #12130). */
+type StateRuleOutcome = 'matched' | 'mismatched' | 'not_found' | 'not_collected' | 'value_truncated' | 'value_withheld';
+
+/**
+ * The device reported a value longer than the server stores
+ * (routes/agents/policyStateLimits.ts), so only its start is held and a rule
+ * that compares it cannot be decided either way: not assessed.
+ */
+function truncatedValueDetail(ruleType: string, target: string, data: Record<string, unknown>): RuleEvaluationDetail {
+  return {
+    ruleType,
+    passed: null,
+    message: `Not assessed: the value of ${target} is longer than the server stores, so it cannot be compared.`,
+    data: { ...data, reason: 'value_truncated' },
+  };
+}
+
+/**
+ * #12130: a rule whose value is not on the org's probe list, so it was never
+ * read. `reason` says which case it is: `probe_cap` (the location is
+ * collectable but the per-org list is full; it clears when rules are removed)
+ * or `not_collectable` (the agent never reads this location: a permanent
+ * authoring error to fix in the rule).
+ */
+function notCollectedDetail(
+  ruleType: string,
+  target: string,
+  collectable: boolean,
+  data: Record<string, unknown>,
+): RuleEvaluationDetail {
+  return {
+    ruleType,
+    passed: null,
+    message: collectable
+      ? `Not assessed: ${target} is not collected because this organization's compliance probe list is full `
+        + `(${MAX_POLICY_STATE_PROBES_PER_ORG} per kind). Remove unused rules to bring it under the limit.`
+      : `Not assessed: ${target} is not a location the agent collects for compliance checks. Change the rule's path or key.`,
+    data: { ...data, reason: collectable ? 'probe_cap' : 'not_collectable' },
+  };
+}
 
 type DeviceEvaluationContext = {
   device: TargetDevice;
@@ -234,10 +302,37 @@ type DeviceEvaluationContext = {
   disks: DiskRecord[];
   registryState: RegistryStateRecord[];
   configState: ConfigStateRecord[];
+  /**
+   * The registry/config probes the device's org is sent (#12130). A
+   * registry_check or config_check whose probe is not in it was never read and
+   * is not assessed. Absent = treat every rule as collected (debug helper only;
+   * both evaluation entry points always set it).
+   */
+  collectedProbes?: CollectedPolicyStateProbes;
+  /**
+   * The device holds more registry/config rows than evaluation reads
+   * (DEVICE_POLICY_STATE_ROW_LIMIT, newest kept): a value missing from
+   * `registryState`/`configState` may still be stored, so it is not assessed.
+   */
+  registryStateCut?: boolean;
+  configStateCut?: boolean;
 };
+
+/** A value missing from the rows read of a device whose rows were cut. */
+function stateRowsCutDetail(ruleType: string, target: string, data: Record<string, unknown>): RuleEvaluationDetail {
+  return {
+    ruleType,
+    passed: null,
+    message: `Not assessed: ${target} was not among the values read for this device, which holds more stored values `
+      + `than are read for an evaluation (${DEVICE_POLICY_STATE_ROW_LIMIT}). It is assessed after the device next reports its full set.`,
+    data: { ...data, reason: 'state_rows_cut' },
+  };
+}
 
 type DeviceRuleEvaluation = {
   passed: boolean;
+  /** No rule failed, but at least one was not assessed (#12130). */
+  notAssessed: boolean;
   details: RuleEvaluationDetail[];
 };
 
@@ -300,7 +395,7 @@ export function buildConfigPolicyComplianceUpsert(input: {
   configPolicyId: string;
   configItemName: string;
   deviceId: string;
-  status: 'compliant' | 'non_compliant' | 'error';
+  status: EvaluationStatus;
   details: ComplianceUpsertDetails;
   checkedAt: Date;
 }) {
@@ -355,19 +450,23 @@ export type RuleEvaluationDebugInput = {
     valueName: string;
     valueData: string | null;
     valueType: string | null;
+    valueTruncated?: boolean;
   }>;
   configState?: Array<{
     filePath: string;
     configKey: string;
     configValue: string | null;
+    valueTruncated?: boolean;
   }>;
+  registryStateCut?: boolean;
+  configStateCut?: boolean;
 };
 
 export type RuleEvaluationDebugOutput = {
   passed: boolean;
   details: Array<{
     ruleType: string;
-    passed: boolean;
+    passed: boolean | null;
     message: string;
     data?: Record<string, unknown>;
   }>;
@@ -401,6 +500,22 @@ function normalizeTargetConfig(targets: unknown): TargetConfig {
     groupIds: groupIds.length > 0 ? groupIds : targetType === 'groups' ? targetIds : [],
     tags: tags.length > 0 ? tags : targetType === 'tags' ? targetIds : [],
   };
+}
+
+/**
+ * Which branch of resolveTargetDevices picks the devices. The first non-empty
+ * list wins, so `{ deviceIds, tags }` targets the devices, not the tags.
+ * evaluatePolicy keys the observe-only rule for tag targets off this same
+ * function, so the two cannot disagree about what a policy targets.
+ */
+type TargetKind = 'devices' | 'sites' | 'groups' | 'tags' | 'all';
+
+function targetKindOf(targets: TargetConfig): TargetKind {
+  if (targets.deviceIds && targets.deviceIds.length > 0) return 'devices';
+  if (targets.siteIds && targets.siteIds.length > 0) return 'sites';
+  if (targets.groupIds && targets.groupIds.length > 0) return 'groups';
+  if (targets.tags && targets.tags.length > 0) return 'tags';
+  return 'all';
 }
 
 function parsePolicyRules(rules: unknown): ParsedRulesResult {
@@ -792,6 +907,25 @@ function evaluateRegistryCheckRule(
     };
   }
 
+  // #11976: the result records the outcome and the value the rule's author
+  // wrote, never the value the device reported. These details are stored and
+  // returned to devices:read callers, while reading a registry value live
+  // needs devices:execute; the stored detail must not widen that.
+  // A value known to hold a secret is the exception: next to outcome
+  // 'matched', the author's expected value states the device's secret, so its
+  // result records the outcome only.
+  const secretValue = isSecretPolicyRegistryValue(registryPath, valueName);
+  const data = (outcome: StateRuleOutcome) =>
+    expectedValue === null || secretValue ? { outcome } : { outcome, expectedValue };
+
+  // #12130: a value nobody asked the agent for was never read. A stored row
+  // for it predates the probe leaving the list and is no longer refreshed.
+  if (context.collectedProbes
+    && !context.collectedProbes.registry.has(policyRegistryProbeKey(registryPath, valueName))) {
+    return notCollectedDetail(rule.type, `${registryPath}\\${valueName}`,
+      isAllowedPolicyRegistryProbe(registryPath), data('not_collected'));
+  }
+
   const normalizedPath = normalizeRegistryPath(registryPath);
   const normalizedValueName = normalizeComparable(valueName);
   const matched = context.registryState.find((entry) =>
@@ -799,34 +933,55 @@ function evaluateRegistryCheckRule(
     && normalizeComparable(entry.valueName) === normalizedValueName
   );
 
+  if (!matched && context.registryStateCut) {
+    return stateRowsCutDetail(rule.type, `${registryPath}\\${valueName}`, data('not_collected'));
+  }
+
   if (!matched) {
     return {
       ruleType: rule.type,
       passed: false,
       message: `Registry value not found: ${registryPath}\\${valueName}.`,
+      data: data('not_found'),
     };
   }
 
-  if (expectedValue !== null) {
-    const actualValue = matched.valueData ?? '';
-    if (normalizeComparable(actualValue) !== normalizeComparable(expectedValue)) {
+  // A value known to hold a secret is stored only as its match key; the rule's
+  // expected value is compared by its key.
+  if (expectedValue !== null && secretValue) {
+    const comparison = comparePolicyRegistryValueMatchKey(context.device.orgId, matched.valueData, expectedValue);
+    if (comparison === 'withheld') {
       return {
         ruleType: rule.type,
-        passed: false,
-        message: `Registry value mismatch for ${registryPath}\\${valueName}.`,
-        data: {
-          expectedValue,
-          actualValue,
-          valueType: matched.valueType,
-        },
+        passed: null,
+        message: `Not assessed: the value of ${registryPath}\\${valueName} is not yet stored in a form that can be compared. It is compared after the device next reports it.`,
+        data: { ...data('value_withheld'), reason: 'value_withheld' },
       };
     }
+    return comparison === 'matched'
+      ? { ruleType: rule.type, passed: true, message: `Registry value matches for ${registryPath}\\${valueName}.`, data: data('matched') }
+      : { ruleType: rule.type, passed: false, message: `Registry value mismatch for ${registryPath}\\${valueName}.`, data: data('mismatched') };
+  }
+
+  if (expectedValue !== null && matched.valueTruncated) {
+    return truncatedValueDetail(rule.type, `${registryPath}\\${valueName}`, data('value_truncated'));
+  }
+
+  if (expectedValue !== null
+    && normalizeComparable(matched.valueData ?? '') !== normalizeComparable(expectedValue)) {
+    return {
+      ruleType: rule.type,
+      passed: false,
+      message: `Registry value mismatch for ${registryPath}\\${valueName}.`,
+      data: data('mismatched'),
+    };
   }
 
   return {
     ruleType: rule.type,
     passed: true,
     message: `Registry value matches for ${registryPath}\\${valueName}.`,
+    data: data('matched'),
   };
 }
 
@@ -846,6 +1001,18 @@ function evaluateConfigCheckRule(
     };
   }
 
+  // #12130: like registry_check (#11976), the result records the outcome and
+  // the value the rule's author wrote, never the value the device reported:
+  // stored details are readable with devices:read, a live read is not.
+  const data = (outcome: StateRuleOutcome) =>
+    expectedValue === null ? { outcome } : { outcome, expectedValue };
+
+  if (context.collectedProbes
+    && !context.collectedProbes.config.has(policyConfigProbeKey(filePath, configKey))) {
+    return notCollectedDetail(rule.type, `${filePath} -> ${configKey}`,
+      isAllowedPolicyConfigProbe(filePath, configKey), data('not_collected'));
+  }
+
   const normalizedFilePath = normalizeConfigPath(filePath);
   const normalizedConfigKey = normalizeComparable(configKey);
   const matched = context.configState.find((entry) =>
@@ -853,33 +1020,38 @@ function evaluateConfigCheckRule(
     && normalizeComparable(entry.configKey) === normalizedConfigKey
   );
 
+  if (!matched && context.configStateCut) {
+    return stateRowsCutDetail(rule.type, `${filePath} -> ${configKey}`, data('not_collected'));
+  }
+
   if (!matched) {
     return {
       ruleType: rule.type,
       passed: false,
       message: `Config key not found: ${filePath} -> ${configKey}.`,
+      data: data('not_found'),
     };
   }
 
-  if (expectedValue !== null) {
-    const actualValue = matched.configValue ?? '';
-    if (normalizeComparable(actualValue) !== normalizeComparable(expectedValue)) {
-      return {
-        ruleType: rule.type,
-        passed: false,
-        message: `Config value mismatch for ${filePath} -> ${configKey}.`,
-        data: {
-          expectedValue,
-          actualValue,
-        },
-      };
-    }
+  if (expectedValue !== null && matched.valueTruncated) {
+    return truncatedValueDetail(rule.type, `${filePath} -> ${configKey}`, data('value_truncated'));
+  }
+
+  if (expectedValue !== null
+    && normalizeComparable(matched.configValue ?? '') !== normalizeComparable(expectedValue)) {
+    return {
+      ruleType: rule.type,
+      passed: false,
+      message: `Config value mismatch for ${filePath} -> ${configKey}.`,
+      data: data('mismatched'),
+    };
   }
 
   return {
     ruleType: rule.type,
     passed: true,
     message: `Config value matches for ${filePath} -> ${configKey}.`,
+    data: data('matched'),
   };
 }
 
@@ -926,6 +1098,7 @@ function evaluateDeviceRules(
   if (!parsedRules.inputHadArray) {
     return {
       passed: false,
+      notAssessed: false,
       details: [{
         ruleType: 'policy_rules',
         passed: false,
@@ -937,6 +1110,7 @@ function evaluateDeviceRules(
   if (parsedRules.inputLength === 0) {
     return {
       passed: false,
+      notAssessed: false,
       details: [{
         ruleType: 'policy_rules',
         passed: false,
@@ -960,9 +1134,83 @@ function evaluateDeviceRules(
 
   const passed = parsedRules.invalidCount === 0
     && parsedRules.rules.length > 0
-    && details.every((detail) => detail.passed);
+    && details.every((detail) => detail.passed === true);
+  const notAssessed = !passed
+    && parsedRules.invalidCount === 0
+    && parsedRules.rules.length > 0
+    && details.every((detail) => detail.passed !== false);
 
-  return { passed, details };
+  return { passed, notAssessed, details };
+}
+
+/**
+ * How many rules were not assessed because the org's probe list is full
+ * (`reason: 'probe_cap'`). Strix (PR #12184): such a rule must be announced on
+ * its own `policy.not_assessed` event, whatever the rule set's status, so its
+ * owner hears about it instead of reading a quiet `pending`. A rule that is not
+ * collectable at all (`not_collectable`) is an authoring error its own message
+ * names, and is not counted.
+ */
+function probeCapNotAssessedRules(details: RuleEvaluationDetail[]): number {
+  return details.filter((detail) => detail.passed === null && detail.data?.reason === 'probe_cap').length;
+}
+
+/** The `policy.not_assessed` payload: the evaluation's payload plus why and how many. */
+function notAssessedPayload(payload: Record<string, unknown>, notAssessedRules: number): Record<string, unknown> {
+  return { ...payload, reason: 'probe_cap', notAssessedRules };
+}
+
+/** A rule set's status from its evaluation (#12130: not assessed -> pending). */
+function statusOf(evaluation: DeviceRuleEvaluation): 'compliant' | 'non_compliant' | 'pending' {
+  if (evaluation.passed) return 'compliant';
+  return evaluation.notAssessed ? 'pending' : 'non_compliant';
+}
+
+/**
+ * The remediation config of each rule that FAILED (#12130: a rule that was not
+ * assessed is not a failure and is never remediated). `details` holds one entry
+ * per rule `parsePolicyRules` kept, in order, so entries it skips (null,
+ * non-object, no type) do not advance the detail index.
+ */
+export function __failedRuleRemediations(rules: unknown, details: RuleEvaluationDetail[]): Record<string, unknown>[] {
+  const rulesArray = Array.isArray(rules) ? rules as unknown[] : [];
+  const remediations: Record<string, unknown>[] = [];
+  let detailIdx = 0;
+  for (const r of rulesArray) {
+    if (!r || typeof r !== 'object') continue;
+    const typed = r as Record<string, unknown>;
+    const ruleType = typeof typed.type === 'string' ? typed.type : typeof typed.name === 'string' ? typed.name : null;
+    if (!ruleType?.trim()) continue;
+
+    const detail = details[detailIdx++];
+    const rem = typed.remediation as Record<string, unknown> | undefined;
+    if (!rem || rem.type === 'none') continue;
+    if (!detail || detail.passed !== false) continue;
+    remediations.push(rem);
+  }
+  return remediations;
+}
+
+/**
+ * Whether any rule reads agent-collected registry/config state, so the org's
+ * probe list is only read when a rule needs it (#12130).
+ */
+function readsCollectedState(rules: ParsedRule[]): boolean {
+  return rules.some((rule) => rule.type === 'registry_check' || rule.type === 'config_check');
+}
+
+/** Reads each org's collected probes once per evaluation run (#12130). */
+function memoizeCollectedProbes(
+  load: (orgId: string) => Promise<CollectedPolicyStateProbes>,
+): (orgId: string) => Promise<CollectedPolicyStateProbes> {
+  const byOrg = new Map<string, CollectedPolicyStateProbes>();
+  return async (orgId) => {
+    const cached = byOrg.get(orgId);
+    if (cached) return cached;
+    const loaded = await load(orgId);
+    byOrg.set(orgId, loaded);
+    return loaded;
+  };
 }
 
 export function __evaluateRulesForDevice(
@@ -982,6 +1230,8 @@ export function __evaluateRulesForDevice(
     disks: input.disks ?? [],
     registryState: input.registryState ?? [],
     configState: input.configState ?? [],
+    registryStateCut: input.registryStateCut,
+    configStateCut: input.configStateCut,
   });
 
   return {
@@ -1049,12 +1299,20 @@ function buildSoftwareMap(rows: Array<{
   return softwareByDevice;
 }
 
+/** Devices some of whose rows were not read (`stateRowsCut`, see devicePolicyState). */
+function stateRowsCutDevices(rows: ReadonlyArray<{ deviceId: string; stateRowsCut?: boolean | null }>): Set<string> {
+  const cut = new Set<string>();
+  for (const row of rows) if (row.stateRowsCut === true) cut.add(row.deviceId);
+  return cut;
+}
+
 function buildRegistryStateMap(rows: Array<{
   deviceId: string;
   registryPath: string;
   valueName: string;
   valueData: string | null;
   valueType: string | null;
+  valueTruncated?: boolean;
 }>): Map<string, RegistryStateRecord[]> {
   const registryByDevice = new Map<string, RegistryStateRecord[]>();
   for (const row of rows) {
@@ -1064,6 +1322,7 @@ function buildRegistryStateMap(rows: Array<{
       valueName: row.valueName,
       valueData: row.valueData,
       valueType: row.valueType,
+      valueTruncated: row.valueTruncated,
     });
     registryByDevice.set(row.deviceId, state);
   }
@@ -1075,6 +1334,7 @@ function buildConfigStateMap(rows: Array<{
   filePath: string;
   configKey: string;
   configValue: string | null;
+  valueTruncated?: boolean;
 }>): Map<string, ConfigStateRecord[]> {
   const configByDevice = new Map<string, ConfigStateRecord[]>();
   for (const row of rows) {
@@ -1083,6 +1343,7 @@ function buildConfigStateMap(rows: Array<{
       filePath: row.filePath,
       configKey: row.configKey,
       configValue: row.configValue,
+      valueTruncated: row.valueTruncated,
     });
     configByDevice.set(row.deviceId, state);
   }
@@ -1134,6 +1395,69 @@ function extractScriptIdFromAction(action: unknown): string | null {
   }
 
   return null;
+}
+
+/** The script ids a Job's actions run — the rule both remediation consumers match on. */
+export function remediationScriptIdsOf(actions: unknown): string[] {
+  if (!Array.isArray(actions)) return [];
+  const out: string[] = [];
+  for (const action of actions) {
+    const id = extractScriptIdFromAction(action);
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Tool Catalog W06 (#5221), plan Decision 16 — whether a standalone Job is a
+ * compliance-remediation target ("S+R"), and so never converts in W06:
+ *
+ *  - an automation policy rule names it (`remediationAutomationId` /
+ *    `remediation.automationId`, as `extractRemediationAutomationId` reads), or
+ *  - it runs a script that is the remediation script of an automation policy
+ *    (consumer 1, `resolvePolicyRemediationAutomationIdForOrg`) or of a
+ *    config-policy compliance rule (consumer 2, `triggerConfigPolicyRemediation`)
+ *    anywhere in the Job's partner — both pick ANY enabled Job that runs the
+ *    script, so script match is the rule (`remediationScriptIdsOf`, the same
+ *    extraction they use).
+ *
+ * Conservative by construction: scoped to the partner, not to the exact
+ * device org a consumer would resolve for, so a false positive only keeps a
+ * Job on the legacy engine. System context; `database` is the caller's.
+ */
+export async function isComplianceRemediationTarget(
+  database: Pick<typeof db, 'execute'>,
+  automation: { id: string; orgId: string | null; partnerId: string | null; actions: unknown },
+  partnerId: string,
+): Promise<boolean> {
+  const hit = (rows: unknown) => Array.isArray(rows) && rows.length > 0;
+  const explicit = await database.execute(sql`
+    SELECT 1 AS hit FROM automation_policies p
+    WHERE (p.rules @> ${JSON.stringify([{ remediationAutomationId: automation.id }])}::jsonb
+        OR p.rules @> ${JSON.stringify([{ remediation: { automationId: automation.id } }])}::jsonb)
+    LIMIT 1`);
+  if (hit(explicit)) return true;
+
+  const scriptIds = remediationScriptIdsOf(automation.actions);
+  if (scriptIds.length === 0) return false;
+
+  const byPolicy = await database.execute(sql`
+    SELECT 1 AS hit FROM automation_policies p
+    LEFT JOIN organizations o ON o.id = p.org_id
+    WHERE p.remediation_script_id::text = ANY(${sqlTextArray(scriptIds)})
+      AND (p.partner_id = ${partnerId}::uuid OR o.partner_id = ${partnerId}::uuid)
+    LIMIT 1`);
+  if (hit(byPolicy)) return true;
+
+  const byConfigRule = await database.execute(sql`
+    SELECT 1 AS hit FROM config_policy_compliance_rules r
+    JOIN config_policy_feature_links l ON l.id = r.feature_link_id
+    JOIN configuration_policies cp ON cp.id = l.config_policy_id
+    LEFT JOIN organizations o ON o.id = cp.org_id
+    WHERE r.remediation_script_id::text = ANY(${sqlTextArray(scriptIds)})
+      AND (cp.partner_id = ${partnerId}::uuid OR o.partner_id = ${partnerId}::uuid)
+    LIMIT 1`);
+  return hit(byConfigRule);
 }
 
 export async function resolvePolicyRemediationAutomationId(
@@ -1299,8 +1623,9 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
     return [];
   }
   const scopeCondition = options.deviceIds ? and(ownerScope, inArray(devices.id, options.deviceIds))! : ownerScope;
+  const kind = targetKindOf(targets);
 
-  if (targets.deviceIds && targets.deviceIds.length > 0) {
+  if (kind === 'devices' && targets.deviceIds) {
     return db
       .select(TARGET_DEVICE_COLUMNS)
       .from(devices)
@@ -1312,7 +1637,7 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
       );
   }
 
-  if (targets.siteIds && targets.siteIds.length > 0) {
+  if (kind === 'sites' && targets.siteIds) {
     return db
       .select(TARGET_DEVICE_COLUMNS)
       .from(devices)
@@ -1324,7 +1649,7 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
       );
   }
 
-  if (targets.groupIds && targets.groupIds.length > 0) {
+  if (kind === 'groups' && targets.groupIds) {
     // Field-provenance tiering — this resolver feeds
     // `triggerRemediationAutomation` (dispatches an automation run for every
     // non-compliant device in the target set), always execution-bearing. A
@@ -1333,33 +1658,46 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
     // remediation, so refused groups are dropped before membership is
     // resolved — same gate as the deployment-target resolver, update-ring
     // expansion, patch scheduling and automation scheduling.
-    const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds(targets.groupIds);
+    //
+    // The shared execution member reader judges the groups and reads their
+    // members in one call (#13824). Remediation grants a capability, so it
+    // runs on the devices of the groups the reader returns. Those devices are
+    // then selected by id, each once, in one array parameter (a group can
+    // hold tens of thousands of members), under the policy owner's scope.
+    // A membership check (`options.deviceIds`) reads only those devices' rows.
+    const { groups, refusedGroups } = options.deviceIds
+      ? await readExecutionGroupMembers(targets.groupIds, { deviceIds: options.deviceIds })
+      : await readExecutionGroupMembers(targets.groupIds);
     if (refusedGroups.length > 0 && options.auditRefusedGroups !== false) {
-      auditRefusedExecutionGroups(policy.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups);
+      auditRefusedExecutionGroups(policy.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policy.partnerId });
     }
-    if (allowedGroupIds.length === 0) {
+    const memberIds = new Set(groups.flatMap((group) => group.deviceIds));
+    if (memberIds.size === 0) {
       return [];
     }
     return db
       .select(TARGET_DEVICE_COLUMNS)
       .from(devices)
-      .innerJoin(deviceGroupMemberships, eq(deviceGroupMemberships.deviceId, devices.id))
       .where(
         and(
           scopeCondition,
-          inArray(deviceGroupMemberships.groupId, allowedGroupIds)
+          sql`${devices.id} = ANY(${sql.param([...memberIds])}::uuid[])`
         )
       );
   }
 
-  if (targets.tags && targets.tags.length > 0) {
+  if (kind === 'tags' && targets.tags) {
+    // A bare `${targets.tags}` rendered as `&& ($1)` / `&& ($1, $2)`, which
+    // Postgres rejects ("malformed array literal" / "operator does not exist:
+    // text[] && record"), so every tag-targeted policy threw (#8857). The
+    // results this branch feeds are observe-only — see evaluatePolicy.
     return db
       .select(TARGET_DEVICE_COLUMNS)
       .from(devices)
       .where(
         and(
           scopeCondition,
-          sql<boolean>`${devices.tags} && ${targets.tags}`
+          sql<boolean>`${devices.tags} && ${sqlTextArray(targets.tags)}`
         )
       );
   }
@@ -1376,6 +1714,17 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
  * reconcile uses it: a device the policy no longer targets is never evaluated
  * again, so nothing else would close the alert it raised there.
  */
+/**
+ * Tag-targeted automation policies are observe-only (#8857): their evaluation
+ * dispatches no remediation and publishes no policy.* event — see evaluatePolicy.
+ * The compliance-alert reconcile uses it too: such a policy publishes no
+ * policy.compliant, so an alert raised before it was retargeted to tags would
+ * otherwise never close.
+ */
+export function automationPolicyIsObserveOnly(policy: Pick<PolicyRow, 'targets'>): boolean {
+  return targetKindOf(normalizeTargetConfig(policy.targets)) === 'tags';
+}
+
 export async function automationPolicyTargetedDeviceIds(policy: PolicyRow, deviceIds: string[]): Promise<Set<string>> {
   const targeted = await resolveTargetDevices(policy, { deviceIds, auditRefusedGroups: false });
   return new Set(targeted.map((device) => device.id));
@@ -1418,6 +1767,11 @@ async function triggerRemediationAutomation(
   // dropped the partner-wide arm for callers that lack it.
   if (automation.orgId === null && !canReadPartnerWideRows(auth, automation.partnerId)) return null;
 
+  // An automation runs only for a tenant that is active: no run record for a
+  // device whose organization or partner is not. A failed read propagates
+  // like the other reads here (no run; this evaluation job fails once).
+  if (!(await deviceTenantAcceptsAutomationWork(device.id))) return null;
+
   const [run] = await db
     .insert(automationRuns)
     .values({
@@ -1427,6 +1781,8 @@ async function triggerRemediationAutomation(
       devicesTargeted: 1,
       devicesSucceeded: 0,
       devicesFailed: 0,
+      targetDeviceIds: [device.id],
+      targetDeviceIncarnations: targetDeviceIncarnationsSql([device.id]),
       logs: [
         {
           timestamp: new Date().toISOString(),
@@ -1480,6 +1836,24 @@ function policyEventsFor(
   remediationRunId: string | null,
   source: string,
   checkedAt: Date,
+  notAssessedRules: number,
+): DeferredPolicyEvent[] {
+  const events = statusEventsFor(policy, device, status, previousStatus, remediationRunId, source, checkedAt);
+  if (notAssessedRules > 0) {
+    const { payload } = events[0]!;
+    events.push({ type: 'policy.not_assessed', orgId: device.orgId, payload: notAssessedPayload(payload, notAssessedRules), source });
+  }
+  return events;
+}
+
+function statusEventsFor(
+  policy: PolicyRow,
+  device: TargetDevice,
+  status: EvaluationStatus,
+  previousStatus: string | null,
+  remediationRunId: string | null,
+  source: string,
+  checkedAt: Date,
 ): DeferredPolicyEvent[] {
   const payload = {
     policyId: policy.id,
@@ -1498,6 +1872,9 @@ function policyEventsFor(
   // consumers (policyAlertBridge) create org-scoped rows from this.
   const event = (type: DeferredPolicyEvent['type']): DeferredPolicyEvent => ({ type, orgId: device.orgId, payload, source });
 
+  // #12130: a rule set that could not be assessed is neither a violation nor a
+  // recovery; only that it was evaluated is published.
+  if (status === 'pending') return [event('policy.evaluated')];
   if (status !== 'non_compliant') return [event('policy.evaluated'), event('policy.compliant')];
   return remediationRunId
     ? [event('policy.evaluated'), event('policy.violation'), event('policy.remediation.triggered')]
@@ -1511,7 +1888,16 @@ export async function evaluatePolicy(
   const source = options.source ?? 'policy-evaluation-service';
   const deferred: DeferredRemediationEnqueues | undefined = options.deferEnqueue ? [] : undefined;
   const deferredEvents: DeferredPolicyEvent[] | undefined = options.deferEnqueue ? [] : undefined;
-  const requestRemediation = options.requestRemediation ?? true;
+  // Tag-targeted results are observe-only (#8857). Tags are writable by
+  // `devices:write` API keys, which a script on the device can hold, so a
+  // device can tag itself into the target set — the reason tags are refused as
+  // execution-target group rules (executionTargetGating.ts). The evaluation
+  // still runs and its compliance rows are written, but no remediation is
+  // dispatched and no policy.* event is published: an event-triggered
+  // automation runs on the event's device, and the alert the policy alert
+  // bridge raises from policy.violation can trigger automations and AI agents.
+  const observeOnly = automationPolicyIsObserveOnly(policy);
+  const requestRemediation = !observeOnly && (options.requestRemediation ?? true);
   const wantsRemediation = requestRemediation && policy.enforcement === 'enforce';
 
   // Remediation automations are anchored per DEVICE org (org-owned rows plus
@@ -1535,6 +1921,8 @@ export async function evaluatePolicy(
   const targetDevices = dedupeTargetDevices(await resolveTargetDevices(policy));
   const targetDeviceIds = targetDevices.map((device) => device.id);
   const parsedRules = parsePolicyRules(policy.rules);
+  // #12130: what each device org's agents collect, read once per org.
+  const collectedProbesForOrg = memoizeCollectedProbes(loadCollectedPolicyStateProbes);
   const ruleKeys = parsedRules.rules.map((rule) => rule.type);
 
   let existingComplianceRows: Array<typeof automationPolicyCompliance.$inferSelect> = [];
@@ -1555,12 +1943,16 @@ export async function evaluatePolicy(
     valueName: string;
     valueData: string | null;
     valueType: string | null;
+    valueTruncated?: boolean;
+    stateRowsCut?: boolean | null;
   }> = [];
   let configRows: Array<{
     deviceId: string;
     filePath: string;
     configKey: string;
     configValue: string | null;
+    valueTruncated?: boolean;
+    stateRowsCut?: boolean | null;
   }> = [];
 
   if (targetDeviceIds.length > 0) {
@@ -1606,25 +1998,9 @@ export async function evaluatePolicy(
         })
         .from(softwareInventory)
         .where(inArray(softwareInventory.deviceId, targetDeviceIds)),
-      db
-        .select({
-          deviceId: deviceRegistryState.deviceId,
-          registryPath: deviceRegistryState.registryPath,
-          valueName: deviceRegistryState.valueName,
-          valueData: deviceRegistryState.valueData,
-          valueType: deviceRegistryState.valueType,
-        })
-        .from(deviceRegistryState)
-        .where(inArray(deviceRegistryState.deviceId, targetDeviceIds)),
-      db
-        .select({
-          deviceId: deviceConfigState.deviceId,
-          filePath: deviceConfigState.filePath,
-          configKey: deviceConfigState.configKey,
-          configValue: deviceConfigState.configValue,
-        })
-        .from(deviceConfigState)
-        .where(inArray(deviceConfigState.deviceId, targetDeviceIds)),
+      // At most DEVICE_POLICY_STATE_ROW_LIMIT rows per device (newest first).
+      loadDeviceRegistryStateRows(targetDeviceIds),
+      loadDeviceConfigStateRows(targetDeviceIds),
     ]);
 
     existingComplianceRows = existingRows;
@@ -1644,6 +2020,8 @@ export async function evaluatePolicy(
   const softwareByDevice = buildSoftwareMap(softwareRows);
   const registryStateByDevice = buildRegistryStateMap(registryRows);
   const configStateByDevice = buildConfigStateMap(configRows);
+  const registryCutDevices = stateRowsCutDevices(registryRows);
+  const configCutDevices = stateRowsCutDevices(configRows);
 
   for (const device of targetDevices) {
     const existing = existingByDeviceId.get(device.id);
@@ -1653,9 +2031,12 @@ export async function evaluatePolicy(
       disks: disksByDevice.get(device.id) ?? [],
       registryState: registryStateByDevice.get(device.id) ?? [],
       configState: configStateByDevice.get(device.id) ?? [],
+      registryStateCut: registryCutDevices.has(device.id),
+      configStateCut: configCutDevices.has(device.id),
+      collectedProbes: readsCollectedState(parsedRules.rules) ? await collectedProbesForOrg(device.orgId) : undefined,
     });
     const checkedAt = new Date();
-    const status: EvaluationStatus = evaluation.passed ? 'compliant' : 'non_compliant';
+    const status: EvaluationStatus = statusOf(evaluation);
     const details = {
       evaluatedAt: checkedAt.toISOString(),
       rules: ruleKeys,
@@ -1695,12 +2076,39 @@ export async function evaluatePolicy(
       remediationRunId,
     });
 
-    const events = policyEventsFor(policy, device, status, existing?.status ?? null, remediationRunId, source, checkedAt);
+    if (observeOnly) {
+      continue;
+    }
+    const events = policyEventsFor(policy, device, status, existing?.status ?? null, remediationRunId, source, checkedAt,
+      probeCapNotAssessedRules(evaluation.details));
     if (deferredEvents) {
       deferredEvents.push(...events);
     } else {
       await publishPolicyEventsInOrder(events);
     }
+  }
+
+  const nonCompliantDevices = evaluationResults.filter((result) => result.status === 'non_compliant').length;
+  if (observeOnly && nonCompliantDevices > 0) {
+    // Same action string as the group gate, so one audit query finds every
+    // execution refused for a device-writable target field.
+    writeAuditEvent(requestLikeFromSnapshot({}), {
+      orgId: policy.orgId,
+      // A partner-wide policy (orgId NULL) audits to its partner; with no
+      // request auth to derive it from, the row would otherwise be platform-wide.
+      partnerId: policy.orgId ? undefined : (policy.partnerId ?? null),
+      action: 'policy_evaluation.execution_target_refused_agent_reported_fields',
+      resourceType: 'automation_policy',
+      resourceId: policy.id,
+      resourceName: policy.name,
+      result: 'success',
+      actorType: 'system',
+      details: {
+        refusedFields: ['tags'],
+        nonCompliantDevices,
+        suppressed: ['remediation', 'policy_events'],
+      },
+    });
   }
 
   await db
@@ -1718,7 +2126,7 @@ export async function evaluatePolicy(
     results: evaluationResults,
     summary: {
       compliant: evaluationResults.filter((result) => result.status === 'compliant').length,
-      non_compliant: evaluationResults.filter((result) => result.status === 'non_compliant').length,
+      non_compliant: nonCompliantDevices,
     },
     evaluatedAt: new Date().toISOString(),
     ...afterCommitOf(deferred, deferredEvents),
@@ -1744,6 +2152,21 @@ type EvaluateConfigPolicyComplianceOptions = {
   deferred?: DeferredRemediationEnqueues;
   /** Collects the policy.* events for the caller's `afterCommit` instead of publishing them (see `DeferredPolicyEvent`). */
   deferredEvents?: DeferredPolicyEvent[];
+  /**
+   * #10401 — when set, each rule set runs in its own savepoint: a rule set that
+   * throws rolls back alone, is reported here, and the device's other rule
+   * sets still commit. Without it a rule-set error propagates to the caller.
+   */
+  onRuleSetError?: (
+    complianceRule: typeof configPolicyComplianceRules.$inferSelect,
+    error: unknown,
+  ) => void;
+  /**
+   * #12130 — the probes the device's org is sent. The scan passes one loader
+   * for all its devices so each org's list is read once; defaults to a fresh
+   * read.
+   */
+  collectedProbesForOrg?: (orgId: string) => Promise<CollectedPolicyStateProbes>;
 };
 
 export function __isComplianceCheckDue(
@@ -1773,18 +2196,18 @@ export function __isComplianceCheckDue(
  * Parses the `rules` JSONB field (same structure as automationPolicies.rules)
  * and delegates to the existing rule evaluators.
  *
- * Returns a compliance status of 'compliant', 'non_compliant', or 'error'.
+ * Returns a compliance status of 'compliant', 'non_compliant', 'pending' (a
+ * rule's value is not collected, #12130) or 'error'.
  */
 export function evaluateConfigPolicyComplianceRule(
   complianceRule: typeof configPolicyComplianceRules.$inferSelect,
   _deviceId: string,
   context: DeviceEvaluationContext
-): { status: 'compliant' | 'non_compliant' | 'error'; details: RuleEvaluationDetail[] } {
+): { status: EvaluationStatus; details: RuleEvaluationDetail[] } {
   try {
     const parsedRules = parsePolicyRules(complianceRule.rules);
     const evaluation = evaluateDeviceRules(parsedRules, context);
-    const status: 'compliant' | 'non_compliant' = evaluation.passed ? 'compliant' : 'non_compliant';
-    return { status, details: evaluation.details };
+    return { status: statusOf(evaluation), details: evaluation.details };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown evaluation error';
     return {
@@ -1878,25 +2301,9 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
       })
       .from(softwareInventory)
       .where(eq(softwareInventory.deviceId, deviceId)),
-    db
-      .select({
-        deviceId: deviceRegistryState.deviceId,
-        registryPath: deviceRegistryState.registryPath,
-        valueName: deviceRegistryState.valueName,
-        valueData: deviceRegistryState.valueData,
-        valueType: deviceRegistryState.valueType,
-      })
-      .from(deviceRegistryState)
-      .where(eq(deviceRegistryState.deviceId, deviceId)),
-    db
-      .select({
-        deviceId: deviceConfigState.deviceId,
-        filePath: deviceConfigState.filePath,
-        configKey: deviceConfigState.configKey,
-        configValue: deviceConfigState.configValue,
-      })
-      .from(deviceConfigState)
-      .where(eq(deviceConfigState.deviceId, deviceId)),
+    // At most DEVICE_POLICY_STATE_ROW_LIMIT rows (newest first).
+    loadDeviceRegistryStateRows([deviceId]),
+    loadDeviceConfigStateRows([deviceId]),
   ]);
 
   const softwareRows = [...installedSoftwareRows, ...inventoryRows];
@@ -1915,11 +2322,23 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
     disks: buildDiskMap(diskRows).get(deviceId) ?? [],
     registryState: buildRegistryStateMap(registryStateRows).get(deviceId) ?? [],
     configState: buildConfigStateMap(configStateRows).get(deviceId) ?? [],
+    registryStateCut: stateRowsCutDevices(registryStateRows).has(deviceId),
+    configStateCut: stateRowsCutDevices(configStateRows).has(deviceId),
+    collectedProbes: complianceRules.some((rule) => readsCollectedState(parsePolicyRules(rule.rules).rules))
+      ? await (options.collectedProbesForOrg ?? loadCollectedPolicyStateProbes)(device.orgId)
+      : undefined,
   };
 
   const results: ConfigPolicyEvaluationResult[] = [];
 
-  for (const complianceRule of complianceRules) {
+  // One rule set: its upsert, its remediation and its policy.* events. A
+  // closure rather than a helper so the remediation reader stays inside this
+  // entry point (retiredSourceReaders.contract.test.ts).
+  const evaluateRuleSet = async (
+    complianceRule: (typeof complianceRules)[number],
+    deferred: DeferredRemediationEnqueues | undefined,
+    deferredEvents: DeferredPolicyEvent[] | undefined,
+  ): Promise<ConfigPolicyEvaluationResult> => {
     const { status, details: ruleDetails } = evaluateConfigPolicyComplianceRule(
       complianceRule,
       deviceId,
@@ -1953,28 +2372,13 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
     // Trigger remediation if enforcement is 'enforce'
     let remediationTriggered = false;
     if (status === 'non_compliant' && complianceRule.enforcementLevel === 'enforce') {
-      // Check per-rule remediation for individually failed rules (from rules JSONB)
-      // ruleDetails indices correspond to valid rules (parsePolicyRules skips invalid ones),
-      // so we track a separate detailIdx that only advances for valid rules.
-      const rulesArray = Array.isArray(complianceRule.rules) ? complianceRule.rules as Record<string, unknown>[] : [];
-      let detailIdx = 0;
-      for (let i = 0; i < rulesArray.length; i++) {
-        const r = rulesArray[i];
-        // Skip rules that parsePolicyRules would filter out (null, non-object, no type)
-        if (!r || typeof r !== 'object') continue;
-        const ruleType = typeof r.type === 'string' ? r.type : typeof r.name === 'string' ? r.name : null;
-        if (!ruleType?.trim()) continue;
-
-        const rem = r.remediation as Record<string, unknown> | undefined;
-        // Only remediate rules that actually failed evaluation and have remediation configured
-        const detail = ruleDetails[detailIdx++];
-        if (!rem || rem.type === 'none') continue;
-        if (!detail || detail.passed) continue;
-
+      // Per-rule remediation, only for rules that actually FAILED: a rule that
+      // was not assessed (#12130) never remediates a value nobody read.
+      for (const rem of __failedRuleRemediations(complianceRule.rules, ruleDetails)) {
         if (rem.type === 'script' && typeof rem.scriptId === 'string') {
           // Bridge: pass scriptId via legacy field until triggerConfigPolicyRemediation is refactored
           const tempRule = { ...complianceRule, remediationScriptId: rem.scriptId };
-          const triggered = await triggerConfigPolicyRemediation(tempRule, targetDevice, options.deferred);
+          const triggered = await triggerConfigPolicyRemediation(tempRule, targetDevice, deferred);
           if (triggered) remediationTriggered = true;
         } else if (rem.type === 'software_deploy' && typeof rem.catalogId === 'string') {
           console.warn(`[ConfigPolicyCompliance] Software deploy remediation for rule="${complianceRule.name}" catalogId=${rem.catalogId} on device=${targetDevice.id} — not yet implemented`);
@@ -1983,18 +2387,9 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
 
       // Fallback: check legacy remediationScriptId on the rule set
       if (!remediationTriggered && complianceRule.remediationScriptId) {
-        remediationTriggered = await triggerConfigPolicyRemediation(complianceRule, targetDevice, options.deferred);
+        remediationTriggered = await triggerConfigPolicyRemediation(complianceRule, targetDevice, deferred);
       }
     }
-
-    results.push({
-      deviceId,
-      complianceRuleId: complianceRule.id,
-      complianceRuleName: complianceRule.name,
-      status,
-      enforcementLevel: complianceRule.enforcementLevel,
-      remediationTriggered,
-    });
 
     const eventPayload = {
       configPolicyComplianceRuleId: complianceRule.id,
@@ -2009,17 +2404,71 @@ export async function evaluateDeviceComplianceFromConfigPolicy(
     const source = 'config-policy-compliance';
     const events: DeferredPolicyEvent[] = [
       { type: 'policy.evaluated', orgId: deviceOrgId, payload: eventPayload, source },
-      {
+    ];
+    // #12130: a rule set that could not be assessed is neither a violation nor
+    // a recovery, so it publishes only that it was evaluated.
+    if (status !== 'pending') {
+      events.push({
         type: status === 'non_compliant' ? 'policy.violation' : 'policy.compliant',
         orgId: deviceOrgId,
         payload: eventPayload,
         source,
-      },
-    ];
-    if (options.deferredEvents) {
-      options.deferredEvents.push(...events);
+      });
+    }
+    const notAssessedRules = probeCapNotAssessedRules(ruleDetails);
+    if (notAssessedRules > 0) {
+      events.push({
+        type: 'policy.not_assessed',
+        orgId: deviceOrgId,
+        payload: notAssessedPayload(eventPayload, notAssessedRules),
+        source,
+      });
+    }
+    if (deferredEvents) {
+      deferredEvents.push(...events);
     } else {
       await publishPolicyEventsInOrder(events);
+    }
+
+    return {
+      deviceId,
+      complianceRuleId: complianceRule.id,
+      complianceRuleName: complianceRule.name,
+      status,
+      enforcementLevel: complianceRule.enforcementLevel,
+      remediationTriggered,
+    };
+  };
+
+  const { onRuleSetError } = options;
+  for (const complianceRule of complianceRules) {
+    if (!onRuleSetError) {
+      results.push(await evaluateRuleSet(complianceRule, options.deferred, options.deferredEvents));
+      continue;
+    }
+
+    // #10401 — isolated: the rule set runs in its own savepoint and keeps its
+    // remediation runs and events in its own buffers until the savepoint is
+    // released, so a rule set that fails rolls back alone and hands on nothing.
+    const ruleDeferred: DeferredRemediationEnqueues = [];
+    const ruleEvents: DeferredPolicyEvent[] = [];
+    let result: ConfigPolicyEvaluationResult;
+    try {
+      result = await inSavepoint(() => evaluateRuleSet(complianceRule, ruleDeferred, ruleEvents));
+    } catch (error) {
+      onRuleSetError(complianceRule, error);
+      continue;
+    }
+    results.push(result);
+    if (options.deferred) {
+      options.deferred.push(...ruleDeferred);
+    } else {
+      for (const run of ruleDeferred) await enqueueRemediationRun(run.runId, run.deviceId);
+    }
+    if (options.deferredEvents) {
+      options.deferredEvents.push(...ruleEvents);
+    } else {
+      await publishPolicyEventsInOrder(ruleEvents);
     }
   }
 
@@ -2052,8 +2501,8 @@ async function triggerConfigPolicyRemediation(
 
   // Find an automation that uses the remediation script — the device org's
   // own automations plus its partner's partner-wide ones (#2133). No `auth`
-  // argument: this path is only reachable from scanAndEvaluateConfigPolicyCompliance
-  // on the background worker, which is genuinely system-scoped. If a request
+  // argument: this path is only reachable from the background compliance scan
+  // (evaluateDueComplianceDevices), which is genuinely system-scoped. If a request
   // route ever calls it, thread the caller's auth through (#4952).
   const deviceOrgAutomationCondition = await automationOwnershipConditionForOrg(deviceRow.orgId);
   const candidates = await db
@@ -2106,6 +2555,9 @@ async function triggerConfigPolicyRemediation(
 
   if (!automation || !automation.enabled || isManagedAutomation(automation)) return false;
 
+  // Same tenant rule as triggerRemediationAutomation.
+  if (!(await deviceTenantAcceptsAutomationWork(device.id))) return false;
+
   const [run] = await db
     .insert(automationRuns)
     .values({
@@ -2117,6 +2569,8 @@ async function triggerConfigPolicyRemediation(
       devicesTargeted: 1,
       devicesSucceeded: 0,
       devicesFailed: 0,
+      targetDeviceIds: [device.id],
+      targetDeviceIncarnations: targetDeviceIncarnationsSql([device.id]),
       logs: [
         {
           timestamp: new Date().toISOString(),
@@ -2157,7 +2611,11 @@ async function triggerConfigPolicyRemediation(
  */
 async function resolveDevicesForAssignmentTarget(
   level: string,
-  targetId: string
+  targetId: string,
+  // The policy's owner, so a refused group's audit row lands where it can read it.
+  owner: { orgId: string | null; partnerId: string | null },
+  // Shared by every due check of one scan, so each group's member check runs once.
+  scan: ExecutionTargetScan = createExecutionTargetScan(),
 ): Promise<string[]> {
   switch (level) {
     case 'device': {
@@ -2165,22 +2623,18 @@ async function resolveDevicesForAssignmentTarget(
     }
     case 'device_group': {
       // Field-provenance tiering — this resolver feeds
-      // `scanAndEvaluateConfigPolicyCompliance`, which triggers the same
+      // the compliance scan (`planConfigPolicyComplianceScan`), which triggers the same
       // remediation-automation dispatch on a non-compliant match. Gate
       // before resolving membership, same as the auto-remediation policy
       // groupIds branch above and the sibling execution paths elsewhere.
-      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([targetId]);
+      // The shared execution member reader judges the group and reads its
+      // members in one call (#13824); remediation grants a capability, so it
+      // runs on the devices the reader returns for the group.
+      const { groups, refusedGroups } = await readExecutionGroupMembers([targetId], { scan });
       if (refusedGroups.length > 0) {
-        auditRefusedExecutionGroups(null, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups);
+        auditRefusedExecutionGroups(owner.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: owner.partnerId });
       }
-      if (allowedGroupIds.length === 0) {
-        return [];
-      }
-      const rows = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .where(eq(deviceGroupMemberships.groupId, targetId));
-      return rows.map((r) => r.deviceId);
+      return groups.flatMap((group) => group.deviceIds);
     }
     // Every fan-out below excludes ephemeral Quick Support devices — they live in
     // the partner's hidden 'quick_support' org and must never receive assignments.
@@ -2220,38 +2674,57 @@ async function resolveDevicesForAssignmentTarget(
   }
 }
 
-/**
- * Background worker function: scans all due config-policy compliance checks
- * and evaluates them for their target devices.
- *
- * `deferEnqueue` is for a caller that holds the transaction open after this
- * returns (policyEvaluationWorker). It defers everything that another
- * connection reads: the remediation enqueues (#7347, see
- * `EvaluatePolicyOptions.deferEnqueue`) and the policy.* events
- * (`DeferredPolicyEvent`). The result's `afterCommit` sends them, and the
- * caller runs it once the transaction has committed.
- */
-export async function scanAndEvaluateConfigPolicyCompliance(
-  options: { deferEnqueue?: boolean } = {}
-): Promise<{
+/** What the compliance scan found due: one entry per device, in the order found. */
+type ConfigPolicyComplianceScanPlan = {
+  /** Due (check × assignment) rows the scan read; 0 when nothing is configured to check. */
   rulesScanned: number;
-  devicesEvaluated: number;
+  /** The clock every due decision of this scan is made against. */
+  nowMs: number;
+  /** Device → its due rule sets (compliance rule id → the keys of its stored row). */
+  dueChecksByDeviceId: Map<string, Map<string, PlannedComplianceCheck>>;
+};
+
+/** A due rule set, with what its re-check needs (`claimDueComplianceDevices`). */
+type PlannedComplianceCheck = {
+  featureLinkId: string;
+  name: string;
+  checkIntervalMinutes: number;
+};
+
+/** Failures and results gathered while evaluating devices. */
+type ComplianceScanTally = {
   results: ConfigPolicyEvaluationResult[];
-} & RemediationAfterCommit> {
-  const deferred: DeferredRemediationEnqueues | undefined = options.deferEnqueue ? [] : undefined;
-  const deferredEvents: DeferredPolicyEvent[] | undefined = options.deferEnqueue ? [] : undefined;
+  failures: unknown[];
+  devicesFailed: number;
+  ruleSetsFailed: number;
+};
+
+function emptyComplianceScanTally(): ComplianceScanTally {
+  return { results: [], failures: [], devicesFailed: 0, ruleSetsFailed: 0 };
+}
+
+/**
+ * Reads which (device, rule set) pairs are due: every active check's target
+ * devices whose stored row is older than the rule set's interval, or missing.
+ * Reads only; runs in whatever context the caller holds.
+ */
+async function planConfigPolicyComplianceScan(): Promise<ConfigPolicyComplianceScanPlan> {
+  const dueChecksByDeviceId = new Map<string, Map<string, PlannedComplianceCheck>>();
   const dueChecks = await scanDueComplianceChecks();
+  // Read once the due checks are in, so a check that came due while that
+  // query ran is due in this scan. Every batch's re-check reuses it.
+  const nowMs = Date.now();
   if (dueChecks.length === 0) {
-    return { rulesScanned: 0, devicesEvaluated: 0, results: [] };
+    return { rulesScanned: 0, nowMs, dueChecksByDeviceId };
   }
 
-  const nowMs = Date.now();
-  const dueRuleIdsByDeviceId = new Map<string, Set<string>>();
-
+  const scan = createExecutionTargetScan();
   for (const check of dueChecks) {
     const deviceIds = await resolveDevicesForAssignmentTarget(
       check.assignmentLevel,
-      check.assignmentTargetId
+      check.assignmentTargetId,
+      { orgId: check.policyOrgId, partnerId: check.policyPartnerId },
+      scan,
     );
     if (deviceIds.length === 0) {
       continue;
@@ -2287,31 +2760,387 @@ export async function scanAndEvaluateConfigPolicyCompliance(
         continue;
       }
 
-      const dueRuleIds = dueRuleIdsByDeviceId.get(deviceId) ?? new Set<string>();
-      dueRuleIds.add(check.complianceRule.id);
-      dueRuleIdsByDeviceId.set(deviceId, dueRuleIds);
+      const deviceChecks = dueChecksByDeviceId.get(deviceId) ?? new Map<string, PlannedComplianceCheck>();
+      deviceChecks.set(check.complianceRule.id, {
+        featureLinkId: check.complianceRule.featureLinkId,
+        name: check.complianceRule.name,
+        checkIntervalMinutes: check.complianceRule.checkIntervalMinutes,
+      });
+      dueChecksByDeviceId.set(deviceId, deviceChecks);
     }
   }
 
-  const allDeviceIds = Array.from(dueRuleIdsByDeviceId.keys());
-  const allResults: ConfigPolicyEvaluationResult[] = [];
+  return { rulesScanned: dueChecks.length, nowMs, dueChecksByDeviceId };
+}
 
-  for (const deviceId of allDeviceIds) {
+/**
+ * Evaluates each device's due rule sets, in order, in the caller's context.
+ *
+ * #10401 — a statement error in one evaluation aborts the transaction it runs
+ * in, and postgres.js re-throws it at COMMIT even though a catch swallowed it:
+ * nothing the transaction wrote persists and no policy.* event goes out. Each
+ * device runs in its own savepoint, and each of its rule sets in a savepoint
+ * nested inside that one (`onRuleSetError`). A failed rule set rolls back alone
+ * and the device's other rule sets commit; a failure outside any rule set
+ * (loading the device or its telemetry) rolls back the device alone. Each level
+ * keeps its remediation runs and events in its own buffers until its savepoint
+ * is released, so a failure hands on nothing. The device buffers exist even
+ * without `deferred`: a later rule set's failure can still roll back the
+ * device, so nothing goes out before the device's savepoint is released.
+ *
+ * With `deferred` + `deferredEvents` the surviving runs and events are added
+ * to them for the caller to hand on after its commit; without, each device's
+ * go out as soon as its savepoint is released.
+ */
+async function evaluateDueComplianceDevices(
+  dueRuleIdsByDeviceId: ReadonlyMap<string, readonly string[]>,
+  tally: ComplianceScanTally,
+  collectedProbesForOrg: (orgId: string) => Promise<CollectedPolicyStateProbes>,
+  deferred: DeferredRemediationEnqueues | undefined,
+  deferredEvents: DeferredPolicyEvent[] | undefined,
+): Promise<void> {
+  for (const [deviceId, dueRuleIds] of dueRuleIdsByDeviceId) {
+    const deviceDeferred: DeferredRemediationEnqueues = [];
+    const deviceEvents: DeferredPolicyEvent[] = [];
+    let deviceRuleSetFailures = 0;
+    let handOnNow: (() => Promise<void>) | undefined;
     try {
-      const dueRuleIds = Array.from(dueRuleIdsByDeviceId.get(deviceId) ?? []);
-      const deviceResults = await evaluateDeviceComplianceFromConfigPolicy(deviceId, { ruleIds: dueRuleIds, deferred, deferredEvents });
-      allResults.push(...deviceResults);
+      const deviceResults = await inSavepoint(() => evaluateDeviceComplianceFromConfigPolicy(
+        deviceId,
+        {
+          ruleIds: [...dueRuleIds],
+          deferred: deviceDeferred,
+          deferredEvents: deviceEvents,
+          collectedProbesForOrg,
+          onRuleSetError: (complianceRule, error) => {
+            deviceRuleSetFailures++;
+            tally.failures.push(error);
+            console.error(
+              `[ConfigPolicyCompliance] Failed to evaluate rule set ${complianceRule.id} on device ${deviceId}:`,
+              error,
+            );
+            reportScanFailure(error, 'rule_set');
+          },
+        },
+      ));
+      tally.results.push(...deviceResults);
+      if (deferred && deferredEvents) {
+        deferred.push(...deviceDeferred);
+        deferredEvents.push(...deviceEvents);
+      } else {
+        handOnNow = policyEvaluationAfterCommit(deviceDeferred, deviceEvents);
+      }
+      tally.ruleSetsFailed += deviceRuleSetFailures;
+      // Every rule set it attempted failed: nothing about this device moved.
+      if (deviceRuleSetFailures > 0 && deviceResults.length === 0) tally.devicesFailed++;
     } catch (error) {
+      // The device's savepoint rolled back, rule sets that succeeded inside it
+      // included; any rule-set failures it recorded are still failures.
+      tally.ruleSetsFailed += deviceRuleSetFailures;
+      tally.devicesFailed++;
+      tally.failures.push(error);
       console.error(`[ConfigPolicyCompliance] Failed to evaluate device ${deviceId}:`, error);
+      reportScanFailure(error, 'device');
     }
+    // Without `deferred`: the device's savepoint has been released, so its
+    // runs and events go out now. Outside the try, and it never rejects, so a
+    // failed enqueue cannot mark a device whose writes stand as failed.
+    if (handOnNow) await handOnNow();
   }
+}
+
+/**
+ * Logs a summary when anything failed, and throws only when every attempted
+ * device failed (skipped devices are not attempted). Every evaluation failing
+ * is not one bad device or rule set: it is a fault the whole scan shares
+ * (schema drift, a broken query). Fail the job instead of finishing an empty
+ * scan that looks healthy. A device counts as failed when it threw outright,
+ * every rule set it attempted failed, or its batch failed.
+ */
+function throwIfEveryComplianceEvaluationFailed(tally: ComplianceScanTally, devicesAttempted: number): void {
+  if (tally.failures.length === 0) return;
+  console.error(
+    `[ConfigPolicyCompliance] ${tally.devicesFailed} of ${devicesAttempted} device(s) and ${tally.ruleSetsFailed} rule set(s) failed this scan`,
+  );
+  if (devicesAttempted > 0 && tally.devicesFailed === devicesAttempted) {
+    throw new AggregateError(
+      tally.failures,
+      `[ConfigPolicyCompliance] every compliance evaluation failed (${tally.devicesFailed} device(s), ${tally.ruleSetsFailed} rule set(s))`,
+    );
+  }
+}
+
+function dueRuleIdsOf(plan: ConfigPolicyComplianceScanPlan): Map<string, string[]> {
+  return new Map([...plan.dueChecksByDeviceId].map(([deviceId, checks]) => [deviceId, [...checks.keys()]]));
+}
+
+/**
+ * Scans all due config-policy compliance checks and evaluates them for their
+ * target devices, all in the caller's context. The scheduled scan does not use
+ * this: it runs `scanAndEvaluateConfigPolicyComplianceInBatches`, which does
+ * not hold one transaction for the whole due fleet (#13957). Do not run this
+ * over a whole fleet in one transaction from a worker; that is the shape
+ * #13957 removed.
+ *
+ * `deferEnqueue` is for a caller that holds the transaction open after this
+ * returns. It defers everything that another connection reads: the
+ * remediation enqueues (#7347, see `EvaluatePolicyOptions.deferEnqueue`) and
+ * the policy.* events (`DeferredPolicyEvent`). The result's `afterCommit`
+ * sends them, and the caller runs it once the transaction has committed.
+ */
+export async function scanAndEvaluateConfigPolicyCompliance(
+  options: { deferEnqueue?: boolean } = {}
+): Promise<{
+  rulesScanned: number;
+  /** Devices the scan attempted, including any in `devicesFailed`. */
+  devicesEvaluated: number;
+  /**
+   * Devices that produced no result because of a failure: the device's own
+   * evaluation threw and rolled back, or every rule set it attempted failed
+   * (#10401).
+   */
+  devicesFailed: number;
+  /** Rule sets whose evaluation failed and rolled back alone (#10401). */
+  ruleSetsFailed: number;
+  results: ConfigPolicyEvaluationResult[];
+} & RemediationAfterCommit> {
+  const deferred: DeferredRemediationEnqueues | undefined = options.deferEnqueue ? [] : undefined;
+  const deferredEvents: DeferredPolicyEvent[] | undefined = options.deferEnqueue ? [] : undefined;
+  const plan = await planConfigPolicyComplianceScan();
+  if (plan.rulesScanned === 0) {
+    return { rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0, results: [] };
+  }
+
+  const tally = emptyComplianceScanTally();
+  // #12130: each device org's collected probes, read once for the whole scan.
+  const collectedProbesForOrg = memoizeCollectedProbes(loadCollectedPolicyStateProbes);
+  await evaluateDueComplianceDevices(dueRuleIdsOf(plan), tally, collectedProbesForOrg, deferred, deferredEvents);
+  throwIfEveryComplianceEvaluationFailed(tally, plan.dueChecksByDeviceId.size);
 
   return {
-    rulesScanned: dueChecks.length,
-    devicesEvaluated: allDeviceIds.length,
-    results: allResults,
+    rulesScanned: plan.rulesScanned,
+    devicesEvaluated: plan.dueChecksByDeviceId.size,
+    devicesFailed: tally.devicesFailed,
+    ruleSetsFailed: tally.ruleSetsFailed,
+    results: tally.results,
     ...afterCommitOf(deferred, deferredEvents),
   };
+}
+
+/**
+ * Devices the scheduled compliance scan evaluates per transaction (#13957).
+ * The scan used to evaluate the whole due fleet in one transaction, so the
+ * time it held a pooled connection, and every row lock it took, grew with the
+ * fleet. A batch bounds that by this many devices, and keeps the transaction
+ * count low: one to read the due set plus one per this many due devices.
+ */
+export const CONFIG_COMPLIANCE_SCAN_BATCH_SIZE = 25;
+
+/** Namespace of the per-device advisory lock a compliance batch holds while it evaluates. */
+const COMPLIANCE_SCAN_DEVICE_LOCK = 'config-policy-compliance-scan:';
+
+/**
+ * Takes the batch's devices for this scan and re-reads what is still due.
+ * Runs inside the batch's transaction.
+ *
+ * Each device is claimed with a transaction-scoped advisory try-lock, so two
+ * scans that overlap (a run longer than the schedule interval, or a second API
+ * instance) never evaluate one device at the same time; a device another scan
+ * holds is left to it. The due set was read before earlier batches ran, so
+ * each claimed device's rows are re-read: a rule set another scan has checked
+ * since then is no longer due and is not evaluated again. Due is judged
+ * against the plan's clock, so with nothing written in between the answer is
+ * the plan's own.
+ *
+ * Returns the claimed devices that still have a due rule set, in plan order.
+ */
+async function claimDueComplianceDevices(
+  deviceIds: string[],
+  plan: ConfigPolicyComplianceScanPlan,
+): Promise<Map<string, string[]>> {
+  const lockRows = await db.execute<{ device_id: string; locked: boolean }>(sql`
+    SELECT d.id::text AS device_id,
+           pg_try_advisory_xact_lock(hashtextextended(${COMPLIANCE_SCAN_DEVICE_LOCK}::text || d.id::text, 0)) AS locked
+      FROM unnest(${sql.param(deviceIds)}::uuid[]) AS d(id)
+  `);
+  const claimed = new Set(Array.from(lockRows).filter((row) => row.locked).map((row) => row.device_id));
+  const due = new Map<string, string[]>();
+  if (claimed.size === 0) return due;
+
+  const claimedIds = deviceIds.filter((id) => claimed.has(id));
+  const featureLinkIds = new Set<string>();
+  for (const id of claimedIds) {
+    for (const check of plan.dueChecksByDeviceId.get(id)?.values() ?? []) featureLinkIds.add(check.featureLinkId);
+  }
+  const rows = await db
+    .select({
+      deviceId: automationPolicyCompliance.deviceId,
+      configPolicyId: automationPolicyCompliance.configPolicyId,
+      configItemName: automationPolicyCompliance.configItemName,
+      lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
+    })
+    .from(automationPolicyCompliance)
+    .where(
+      and(
+        isNull(automationPolicyCompliance.policyId),
+        inArray(automationPolicyCompliance.deviceId, claimedIds),
+        inArray(automationPolicyCompliance.configPolicyId, [...featureLinkIds]),
+      )
+    );
+  const lastCheckedAt = new Map<string, Date | null>();
+  for (const row of rows) {
+    lastCheckedAt.set(`${row.deviceId}\u0000${row.configPolicyId}\u0000${row.configItemName}`, row.lastCheckedAt ?? null);
+  }
+
+  for (const deviceId of claimedIds) {
+    const ruleIds: string[] = [];
+    for (const [ruleId, check] of plan.dueChecksByDeviceId.get(deviceId) ?? []) {
+      const stored = lastCheckedAt.get(`${deviceId}\u0000${check.featureLinkId}\u0000${check.name}`);
+      if (__isComplianceCheckDue(stored, check.checkIntervalMinutes, plan.nowMs)) ruleIds.push(ruleId);
+    }
+    if (ruleIds.length > 0) due.set(deviceId, ruleIds);
+  }
+  return due;
+}
+
+/**
+ * The scheduled compliance scan (#13957). Reads the due set in one short
+ * system transaction, then evaluates the due devices in batches of
+ * `batchSize`, each batch in its own system transaction. Once a batch has
+ * committed, its remediation runs are enqueued and its policy.* events
+ * published (#7347: the execute-run worker and the policy-alert-bridge read
+ * the committed rows on their own connections), and only then does the next
+ * batch begin. No transaction grows with the fleet: the longest holds one
+ * batch.
+ *
+ * Inside a batch, devices and rule sets keep their own savepoints (#10401). A
+ * batch whose transaction fails (a failed COMMIT, a lost connection) rolls back
+ * alone: its devices count as failed, the failure is logged and reported, it
+ * hands nothing on, and the batches after it still run. Only every device
+ * failing fails the scan.
+ *
+ * Every due device is attempted exactly once per run, except a device that
+ * another scan holds or has already re-checked since this one read the due set
+ * (`claimDueComplianceDevices`): that one is skipped and counted in
+ * `devicesSkipped`, because the other scan evaluates it. A device that becomes
+ * due after the read waits for the next run, as before.
+ *
+ * Must run with no database context held: inside one, each batch would join
+ * that transaction and hand its work on before it commits.
+ */
+export async function scanAndEvaluateConfigPolicyComplianceInBatches(
+  options: { batchSize?: number } = {}
+): Promise<{
+  rulesScanned: number;
+  /** Devices the scan attempted, including any in `devicesFailed`. */
+  devicesEvaluated: number;
+  /** Devices that produced no result: their evaluation, every rule set, or their batch failed. */
+  devicesFailed: number;
+  /** Rule sets whose evaluation failed and rolled back alone (#10401). */
+  ruleSetsFailed: number;
+  /** Due devices left to another scan that holds or has already re-checked them. */
+  devicesSkipped: number;
+  results: ConfigPolicyEvaluationResult[];
+}> {
+  if (hasDbAccessContext()) {
+    throw new Error(
+      '[ConfigPolicyCompliance] scanAndEvaluateConfigPolicyComplianceInBatches must run with no database context held: '
+      + 'each batch commits its own transaction before handing on its remediation runs and events',
+    );
+  }
+  const requested = options.batchSize ?? CONFIG_COMPLIANCE_SCAN_BATCH_SIZE;
+  const batchSize = Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : CONFIG_COMPLIANCE_SCAN_BATCH_SIZE;
+
+  const plan = await withSystemDbAccessContext(planConfigPolicyComplianceScan, 'config-policy-compliance-scan:plan');
+  const deviceIds = [...plan.dueChecksByDeviceId.keys()];
+  const tally = emptyComplianceScanTally();
+  // #12130: each device org's collected probes, read once for the whole scan.
+  const collectedProbesForOrg = memoizeCollectedProbes(loadCollectedPolicyStateProbes);
+  let devicesEvaluated = 0;
+  let devicesSkipped = 0;
+
+  for (let start = 0; start < deviceIds.length; start += batchSize) {
+    const batch = deviceIds.slice(start, start + batchSize);
+    const batchTally = emptyComplianceScanTally();
+    const deferred: DeferredRemediationEnqueues = [];
+    const deferredEvents: DeferredPolicyEvent[] = [];
+    // Set once the batch has claimed its devices; a failure before then counts the whole batch.
+    const progress: { claimed: number | null } = { claimed: null };
+    try {
+      await withSystemDbAccessContext(async () => {
+        const due = await claimDueComplianceDevices(batch, plan);
+        progress.claimed = due.size;
+        await evaluateDueComplianceDevices(due, batchTally, collectedProbesForOrg, deferred, deferredEvents);
+      }, 'config-policy-compliance-scan:batch');
+    } catch (error) {
+      const attempted = progress.claimed ?? batch.length;
+      devicesEvaluated += attempted;
+      devicesSkipped += batch.length - attempted;
+      tally.devicesFailed += attempted;
+      tally.ruleSetsFailed += batchTally.ruleSetsFailed;
+      tally.failures.push(...batchTally.failures, error);
+      // A failed COMMIT normally means the batch rolled back. If the connection
+      // was lost mid-COMMIT the outcome is unknown; either way nothing of the
+      // batch is handed on, as with the one-transaction scan before #13957.
+      console.error(
+        `[ConfigPolicyCompliance] A batch of ${attempted} device(s) failed; none of its results were handed on:`,
+        error,
+      );
+      reportScanFailure(error, progress.claimed === null ? 'claim' : 'batch');
+      continue;
+    }
+
+    const claimed = progress.claimed ?? 0;
+    devicesEvaluated += claimed;
+    devicesSkipped += batch.length - claimed;
+    tally.results.push(...batchTally.results);
+    tally.failures.push(...batchTally.failures);
+    tally.devicesFailed += batchTally.devicesFailed;
+    tally.ruleSetsFailed += batchTally.ruleSetsFailed;
+    // Committed: hand the batch on before the next one begins. Never rejects.
+    const handOn = policyEvaluationAfterCommit(deferred, deferredEvents);
+    if (handOn) await handOn();
+  }
+
+  if (devicesSkipped > 0) {
+    // Expected while scans overlap. A device skipped on every run means another
+    // scan keeps holding its lock.
+    console.warn(
+      `[ConfigPolicyCompliance] ${devicesSkipped} due device(s) skipped this scan: another scan held or had already re-checked them`,
+    );
+  }
+
+  throwIfEveryComplianceEvaluationFailed(tally, devicesEvaluated);
+
+  return {
+    rulesScanned: plan.rulesScanned,
+    devicesEvaluated,
+    devicesFailed: tally.devicesFailed,
+    ruleSetsFailed: tally.ruleSetsFailed,
+    devicesSkipped,
+    results: tally.results,
+  };
+}
+
+/**
+ * A failed evaluation is retried on every scan, so its Sentry events group
+ * under a bounded fingerprint (SQLSTATE, never an id) rather than one per
+ * device or rule set. `stage` is a tag, not part of the fingerprint.
+ */
+function reportScanFailure(error: unknown, stage: 'device' | 'rule_set' | 'batch' | 'claim'): void {
+  captureException(error, undefined, { job: 'config-policy-compliance-scan', stage }, {
+    fingerprint: ['config-policy-compliance-device', pgErrorCode(error) ?? 'unknown'],
+  });
+}
+
+/**
+ * Runs `fn` in a driver-owned savepoint when a transaction is open (the
+ * compliance scan nests one per device and one per rule set inside it). With
+ * no DB context each statement autocommits on its own, so a failure cannot
+ * reach any other evaluation and there is nothing to isolate.
+ */
+function inSavepoint<T>(fn: () => Promise<T>): Promise<T> {
+  return hasDbAccessContext() ? withDbTransaction(fn) : fn();
 }
 
 /** `{ afterCommit }` for an evaluation run under `deferEnqueue`, or `{}`. */

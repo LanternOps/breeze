@@ -11,7 +11,12 @@ import {
   bigint,
   index,
   uniqueIndex,
+  unique,
+  check,
+  foreignKey,
+  primaryKey,
   customType,
+  type PgTableExtraConfig,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
@@ -82,6 +87,7 @@ export const backupStatusEnum = pgEnum('backup_status', [
   // failures under the #3000 partial threshold. `completed` means every file
   // was read. Added by 2026-11-02-100900-backup-status-completed-with-errors.sql.
   'completed_with_errors',
+  'checkpointed',
 ]);
 
 /**
@@ -125,6 +131,9 @@ export const RESTORABLE_BACKUP_JOB_STATUSES = ['completed', 'completed_with_erro
  * render them as degraded, never green.
  */
 export const DEGRADED_BACKUP_JOB_STATUSES = ['completed_with_errors', 'partial'] as const;
+
+// A terminal slice. Its snapshot needs separate promotion and indexing.
+export const SEED_CHECKPOINT_JOB_STATUSES = ['checkpointed'] as const;
 
 /**
  * Marker the stale-backup-job reaper (jobs/staleCommandReaper.ts) stamps into a
@@ -196,6 +205,9 @@ export const backupConfigs = pgTable(
     orgDefaultUq: uniqueIndex('backup_configs_org_default_uq')
       .on(table.orgId)
       .where(sql`is_default`),
+    // #11736: target of backup_tree_checkpoints_config_org_fk, so a checkpoint
+    // can only name a config of its own org.
+    idOrgUq: unique('backup_configs_id_org_uq').on(table.id, table.orgId),
   })
 );
 
@@ -288,6 +300,11 @@ export const backupJobs = pgTable(
     // dispatch doesn't depend on the (mutable) settings row. NULL = legacy
     // job; dispatch falls back to reading the feature link's settings.
     backupMode: backupModeEnum('backup_mode'),
+    seedSeriesId: uuid('seed_series_id'),
+    seedOrdinal: integer('seed_ordinal'),
+    seedSliceKind: text('seed_slice_kind'),
+    seedBaseEpoch: integer('seed_base_epoch'),
+    seedResult: jsonb('seed_result'),
     modeTargets: jsonb('mode_targets'),
     // timestamptz to match last_progress_at below: the stale reaper COALESCEs
     // started_at with last_progress_at, which is only correct when both carry
@@ -314,13 +331,29 @@ export const backupJobs = pgTable(
     //    unchanged counters) and by the async started/queued ack. NULL means
     //    the agent never sent a lifecycle signal (legacy agent). Also the
     //    "has the helper spoken yet" marker for the queue lifecycle guards.
-    //  - last_progress_at: PROGRESS. Advanced only when transferred_size or
-    //    file_count actually increases. The stale reaper's no-transfer rule
-    //    keys on it; before #2798 it was bumped by the keepalive too, which
-    //    made the stall rule unreachable for a live-but-wedged agent.
+    //  - last_progress_at: PROGRESS. Advanced only when transferred_size,
+    //    file_count, verified_size or verified_files actually increases. The
+    //    stale reaper's no-transfer rule keys on it; before #2798 it was
+    //    bumped by the keepalive too, which made the stall rule unreachable
+    //    for a live-but-wedged agent.
     lastProgressAt: timestamp('last_progress_at', { withTimezone: true }),
     lastKeepaliveAt: timestamp('last_keepalive_at', { withTimezone: true }),
+    // #11013: until when a scheduled job that found its device offline may still
+    // run on the next agent connect. Set only while the job waits; see
+    // jobs/backupCatchUp.ts for its lifecycle.
+    catchUpUntil: timestamp('catch_up_until', { withTimezone: true }),
+    // #11013: backup_configs.approval_generation the waiting job was queued
+    // against (site-ceiling gate contract §3). NULL for a job queued without one.
+    catchUpConfigGeneration: integer('catch_up_config_generation'),
     totalFiles: integer('total_files'),
+    // In flight only (#11014): files, and their source bytes, the agent has
+    // finished CHECKING before deciding whether to upload them — the resume
+    // pass over the checkpoint journal and the dedupe pre-pass re-hash.
+    // Their increase advances last_progress_at, so a multi-hour resume of a
+    // large interrupted snapshot is not reaped as wedged. NULL = the agent
+    // never reported them (older agent, or nothing needed checking).
+    verifiedSize: bigint('verified_size', { mode: 'number' }),
+    verifiedFiles: integer('verified_files'),
     // Incremental-backup dedup stats: files/bytes referenced from a prior
     // snapshot instead of re-transferred this run. NULL = agent didn't report
     // dedup (legacy agent, or nothing was referenced).
@@ -342,10 +375,22 @@ export const backupJobs = pgTable(
     // at publication so GC groups by write-time identity, not the config's
     // possibly-since-edited current one.
     storageIdentity: text('storage_identity'),
+    // #11027: why dispatch gave this file/system_image run no incremental base,
+    // one of BACKUP_FULL_RUN_REASONS (@breeze/shared). NULL = the run had a base,
+    // the mode has no base concept (hyperv/mssql), or it predates this column.
+    fullBackupReason: varchar('full_backup_reason', { length: 64 }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => ({
+    seedSliceKindChk: check('backup_jobs_seed_slice_kind_chk', sql`${table.seedSliceKind} IN ('seed', 'reconcile')`),
+    seedSeriesIdx: index('backup_jobs_seed_series_idx').on(table.seedSeriesId)
+      .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    seedSeriesFk: foreignKey({
+      name: 'backup_jobs_seed_series_org_fk',
+      columns: [table.seedSeriesId, table.orgId],
+      foreignColumns: [backupSeedSeries.id, backupSeedSeries.orgId],
+    }).onDelete('set null'),
     orgIdIdx: index('backup_jobs_org_id_idx').on(table.orgId),
     configIdIdx: index('backup_jobs_config_id_idx').on(table.configId),
     policyIdIdx: index('backup_jobs_policy_id_idx').on(table.policyId),
@@ -364,6 +409,110 @@ export const backupJobs = pgTable(
     baseSnapshotIdIdx: index('backup_jobs_base_snapshot_id_idx')
       .on(table.baseSnapshotId)
       .where(sql`base_snapshot_id IS NOT NULL`),
+    // #11772: the backup_destination health source's broken query (unsuccessful
+    // jobs in the lookback) and its per-config evidence read. Migration
+    // 2027-01-24-100000-backup-jobs-destination-health-indexes.sql.
+    unsuccessfulCompletedAtIdx: index('backup_jobs_unsuccessful_completed_at_idx')
+      .on(table.completedAt, table.configId)
+      .where(sql`status IN ('failed', 'partial', 'completed_with_errors')`),
+    configCompletedAtIdx: index('backup_jobs_config_completed_at_idx').on(table.configId, table.completedAt),
+    // #11013: probed on every agent connect; holds deferred rows only.
+    catchUpDeviceIdx: index('backup_jobs_catch_up_device_idx')
+      .on(table.deviceId)
+      .where(sql`status = 'pending' AND catch_up_until IS NOT NULL`),
+  })
+);
+
+/**
+ * Snapshot file index checkpoint (#11736 step 2): a full entry set owned by one
+ * backup lineage of one device, shared by that lineage's `delta` snapshots.
+ * Derived data, rebuildable from the source manifest. Tenancy shape 1 (direct
+ * org_id). Migration 2027-01-31-120000-backup-tree-checkpoints.sql also owns
+ * the composite FKs' deferral (config: DEFERRABLE INITIALLY IMMEDIATE; device:
+ * DEFERRABLE INITIALLY DEFERRED), which Drizzle cannot declare.
+ *
+ * On a device org move the header is deleted, not restamped:
+ * backup_tree_checkpoints_config_org_fk names a SOURCE-org config. The AFTER
+ * UPDATE OF org_id trigger breeze_device_moved_backup_tree_checkpoints deletes
+ * it on every move path; CORE_DEVICE_ORG_MOVE_DELETE_TABLES is the app's
+ * fallback. backup_tree_checkpoints_device_org_fk pins the header's org to its
+ * device's org and deletes the header with its device.
+ */
+export const backupTreeCheckpoints = pgTable(
+  'backup_tree_checkpoints',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id),
+    // FK: backup_tree_checkpoints_device_org_fk below (composite, with org_id).
+    deviceId: uuid('device_id').notNull(),
+    configId: uuid('config_id').notNull(),
+    // Lineage key (R5), with org, device and config.
+    storageIdentity: text('storage_identity').notNull(),
+    backupType: backupTypeEnum('backup_type').notNull(),
+    keyLayout: text('key_layout').notNull(),
+    keyPrefix: text('key_prefix'),
+    entryCount: integer('entry_count').notNull(),
+    // Provenance only, not an FK: the source snapshot retires independently.
+    sourceSnapshotDbId: uuid('source_snapshot_db_id'),
+    sourceManifestSha256: text('source_manifest_sha256').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    lastReferencedAt: timestamp('last_referenced_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    lineageIdx: index('backup_tree_checkpoints_lineage_idx').on(
+      table.deviceId,
+      table.configId,
+      table.storageIdentity,
+      table.createdAt.desc(),
+    ),
+    orgIdIdx: index('backup_tree_checkpoints_org_id_idx').on(table.orgId),
+    // Target of backup_snapshots_file_index_checkpoint_fk.
+    idOrgDeviceUq: unique('backup_tree_checkpoints_id_org_device_uq').on(table.id, table.orgId, table.deviceId),
+    entryCountChk: check('backup_tree_checkpoints_entry_count_chk', sql`${table.entryCount} >= 0`),
+    configOrgFk: foreignKey({
+      name: 'backup_tree_checkpoints_config_org_fk',
+      columns: [table.configId, table.orgId],
+      foreignColumns: [backupConfigs.id, backupConfigs.orgId],
+    }).onDelete('cascade'),
+    deviceOrgFk: foreignKey({
+      name: 'backup_tree_checkpoints_device_org_fk',
+      columns: [table.deviceId, table.orgId],
+      foreignColumns: [devices.id, devices.orgId],
+    }).onDelete('cascade'),
+  })
+);
+
+/**
+ * The entries of a checkpoint. No org_id: parent-join RLS through the header,
+ * the shape backup_snapshot_files has. No id and no created_at, to keep rows
+ * small. `entryNo` is what a delta snapshot's tombstone names, because
+ * source_path is not unique within a manifest.
+ */
+export const backupTreeCheckpointEntries = pgTable(
+  'backup_tree_checkpoint_entries',
+  {
+    checkpointId: uuid('checkpoint_id')
+      .notNull()
+      .references(() => backupTreeCheckpoints.id, { onDelete: 'cascade' }),
+    entryNo: integer('entry_no').notNull(),
+    sourcePath: text('source_path').notNull(),
+    backupPath: text('backup_path').notNull(),
+    size: bigint('size', { mode: 'number' }),
+    modifiedAt: timestamp('modified_at'),
+    kind: text('kind').$type<SnapshotEntryKind>(),
+  },
+  (table) => ({
+    pk: primaryKey({ name: 'backup_tree_checkpoint_entries_pkey', columns: [table.checkpointId, table.entryNo] }),
+    checkpointSourceIdx: index('backup_tree_checkpoint_entries_checkpoint_source_idx').on(
+      table.checkpointId,
+      table.sourcePath,
+    ),
+    checkpointBackupPathIdx: index('backup_tree_checkpoint_entries_checkpoint_backup_path_idx').on(
+      table.checkpointId,
+      table.backupPath,
+    ),
   })
 );
 
@@ -382,6 +531,14 @@ export const backupSnapshots = pgTable(
       .references(() => devices.id),
     configId: uuid('config_id').references(() => backupConfigs.id),
     snapshotId: varchar('snapshot_id', { length: BACKUP_SNAPSHOT_ID_MAX_LENGTH }).notNull(),
+    seedSeriesId: uuid('seed_series_id'),
+    seedOrdinal: integer('seed_ordinal'),
+    coverageKind: text('coverage_kind'),
+    captureStartedAt: timestamp('capture_started_at', { withTimezone: true }),
+    captureEndedAt: timestamp('capture_ended_at', { withTimezone: true }),
+    cutoffAt: timestamp('cutoff_at', { withTimezone: true }),
+    seedPromotedAt: timestamp('seed_promoted_at', { withTimezone: true }),
+    seedDroppedAt: timestamp('seed_dropped_at', { withTimezone: true }),
     label: varchar('label', { length: 200 }),
     location: text('location'),
     timestamp: timestamp('timestamp').defaultNow().notNull(),
@@ -417,10 +574,13 @@ export const backupSnapshots = pgTable(
     // — the W02 sweep self-heals a NULL row from the storage listing; there
     // is no follow-up NOT NULL migration.
     storageIdentity: text('storage_identity'),
-    // Object-key layout the snapshot was written with. Every writer produces
-    // 'legacy_flat' (snapshots/<snapshotId>/...); readers refuse any other
-    // value (services/backupKeyLayout.ts).
+    // Key root the snapshot's objects live under (#7081): 'legacy_flat' +
+    // NULL prefix (snapshots/<snapshotId>/...) or 'prefixed_flat' + the
+    // normalized destination prefix (<prefix>/snapshots/<snapshotId>/...).
+    // Copied from the id's reservation at publish and immutable (DB
+    // triggers). Readers refuse any other value (services/backupKeyLayout.ts).
     keyLayout: text('key_layout').notNull().default('legacy_flat'),
+    keyPrefix: text('key_prefix'),
     // Bare-metal recovery (W01): disk layout captured at run time and the
     // guard verdict. NULL verdict = not assessed (file-only run / old agent).
     layoutManifest: jsonb('layout_manifest'),
@@ -444,8 +604,26 @@ export const backupSnapshots = pgTable(
     // 'agent_result_after_reconcile' (a reconciled row whose producing
     // device's own result arrived later). NULL = created before this column.
     resultProvenance: text('result_provenance'),
+    // #11736 step 2: 'rows' = this snapshot's backup_snapshot_files rows are its
+    // whole tree (every snapshot before step 2, permanently). 'delta' = its tree
+    // is the checkpoint's entries it does not tombstone plus its own rows; the
+    // pointer is set exactly then (backup_snapshots_file_index_checkpoint_chk).
+    // A change of org_id or device_id resets a delta snapshot to 'rows' with no
+    // rows (breeze_backup_snapshot_file_index_tenancy_reset()).
+    fileIndexFormat: text('file_index_format').$type<'rows' | 'delta'>().notNull().default('rows'),
+    fileIndexCheckpointId: uuid('file_index_checkpoint_id'),
   },
   (table) => ({
+    idOrgUq: uniqueIndex('backup_snapshots_id_org_uq').on(table.id, table.orgId),
+    coverageKindChk: check('backup_snapshots_coverage_kind_chk',
+      sql`${table.coverageKind} IN ('seed_checkpoint', 'selection_complete')`),
+    seedSeriesIdx: index('backup_snapshots_seed_series_idx').on(table.seedSeriesId)
+      .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    seedSeriesFk: foreignKey({
+      name: 'backup_snapshots_seed_series_org_fk',
+      columns: [table.seedSeriesId, table.orgId],
+      foreignColumns: [backupSeedSeries.id, backupSeedSeries.orgId],
+    }).onDelete('set null'),
     orgIdIdx: index('backup_snapshots_org_id_idx').on(table.orgId),
     jobIdIdx: index('backup_snapshots_job_id_idx').on(table.jobId),
     deviceIdIdx: index('backup_snapshots_device_id_idx').on(table.deviceId),
@@ -471,8 +649,112 @@ export const backupSnapshots = pgTable(
     keyLayoutNonDefaultIdx: index('backup_snapshots_key_layout_non_default_idx')
       .on(table.keyLayout)
       .where(sql`${table.keyLayout} <> 'legacy_flat'`),
+    // Serves the RESTRICT check and checkpoint GC's "no snapshot references it".
+    fileIndexCheckpointIdx: index('backup_snapshots_file_index_checkpoint_idx')
+      .on(table.fileIndexCheckpointId)
+      .where(sql`${table.fileIndexCheckpointId} IS NOT NULL`),
+    fileIndexFormatChk: check(
+      'backup_snapshots_file_index_format_chk',
+      sql`${table.fileIndexFormat} IN ('rows', 'delta')`,
+    ),
+    fileIndexCheckpointChk: check(
+      'backup_snapshots_file_index_checkpoint_chk',
+      sql`(${table.fileIndexFormat} = 'delta') = (${table.fileIndexCheckpointId} IS NOT NULL)`,
+    ),
+    // R4: a snapshot pins its checkpoint; no reference count. Composite so it can
+    // only name a checkpoint of its own org and device.
+    fileIndexCheckpointFk: foreignKey({
+      name: 'backup_snapshots_file_index_checkpoint_fk',
+      columns: [table.fileIndexCheckpointId, table.orgId, table.deviceId],
+      foreignColumns: [backupTreeCheckpoints.id, backupTreeCheckpoints.orgId, backupTreeCheckpoints.deviceId],
+    }).onDelete('restrict'),
   })
 );
+
+// Per-device operational state. The migration supplies FK deferral, column-list
+// SET NULL and NULLS NOT DISTINCT on the partial selection index.
+export const backupSeedSeries = pgTable(
+  'backup_seed_series',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => organizations.id),
+    deviceId: uuid('device_id').notNull(),
+    configId: uuid('config_id').notNull(),
+    featureLinkId: uuid('feature_link_id').references(() => configPolicyFeatureLinks.id, { onDelete: 'cascade' }),
+    backupMode: backupModeEnum('backup_mode'),
+    storageIdentity: text('storage_identity').notNull(),
+    layoutFingerprint: text('layout_fingerprint').notNull(),
+    filterFingerprint: text('filter_fingerprint').notNull(),
+    phase: text('phase').notNull(),
+    hold: text('hold'),
+    holdReason: text('hold_reason'),
+    epoch: integer('epoch').notNull().default(0),
+    baseSnapshotDbId: uuid('base_snapshot_db_id'),
+    pendingSnapshotDbId: uuid('pending_snapshot_db_id'),
+    nextOrdinal: integer('next_ordinal').notNull().default(1),
+    consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+    reconcileAttempts: integer('reconcile_attempts').notNull().default(0),
+    reconcileRemainingBytes: bigint('reconcile_remaining_bytes', { mode: 'number' }),
+    windowSecondsSinceAdvance: integer('window_seconds_since_advance').notNull().default(0),
+    filesInventoried: bigint('files_inventoried', { mode: 'number' }),
+    bytesInventoried: bigint('bytes_inventoried', { mode: 'number' }),
+    filesCovered: bigint('files_covered', { mode: 'number' }),
+    bytesCovered: bigint('bytes_covered', { mode: 'number' }),
+    outstandingFiles: bigint('outstanding_files', { mode: 'number' }),
+    unknownSubtrees: bigint('unknown_subtrees', { mode: 'number' }),
+    liveRoots: bigint('live_roots', { mode: 'number' }),
+    inventoryComplete: boolean('inventory_complete').notNull().default(false),
+    restartedFromBytes: bigint('restarted_from_bytes', { mode: 'number' }),
+    closeReason: text('close_reason'),
+    lastAdvanceAt: timestamp('last_advance_at', { withTimezone: true }),
+    nextEligibleAt: timestamp('next_eligible_at', { withTimezone: true }),
+    pendingSince: timestamp('pending_since', { withTimezone: true }),
+    stalledSince: timestamp('stalled_since', { withTimezone: true }),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    protectedAt: timestamp('protected_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table): PgTableExtraConfig => ({
+    idOrgUq: unique('backup_seed_series_id_org_uq').on(table.id, table.orgId),
+    openUq: uniqueIndex('backup_seed_series_open_uq')
+      .on(table.orgId, table.deviceId, table.configId, table.featureLinkId, table.backupMode)
+      .where(sql`${table.closedAt} IS NULL`),
+    deviceIdx: index('backup_seed_series_device_idx').on(table.deviceId),
+    configIdx: index('backup_seed_series_config_idx').on(table.configId),
+    featureLinkIdx: index('backup_seed_series_feature_link_idx').on(table.featureLinkId),
+    baseIdx: index('backup_seed_series_base_idx').on(table.baseSnapshotDbId),
+    pendingIdx: index('backup_seed_series_pending_idx').on(table.pendingSnapshotDbId),
+    phaseChk: check('backup_seed_series_phase_chk',
+      sql`${table.phase} IN ('inventorying', 'seeding', 'reconciling', 'protected', 'superseded')`),
+    holdChk: check('backup_seed_series_hold_chk',
+      sql`${table.hold} IN ('paused', 'waiting_for_window', 'stalled', 'helper_downgraded', 'unsupported_destination')`),
+    deviceOrgFk: foreignKey({
+      name: 'backup_seed_series_device_org_fk',
+      columns: [table.deviceId, table.orgId],
+      foreignColumns: [devices.id, devices.orgId],
+    }).onDelete('cascade'),
+    configOrgFk: foreignKey({
+      name: 'backup_seed_series_config_org_fk',
+      columns: [table.configId, table.orgId],
+      foreignColumns: [backupConfigs.id, backupConfigs.orgId],
+    }).onDelete('cascade'),
+    baseSnapshotFk: foreignKey({
+      name: 'backup_seed_series_base_snapshot_org_fk',
+      columns: [table.baseSnapshotDbId, table.orgId],
+      foreignColumns: [backupSnapshots.id, backupSnapshots.orgId],
+    }).onDelete('set null'),
+    pendingSnapshotFk: foreignKey({
+      name: 'backup_seed_series_pending_snapshot_org_fk',
+      columns: [table.pendingSnapshotDbId, table.orgId],
+      foreignColumns: [backupSnapshots.id, backupSnapshots.orgId],
+    }).onDelete('set null'),
+  })
+);
+
+/** What a content-less `backup_snapshot_files` row is (#11235). */
+export type SnapshotEntryKind = 'dir' | 'symlink';
 
 export const backupSnapshotFiles = pgTable(
   'backup_snapshot_files',
@@ -485,10 +767,21 @@ export const backupSnapshotFiles = pgTable(
     backupPath: text('backup_path').notNull(),
     size: bigint('size', { mode: 'number' }),
     modifiedAt: timestamp('modified_at'),
+    // #11235: 'dir' / 'symlink' for a content-less entry (backupPath ''),
+    // NULL for a regular file or a content-less row written before the
+    // column existed. Written via contentlessEntryKind
+    // (services/backupSnapshotEntryKind.ts).
+    kind: text('kind').$type<SnapshotEntryKind>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
+    // #11736 step 2: NULL = an entry of this snapshot. Set = a tombstone that
+    // hides that entry of the snapshot's checkpoint (delta format only); its
+    // backup_path is '' so it never names an object.
+    checkpointEntryNo: integer('checkpoint_entry_no'),
   },
   (table) => ({
-    snapshotIdx: index('backup_snapshot_files_snapshot_idx').on(table.snapshotDbId),
+    // No snapshot_db_id-only index: backup_snapshot_files_snapshot_idx was dropped
+    // (#11736 R8). This index leads with the same column and serves the FK
+    // cascade from backup_snapshots and every reader.
     snapshotSourceIdx: index('backup_snapshot_files_snapshot_source_idx').on(table.snapshotDbId, table.sourcePath),
     // W09 (#6464): the download-authorization membership check
     // (authorizeExternalReference, Task 6) filters by (snapshot_db_id,
@@ -558,6 +851,9 @@ export const backupSnapshotRetirements = pgTable(
     // Set by the GC sweep (W02) once the prefix is confirmed empty. NULL =
     // not yet swept. Rows are pruned 30d after this is set.
     sweptAt: timestamp('swept_at', { withTimezone: true }),
+    // Key root of the retired snapshot's objects (#7081); immutable.
+    keyLayout: text('key_layout').notNull().default('legacy_flat'),
+    keyPrefix: text('key_prefix'),
   },
   (table) => ({
     orgIdIdx: index('backup_snapshot_retirements_org_id_idx').on(table.orgId),

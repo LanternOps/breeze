@@ -3,6 +3,7 @@ import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
 import { restoreJobs } from '../../db/schema';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 
 // #6974: application-level restores (MSSQL database, Hyper-V VM import) are
 // dispatched async (#6437). Give each a `restore_jobs` row linked to its
@@ -15,7 +16,12 @@ export type DbRestoreEngine = 'mssql' | 'hyperv';
 
 export type DbRestoreDispatchResult =
   | { ok: true; command: { id: string; status: string }; restoreJobId: string }
-  | { ok: false; error: string };
+  | {
+    ok: false;
+    error: string;
+    /** Set when the device's organization or partner is not active. */
+    refusal?: 'tenant_inactive';
+  };
 
 function runInOrg<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() =>
@@ -45,8 +51,8 @@ async function markRestoreJobFailed(orgId: string, restoreJobId: string, error: 
         completedAt: now,
         updatedAt: now,
         targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
-          'error', ${error},
-          'result', jsonb_build_object('status', 'failed', 'error', ${error})
+          'error', ${error}::text,
+          'result', jsonb_build_object('status', 'failed', 'error', ${error}::text)
         )`,
       })
       .where(eq(restoreJobs.id, restoreJobId));
@@ -102,7 +108,8 @@ export async function dispatchTrackedDbRestore(opts: {
       )
     );
   } catch (err) {
-    const error = err instanceof Error ? err.message : 'Failed to dispatch restore command to agent';
+    // A fixed message: target_config is tenant-readable, the raw error goes to the log.
+    const error = 'Failed to dispatch restore command to agent';
     console.error(`[BackupRestore] Failed to dispatch ${opts.commandType}:`, err);
     recordBackupDispatchFailure('manual_restore', 'enqueue_failed');
     await markRestoreJobFailedSafe(orgId, job.id, error);
@@ -118,7 +125,9 @@ export async function dispatchTrackedDbRestore(opts: {
         : 'missing_command_id',
     );
     await markRestoreJobFailedSafe(orgId, job.id, error);
-    return { ok: false, error };
+    return isTenantInactiveRefusal(queued)
+      ? { ok: false, error, refusal: 'tenant_inactive' }
+      : { ok: false, error };
   }
 
   const command = queued.command;

@@ -151,6 +151,7 @@ describe('emailStatus (mirrors services/email.ts resolveEmailProviderConfig)', (
     ['SMTP_PORT', '999999'],
     ['SMTP_PORT', 'abc'],
     ['SMTP_SECURE', 'yesplz'],
+    ['SMTP_REQUIRE_TLS', 'sometimes'],
     ['SMTP_TIMEOUT_MS', '30s'],
     ['SMTP_TIMEOUT_MS', '500'],
   ])('SMTP with malformed %s=%j => misconfigured naming the var, never the value', (name, raw) => {
@@ -191,6 +192,10 @@ describe('non-core custom statuses', () => {
   it('workspace extension uses the strict === "true" check of builtinExtensions.ts', () => {
     expect(workspaceExtensionStatus({ BREEZE_WORKSPACE_ENABLED: 'true' }).status).toBe('enabled');
     expect(workspaceExtensionStatus({ BREEZE_WORKSPACE_ENABLED: '1' }).status).toBe('disabled');
+    // W08: the connector flag alias enables it too; the engine flag does not.
+    expect(workspaceExtensionStatus({ BREEZE_WISP_CONNECTOR_ENABLED: 'true' }).status).toBe('enabled');
+    expect(workspaceExtensionStatus({ BREEZE_WISP_CONNECTOR_ENABLED: '1' }).status).toBe('disabled');
+    expect(workspaceExtensionStatus({ BREEZE_WISP_ENABLED: 'true' }).status).toBe('disabled');
   });
 
   it('transport security needs FORCE_HTTPS and PUBLIC_API_URL', () => {

@@ -29,12 +29,23 @@ export type DeliveryRefreshContext = {
    */
   reportedBackupIntegrityProtocolVersion?: number;
   reportedBackupWriteProtocolVersion?: number;
+  /**
+   * The Hyper-V checkpoint capability the same heartbeat reported (#13125
+   * W05a). Unlike the fields above, `null` is meaningful: the carrying beat's
+   * probe got no answer, so a checkpoint command is deferred rather than
+   * decided on a stored value. Absent = no heartbeat report on this delivery
+   * path (fall back to the stored column).
+   */
+  reportedBackupHypervCheckpointProtocolVersion?: number | null;
 };
 
 /** The helper-protocol fields a heartbeat hands to delivery refreshers. */
 export type ReportedBackupHelperProtocols = Pick<
   DeliveryRefreshContext,
-  'reportedBackupReadProtocolVersion' | 'reportedBackupIntegrityProtocolVersion' | 'reportedBackupWriteProtocolVersion'
+  | 'reportedBackupReadProtocolVersion'
+  | 'reportedBackupIntegrityProtocolVersion'
+  | 'reportedBackupWriteProtocolVersion'
+  | 'reportedBackupHypervCheckpointProtocolVersion'
 >;
 
 /**

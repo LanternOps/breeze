@@ -5,6 +5,13 @@ const { siteScope } = vi.hoisted(() => ({
   siteScope: { allowedSiteIds: undefined as string[] | undefined },
 }));
 
+// Derived installers refuse an org Breeze manages; these tests target
+// ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -514,6 +521,26 @@ describe('enrollment key routes — installer download', () => {
       );
     });
 
+    // #9615: Settings → Enrollment Keys now sends the admin's device count, so
+    // the legacy macOS child key must carry it as its own max_usage.
+    it('sizes the legacy macOS child key from the count query param (#9615)', async () => {
+      mockSelectFromWhereLimit([makeEnrollmentKey({ maxUsage: 55, usageCount: 3 })]);
+      mockInsertValuesReturning([
+        makeEnrollmentKey({ id: 'child-key-id', name: 'Test Key (installer x52)', maxUsage: 52 }),
+      ]);
+
+      const res = await app.request(`/enrollment-keys/${KEY_ID}/installer/macos?count=52`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const valuesFn = vi.mocked(db.insert).mock.results[0]!.value.values;
+      expect(valuesFn).toHaveBeenCalledWith(
+        expect.objectContaining({ maxUsage: 52, name: 'Test Key (installer x52)' }),
+      );
+    });
+
     it('#7974: macOS installer_download audit never stores the live short code', async () => {
       mockSelectFromWhereLimit([makeEnrollmentKey()]);
       mockInsertValuesReturning([
@@ -557,6 +584,23 @@ describe('enrollment key routes — installer download', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    // #9615: a caller that omits `count` still gets a single-device token. The
+    // default is deliberately unchanged — every console caller now sends a
+    // count, and an absent one must never widen the credential.
+    it('windows bootstrap defaults to a single device when count is omitted (#9615)', async () => {
+      mockSelectFromWhereLimit([makeEnrollmentKey({ maxUsage: 55 })]);
+
+      const res = await app.request(`/enrollment-keys/${KEY_ID}/installer/windows`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(issueBootstrapTokenForKey).toHaveBeenCalledWith(
+        expect.objectContaining({ maxUsage: 1 }),
+      );
+    });
+
     it('passes the ttlMinutes query param through to the bootstrap token (windows) (#2775)', async () => {
       mockSelectFromWhereLimit([makeEnrollmentKey()]);
 
@@ -569,6 +613,75 @@ describe('enrollment key routes — installer download', () => {
       expect(issueBootstrapTokenForKey).toHaveBeenCalledWith(
         expect.objectContaining({ maxUsage: 5, ttlMinutes: 43200 }),
       );
+    });
+
+    // The installer embeds a credential (a bootstrap token, or on the legacy
+    // macOS path a child enrollment key) that lives at most 30 days. An
+    // explicit longer pick is refused with a 400 rather than silently
+    // shortened, so the admin learns the installer will not last that long.
+    it.each([
+      ['windows', 43201],
+      ['windows', 129600],
+      ['macos', 525600],
+    ] as const)('rejects (400) a %s installer ttlMinutes of %i, above the 30-day maximum', async (platform, ttlMinutes) => {
+      mockSelectFromWhereLimit([makeEnrollmentKey()]);
+
+      const res = await app.request(
+        `/enrollment-keys/${KEY_ID}/installer/${platform}?ttlMinutes=${ttlMinutes}`,
+        { method: 'GET', headers: { Authorization: 'Bearer token' } },
+      );
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toContain('43200');
+      expect(body.error).toContain('30 days');
+      expect(issueBootstrapTokenForKey).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    // Legacy macOS zip: the embedded credential is a child enrollment key.
+    // With no explicit ttlMinutes it falls back to CHILD_ENROLLMENT_KEY_TTL_MINUTES,
+    // which an operator may have set to a year; the downloaded zip must still
+    // stop enrolling after 30 days. The constant is read at import, so the
+    // route module is re-imported under the stubbed env.
+    it('bounds the legacy macOS child key to 30 days even when CHILD_ENROLLMENT_KEY_TTL_MINUTES is longer', async () => {
+      vi.stubEnv('CHILD_ENROLLMENT_KEY_TTL_MINUTES', '525600');
+      vi.resetModules();
+      try {
+        const { enrollmentKeyRoutes: freshRoutes } = await import('./enrollmentKeys');
+        const { db: freshDb } = await import('../db');
+        const rows = (r: unknown[]) => ({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(r) }),
+          }),
+        });
+        vi.mocked(freshDb.select)
+          .mockReturnValueOnce(rows([makeEnrollmentKey()]) as any) // parent key
+          .mockReturnValueOnce(rows([]) as any); // allocateShortCode probe
+        const values = vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([
+            makeEnrollmentKey({ id: 'child-key-id', name: 'Test Key (installer)', maxUsage: 1 }),
+          ]),
+        });
+        vi.mocked(freshDb.insert).mockReturnValueOnce({ values } as any);
+
+        const freshApp = new Hono();
+        freshApp.route('/enrollment-keys', freshRoutes);
+        const before = Date.now();
+        const res = await freshApp.request(`/enrollment-keys/${KEY_ID}/installer/macos`, {
+          method: 'GET', headers: { Authorization: 'Bearer token' },
+        });
+        const after = Date.now();
+
+        expect(res.status).toBe(200);
+        const childExpiryMs = (values.mock.calls[0]![0] as { expiresAt: Date }).expiresAt.getTime();
+        expect(childExpiryMs).toBeGreaterThanOrEqual(before + 43200 * 60_000 - 50);
+        expect(childExpiryMs).toBeLessThanOrEqual(after + 43200 * 60_000 + 50);
+        expect(clampTtlToCapMock).toHaveBeenCalledWith(ORG_ID, 43200);
+      } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
     });
 
     it('child key honors the ttlMinutes query param (per-link picker) (macos)', async () => {

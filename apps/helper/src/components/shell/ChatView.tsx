@@ -6,7 +6,13 @@ import ChatFileCard, {
   openWorkspaceFile,
   type WorkspaceFileSummary,
 } from '../workspace/ChatFileCard';
+import { productName, useT, useUiContext } from '../../i18n/uiContext';
 import { SafeMarkdownImage, SafeMarkdownLink } from '../../lib/safeMarkdown';
+import { SuggestedPrompts } from '../../assistant/SuggestedPrompts';
+import { RequestProposalCard } from '../../assistant/RequestProposalCard';
+import { useCapabilitiesStore } from '../../shell/capabilitiesStore';
+import { usePartnerName } from '../../shell/identity';
+import { greetingName, useOsAccount } from '../../home/osAccount';
 
 // Extracted from App.tsx's default return (messages map, composer,
 // ThinkingIndicator). Reads the chat store directly, as App did. The composer
@@ -133,26 +139,78 @@ function withCitations(
   return out;
 }
 
-function ToolCallIndicator({ toolName }: { toolName?: string }) {
-  const label = toolName
-    ? `Using ${toolName.replace(/_/g, ' ')}...`
-    : 'Checking your system...';
+type ToolCallState = 'running' | 'done' | 'failed';
+
+/**
+ * Resolves each tool_use message's indicator state (#11727). A tool is
+ * `running` only while the turn is streaming, it belongs to the current turn
+ * (after the last user message), and no tool_result with its toolUseId has
+ * arrived. Persisted rows carry no toolUseId, so a reloaded session can't be
+ * matched by id — it is never streaming, so every indicator settles anyway.
+ */
+function buildToolCallStates(
+  messages: { id: string; role: string; toolUseId?: string; isError?: boolean }[],
+  isStreaming: boolean,
+): Map<string, ToolCallState> {
+  const results = new Map<string, boolean>();
+  let lastUserIndex = -1;
+  messages.forEach((msg, i) => {
+    if (msg.role === 'user') lastUserIndex = i;
+    if (msg.role === 'tool_result' && msg.toolUseId) {
+      results.set(msg.toolUseId, msg.isError === true);
+    }
+  });
+
+  const states = new Map<string, ToolCallState>();
+  messages.forEach((msg, i) => {
+    if (msg.role !== 'tool_use') return;
+    const isError = msg.toolUseId ? results.get(msg.toolUseId) : undefined;
+    if (isError !== undefined) {
+      states.set(msg.id, isError ? 'failed' : 'done');
+    } else {
+      states.set(msg.id, isStreaming && i > lastUserIndex ? 'running' : 'done');
+    }
+  });
+  return states;
+}
+
+function ToolCallIndicator({ toolName, state }: { toolName?: string; state: ToolCallState }) {
+  const t = useT();
+  const name = toolName?.replace(/_/g, ' ');
+  // The label carries the outcome; the status glyph below is aria-hidden.
+  const label =
+    state === 'running'
+      ? name ? t('chat.tool.running', { tool: name }) : t('chat.tool.runningGeneric')
+      : state === 'failed'
+        ? name ? t('chat.tool.failed', { tool: name }) : t('chat.tool.failedGeneric')
+        : name ? t('chat.tool.done', { tool: name }) : t('chat.tool.doneGeneric');
   return (
-    <div className="helper-tool-indicator text-ws-secondary">
-      <span className="helper-spinner" />
+    <div
+      className="helper-tool-indicator text-ws-secondary"
+      data-testid="tool-call-indicator"
+      data-state={state}
+    >
+      {state === 'running' ? (
+        <span className="helper-spinner" />
+      ) : (
+        <span className={`helper-tool-status helper-tool-status-${state}`} aria-hidden="true">
+          {state === 'failed' ? '!' : '✓'}
+        </span>
+      )}
       <span>{label}</span>
     </div>
   );
 }
 
 function ThinkingIndicator() {
+  const t = useT();
   return (
-    <div className="helper-message helper-message-assistant bg-ws-surface rounded-surface shadow-[var(--ws-shadow-1)]">
+    <div className="helper-message helper-message-assistant bg-ws-surface rounded-surface">
       <div className="helper-thinking">
         <span className="helper-thinking-dot" />
         <span className="helper-thinking-dot" />
         <span className="helper-thinking-dot" />
-        <span className="helper-thinking-label text-ws-secondary">Thinking</span>
+        <span className="helper-thinking-label text-ws-secondary">{t('chat.thinking')}</span>
       </div>
     </div>
   );
@@ -165,9 +223,22 @@ export default function ChatView({
   draft: string;
   setDraft: (value: string) => void;
 }) {
-  const { messages, isStreaming, username, sendMessage } = useChatStore();
+  const { messages, isStreaming, username, sendMessage, approvalNeeded } = useChatStore();
+  // The same name Home and Welcome greet by; the chat's own username (the OS
+  // username) is the last fallback, while the account is still loading.
+  const greetName = greetingName(useOsAccount()) ?? username;
+  const partner = usePartnerName();
+  // Request proposals show only while requests are on (the Requests tab's rule).
+  const requestsOn = useCapabilitiesStore((s) => s.server?.requests === 'on');
+  const t = useT();
+  const uiContext = useUiContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileResolutionMap = useMemo(() => buildFileResolutionMap(messages), [messages]);
+  const toolCallStates = useMemo(
+    () => buildToolCallStates(messages, isStreaming),
+    [messages, isStreaming],
+  );
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -193,14 +264,35 @@ export default function ChatView({
       <div className="helper-messages" data-testid="chat-view">
         {messages.length === 0 && (
           <div className="helper-empty text-ws-secondary">
-            <p>Hi{username ? `, ${username}` : ''}! I'm Breeze Helper.</p>
-            <p>Ask me anything about your computer.</p>
+            <p>
+              {greetName
+                ? t('chat.greetingNamed', { user: greetName, name: productName(uiContext) })
+                : t('chat.greeting', { name: productName(uiContext) })}
+            </p>
+            <p>{t('chat.greetingHint')}</p>
+            <SuggestedPrompts onPick={(text) => void sendMessage(text)} />
           </div>
         )}
 
         {messages.map((msg) => {
+          if (msg.role === 'request_proposal') {
+            return requestsOn && msg.proposalId ? (
+              <RequestProposalCard
+                key={msg.id}
+                proposalId={msg.proposalId}
+                onDismissed={() => composerRef.current?.focus()}
+              />
+            ) : null;
+          }
+
           if (msg.role === 'tool_use') {
-            return <ToolCallIndicator key={msg.id} toolName={msg.toolName} />;
+            return (
+              <ToolCallIndicator
+                key={msg.id}
+                toolName={msg.toolName}
+                state={toolCallStates.get(msg.id) ?? 'done'}
+              />
+            );
           }
 
           if (msg.role === 'tool_result') {
@@ -217,7 +309,7 @@ export default function ChatView({
           return (
             <div
               key={msg.id}
-              className={`helper-message helper-message-${msg.role} bg-ws-surface rounded-surface shadow-[var(--ws-shadow-1)]`}
+              className={`helper-message helper-message-${msg.role} bg-ws-surface rounded-surface`}
             >
               <div className="helper-message-content">
                 {msg.role === 'assistant' ? (
@@ -245,6 +337,12 @@ export default function ChatView({
           );
         })}
 
+        {approvalNeeded && (
+          <p className="ws-approval-line" role="status">
+            {partner ? t('chat.approvalNeeded', { partnerName: partner }) : t('chat.approvalNeededGeneric')}
+          </p>
+        )}
+
         {isStreaming && messages[messages.length - 1]?.role !== 'assistant' && (
           <ThinkingIndicator />
         )}
@@ -253,12 +351,13 @@ export default function ChatView({
       </div>
 
       {/* Input */}
-      <form onSubmit={handleSubmit} className="helper-input-form bg-ws-surface border-ws-border-subtle shadow-[var(--ws-shadow-1)]">
+      <form onSubmit={handleSubmit} className="helper-input-form bg-ws-surface border-ws-border-subtle">
         <textarea
+          ref={composerRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask me anything..."
+          placeholder={t('chat.placeholder')}
           disabled={isStreaming}
           rows={1}
           className="helper-input bg-ws-canvas text-ws-ink"
@@ -268,7 +367,7 @@ export default function ChatView({
           disabled={isStreaming || !draft.trim()}
           className="helper-btn helper-btn-send bg-ws-accent text-[var(--ws-accent-contrast)]"
         >
-          Send
+          {t('chat.send')}
         </button>
       </form>
     </>

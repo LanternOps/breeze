@@ -1,6 +1,6 @@
 import { collectionFenced, pendingInvoiceControl } from './collectionControl';
 import { toMinorUnits } from '../stripeMoney';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { billingNoticeOutbox, billingLinkTokens, invoiceCollectionAttempts, invoiceAutopaySchedules,
   orgAutopayEnrollments, orgPaymentMethods, invoices } from '../../db/schema';
@@ -10,6 +10,7 @@ import { getOrMintInvoiceLink, buildPublicInvoiceUrl, peekInvoiceLink } from '..
 import { loadAutopayBranding } from './customerBranding';
 import { assertNoHeldDbContextForStripe } from '../stripeSettle';
 import { InvoiceServiceError } from '../invoiceTypes';
+import { assertAutopayBillingEnabledForPartner } from './billingGate';
 import { formatPaymentMethod, type AutopayConfirmationRelease, type AutopayConfirmView } from '@breeze/shared';
 
 const unavailable = () => new InvoiceServiceError('Link unavailable', 404, 'INVALID_STATE');
@@ -28,6 +29,9 @@ async function resolveConfirmation(token: string, lock = false) {
   const query = db.select().from(invoices).where(and(eq(invoices.id, link.invoiceId), eq(invoices.orgId, link.orgId))).limit(1);
   const [invoice] = await (lock ? query.for('update') : query);
   if (!invoice || invoice.orgId !== link.orgId) throw unavailable();
+  // The token row was read before the lock: read it again now that the lock is held, so a
+  // reset that held the lock and revoked the token while this waited is seen.
+  if (lock && (await resolveBillingLinkToken(db, token, 'confirm_payment'))?.id !== link.id) throw unavailable();
   const [enrollment] = await db.select().from(orgAutopayEnrollments)
     .where(and(eq(orgAutopayEnrollments.id, link.enrollmentId), eq(orgAutopayEnrollments.orgId, link.orgId))).limit(1);
   if (!enrollment || enrollment.id !== link.enrollmentId || enrollment.orgId !== link.orgId
@@ -99,7 +103,11 @@ async function cancelForOnSessionPayment(attemptId: string)
 
 export async function confirmInvoicePayment(token: string): Promise<{ url?: string; processing?: boolean; paid?: boolean; notNeeded?: boolean }> {
   assertNoHeldDbContextForStripe('confirmInvoicePayment');
-  const binding = await withSystemDbAccessContext(() => resolveConfirmation(token));
+  // Resolve the token under the invoice lock, which a link reset also takes to revoke it:
+  // a reset that committed first is seen here, and one in flight is waited for, so a
+  // revoked token cancels nothing. The tokenless cancel on the invoice pages is separate.
+  const binding = await withSystemDbAccessContext(() => resolveConfirmation(token, true));
+  await withSystemDbAccessContext(() => assertAutopayBillingEnabledForPartner(binding.invoice.partnerId));
   if (binding.attempt.state === 'canceled' || binding.fenced) return { notNeeded: true };
   const observed = await cancelForOnSessionPayment(binding.attempt.id);
   if (observed.state === 'processing') return { processing: true };
@@ -127,9 +135,11 @@ export async function confirmInvoicePayment(token: string): Promise<{ url?: stri
 export async function releaseInvoiceConfirmation(input: { invoiceId: string; orgId: string }): Promise<AutopayConfirmationRelease> {
   assertNoHeldDbContextForStripe('releaseInvoiceConfirmation');
   const attempt = await withSystemDbAccessContext(async () => {
+    // A draft is MSP-internal: refuse it with the same error as a missing or
+    // other-org invoice, so the response never says an unissued invoice exists (#8254).
     const [invoice] = await db.select().from(invoices)
-      .where(and(eq(invoices.id, input.invoiceId), eq(invoices.orgId, input.orgId))).limit(1);
-    if (!invoice || invoice.id !== input.invoiceId || invoice.orgId !== input.orgId) {
+      .where(and(eq(invoices.id, input.invoiceId), eq(invoices.orgId, input.orgId), ne(invoices.status, 'draft'))).limit(1);
+    if (!invoice || invoice.id !== input.invoiceId || invoice.orgId !== input.orgId || invoice.status === 'draft') {
       throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
     }
     const latest = await latestAttempt(invoice.id);

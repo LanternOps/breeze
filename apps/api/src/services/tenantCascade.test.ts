@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // Mock the DB so we can drive cascade behavior deterministically. The
@@ -20,6 +20,7 @@ const mockState = vi.hoisted(() => ({
   artifactKeyError: null as unknown,
   /** rows the legal-hold precheck SELECT returns (default: none, i.e. no hold). */
   legalHoldRows: [] as Array<{ id: string }>,
+  isolationRows: [] as Array<{ isolationId: string; deviceId: string }>,
 }));
 
 function sqlToText(q: unknown): string {
@@ -48,12 +49,17 @@ function sqlToText(q: unknown): string {
 
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn(<T,>(fn: () => Promise<T>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     execute: vi.fn((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       mockState.executedSql.push(text);
+      if (/SELECT id FROM (?:organizations|devices).*FOR (?:NO KEY )?UPDATE/is.test(text)) return Promise.resolve([]);
       // Topological query: if it asks for FK edges, return those.
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
@@ -128,6 +134,16 @@ const authLifecycleMocks = vi.hoisted(() => ({
 }));
 vi.mock('./authLifecycle', () => authLifecycleMocks);
 
+// PAM ownership epochs W5 (#8207): evidence holds are exercised in
+// orgEvidenceHold's own tests; here every org is un-held so the lookups do not
+// consume the queued db.execute row-count fixtures below.
+vi.mock('./orgEvidenceHold', async (importActual) => ({
+  ...(await importActual<typeof import('./orgEvidenceHold')>()),
+  findEvidenceHold: vi.fn(async () => null),
+  listHoldsBySurvivor: vi.fn(async () => []),
+  listHeldLineage: vi.fn(async () => []),
+}));
+
 const { deleteObjectKeysMock } = vi.hoisted(() => ({ deleteObjectKeysMock: vi.fn() }));
 vi.mock('./ticketAttachmentStorage', () => ({
   deleteObjectKeys: deleteObjectKeysMock,
@@ -180,16 +196,45 @@ vi.mock('./screenshotFiles', () => ({
   removeScreenshotFiles: removeScreenshotFilesMock,
 }));
 
+// Patch compliance report CSVs are removed after the patch_compliance_reports
+// step commits. The file side is proven on a real directory in
+// patchReportRetention.test.ts / patchReportFiles.test.ts; here only the
+// hand-off is asserted.
+const { removePatchReportFilesMock } = vi.hoisted(() => ({
+  removePatchReportFilesMock: vi.fn(async (_reports: ReadonlyArray<{ id: string; outputPath: string | null }>, _context: string) => ({ removed: 0, missing: 0, failed: 0, unresolvable: 0 })),
+}));
+vi.mock('./patchReportFiles', () => ({
+  removePatchReportFiles: removePatchReportFilesMock,
+}));
+
+// Live AI sandboxes are destroyed before the walk deletes their rows; the
+// teardown itself is unit-tested in workspace/orgSandboxTeardown.test.ts.
+const { destroyOrgLiveSandboxesMock, countOrgSandboxesPendingDestroyMock } = vi.hoisted(() => ({
+  destroyOrgLiveSandboxesMock: vi.fn(async (_orgId: string) => ({ destroyed: 0, failed: 0 })),
+  countOrgSandboxesPendingDestroyMock: vi.fn(async (_orgId: string) => 0),
+}));
+vi.mock('./workspace/orgSandboxTeardown', () => ({
+  destroyOrgLiveSandboxes: destroyOrgLiveSandboxesMock,
+  countOrgSandboxesPendingDestroy: countOrgSandboxesPendingDestroyMock,
+}));
+
 import {
   getOrgCascadeDeleteOrder,
   cascadeDeleteOrg,
+  assertIsolationErasureSafe,
   topologicalCascadeOrder,
   TenantCascadeRefusalError,
+  __tenantCascadeTestHooks,
   __testOnly,
 } from './tenantCascade';
-import { db, withSystemDbAccessContext } from '../db';
+import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
 
 const cascadeOrder = getOrgCascadeDeleteOrder();
+/** Drops any queued pending-sandbox count a case did not use, back to none pending. */
+function resetPendingCount(): void {
+  countOrgSandboxesPendingDestroyMock.mockReset();
+  countOrgSandboxesPendingDestroyMock.mockImplementation(async () => 0);
+}
 // Captured before any test swaps it out, so a later suite can delegate to it.
 const defaultExecuteImpl = vi.mocked(db.execute).getMockImplementation()!;
 const defaultSystemContextImpl = vi.mocked(withSystemDbAccessContext).getMockImplementation()!;
@@ -338,13 +383,38 @@ describe('topologicalCascadeOrder', () => {
 });
 
 describe('cascadeDeleteOrg', () => {
+  afterEach(resetPendingCount);
+
   beforeEach(() => {
     mockState.executeResponses = [];
     mockState.executedSql = [];
     mockState.fkEdges = [];
     mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
     vi.mocked(db.execute).mockClear();
     createAuditLogMock.mockClear();
+  });
+
+  it.each(['requested', 'dispatched', 'applying', 'applied', 'verified', 'release_requested', 'released_locally', 'self_released'])(
+    'refuses erasure while an episode is %s, before any deletion', async () => {
+      mockState.isolationRows = [{ isolationId: '22222222-2222-4222-8222-222222222222', deviceId: '33333333-3333-4333-8333-333333333333' }];
+      await expect(cascadeDeleteOrg(
+        '00000000-0000-0000-0000-000000000001',
+        '00000000-0000-0000-0000-000000000002',
+      )).rejects.toMatchObject({ code: 'isolation_unresolved', message: 'Release network isolation first' });
+      expect(mockState.executedSql.some(text => /^\s*delete/i.test(text))).toBe(false);
+      expect(createAuditLogMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'tenant.erasure.started' }));
+    },
+  );
+
+  it.each(['released', 'expired', 'failed', 'uninstalled', 'acknowledged'])('allows erasure after isolation is %s', async () => {
+    mockState.isolationRows = [];
+    const stats = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    );
+    expect(stats.orgId).toBe('00000000-0000-0000-0000-000000000001');
+    expect(mockState.executedSql.some(text => /^\s*delete/i.test(text))).toBe(true);
   });
 
   it('refuses erasure while a backup snapshot is under legal hold, before deleting anything', async () => {
@@ -370,8 +440,131 @@ describe('cascadeDeleteOrg', () => {
     );
   });
 
+  it('marks a refusal raised mid-walk with the progress already committed', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    let steps = 0;
+    __tenantCascadeTestHooks.afterTableStep = async () => {
+      steps += 1;
+      if (steps === 3) throw new TenantCascadeRefusalError('legal_hold_active' as never, 'held mid-walk');
+    };
+    try {
+      const err = await cascadeDeleteOrg(
+        '00000000-0000-0000-0000-000000000001',
+        '00000000-0000-0000-0000-000000000002',
+      ).then(() => null, (e: unknown) => e);
+
+      expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+      const progress = (err as TenantCascadeRefusalError).progress;
+      expect(progress).not.toBeNull();
+      expect(Object.keys(progress!.tablesDeleted).length).toBeGreaterThanOrEqual(3);
+      expect(typeof progress!.totalRowsDeleted).toBe('number');
+    } finally {
+      delete __tenantCascadeTestHooks.afterTableStep;
+    }
+  });
+
+  it('destroys the org\'s live AI sandboxes before the walk deletes any row', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    let deletesBeforeTeardown = -1;
+    destroyOrgLiveSandboxesMock.mockImplementationOnce(async () => {
+      deletesBeforeTeardown = mockState.executedSql.filter((text) => /^\s*delete/i.test(text)).length;
+      return { destroyed: 1, failed: 0 };
+    });
+
+    await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    );
+
+    expect(destroyOrgLiveSandboxesMock).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
+    expect(deletesBeforeTeardown).toBe(0);
+  });
+
+  it('refuses straight after the sandbox teardown, before anything is deleted, while a sandbox is still to destroy', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    deleteObjectKeysMock.mockClear();
+    destroyOrgLiveSandboxesMock.mockClear();
+    countOrgSandboxesPendingDestroyMock.mockClear();
+    countOrgSandboxesPendingDestroyMock.mockResolvedValueOnce(1);
+
+    const err = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    ).then(() => null, (e: unknown) => e);
+
+    expect(countOrgSandboxesPendingDestroyMock).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
+    expect(countOrgSandboxesPendingDestroyMock.mock.invocationCallOrder[0]!)
+      .toBeGreaterThan(destroyOrgLiveSandboxesMock.mock.invocationCallOrder.at(-1)!);
+    expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as TenantCascadeRefusalError).code).toBe('sandbox_destroy_pending');
+    expect((err as TenantCascadeRefusalError).progress, 'nothing was deleted').toBeNull();
+    expect(mockState.executedSql.some((text) => /^\s*delete/i.test(text))).toBe(false);
+    expect(deleteObjectKeysMock).not.toHaveBeenCalled();
+    expect(createAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'tenant.erasure.refused_sandbox_pending',
+      details: expect.objectContaining({ reason: 'sandbox_destroy_pending', tablesDeleted: {}, totalRowsDeleted: 0 }),
+      result: 'failure',
+    }));
+  });
+
+  it('still stops before the ai_run_workspaces step when a sandbox appears after the teardown, as a partial erasure', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    countOrgSandboxesPendingDestroyMock.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+
+    const err = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    ).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as TenantCascadeRefusalError).code).toBe('sandbox_destroy_pending');
+    expect((err as TenantCascadeRefusalError).progress).not.toBeNull();
+    expect(mockState.executedSql.some((text) => /delete\s+from\s+"?ai_run_workspaces/i.test(text))).toBe(false);
+    expect(mockState.executedSql.some((text) => /delete\s+from\s+"?organizations/i.test(text))).toBe(false);
+  });
+
+  it('a survivor whose held shells this run already erased reports a failed sandbox destroy as a failure, not a refusal', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    const survivor = '00000000-0000-0000-0000-000000000001';
+    const shell = '00000000-0000-0000-0000-0000000000c1';
+    const { listHoldsBySurvivor } = await import('./orgEvidenceHold');
+    vi.mocked(listHoldsBySurvivor).mockResolvedValueOnce([
+      { loserOrgId: shell, survivorOrgId: survivor, mergeEventId: 'merge-1', reason: 'merge' } as never,
+    ]);
+    countOrgSandboxesPendingDestroyMock.mockImplementation(async (orgId: string) => (orgId === survivor ? 1 : 0));
+
+    const err = await cascadeDeleteOrg(survivor, '00000000-0000-0000-0000-000000000002')
+      .then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err, 'a held shell is already gone, so this is not a clean refusal').not.toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as Error).message).toContain('held shell');
+    expect(mockState.executedSql.some((text) => /delete\s+from\s+"?ai_run_workspaces/i.test(text) && text.includes(survivor))).toBe(false);
+  });
+
+  it('a refusal at entry carries no progress', async () => {
+    mockState.legalHoldRows = [{ id: 'snap-1' }];
+    const err = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    ).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as TenantCascadeRefusalError).progress).toBeNull();
+  });
+
   it('proceeds normally when no backup snapshot is under legal hold', async () => {
     mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
     mockState.executeResponses = [];
 
     const stats = await cascadeDeleteOrg(
@@ -449,6 +642,9 @@ describe('cascadeDeleteOrg', () => {
     // throw 42P01; everything else returns 0.
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -485,6 +681,9 @@ describe('cascadeDeleteOrg', () => {
   it('tolerates a missing associated table when the SQLSTATE is WRAPPED (DrizzleQueryError)', async () => {
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -510,14 +709,17 @@ describe('cascadeDeleteOrg', () => {
 
   it('re-throws and aborts cascade on a non-42P01 error', async () => {
     // FK edge query returns []; the first DELETE call AFTER the associated
-    // pre-clears (ASSOCIATED_SYSTEM_SCOPED_TABLES — seven of them now, not the
-    // three this comment used to name) throws a
+    // pre-clears (ASSOCIATED_SYSTEM_SCOPED_TABLES; counted below, not named
+    // here, because the list keeps growing) throws a
     // non-42P01 — i.e. the first ordered cascade-table DELETE, which is the
     // path that wraps errors with `DELETE from "<table>"` context.
     const associatedCount = __testOnly.ASSOCIATED_SYSTEM_SCOPED_TABLES.length;
     let callIdx = 0;
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve([]);
       }
@@ -593,6 +795,9 @@ describe('cascadeDeleteOrg attachment object pre-clear (W08 #3902)', () => {
   function rigKeys(rows: Array<{ storage_key: string }>) {
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -607,6 +812,9 @@ describe('cascadeDeleteOrg attachment object pre-clear (W08 #3902)', () => {
     deleteObjectKeysMock.mockImplementation(async () => { order.push('objects'); });
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -652,6 +860,9 @@ describe('cascadeDeleteOrg attachment object pre-clear (W08 #3902)', () => {
     const keyQueries: string[] = [];
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -683,6 +894,9 @@ describe('cascadeDeleteOrg attachment object pre-clear (W08 #3902)', () => {
     const undefinedTable = Object.assign(new Error('relation "org_documents" does not exist'), { code: '42P01' });
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -709,6 +923,9 @@ describe('cascadeDeleteOrg attachment object pre-clear (W08 #3902)', () => {
     const deletes: string[] = [];
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -760,6 +977,9 @@ describe('software package object lifecycle pre-clear', () => {
     deleteSoftwareObjectsMock.mockImplementation(async () => { order.push('objects'); });
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       mockState.executedSql.push(text);
       if (text.includes('pg_constraint') || text.includes('contype')) return Promise.resolve([]);
       if (text.includes('AS storage_key')) return Promise.resolve([]);
@@ -862,6 +1082,23 @@ describe('m365 tenant sync cascade registration', () => {
   });
 });
 
+describe('portal directory deprovisioning cascade registration (W8 #11385, plan D12)', () => {
+  it('CORE_ORG_CASCADE_DELETE_ORDER lists portal_directory_actions, then portal_directory_runs, before portal_user_identities', () => {
+    // Children before parents: actions carry composite FKs to runs, identities
+    // and portal_users; runs and identities are both parents of actions.
+    const order = [...getOrgCascadeDeleteOrder()];
+    const actions = order.indexOf('portal_directory_actions');
+    const runs = order.indexOf('portal_directory_runs');
+    const identities = order.indexOf('portal_user_identities');
+    const accounts = order.indexOf('portal_users');
+    expect(actions, 'portal_directory_actions missing').toBeGreaterThanOrEqual(0);
+    expect(runs, 'portal_directory_runs missing').toBeGreaterThanOrEqual(0);
+    expect(actions).toBeLessThan(runs);
+    expect(runs).toBeLessThan(identities);
+    expect(identities).toBeLessThan(accounts);
+  });
+});
+
 describe('cascadeDeleteOrg — artifact blob pre-clear (execution-plane W01, spec §8)', () => {
   const ORG = '00000000-0000-0000-0000-000000000021';
   const BY = '00000000-0000-0000-0000-000000000022';
@@ -891,6 +1128,9 @@ describe('cascadeDeleteOrg — artifact blob pre-clear (execution-plane W01, spe
 
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (text.includes('pg_constraint') || text.includes('contype')) {
         return Promise.resolve(mockState.fkEdges);
       }
@@ -961,6 +1201,7 @@ describe('cascadeDeleteOrg — helper screenshot files (#8117)', () => {
     mockState.executedSql = [];
     mockState.fkEdges = [];
     mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
     mockState.artifactKeyError = null;
     removeScreenshotFilesMock.mockReset();
     removeScreenshotFilesMock.mockResolvedValue({ removed: 0, missing: 0, failed: 0 });
@@ -971,6 +1212,9 @@ describe('cascadeDeleteOrg — helper screenshot files (#8117)', () => {
   function stubScreenshotDelete(events: string[], keys: string[]) {
     vi.mocked(db.execute).mockImplementation(((q: unknown) => {
       const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
       if (/DELETE FROM "?ai_screenshots"?/.test(text)) {
         mockState.executedSql.push(text);
         events.push('delete');
@@ -1025,4 +1269,190 @@ describe('cascadeDeleteOrg — helper screenshot files (#8117)', () => {
 
     expect(removeScreenshotFilesMock).not.toHaveBeenCalled();
   });
+});
+
+describe('cascadeDeleteOrg — patch compliance report files', () => {
+  const ORG = '00000000-0000-0000-0000-000000000001';
+  const BY = '00000000-0000-0000-0000-000000000002';
+  const REPORT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const REPORT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+  beforeEach(() => {
+    mockState.executeResponses = [];
+    mockState.executedSql = [];
+    mockState.fkEdges = [];
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.artifactKeyError = null;
+    removePatchReportFilesMock.mockReset();
+    removePatchReportFilesMock.mockResolvedValue({ removed: 0, missing: 0, failed: 0, unresolvable: 0 });
+    vi.mocked(withSystemDbAccessContext).mockImplementation(defaultSystemContextImpl);
+    vi.mocked(db.execute).mockImplementation(defaultExecuteImpl);
+  });
+
+  function stubReportDelete(events: string[], rows: Array<{ id: string; output_path: string | null }>) {
+    vi.mocked(db.execute).mockImplementation(((q: unknown) => {
+      const text = sqlToText(q);
+      if (/^\s*select/i.test(text) && text.includes('device_network_isolations')) {
+        return Promise.resolve(mockState.isolationRows);
+      }
+      if (/DELETE FROM "?patch_compliance_reports"?/.test(text)) {
+        mockState.executedSql.push(text);
+        events.push('delete');
+        return Promise.resolve(Object.assign([...rows], { count: rows.length }));
+      }
+      return defaultExecuteImpl(q as never);
+    }) as any);
+    vi.mocked(withSystemDbAccessContext).mockImplementation((async (fn: () => Promise<unknown>) => {
+      const result = await fn();
+      events.push('commit');
+      return result;
+    }) as any);
+  }
+
+  it('returns each row\'s output path from the DELETE and removes the files only after that step commits', async () => {
+    const events: string[] = [];
+    stubReportDelete(events, [
+      { id: REPORT_A, output_path: `/data/patch-reports/${REPORT_A}.csv` },
+      { id: REPORT_B, output_path: null },
+    ]);
+    removePatchReportFilesMock.mockImplementation(async () => {
+      events.push('unlink');
+      return { removed: 1, missing: 0, failed: 0, unresolvable: 0 };
+    });
+
+    const stats = await cascadeDeleteOrg(ORG, BY);
+
+    const deleteSql = mockState.executedSql.find((t) => /DELETE FROM "?patch_compliance_reports"?/.test(t));
+    expect(deleteSql).toMatch(/RETURNING id, output_path/);
+    expect(removePatchReportFilesMock).toHaveBeenCalledTimes(1);
+    expect(removePatchReportFilesMock).toHaveBeenCalledWith(
+      [{ id: REPORT_A, outputPath: `/data/patch-reports/${REPORT_A}.csv` }],
+      expect.stringContaining(ORG),
+    );
+    const del = events.indexOf('delete');
+    expect(events.slice(del, del + 3)).toEqual(['delete', 'commit', 'unlink']);
+    expect(stats.tablesDeleted.patch_compliance_reports).toBe(2);
+  });
+
+  it('does not fail the erasure when report files cannot be removed', async () => {
+    stubReportDelete([], [{ id: REPORT_A, output_path: `/data/patch-reports/${REPORT_A}.csv` }]);
+    removePatchReportFilesMock.mockResolvedValue({ removed: 0, missing: 0, failed: 1, unresolvable: 0 });
+
+    const stats = await cascadeDeleteOrg(ORG, BY);
+
+    expect(removePatchReportFilesMock).toHaveBeenCalledTimes(1);
+    expect(stats.tablesDeleted.patch_compliance_reports).toBe(1);
+    expect(stats.tablesDeleted.organizations).toBeDefined();
+  });
+
+  it('skips the file step when no report row has a file', async () => {
+    stubReportDelete([], [{ id: REPORT_A, output_path: null }]);
+
+    await cascadeDeleteOrg(ORG, BY);
+
+    expect(removePatchReportFilesMock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('cascade network isolation deletion races', () => {
+  const orgId = '00000000-0000-0000-0000-000000000001';
+  const actorId = '00000000-0000-0000-0000-000000000002';
+  const protectedTables = ['device_network_isolations', 'devices', 'organizations'];
+  beforeEach(() => {
+    vi.mocked(withDbTransaction).mockClear();
+    mockState.executeResponses = [];
+    mockState.executedSql = [];
+    mockState.fkEdges = [];
+    mockState.isolationRows = [];
+    mockState.legalHoldRows = [];
+    mockState.artifactKeyRows = [];
+    mockState.artifactKeyError = null;
+    mockState.attachmentKeyRows = [];
+    mockState.softwareKeyRows = [];
+    vi.mocked(db.execute).mockImplementation(defaultExecuteImpl);
+    vi.mocked(withSystemDbAccessContext).mockImplementation(defaultSystemContextImpl);
+  });
+  afterEach(() => {
+    mockState.isolationRows = [];
+    vi.mocked(db.execute).mockImplementation(defaultExecuteImpl);
+    vi.mocked(withSystemDbAccessContext).mockImplementation(defaultSystemContextImpl);
+  });
+
+  it.each(protectedTables)('refuses %s deletion if isolation appears while its device lock waits', async table => {
+    let protectedStep = -1;
+    const deletes: string[] = [];
+    vi.mocked(db.execute).mockImplementation(((query: unknown) => {
+      const sql = new PgDialect().sqlToQuery(query as never).sql;
+      if (/SELECT id FROM devices.*FOR NO KEY UPDATE$/is.test(sql)) protectedStep++;
+      if (/SELECT id FROM devices.*FOR NO KEY UPDATE/is.test(sql)
+        && protectedTables[protectedStep] === table) {
+        mockState.isolationRows = [{ isolationId: '22222222-2222-4222-8222-222222222222', deviceId: '33333333-3333-4333-8333-333333333333' }];
+      }
+      if (/^\s*DELETE/i.test(sql)) deletes.push(sql);
+      return defaultExecuteImpl(query as never);
+    }) as typeof defaultExecuteImpl);
+    const error = await cascadeDeleteOrg(orgId, actorId).then(() => null, err => err);
+    expect(error).toMatchObject({ code: 'isolation_unresolved', message: 'Release network isolation first' });
+    expect(deletes.some(sql => new RegExp(`DELETE FROM ["]?${table}["]? WHERE`, 'i').test(sql))).toBe(false);
+  });
+
+  it('locks devices, then the org without waiting, re-scans devices without waiting, then reads episodes', async () => {
+    const statements: Array<{ sql: string; context: number }> = [];
+    let context = 0;
+    let sequence = 0;
+    vi.mocked(withSystemDbAccessContext).mockImplementation((async (work: () => Promise<unknown>) => {
+      const previous = context;
+      context = ++sequence;
+      try { return await work(); } finally { context = previous; }
+    }) as typeof defaultSystemContextImpl);
+    vi.mocked(db.execute).mockImplementation(((query: unknown) => {
+      statements.push({ sql: new PgDialect().sqlToQuery(query as never).sql, context });
+      return defaultExecuteImpl(query as never);
+    }) as typeof defaultExecuteImpl);
+    await cascadeDeleteOrg(orgId, actorId);
+    for (const table of protectedTables) {
+      const deletion = statements.findIndex(({ sql }) => new RegExp(`DELETE FROM ["]?${table}["]? WHERE`, 'i').test(sql));
+      expect(deletion).toBeGreaterThan(2);
+      const previous = statements.slice(deletion - 4, deletion + 1);
+      expect(previous[0]!.sql).toMatch(/SELECT id FROM devices.*ORDER BY id FOR NO KEY UPDATE$/is);
+      expect(previous[1]!.sql).toMatch(/SELECT id FROM organizations.*FOR UPDATE NOWAIT/is);
+      expect(previous[2]!.sql).toMatch(/SELECT id FROM devices.*ORDER BY id FOR NO KEY UPDATE NOWAIT/is);
+      expect(previous[3]!.sql).toMatch(/SELECT.*FROM device_network_isolations/is);
+      expect(new Set(previous.map(row => row.context)).size).toBe(1);
+      expect(previous[0]!.context).toBeGreaterThan(0);
+    }
+  });
+
+  it.each(['FROM organizations', 'FOR NO KEY UPDATE NOWAIT'])('retries %s contention from a rolled-back savepoint', async conflict => {
+    let failed = false;
+    const statements: string[] = [];
+    vi.mocked(db.execute).mockImplementation((async (query: unknown) => {
+      const text = new PgDialect().sqlToQuery(query as never).sql;
+      statements.push(text);
+      if (!failed && text.includes(conflict)) {
+        failed = true;
+        throw new Error('query failed', { cause: Object.assign(new Error('lock busy'), { code: '55P03' }) });
+      }
+      return defaultExecuteImpl(query as never);
+    }) as typeof defaultExecuteImpl);
+    await assertIsolationErasureSafe(orgId);
+    expect(failed).toBe(true);
+    expect(withDbTransaction).toHaveBeenCalledTimes(2);
+    expect(statements.filter(sql => /FOR NO KEY UPDATE$/.test(sql))).toHaveLength(2);
+    expect(statements.at(-1)).toContain('FROM device_network_isolations');
+  });
+
+  it('bounds lock retries and never reads episodes after repeated contention', async () => {
+    const busy = Object.assign(new Error('lock busy'), { code: '55P03' });
+    vi.mocked(db.execute).mockImplementation((async (query: unknown) => {
+      const text = new PgDialect().sqlToQuery(query as never).sql;
+      if (text.includes('FROM organizations')) throw busy;
+      return defaultExecuteImpl(query as never);
+    }) as typeof defaultExecuteImpl);
+    await expect(assertIsolationErasureSafe(orgId)).rejects.toBe(busy);
+    expect(withDbTransaction).toHaveBeenCalledTimes(3);
+  });
+
 });

@@ -10,6 +10,24 @@ import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import type { PatchJobStatus } from './PatchJobsList';
 
+/**
+ * Skip reasons that get a sentence on the device row: an update ring deleted or
+ * disabled under a queued job (#8909), nothing approved, everything left to a
+ * vendor lane, the two a job that names its updates (an AI-initiated install)
+ * records at dispatch, and the one it records when its queued install is
+ * cancelled at delivery (#12493). Other skip codes are internal and stay unshown.
+ */
+const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
+  'ring_deleted',
+  'ring_disabled',
+  'ring_unavailable',
+  'all_managed_by_vendor_updates',
+  'no_approved_patches',
+  'requested_patches_not_eligible',
+  'invalid_patch_ids',
+  'requested_patches_no_longer_eligible',
+]);
+
 type PatchJobResultRow = {
   id: string;
   deviceId: string;
@@ -179,6 +197,11 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                       {result.status === 'failed' && result.errorMessage && (
                         <span data-testid={`patch-job-result-error-${result.id}`} className="break-words text-xs text-red-600 dark:text-red-400">
                           {result.errorMessage}
+                        </span>
+                      )}
+                      {result.status === 'skipped' && result.errorMessage && RING_SKIP_REASONS.has(result.errorMessage) && (
+                        <span data-testid={`patch-job-result-skip-reason-${result.id}`} className="break-words text-xs text-muted-foreground">
+                          {t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${result.errorMessage}`)}
                         </span>
                       )}
                       <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 type mockEnumerator struct {
@@ -19,6 +19,27 @@ type mockEnumerator struct {
 
 func (m *mockEnumerator) ActiveSessions() []SessionInfo {
 	return append([]SessionInfo(nil), m.sessions...)
+}
+
+// isolateFromHostHelper points mgr at a binary path under dir that does not
+// exist, so tests never read a Breeze Helper installed on the developer's
+// machine (CI runners have none, which hid this).
+func isolateFromHostHelper(mgr *Manager, dir string) {
+	mgr.binaryPath = filepath.Join(dir, "no-such-helper", "breeze-helper")
+	mgr.binaryVersionFunc = func(string) (string, error) { return "", errBinaryVersionUnsupported }
+}
+
+// placeUnversionedBinary puts a file at mgr.binaryPath so isInstalled() is
+// true. InstalledVersion reports "" when the binary is absent (#13141), so a
+// test of the status-file fallback needs the binary present.
+func placeUnversionedBinary(t *testing.T, mgr *Manager) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(mgr.binaryPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mgr.binaryPath, []byte("bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestApplyDisabledStopsRunningHelperAfterRestart(t *testing.T) {
@@ -43,6 +64,7 @@ func TestApplyDisabledStopsRunningHelperAfterRestart(t *testing.T) {
 
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	isolateFromHostHelper(mgr, tmpDir)
 	mgr.sessionEnumerator = &mockEnumerator{
 		sessions: []SessionInfo{{Key: "501", Username: "alice", UID: 501}},
 	}
@@ -303,6 +325,7 @@ func TestApplyDisabledInstalledCleansUpOnce(t *testing.T) {
 	mgr.baseDir = tmpDir
 	mgr.binaryPath = binPath
 	mgr.sessionEnumerator = &mockEnumerator{}
+	markAgentInstalled(t, mgr) // only the agent's own install is removed (#10185)
 
 	mgr.Apply(&Settings{Enabled: false}) // installed → migrate once, then uninstall
 	if uninstallCalls != 1 {
@@ -452,45 +475,17 @@ func TestApplyReapsOnDiskSessionNotSurfacedByEnumerator(t *testing.T) {
 	}
 }
 
-// #3202: the tray-icon visibility flag must reach the per-session YAML the
-// Tauri helper reads (`show_tray_icon`), otherwise the policy is a no-op.
-func TestSettingsToConfigCarriesShowTrayIcon(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		want bool
-	}{
-		{"visible", true},
-		{"hidden", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := settingsToConfig(&Settings{Enabled: true, ShowTrayIcon: tc.want})
-			if cfg.ShowTrayIcon != tc.want {
-				t.Fatalf("ShowTrayIcon = %v, want %v", cfg.ShowTrayIcon, tc.want)
-			}
-			data, err := yaml.Marshal(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := fmt.Sprintf("show_tray_icon: %v", tc.want)
-			if !strings.Contains(string(data), want) {
-				t.Fatalf("marshalled config %q missing %q", string(data), want)
-			}
-		})
+// #8138: the tray icon is no longer a policy setting — the helper always
+// draws it. The agent must stop writing `show_tray_icon`: an explicit false in
+// the YAML would still hide the tray on a pre-#8138 helper binary, and an
+// absent key decodes as true there (#[serde(default = "default_true")]).
+func TestSettingsToConfigOmitsShowTrayIcon(t *testing.T) {
+	data, err := yaml.Marshal(settingsToConfig(&Settings{Enabled: true, ShowOpenPortal: true}))
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// A tray-icon-only change must count as a config change; otherwise
-// configUnchanged short-circuits Apply and the helper is never restarted with
-// the new YAML (the #1382 restart path).
-func TestConfigUnchangedDetectsTrayIconFlip(t *testing.T) {
-	state := newSessionState("501", t.TempDir())
-	state.lastConfig = &Config{ShowTrayIcon: true, ShowOpenPortal: true}
-
-	if !state.configUnchanged(&Config{ShowTrayIcon: true, ShowOpenPortal: true}) {
-		t.Fatal("identical config reported as changed")
-	}
-	if state.configUnchanged(&Config{ShowTrayIcon: false, ShowOpenPortal: true}) {
-		t.Fatal("tray-icon flip reported as unchanged — helper would never restart")
+	if strings.Contains(string(data), "show_tray_icon") {
+		t.Fatalf("marshalled config %q still carries show_tray_icon", string(data))
 	}
 }
 
@@ -507,6 +502,8 @@ func TestInstalledVersionSessionStatus(t *testing.T) {
 
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	isolateFromHostHelper(mgr, tmpDir)
+	placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 	mgr.sessions["100"] = newSessionState("100", tmpDir)
 
 	if got := mgr.InstalledVersion(); got != "0.113.0" {
@@ -524,6 +521,8 @@ func TestInstalledVersionLegacyFallback(t *testing.T) {
 
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	isolateFromHostHelper(mgr, tmpDir)
+	placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 
 	if got := mgr.InstalledVersion(); got != "0.111.1" {
 		t.Fatalf("InstalledVersion() fallback = %q, want %q", got, "0.111.1")
@@ -544,6 +543,7 @@ func TestInstalledVersionLegacyFallbackIgnoredWhenSessionsDirExists(t *testing.T
 
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	isolateFromHostHelper(mgr, tmpDir)
 
 	// With sessions dir present, legacy root status must not be read to prevent stale update loops
 	if got := mgr.InstalledVersion(); got != "" {
@@ -555,6 +555,7 @@ func TestInstalledVersionEmptyWhenNoStatus(t *testing.T) {
 	tmpDir := t.TempDir()
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	isolateFromHostHelper(mgr, tmpDir)
 	mgr.sessions["100"] = newSessionState("100", tmpDir)
 
 	if got := mgr.InstalledVersion(); got != "" {
@@ -575,6 +576,7 @@ func TestInstalledVersionPrefersOnDiskBinaryVersion(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper.exe")
+	placeUnversionedBinary(t, mgr)
 	mgr.sessions["2"] = newSessionState("2", tmpDir) // no status file
 	mgr.binaryVersionFunc = func(path string) (string, error) {
 		if path != mgr.binaryPath {
@@ -602,6 +604,8 @@ func TestInstalledVersionOnDiskWinsOverSessionStatus(t *testing.T) {
 	}
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper")
+	placeUnversionedBinary(t, mgr) // on disk; the stub supplies its version
 	mgr.sessions["1"] = newSessionState("1", tmpDir)
 	mgr.binaryVersionFunc = func(string) (string, error) { return "0.114.0", nil }
 
@@ -626,6 +630,8 @@ func TestInstalledVersionFallsBackToStatusWhenBinaryVersionUnreadable(t *testing
 		t.Run(name, func(t *testing.T) {
 			mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 			mgr.baseDir = tmpDir
+			mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper")
+			placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 			mgr.sessions["1"] = newSessionState("1", tmpDir)
 			mgr.binaryVersionFunc = func(string) (string, error) { return "", readErr }
 			if got := mgr.InstalledVersion(); got != "0.113.0" {

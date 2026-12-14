@@ -1,13 +1,22 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { FilterConditionGroup } from './filterEngine';
 import { db, getCurrentDbAccessContext, hasDbAccessContext } from '../db';
 import { deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
 import { deviceMatchesFilter, evaluateFilter, extractFieldsFromFilter } from './filterEngine';
-import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
+import { isFilterConditionGroup } from './deviceGroupFilterShape';
+import { storedFieldListChangesReview } from './deviceGroupTargetJudge';
+import { acquirePartnerGroupRowLocks, acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock } from './deviceGroupOwnership';
+import {
+  GROUP_FILTER_SCOPE, acquireDeviceReevaluationLock, applyDeviceMembershipPlan, canJoinPartnerGroups, ownsDevice,
+  planDeviceMembershipChanges, readEvaluationDevice, schedulePeripheralMembershipChanges,
+  type CandidateGroup, type EvaluationDevice,
+} from './deviceMembershipDiff';
+
+export { schedulePeripheralMembershipChanges };
 
 type MembershipAction = 'added' | 'removed';
 type MembershipReason = 'manual' | 'filter_match' | 'filter_unmatch' | 'pinned' | 'unpinned';
-type GroupMembershipDatabase = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>;
+type GroupMembershipDatabase = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
 export interface MembershipUpdateSummary {
   evaluatedGroups: number;
@@ -27,19 +36,6 @@ export interface MembershipUpdateSummary {
   materialized?: number;
 }
 
-async function schedulePeripheralMembershipChanges(
-  deviceIds: readonly string[],
-  reason: 'dynamic_membership_changed' | 'manual_membership_changed' | 'membership_pin_changed',
-): Promise<void> {
-  await Promise.all([...new Set(deviceIds)].map(async (deviceId) => {
-    try {
-      await schedulePeripheralPolicyDevice(deviceId, reason);
-    } catch (error) {
-      console.error(`[groupMembership] failed to schedule peripheral reconciliation for ${deviceId}:`, error);
-    }
-  }));
-}
-
 /**
  * Short description of the RLS access context the current call is running in,
  * for diagnostics only. `none` is the dangerous one: under the forced-RLS
@@ -54,20 +50,14 @@ function describeDbContext(): string {
   return context.orgId ? `${context.scope}:${context.orgId}` : context.scope;
 }
 
-function isFilterConditionGroup(value: unknown): value is FilterConditionGroup {
-  if (!value || typeof value !== 'object') return false;
-  const maybeGroup = value as FilterConditionGroup;
-  return Array.isArray(maybeGroup.conditions) && typeof maybeGroup.operator === 'string';
-}
-
-export type GroupForResolution = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId' | 'type' | 'siteId' | 'filterConditions'>;
+export type GroupForResolution = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId' | 'partnerId' | 'type' | 'siteId' | 'filterConditions'>;
 
 /** Thrown by resolveEffectiveGroupMembers when a dynamic group cannot be evaluated.
  *  Billing maps it to GROUP_EVALUATION_FAILED; never to a zero count. */
 export class GroupEvaluationError extends Error {
   constructor(
     public readonly groupId: string,
-    public readonly reason: 'invalid_filter' | 'engine_error',
+    public readonly reason: 'invalid_filter' | 'engine_error' | 'unsupported_owner',
     cause?: unknown,
   ) {
     super(`device group ${groupId}: ${reason}`, cause === undefined ? undefined : { cause });
@@ -76,6 +66,8 @@ export class GroupEvaluationError extends Error {
 }
 
 export interface EffectiveGroupMembers {
+  /** Time spent in the filter engine, excluding membership reads. */
+  filterMs: number;
   /** What the group's definition selects: live filter matches (dynamic) or every row (static). */
   matched: ReadonlySet<string>;
   /** Pinned rows of a dynamic group (empty for static). The evaluator keeps them even when the filter no longer matches. */
@@ -88,8 +80,7 @@ const SLOW_GROUP_EVALUATION_MS = 250;
  * The one read-only definition of "who is in this group" (#3205 W02). Used by
  * evaluateGroupMembership (which then diffs and writes) and by contract billing
  * (which never writes). Every membership read predicates on group_id AND the
- * group's own org_id: the membership table's RLS is org-only, so a forged row
- * carrying another org_id and this group's id is visible to the system context.
+ * evaluation org_id, so one partner org's pins never affect another org.
  *
  * - static: matched = all rows, pinned = ∅
  * - dynamic, filter_conditions NULL: matched = ∅, pinned = pinned rows
@@ -97,7 +88,11 @@ const SLOW_GROUP_EVALUATION_MS = 250;
  * - dynamic, valid filter: matched = live evaluateFilter within the group's site,
  *   pinned = pinned rows; an engine error/timeout throws GroupEvaluationError('engine_error')
  */
-export async function resolveEffectiveGroupMembers(group: GroupForResolution): Promise<EffectiveGroupMembers> {
+export async function resolveEffectiveGroupMembers(group: GroupForResolution, evaluationOrgId: string): Promise<EffectiveGroupMembers> {
+  if ((group.orgId !== null && group.orgId !== evaluationOrgId)
+    || (group.orgId === null && group.partnerId === null)) {
+    throw new GroupEvaluationError(group.id, 'unsupported_owner');
+  }
   const filterConditions = group.filterConditions;
   let dynamicFilter: FilterConditionGroup | null = null;
   if (group.type === 'dynamic' && filterConditions !== null && filterConditions !== undefined) {
@@ -110,21 +105,22 @@ export async function resolveEffectiveGroupMembers(group: GroupForResolution): P
   const rows = await db
     .select({ deviceId: deviceGroupMemberships.deviceId, isPinned: deviceGroupMemberships.isPinned })
     .from(deviceGroupMemberships)
-    .where(and(eq(deviceGroupMemberships.groupId, group.id), eq(deviceGroupMemberships.orgId, group.orgId)));
+    .where(and(eq(deviceGroupMemberships.groupId, group.id), eq(deviceGroupMemberships.orgId, evaluationOrgId)));
 
   if (group.type !== 'dynamic') {
-    return { matched: new Set(rows.map((r) => r.deviceId)), pinned: new Set() };
+    return { matched: new Set(rows.map((r) => r.deviceId)), pinned: new Set(), filterMs: 0 };
   }
   const pinned = new Set(rows.filter((r) => r.isPinned).map((r) => r.deviceId));
   if (dynamicFilter === null) {
-    return { matched: new Set(), pinned };
+    return { matched: new Set(), pinned, filterMs: 0 };
   }
   const started = Date.now();
   let matched: Set<string>;
   try {
     const result = await evaluateFilter(dynamicFilter, {
-      orgId: group.orgId,
-      allowedSiteIds: group.siteId ? [group.siteId] : null,
+      orgId: evaluationOrgId,
+      allowedSiteIds: group.orgId !== null && group.siteId ? [group.siteId] : null,
+      ...GROUP_FILTER_SCOPE,
     });
     matched = new Set(result.deviceIds);
   } catch (err) {
@@ -132,9 +128,9 @@ export async function resolveEffectiveGroupMembers(group: GroupForResolution): P
   }
   const ms = Date.now() - started;
   if (ms > SLOW_GROUP_EVALUATION_MS) {
-    console.warn(`[groupMembership] slow filter evaluation for group ${group.id} (org ${group.orgId}): ${ms}ms`);
+    console.warn(`[groupMembership] slow filter evaluation for group ${group.id} (org ${evaluationOrgId}): ${ms}ms`);
   }
-  return { matched, pinned };
+  return { matched, pinned, filterMs: ms };
 }
 
 export type DeviceForMembership = {
@@ -169,7 +165,7 @@ export type DeviceForMembership = {
  * org_id and this group's id is visible to a system context.
  */
 export async function groupIncludesDevice(group: GroupForResolution, device: DeviceForMembership): Promise<boolean> {
-  if (device.orgId !== group.orgId || device.isEphemeral) return false;
+  if (group.orgId === null || device.orgId !== group.orgId || device.isEphemeral) return false;
 
   const filter = group.filterConditions;
   const hasFilter = filter !== null && filter !== undefined;
@@ -192,7 +188,7 @@ export async function groupIncludesDevice(group: GroupForResolution, device: Dev
   if (!hasFilter) return false;
   if (group.siteId !== null && group.siteId !== device.siteId) return false;
   try {
-    return await deviceMatchesFilter(device.id, filter as FilterConditionGroup);
+    return await deviceMatchesFilter(device.id, filter as FilterConditionGroup, GROUP_FILTER_SCOPE);
   } catch (err) {
     throw new GroupEvaluationError(group.id, 'engine_error', err);
   }
@@ -208,12 +204,6 @@ function sameFieldSet(left: string[], right: string[]): boolean {
   return left.every(field => rightSet.has(field));
 }
 
-function hasFieldOverlap(filterFields: string[], changedFields: string[]): boolean {
-  if (filterFields.length === 0 || changedFields.length === 0) return false;
-  const changedSet = new Set(changedFields);
-  return filterFields.some(field => changedSet.has(field));
-}
-
 async function ensureFilterFieldsUsed(
   groupId: string,
   filter: FilterConditionGroup,
@@ -222,7 +212,11 @@ async function ensureFilterFieldsUsed(
   const extracted = uniqueFields(extractFieldsFromFilter(filter));
   const existing = currentFields ?? [];
 
-  if (extracted.length > 0 && !sameFieldSet(extracted, existing)) {
+  // Never the write that moves a group out of review (#13824 C7): a stale
+  // list that still names a device-reported field the rule no longer uses
+  // stays, and only a save of the group, with its confirmation, narrows it.
+  if (extracted.length > 0 && !sameFieldSet(extracted, existing)
+    && !storedFieldListChangesReview(filter, existing, extracted)) {
     await db
       .update(deviceGroups)
       .set({ filterFieldsUsed: extracted })
@@ -256,7 +250,7 @@ export async function logMembershipChange(
  * it inside the request unattractive in the first place. One multi-row INSERT
  * keeps the whole evaluation to a handful of statements regardless of size.
  */
-async function logMembershipChanges(
+export async function logMembershipChanges(
   groupId: string,
   deviceIds: string[],
   action: MembershipAction,
@@ -278,104 +272,39 @@ async function countGroupMemberships(groupId: string): Promise<number> {
   return Number(row?.count ?? 0);
 }
 
-export async function evaluateDeviceMembershipForGroup(
-  groupId: string,
-  deviceId: string
+/**
+ * Plan every candidate first (no export lock), then write only when some
+ * group's membership changes. See applyDeviceMembershipPlan for the locked part.
+ */
+async function evaluateDeviceCandidates(
+  device: EvaluationDevice, candidates: readonly CandidateGroup[], opts: { collectFailures: boolean },
 ): Promise<MembershipUpdateSummary> {
-  const [group] = await db
-    .select()
-    .from(deviceGroups)
-    .where(eq(deviceGroups.id, groupId))
-    .limit(1);
+  const plan = await planDeviceMembershipChanges(device, candidates, opts);
+  if (!plan.changed) return { evaluatedGroups: plan.evaluatedGroups, added: 0, removed: 0 };
+  return applyDeviceMembershipPlan(plan, opts);
+}
 
+/** Single-group compatibility entry point; never backfills device_groups. Same lock order as evaluateDeviceGroupMemberships. */
+export async function evaluateDeviceMembershipForGroup(groupId: string, deviceId: string): Promise<MembershipUpdateSummary> {
+  await acquireDeviceReevaluationLock(deviceId);
+  const [group] = await db.select().from(deviceGroups).where(eq(deviceGroups.id, groupId)).limit(1);
   if (!group || group.type !== 'dynamic' || !isFilterConditionGroup(group.filterConditions)) {
     return { evaluatedGroups: 0, added: 0, removed: 0 };
   }
-
-  const filter = group.filterConditions;
-  await ensureFilterFieldsUsed(group.id, filter, group.filterFieldsUsed);
-
-  const [device] = await db
-    .select({ orgId: devices.orgId, siteId: devices.siteId })
-    .from(devices)
-    .where(and(eq(devices.id, deviceId), eq(devices.orgId, group.orgId)))
-    .limit(1);
-  if (!device) {
-    return { evaluatedGroups: 0, added: 0, removed: 0 };
-  }
-
-  if (group.siteId !== null && device.siteId !== group.siteId) {
-    const [membership] = await db
-      .select({
-        deviceId: deviceGroupMemberships.deviceId,
-        isPinned: deviceGroupMemberships.isPinned,
-      })
-      .from(deviceGroupMemberships)
-      .where(and(
-        eq(deviceGroupMemberships.groupId, groupId),
-        eq(deviceGroupMemberships.deviceId, deviceId),
-      ))
-      .limit(1);
-    if (membership) {
-      await db.delete(deviceGroupMemberships).where(and(
-        eq(deviceGroupMemberships.groupId, groupId),
-        eq(deviceGroupMemberships.deviceId, deviceId),
-      ));
-      await logMembershipChange(groupId, deviceId, 'removed', 'filter_unmatch', group.orgId);
-      await schedulePeripheralMembershipChanges([deviceId], 'dynamic_membership_changed');
-      return { evaluatedGroups: 1, added: 0, removed: 1 };
+  const device = await readEvaluationDevice(deviceId);
+  if (!device || !ownsDevice(group, device)) return { evaluatedGroups: 0, added: 0, removed: 0 };
+  if (group.orgId === null) {
+    await acquirePartnerGroupRowLocks([group.id]);
+    await acquireGroupOrgMembershipLocks([{ groupId, orgId: device.orgId }], 'shared');
+    // A whole-group writer may have evaluated a newer filter while we waited.
+    const [current] = await db.select().from(deviceGroups).where(eq(deviceGroups.id, groupId)).limit(1);
+    if (!current || current.orgId !== null || !ownsDevice(current, device)
+      || current.type !== 'dynamic' || !isFilterConditionGroup(current.filterConditions)) {
+      return { evaluatedGroups: 0, added: 0, removed: 0 };
     }
-    return { evaluatedGroups: 1, added: 0, removed: 0 };
+    return evaluateDeviceCandidates(device, [current], { collectFailures: false });
   }
-
-  const matchesFilter = await deviceMatchesFilter(deviceId, filter);
-  const [membership] = await db
-    .select({
-      deviceId: deviceGroupMemberships.deviceId,
-      isPinned: deviceGroupMemberships.isPinned
-    })
-    .from(deviceGroupMemberships)
-    .where(
-      and(
-        eq(deviceGroupMemberships.groupId, groupId),
-        eq(deviceGroupMemberships.deviceId, deviceId)
-      )
-    )
-    .limit(1);
-
-  if (matchesFilter) {
-    if (!membership) {
-      await db
-        .insert(deviceGroupMemberships)
-        .values({
-          groupId,
-          deviceId,
-          orgId: group.orgId,
-          addedBy: 'dynamic_rule'
-        })
-        .onConflictDoNothing();
-      await logMembershipChange(groupId, deviceId, 'added', 'filter_match', group.orgId);
-      await schedulePeripheralMembershipChanges([deviceId], 'dynamic_membership_changed');
-      return { evaluatedGroups: 1, added: 1, removed: 0 };
-    }
-    return { evaluatedGroups: 1, added: 0, removed: 0 };
-  }
-
-  if (membership && !membership.isPinned) {
-    await db
-      .delete(deviceGroupMemberships)
-      .where(
-        and(
-          eq(deviceGroupMemberships.groupId, groupId),
-          eq(deviceGroupMemberships.deviceId, deviceId)
-        )
-      );
-    await logMembershipChange(groupId, deviceId, 'removed', 'filter_unmatch', group.orgId);
-    await schedulePeripheralMembershipChanges([deviceId], 'dynamic_membership_changed');
-    return { evaluatedGroups: 1, added: 0, removed: 1 };
-  }
-
-  return { evaluatedGroups: 1, added: 0, removed: 0 };
+  return evaluateDeviceCandidates(device, [group], { collectFailures: false });
 }
 
 export async function evaluateGroupMembership(groupId: string): Promise<MembershipUpdateSummary> {
@@ -398,14 +327,23 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
     return { evaluatedGroups: 0, added: 0, removed: 0, matched: 0, materialized: 0 };
   }
 
+  if (group.orgId === null) {
+    throw new GroupEvaluationError(group.id, 'unsupported_owner');
+  }
+
   if (group.type !== 'dynamic' || !isFilterConditionGroup(group.filterConditions)) {
     return { evaluatedGroups: 0, added: 0, removed: 0 };
   }
 
+  const orgId = group.orgId;
   const filter = group.filterConditions;
+  // An org-owned group only (a partner-owned one is refused above): this
+  // evaluation covers every member, so the stored field list may follow the
+  // rule here, in the same transaction. A partner-owned group's list narrows
+  // only at the finalize of a complete evaluation (partnerGroupEvaluationJobs).
   await ensureFilterFieldsUsed(group.id, filter, group.filterFieldsUsed);
 
-  const { matched: matchingIds, pinned: pinnedIds } = await resolveEffectiveGroupMembers(group);
+  const { matched: matchingIds, pinned: pinnedIds } = await resolveEffectiveGroupMembers(group, orgId);
 
   const currentMemberships = await db
     .select({ deviceId: deviceGroupMemberships.deviceId, isPinned: deviceGroupMemberships.isPinned })
@@ -413,7 +351,7 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
     .where(and(eq(deviceGroupMemberships.groupId, groupId), eq(deviceGroupMemberships.orgId, group.orgId)));
 
   const currentIds = new Set(currentMemberships.map(row => row.deviceId));
-  const toAdd: string[] = [];
+  let toAdd: string[] = [];
   const toRemove: string[] = [];
 
   for (const deviceId of matchingIds) {
@@ -428,6 +366,23 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
     }
   }
 
+  if (toAdd.length > 0 || toRemove.length > 0) {
+    // Every caller (the group create and update routes, and the sweep) shares
+    // export admission with the per-device writer, which takes it before its
+    // first membership row. Taking it here first too keeps one order: the
+    // membership triggers would otherwise take it AFTER this writer holds the
+    // rows, and each writer would wait on the other. Finish the filter-fields
+    // backfill (group row lock) FIRST: route PATCH holds that row before
+    // writing memberships, so export -> group row would form a cycle. As in
+    // orgMerge/moveDeviceOrgInTransaction, export precedes membership rows.
+    await acquireMembershipExportOrgLock(orgId);
+    if (toAdd.length > 0) {
+      const stillInOrg = await db.select({ id: devices.id }).from(devices)
+        .where(and(inArray(devices.id, toAdd), eq(devices.orgId, orgId)));
+      toAdd = stillInOrg.map(device => device.id);
+    }
+  }
+
   if (toAdd.length > 0) {
     await db
       .insert(deviceGroupMemberships)
@@ -435,7 +390,7 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
         toAdd.map(deviceId => ({
           deviceId,
           groupId,
-          orgId: group.orgId,
+          orgId,
           addedBy: 'dynamic_rule' as const
         }))
       )
@@ -449,6 +404,7 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
       .where(
         and(
           eq(deviceGroupMemberships.groupId, groupId),
+          eq(deviceGroupMemberships.orgId, orgId),
           inArray(deviceGroupMemberships.deviceId, toRemove)
         )
       );
@@ -483,6 +439,18 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
     }
   }
 
+  // The group's membership now follows the rule revision read above. A
+  // concurrent rule change keeps the group pending: `greatest` never moves the
+  // evaluated revision past the one this run read. Every caller holds this
+  // group's row lock already (a save, or lockGroupRows in the evaluation
+  // queue), so this write takes no new lock after the membership writes.
+  await db.update(deviceGroups).set({
+    evaluatedRevision: sql`greatest(${deviceGroups.evaluatedRevision}, ${group.filterRevision})`,
+    evaluatedAt: new Date(),
+    // This evaluation succeeded: an earlier failure no longer describes the group (#13430).
+    evaluationFailedAt: null,
+  }).where(eq(deviceGroups.id, groupId));
+
   return {
     evaluatedGroups: 1,
     added: toAdd.length,
@@ -490,6 +458,55 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
     matched,
     materialized,
   };
+}
+
+type GroupOwner = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId'>;
+
+/**
+ * Removes the memberships a rule added (`added_by = 'dynamic_rule'`, not
+ * pinned) from an org group whose saved definition has no rule in effect: a
+ * dynamic group with no rule, or a group converted to static. Pinned and
+ * hand-added rows stay. Logged as `removed` / `filter_unmatch`, as rule-driven
+ * removals are. Idempotent: a second call finds nothing to remove.
+ */
+export async function removeRuleDerivedMemberships(
+  group: GroupOwner,
+  database: GroupMembershipDatabase = db,
+): Promise<string[]> {
+  const orgId = await requireOrgOwnedGroup(group.id, database, group);
+  const ruleAdded = and(
+    eq(deviceGroupMemberships.groupId, group.id),
+    eq(deviceGroupMemberships.orgId, orgId),
+    eq(deviceGroupMemberships.addedBy, 'dynamic_rule'),
+    eq(deviceGroupMemberships.isPinned, false),
+  );
+  const [any] = await database.select({ deviceId: deviceGroupMemberships.deviceId })
+    .from(deviceGroupMemberships).where(ruleAdded).limit(1);
+  if (!any) return [];
+  // Export admission before the first membership row (see evaluateGroupMembership).
+  await acquireMembershipExportOrgLock(orgId, database);
+  const deleted = await database.delete(deviceGroupMemberships).where(ruleAdded)
+    .returning({ deviceId: deviceGroupMemberships.deviceId });
+  const deviceIds = deleted.map((row) => row.deviceId);
+  await logMembershipChanges(group.id, deviceIds, 'removed', 'filter_unmatch', orgId, database);
+  if (deviceIds.length > 0) await schedulePeripheralMembershipChanges(deviceIds, 'dynamic_membership_changed');
+  return deviceIds;
+}
+
+/** Defense in depth for internal callers; routes reject partner writes earlier. */
+async function requireOrgOwnedGroup(
+  groupId: string,
+  database: GroupMembershipDatabase,
+  loadedGroup?: GroupOwner,
+): Promise<string> {
+  const group = loadedGroup ?? (await database
+    .select({ id: deviceGroups.id, orgId: deviceGroups.orgId })
+    .from(deviceGroups)
+    .where(eq(deviceGroups.id, groupId))
+    .limit(1))[0];
+  if (!group || group.id !== groupId) throw new Error('device group not found');
+  if (group.orgId === null) throw new Error('partner-owned device groups are read-only');
+  return group.orgId;
 }
 
 /**
@@ -503,8 +520,9 @@ export async function pruneGroupMembershipsOutsideSite(
   siteId: string,
   orgId: string,
   database: GroupMembershipDatabase = db,
-  options: { deferPeripheralReconciliation?: boolean } = {},
+  options: { deferPeripheralReconciliation?: boolean; group?: GroupOwner } = {},
 ): Promise<{ removed: number; deviceIds?: string[] }> {
+  await requireOrgOwnedGroup(groupId, database, options.group);
   const memberships = await database
     .select({
       deviceId: deviceGroupMemberships.deviceId,
@@ -523,6 +541,10 @@ export async function pruneGroupMembershipsOutsideSite(
     return options.deferPeripheralReconciliation ? { removed: 0, deviceIds: [] } : { removed: 0 };
   }
 
+  // Export admission before the first membership row, the order every
+  // membership writer uses (see evaluateGroupMembership); the delete trigger
+  // then re-enters a lock this transaction already holds.
+  await acquireMembershipExportOrgLock(orgId, database);
   await database
     .delete(deviceGroupMemberships)
     .where(and(
@@ -542,82 +564,83 @@ export async function pruneGroupMembershipsOutsideSite(
     : { removed: deviceIds.length };
 }
 
-export async function updateDeviceMembership(
-  deviceId: string,
-  changedFields: string[],
-  orgId?: string
+/**
+ * Both created and changed events use this path (#13870). In one job transaction:
+ * 1. this device's re-evaluation key, taken first while holding nothing, so
+ *    jobs for one device run one after another;
+ * 2. ALL partner group rows FOR KEY SHARE and ALL shared (group, org) keys,
+ *    then a refresh of those rows, before any write (partnerGroupEvaluation.ts);
+ * 3. the read phase: every candidate's filter and one membership read, with no
+ *    export lock and no write, so jobs of one organization overlap here;
+ * 4. only when some group's membership changes: this device org's export lock,
+ *    BEFORE any membership row (the order org merge and moveDeviceOrgInTransaction
+ *    use), a recheck of the device and the planned groups, and the set-based
+ *    writes (deviceMembershipDiff.ts).
+ * No group or advisory lock is taken after the export lock, and only the
+ * device's own org is locked, preserving ascending-org export-lock order.
+ */
+export async function evaluateDeviceGroupMemberships(
+  deviceId: string, options: { changedFields?: string[]; all?: boolean } = {},
 ): Promise<MembershipUpdateSummary> {
-  if (changedFields.length === 0) {
-    return { evaluatedGroups: 0, added: 0, removed: 0 };
+  const changedFields = options.changedFields ?? [];
+  const summary: MembershipUpdateSummary = { evaluatedGroups: 0, added: 0, removed: 0 };
+  if (!options.all && changedFields.length === 0) return summary;
+  await acquireDeviceReevaluationLock(deviceId);
+  const device = await readEvaluationDevice(deviceId);
+  if (!device) return summary;
+  // Candidates are chosen in SQL from the stored field list (#13184 C6): every
+  // group for a created device or a site change, otherwise the groups whose
+  // field list overlaps the changed fields. A group whose list is empty is
+  // always a candidate, so a group saved before field lists existed is still
+  // evaluated.
+  const fieldOverlap = options.all || changedFields.includes('siteId') ? undefined
+    : or(arrayOverlaps(deviceGroups.filterFieldsUsed, changedFields),
+      sql`cardinality(coalesce(${deviceGroups.filterFieldsUsed}, '{}'::text[])) = 0`);
+  const groups = await db.select().from(deviceGroups).where(and(
+    or(eq(deviceGroups.orgId, device.orgId), canJoinPartnerGroups(device)
+      ? and(isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, device.partnerId)) : undefined),
+    eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
+    fieldOverlap,
+  )).orderBy(deviceGroups.id);
+  let candidates = groups.filter(group => isFilterConditionGroup(group.filterConditions));
+  const partnerGroups = candidates.filter(group => group.orgId === null);
+  if (partnerGroups.length > 0) {
+    await acquirePartnerGroupRowLocks(partnerGroups.map(group => group.id));
+    await acquireGroupOrgMembershipLocks(partnerGroups.map(group => ({ groupId: group.id, orgId: device.orgId })), 'shared');
+    // Refresh only the locked set, before ANY write (including an org group's).
+    // Reusing the discovery snapshot could undo a newer whole-group evaluation
+    // that completed while this shared-lock acquisition was blocked.
+    const refreshed = await db.select().from(deviceGroups)
+      .where(inArray(deviceGroups.id, partnerGroups.map(group => group.id)));
+    const current = new Map(refreshed.filter(group => group.orgId === null && ownsDevice(group, device)
+      && group.type === 'dynamic').map(group => [group.id, group]));
+    candidates = candidates.flatMap(group => {
+      if (group.orgId !== null) return [group];
+      const latest = current.get(group.id);
+      return latest ? [latest] : [];
+    });
   }
+  return evaluateDeviceCandidates(device, candidates, { collectFailures: options.all === true });
+}
 
-  let resolvedOrgId = orgId;
-  if (!resolvedOrgId) {
-    const [device] = await db
-      .select({ orgId: devices.orgId })
-      .from(devices)
-      .where(eq(devices.id, deviceId))
-      .limit(1);
-    if (!device) {
-      return { evaluatedGroups: 0, added: 0, removed: 0 };
-    }
-    resolvedOrgId = device.orgId;
-  }
-
-  // ORDER BY id is a LOCK-ORDER contract, not cosmetics. Both
-  // `ensureFilterFieldsUsed` (below) and `evaluateDeviceMembershipForGroup`
-  // UPDATE `device_groups`, so two concurrent re-evaluations for two devices in
-  // the same org that walk the org's groups in different orders can take the
-  // group row locks in opposite orders and deadlock (40P01 — the #3911 shape).
-  // An unordered SELECT gives no ordering guarantee whatsoever; sorting by the
-  // primary key makes every evaluator lock the same groups in the same
-  // sequence, which is the standard deadlock-free discipline.
-  const groups = await db
-    .select({
-      id: deviceGroups.id,
-      filterConditions: deviceGroups.filterConditions,
-      filterFieldsUsed: deviceGroups.filterFieldsUsed
-    })
-    .from(deviceGroups)
-    .where(
-      sql`${deviceGroups.orgId} = ${resolvedOrgId}
-        AND ${deviceGroups.type} = 'dynamic'
-        AND ${deviceGroups.filterConditions} IS NOT NULL`
-    )
-    .orderBy(deviceGroups.id);
-
-  let summary: MembershipUpdateSummary = { evaluatedGroups: 0, added: 0, removed: 0 };
-
-  for (const group of groups) {
-    if (!isFilterConditionGroup(group.filterConditions)) {
-      continue;
-    }
-
-    const filterFields = group.filterFieldsUsed?.length
-      ? group.filterFieldsUsed
-      : await ensureFilterFieldsUsed(group.id, group.filterConditions, group.filterFieldsUsed);
-
-    if (!changedFields.includes('siteId') && !hasFieldOverlap(filterFields, changedFields)) {
-      continue;
-    }
-
-    const result = await evaluateDeviceMembershipForGroup(group.id, deviceId);
-    summary = {
-      evaluatedGroups: summary.evaluatedGroups + result.evaluatedGroups,
-      added: summary.added + result.added,
-      removed: summary.removed + result.removed
-    };
-  }
-
-  return summary;
+export async function updateDeviceMembership(
+  deviceId: string, changedFields: string[], _orgId?: string,
+): Promise<MembershipUpdateSummary> {
+  // The persisted device owner is authoritative even for a stale job payload.
+  return evaluateDeviceGroupMemberships(deviceId, { changedFields });
 }
 
 export async function pinDeviceToGroup(
   groupId: string,
   deviceId: string,
   pinned: boolean,
-  orgId: string
+  orgId: string,
+  loadedGroup?: GroupOwner,
 ): Promise<void> {
+  await requireOrgOwnedGroup(groupId, db, loadedGroup);
+  // Export admission before the membership row is read or written, the order
+  // every membership writer uses (see evaluateGroupMembership).
+  await acquireMembershipExportOrgLock(orgId);
   const [membership] = await db
     .select({
       deviceId: deviceGroupMemberships.deviceId,
@@ -685,8 +708,11 @@ export async function pinDeviceToGroup(
     .where(eq(deviceGroups.id, groupId))
     .limit(1);
 
-  if (group?.type === 'dynamic' && isFilterConditionGroup(group.filterConditions)) {
-    const matchesFilter = await deviceMatchesFilter(deviceId, group.filterConditions);
+  // On a dynamic group a pin is what kept the device: with no rule nothing
+  // else does, and with a rule the device stays only while it matches.
+  if (group?.type === 'dynamic') {
+    const matchesFilter = isFilterConditionGroup(group.filterConditions)
+      && await deviceMatchesFilter(deviceId, group.filterConditions, GROUP_FILTER_SCOPE);
     if (!matchesFilter) {
       await db
         .delete(deviceGroupMemberships)
@@ -711,9 +737,23 @@ export async function updateDeviceMemberships(
 }
 
 export async function removeDeviceFromAllGroups(deviceId: string): Promise<void> {
-  await db
-    .delete(deviceGroupMemberships)
+  const memberships = await db.select({ groupId: deviceGroupMemberships.groupId,
+    orgId: deviceGroupMemberships.orgId, groupOrgId: deviceGroups.orgId })
+    .from(deviceGroupMemberships).innerJoin(deviceGroups, eq(deviceGroups.id, deviceGroupMemberships.groupId))
     .where(eq(deviceGroupMemberships.deviceId, deviceId));
+  const orgId = memberships[0]?.orgId;
+  if (!orgId) return;
+  if (memberships.some(row => row.orgId !== orgId)) {
+    throw new Error(`device ${deviceId} memberships span orgs ${[...new Set(memberships.map(row => row.orgId))].join(', ')}; refusing cleanup (tenancy integrity)`);
+  }
+  const partnerGroups = memberships.filter(row => row.groupOrgId === null);
+  await acquirePartnerGroupRowLocks(partnerGroups.map(row => row.groupId));
+  await acquireGroupOrgMembershipLocks(partnerGroups.map(row => ({ groupId: row.groupId, orgId })), 'shared');
+  await acquireMembershipExportOrgLock(orgId);
+  await db.delete(deviceGroupMemberships).where(and(
+    eq(deviceGroupMemberships.deviceId, deviceId), eq(deviceGroupMemberships.orgId, orgId),
+    inArray(deviceGroupMemberships.groupId, memberships.map(row => row.groupId)),
+  ));
 }
 
 /**
@@ -801,12 +841,14 @@ export interface ManualMembershipWrite {
  */
 export async function addManualGroupMemberships(params: {
   groupId: string;
+  group?: GroupOwner;
   orgId: string;
   deviceIds: readonly string[];
 }, database: GroupMembershipDatabase = db): Promise<ManualMembershipWrite> {
   const { groupId, orgId } = params;
   const requested = [...new Set(params.deviceIds)];
   if (requested.length === 0) return { added: [], skipped: 0 };
+  await requireOrgOwnedGroup(groupId, database, params.group);
 
   const existing = await database
     .select({ deviceId: deviceGroupMemberships.deviceId })
@@ -819,19 +861,71 @@ export async function addManualGroupMemberships(params: {
     );
 
   const existingSet = new Set(existing.map((row) => row.deviceId));
-  const added = requested.filter((deviceId) => !existingSet.has(deviceId));
+  const candidates = requested.filter((deviceId) => !existingSet.has(deviceId));
+  if (candidates.length === 0) return { added: [], skipped: existingSet.size };
 
+  await acquireMembershipExportOrgLock(orgId, database);
+  // Another writer may have added one of these rows since the read above
+  // (it waited on the same lock): RETURNING says which rows this call added.
+  const inserted = await database.insert(deviceGroupMemberships).values(
+    candidates.map((deviceId) => ({
+      deviceId,
+      groupId,
+      orgId,
+      addedBy: 'manual' as const
+    }))
+  ).onConflictDoNothing().returning({ deviceId: deviceGroupMemberships.deviceId });
+  const insertedSet = new Set(inserted.map((row) => row.deviceId));
+  const added = candidates.filter((deviceId) => insertedSet.has(deviceId));
   if (added.length > 0) {
-    await database.insert(deviceGroupMemberships).values(
-      added.map((deviceId) => ({
-        deviceId,
-        groupId,
-        orgId,
-        addedBy: 'manual' as const
-      }))
-    );
     await schedulePeripheralMembershipChanges(added, 'manual_membership_changed');
   }
 
-  return { added, skipped: existingSet.size };
+  return { added, skipped: requested.length - added.length };
+}
+
+export interface ManualMembershipRemoval {
+  /** Device ids whose membership row this call deleted. */
+  removed: string[];
+  /** Requested devices that had no membership row in the group. */
+  notMember: string[];
+}
+
+/**
+ * Deletes the membership rows of `deviceIds` in a STATIC group in ONE
+ * statement (#9866), the bulk sibling of `DELETE /:id/devices/:deviceId`.
+ *
+ * `RETURNING` decides what was removed, so a device that stopped being a
+ * member between the caller's read and this write reads as `notMember` rather
+ * than being reported as removed. Callers MUST have applied the site gate
+ * first: this function only knows the group, not the caller.
+ */
+export async function removeManualGroupMemberships(params: {
+  groupId: string;
+  group?: GroupOwner;
+  deviceIds: readonly string[];
+}, database: GroupMembershipDatabase = db): Promise<ManualMembershipRemoval> {
+  const { groupId } = params;
+  const requested = [...new Set(params.deviceIds)];
+  if (requested.length === 0) return { removed: [], notMember: [] };
+  const groupOrgId = await requireOrgOwnedGroup(groupId, database, params.group);
+  // Export admission before the first membership row (see evaluateGroupMembership).
+  await acquireMembershipExportOrgLock(groupOrgId, database);
+
+  const deleted = await database
+    .delete(deviceGroupMemberships)
+    .where(
+      and(
+        eq(deviceGroupMemberships.groupId, groupId),
+        inArray(deviceGroupMemberships.deviceId, requested)
+      )
+    )
+    .returning({ deviceId: deviceGroupMemberships.deviceId });
+
+  const removedSet = new Set(deleted.map((row) => row.deviceId));
+  const removed = requested.filter((deviceId) => removedSet.has(deviceId));
+  if (removed.length > 0) {
+    await schedulePeripheralMembershipChanges(removed, 'manual_membership_changed');
+  }
+  return { removed, notMember: requested.filter((deviceId) => !removedSet.has(deviceId)) };
 }

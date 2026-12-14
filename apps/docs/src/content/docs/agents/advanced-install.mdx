@@ -80,7 +80,7 @@ The PKG itself is no longer bundled in the zip — `install.sh` downloads the ar
     2. Verify the download passes Gatekeeper's notarization assessment (`spctl --assess`) before installing it as root
     3. `sudo installer -pkg breeze-agent.pkg -target /`
     4. Read `enrollment.json` via `plutil -extract`
-    5. Invoke `sudo /usr/local/bin/breeze-agent enroll <key> --server <url> [--enrollment-secret <secret>] [--site-id <id>]`
+    5. Invoke `sudo <agent> enroll <key> --server <url> [--enrollment-secret <secret>]`, where `<agent>` is the binary the package installed: `/Library/Breeze/bin/breeze-agent` when the package put it there, otherwise `/usr/local/bin/breeze-agent` (the site comes from the enrollment key; `--site-id` was removed)
     6. Delete `enrollment.json` and the downloaded pkg
   </TabItem>
 </Tabs>
@@ -105,7 +105,7 @@ The PKG itself is no longer bundled in the zip — `install.sh` downloads the ar
 | `serverUrl` | yes | Passed as `--server` to the agent. Validated server-side at zip generation. |
 | `enrollmentKey` | yes | 64 lowercase hex chars. Server-side regex: `^[a-f0-9]{64}$`. |
 | `enrollmentSecret` | optional | Only set when `AGENT_ENROLLMENT_SECRET` is required by the server. Maps to `--enrollment-secret`. |
-| `siteId` | yes | Site UUID. The MSI install script does not pass `--site-id` (Windows pins site via the enrollment key); the macOS script does. |
+| `siteId` | yes | Site UUID, for reference only. The device always lands in the site the enrollment key resolves to. `enroll --site-id` was removed; do not pass it. |
 
 If you write your own wrapper, you can ignore the bundled `install.bat` / `install.sh` and just feed the JSON values straight into `breeze-agent enroll` — see [Direct binary + manual enroll](#direct-binary--manual-enroll).
 
@@ -124,11 +124,22 @@ msiexec /i breeze-agent.msi /qn `
 
 | Property | Purpose |
 |---|---|
-| `SERVER_URL` | Breeze API base URL. |
+| `SERVER_URL` | Breeze API base URL. Must start with `https://` or `http://` (with no space before it) and name a host. |
 | `ENROLLMENT_KEY` | 64-hex enrollment key. Marked `Hidden="yes"` so it does not appear in MSI logs. |
 | `ENROLLMENT_SECRET` | Optional `AGENT_ENROLLMENT_SECRET`. Marked `Hidden="yes"`. |
 
-The MSI's `EnrollAgent` custom action runs `breeze-agent.exe enroll "[ENROLLMENT_KEY]" --server "[SERVER_URL]" --enrollment-secret "[ENROLLMENT_SECRET]" --quiet` directly during install — there is no PowerShell wrapper. A WiX `Launch Condition` enforces that `SERVER_URL` and `ENROLLMENT_KEY` are provided together (both or neither).
+The MSI's `EnrollAgent` custom action runs the installed `breeze-agent.exe enroll --server "<SERVER_URL>" --quiet` during install. The key and secret reach the agent through its environment, not its command line, so other local accounts cannot read them from the process list. A WiX `Launch Condition` enforces that `SERVER_URL` and `ENROLLMENT_KEY` are provided together (both or neither).
+
+The installer checks the values and stops, with a message naming the property, when:
+
+- `SERVER_URL` is not an `http://` or `https://` URL with a host name, or it contains the `%` character or a backslash (`\`), or
+- `SERVER_URL`, `ENROLLMENT_KEY`, `ENROLLMENT_SECRET` or `BOOTSTRAP_TOKEN` contains a double quote (`"`) or the `|` character.
+
+Most of these checks run before the installer changes anything on the machine. A few finer `SERVER_URL` checks (for example a space inside the URL, or a URL whose host part is empty) and the check for an `ENROLLMENT_KEY` made only of spaces run later, after the files are copied; the install then stops and is rolled back, and the MSI log names the property. The same happens when the agent is installed into a folder whose path contains the `%` character; the default folder never does.
+
+Enrollment keys and bootstrap tokens that Breeze issues never contain these characters. The enrollment secret is the value of your server's `AGENT_ENROLLMENT_SECRET`; if it contains one of them, set a new secret without them (for example from `openssl rand -base64 32`). Otherwise, look for stray quoting in the script that builds the `msiexec` command line.
+
+Enrollment runs on a first install, on an upgrade, and when you run the same MSI again with these properties to enroll a device whose earlier enrollment failed. It does not run on a repair (`msiexec /f`, or a repair of the cached package): a repair puts back the installed files and leaves enrollment alone. To enroll an installed device, run the MSI again with `/i` as shown above, or run `breeze-agent.exe enroll` yourself. On a device where the agent is already installed, that `/i` retry enrolls only when an administrator runs it from an elevated prompt, or your deployment tool runs it as SYSTEM. Run by any other account, the installer finishes with exit code 0 and does not enroll the device, so check the device in Breeze, not the exit code.
 
 If neither property is set, the MSI installs the binaries but skips enrollment. You can then enroll later by running `breeze-agent.exe enroll …` manually, which is useful when staging an image for cloning.
 
@@ -152,7 +163,6 @@ For MDM, configuration management (Ansible, Chef, Puppet, Salt), golden images, 
     sudo /usr/local/bin/breeze-agent enroll <ENROLLMENT_KEY> \
       --server https://breeze.yourdomain.com \
       --enrollment-secret <ENROLLMENT_SECRET> \
-      --site-id <SITE_UUID> \
       --quiet
 
     sudo /usr/local/bin/breeze-agent service install
@@ -167,7 +177,6 @@ For MDM, configuration management (Ansible, Chef, Puppet, Salt), golden images, 
     sudo /usr/local/bin/breeze-agent enroll <ENROLLMENT_KEY> \
       --server https://breeze.yourdomain.com \
       --enrollment-secret <ENROLLMENT_SECRET> \
-      --site-id <SITE_UUID> \
       --quiet
 
     sudo /usr/local/bin/breeze-agent service install
@@ -203,8 +212,7 @@ On macOS, this manual `service install` path (unlike the `.pkg` installer) alway
 | `<enrollment-key>` (positional) | yes | Single positional argument. 64-char enrollment key. |
 | `--server <url>` | yes | API base URL. May also be set in the config file. |
 | `--enrollment-secret <secret>` | optional | The server's `AGENT_ENROLLMENT_SECRET`. Required when configured server-side. |
-| `--site-id <uuid>` | optional | Override the enrollment key's default site assignment. Must be a site the key is authorized for. |
-| `--device-role <role>` | optional | Override the inferred device role (e.g. `workstation`, `server`). |
+| `--device-role <role>` | optional | Override the inferred device role (e.g. `workstation`, `server`). On a new device this sets its role. On `--force` re-enrollment of a device that is already enrolled, the flag does not move the device into or out of the `server` role, and does not replace a role set in the console; set the role on the device in the console instead. |
 | `--force` | optional | Re-enroll a host that already has a config. Replaces `agent_id` and `auth_token` only on success — a failed re-enroll leaves the existing config untouched. |
 | `--quiet` | optional | Suppress stdout progress output. Errors still go to stderr. Use for unattended installs. |
 | `--config <path>` | optional (persistent) | Override the default config path (`/etc/breeze/agent.yaml`, `/Library/Application Support/Breeze/agent.yaml`, or `C:\ProgramData\Breeze\agent.yaml`). |
@@ -215,16 +223,87 @@ The agent refuses to enroll with an empty hostname — if your provisioning pipe
 
 | Flag | Platform | Notes |
 |---|---|---|
-| `--no-watchdog` | all | Skip auto-fetching and registering the watchdog. Use for air-gapped hosts where the agent cannot reach GitHub releases. |
+| `--no-watchdog` | all | Skip auto-fetching and registering the watchdog, and remember the choice: it writes the `watchdog.disabled` marker in the agent's config directory, so later plain `service install` runs and the running agent's automatic repair also leave the watchdog alone. Use for air-gapped hosts where the agent cannot reach GitHub releases or the Breeze server's watchdog download. |
+| `--watchdog` | all | Undo `--no-watchdog`: remove the marker, reset the watchdog install retry state, and install the watchdog. Cannot be combined with `--no-watchdog`. |
+| `--strict-watchdog` | all | Exit with code `78` instead of `0` when the agent installed but the watchdog could not be. See [exit codes](#service-install-exit-codes). |
 | `--with-user-helper` | Linux, macOS | Also install the per-user desktop helper unit (systemd user unit / LaunchAgent). Not needed on Windows — the helper is spawned per-session by the service. |
 
 `service install` is safe to re-run — it overwrites the binary at the install path, records whether the agent service was running beforehand, and rewrites and re-enables the unit. It starts the service again if it was running before the install or the host is already enrolled; a fresh, unenrolled host is left stopped until you enroll it. If the service was stopped for the install and can't be started again, the command now fails with recovery instructions rather than exiting successfully. It also registers any missing watchdog, which is always restarted so a newly staged binary takes over. Use this to add the watchdog to a previously agent-only install. To install only the watchdog without touching the agent, run `breeze-watchdog service install` directly.
+
+#### `service install` exit codes
+
+| Exit code | Meaning |
+|---|---|
+| `0` | The agent service is installed (and started when it was running before or the host is enrolled). The watchdog either installed, was skipped by `--no-watchdog` or a standing opt-out, or could not be installed and was **deferred** to the running agent. |
+| `78` | Only with `--strict-watchdog`: the agent installed, but the watchdog did not. Any watchdog failure counts, whether or not the agent could repair it later. |
+| `1` | The agent itself could not be installed, or its service was stopped for the install and could not be started again. This wins over the watchdog outcome: an agent failure is never reported as `0` or `78`. |
+
+When the watchdog is deferred, `service install` prints the usual warning to stderr and one machine-readable line to stdout:
+
+```text
+BREEZE_WATCHDOG_INSTALL=deferred reason=<class>
+```
+
+`<class>` is one of `network`, `server`, `policy`, `signature`, `checksum`, `dev_build`, `unsupported_os`, `install_cmd`, `locked` or `unknown`. It never contains the error text. A failure while verifying the release download during the first install (before enrollment) often reports `unknown`; the warning on stderr has the detail. Nothing is printed when the watchdog installed or was skipped.
+
+The default is `0` on purpose. The agent did install, and once the host is enrolled the running agent installs the missing watchdog by itself (see [Automatic repair of a missing watchdog](/features/watchdog#automatic-repair-of-a-missing-watchdog)), so reporting failure would break scripted installs that work today. Use `--strict-watchdog` in lanes that must not finish without a watchdog, for example golden-image builds. If the running agent is installing the watchdog at that moment, `service install` leaves the install to it and exits `0` without the marker line, even with `--strict-watchdog`.
 
 <Aside type="note">
 On agent v0.110.0 and earlier, `service install` stopped the service and did not start it again. On those versions, follow it with `sudo systemctl restart breeze-agent breeze-watchdog` (Linux), or prefer the in-band auto-update instead.
 </Aside>
 
 On **Linux and macOS**, `service uninstall` stops and removes both the agent and watchdog services (and the installed agent binary), but does **not** remove `agent.yaml` or `secrets.yaml` — wipe `/etc/breeze` or `/Library/Application Support/Breeze` manually if you want a clean uninstall. On **Windows**, `service uninstall` only deletes the agent's own SCM service registration — it does **not** touch the watchdog service, the installed binaries, or `C:\ProgramData\Breeze`. Run `breeze-watchdog service uninstall` separately for the watchdog, and remove the binaries/config directory by hand.
+
+---
+
+## Encrypted Client Hello (ECH)
+
+Some home and small-office gateways ship a "security" feature (for example Comcast xFi Advanced Security or Spectrum Security Shield) that inspects the TLS server name (SNI) and answers on port 443 with a plaintext HTTP redirect for hosts on a threat feed. The agent then sees plaintext where it expected a TLS handshake and cannot reach the control plane. Encrypted Client Hello hides the server name from the gateway, so the filter has nothing to match.
+
+The agent is **plain-first**. Nothing changes on a network that does not interfere:
+
+- A host flips to ECH only after the agent sees the filter signature (plaintext HTTP answered on the TLS port) twice within 10 minutes, more than 30 seconds apart.
+- In ECH mode the agent fetches the host's ECH config over DNS-over-HTTPS (Cloudflare `cloudflare-dns.com`, then Google `dns.google`; the query carries only the control-plane hostname) and caches it in `ech-cache.json` in the agent data directory. If ECH fails for any reason except a TCP connect failure (returned as-is, since plain would fail the same way), that same dial falls back to a plain connection, and a plain success returns the host to plain.
+- Three consecutive ECH failures put ECH on a one-hour cooldown (plain only). Mode is kept in memory, so a restart starts plain.
+- `enroll`, `bootstrap` and `support` retry with ECH on the first signature, so a first-run enrollment on a filtered network can succeed.
+
+**How to tell:** the `control_plane` health component shows `warning` with the reason "control plane blocked by a network security filter (plaintext HTTP answered on the TLS port)" when the agent has seen the signature in the last 10 minutes and no plain connection has succeeded since, and `healthy` with "reachable via encrypted client hello" when ECH is carrying the connection. Heartbeats also carry `echActive` (true while the most recent successful connection to the control plane used ECH) and `filterSignatureSeenAt` (the last time a filter answered the handshake with plaintext HTTP; omitted once a plain connection has succeeded since).
+
+**Opt out locally** by adding `ech: false` to `agent.yaml` and restarting the agent.
+
+**Server kill switch:** set `AGENT_ECH_ENABLED=false` on the API. Agents receive it in their next heartbeat response and dial plain from then on. Live connections are not torn down; the change takes effect on the next dial. Until then a device still connected over ECH reports `echActive` and a `control_plane` `warning` with the reason "encrypted client hello disabled by control plane; the next reconnect dials plain". Turning `AGENT_ECH_ENABLED` off makes every device that currently depends on ECH dial plain on its next reconnect, so those devices go offline, and turning it back on cannot reach them until they are on an unfiltered network.
+
+<Aside type="caution">
+ECH needs the host to publish an ECH config in DNS. A self-hosted edge without one stays on plain connections, and `control_plane` keeps reporting the filter warning. ECH is also not applied to connections that go through an HTTP proxy (`HTTPS_PROXY`).
+</Aside>
+
+<Aside type="note">
+The installer downloaders (`install.sh` and the PowerShell one-liner) cannot use ECH yet; see [#8874](https://github.com/LanternOps/breeze/issues/8874). On a filtered network, download the MSI or pkg on another network, copy it to the filtered machine and run it there. Enrollment inside the installer works.
+</Aside>
+
+### Blocked by a network filter
+
+When something other than the Breeze server answers the agent's connection, the agent records what answered and reports it with the next heartbeat that gets through. The device page then shows a notice, and the device list shows a **Network filter** or **Certificate not trusted** badge in the status column. The agent reports one of four kinds:
+
+| Kind | What the agent saw |
+|---|---|
+| Web filter | A plain HTTP reply (usually a redirect to a block or warning page) where the TLS handshake should be. The notice names the host the reply pointed to. This is usually an ISP gateway security feature, a firewall web filter, or a network sign-in page. |
+| Captive portal | A plain HTTP `511 Network Authentication Required` reply: the network wants someone to sign in first. |
+| Plain HTTP, no detail | The same plaintext signature, but the reply could not be read (for example, when the agent connects through an HTTP proxy). |
+| Certificate not trusted | The TLS handshake completed with a certificate this device does not trust. The notice names the issuer. This is usually TLS inspection by a firewall or proxy, a certificate problem on a self-hosted server, or an out-of-date trusted-root store on the device. |
+
+Only the host of a redirect is recorded. Its path and query, which can carry tokens, never leave the device.
+
+**How to fix:**
+
+- **Web filter or captive portal:** allow your Breeze server's domain in the gateway or firewall feature that is blocking it, or turn that feature off for this device. Moving the device to another network also works. While a filter answers, the agent switches to [Encrypted Client Hello](#encrypted-client-hello-ech) where it can; the notice then says the device is currently reachable over it. The block is still in place.
+- **Certificate not trusted:** on the inspecting firewall or proxy, add a TLS-inspection bypass rule for your Breeze server's domain. For a self-hosted server, fix its certificate chain, or import your private CA into the device's trusted roots. Breeze never bypasses a certificate check.
+
+**What you see over time:**
+
+- The notice shows while the block lasts. Once a plain connection succeeds again (or the agent has seen no connection attempt to that server for 24 hours), it changes to "Was blocked from … to …" and stays for 7 days.
+- The console learns about a block only when some connection gets through: Encrypted Client Hello, the backup server URL, or a different network. A device that is blocked on every path shows as offline until then. The agent keeps the record on disk across restarts and delivers it with the first heartbeat that succeeds.
+- If heartbeats keep arriving for about two hours without the report (for example, after a downgrade to an agent version that does not send it), the notice and badge are removed.
 
 ---
 

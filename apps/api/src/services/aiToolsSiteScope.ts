@@ -46,6 +46,17 @@ export function siteAllowlistOf(auth: AuthContext): readonly string[] | undefine
 export const SITE_SCOPE_EMPTY_NOTE =
   'No devices are within your site access — this result is limited by site-based access restrictions, not necessarily an absence of data.';
 
+/**
+ * An org-id column restricted to one org or to a list of orgs (#10396). The
+ * list is the caller's own reach from `resolveReadableToolOrgScope`; callers
+ * must not pass an empty list (it would read as "no orgs", which `inArray`
+ * renders as a false predicate, but a caller should have refused earlier).
+ */
+export function orgIdIn(column: PgColumn, orgIds: string | readonly string[]): SQL {
+  if (typeof orgIds === 'string') return eq(column, orgIds);
+  return orgIds.length === 1 ? eq(column, orgIds[0]!) : inArray(column, [...orgIds]);
+}
+
 /** Exact device scope is independent of site scope. Empty means no devices. */
 export function runFrozenDeviceIds(auth: AuthContext): string[] | null {
   return auth.allowedDeviceIds ? [...auth.allowedDeviceIds] : null;
@@ -109,19 +120,62 @@ export function filterToDeviceScope<T>(
  * restricted on neither axis (unrestricted — no narrowing, and no query); an
  * empty array means restricted with nothing in scope, which is NOT the same
  * thing and must never be collapsed into `null` by a caller.
+ *
+ * `orgId` may be a list (a read across every org the caller reaches, #10396):
+ * the scan then covers those orgs in one query. The list must come from the
+ * caller's own reach (`resolveReadableToolOrgScope`); it is not access-checked
+ * here.
  */
 export async function resolveSiteAllowedDeviceIds(
-  orgId: string,
+  orgId: string | readonly string[],
   auth: AuthContext,
 ): Promise<string[] | null> {
   if (siteAllowlistOf(auth) === undefined && !auth.allowedDeviceIds) return null;
+  if (typeof orgId !== 'string' && orgId.length === 0) return [];
   const orgDevices = await db
     .select({ id: devices.id, siteId: devices.siteId })
     .from(devices)
-    .where(eq(devices.orgId, orgId));
+    .where(orgIdIn(devices.orgId, orgId));
   return orgDevices
     .filter((d) => !deviceSiteDenied(auth, d.siteId, d.id))
     .map((d) => d.id);
+}
+
+/**
+ * The reach of `query_devices` (aiToolsDevice.ts) as WHERE fragments, or
+ * `null` when it reaches no device at all (the tool answers an empty page
+ * without querying). The org condition; never a Quick Support device (its
+ * hidden org stays inside `accessibleOrgIds`) or one parked in a holding org;
+ * the site axis, narrowed to the real allowed device set across every org the
+ * caller reaches (#10396: never just the first one), never to a caller-chosen
+ * site, and nothing at all for a site-restricted caller with no org list; and
+ * the exact-device axis of a device-bound run. `query_devices` and Wisp's
+ * standing state (#11677) both read through this, so what Wisp is told about
+ * and what its tool would list cannot drift.
+ *
+ * `auth.orgCondition` is undefined for a system-scope auth: a caller running
+ * in system DB context must add its own explicit org list.
+ */
+export async function deviceListReachConditions(auth: AuthContext): Promise<SQL[] | null> {
+  // Lazy: selectorPredicate.ts imports the whole schema index, and a static
+  // import here would put it in the graph of every module importing these
+  // helpers (and of their tests' partial schema mocks).
+  const { notParkedDeviceCondition } = await import('./unassignedPool/selectorPredicate');
+  const conditions: SQL[] = [];
+  const orgCondition = auth.orgCondition(devices.orgId);
+  if (orgCondition) conditions.push(orgCondition);
+  conditions.push(eq(devices.isEphemeral, false));
+  conditions.push(notParkedDeviceCondition());
+  if (auth.allowedSiteIds) {
+    const reachOrgIds = auth.accessibleOrgIds ?? (auth.orgId ? [auth.orgId] : null);
+    if (!reachOrgIds || reachOrgIds.length === 0) return null;
+    const allowed = await resolveSiteAllowedDeviceIds(reachOrgIds, auth);
+    if (!allowed || allowed.length === 0) return null;
+    conditions.push(inArray(devices.id, allowed));
+  }
+  const frozenDeviceIds = runFrozenDeviceIds(auth);
+  if (frozenDeviceIds) conditions.push(inArray(devices.id, frozenDeviceIds));
+  return conditions;
 }
 
 /**

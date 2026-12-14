@@ -5,9 +5,10 @@ package sessionbroker
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 // dsclTimeout bounds every dscl invocation. These run on the daemon startup
@@ -35,7 +36,7 @@ func lookupGroupIDDarwin(name string) (int, error) {
 func runDscl(args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), dsclTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "dscl", args...).CombinedOutput()
+	out, err := procspawn.CommandContext(ctx, "dscl", args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("dscl %s: %w: %s",
 			strings.Join(args, " "), err, strings.TrimSpace(string(out)))
@@ -55,7 +56,7 @@ func runDscl(args []string) (string, error) {
 func EnsureIPCGroup() error {
 	ctx, cancel := context.WithTimeout(context.Background(), dsclTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", ensureIPCGroupScript)
+	cmd := procspawn.CommandContext(ctx, "/bin/sh", "-c", ensureIPCGroupScript)
 	// The context kills only sh. A dscl it spawned that is wedged on
 	// opendirectoryd would keep the output pipe open and block Wait past
 	// dsclTimeout; WaitDelay bounds that so daemon startup cannot hang here.
@@ -83,16 +84,21 @@ func EnsureIPCGroup() error {
 // dscl's exit status, so a caller that sees a nil error knows the user really
 // is a member.
 func EnsureIPCGroupMember(username string) (bool, error) {
+	outcome, err := ensureIPCGroupMemberOutcome(username)
+	return outcome.Added, err
+}
+
+// ensureIPCGroupMemberOutcome is EnsureIPCGroupMember with the whole outcome.
+func ensureIPCGroupMemberOutcome(username string) (groupMemberOutcome, error) {
 	outcome, err := ensureGroupMemberViaDscl(runDscl, IPCGroupName, username)
-	if outcome.ReadErr != nil {
-		// Logged rather than swallowed because this branch cannot tell the benign
-		// "freshly created group has no GroupMembership key yet" case apart from a
-		// real read failure (wedged opendirectoryd, a directory-bound node, a
-		// permissions problem). In the benign case it fires at most once per host
-		// — the append gives the group a member, so every later read succeeds — so
-		// a line that keeps recurring is itself the signal something is wrong.
-		log.Warn("could not read IPC group membership; assuming the group is empty and appending",
+	if outcome.PriorUnknown {
+		// A real read failure (wedged opendirectoryd, a directory-bound node, a
+		// permissions problem); dscl's "No such key" answer for a group with no
+		// members is not one. Nothing was appended: an addition made without
+		// knowing the prior membership could never be recorded or removed. A
+		// later pass whose read succeeds adds the account.
+		log.Warn("could not read IPC group membership; not adding the account this pass",
 			"group", IPCGroupName, "user", username, "error", outcome.ReadErr.Error())
 	}
-	return outcome.Added, err
+	return outcome, err
 }

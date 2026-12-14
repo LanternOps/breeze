@@ -8,13 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { reportSeries } from '../../db/schema';
+import { contactRoles, reportSeries } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
 import { resolveSeriesTargetOrgIds } from '../../services/reportSeries/targets';
 import {
   materializeDetachedRecipients,
   resolveSeriesRecipientsForOrgs,
   resolveSeriesChildRecipients,
+  resolveSeriesRuleContactIds,
 } from '../../services/reportSeries/recipients';
 
 const system = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn);
@@ -30,6 +31,11 @@ async function contact(orgId: string, email: string, opts: { primary?: boolean; 
     INSERT INTO contacts (id, org_id, site_id, name, email, is_primary, roles)
     VALUES (${id}, ${orgId}, ${siteId}, ${email}, ${email}, ${opts.primary ?? false},
             ${`{${(opts.roles ?? []).join(',')}}`}::text[])`);
+  if ((opts.roles ?? []).length > 0) {
+    await db.insert(contactRoles).values((opts.roles ?? []).map((role) => ({
+      contactId: id, orgId, role, siteId, deviceGroupId: null,
+    })));
+  }
   return id;
 }
 
@@ -102,6 +108,29 @@ describe('resolveSeriesChildRecipients', () => {
       });
       expect([...out.customer].sort()).toEqual(['billing-kept@acme.test', 'extra@acme.test', 'primary@acme.test']);
       expect(out.cc).toEqual(['noc@msp.test']);
+    });
+  });
+});
+
+describe('resolveSeriesRuleContactIds', () => {
+  it('a Site-pinned role is in neither the preview ids nor the recipients; the same role at Organization scope is in both', async () => {
+    await system(async () => {
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const [series] = await db.insert(reportSeries).values({
+        partnerId: partner.id, name: 'S', type: 'executive_summary', schedule: 'monthly',
+      }).returning();
+      const report = await childReport(org.id, series!.id);
+      const orgWide = await contact(org.id, 'tech-org@acme.test', { roles: ['technical'] });
+      const sitePinned = await contact(org.id, 'tech-site@acme.test', { roles: ['technical'], siteLevel: true });
+
+      const rule = { primaryContact: false, roles: ['technical'] };
+      const ids = await resolveSeriesRuleContactIds({ orgId: org.id, rule });
+      expect(ids).toContain(orgWide);
+      expect(ids).not.toContain(sitePinned);
+
+      const out = await resolveSeriesChildRecipients({ reportId: report, orgId: org.id, rule, internalCc: [] });
+      expect(out.customer).toEqual(['tech-org@acme.test']);
     });
   });
 });

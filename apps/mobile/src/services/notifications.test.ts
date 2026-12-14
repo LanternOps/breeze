@@ -28,7 +28,7 @@ const notif = vi.hoisted(() => ({
   getPresentedNotificationsAsync: vi.fn(),
   dismissNotificationAsync: vi.fn(),
   setBadgeCountAsync: vi.fn(),
-  AndroidImportance: { MAX: 5 },
+  AndroidImportance: { MAX: 5, HIGH: 4, DEFAULT: 3 },
 }));
 vi.mock('expo-notifications', () => notif);
 
@@ -44,6 +44,7 @@ import {
   parseTicketData,
   parseTicketNotification,
   parseTimeSuggestionsNotification,
+  parseWispNudgeData,
   shouldSetBadgeFor,
 } from './notifications';
 import {
@@ -54,7 +55,7 @@ import {
 beforeEach(() => {
   platform.OS = 'ios';
   device.isDevice = true;
-  constants.expoConfig = { extra: {} };
+  constants.expoConfig = { extra: {}, version: '1.0.8' };
   notif.getPermissionsAsync.mockReset().mockResolvedValue({ status: 'granted' });
   notif.requestPermissionsAsync.mockReset().mockResolvedValue({ status: 'granted' });
   notif.getDevicePushTokenAsync.mockReset().mockResolvedValue({ data: 'APNS-TOKEN' });
@@ -71,8 +72,17 @@ describe('registerForPushNotifications', () => {
     expect(notif.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
     // The whole point of the native-APNs switch: no Expo account involvement.
     expect(notif.getExpoPushTokenAsync).not.toHaveBeenCalled();
-    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios');
+    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios', '1.0.8');
   });
+
+  it.each([undefined, '', 108, '1'.repeat(51)])(
+    'registers without a version when expo.version is %s',
+    async (version) => {
+      constants.expoConfig = { version };
+      await registerForPushNotifications();
+      expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios');
+    }
+  );
 
   it('iOS does not need an EAS projectId', async () => {
     constants.expoConfig = { extra: {} }; // no eas.projectId anywhere
@@ -88,7 +98,7 @@ describe('registerForPushNotifications', () => {
     expect(out).toEqual({ status: 'ok', token: 'FCM-TOKEN' });
     expect(notif.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
     expect(notif.getExpoPushTokenAsync).not.toHaveBeenCalled();
-    expect(api.registerPushToken).toHaveBeenCalledWith('FCM-TOKEN', 'android');
+    expect(api.registerPushToken).toHaveBeenCalledWith('FCM-TOKEN', 'android', '1.0.8');
   });
 
   it('Android does not need an EAS projectId', async () => {
@@ -268,7 +278,7 @@ describe('reconcilePushRegistration (#3143)', () => {
 
     // Not just a status flip: the token must actually be (re)registered.
     expect(out).toEqual({ status: 'ok', token: 'APNS-TOKEN' });
-    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios');
+    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios', '1.0.8');
   });
 
   it('failed/permission_denied stays put while permission remains denied', async () => {
@@ -338,6 +348,20 @@ describe('parseTimeSuggestionsNotification (#3900)', () => {
 // shipped in the API half (PR #4281): `{ type: 'ticket', ticketId, reason,
 // target?, internalNumber? }`.
 describe('parseTicketData (#4336)', () => {
+  it('parseTicketData accepts requester_reply with commentId', () => {
+    const data = {
+      type: 'ticket', reason: 'requester_reply', ticketId: 't1', commentId: 'c1',
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    expect(parseTicketData(data)).toStrictEqual({
+      ticketId: 't1', reason: 'requester_reply', commentId: 'c1',
+    });
+    expect(parseTicketData({ ...data, commentId: 1 })).toStrictEqual({
+      ticketId: 't1', reason: 'requester_reply',
+    });
+    expect(parseTicketData({ ...data, reason: 'bogus' })).toBeNull();
+  });
+
   it('parses assigned and sla_breached payloads', () => {
     expect(parseTicketData({ type: 'ticket', ticketId: 't-1', reason: 'assigned' })).toEqual({
       ticketId: 't-1',
@@ -432,5 +456,65 @@ describe('the tickets Android channel (#4336)', () => {
       'tickets',
       expect.objectContaining({ name: 'Tickets' })
     );
+  });
+});
+
+describe('parseWispNudgeData (Wisp W06)', () => {
+  // Wire contract: buildWispNudgePush (apps/api/src/services/expoPush.ts, W06a)
+  // emits { type: 'wisp_nudge', threadId, concernId, grantId, deepLink, approvalIntentId? }.
+  it('accepts the server payload', () => {
+    expect(
+      parseWispNudgeData({
+        type: 'wisp_nudge',
+        threadId: 't1',
+        grantId: 'g1',
+        concernId: 'c1',
+        deepLink: 'breeze://wisp/thread/t1?concern=c1',
+        approvalIntentId: 'i1',
+      })
+    ).toEqual({ threadId: 't1', grantId: 'g1', concernId: 'c1', approvalIntentId: 'i1' });
+  });
+
+  it('a digest (concernId null, no approval key) parses with nulls', () => {
+    expect(
+      parseWispNudgeData({ type: 'wisp_nudge', threadId: 't1', grantId: 'g1', concernId: null, deepLink: 'breeze://wisp/thread/t1' })
+    ).toEqual({ threadId: 't1', grantId: 'g1', concernId: null, approvalIntentId: null });
+  });
+
+  it('falls back to deepLink for threadId/concernId, never for grantId', () => {
+    expect(
+      parseWispNudgeData({ type: 'wisp_nudge', grantId: 'g1', deepLink: 'breeze://wisp/thread/t1?concern=c1' })
+    ).toEqual({ threadId: 't1', grantId: 'g1', concernId: 'c1', approvalIntentId: null });
+    expect(parseWispNudgeData({ type: 'wisp_nudge', deepLink: 'breeze://wisp/thread/t1' })).toBeNull();
+  });
+
+  it('rejects other types, empty ids, foreign deep links and garbage', () => {
+    expect(parseWispNudgeData({ type: 'ticket', ticketId: 't', reason: 'assigned' })).toBeNull();
+    expect(parseWispNudgeData({ type: 'wisp_nudge', threadId: '', grantId: 'g1' })).toBeNull();
+    expect(parseWispNudgeData({ type: 'wisp_nudge', threadId: 't1', grantId: '' })).toBeNull();
+    expect(parseWispNudgeData({ type: 'wisp_nudge', grantId: 'g1', deepLink: 'https://evil.example/wisp/thread/t1' })).toBeNull();
+    expect(parseWispNudgeData({ type: 'wisp_nudge', grantId: 'g1', deepLink: 'breeze://wisp/thread/' })).toBeNull();
+    expect(parseWispNudgeData(null)).toBeNull();
+    expect(parseWispNudgeData(undefined)).toBeNull();
+  });
+
+  it('drops a non-string approvalIntentId / concernId rather than rejecting the push', () => {
+    expect(
+      parseWispNudgeData({ type: 'wisp_nudge', threadId: 't1', grantId: 'g1', concernId: 5, approvalIntentId: {} })
+    ).toEqual({ threadId: 't1', grantId: 'g1', concernId: null, approvalIntentId: null });
+  });
+
+  it('wisp nudges never touch the badge', () => {
+    expect(shouldSetBadgeFor({ type: 'wisp_nudge', threadId: 't1', grantId: 'g1' })).toBe(false);
+  });
+});
+
+describe('Android wisp channel (Wisp W06)', () => {
+  it('registers a "wisp" channel at DEFAULT importance', async () => {
+    platform.OS = 'android';
+    await registerForPushNotifications();
+    const wisp = notif.setNotificationChannelAsync.mock.calls.find((c: unknown[]) => c[0] === 'wisp');
+    expect(wisp).toBeDefined();
+    expect(wisp?.[1]).toMatchObject({ name: 'Wisp', importance: 3, sound: 'default' });
   });
 });

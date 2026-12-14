@@ -1,4 +1,5 @@
 import { getSafeNext } from './authNext';
+import { seedRouterHistoryState } from './replaceUrl';
 
 interface NavigateOptions {
   replace?: boolean;
@@ -45,6 +46,21 @@ export function navigateToMicrosoftLogin(url: string): void {
   window.location.assign(target.toString());
 }
 
+/** True when `path` differs from the current URL only by its (non-identical) fragment. */
+function isFragmentOnlyChange(path: string): boolean {
+  try {
+    const target = new URL(path, window.location.href);
+    return (
+      target.origin === window.location.origin
+      && target.pathname === window.location.pathname
+      && target.search === window.location.search
+      && target.hash !== window.location.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function navigateTo(path: string, options: NavigateOptions = {}): Promise<NavigationMode> {
   if (typeof window === 'undefined') {
     return 'hard';
@@ -55,10 +71,42 @@ export async function navigateTo(path: string, options: NavigateOptions = {}): P
   // anything else falls back to '/'.
   const safePath = getSafeNext(path, '/');
 
+  // Same path + query, different fragment: the router's fragment-only shortcut
+  // would `pushState` without firing `hashchange`, leaving every `useHashState`
+  // subscriber on the old value (#12476; mechanism on shared/HashLink.tsx).
+  // Assign the hash ourselves so a real `hashchange` fires. The page stays
+  // alive, so this is the 'soft' outcome.
+  const hashIndex = safePath.indexOf('#');
+  if (hashIndex >= 0 && isFragmentOnlyChange(safePath)) {
+    if (options.replace) {
+      // Assigning location.hash always pushes; honour `replace` by rewriting the
+      // entry and emitting the hashchange that replaceState does not.
+      const oldURL = window.location.href;
+      window.history.replaceState(window.history.state, '', safePath);
+      window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
+      return 'soft';
+    }
+    window.location.hash = safePath.slice(hashIndex + 1);
+    try {
+      // Hash assignment pushes null `history.state`; seed it for the router (#8331).
+      seedRouterHistoryState();
+    } catch {
+      // Best-effort, as below.
+    }
+    return 'soft';
+  }
+
   let swapped = false;
   const onSwap = () => { swapped = true; };
   document.addEventListener('astro:after-swap', onSwap, { once: true });
   try {
+    // A hash assignment elsewhere may have left history.state null, which makes
+    // the router throw on `history: 'replace'` (#8331).
+    try {
+      seedRouterHistoryState();
+    } catch {
+      // Best-effort: if history is unwritable the router's own navigate decides.
+    }
     const { navigate } = await import('astro:transitions/client');
     await navigate(safePath, {
       history: options.replace ? 'replace' : 'auto'

@@ -45,12 +45,14 @@ function addinTimeActorFrom(auth: OfficeAddinTechAuth): TimeEntryActor {
     // Add-in tokens are a separate principal, not a web session or OAuth grant.
     manageBilling: canManageTimeEntryBilling({ user: { isPlatformAdmin: false } }, auth.permissions),
     accessibleOrgIds: auth.accessibleOrgIds,
+    // #4186: a site-confined caller may not stamp a site outside its allowlist.
+    allowedSiteIds: auth.permissions.allowedSiteIds,
   };
 }
 
 function handleServiceError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
   if (err instanceof TimeEntryServiceError) {
-    return c.json({ error: err.code ?? err.message }, err.status);
+    return c.json({ error: err.code ?? err.message, ...(err.details ? { details: err.details } : {}) }, err.status);
   }
   throw err;
 }
@@ -90,15 +92,18 @@ officeAddinTimeRoutes.get('/running', requireAddinCapability('time-read'), async
  * under '/time' (see ./index.ts on why sub-routers are never double-mounted).
  *
  * Two gates: the `time-read` capability (the widget is useless without it) AND
- * the technician's live `billing_profiles:read` — the same permission the web
- * picker's `GET /billing-profiles/work-types` requires, so the add-in never
- * shows a label the web would not. Projected to id + name: the add-in needs a
- * label, not the card. Active types only, of the principal's own partner.
+ * the technician's live `billing_profiles:read` or `time_entries:write` — the
+ * same pair the web picker's `GET /billing-profiles/work-types` admits for its
+ * id + name read (#13584), so the add-in never shows a label the web would not.
+ * Projected to id + name: the add-in needs a label, not the card. Active types
+ * only, of the principal's own partner.
  */
 officeAddinTimeRoutes.get('/work-types', requireAddinCapability('time-read'), async (c) => {
   const auth = c.get('officeAddinAuth');
   const read = PERMISSIONS.BILLING_PROFILES_READ;
-  if (!hasPermission(auth.permissions, read.resource, read.action)) {
+  const logTime = PERMISSIONS.TIME_ENTRIES_WRITE;
+  if (!hasPermission(auth.permissions, read.resource, read.action)
+    && !hasPermission(auth.permissions, logTime.resource, logTime.action)) {
     return c.json({ error: 'Forbidden' }, 403);
   }
   const rows = await listWorkTypes(auth.partnerId);

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { eq, and, gt, ne, isNull, inArray, exists, notExists, sql } from 'drizzle-orm';
@@ -35,21 +35,25 @@ import {
   assertFreshIdpAuthentication,
   PROVIDER_PRESETS,
   type OIDCConfig,
-  type EmailVerifiedClaim
+  type EmailVerifiedClaim,
+  type IdTokenVerifyFailureKind
 } from '../services/sso';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
 import { mintStepUpGrant } from '../services/mfaStepUpGrant';
+import { SSO_OIDC_PRESET_IDS } from '@breeze/shared';
 import {
   bindIssuedUserSession,
   createSession,
   getUserEpochs,
   getRefreshFamily,
   issueUserSession,
+  resolveOrganizationSessionPartnerId,
   rateLimiter,
   getRedis,
   verifyPassword,
   hashPassword,
-  isAccountLocked,
+  reserveAccountAttempt,
+  releaseAccountAttempt,
   clearAccountFailures,
   type UserSessionIdentity,
 } from '../services';
@@ -80,9 +84,10 @@ import {
   userRequiresSetup,
   userIsMfaProtected,
   installAuthorizedUserSessionCookies,
+  hasActiveTotpFactor,
   type PendingMfaRecord,
 } from './auth/helpers';
-import { recordAccountFailureAndMaybeNotify } from './auth/login';
+import { notifyAccountLocked } from './auth/login';
 import { ENABLE_2FA } from './auth/schemas';
 import { completeSsoLogin, finalizeSsoPendingLink, normalizeRedirectPath } from './auth/ssoLinkCompletion';
 import {
@@ -113,9 +118,18 @@ import {
   lockSsoProviderAuthority,
   withLockedSsoProviderAuthority,
 } from '../services/ssoBrowserTransition';
+import { authorizationResponseIssuerMatches } from '../services/ssoCallbackBinding';
+import {
+  checkSsoCallbackAddress,
+  effectiveRedirectUriMode,
+  providerUpdateNeedsOwnAddress,
+  readSharedCallbackCutoff,
+  ssoProviderCallbackPath,
+  SSO_SHARED_CALLBACK_PATH,
+  type SsoRedirectUriMode,
+} from '../services/ssoCallbackAddress';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const ssoRoutes = new Hono();
 
 // ============================================
@@ -243,12 +257,35 @@ function nullableOptional<T extends z.ZodTypeAny>(schema: T) {
   );
 }
 
+// #9601: the web form sent 'azure' for Azure AD while PROVIDER_PRESETS is keyed
+// 'azure-ad', and the create route silently ignored any key it did not know.
+// Accept the legacy 'azure' value (a web bundle cached from before the fix can
+// still send it; the preset is never persisted, so nothing stored carries it)
+// and reject every other unknown preset with a 400. '' is "Custom
+// configuration" in the web dropdown and means no preset.
+const LEGACY_PRESET_ALIASES: Record<string, (typeof SSO_OIDC_PRESET_IDS)[number]> = {
+  azure: 'azure-ad'
+};
+const presetSchema = z.preprocess(
+  (v) => (typeof v === 'string' && Object.hasOwn(LEGACY_PRESET_ALIASES, v) ? LEGACY_PRESET_ALIASES[v] : v),
+  z.union([z.enum(SSO_OIDC_PRESET_IDS), z.literal('')]).optional()
+);
+
 const createProviderSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   name: z.string().min(1).max(255),
-  type: z.enum(['oidc', 'saml']),
-  preset: z.string().optional(),
+  // Providers are set up with OpenID Connect only. SAML sign-in is not
+  // implemented (login, link, re-auth and test all refuse a SAML row), so a
+  // `saml` provider could never be used; reject it explicitly instead of
+  // storing a dead row. Rows already stored as `saml` (the DB enum keeps the
+  // value) stay listable, readable, editable and deletable. PATCH does not use
+  // this rule: a provider's type is immutable after creation (see
+  // updateProviderSchema and the PATCH handler).
+  type: z.literal('oidc', {
+    error: 'Only OIDC providers are accepted; SAML is not supported.'
+  }),
+  preset: presetSchema,
   issuer: nullableOptional(z.string().url()),
   clientId: z.string().optional(),
   clientSecret: z.string().optional(),
@@ -274,12 +311,21 @@ const createProviderSchema = z.object({
 // key that has no column and throws at runtime. PATCH never applied a preset
 // anyway — omit it. (Same class as the ownerScope omit above.)
 const updateProviderSchema = createProviderSchema
-  .omit({ orgId: true, ownerScope: true, preset: true })
+  .omit({ orgId: true, ownerScope: true, preset: true, type: true })
   .partial()
-  // #4068: confirm-through for the lockout guard. NOT a column — must be
-  // stripped before the `...body` spread into db.update().set() (same class
-  // as the `preset` omit above).
-  .extend({ acknowledgeLockout: z.boolean().optional() });
+  .extend({
+    // A provider's type is immutable after creation. PATCH may repeat the
+    // STORED type (an edit form opened before an upgrade still sends it); the
+    // PATCH handler rejects any other value against the row, the one place
+    // that rule lives. Never a column write: stripped before the update.
+    type: z.enum(['oidc', 'saml']).optional(),
+    // #4068: confirm-through for the lockout guard. NOT a column — must be
+    // stripped before the `...body` spread into db.update().set() (same class
+    // as the `preset` omit above).
+    acknowledgeLockout: z.boolean().optional()
+  });
+
+const PROVIDER_TYPE_IMMUTABLE_MESSAGE = "A provider's type cannot be changed after creation.";
 const tokenExchangeSchema = z.object({
   code: z.string().min(1)
 });
@@ -292,9 +338,9 @@ const tokenExchangeSchema = z.object({
  * The three provider routes that perform OIDC discovery (POST /providers,
  * PATCH /providers/:id, POST /providers/:id/test) are registered in
  * SELF_MANAGED_DB_CONTEXT_ROUTES, so `authMiddleware` does NOT open the ambient
- * request transaction for them: `discoverOIDCConfig` → `safeFetch` is a
- * 10-second-timeout call to a TENANT-CONTROLLED issuer host, and holding a
- * pooled `breeze_app` connection idle-in-transaction across it is
+ * request transaction for them: `discoverOIDCConfig` → `safeFetch` is a call
+ * of up to 30 s (OIDC_FETCH_DEADLINE_MS) to a TENANT-CONTROLLED issuer host,
+ * and holding a pooled `breeze_app` connection idle-in-transaction across it is
  * tenant-triggerable pool starvation (#1105 class — 25 connections in prod, and
  * these routes have no rate limit). `safeFetch`'s `assertOutsideHeldDbContext`
  * tripwire exists precisely to catch this.
@@ -316,12 +362,25 @@ const tokenExchangeSchema = z.object({
 /**
  * Operator-facing reason a discovery attempt failed. discoverOIDCConfig already
  * shapes these for human eyes ("OIDC discovery blocked: no DNS records for …",
- * "OIDC discovery failed: 404", "OIDC discovery returned an endpoint that is not
- * HTTPS …"), and POST /providers/:id/test has always relayed them verbatim to
- * the UI — the caller supplied the issuer, so this leaks nothing they don't know.
+ * "OIDC discovery failed: 404", "OIDC discovery failed: the server could not be
+ * reached", "OIDC discovery returned an endpoint that is not HTTPS …"), and
+ * POST /providers/:id/test relays them verbatim to the UI. A transport failure
+ * arrives as fixed text naming its kind, with the original error as `cause`
+ * for the server log. Anything that is not an Error gets fixed text too.
  */
 function discoveryErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return error instanceof Error ? error.message : 'an unexpected error occurred';
+}
+
+/**
+ * The reason after `OIDC discovery failed for issuer "…": ` on a provider
+ * create or update. Drops the "OIDC discovery failed: " that discoverOIDCConfig
+ * puts on an HTTP status or a transport failure, so the prefix is not said
+ * twice (#12853). Other reasons ("OIDC discovery blocked: …", "OIDC discovery
+ * returned an endpoint …", safeFetch's own bound texts) keep their wording.
+ */
+function discoveryFailureReason(error: unknown): string {
+  return discoveryErrorMessage(error).replace(/^OIDC discovery failed: /, '');
 }
 
 /**
@@ -407,8 +466,37 @@ function getCanonicalPublicBaseUrl(): string {
   }
 }
 
-function buildSsoCallbackUri(): string {
-  return `${getCanonicalPublicBaseUrl()}/api/v1/sso/callback`;
+// Callback addresses (services/ssoCallbackAddress.ts). Each provider has its
+// own; the shared one serves only providers still recorded as 'shared', until
+// they switch or the deployment's cutoff passes.
+function buildSharedSsoCallbackUri(): string {
+  return `${getCanonicalPublicBaseUrl()}${SSO_SHARED_CALLBACK_PATH}`;
+}
+
+function buildProviderSsoCallbackUri(providerId: string): string {
+  return `${getCanonicalPublicBaseUrl()}${ssoProviderCallbackPath(providerId)}`;
+}
+
+/** A provider row's recorded mode; anything unrecognised reads as its own address. */
+function providerRedirectUriMode(provider: { redirectUriMode?: string | null }): SsoRedirectUriMode {
+  return provider.redirectUriMode === 'shared' ? 'shared' : 'per_provider';
+}
+
+/** The redirect URI a new sign-in for this provider sends to the IdP. */
+function buildSsoStartCallbackUri(provider: { id: string; redirectUriMode?: string | null }): string {
+  const mode = effectiveRedirectUriMode(providerRedirectUriMode(provider), new Date(), readSharedCallbackCutoff());
+  return mode === 'shared' ? buildSharedSsoCallbackUri() : buildProviderSsoCallbackUri(provider.id);
+}
+
+/** Callback-address facts for the provider settings page. */
+function describeProviderCallback(provider: { id: string; redirectUriMode?: string | null }) {
+  const cutoff = readSharedCallbackCutoff();
+  return {
+    redirectUriMode: providerRedirectUriMode(provider),
+    providerCallbackUrl: buildProviderSsoCallbackUri(provider.id),
+    sharedCallbackUrl: buildSharedSsoCallbackUri(),
+    sharedCallbackCutoff: cutoff ? cutoff.toISOString() : null,
+  };
 }
 
 // ============================================
@@ -616,7 +704,20 @@ async function revalidateSsoDefaultRole(params: {
     : { ok: true, roleId: role.id, orgPartnerId };
 }
 
-type SsoCallbackMode = 'login' | 'link' | 'reauth';
+type SsoCallbackMode = 'login' | 'link' | 'reauth' | 'test';
+
+/**
+ * #8862: clock leeway (seconds) on the RE-AUTH id_token only. Microsoft Entra
+ * answers `max_age=0` with a token whose `exp` is already past on arrival.
+ * 300s matches Microsoft's own token validator default. Login and link
+ * verification take none.
+ */
+const REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS = 300;
+
+/** Values of IdTokenVerificationError.failureKind allowed onto the audit row. */
+const ID_TOKEN_FAILURE_KINDS: ReadonlySet<string> = new Set<IdTokenVerifyFailureKind>([
+  'config', 'jwks', 'signature', 'timing', 'claims', 'nonce',
+]);
 
 type LinkRejectReason =
   | 'link_binding_missing'
@@ -811,6 +912,23 @@ const PROVIDER_CREATE_ORG_REQUIRED: Omit<OrgResolutionError, 'status'> = {
   code: 'sso_provider_org_required',
 };
 
+/**
+ * The web client never sends a body orgId; fetchWithAuth appends the header
+ * switcher's `?orgId=`. A body orgId wins; otherwise fall back to a
+ * guid-valid query orgId, which the caller must be able to reach.
+ */
+function bodyOrSelectedQueryOrgId(
+  c: Context,
+  auth: Pick<AuthContext, 'canAccessOrg'>,
+  bodyOrgId?: string
+): { orgId: string | undefined } | { denied: true } {
+  if (bodyOrgId) return { orgId: bodyOrgId };
+  const query = z.string().guid().safeParse(c.req.query('orgId'));
+  if (!query.success) return { orgId: undefined };
+  if (!auth.canAccessOrg(query.data)) return { denied: true };
+  return { orgId: query.data };
+}
+
 function resolveOrgIdForProviderRoute(
   auth: Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>,
   requestedOrgId?: string,
@@ -915,6 +1033,7 @@ ssoRoutes.get('/providers', authMiddleware, requireScope('organization', 'partne
         autoProvision: ssoProviders.autoProvision,
         enforceSSO: ssoProviders.enforceSSO,
         trustsIdpMfa: ssoProviders.trustsIdpMfa,
+        redirectUriMode: ssoProviders.redirectUriMode,
         createdAt: ssoProviders.createdAt,
         partnerId: ssoProviders.partnerId
       })
@@ -939,6 +1058,7 @@ ssoRoutes.get('/providers', authMiddleware, requireScope('organization', 'partne
       autoProvision: ssoProviders.autoProvision,
       enforceSSO: ssoProviders.enforceSSO,
       trustsIdpMfa: ssoProviders.trustsIdpMfa,
+      redirectUriMode: ssoProviders.redirectUriMode,
       createdAt: ssoProviders.createdAt
     })
     .from(ssoProviders)
@@ -969,7 +1089,9 @@ ssoRoutes.get('/providers/:id', authMiddleware, requireScope('organization', 'pa
   // Don't return client secret
   const { clientSecret, ...safeProvider } = provider;
 
-  return c.json({ data: { ...safeProvider, hasClientSecret: !!clientSecret } });
+  return c.json({
+    data: { ...safeProvider, hasClientSecret: !!clientSecret, callback: describeProviderCallback(provider) },
+  });
 });
 
 // Create SSO provider
@@ -1004,12 +1126,17 @@ ssoRoutes.post(
     }
     ownerColumns = { orgId: null, partnerId: auth.partnerId };
   } else {
-    const orgResult = resolveOrgIdForProviderRoute(auth, body.orgId, PROVIDER_CREATE_ORG_REQUIRED);
+    const requestedOrg = bodyOrSelectedQueryOrgId(c, auth, body.orgId);
+    if ('denied' in requestedOrg) return c.json({ error: 'Access to this organization denied' }, 403);
+    const orgResult = resolveOrgIdForProviderRoute(auth, requestedOrg.orgId, PROVIDER_CREATE_ORG_REQUIRED);
     if ('error' in orgResult) {
       return c.json({ error: orgResult.error, code: orgResult.code }, orgResult.status);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgResult.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgResult.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     // SR2-10: the org axis validated NOTHING here — and it is the ONLY axis that
     // JIT-provisions, so an org admin could delegate a role broader than their
     // own authority to every future SSO sign-in.
@@ -1027,13 +1154,13 @@ ssoRoutes.post(
   // Apply preset if specified
   let config: Partial<typeof ssoProviders.$inferInsert> = {};
   if (body.preset) {
+    // Always defined: body.preset is validated against SSO_OIDC_PRESET_IDS and
+    // PROVIDER_PRESETS is keyed by the same type.
     const preset = PROVIDER_PRESETS[body.preset];
-    if (preset) {
-      config = {
-        scopes: preset.scopes,
-        attributeMapping: preset.attributeMapping as any
-      };
-    }
+    config = {
+      scopes: preset.scopes,
+      attributeMapping: preset.attributeMapping as any
+    };
   }
 
   // If issuer provided, discover endpoints. NOTE: this outbound call runs with
@@ -1065,7 +1192,7 @@ ssoRoutes.post(
       console.warn('OIDC discovery failed or was rejected:', error);
       captureException(error instanceof Error ? error : new Error(String(error)));
       return c.json({
-        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryErrorMessage(error)}`,
+        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryFailureReason(error)}`,
         code: 'oidc_discovery_failed',
       }, 400);
     }
@@ -1095,6 +1222,9 @@ ssoRoutes.post(
       allowedDomains: body.allowedDomains,
       enforceSSO: body.enforceSSO ?? false,
       trustsIdpMfa: body.trustsIdpMfa ?? false,
+      // A new provider completes sign-ins only on its own callback address;
+      // never client-settable (not in createProviderSchema).
+      redirectUriMode: 'per_provider',
       createdBy: auth.user.id,
       status: 'inactive'
     })
@@ -1114,7 +1244,9 @@ ssoRoutes.post(
   });
 
     const { clientSecret, ...safeProvider } = provider;
-    return c.json({ data: { ...safeProvider, hasClientSecret: !!clientSecret } }, 201);
+    return c.json({
+      data: { ...safeProvider, hasClientSecret: !!clientSecret, callback: describeProviderCallback(provider) },
+    }, 201);
   }
 );
 
@@ -1131,8 +1263,10 @@ ssoRoutes.patch(
   const auth = c.get('auth') as AuthContext;
   const { id: providerId } = c.req.valid('param');
   // acknowledgeLockout is a request-level confirmation, not a column — keep it
-  // out of `body`, which is spread straight into db.update().set().
-  const { acknowledgeLockout, ...body } = c.req.valid('json');
+  // out of `body`, which is spread straight into db.update().set(). `type` is
+  // immutable (checked against the stored row below), so it never reaches the
+  // update either.
+  const { acknowledgeLockout, type: requestedType, ...body } = c.req.valid('json');
 
   const existing = await withAuthDbAccessContext(auth, async () => {
     const [row] = await db
@@ -1141,12 +1275,16 @@ ssoRoutes.patch(
         orgId: ssoProviders.orgId,
         partnerId: ssoProviders.partnerId,
         issuer: ssoProviders.issuer,
+        authorizationUrl: ssoProviders.authorizationUrl,
         tokenUrl: ssoProviders.tokenUrl,
+        userInfoUrl: ssoProviders.userInfoUrl,
+        jwksUrl: ssoProviders.jwksUrl,
         clientSecret: ssoProviders.clientSecret,
         configVersion: ssoProviders.configVersion,
         type: ssoProviders.type,
         status: ssoProviders.status,
-        enforceSSO: ssoProviders.enforceSSO
+        enforceSSO: ssoProviders.enforceSSO,
+        redirectUriMode: ssoProviders.redirectUriMode
       })
       .from(ssoProviders)
       .where(eq(ssoProviders.id, providerId))
@@ -1160,6 +1298,20 @@ ssoRoutes.patch(
 
   if (!canWriteProviderRow(auth, existing)) {
     return c.json({ error: 'Access denied' }, 403);
+  }
+  if (existing.orgId) {
+    const managedOrg = await managedOrgRefusal(existing.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
+  }
+
+  // A provider's type is immutable after creation: repeating the stored type
+  // is a no-op, anything else is refused. `existing` was read in the caller's
+  // DB access context above. Same body shape as a schema validation 400.
+  if (requestedType !== undefined && requestedType !== existing.type) {
+    return c.json({
+      error: `type: ${PROVIDER_TYPE_IMMUTABLE_MESSAGE}`,
+      details: { formErrors: [], fieldErrors: { type: [PROVIDER_TYPE_IMMUTABLE_MESSAGE] } }
+    }, 400);
   }
 
   // #4068: this PATCH is one of the two transitions that make enforcement live
@@ -1246,7 +1398,7 @@ ssoRoutes.patch(
   // withAuthDbAccessContext) — do not add a db op to this block.
   const issuerChanged = body.issuer !== undefined && body.issuer !== existing.issuer;
   const rediscovered: Partial<typeof ssoProviders.$inferInsert> = {};
-  if (issuerChanged && (body.type ?? existing.type) === 'oidc') {
+  if (issuerChanged && existing.type === 'oidc') {
     // The web form resubmits every field, so a blanked Issuer arrives as
     // issuer:'' → null (nullableOptional). An OIDC provider cannot function
     // without an issuer, and discoverOIDCConfig(null) would null-deref into an
@@ -1291,7 +1443,7 @@ ssoRoutes.patch(
         }
       });
       return c.json({
-        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryErrorMessage(error)}. `
+        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryFailureReason(error)}. `
           + 'No changes were saved — the provider still uses its previous issuer and endpoints.',
         code: 'oidc_discovery_failed',
       }, 400);
@@ -1325,6 +1477,13 @@ ssoRoutes.patch(
     }, 400);
   }
 
+  // A change of type, issuer or discovered endpoints points the provider at a
+  // different identity provider, which is set up like a new provider: it must
+  // register this provider's own redirect URI there. So the provider moves to
+  // its own callback address in the same write, as every new provider does. An
+  // update that leaves those fields as they were keeps the recorded address.
+  const movesToOwnAddress = providerUpdateNeedsOwnAddress(existing, { ...body, ...rediscovered });
+
   const updates: Partial<typeof ssoProviders.$inferInsert> = {
     ...body,
     // SR2-14 (Task 7): must come AFTER ...body. `body` cannot carry endpoint
@@ -1344,6 +1503,7 @@ ssoRoutes.patch(
     // sso_session snapshotted the OLD version and is now dead at the callback.
     // Bumped in the same UPDATE as the change, so the two can never diverge.
     configVersion: sql`${ssoProviders.configVersion} + 1` as unknown as number,
+    ...(movesToOwnAddress ? { redirectUriMode: 'per_provider' as const } : {}),
   };
 
   if (body.clientSecret !== undefined) {
@@ -1373,11 +1533,18 @@ ssoRoutes.patch(
     resourceType: 'sso_provider',
     resourceId: updated.id,
     resourceName: updated.name,
-    details: { changedFields: Object.keys(body), partnerId: updated.partnerId, ...(lockoutAudit ?? {}) }
+    details: {
+      changedFields: Object.keys(body),
+      partnerId: updated.partnerId,
+      ...(movesToOwnAddress && existing.redirectUriMode === 'shared' ? { movedToOwnRedirectUri: true } : {}),
+      ...(lockoutAudit ?? {}),
+    }
   });
 
     const { clientSecret, ...safeProvider } = updated;
-    return c.json({ data: { ...safeProvider, hasClientSecret: !!clientSecret } });
+    return c.json({
+      data: { ...safeProvider, hasClientSecret: !!clientSecret, callback: describeProviderCallback(updated) },
+    });
   }
 );
 
@@ -1493,6 +1660,11 @@ ssoRoutes.post(
 
   if (!canWriteProviderRow(auth, existing)) {
     return c.json({ error: 'Access denied' }, 403);
+  }
+  // Switching a provider off stays allowed on a Breeze-managed org.
+  if (status !== 'inactive' && existing.orgId) {
+    const managedOrg = await managedOrgRefusal(existing.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
   }
 
   // #4068: activating a provider that already has enforceSSO set is the second
@@ -1778,12 +1950,17 @@ ssoRoutes.post(
       axis = { scope: 'partner', partnerId: auth.partnerId };
     } else {
       // Create-flow preflight: same axis derivation, so the same refusal as POST /providers.
-      const orgResult = resolveOrgIdForProviderRoute(auth, body.orgId, PROVIDER_CREATE_ORG_REQUIRED);
+        const requestedOrg = bodyOrSelectedQueryOrgId(c, auth, body.orgId);
+      if ('denied' in requestedOrg) return c.json({ error: 'Access to this organization denied' }, 403);
+      const orgResult = resolveOrgIdForProviderRoute(auth, requestedOrg.orgId, PROVIDER_CREATE_ORG_REQUIRED);
       if ('error' in orgResult) {
         return c.json({ error: orgResult.error, code: orgResult.code }, orgResult.status);
       }
-      // canAccessOrg is true for system scope: the holding org is never a target.
-      if (await isHoldingOrg(orgResult.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a target: canAccessOrg is true for the
+      // holding org under system scope, and the Quick Support org is in every
+      // partner member's accessible set.
+      const managedOrg = await managedOrgRefusal(orgResult.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
       // Every other branch proves authority against an RLS-visible row before
       // the system-context PII read below. This branch's checks are app-layer
       // only (canAccessOrg), so add the DB-enforced equivalent: the org must
@@ -1830,8 +2007,9 @@ ssoRoutes.post(
   const { id: providerId } = c.req.valid('param');
 
   // Short, explicit DB context — this route is in SELF_MANAGED_DB_CONTEXT_ROUTES
-  // (the discovery call below is tenant-controlled and 10s-bounded), so there is
-  // no ambient request transaction to read under.
+  // (the discovery call below is tenant-controlled and bounded at
+  // OIDC_FETCH_DEADLINE_MS = 30s), so there is no ambient request transaction
+  // to read under.
   const provider = await withAuthDbAccessContext(auth, async () => {
     const [row] = await db
       .select()
@@ -1895,11 +2073,171 @@ ssoRoutes.post(
 
     return c.json({ success: true, message: 'Provider configuration appears valid' });
   } catch (error: any) {
+    // The response carries discoverOIDCConfig's caller-safe text; the log keeps
+    // the original error (its `cause`) for the operator.
+    console.warn(`[sso] provider ${provider.id} configuration test failed:`, error);
     return c.json({
       success: false,
       error: error.message || 'Configuration test failed'
     }, 400);
   }
+  }
+);
+
+// Test sign-in on the provider's own callback address. Lets an administrator
+// confirm the address is registered at the identity provider before switching
+// the provider to it. The round-trip exchanges the code and verifies the ID
+// token at the callback, then reports the result on the settings page; it never
+// signs anyone in or links an account (completeSsoCallbackTest). Allowed in any
+// provider status, so a provider can be tested before it is enabled.
+ssoRoutes.post(
+  '/providers/:id/callback-test',
+  authMiddleware,
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.SSO_ADMIN.resource, PERMISSIONS.SSO_ADMIN.action),
+  requireMfa(),
+  zValidator('param', providerIdParamSchema),
+  async (c) => {
+    const auth = c.get('auth') as AuthContext;
+    const { id: providerId } = c.req.valid('param');
+
+    const [provider] = await db
+      .select()
+      .from(ssoProviders)
+      .where(eq(ssoProviders.id, providerId))
+      .limit(1);
+    if (!provider) {
+      return c.json({ error: 'Provider not found' }, 404);
+    }
+    if (!canWriteProviderRow(auth, provider)) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+    if (provider.type !== 'oidc') {
+      return c.json({ error: 'Only OIDC providers can be tested' }, 400);
+    }
+
+    let config: OIDCConfig;
+    try {
+      config = getOIDCConfig(provider);
+    } catch (err) {
+      console.warn(`[sso] provider ${provider.id} has an invalid configuration:`, err);
+      return c.json({ error: 'SSO provider configuration is invalid' }, 400);
+    }
+
+    const pkce = generatePKCEChallenge();
+    const state = generateState();
+    const nonce = generateNonce();
+    const stateCookie = buildSsoStateCookie(state);
+    if (!stateCookie) {
+      return c.json({ error: 'SSO login binding secret is not configured on this instance' }, 500);
+    }
+
+    // sso_sessions is system-scope-only under RLS; same pattern as /link/start.
+    await runOutsideDbContext(() =>
+      withSystemDbAccessContext(async () =>
+        db.insert(ssoSessions).values({
+          providerId: provider.id,
+          state,
+          nonce,
+          codeVerifier: pkce.codeVerifier,
+          redirectUrl: '/settings/sso',
+          testUserId: auth.user.id,
+          providerVersion: provider.configVersion,
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        })
+      )
+    );
+
+    const authUrl = buildAuthorizationUrl({
+      config,
+      state,
+      nonce,
+      redirectUri: buildProviderSsoCallbackUri(provider.id),
+      pkce,
+    });
+    c.header('Set-Cookie', stateCookie, { append: true });
+
+    writeRouteAudit(c, {
+      orgId: provider.orgId,
+      partnerId: provider.partnerId,
+      action: 'sso.provider.callback_test_started',
+      resourceType: 'sso_provider',
+      resourceId: provider.id,
+      resourceName: provider.name,
+      details: { partnerId: provider.partnerId },
+    });
+
+    return c.json({ authUrl });
+  }
+);
+
+// Switch a provider to its own callback address. One way: once switched, the
+// shared address refuses the provider, and nothing switches it back. Starts a
+// new configuration generation, so sign-ins already in flight on the shared
+// address are refused once and can be retried.
+ssoRoutes.post(
+  '/providers/:id/redirect-uri-mode',
+  authMiddleware,
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.SSO_ADMIN.resource, PERMISSIONS.SSO_ADMIN.action),
+  requireMfa(),
+  zValidator('param', providerIdParamSchema),
+  zValidator('json', z.object({ mode: z.literal('per_provider') })),
+  async (c) => {
+    const auth = c.get('auth') as AuthContext;
+    const { id: providerId } = c.req.valid('param');
+
+    const [existing] = await db
+      .select()
+      .from(ssoProviders)
+      .where(eq(ssoProviders.id, providerId))
+      .limit(1);
+    if (!existing) {
+      return c.json({ error: 'Provider not found' }, 404);
+    }
+    if (!canWriteProviderRow(auth, existing)) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+    // Same refusal as PATCH /providers/:id: switching the address edits the
+    // provider's stored settings.
+    if (existing.orgId) {
+      const managedOrg = await managedOrgRefusal(existing.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
+    }
+
+    let row = existing;
+    if (providerRedirectUriMode(existing) !== 'per_provider') {
+      const [updated] = await db
+        .update(ssoProviders)
+        .set({
+          redirectUriMode: 'per_provider',
+          updatedAt: new Date(),
+          // An address change is a config change; sessions started on
+          // the shared address are invalidated with it.
+          configVersion: sql`${ssoProviders.configVersion} + 1` as unknown as number,
+        })
+        .where(eq(ssoProviders.id, providerId))
+        .returning();
+      if (!updated) {
+        return c.json({ error: 'Provider not found' }, 404);
+      }
+      row = updated;
+
+      writeRouteAudit(c, {
+        orgId: row.orgId,
+        partnerId: row.partnerId,
+        action: 'sso.provider.redirect_uri_mode.update',
+        resourceType: 'sso_provider',
+        resourceId: row.id,
+        resourceName: row.name,
+        details: { from: 'shared', to: 'per_provider', partnerId: row.partnerId },
+      });
+    }
+
+    const { clientSecret, ...safeProvider } = row;
+    return c.json({
+      data: { ...safeProvider, hasClientSecret: !!clientSecret, callback: describeProviderCallback(row) },
+    });
   }
 );
 
@@ -1956,9 +2294,11 @@ ssoRoutes.post(
     const body = c.req.valid('json');
     const orgResult = resolveOrgIdForProviderRoute(auth, body.orgId);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgResult.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgResult.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     let pending;
     try {
       pending = await createPendingDomain({ orgId: orgResult.orgId, domain: body.domain, createdBy: auth.user.id });
@@ -2006,6 +2346,8 @@ ssoRoutes.post(
       .limit(1);
     if (!row) return c.json({ error: 'Domain not found' }, 404);
     if (!auth.canAccessOrg(row.orgId)) return c.json({ error: 'Access denied' }, 403);
+    const managedOrg = await managedOrgRefusal(row.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const result = await verifyDomain({ orgId: row.orgId, domain: row.domain });
 
@@ -2208,7 +2550,7 @@ ssoRoutes.post(
       config,
       state,
       nonce,
-      redirectUri: buildSsoCallbackUri(),
+      redirectUri: buildSsoStartCallbackUri(provider),
       pkce
     });
 
@@ -2220,6 +2562,7 @@ ssoRoutes.post(
 
     writeRouteAudit(c, {
       orgId: provider.orgId,
+      partnerId: provider.partnerId,
       action: 'sso.identity.link_started',
       resourceType: 'sso_provider',
       resourceId: provider.id,
@@ -2342,7 +2685,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
     config,
     state,
     nonce,
-    redirectUri: buildSsoCallbackUri(),
+    redirectUri: buildSsoStartCallbackUri(provider),
     pkce,
     // Force a real re-authentication. max_age=0 is the load-bearing half:
     // prompt=login alone is advisory and several IdPs honour it inconsistently.
@@ -2358,6 +2701,7 @@ ssoRoutes.post('/reauth/start', authMiddleware, async (c) => {
 
   writeRouteAudit(c, {
     orgId: provider.orgId,
+    partnerId: provider.partnerId,
     action: 'sso.reauth.started',
     resourceType: 'sso_provider',
     resourceId: provider.id,
@@ -2484,7 +2828,7 @@ ssoRoutes.get('/login/partner/:partnerId', zValidator('param', partnerIdParamSch
     config,
     state,
     nonce,
-    redirectUri: buildSsoCallbackUri(),
+    redirectUri: buildSsoStartCallbackUri(provider),
     pkce
   });
 
@@ -2547,7 +2891,11 @@ ssoRoutes.get('/login/:orgId', zValidator('param', orgIdParamSchema), async (c) 
       .limit(1)
   );
 
-  if (!provider) {
+  // A Breeze-managed org (the holding org, a partner's Quick Support org) is
+  // never an SSO sign-in target, even through a provider created there before
+  // provider setup on those orgs was refused. Same answer as "no provider", so
+  // the response does not tell an unauthenticated caller the org's type.
+  if (!provider || await managedOrgRefusal(orgId)) {
     return c.json({ error: 'No active SSO provider for this organization' }, 404);
   }
 
@@ -2587,8 +2935,9 @@ ssoRoutes.get('/login/:orgId', zValidator('param', orgIdParamSchema), async (c) 
     })
   );
 
-  // Build callback URL
-  const callbackUri = buildSsoCallbackUri();
+  // Build callback URL: the provider's own address, or the shared one while
+  // the provider is still recorded as using it.
+  const callbackUri = buildSsoStartCallbackUri(provider);
 
   // Build authorization URL
   const authUrl = buildAuthorizationUrl({
@@ -2614,8 +2963,84 @@ ssoRoutes.get('/login/:orgId', zValidator('param', orgIdParamSchema), async (c) 
   return c.redirect(authUrl);
 });
 
-// SSO callback
-ssoRoutes.get('/callback', async (c) => {
+// SSO callback. `/callback/:providerId` is a provider's own address and
+// completes only sign-ins started with that provider; `/callback` is the shared
+// address, kept for providers still recorded as using it
+// (services/ssoCallbackAddress.ts).
+const callbackProviderIdSchema = z.string().guid();
+
+ssoRoutes.get('/callback', (c) => handleSsoCallback(c, null));
+
+ssoRoutes.get('/callback/:providerId', (c) => {
+  const parsed = callbackProviderIdSchema.safeParse(c.req.param('providerId'));
+  if (!parsed.success) {
+    c.header('Set-Cookie', buildClearSsoStateCookie(), { append: true });
+    return c.redirect('/login?error=invalid_callback');
+  }
+  return handleSsoCallback(c, parsed.data);
+});
+
+/**
+ * Test sign-in from the provider settings page: exchange the code at the
+ * provider's own address and verify the ID token, then report the outcome.
+ * Never signs anyone in, links an account, or reads user info.
+ */
+async function completeSsoCallbackTest(
+  c: Context,
+  input: Readonly<{
+    provider: typeof ssoProviders.$inferSelect;
+    session: typeof ssoSessions.$inferSelect;
+    code: string;
+    redirectUri: string;
+  }>,
+): Promise<Response> {
+  const { provider, session } = input;
+  const report = (result: 'success' | 'failure', reason?: string) => {
+    writeRouteAudit(c, {
+      orgId: provider.orgId,
+      partnerId: provider.partnerId,
+      action: 'sso.provider.callback_test',
+      resourceType: 'sso_provider',
+      resourceId: provider.id,
+      resourceName: provider.name,
+      result,
+      details: {
+        partnerId: provider.partnerId,
+        userId: session.testUserId,
+        ...(reason ? { reason } : {}),
+      },
+    });
+    return c.redirect(`/settings/sso?ssoCallbackTest=${result === 'success' ? 'passed' : 'failed'}`);
+  };
+
+  if (session.providerVersion === null || session.providerVersion !== provider.configVersion) {
+    return report('failure', 'config_changed');
+  }
+  try {
+    const config = getOIDCConfig(provider);
+    const tokens = await exchangeCodeForTokens({
+      config,
+      code: input.code,
+      redirectUri: input.redirectUri,
+      codeVerifier: session.codeVerifier || undefined,
+    });
+    if (!tokens.id_token) return report('failure', 'no_id_token');
+    if (!config.jwksUrl) return report('failure', 'provider_unverified');
+    await verifyIdTokenSignature(tokens.id_token, config, session.nonce, { mode: 'test' });
+    return report('success');
+  } catch (error) {
+    // Duck-typed like the callback's own verify catch: the coarse failureKind
+    // set by verifyIdTokenSignature, never the error text.
+    const thrownKind = (error as { failureKind?: unknown } | null)?.failureKind;
+    const kind = typeof thrownKind === 'string' && ID_TOKEN_FAILURE_KINDS.has(thrownKind)
+      ? `id_token_${thrownKind}`
+      : 'exchange_failed';
+    console.warn(`[sso/callback] test sign-in failed for provider ${provider.id} (${kind}):`, error);
+    return report('failure', kind);
+  }
+}
+
+async function handleSsoCallback(c: Context, routeProviderId: string | null): Promise<Response> {
   const code = c.req.query('code');
   const state = c.req.query('state');
   const error = c.req.query('error');
@@ -2710,8 +3135,71 @@ ssoRoutes.get('/callback', async (c) => {
   // mode, or whose snapshot no longer matches the provider's live generation.
   // Runs BEFORE any default-role/ceiling work below — a stale or disabled
   // transaction must never reach JIT logic at all.
-  const callbackMode: SsoCallbackMode =
-    session.reauthUserId ? 'reauth' : session.linkUserId ? 'link' : 'login';
+  const callbackMode: SsoCallbackMode = session.testUserId
+    ? 'test'
+    : session.reauthUserId ? 'reauth' : session.linkUserId ? 'link' : 'login';
+
+  // Refusals that run before the code is sent to any token endpoint and before
+  // any account is linked.
+  const refuseCallback = (phase: 'callback_address' | 'response_issuer', reason?: string) => {
+    writeRouteAudit(c, {
+      orgId: provider.orgId,
+      partnerId: provider.partnerId,
+      action: 'sso.callback.rejected',
+      resourceType: 'sso_provider',
+      resourceId: provider.id,
+      resourceName: provider.name,
+      result: 'denied',
+      details: {
+        mode: callbackMode,
+        phase,
+        ...(reason ? { reason } : {}),
+        routeProviderId,
+        partnerId: provider.partnerId,
+      },
+    });
+    clearStateCookie();
+    if (callbackMode === 'login') return c.redirect('/login?error=invalid_callback');
+    if (callbackMode === 'test') return c.redirect('/settings/sso?ssoCallbackTest=failed');
+    const param = callbackMode === 'reauth' ? 'ssoReauthError' : 'ssoLinkError';
+    return c.redirect(`/settings/profile?${param}=invalid_callback`);
+  };
+
+  // A provider's own address completes only sign-ins started with that
+  // provider; the shared address only providers still recorded as using it,
+  // and none once the deployment's cutoff has passed.
+  const address = checkSsoCallbackAddress({
+    routeProviderId,
+    sessionProviderId: session.providerId,
+    providerMode: providerRedirectUriMode(provider),
+    isTest: callbackMode === 'test',
+    now: new Date(),
+    cutoff: readSharedCallbackCutoff(),
+  });
+  if (!address.ok) {
+    console.warn(`[sso/callback] callback address refused (${address.reason}, mode ${callbackMode})`);
+    return refuseCallback('callback_address', address.reason);
+  }
+  // RFC 9207: a provider that names itself in the authorization response must
+  // name the provider this sign-in was started with. A repeated `iss` is
+  // refused rather than guessing which one counts.
+  const responseIssuers = c.req.queries('iss') ?? [];
+  if (
+    responseIssuers.length > 1
+    || !authorizationResponseIssuerMatches(provider.issuer, responseIssuers[0])
+  ) {
+    console.warn(`[sso/callback] authorization response issuer does not match the provider (mode ${callbackMode})`);
+    return refuseCallback('response_issuer');
+  }
+
+  // The redirect URI sent with the code must be the address the IdP returned
+  // to, which is the one this sign-in was started with.
+  const callbackUri = routeProviderId ? buildProviderSsoCallbackUri(provider.id) : buildSharedSsoCallbackUri();
+
+  if (callbackMode === 'test') {
+    clearStateCookie();
+    return await completeSsoCallbackTest(c, { provider, session, code, redirectUri: callbackUri });
+  }
 
   const generation = checkSsoProviderAuthority(provider, {
     providerVersion: session.providerVersion,
@@ -2720,6 +3208,7 @@ ssoRoutes.get('/callback', async (c) => {
   if (!generation.ok) {
     writeRouteAudit(c, {
       orgId: provider.orgId,
+      partnerId: provider.partnerId,
       action: 'sso.callback.rejected',
       resourceType: 'sso_provider',
       resourceId: provider.id,
@@ -2786,7 +3275,6 @@ ssoRoutes.get('/callback', async (c) => {
   }
 
     const config = getOIDCConfig(provider);
-    const callbackUri = buildSsoCallbackUri();
 
     // Exchange code for tokens
     const tokens = await exchangeCodeForTokens({
@@ -2814,7 +3302,69 @@ ssoRoutes.get('/callback', async (c) => {
       clearStateCookie();
       return c.redirect('/login?error=sso_provider_unverified');
     }
-    const idClaims = await verifyIdTokenSignature(tokens.id_token, config, session.nonce);
+    // #8862: re-auth sends `max_age=0`, and Microsoft Entra answers that with
+    // an id_token whose `exp` is already in the past on arrival (iat backdated
+    // ~5 min, exp a few seconds after auth_time). Re-auth verification alone
+    // takes a bounded clock tolerance; freshness is still enforced below by
+    // assertFreshIdpAuthentication (auth_time, ±120s) and the single-use
+    // nonce. Login and link verification stay strict.
+    let idClaims: Awaited<ReturnType<typeof verifyIdTokenSignature>>;
+    try {
+      idClaims = await verifyIdTokenSignature(
+        tokens.id_token,
+        config,
+        session.nonce,
+        callbackMode === 'reauth'
+          ? { clockToleranceSeconds: REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS, mode: callbackMode }
+          : { mode: callbackMode },
+      );
+    } catch (verifyError) {
+      // Login keeps its existing path: the shared catch below logs, reports to
+      // Sentry, and sends the browser to /login.
+      if (callbackMode === 'login') throw verifyError;
+
+      // Re-auth and link belong to an ALREADY-SIGNED-IN user on
+      // /settings/profile. Sending them to /login abandons the enrollment or
+      // link they were in the middle of, so keep them on the profile page with
+      // a typed reason (same discrimination as the email_unverified branch).
+      // The verifier has already logged the claim diagnostics; the URL gets
+      // only the coarse code, never the error text.
+      // `failureKind` (set by verifyIdTokenSignature) separates an IdP clock
+      // quirk from a misconfigured provider, an unreachable JWKS, a bad
+      // signature, and a nonce mismatch (a replay/injection signal) in the
+      // durable audit trail. Whitelisted so nothing else reaches the row.
+      const thrownKind = (verifyError as { failureKind?: unknown } | null)?.failureKind;
+      const failureKind = typeof thrownKind === 'string' && ID_TOKEN_FAILURE_KINDS.has(thrownKind)
+        ? thrownKind
+        : 'unknown';
+      console.error(
+        `SSO callback ${callbackMode} id_token verification failed (${failureKind}, provider ${provider.id}):`,
+        verifyError,
+      );
+      captureException(verifyError, c);
+      writeRouteAudit(c, {
+        orgId: provider.orgId,
+        partnerId: provider.partnerId,
+        action: callbackMode === 'reauth' ? 'sso.reauth.rejected' : 'sso.identity.link_rejected',
+        resourceType: 'sso_provider',
+        resourceId: provider.id,
+        resourceName: provider.name,
+        result: 'denied',
+        details: {
+          mode: callbackMode,
+          reason: 'idp_verify_failed',
+          failureKind,
+          partnerId: provider.partnerId,
+          userId: callbackMode === 'reauth' ? session.reauthUserId : session.linkUserId,
+        },
+      });
+      clearStateCookie();
+      return c.redirect(
+        callbackMode === 'reauth'
+          ? '/settings/profile?ssoReauthError=idp_verify_failed'
+          : '/settings/profile?ssoLinkError=idp_verify_failed',
+      );
+    }
 
     // Get user info (display attributes). Bind it to the signed token: per OIDC
     // Core §5.3.2 the userinfo `sub` MUST equal the id_token `sub`; otherwise
@@ -2878,6 +3428,7 @@ ssoRoutes.get('/callback', async (c) => {
     if (emailVerifiedClaim === 'false') {
       writeRouteAudit(c, {
         orgId: provider.orgId,
+        partnerId: provider.partnerId,
         action: 'sso.callback.rejected',
         resourceType: 'sso_provider',
         resourceId: provider.id,
@@ -2952,6 +3503,7 @@ ssoRoutes.get('/callback', async (c) => {
       if (!freshness.ok) {
         writeRouteAudit(c, {
           orgId: provider.orgId,
+          partnerId: provider.partnerId,
           action: 'sso.reauth.rejected',
           resourceType: 'sso_provider',
           resourceId: provider.id,
@@ -3048,6 +3600,7 @@ ssoRoutes.get('/callback', async (c) => {
       if (!outcome.ok) {
         writeRouteAudit(c, {
           orgId: provider.orgId,
+          partnerId: provider.partnerId,
           action: 'sso.reauth.rejected',
           resourceType: 'sso_provider',
           resourceId: provider.id,
@@ -3080,6 +3633,7 @@ ssoRoutes.get('/callback', async (c) => {
         console.error(`[sso] reauth grant mint failed for user ${reauthUserId} (provider ${provider.id})`);
         writeRouteAudit(c, {
           orgId: provider.orgId,
+          partnerId: provider.partnerId,
           action: 'sso.reauth.rejected',
           resourceType: 'sso_provider',
           resourceId: provider.id,
@@ -3092,6 +3646,7 @@ ssoRoutes.get('/callback', async (c) => {
 
       writeRouteAudit(c, {
         orgId: provider.orgId,
+        partnerId: provider.partnerId,
         action: 'sso.reauth.completed',
         resourceType: 'sso_provider',
         resourceId: provider.id,
@@ -3176,6 +3731,7 @@ ssoRoutes.get('/callback', async (c) => {
       if ('error' in outcome) {
         writeRouteAudit(c, {
           orgId: provider.orgId,
+          partnerId: provider.partnerId,
           action: 'sso.identity.link_rejected',
           resourceType: 'sso_provider',
           resourceId: provider.id,
@@ -3196,6 +3752,7 @@ ssoRoutes.get('/callback', async (c) => {
       }
       writeRouteAudit(c, {
         orgId: provider.orgId,
+        partnerId: provider.partnerId,
         action: 'sso.identity.linked',
         resourceType: 'sso_provider',
         resourceId: provider.id,
@@ -3208,6 +3765,31 @@ ssoRoutes.get('/callback', async (c) => {
     if (!loginCapability) {
       throw new AuthIssuanceCapabilityError();
     }
+
+    // A Breeze-managed org (the holding org, a partner's Quick Support org) is
+    // never an SSO sign-in target. /login refuses it, but a sign-in started
+    // before that refusal (or on an older build) still lands here, so the
+    // callback refuses it too: before any identity is resolved or linked and
+    // before a session is issued, for an already linked member as well as for
+    // a new account.
+    if (provider.orgId && await managedOrgRefusal(provider.orgId)) {
+      writeRouteAudit(c, {
+        orgId: provider.orgId,
+        partnerId: provider.partnerId,
+        action: 'sso.callback.rejected',
+        resourceType: 'sso_provider',
+        resourceId: provider.id,
+        resourceName: provider.name,
+        result: 'denied',
+        details: {
+          mode: 'login',
+          phase: 'managed_org',
+          partnerId: provider.partnerId,
+        },
+      });
+      throw new SsoLoginFinalizationError('/login?error=invalid_provider_configuration');
+    }
+
     const finalized = await finishAuthIssuance(loginCapability, async (tx) => {
       let provisionedRoleId: string | null = null;
       let user = await withSystemDbAccessContext(async () => {
@@ -3264,6 +3846,7 @@ ssoRoutes.get('/callback', async (c) => {
         if (!domainProven) {
           writeRouteAudit(c, {
             orgId: provider.orgId,
+            partnerId: provider.partnerId,
             action: 'sso.callback.rejected',
             resourceType: 'sso_provider',
             resourceId: provider.id,
@@ -3293,6 +3876,7 @@ ssoRoutes.get('/callback', async (c) => {
         // (SR2-11 / SR2-12) — a console line is not an audit trail.
         writeRouteAudit(c, {
           orgId: provider.orgId,
+          partnerId: provider.partnerId,
           action: 'sso.callback.rejected',
           resourceType: 'sso_provider',
           resourceId: provider.id,
@@ -3408,6 +3992,7 @@ ssoRoutes.get('/callback', async (c) => {
             });
             writeRouteAudit(c, {
               orgId: provider.orgId,
+              partnerId: provider.partnerId,
               action: 'sso.link.ceremony_started',
               resourceType: 'sso_provider',
               resourceId: provider.id,
@@ -3450,6 +4035,28 @@ ssoRoutes.get('/callback', async (c) => {
         throw new SsoLoginFinalizationError('/login?error=user_not_found');
       }
 
+      // No account is ever created on a Breeze-managed org (the holding org, a
+      // partner's Quick Support org), including through a provider that was
+      // set up there before provider setup on those orgs was refused, or a
+      // sign-in started before that.
+      if (provider.orgId && await managedOrgRefusal(provider.orgId)) {
+        writeRouteAudit(c, {
+          orgId: provider.orgId,
+          partnerId: provider.partnerId,
+          action: 'sso.callback.rejected',
+          resourceType: 'sso_provider',
+          resourceId: provider.id,
+          resourceName: provider.name,
+          result: 'denied',
+          details: {
+            mode: 'login',
+            phase: 'managed_org',
+            partnerId: provider.partnerId,
+          },
+        });
+        throw new SsoLoginFinalizationError('/login?error=invalid_provider_configuration');
+      }
+
       if (!validatedDefaultRoleId) {
         throw new SsoLoginFinalizationError('/login?error=default_role_required');
       }
@@ -3479,6 +4086,7 @@ ssoRoutes.get('/callback', async (c) => {
       if (!jitRole.ok) {
         writeRouteAudit(c, {
           orgId: provider.orgId,
+          partnerId: provider.partnerId,
           action: 'sso.callback.rejected',
           resourceType: 'sso_provider',
           resourceId: provider.id,
@@ -3549,8 +4157,10 @@ ssoRoutes.get('/callback', async (c) => {
     // phishing-resistant (`phr`, #6137) authentication, propagate
     // mfa:true so the tenant can satisfy Breeze's MFA-gated routes via their
     // IdP. Fail-safe: any provider that hasn't opted in, or an assertion
-    // without an `mfa`/`phr` amr, yields mfa:false. This claim never satisfies the
-    // L4 step-up (requireFreshMfaStepUp re-verifies a Breeze-held TOTP).
+    // without an `mfa`/`phr` amr, earns NO IdP credit (`idpMfa` false); the
+    // session can still be policy-admitted (#11889, below). This claim never
+    // satisfies the L4 step-up (requireFreshMfaStepUp re-verifies a Breeze-held
+    // TOTP).
     //
     // BUT: trusting an IdP's MFA assertion is NOT the same as the user holding
     // a factor under OUR policy (the adjudicated rule the CF-Access mint sites
@@ -3558,25 +4168,43 @@ ssoRoutes.get('/callback', async (c) => {
     // must not get mfa:true, however loudly the IdP asserts `amr:mfa` — that
     // would walk them straight past authMiddleware's forced-enrollment gate and
     // every hasSatisfiedMfa() route, permanently, through refresh rotation.
-    // `trustsIdpMfa` still satisfies MFA for a user who actually HAS a factor,
-    // and still does so for an unenrolled user under a policy that does not
-    // require one. The callback is unauthenticated (no ambient DB context), so
+    // `trustsIdpMfa` satisfies MFA for a user who actually HAS a factor. An
+    // unenrolled user under a policy that does not require one is
+    // policy-admitted whether or not the assertion is present (mfa_src 'idp'
+    // only when it is). The callback is unauthenticated (no ambient DB context), so
     // getEffectiveMfaPolicy's own runOutsideDbContext+withSystemDbAccessContext
     // read resolves live policy for existing users. Newly provisioned users
     // conservatively receive mfa:false until their membership commits.
+    //
+    // The read is fail-closed, as at accept-invite: a policy-admitted session
+    // is only granted on a policy that was actually read. If the settings read
+    // fails, `required` resolves true and a no-factor user gets mfa:false (held
+    // to enrollment) rather than a session the tenant's policy might refuse.
+    // Sign-in itself still succeeds, and the IdP arm for an enrolled user does
+    // not depend on this read.
+    //
+    // #11889: the IdP assertion is NOT a precondition of every mfa:true. A
+    // user who holds NO Breeze factor under a policy that does not require
+    // one is policy-admitted, exactly like the password login
+    // (routes/auth/login.ts) and the requireMfa contract (middleware/auth.ts).
+    // Before this, a tenant with MFA off got 403 MFA_REQUIRED on every
+    // MFA-gated route after an SSO sign-in. A user who DOES hold a factor
+    // proved none of it here (the callback runs no Breeze challenge), so only
+    // the trusted IdP assertion can assure them.
     const idpMfa = provider.trustsIdpMfa === true && idpAssertedMfa(idClaims);
     const ssoPolicy = await getEffectiveMfaPolicy({
       scope: provider.partnerId ? 'partner' : 'organization',
       userId: user.id,
       orgId: provider.partnerId ? null : provider.orgId,
       partnerId: provider.partnerId ?? null,
-    });
-    const ssoMfa = idpMfa && (
-      user.mfaEnabled === true
-      || (provisionedRoleId === null && !ssoPolicy.required)
-    );
-    // Every `ssoMfa: true` rests on the trusted IdP assertion (spec D6).
-    const ssoMfaSrc = mfaSrcFor(ssoMfa, 'idp');
+    }, { failClosed: true });
+    const ssoPolicyAdmitted = user.mfaEnabled !== true
+      && provisionedRoleId === null
+      && !ssoPolicy.required;
+    const ssoMfa = (idpMfa && user.mfaEnabled === true) || ssoPolicyAdmitted;
+    // 'idp' whenever the trusted assertion is present; otherwise the session
+    // is assured only because policy admits a no-factor user (spec D6).
+    const ssoMfaSrc = mfaSrcFor(ssoMfa, idpMfa ? 'idp' : 'policy');
 
     // Membership resolution + guarded session identity, keyed on the provider's axis.
     let sessionIdentity: UserSessionIdentity;
@@ -3668,12 +4296,19 @@ ssoRoutes.get('/callback', async (c) => {
         throw new SsoLoginFinalizationError('/login?error=invalid_role_scope');
       }
 
+      // #12246: an org session carries its org's owning partner, exactly as a
+      // password login does, so the partner-wide config SELECT branches apply.
+      const orgPartnerId = await resolveOrganizationSessionPartnerId(tx, provider.orgId!);
+      if (!orgPartnerId) {
+        throw new SsoLoginFinalizationError('/login?error=no_org_access');
+      }
+
       sessionIdentity = {
         userId: user.id,
         email: user.email,
         roleId: orgUser.roleId,
         orgId: provider.orgId!,
-        partnerId: null,
+        partnerId: orgPartnerId,
         scope: 'organization' as const,
         mfa: ssoMfa,
         mfaSrc: ssoMfaSrc
@@ -3714,6 +4349,7 @@ ssoRoutes.get('/callback', async (c) => {
     if (!liveProviderAuthority.ok) {
       writeRouteAudit(c, {
         orgId: provider.orgId,
+        partnerId: provider.partnerId,
         action: 'sso.callback.rejected',
         resourceType: 'sso_provider',
         resourceId: provider.id,
@@ -3853,7 +4489,7 @@ ssoRoutes.get('/callback', async (c) => {
         expiresInSeconds: issued.expiresInSeconds,
       },
     });
-      return { user, issued, tokenExchangeCode, ip, userAgent, ssoMfa };
+      return { user, issued, tokenExchangeCode, ip, userAgent, ssoMfa, ssoMfaSrc };
     });
     loginCapability = undefined;
     await bindIssuedUserSession(finalized.issued);
@@ -3870,10 +4506,13 @@ ssoRoutes.get('/callback', async (c) => {
     if (provider.partnerId) {
       auditLogin(c, {
         orgId: null,
+        partnerId: provider.partnerId,
         userId: finalized.user.id,
         email: finalized.user.email,
         name: finalized.user.name,
-        mfa: finalized.ssoMfa,
+        // The audit `mfa` records a presented factor or trusted IdP assertion,
+        // as the password login does; a policy-admitted session logs false.
+        mfa: finalized.ssoMfa && finalized.ssoMfaSrc !== 'policy',
         scope: 'partner',
         ip: finalized.ip,
         method: 'sso-partner'
@@ -3903,7 +4542,7 @@ ssoRoutes.get('/callback', async (c) => {
     // Successful finalization clears loginCapability immediately after commit.
     await abandonLoginClaim();
   }
-});
+}
 
 ssoRoutes.post('/exchange', zValidator('json', tokenExchangeSchema), async (c) => {
   const { code } = c.req.valid('json');
@@ -4056,6 +4695,7 @@ ssoRoutes.post('/link/confirm', zValidator('json', ssoLinkConfirmSchema), async 
     clearLinkCookie();
     writeRouteAudit(c, {
       orgId: record.providerOrgId,
+      partnerId: record.providerPartnerId,
       action: 'sso.link.ceremony_rejected',
       resourceType: 'sso_provider',
       resourceId: record.providerId,
@@ -4081,14 +4721,15 @@ ssoRoutes.post('/link/confirm', zValidator('json', ssoLinkConfirmSchema), async 
 
   const normalizedEmail = user.email.toLowerCase();
 
-  // SR2-23 discipline (mirrors /auth/login): the lockout read never
-  // short-circuits the argon2 verify, and a locked account is denied with
-  // the same generic 401 even on a correct password — without re-bumping
-  // the counter (that would let an attacker hold the lockout open).
-  const accountLocked = await isAccountLocked(redis, normalizedEmail);
+  // Same discipline as /auth/login: the attempt is reserved on the
+  // account before the password is checked (concurrent guesses each take
+  // their own slot), the reservation never short-circuits the argon2 verify,
+  // and a locked account is denied with the same generic 401 even on a correct
+  // password. Attempts while locked never move the window's expiry.
+  const reservation = await reserveAccountAttempt(redis, normalizedEmail);
   const validPassword = await verifyPassword(user.passwordHash, password);
 
-  if (accountLocked) {
+  if (!reservation.allowed) {
     void auditUserLoginFailure(c, {
       userId: user.id,
       email: user.email,
@@ -4102,7 +4743,7 @@ ssoRoutes.post('/link/confirm', zValidator('json', ssoLinkConfirmSchema), async 
   }
 
   if (!validPassword) {
-    void recordAccountFailureAndMaybeNotify(c, user, normalizedEmail);
+    if (reservation.reachesLimit) void notifyAccountLocked(c, user, reservation.count);
     void auditUserLoginFailure(c, {
       userId: user.id,
       email: user.email,
@@ -4113,6 +4754,10 @@ ssoRoutes.post('/link/confirm', zValidator('json', ssoLinkConfirmSchema), async 
     await floorPromise;
     return c.json(genericAuthError(), 401);
   }
+
+  // Correct password: give the reserved attempt back so the counter keeps
+  // measuring failed passwords only.
+  void releaseAccountAttempt(redis, normalizedEmail);
 
   // Cheap stale-state guards before any continuation (the finalizer re-checks
   // everything again atomically after consuming the record).
@@ -4160,7 +4805,7 @@ ssoRoutes.post('/link/confirm', zValidator('json', ssoLinkConfirmSchema), async 
   // mfa:pending continuation so all factor types (TOTP/SMS/recovery/passkey)
   // work; the completion endpoints see ssoLinkTokenHash and finalize the
   // link instead of the password-login mint.
-  if (ENABLE_2FA && user.mfaEnabled && (user.mfaSecret || user.mfaMethod === 'sms' || user.mfaMethod === 'passkey')) {
+  if (ENABLE_2FA && user.mfaEnabled && (hasActiveTotpFactor(user) || user.mfaMethod === 'sms' || user.mfaMethod === 'passkey')) {
     const tempToken = nanoid(32);
     const mfaMethod = user.mfaMethod || 'totp';
     const passkeyAvailable = await userHasUsablePasskey(user.id);
@@ -4177,7 +4822,7 @@ ssoRoutes.post('/link/confirm', zValidator('json', ssoLinkConfirmSchema), async 
       partnerId: record.providerPartnerId,
     });
     const allowedMethods = {
-      totp: Boolean(user.mfaSecret) && pendingPolicy.allowedMethods.totp,
+      totp: hasActiveTotpFactor(user) && pendingPolicy.allowedMethods.totp,
       sms: user.mfaMethod === 'sms' && Boolean(user.phoneNumber) && pendingPolicy.allowedMethods.sms,
       passkey: passkeyAvailable && pendingPolicy.allowedMethods.passkey,
     };
@@ -4279,7 +4924,9 @@ ssoRoutes.get('/check/:orgId', zValidator('param', orgIdParamSchema), async (c) 
       .limit(1)
   );
 
-  if (!provider) {
+  // A Breeze-managed org is never an SSO sign-in target (GET /login 404s), so
+  // it reads as "no provider" here too.
+  if (!provider || await managedOrgRefusal(orgId)) {
     return c.json({ ssoEnabled: false });
   }
 

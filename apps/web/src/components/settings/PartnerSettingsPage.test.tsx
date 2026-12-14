@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,9 @@ import { getJwtClaims } from '../../lib/authScope';
 import { i18n, loadLocale } from '../../lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  // The header Save gates on partner-wide access (W2).
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: true } }),
 }));
 
 vi.mock('../../stores/orgStore', () => ({
@@ -26,6 +28,7 @@ vi.mock('../../lib/authScope', () => ({
   getJwtClaims: vi.fn(() => ({ scope: null, orgId: null, partnerId: null })),
 }));
 
+vi.mock('../auth/MfaPolicyOffBanner', () => ({ PARTNER_SETTINGS_SAVED_EVENT: 'breeze:partner-settings-saved', default: () => null }));
 vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(),
 }));
@@ -157,7 +160,6 @@ describe('PartnerSettingsPage language control', () => {
           dateFormat: 'MM/DD/YYYY',
           timeFormat: '12h',
           language,
-          businessHours: { preset: 'business' },
           contact: {}
         }
       })
@@ -175,6 +177,14 @@ describe('PartnerSettingsPage language control', () => {
     window.location.hash = '';
     await act(async () => { await i18n.changeLanguage('en'); });
     useOrgStoreMock.mockReturnValue({ currentPartnerId: 'partner-1', isLoading: false } as never);
+  });
+
+  it('uses the full content width, not a centred max-width column', async () => {
+    await renderPartner();
+    const heading = screen.getByRole('heading', { name: /Partner Settings/i });
+    const root = heading.closest('header')!.parentElement!;
+    expect(root.className).not.toMatch(/\bmax-w-/);
+    expect(root.className).not.toMatch(/\bmx-auto\b/);
   });
 
   it('renders an active selector with exactly the supported locales', async () => {
@@ -205,6 +215,24 @@ describe('PartnerSettingsPage language control', () => {
     expect(patchCall).toBeDefined();
     const body = JSON.parse((patchCall![1] as RequestInit).body as string);
     expect(body.settings.language).toBe('en');
+  });
+
+  it('regional tab keeps tz/date/time/language controls and the save payload carries no businessHours (#8973)', async () => {
+    const user = await renderPartner('en');
+    expect(screen.getByTestId('partner-timezone-trigger')).toBeTruthy();
+    expect(screen.getByLabelText('Language')).toBeTruthy();
+    expect(document.getElementById('partner-date-format')).toBeTruthy();
+    expect(document.querySelector('input[name="timeFormat"]')).toBeTruthy();
+    expect(document.querySelector('input[name="businessHoursPreset"]')).toBeNull();
+
+    await user.selectOptions(screen.getByLabelText('Language'), 'de-DE');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+    const patchCall = fetchWithAuthMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH'
+    );
+    expect(patchCall).toBeDefined();
+    const body = JSON.parse((patchCall![1] as RequestInit).body as string);
+    expect(body.settings).not.toHaveProperty('businessHours');
   });
 
   it.each(['es-419', 'fr-FR', 'fr-CA', 'de-DE', 'it-IT', 'tr-TR'] as const)(
@@ -245,10 +273,51 @@ describe('PartnerSettingsPage language control', () => {
     });
     await renderPartner('pt-BR');
 
-    expect(screen.getByText('Configurações regionais')).not.toBeNull();
+    // The panel's own h2 (from the shell) now carries the tab label; the card keeps only its description.
+    expect(screen.getByTestId('partner-settings-panel-heading').textContent).toBe(i18n.t('partnerSettingsPage.tabs.regional.label', { ns: 'settings' }));
     expect(screen.getByLabelText('Fuso horário')).not.toBeNull();
-    expect(screen.getAllByText('Horário comercial')).toHaveLength(2);
     expect(screen.getByText('Idioma padrão das configurações do parceiro.')).not.toBeNull();
+  });
+});
+
+describe('PartnerSettingsPage security clear (#8976)', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    await act(async () => { await i18n.changeLanguage('en'); });
+    useOrgStoreMock.mockReturnValue({ currentPartnerId: 'partner-1', isLoading: false } as never);
+  });
+
+  it('sends an explicit null for a cleared session timeout so the server drops the stored value', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        id: 'partner-1', name: 'Acme MSP', slug: 'acme', type: 'partner', plan: 'pro',
+        createdAt: '2026-02-09T00:00:00.000Z',
+        settings: {
+          timezone: 'UTC', dateFormat: 'MM/DD/YYYY', timeFormat: '12h', language: 'en',
+          contact: {},
+          security: { sessionTimeout: 720, maxSessions: 3 },
+        },
+      })
+    );
+    render(<PartnerSettingsPage />);
+    await screen.findByRole('heading', { name: /Partner Settings/i });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: /^security$/i }));
+
+    const input = screen.getByDisplayValue('720') as HTMLInputElement;
+    await user.clear(input);
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    const patchCall = fetchWithAuthMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH'
+    );
+    expect(patchCall).toBeDefined();
+    const body = JSON.parse((patchCall![1] as RequestInit).body as string);
+    expect(body.settings.security.sessionTimeout).toBeNull();
+    // Untouched fields keep their value.
+    expect(body.settings.security.maxSessions).toBe(3);
   });
 });
 
@@ -274,7 +343,6 @@ describe('PartnerSettingsPage Company tab', () => {
           dateFormat: 'MM/DD/YYYY',
           timeFormat: '12h',
           language: 'en',
-          businessHours: { preset: 'business' },
           contact: { name: 'Jane' },
           address: { city: 'Denver', country: 'US' },
         },
@@ -306,7 +374,6 @@ describe('PartnerSettingsPage Company tab', () => {
           dateFormat: 'MM/DD/YYYY',
           timeFormat: '12h',
           language: 'en',
-          businessHours: { preset: 'business' },
           contact: {},
           address: {},
         },
@@ -386,7 +453,7 @@ describe('PartnerSettingsPage Company tab', () => {
         createdAt: '2026-02-09T00:00:00.000Z',
         settings: {
           timezone: 'UTC', dateFormat: 'MM/DD/YYYY', timeFormat: '12h', language: 'en',
-          businessHours: { preset: 'business' }, contact: {}, address: {},
+          contact: {}, address: {},
         },
       });
 
@@ -444,10 +511,29 @@ describe('PartnerSettingsPage Company tab', () => {
       dateFormat: 'MM/DD/YYYY',
       timeFormat: '12h',
       language: 'en',
-      businessHours: { preset: 'business' },
       contact: {},
       address: {},
     },
+  });
+
+  it('Company tab saves the support phone and email', async () => {
+    const partner = partnerWithSignature(null);
+    const contact = { phone: '123', email: 'office@example.test', supportPhone: '456', supportEmail: 'old@example.test' };
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ ...partner, settings: { ...partner.settings, contact } }));
+    render(<PartnerSettingsPage />);
+    const phone = await screen.findByLabelText(/^support phone$/i);
+    const email = screen.getByLabelText(/^support email$/i);
+    expect(phone).toHaveValue('456');
+    expect(email).toHaveValue('old@example.test');
+    const user = userEvent.setup();
+    await user.clear(phone);
+    await user.type(phone, '789');
+    await user.clear(email);
+    await user.type(email, 'help@example.test');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+    const patch = fetchWithAuthMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patch?.[1]?.body)).settings.contact)
+      .toEqual({ ...contact, supportPhone: '789', supportEmail: 'help@example.test' });
   });
 
   it('shows the saved email signature and sends an edited value at the payload top level', async () => {
@@ -520,7 +606,6 @@ describe('PartnerSettingsPage Ticketing tab', () => {
       dateFormat: 'MM/DD/YYYY',
       timeFormat: '12h',
       language: 'en',
-      businessHours: { preset: 'business' },
       contact: {},
       address: {},
     },
@@ -544,23 +629,15 @@ describe('PartnerSettingsPage Ticketing tab', () => {
     expect(screen.queryByTestId('partner-settings-ticketing-link')).toBeNull();
   });
 
-  it('the Ticketing tab is a link to /settings/ticketing, not an embedded tab group', async () => {
+  it('the Ticketing rail item is a real link to /settings/ticketing, not an embedded tab group', async () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(partnerResponse));
 
     render(<PartnerSettingsPage />);
 
     await screen.findByText('Partner Settings');
-    const user = userEvent.setup();
-    await user.click(screen.getByTestId('partner-settings-tab-ticketing'));
-
-    const link = await screen.findByTestId('partner-settings-ticketing-link');
-    expect(link).toHaveAttribute('href', '/settings/ticketing');
+    expect(screen.getByTestId('partner-settings-tab-ticketing')).toHaveAttribute('href', '/settings/ticketing');
     expect(screen.queryByTestId('ticketing-settings-tabs')).not.toBeInTheDocument();
-    // Clicking the tab keeps the URL deep-linkable.
-    expect(window.location.hash).toBe('#ticketing');
-    // The inheritance banner is partner-config-only and must be hidden here.
-    expect(screen.queryByText(/enforced across all organizations/i)).toBeNull();
   });
 
   it('deep-links #ticketing straight to the Ticketing tab panel on mount', async () => {
@@ -571,6 +648,8 @@ describe('PartnerSettingsPage Ticketing tab', () => {
     render(<PartnerSettingsPage />);
 
     expect(await screen.findByTestId('partner-settings-ticketing-link')).not.toBeNull();
+    // No per-tab "enforced" banner on any tab (#9790 W4).
+    expect(screen.queryByText(/enforced across all organizations/i)).toBeNull();
   });
 });
 
@@ -587,7 +666,6 @@ describe('PartnerSettingsPage Email templates tab', () => {
       dateFormat: 'MM/DD/YYYY',
       timeFormat: '12h',
       language: 'en',
-      businessHours: { preset: 'business' },
       contact: {},
       address: {},
     },
@@ -612,7 +690,7 @@ describe('PartnerSettingsPage Email templates tab', () => {
     expect(screen.getByText(/quotes, invoices, invites/i)).not.toBeNull();
   });
 
-  it('mounts the email templates tab as self-saving with hash #email-templates', async () => {
+  it('mounts the email templates tab (list kind) with hash #email-templates', async () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(partnerResponse));
 
@@ -624,8 +702,8 @@ describe('PartnerSettingsPage Email templates tab', () => {
 
     expect(screen.getByTestId('stub-email-templates-tab')).not.toBeNull();
     expect(window.location.hash).toBe('#email-templates');
-    expect(screen.queryByRole('button', { name: /save settings/i })).toBeNull();
-    expect(screen.getByText('This section saves its own changes.')).not.toBeNull();
+    // W2: one header Save on every tab; nothing is dirty, so it is disabled.
+    expect((screen.getByRole('button', { name: /save settings/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('deep-links #email-templates straight to the Email templates tab on mount', async () => {
@@ -636,6 +714,79 @@ describe('PartnerSettingsPage Email templates tab', () => {
     render(<PartnerSettingsPage />);
 
     expect(await screen.findByTestId('stub-email-templates-tab')).not.toBeNull();
+  });
+});
+
+// #8155 W03: the dedicated-tunnel-origin opt-in rides the page Save under
+// `settings.networkProxy` (server: orgs.ts partnerSettingsSchema, shallow merge).
+describe('PartnerSettingsPage Remote Access — dedicated tunnel origin', () => {
+  const partnerWith = (extraSettings: Record<string, unknown>) => ({
+    id: 'partner-1',
+    name: 'Acme MSP',
+    slug: 'acme',
+    type: 'partner',
+    plan: 'pro',
+    createdAt: '2026-02-09T00:00:00.000Z',
+    settings: {
+      timezone: 'UTC',
+      dateFormat: 'MM/DD/YYYY',
+      timeFormat: '12h',
+      language: 'en',
+      contact: {},
+      address: {},
+      ...extraSettings,
+    },
+  });
+
+  const openRemoteAccess = async (extraSettings: Record<string, unknown>) => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(partnerWith(extraSettings)));
+    window.location.hash = '#remote-access';
+    render(<PartnerSettingsPage />);
+    return screen.findByTestId('partner-network-proxy-dedicated-origin');
+  };
+
+  const patchedSettings = () => {
+    const patchCall = fetchWithAuthMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH',
+    );
+    expect(patchCall).toBeDefined();
+    return JSON.parse((patchCall![1] as RequestInit).body as string).settings;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStoreMock.mockReturnValue({ currentPartnerId: 'partner-1', isLoading: false } as never);
+  });
+
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it('hydrates an opted-in partner, marks the tab dirty on toggle, and saves the explicit choice', async () => {
+    const toggle = await openRemoteAccess({ networkProxy: { dedicatedTunnelOrigin: true } });
+    expect(toggle).toBeChecked();
+    const saveBtn = screen.getByRole('button', { name: /save settings/i }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    const user = userEvent.setup();
+    await user.click(toggle);
+    expect(saveBtn.disabled).toBe(false);
+    await user.click(saveBtn);
+
+    expect(patchedSettings().networkProxy).toEqual({ dedicatedTunnelOrigin: false });
+  });
+
+  it('leaves the choice unset for a partner who never chose, so a later default flip still reaches them', async () => {
+    const toggle = await openRemoteAccess({});
+    expect(toggle).not.toBeChecked();
+    const user = userEvent.setup();
+    // An unrelated edit on another tab makes the page saveable.
+    await user.click(screen.getByRole('link', { name: /^company$/i }));
+    await user.type(await screen.findByLabelText(/company name/i), ' Inc.');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    expect(patchedSettings()).not.toHaveProperty('networkProxy');
   });
 });
 
@@ -652,7 +803,6 @@ describe('PartnerSettingsPage sidebar nav & save contract', () => {
       dateFormat: 'MM/DD/YYYY',
       timeFormat: '12h',
       language: 'en',
-      businessHours: { preset: 'business' },
       contact: {},
       address: {},
     },
@@ -681,15 +831,15 @@ describe('PartnerSettingsPage sidebar nav & save contract', () => {
     expect(screen.getByRole('link', { name: /^company \(unsaved changes\)$/i })).not.toBeNull();
   });
 
-  it('replaces the global Save button with a note on self-saving tabs', async () => {
+  it('keeps the header Save on list tabs: an edit on Company stays saveable from Email templates', async () => {
     render(<PartnerSettingsPage />);
 
-    await screen.findByText('Partner Settings');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('link', { name: /^ticketing$/i }));
+    await user.type(await screen.findByLabelText(/company name/i), ' Inc.');
+    await user.click(screen.getByRole('link', { name: /^email templates$/i }));
 
-    expect(screen.queryByRole('button', { name: /save settings/i })).toBeNull();
-    expect(screen.getByText('This section saves its own changes.')).not.toBeNull();
+    expect((screen.getByRole('button', { name: /save settings/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText('This section saves its own changes.')).toBeNull();
   });
 
   it('marks the active tab with aria-current and pushes the canonical kebab hash on click', async () => {
@@ -737,7 +887,6 @@ describe('PartnerSettingsPage access gate (no flash-of-access-denied)', () => {
       dateFormat: 'MM/DD/YYYY',
       timeFormat: '12h',
       language: 'en',
-      businessHours: { preset: 'business' },
       contact: {},
       address: {},
     },
@@ -848,7 +997,6 @@ describe('PartnerSettingsPage AI Budgets tab', () => {
       dateFormat: 'MM/DD/YYYY',
       timeFormat: '12h',
       language: 'en',
-      businessHours: { preset: 'business' },
       contact: {},
       address: {},
       aiBudgets: { enabled: true, monthlyBudgetCents: 5000, alertThresholdPercents: [50, 80] },
@@ -877,7 +1025,7 @@ describe('PartnerSettingsPage AI Budgets tab', () => {
     await screen.findByText('Partner Settings');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('link', { name: /^ai budgets$/i }));
+    await user.click(screen.getByRole('link', { name: /^ai budgets & limits$/i }));
 
     const input = await screen.findByTestId('partner-ai-budget-thresholds-input');
     expect((input as HTMLInputElement).value).toBe('50, 80');
@@ -893,12 +1041,88 @@ describe('PartnerSettingsPage AI Budgets tab', () => {
     expect(settings.aiBudgets).not.toHaveProperty('alertThresholdPercents');
   });
 
+  // Approval mode lives in aiBudgets but is edited on the AI Approvals tab;
+  // the page must wire that tab to the shared aiBudgets draft.
+  it('approval mode set on the AI Approvals tab reaches aiBudgets in the PATCH, caps kept', async () => {
+    render(<PartnerSettingsPage />);
+    await screen.findByText('Partner Settings');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: /^ai approvals$/i }));
+    await user.selectOptions(await screen.findByTestId('partner-ai-approvals-mode'), 'auto_approve');
+
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    expect(patchedSettings().aiBudgets).toEqual({
+      enabled: true,
+      monthlyBudgetCents: 5000,
+      alertThresholdPercents: [50, 80],
+      approvalMode: 'auto_approve',
+    });
+  });
+
+  // #9666: "not set" must reach the API as an absent key. The partner PATCH
+  // replaces the stored aiBudgets block wholesale, so an omitted `enabled`
+  // unlocks every organization's own AI switch; `false` would turn AI off for
+  // all of them.
+  it('choosing "not set" for AI access drops enabled from the payload and keeps the caps', async () => {
+    render(<PartnerSettingsPage />);
+    await screen.findByText('Partner Settings');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: /^ai budgets & limits$/i }));
+
+    const select = await screen.findByTestId('partner-ai-budget-enabled');
+    await user.selectOptions(select, '');
+
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    const settings = patchedSettings();
+    expect(settings.aiBudgets).not.toHaveProperty('enabled');
+    expect(settings.aiBudgets.monthlyBudgetCents).toBe(5000);
+  });
+
+  it('Off reaches the payload only after the confirm, with the caps kept', async () => {
+    render(<PartnerSettingsPage />);
+    await screen.findByText('Partner Settings');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: /^ai budgets & limits$/i }));
+
+    const select = await screen.findByTestId('partner-ai-budget-enabled');
+    await user.selectOptions(select, 'off');
+    await user.click(await screen.findByTestId('partner-ai-budget-off-confirm'));
+    expect(await screen.findByTestId('partner-ai-budget-off-warning')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    expect(patchedSettings().aiBudgets).toMatchObject({ enabled: false, monthlyBudgetCents: 5000 });
+  });
+
+  it('cancelling the Off confirm leaves the tab clean and sends nothing', async () => {
+    render(<PartnerSettingsPage />);
+    await screen.findByText('Partner Settings');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: /^ai budgets & limits$/i }));
+
+    const select = await screen.findByTestId('partner-ai-budget-enabled');
+    await user.selectOptions(select, 'off');
+    const dialog = await screen.findByTestId('partner-ai-budget-off-confirm-dialog');
+    await user.click(within(dialog.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: /cancel/i }));
+
+    expect((select as HTMLSelectElement).value).toBe('on');
+    expect(screen.queryByTestId('partner-ai-budget-off-warning')).toBeNull();
+    expect(screen.getByRole('button', { name: /save settings/i })).toBeDisabled();
+    expect(fetchWithAuthMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
+  });
+
   it('blocks Save while the ladder text does not parse', async () => {
     render(<PartnerSettingsPage />);
     await screen.findByText('Partner Settings');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('link', { name: /^ai budgets$/i }));
+    await user.click(screen.getByRole('link', { name: /^ai budgets & limits$/i }));
 
     // Commit a real edit first, so the tab is dirty and the Save button is
     // enabled for a reason other than the one under test.

@@ -16,12 +16,14 @@
 
 import { z } from 'zod';
 import type { AuditResult } from '@breeze/shared';
-import { tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { createArgCheckedSdkMcpServer } from './aiSdkToolArgGuard';
 import { db, withDbAccessContext, runOutsideDbContext } from '../db';
 import { aiMessages, aiToolExecutions } from '../db/schema';
 import type { ActiveSession } from './streamingSessionManager';
 import { claimToolUseId, sdkToolUseIdFromExtra } from './aiToolUseCorrelation';
 import { requestClientToolExecution } from './clientAiToolBridge';
+import { getOrgPolicy } from './clientAiPolicy';
 import { applyDlp, type DlpRedactionEvent } from './clientAiDlp';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import { captureException } from './sentry';
@@ -618,6 +620,28 @@ async function persistClientToolResult(session: ActiveSession, params: PersistPa
   }
 }
 
+/**
+ * Re-read the org's write approval just before a write is sent to the pane, so
+ * the tool_request carries the policy as it is now rather than the value cached
+ * at the last message or tool result. A failed read reports 'ask' (the default),
+ * never a stale 'allow_auto'. Runs outside any request transaction (the handler
+ * escapes the SDK callback's context), so the read opens its own short context
+ * and the catch sits outside it.
+ */
+async function refreshClientWriteApproval(session: ActiveSession): Promise<void> {
+  try {
+    const policy = await withDbAccessContext(
+      { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
+      () => getOrgPolicy(session.orgId),
+    );
+    session.clientWriteApproval = policy.writeApproval;
+  } catch (err) {
+    captureException(err);
+    console.error('[client-ai] Failed to read the write approval policy; reporting ask:', err);
+    session.clientWriteApproval = 'ask';
+  }
+}
+
 function auditClientTool(
   session: ActiveSession,
   action: 'ai.client_session.tool_execute' | 'ai.client_session.tool_reject',
@@ -691,6 +715,7 @@ export function makeClientToolHandler(
         return textResult(JSON.stringify({ error }), true);
       }
 
+      if (entry.mutating) await refreshClientWriteApproval(session);
       const result = await requestClientToolExecution(session, toolUseId, toolName, args, entry.mutating);
       const durationMs = Date.now() - startTime;
 
@@ -709,16 +734,40 @@ export function makeClientToolHandler(
       }
 
       if (result.status !== 'success') {
-        // 'error' (add-in reported failure) or 'timeout' (bridge timer fired)
-        const error = extractErrorText(result.output);
+        // 'error' (add-in reported failure) or 'timeout' (bridge timer fired).
+        // The text comes from the add-in and can quote document content, so it
+        // passes the same DLP chokepoint as a successful result before it is
+        // stored or returned to the model. The raw string is scanned, not its
+        // JSON serialization: escaping (" -> \", newline -> \n) would hide
+        // the text from a literal rule.
+        const rawError = extractErrorText(result.output);
+        const scanned = await applyDlp({ text: rawError, dlpConfig: session.clientDlpConfig ?? {}, orgId: session.orgId });
+        const dlp = {
+          blocked: scanned.action === 'block' ? (scanned.blockReason ?? 'dlp_blocked') : null,
+          redactions: scanned.redactions,
+        };
+        const error = dlp.blocked
+          ? `Error details blocked by your organization's data protection policy (${dlp.blocked}).`
+          : (scanned.text ?? rawError);
         await persistClientToolResult(session, {
           toolUseId, toolName, input: args, output: { error },
-          status: 'failed', durationMs, errorMessage: error, redactions: [],
+          status: 'failed', durationMs, errorMessage: error, redactions: dlp.redactions,
         });
         auditClientTool(session, 'ai.client_session.tool_execute', {
-          toolUseId, toolName, result: 'failure', details: { reason: result.status, durationMs },
+          toolUseId, toolName, result: 'failure',
+          details: {
+            reason: result.status, durationMs,
+            ...(dlp.blocked ? { blockReason: dlp.blocked } : {}),
+            ...(dlp.redactions.length > 0 ? { redactionCount: dlp.redactions.length } : {}),
+          },
         });
-        session.eventBus.publish({ type: 'tool_completed', toolUseId, toolName, status: result.status });
+        session.eventBus.publish({
+          type: 'tool_completed', toolUseId, toolName,
+          // A blocked error surfaces like a blocked result ('error' + reason).
+          status: dlp.blocked ? 'error' : result.status,
+          ...(dlp.blocked ? { blockReason: dlp.blocked } : {}),
+          ...(dlp.redactions.length > 0 ? { redactions: dlp.redactions } : {}),
+        });
         return textResult(JSON.stringify({ error }), true);
       }
 
@@ -763,11 +812,21 @@ export function makeClientToolHandler(
  * mcpServerFactory parameter (the scriptAi.ts:211-215 precedent).
  */
 export function createClientWorkbookMcpServer(host: ClientHost, getSession: () => ActiveSession) {
-  return createSdkMcpServer({
+  // #11395: a constrained tool exposure advertises only its names
+  // (`allowedTools` alone gates permission, not what the model is sent); the
+  // identity exposure (names null) or none registers every host tool.
+  let exposed: ReadonlySet<string> | null = null;
+  try {
+    const names = getSession()?.toolExposure?.names;
+    exposed = names ? new Set(names) : null;
+  } catch {
+    exposed = null;
+  }
+  return createArgCheckedSdkMcpServer({
     name: clientMcpServerName(host),
     version: '1.0.0',
-    tools: Object.entries(CLIENT_TOOL_REGISTRIES[host]).map(([name, def]) =>
-      tool(name, def.description, def.inputSchema, makeClientToolHandler(host, name, getSession)),
-    ),
+    tools: Object.entries(CLIENT_TOOL_REGISTRIES[host])
+      .filter(([name]) => exposed === null || exposed.has(name))
+      .map(([name, def]) => tool(name, def.description, def.inputSchema, makeClientToolHandler(host, name, getSession))),
   });
 }

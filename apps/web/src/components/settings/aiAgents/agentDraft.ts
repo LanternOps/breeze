@@ -93,7 +93,13 @@ export function toggle<T>(list: T[], value: T): T[] {
  */
 export function creatableKinds(agents: AiAgentDto[], ownerScope: OwnerScope): AiAgentKind[] {
   const hasResearchBaseline = agents.some((row) => row.kind === 'research' && row.ownerScope === 'partner');
-  return AI_AGENT_KINDS.filter((kind) => kind !== 'research' || (ownerScope === 'organization' && hasResearchBaseline));
+  // `troubleshoot` is system-provisioned and never user-creatable (server:
+  // troubleshoot_agent_edit_restricted); only enabled/name can be edited.
+  return AI_AGENT_KINDS.filter(
+    (kind) =>
+      kind !== 'troubleshoot' &&
+      (kind !== 'research' || (ownerScope === 'organization' && hasResearchBaseline)),
+  );
 }
 
 /**
@@ -160,6 +166,15 @@ export interface Draft {
    *  merge semantics as `anomalyEnabled` (never itself surfaced on this
    *  form). See `AiAgentTriggers.ticketAutonomousWrites`'s docstring. */
   ticketAutonomousWrites: boolean;
+  /** Org-row-only opt-in: when a ticket's device is confirmed, the helpdesk
+   *  agent reads that device and adds a private findings note. Same "reads
+   *  ONLY the org's own override" semantics as `ticketAutonomousWrites`. See
+   *  `AiAgentTriggers.ticketWorkRuns`. */
+  ticketWorkRuns: boolean;
+  /** Org-row-only: 'review' sends customer replies as the AI assistant after
+   *  a technician approves; 'draft' (default) leaves them for a technician to
+   *  send. See `AiAgentTriggers.ticketReplyMode`. */
+  ticketReplyMode: 'draft' | 'review';
   /** W05: the policy model, by registry offering. null = follow the
    *  `ai_agents` default. */
   offeringId: string | null;
@@ -209,6 +224,8 @@ export function draftFrom(
     supervisedActionKeys: agent?.actAssets?.supervisedActionKeys ?? [],
     scriptIds: agent?.actAssets?.scriptIds ?? [],
     ticketAutonomousWrites: agent?.triggers?.ticketAutonomousWrites ?? false,
+    ticketWorkRuns: agent?.triggers?.ticketWorkRuns ?? false,
+    ticketReplyMode: agent?.triggers?.ticketReplyMode ?? 'draft',
     offeringId: agent?.offeringId ?? null,
     offeringIdTouched: false,
   };
@@ -280,6 +297,9 @@ export function buildAgentSaveBody(
   opts: { isCreate: boolean; orgId: string | null },
 ): Record<string, unknown> {
   if (draft.kind === 'research') return buildResearchSaveBody(draft, opts);
+  // The built-in troubleshoot agent accepts only enabled and name on PATCH;
+  // anything else is a 400 (troubleshoot_agent_edit_restricted).
+  if (draft.kind === 'troubleshoot') return { name: draft.name.trim(), enabled: draft.enabled };
   // On PATCH the server merges each nested object one level onto the stored
   // jsonb (updatePolicyColumns), so the narrowing fields this form does not
   // expose — triggers.siteIds / deviceGroupIds / deviceTags,
@@ -321,6 +341,8 @@ export function buildAgentSaveBody(
           : {}),
       respectMaintenanceWindows: draft.respectMaintenanceWindows,
       ticketAutonomousWrites: draft.ticketAutonomousWrites,
+      ticketWorkRuns: draft.ticketWorkRuns,
+      ticketReplyMode: draft.ticketReplyMode,
     },
     toolAllowlist: lines(draft.toolAllowlist),
     protectedResources: {

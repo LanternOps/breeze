@@ -8,6 +8,7 @@
  */
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS, PREVIEW_FEATURES_ENV } from '@breeze/shared';
 import {
   chargingMounts,
   indexCallsChargingMount,
@@ -26,16 +27,24 @@ const EXEMPT: Record<string, string> = {
   automationWebhookRoutes: 'Inbound automation webhooks authenticate with webhook secrets.',
   invoicesPublicRoutes: 'Public invoice links authenticate via share tokens.',
   quotesPublicRoutes: 'Public quote links authenticate via share tokens.',
+  agreementsPublicRoutes: 'Public agreement signing links authenticate via signed request tokens.',
+  trustPagePublicRoutes: 'Public trust pages are unauthenticated by design; non-serving cases are a generic 404 (spec trust-center §7, §13).',
+  trustPageAttestationRoutes: 'Public, unauthenticated attestation of an already-public payload; generic 404 (Trust Center W3b).',
+  trustAccessPublicRoutes: 'Trust Center gated-document requests are unauthenticated by design: anonymous requesters, hashed fragment tokens, generic failures (spec trust-center §12).',
   publicEnrollmentRoutes: 'Public enrollment installer download uses enrollment keys.',
   publicShortLinkRoutes: 'Public short links resolve enrollment downloads.',
   installerRoutes: 'Installer bootstrap/download flow uses bootstrap tokens.',
   supportPublicRoutes: 'Public support-code check/download bootstraps unattended support.',
+  callerVerifyPublicRoutes: 'Public caller-verification card authenticates via the SMS/email link token.',
   docsRoutes: 'Public API documentation and OpenAPI documents.',
+  emailUnsubscribeRoutes: 'RFC 8058 one-click unsubscribe authenticates via the HMAC-signed link token; GET never writes; per-IP rate limited (connection health W3, #8847).',
   emailWebhookRoutes: 'Inbound email webhook authenticates provider signatures.',
   stripeWebhookRoutes: 'Stripe webhook authenticates provider signatures.',
   quickbooksWebhookRoutes: 'QuickBooks webhook authenticates provider signatures.',
   xeroWebhookRoutes: 'Xero webhook authenticates provider signatures.',
   resendWebhookRoutes: 'Resend delivery webhook authenticates provider signatures (Svix).',
+  flowWebhookRoutes: 'Public flow webhook ingress: HMAC/token authenticated in services/flows/webhook/ingest.ts, uniform 401.',
+  edrWebhookRoutes: 'EDR vendor push hint authenticates the per-connection shared secret (hint only: schedules a read sync).',
   backupRoutes: 'Public bare-metal recovery code exchange precedes JWT-protected backup routes.',
   clientAiRoutes: 'First endpoint exchanges an Entra token before client AI login.',
   officeAddinRoutes: 'First endpoint exchanges an Entra token before Office add-in login.',
@@ -61,6 +70,10 @@ const protectedMounts = mounts.filter(({ expression }) => !Object.hasOwn(EXEMPT,
 beforeAll(() => {
   // These opt-in routers must register their real gates, not an empty router.
   vi.stubEnv('MCP_OAUTH_ENABLED', 'true');
+  // A hidden feature's own router answers 404 before authentication while not previewed
+  // (featureMaturityRoutes.contract.test.ts). Preview every hidden feature so its
+  // authentication is what answers here.
+  vi.stubEnv(PREVIEW_FEATURES_ENV, HIDDEN_FEATURE_KEYS.join(','));
   vi.stubEnv('SYNTHETIC_TEST_TOKEN', 'router-auth-contract-test-token');
 });
 afterAll(() => vi.unstubAllEnvs());

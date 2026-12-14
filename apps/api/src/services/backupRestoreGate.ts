@@ -14,10 +14,8 @@
  *     snapshot restored onto another device: a technician confirmed it with a
  *     two-factor step-up, recorded as a durable authorization bound to that
  *     exact snapshot, target device and command
- *     (services/backupRestoreAuthorization.ts). For a snapshot written before
- *     attestations existed, a technician who has no second factor confirms it
- *     by typing the target device's name instead; the authorization is bound
- *     and recorded the same way (routes/backup/restoreIntegrityGate.ts).
+ *     (services/backupRestoreAuthorization.ts). A technician who has no
+ *     second factor enrolls one first (routes/backup/restoreIntegrityGate.ts).
  *
  * A snapshot that did not match its attestation is never restored, with or
  * without a step-up. A snapshot whose attestation is still being checked waits.
@@ -76,8 +74,7 @@ export const RESTORE_INTEGRITY_MESSAGES = {
   snapshot_unresolved: 'The backup could not be found for this organization, so its integrity cannot be checked.',
   step_up_required:
     'This backup has no integrity attestation. Confirm the restore with two-factor authentication to continue.',
-  typed_confirmation_required:
-    'This backup was taken before integrity attestations existed. Type the name of the device being restored to confirm the restore.',
+  mfa_enrollment_required: 'Enroll a second factor to confirm this restore.',
   producer_only_other_target:
     'This backup was written to storage only the original device can check. Confirm the restore to another device with two-factor authentication to continue.',
   authorization_missing:
@@ -138,7 +135,12 @@ export function decideRestoreGate(input: {
   if (!integrity) return refuse('snapshot_unresolved');
   if (integrity.mode === 'attested') {
     if (integrity.trust === 'server_verified') return { kind: 'allow' };
-    return integrity.sourceDeviceId === input.targetDeviceId
+    // The producer-only free pass is for the install that produced the
+    // snapshot. #8318 §5.4 (§13 decision 3): one taken before the target's
+    // current install incarnation began was produced by an EARLIER install of
+    // the same device row, so it goes through the same confirmed approval as a
+    // restore to another device.
+    return integrity.sourceDeviceId === input.targetDeviceId && integrity.producedByEarlierIncarnation !== true
       ? { kind: 'allow' }
       : { kind: 'authorization_required', reason: 'producer_only_other_target' };
   }
@@ -151,6 +153,23 @@ export function decideRestoreGate(input: {
     case 'unattested':
       return { kind: 'authorization_required', reason: integrity.reason };
   }
+}
+
+/**
+ * True when the gate refuses every privileged restore of the snapshot
+ * outright: whatever the target device, and with or without a confirmed
+ * authorization. That is a snapshot that did not match its attestation, one
+ * whose attestation is still being checked, or one that could not be
+ * resolved. A snapshot that only needs a confirmed authorization is not
+ * refused outright. Backup retention uses this to tell which snapshots can
+ * still be restored.
+ */
+export function restoreGateRefusesSnapshot(integrity: RestoreIntegrity | null): boolean {
+  // The target device decides only between allowing and asking for a
+  // confirmed authorization, never whether the gate refuses, so the source
+  // device stands in for it.
+  const targetDeviceId = integrity?.mode === 'attested' ? integrity.sourceDeviceId : '';
+  return decideRestoreGate({ commandType: CommandTypes.BACKUP_RESTORE, integrity, targetDeviceId }).kind === 'refuse';
 }
 
 export type RestoreActorKind = 'user' | 'ai_agent' | 'system';

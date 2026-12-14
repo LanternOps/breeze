@@ -243,8 +243,10 @@ func TestReclaimConfigDirUnixClearsWorldWriteOnRootsOwnEntry(t *testing.T) {
 	mkdirMode(t, root, 0o755)
 	state := filepath.Join(root, "agent.state")
 	cfg := filepath.Join(root, "agent.yaml")
+	aside := filepath.Join(root, "rebind-staged.json.unusable-20261026T000000Z")
 	writeMode(t, state, 0o666)
 	writeMode(t, cfg, 0o666)
+	writeMode(t, aside, 0o666)
 	fakeRoot(t, 0, nil)
 	if err := reclaimConfigDir(root, false); err != nil {
 		t.Fatalf("reclaimConfigDir: %v", err)
@@ -254,6 +256,10 @@ func TestReclaimConfigDirUnixClearsWorldWriteOnRootsOwnEntry(t *testing.T) {
 	}
 	if m := modeOfPath(t, cfg); m != 0o644 {
 		t.Errorf("agent.yaml mode %o, want 644", m)
+	}
+	// #8318: a corrupt staged reattach set moved aside holds its secrets.
+	if m := modeOfPath(t, aside); m != 0o600 {
+		t.Errorf("set-aside staged set mode %o, want 600", m)
 	}
 }
 
@@ -306,5 +312,128 @@ func TestReclaimConfigDirUnixIsANoOpWhenNotRoot(t *testing.T) {
 	}
 	if len(*chowned) != 0 || modeOfPath(t, root) != 0o777 || gone(t, filepath.Join(root, "agent.yaml")) {
 		t.Errorf("a non-root run changed the folder (chowned %v)", *chowned)
+	}
+}
+
+// TestReclaimDataDirUnixInsideConfigDir: on macOS the data folder sits inside
+// the config folder. Entries in it another account owns (a rollback state
+// file or journal placed there) are set aside as they are in a separate data
+// folder (Linux), not left in place because only the parent was checked.
+func TestReclaimDataDirUnixInsideConfigDir(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Breeze")
+	mkdirMode(t, root, 0o770)
+	data := filepath.Join(root, "data")
+	mkdirMode(t, data, 0o700)
+	own := filepath.Join(data, "audit.jsonl")
+	writeMode(t, own, 0o600)
+	state := filepath.Join(data, "agent-rollback-state.json")
+	journal := filepath.Join(data, "agent-rollback-swap.json")
+	writeMode(t, state, 0o600)
+	writeMode(t, journal, 0o600)
+
+	fakeRoot(t, 0, map[string]uint32{state: 501, journal: 501})
+	if err := reclaimDataDir(data, root); err != nil {
+		t.Fatalf("reclaimDataDir: %v", err)
+	}
+	for _, name := range []string{"agent-rollback-state.json", "agent-rollback-swap.json"} {
+		if !gone(t, filepath.Join(data, name)) || !quarantined(t, data, name) {
+			t.Errorf("%s another account wrote was not set aside", name)
+		}
+	}
+	if gone(t, own) {
+		t.Error("root's own data file was set aside")
+	}
+}
+
+// TestReclaimDataDirSetsAsideWritableRollbackRecords: a rollback record
+// (state, note of the begun rollback, swap journal) that every account could
+// write is set aside even when root owns it: fixing its mode in place would
+// keep whatever was written before. Root's other world-writable entries are
+// still fixed in place.
+func TestReclaimDataDirSetsAsideWritableRollbackRecords(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Breeze")
+	mkdirMode(t, root, 0o770)
+	data := filepath.Join(root, "data")
+	mkdirMode(t, data, 0o700)
+	other := filepath.Join(data, "audit.jsonl")
+	writeMode(t, other, 0o666)
+	records := []string{"agent-rollback-state.json", "agent-rollback-begun.json", "agent-rollback-swap.json"}
+	for _, name := range records {
+		writeMode(t, filepath.Join(data, name), 0o666)
+	}
+	kept := filepath.Join(data, "agent-rollback-state.json.rejected-20260101T000000.000000000Z")
+	writeMode(t, kept, 0o600)
+
+	fakeRoot(t, 0, nil)
+	if err := reclaimDataDir(data, root); err != nil {
+		t.Fatalf("reclaimDataDir: %v", err)
+	}
+	for _, name := range records {
+		if !gone(t, filepath.Join(data, name)) || !quarantined(t, data, name) {
+			t.Errorf("world-writable %s was not set aside", name)
+		}
+	}
+	if m := modeOfPath(t, other); m != 0o664 {
+		t.Errorf("audit.jsonl mode %o, want 664 (fixed in place)", m)
+	}
+	if gone(t, kept) {
+		t.Error("root's own set-aside copy was moved")
+	}
+}
+
+// TestReclaimDataDirSetsAsideRollbackRecordsTogether: the rollback records
+// belong together. When one of them is set aside (here only the journal is
+// world-writable), the others go with it, so recovery never finds a state
+// without its journal or note.
+func TestReclaimDataDirSetsAsideRollbackRecordsTogether(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Breeze")
+	mkdirMode(t, root, 0o770)
+	data := filepath.Join(root, "data")
+	mkdirMode(t, data, 0o700)
+	writeMode(t, filepath.Join(data, "agent-rollback-state.json"), 0o600)
+	writeMode(t, filepath.Join(data, "agent-rollback-begun.json"), 0o600)
+	writeMode(t, filepath.Join(data, "agent-rollback-swap.json"), 0o666)
+	other := filepath.Join(data, "audit.jsonl")
+	writeMode(t, other, 0o600)
+
+	fakeRoot(t, 0, nil)
+	if err := reclaimDataDir(data, root); err != nil {
+		t.Fatalf("reclaimDataDir: %v", err)
+	}
+	// The note goes with the journal, so the active rollback is never acted
+	// on. A state that passed its own check stays: it holds the outcomes
+	// still to send and the records of earlier rollbacks, and the next
+	// reconcile ends its active rollback for want of a note.
+	for _, name := range []string{"agent-rollback-begun.json", "agent-rollback-swap.json"} {
+		if !gone(t, filepath.Join(data, name)) || !quarantined(t, data, name) {
+			t.Errorf("%s was not set aside with the other rollback records", name)
+		}
+	}
+	if gone(t, filepath.Join(data, "agent-rollback-state.json")) {
+		t.Error("a state that passed its own check was set aside with its companions")
+	}
+	if gone(t, other) {
+		t.Error("an unrelated entry was set aside")
+	}
+}
+
+// A state that fails its own check takes the note and journal with it.
+func TestReclaimDataDirSetsAsideCompanionsOfAnUntrustedState(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Breeze")
+	mkdirMode(t, root, 0o770)
+	data := filepath.Join(root, "data")
+	mkdirMode(t, data, 0o700)
+	writeMode(t, filepath.Join(data, "agent-rollback-state.json"), 0o666)
+	writeMode(t, filepath.Join(data, "agent-rollback-begun.json"), 0o600)
+	writeMode(t, filepath.Join(data, "agent-rollback-swap.json"), 0o600)
+
+	fakeRoot(t, 0, nil)
+	if err := reclaimDataDir(data, root); err != nil {
+		t.Fatalf("reclaimDataDir: %v", err)
+	}
+	for _, name := range []string{"agent-rollback-state.json", "agent-rollback-begun.json", "agent-rollback-swap.json"} {
+		if !gone(t, filepath.Join(data, name)) || !quarantined(t, data, name) {
+			t.Errorf("%s was not set aside with the untrusted state", name)
+		}
 	}
 }

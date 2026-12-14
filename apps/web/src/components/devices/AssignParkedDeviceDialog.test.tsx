@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { fetchMock, mintMock, sitesMock, toastMock, orgState } = vi.hoisted(() => ({
@@ -27,6 +27,8 @@ vi.mock('../../lib/mfaStepUp', () => ({
   StepUpMintError: class StepUpMintError extends Error {},
 }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
+// #8318: the reattach gate reads the auth store, which this file mocks away.
+vi.mock('../../lib/reattachCapability', () => ({ useCanReattachDevice: () => false }));
 
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 
@@ -47,11 +49,12 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
   headers: { 'Content-Type': 'application/json' },
 });
 
-function renderDialog(devices: ParkedDeviceSummary[], onCompleted = vi.fn()) {
+function renderDialog(devices: ParkedDeviceSummary[], onCompleted = vi.fn(), partnerId?: string) {
   render(
     <AssignParkedDeviceDialog
       open
       devices={devices}
+      partnerId={partnerId}
       passkeyCount={0}
       mfaMethod="totp"
       onClose={vi.fn()}
@@ -123,6 +126,26 @@ describe('AssignParkedDeviceDialog', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
       orgId: 'org-a', siteId: 'site-1', possessionConfirmed: true, stepUpGrant: 'grant-1',
     });
+  });
+
+  // #13250 review: system scope names the partner on the assign routes.
+  it('names the partner of a system-scope caller on single and bulk assign', async () => {
+    const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    renderDialog([deviceA], vi.fn(), PARTNER);
+    await chooseDestination(user);
+    await user.click(screen.getByTestId('assign-parked-possession'));
+    await user.click(screen.getByTestId('assign-parked-submit'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([p]) => p === `/pre-assignment/devices/dev-a/assign?partnerId=${PARTNER}`)).toBe(true));
+    cleanup();
+
+    fetchMock.mockClear();
+    renderDialog([deviceA, deviceB], vi.fn(), PARTNER);
+    await chooseDestination(user);
+    await user.click(screen.getByTestId('assign-parked-possession'));
+    await user.click(screen.getByTestId('assign-parked-submit'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([p]) => p === `/pre-assignment/devices/assign-bulk?partnerId=${PARTNER}`)).toBe(true));
   });
 
   it('bulk: mints ONE grant for the whole batch with the bulk operation', async () => {

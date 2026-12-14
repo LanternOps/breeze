@@ -18,7 +18,7 @@ const grant = (over: Partial<GatewayGrantRecord> = {}): GatewayGrantRecord => ({
   config: { source: 'gateway', kind: 'openai_compatible', partnerId: 'p1', connectionId: 'c1', configVersion: 1, baseUrl: 'https://llm.example.com/v1' },
   credential: { secret: 'sk-secret-123456' },
   wireModels: new Set(['m1']), orgId: 'o1', aiSessionId: 's1', purpose: 'dispatch',
-  expiresAt: Number.MAX_SAFE_INTEGER, inFlight: new Set(),
+  expiresAt: Number.MAX_SAFE_INTEGER, inFlight: new Set(), compactSchemas: false, knownWindows: new Map(), observers: new Map(),
   ...over,
 });
 
@@ -52,6 +52,13 @@ describe('forwardUpstream', () => {
     await get(1024 * 1024 * 1024);
     await get();
     expect(caps).toEqual([1024 * 1024, 32 * 1024 * 1024, 32 * 1024 * 1024]);
+  });
+
+  it('passes the 15 min total-generation deadline to safeFetch, not its 30 s default (#12788)', async () => {
+    const inits: Array<Record<string, unknown>> = [];
+    __setUpstreamFetchForTests((async (_u: string, init: Record<string, unknown>) => { inits.push(init); return new Response('{}'); }) as never);
+    await forwardUpstream(grant(), { url: 'https://llm.example.com/v1/chat/completions', method: 'POST', headers: {}, stream: false }, new AbortController().signal);
+    expect(inits[0]).toMatchObject({ deadlineMs: 900_000 });
   });
 
   it('refuses an off-origin URL before dialling (adapters cannot be tricked into another host)', async () => {

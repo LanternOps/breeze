@@ -5,6 +5,12 @@ export const ACCOUNTING_PROVIDER_IDS = ['quickbooks', 'xero'] as const;
 export type AccountingProviderId = typeof ACCOUNTING_PROVIDER_IDS[number];
 
 /**
+ * A company (realm) id named in a connect callback: digits only. It is placed
+ * in request paths, so anything else is refused before it reaches one.
+ */
+export const CALLBACK_REALM_ID_PATTERN = /^\d{1,32}$/;
+
+/**
  * What a provider implementation can do today (spec "Provider capabilities").
  * Enforced at EVERY layer — routes (409 capability_unavailable), producers
  * (no enqueue), workers (log + complete) and the UI (hidden). This is what lets
@@ -168,7 +174,21 @@ export interface AccountingItemPayload {
 
 export interface AccountingInvoiceLinePayload {
   invoiceLineId: string;
+  /** The full line text: the title, then `descriptionSuffix` (if any). */
   description: string;
+  /**
+   * #8605: the tail of `description` that a provider's length cap must keep
+   * whole (the worked-vs-billed disclosure). Absent or '' when there is none.
+   * A provider truncating an over-limit description cuts the text BEFORE it.
+   */
+  descriptionSuffix?: string;
+  /**
+   * #8605: ISO date (YYYY-MM-DD) the line's work was done, partner-local.
+   * Set only when the invoice's frozen line detail shows dates and the line
+   * has a work date; absent otherwise. Each provider maps it (QuickBooks
+   * `ServiceDate`, Xero description text).
+   */
+  serviceDate?: string | null;
   /** Decimal string; never a float, so no binary rounding enters at this seam. */
   quantity: string;
   unitPrice: string;
@@ -270,6 +290,14 @@ export interface AccountingPaymentPayload {
    *  folds it into the idempotency `requestid` so a re-push after a hand
    *  deletion in QuickBooks is not answered from the 24h replay cache. */
   pushGeneration: number;
+}
+
+export interface AccountingInvoicePushHooks {
+  /** Runs before each retried write of the same push (QuickBooks: the
+   *  DocNumber-less retry and the fresh-SyncToken retry), never before the
+   *  first. The coordinator rechecks its destination here; a throw stops the
+   *  push before the retry is sent. */
+  beforeRetry?: () => Promise<void>;
 }
 
 export interface AccountingFeeEntryHooks {
@@ -468,6 +496,7 @@ export interface AccountingProvider {
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
     lineMappings: readonly AccountingInvoiceLineMapping[],
+    hooks?: AccountingInvoicePushHooks,
   ): Promise<InvoicePushResult>;
   voidInvoice(
     conn: AccountingConnection,

@@ -1,7 +1,7 @@
 import './setup';
 
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
@@ -19,6 +19,15 @@ import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
+
+// The vm_restore_from_backup step type belongs to a hidden feature (backup_vm_restore_new) that
+// DR dispatch refuses unless previewed; these cases preview it so they keep testing reconcile.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('DR reconciliation authorization against real PostgreSQL', () => {
   // #6322 removed the no-op `SELECT ... FOR UPDATE` this case was named for
@@ -259,12 +268,13 @@ describe('BARE_METAL_REBUILD step against real PostgreSQL', () => {
     await insertSnapshot('bad', new Date('2026-09-01T00:00:00Z'), false);
 
     const [plan] = await testDb.insert(drPlans).values({ orgId: org.id, name: `BMR plan ${sfx}` }).returning({ id: drPlans.id });
-    await testDb.insert(drPlanGroups).values({
+    const groups = await testDb.insert(drPlanGroups).values({
       planId: plan!.id, orgId: org.id, name: 'Tier 1', sequence: 1, devices: [deviceId],
       restoreConfig: { commandType: 'BARE_METAL_REBUILD', snapshotSelection: 'latest_restorable', outputDir: '/var/lib/breeze/rebuild/out', waitTimeoutMinutes: 60 },
-    });
+    }).returning();
     const [execution] = await testDb.insert(drExecutions).values({
       planId: plan!.id, orgId: org.id, executionType: 'failover', status: 'pending',
+      results: { definition: { version: 1, planId: plan!.id, orgId: org.id, groups } },
       authorizationPrincipalKind: 'api_key', authorizationPrincipalId: crypto.randomUUID(),
       authorizationGrantRevision: 'grant', authorizationState: 'authorized', authorizationCheckedAt: new Date(),
     }).returning({ id: drExecutions.id });

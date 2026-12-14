@@ -7,12 +7,14 @@ import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency } from '@/lib/i18n/format';
 import { formatTimeAgo } from '@/lib/formatTime';
-import { badgeClass, runStatusTone, verdictTone } from './statusBadge';
+import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import type { AiAgentRunListItemDto, AiAgentRunStatus } from '@breeze/shared';
 import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { replaceUrl } from '../../lib/replaceUrl';
+import { isStoppableRunStatus, useStopRun } from './StopRunControl';
 
 // SSR-safe: reading `window` inside an effect (not a `useState` initializer)
 // avoids the hydration-mismatch class useHashState.ts documents — this page
@@ -174,7 +176,11 @@ function statusLabel(t: (key: string) => string, value: AiAgentRunStatus): strin
   }
 }
 
-function verdictLabel(t: (key: string) => string, value: string | null): string {
+function verdictLabel(t: (key: string) => string, value: string | null, status?: string | null): string {
+  // #13285: never tell the reader a run that did not finish reviewed nothing-needed.
+  if (isUnreviewedTerminalStatus(status) && (value === null || value === 'no_action')) {
+    return t('aiAgentsPage.runs.verdicts.none');
+  }
   switch (value) {
     case 'remediated':
       return t('aiAgentsPage.runs.verdicts.remediated');
@@ -314,7 +320,7 @@ function VerdictBadge({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t: TFn
         </span>
       ) : (
         <span className={badgeClass(verdictTone(run.runVerdict ?? ''), { size: 'sm' })}>
-          {verdictLabel(t, run.runVerdict)}
+          {verdictLabel(t, run.runVerdict, run.status)}
         </span>
       )}
     </span>
@@ -327,7 +333,7 @@ function VerdictSecondary({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t:
   if (!findingsOverrideActive(run)) return null;
   return (
     <div data-testid={`${idPrefix}-verdict-secondary-${run.id}`} className="mt-1 text-xs text-muted-foreground">
-      {verdictLabel(t, run.runVerdict)}
+      {verdictLabel(t, run.runVerdict, run.status)}
     </div>
   );
 }
@@ -343,16 +349,53 @@ function VerdictSecondary({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t:
  * tree) at a given viewport, via `hidden`/`md:hidden`, but both exist in
  * the jsdom tree.
  */
+/** #12951 — the row/card Stop button. Stops the click from reaching the row's
+ *  click-anywhere navigation; the confirm dialog is owned by the page. */
+function StopButton({
+  testId,
+  agent,
+  t,
+  onStop,
+  disabled,
+  className = '',
+}: {
+  testId: string;
+  agent: string;
+  t: TFn;
+  onStop: () => void;
+  disabled: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={t('aiAgentsRuns.stop.ariaLabel', { agent })}
+      onClick={(event) => {
+        event.stopPropagation();
+        onStop();
+      }}
+      disabled={disabled}
+      className={`rounded-md border border-destructive/40 px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+    >
+      {t('aiAgentsRuns.stop.action')}
+    </button>
+  );
+}
+
 function RunCard({
   run,
   t,
   showCost,
   onNavigate,
+  stop,
 }: {
   run: AiAgentRunListItemDto;
   t: TFn;
   showCost: boolean;
   onNavigate: (runId: string) => void;
+  /** #12951 — the Stop control, when this viewer may stop this run. */
+  stop: { onStop: () => void; disabled: boolean } | null;
 }) {
   const live = isLiveRunStatus(run.status);
   return (
@@ -387,6 +430,16 @@ function RunCard({
         )}
         <VerdictBadge run={run} t={t} idPrefix="runs-list-card" />
         <ProfileBadges run={run} t={t} idPrefix="runs-list-card" />
+        {stop && (
+          <StopButton
+            testId={`runs-list-card-stop-${run.id}`}
+            agent={run.agentName ?? t('aiAgentsPage.runs.noAgent')}
+            t={t}
+            onStop={stop.onStop}
+            disabled={stop.disabled}
+            className="ml-auto"
+          />
+        )}
       </div>
       <VerdictSecondary run={run} t={t} idPrefix="runs-list-card" />
 
@@ -447,6 +500,8 @@ export default function RunsListPage() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [runs, setRuns] = useState<AiAgentRunListItemDto[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
+  // #10135: kinds present on the partner, for the report links in the header.
+  const [agentKinds, setAgentKinds] = useState<ReadonlySet<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string>();
@@ -545,6 +600,7 @@ export default function RunsListPage() {
         setAgents(
           (body.data as Array<{ id: string; name: string }>).map((a) => ({ id: a.id, name: a.name })),
         );
+        setAgentKinds(new Set((body.data as Array<{ kind?: string }>).map((a) => a.kind ?? '')));
         setAgentsLoaded(true);
       } catch {
         // The agent filter is a convenience; a failed load just leaves it at
@@ -569,7 +625,7 @@ export default function RunsListPage() {
     if (agents.some((agent) => agent.id === agentFilter)) return;
     setAgentFilter('');
     if (window.location.hash) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      replaceUrl(window.location.pathname + window.location.search);
     }
   }, [agentsLoaded, agents, agentFilter]);
 
@@ -700,6 +756,23 @@ export default function RunsListPage() {
     }
   }, [agentFilter, statusFilter]);
 
+  // #12951 — Stop. Take the status the server reported for that row at once
+  // (a row past page 1 is not refreshed by the poll), then re-read page 1.
+  const handleStopSettled = useCallback(
+    (runId: string, status: AiAgentRunStatus | null) => {
+      if (status) {
+        setRuns((prev) => prev.map((run) => (run.id === runId ? { ...run, status } : run)));
+      }
+      void pollListSilently();
+    },
+    [pollListSilently],
+  );
+  const stopRun = useStopRun({ onSettled: handleStopSettled });
+  const stopFor = (run: AiAgentRunListItemDto) =>
+    stopRun.canStop && isStoppableRunStatus(run.status)
+      ? { onStop: () => stopRun.requestStop(run), disabled: stopRun.stoppingId !== null }
+      : null;
+
   const hasLiveRun = runs.some((run) => isLiveRunStatus(run.status));
 
   useEffect(() => {
@@ -728,13 +801,34 @@ export default function RunsListPage() {
 
   return (
     <div className="space-y-6" data-testid="runs-list-page">
+      {stopRun.dialog}
       <PageHeader
         testId="runs-list-header"
         icon={<History className="h-5 w-5" />}
         title={t('aiAgentsPage.runs.title')}
         description={t('aiAgentsPage.runs.description')}
         actions={
-          showFilterChrome ? (
+          showFilterChrome || agentKinds.has('research') || agentKinds.has('designer') ? (
+            <>
+              {agentKinds.has('research') && (
+                <a
+                  href="/ai-agents/fix-memory"
+                  className="text-sm text-primary hover:underline"
+                  data-testid="runs-link-fix-memory"
+                >
+                  {t('aiAgentsRuns.headerLinks.fixMemoryReport')}
+                </a>
+              )}
+              {agentKinds.has('designer') && (
+                <a
+                  href="/ai-agents/fleet-design"
+                  className="text-sm text-primary hover:underline"
+                  data-testid="runs-link-fleet-design"
+                >
+                  {t('aiAgentsRuns.headerLinks.fleetDesignReport')}
+                </a>
+              )}
+              {showFilterChrome && (
             <>
               <select
                 data-testid="runs-list-filter-agent"
@@ -793,6 +887,8 @@ export default function RunsListPage() {
               >
                 {showCost ? t('aiAgentsRuns.list.hideCost') : t('aiAgentsRuns.list.showCost')}
               </button>
+            </>
+              )}
             </>
           ) : undefined
         }
@@ -886,6 +982,7 @@ export default function RunsListPage() {
                 <tbody className="divide-y">
                   {runs.map((run) => {
                     const live = isLiveRunStatus(run.status);
+                    const stop = stopFor(run);
                     return (
                       <tr
                         key={run.id}
@@ -923,6 +1020,16 @@ export default function RunsListPage() {
                             {statusLabel(t, run.status)}
                           </span>
                           {live && <LiveIndicator label={t('aiAgentsRuns.live.label')} />}
+                          {stop && (
+                            <StopButton
+                              testId={`runs-list-row-stop-${run.id}`}
+                              agent={run.agentName ?? t('aiAgentsPage.runs.noAgent')}
+                              t={t}
+                              onStop={stop.onStop}
+                              disabled={stop.disabled}
+                              className="ml-2"
+                            />
+                          )}
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">{triggerLabel(t, run.triggerKind)}</td>
                         <td className="px-4 py-3">
@@ -955,7 +1062,14 @@ export default function RunsListPage() {
 
           <ul className="space-y-3 md:hidden" data-testid="runs-list-cards">
             {runs.map((run) => (
-              <RunCard key={run.id} run={run} t={t} showCost={showCost} onNavigate={handleRowNavigate} />
+              <RunCard
+                key={run.id}
+                run={run}
+                t={t}
+                showCost={showCost}
+                onNavigate={handleRowNavigate}
+                stop={stopFor(run)}
+              />
             ))}
           </ul>
         </>

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/hyperv"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 // Issue #5460: a Hyper-V export needs the VM's full size on the staging
@@ -36,23 +39,33 @@ func stubHypervSeams(
 	estimate func(string) (int64, error),
 	free func(string) (int64, error),
 	importDir func() (string, error),
-	export func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error),
+	export func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error),
 ) *hypervSeamRecorder {
 	t.Helper()
 	rec := &hypervSeamRecorder{}
-	prevEstimate, prevFree, prevImportDir := estimateHypervExportBytes, volumeFreeBytes, hypervImportTargetDir
-	prevExport, prevImport := exportHypervVM, importHypervVM
+	prevEstimate, prevSpace, prevImportDir := estimateHypervExport, hypervVolumeSpace, hypervImportTargetDir
+	prevExport, prevImport, prevSystem := exportHypervVM, importHypervVM, hypervIsSystemVolume
 	t.Cleanup(func() {
-		estimateHypervExportBytes, volumeFreeBytes, hypervImportTargetDir = prevEstimate, prevFree, prevImportDir
-		exportHypervVM, importHypervVM = prevExport, prevImport
+		estimateHypervExport, hypervVolumeSpace, hypervImportTargetDir = prevEstimate, prevSpace, prevImportDir
+		exportHypervVM, importHypervVM, hypervIsSystemVolume = prevExport, prevImport, prevSystem
 	})
-	estimateHypervExportBytes = estimate
-	volumeFreeBytes = free
+	estimateHypervExport = func(_ context.Context, vmName string) (hyperv.ExportEstimate, error) {
+		n, err := estimate(vmName)
+		return hyperv.ExportEstimate{Bytes: n}, err
+	}
+	hypervVolumeSpace = func(dir string) (volinfo.Info, error) {
+		n, err := free(dir)
+		if err != nil {
+			return volinfo.Info{}, err
+		}
+		return volinfo.Info{Root: dir, Free: n, Total: 0}, nil
+	}
+	hypervIsSystemVolume = func(string) bool { return false }
 	hypervImportTargetDir = importDir
-	exportHypervVM = func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+	exportHypervVM = func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
 		rec.exportCalls++
 		if export != nil {
-			return export(vmName, exportPath, consistencyType)
+			return export(ctx, vmName, exportPath, consistencyType)
 		}
 		return nil, errors.New("export seam not configured")
 	}
@@ -63,14 +76,31 @@ func stubHypervSeams(
 	return rec
 }
 
+// stubVolume makes every volume stubHypervSeams reports total bytes in size
+// and, when system is true, the system volume. Call it after stubHypervSeams.
+func stubVolume(t *testing.T, total int64, system bool) {
+	t.Helper()
+	prevSpace, prevSystem := hypervVolumeSpace, hypervIsSystemVolume
+	t.Cleanup(func() { hypervVolumeSpace, hypervIsSystemVolume = prevSpace, prevSystem })
+	hypervVolumeSpace = func(dir string) (volinfo.Info, error) {
+		info, err := prevSpace(dir)
+		if err != nil {
+			return info, err
+		}
+		info.Total = total
+		return info, nil
+	}
+	hypervIsSystemVolume = func(string) bool { return system }
+}
+
 func constFree(n int64) func(string) (int64, error) {
 	return func(string) (int64, error) { return n, nil }
 }
 
 // fakeExport writes a small VM export tree under exportPath/<vm>, the way
 // Export-VM lays it out, and optionally fails after writing (a partial export).
-func fakeExport(failAfterWrite bool) func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
-	return func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+func fakeExport(failAfterWrite bool) func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+	return func(_ context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
 		vmDir := filepath.Join(exportPath, vmName, "Virtual Hard Disks")
 		if err := os.MkdirAll(vmDir, 0o755); err != nil {
 			return nil, err
@@ -90,13 +120,13 @@ func newStagedManager(t *testing.T) (*backup.BackupManager, string, string) {
 	storeDir := t.TempDir()
 	stagingBase := t.TempDir()
 	mgr := backup.NewBackupManager(backup.BackupConfig{
-		Provider:   providers.NewLocalProvider(storeDir),
+		Provider:   privateTestLocalProvider(t, storeDir),
 		StagingDir: stagingBase,
 	})
 	return mgr, storeDir, stagingBase
 }
 
-func hypervBackupPayload(t *testing.T) json.RawMessage {
+func hypervBackupPayloadJSON(t *testing.T) json.RawMessage {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{"vmName": "Accounting VM", "consistencyType": "application"})
 	if err != nil {
@@ -127,7 +157,7 @@ func TestExecHypervBackup_FailsFastWhenStagingVolumeTooSmall(t *testing.T) {
 		fakeExport(false),
 	)
 
-	result := execHypervBackup(hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if result.Success {
 		t.Fatal("expected the backup to fail its free-space preflight")
@@ -152,7 +182,7 @@ func TestExecHypervBackup_HeadroomIsRequiredOnTopOfTheEstimate(t *testing.T) {
 		nil,
 		fakeExport(false),
 	)
-	if result := execHypervBackup(hypervBackupPayload(t), mgr); result.Success {
+	if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); result.Success {
 		t.Fatal("expected refusal when free space equals the estimate with no headroom")
 	}
 	if rec.exportCalls != 0 {
@@ -169,7 +199,7 @@ func TestExecHypervBackup_SucceedsAndRemovesStagingWhenSpaceSuffices(t *testing.
 		fakeExport(false),
 	)
 
-	result := execHypervBackup(hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected success, got: %s", result.Stderr)
@@ -204,7 +234,7 @@ func TestExecHypervBackup_CleanRunOmitsWarning(t *testing.T) {
 		fakeExport(false),
 	)
 
-	result := execHypervBackup(hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected success, got: %s", result.Stderr)
@@ -227,7 +257,7 @@ func TestExecHypervBackup_RemovesPartialExportOnFailure(t *testing.T) {
 		fakeExport(true),
 	)
 
-	if result := execHypervBackup(hypervBackupPayload(t), mgr); result.Success {
+	if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); result.Success {
 		t.Fatal("expected the export failure to fail the backup")
 	}
 	assertNoHypervStagingLeft(t, stagingBase)
@@ -256,7 +286,7 @@ func TestExecHypervBackup_PreflightInputFailureFailsOpenWithWarning(t *testing.T
 			mgr, _, _ := newStagedManager(t)
 			rec := stubHypervSeams(t, tc.estimate, tc.free, nil, fakeExport(false))
 
-			result := execHypervBackup(hypervBackupPayload(t), mgr)
+			result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 
 			if !result.Success {
 				t.Fatalf("expected the backup to proceed, got: %s", result.Stderr)
@@ -327,7 +357,8 @@ func TestExecHypervRestore_FailsFastWhenStagingAndImportShareATooSmallVolume(t *
 	importDir := t.TempDir()
 	rec := stubHypervSeams(t,
 		nil,
-		constFree(20*gib), // enough for one copy, not for two
+		// 30 GiB holds one 12 GiB copy plus the 10 GiB headroom, not two.
+		constFree(30*gib),
 		func() (string, error) { return importDir, nil },
 		nil,
 	)
@@ -336,7 +367,7 @@ func TestExecHypervRestore_FailsFastWhenStagingAndImportShareATooSmallVolume(t *
 	hypervVolumeKey = func(string) string { return "C:" }
 	t.Cleanup(func() { hypervVolumeKey = prevKey })
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-small"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-small"), mgr)
 
 	if result.Success {
 		t.Fatal("expected the restore to fail its free-space preflight")
@@ -358,12 +389,12 @@ func TestExecHypervRestore_ProceedsWhenImportTargetIsOnAnotherVolume(t *testing.
 	importDir := t.TempDir()
 	rec := stubHypervSeams(t,
 		nil,
-		constFree(20*gib), // each volume holds one copy
+		constFree(25*gib), // each volume holds one copy plus headroom
 		func() (string, error) { return importDir, nil },
 		nil,
 	)
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-split"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-split"), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected success, got: %s", result.Stderr)
@@ -504,13 +535,13 @@ func TestExecHypervBackup_StagingDirCarriesAliveMarkerDuringExport(t *testing.T)
 		func(string) (int64, error) { return 1 * gib, nil },
 		constFree(100*gib),
 		nil,
-		func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+		func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
 			_, err := os.Stat(filepath.Join(exportPath, hypervStagingAliveMarker))
 			sawMarker = err == nil
-			return fakeExport(false)(vmName, exportPath, consistencyType)
+			return fakeExport(false)(ctx, vmName, exportPath, consistencyType)
 		},
 	)
-	if result := execHypervBackup(hypervBackupPayload(t), mgr); !result.Success {
+	if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
 	}
 	if !sawMarker {
@@ -527,7 +558,7 @@ func TestExecHypervBackup_AliveMarkerIsNotUploaded(t *testing.T) {
 		nil,
 		fakeExport(false),
 	)
-	result := execHypervBackup(hypervBackupPayload(t), mgr)
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
 	if !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
 	}
@@ -552,12 +583,12 @@ func TestExecHypervRestore_ImportTargetLookupFailureFailsOpenWithWarning(t *test
 	uploadHypervTestSnapshot(t, mgr.GetProvider(), "hv-restore-noimportdir", 12*gib)
 	rec := stubHypervSeams(t,
 		nil,
-		constFree(20*gib),
+		constFree(25*gib),
 		func() (string, error) { return "", errors.New("Get-VMHost failed") },
 		nil,
 	)
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-noimportdir"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-noimportdir"), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected the restore to proceed, got: %s", result.Stderr)
@@ -590,7 +621,7 @@ func TestExecHypervRestore_ManifestWithoutSizeUsesFileSizes(t *testing.T) {
 		nil,
 	)
 
-	if result := execHypervRestore(hypervRestorePayload(t, "hv-restore-nosize"), mgr); result.Success {
+	if result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-nosize"), mgr); result.Success {
 		t.Fatal("expected the restore to fail its free-space preflight from the file sizes")
 	}
 	if rec.importCalls != 0 {
@@ -598,14 +629,188 @@ func TestExecHypervRestore_ManifestWithoutSizeUsesFileSizes(t *testing.T) {
 	}
 }
 
-func TestVolumeKeyAndProbeDir(t *testing.T) {
-	// filepath.VolumeName only recognises drive letters on Windows; off
-	// Windows each directory is its own volume.
+func TestStagingVolumeKey_OffWindowsIsTheNearestExistingDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("off-Windows behaviour")
+	}
+	// Off Windows there is no drive-letter volume: the key is the nearest
+	// existing directory, so a staging dir about to be created groups with
+	// its parent.
 	dir := t.TempDir()
-	if got := volumeKey(dir); got != filepath.Clean(dir) {
-		t.Fatalf("volumeKey(%q) = %q", dir, got)
+	if got := stagingVolumeKey(filepath.Join(dir, "missing", "x")); got != dir {
+		t.Fatalf("stagingVolumeKey(missing child of %q) = %q", dir, got)
 	}
-	if got := volumeProbeDir(dir); got != dir {
-		t.Fatalf("volumeProbeDir(%q) = %q", dir, got)
+	if got := stagingVolumeKey(dir); got != dir {
+		t.Fatalf("stagingVolumeKey(%q) = %q", dir, got)
 	}
+}
+
+func TestHypervHeadroom(t *testing.T) {
+	cases := []struct {
+		total  int64
+		system bool
+		want   int64
+	}{
+		{0, false, 10 * gib},
+		{50 * gib, false, 10 * gib},
+		{200 * gib, false, 20 * gib},
+		{0, true, 20 * gib},
+		{100 * gib, true, 20 * gib},
+		{200 * gib, true, 30 * gib},
+	}
+	for _, tc := range cases {
+		if got := hypervHeadroom(tc.total, tc.system); got != tc.want {
+			t.Errorf("hypervHeadroom(%s, system=%v) = %s, want %s",
+				formatGiB(tc.total), tc.system, formatGiB(got), formatGiB(tc.want))
+		}
+	}
+}
+
+func TestExecHypervBackup_SystemVolumeUsesLargerHeadroom(t *testing.T) {
+	// 10 GiB VM, 25 GiB free on a 100 GiB volume: a data volume needs 10 + 10,
+	// the system volume 10 + 20.
+	t.Run("data volume", func(t *testing.T) {
+		mgr, _, _ := newStagedManager(t)
+		rec := stubHypervSeams(t, func(string) (int64, error) { return 10 * gib, nil }, constFree(25*gib), nil, fakeExport(false))
+		stubVolume(t, 100*gib, false)
+		if result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr); !result.Success {
+			t.Fatalf("expected success on a data volume, got: %s", result.Stderr)
+		}
+		if rec.exportCalls != 1 {
+			t.Fatalf("Export-VM ran %d times, want 1", rec.exportCalls)
+		}
+	})
+	t.Run("system volume", func(t *testing.T) {
+		mgr, _, stagingBase := newStagedManager(t)
+		rec := stubHypervSeams(t, func(string) (int64, error) { return 10 * gib, nil }, constFree(25*gib), nil, fakeExport(false))
+		stubVolume(t, 100*gib, true)
+		result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
+		if result.Success {
+			t.Fatal("expected refusal on the system volume")
+		}
+		if rec.exportCalls != 0 {
+			t.Fatalf("Export-VM ran %d time(s), want 0", rec.exportCalls)
+		}
+		if !strings.Contains(result.Stderr, "20.0 GiB headroom") {
+			t.Fatalf("error %q does not state the 20.0 GiB system-volume headroom", result.Stderr)
+		}
+		assertNoHypervStagingLeft(t, stagingBase)
+	})
+}
+
+func TestExecHypervBackup_UnknownEstimateRefusedOnSystemVolume(t *testing.T) {
+	mgr, _, stagingBase := newStagedManager(t)
+	rec := stubHypervSeams(t,
+		func(string) (int64, error) { return 0, errors.New("Get-VHD not recognized") },
+		constFree(100*gib), nil, fakeExport(false))
+	stubVolume(t, 0, true)
+
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
+
+	if result.Success {
+		t.Fatal("expected refusal: size unknown and staging on the system volume")
+	}
+	if rec.exportCalls != 0 {
+		t.Fatalf("Export-VM ran %d time(s), want 0", rec.exportCalls)
+	}
+	for _, want := range []string{"staging_volume_low", "cannot be read", "Get-VHD not recognized", "backup_staging_dir"} {
+		if !strings.Contains(result.Stderr, want) {
+			t.Fatalf("error %q does not mention %q", result.Stderr, want)
+		}
+	}
+	assertNoHypervStagingLeft(t, stagingBase)
+}
+
+func TestExecHypervBackup_UnreadableFreeSpaceRefusedOnSystemVolume(t *testing.T) {
+	mgr, _, _ := newStagedManager(t)
+	rec := stubHypervSeams(t,
+		func(string) (int64, error) { return 50 * gib, nil },
+		func(string) (int64, error) { return 0, errors.New("access denied") },
+		nil, fakeExport(false))
+	stubVolume(t, 0, true)
+
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
+
+	if result.Success {
+		t.Fatal("expected refusal: free space unreadable on the system volume")
+	}
+	if rec.exportCalls != 0 {
+		t.Fatalf("Export-VM ran %d time(s), want 0", rec.exportCalls)
+	}
+	for _, want := range []string{"staging_volume_low", "cannot be read"} {
+		if !strings.Contains(result.Stderr, want) {
+			t.Fatalf("error %q does not mention %q", result.Stderr, want)
+		}
+	}
+}
+
+// A volume mounted as a folder (D:\mnt\data) is measured at the staging
+// directory itself, named by its own root, and is not the system volume just
+// because its mount point sits on one.
+func TestExecHypervBackup_MountedVolumeIsMeasuredNotTheDriveRoot(t *testing.T) {
+	mgr, _, stagingBase := newStagedManager(t)
+	stubHypervSeams(t, func(string) (int64, error) { return 12 * gib, nil }, constFree(0), nil, fakeExport(false))
+	mountRoot := filepath.Join(t.TempDir(), "mnt", "data")
+	var probed, askedSystem []string
+	hypervVolumeSpace = func(dir string) (volinfo.Info, error) {
+		probed = append(probed, dir)
+		return volinfo.Info{Root: mountRoot, Free: 5 * gib}, nil
+	}
+	hypervIsSystemVolume = func(root string) bool {
+		askedSystem = append(askedSystem, root)
+		return strings.HasPrefix(strings.ToUpper(root), "C:")
+	}
+
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
+
+	if result.Success {
+		t.Fatal("expected refusal: 5 GiB free cannot hold a 12 GiB export")
+	}
+	if len(probed) != 1 || probed[0] != stagingBase {
+		t.Fatalf("free space read for %q, want exactly the staging base %q", probed, stagingBase)
+	}
+	if len(askedSystem) != 1 || askedSystem[0] != mountRoot {
+		t.Fatalf("system-volume check asked about %q, want the mounted volume %q", askedSystem, mountRoot)
+	}
+	for _, want := range []string{mountRoot, "10.0 GiB headroom"} {
+		if !strings.Contains(result.Stderr, want) {
+			t.Fatalf("error %q does not mention %q", result.Stderr, want)
+		}
+	}
+}
+
+func TestExecHypervBackup_RefusalCarriesStagingVolumeLowToken(t *testing.T) {
+	mgr, _, _ := newStagedManager(t)
+	stubHypervSeams(t, func(string) (int64, error) { return 12 * gib, nil }, constFree(5*gib), nil, fakeExport(false))
+
+	result := execHypervBackup(context.Background(), hypervBackupPayloadJSON(t), mgr)
+
+	if result.Success {
+		t.Fatal("expected the backup to fail its free-space preflight")
+	}
+	if !strings.HasPrefix(result.Stderr, "staging_volume_low: ") {
+		t.Fatalf("refusal %q does not start with the staging_volume_low token", result.Stderr)
+	}
+}
+
+func TestExecHypervRestore_UnknownSizeRefusedOnSystemVolume(t *testing.T) {
+	mgr, _, stagingBase := newStagedManager(t)
+	uploadHypervTestSnapshot(t, mgr.GetProvider(), "hv-restore-unsized", 0)
+	rec := stubHypervSeams(t, nil, constFree(100*gib), func() (string, error) { return t.TempDir(), nil }, nil)
+	stubVolume(t, 0, true)
+
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-unsized"), mgr)
+
+	if result.Success {
+		t.Fatal("expected refusal: snapshot size unknown and staging on the system volume")
+	}
+	if rec.importCalls != 0 {
+		t.Fatalf("Import-VM ran %d time(s), want 0", rec.importCalls)
+	}
+	for _, want := range []string{"staging_volume_low", "cannot be read"} {
+		if !strings.Contains(result.Stderr, want) {
+			t.Fatalf("error %q does not mention %q", result.Stderr, want)
+		}
+	}
+	assertNoHypervStagingLeft(t, stagingBase)
 }

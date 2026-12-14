@@ -38,6 +38,7 @@ vi.mock('../db/schema', () => ({
     installRemediationAttempts: 'softwareComplianceStatus.install_remediation_attempts',
   },
   softwarePolicies: { id: 'id', orgId: 'orgId', partnerId: 'partnerId', mode: 'mode', name: 'name', isActive: 'isActive', updatedAt: 'updatedAt' },
+  configPolicyFeatureLinks: { id: 'configPolicyFeatureLinks.id', configPolicyId: 'configPolicyFeatureLinks.configPolicyId' },
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -62,14 +63,11 @@ vi.mock('../services/softwarePolicyService', () => ({
     allowUnknown: r.allowUnknown,
   }),
   recordSoftwarePolicyAudit: vi.fn(async () => undefined),
+  cleanupSoftwarePolicyElevations: vi.fn(async () => 0),
 }));
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
-}));
-
-vi.mock('../services/pamActuationLifecycle', () => ({
-  requestPamCleanup: vi.fn(),
 }));
 
 vi.mock('../services/sentry', () => ({
@@ -88,42 +86,32 @@ vi.mock('../services/permissions', () => ({
     !perms?.allowedSiteIds || perms.allowedSiteIds.includes(siteId),
 }));
 
+// Which devices a policy covers now is the compliance resolver's (integration
+// covered). Here it covers whatever the route asks about, or the two fixture
+// devices for the implicit path, unless a test narrows it.
+const remediationCoveredDeviceIds = vi.hoisted(() => vi.fn<(policyId: string, restrictTo?: readonly string[]) => Promise<string[]>>());
+vi.mock('../services/softwarePolicyRemediationPreview', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwarePolicyRemediationPreview')>()),
+  remediationCoveredDeviceIds,
+}));
+
 import {
   executableRuleSchema,
-  cleanupSoftwarePolicyElevations,
   resolveOrgIdForWrite,
   softwarePoliciesRoutes,
   softwareRulesSchema,
 } from './softwarePolicies';
-import { normalizeSoftwarePolicyRules } from '../services/softwarePolicyService';
+import { cleanupSoftwarePolicyElevations, normalizeSoftwarePolicyRules } from '../services/softwarePolicyService';
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
-import { requestPamCleanup } from '../services/pamActuationLifecycle';
 
-describe('cleanupSoftwarePolicyElevations', () => {
-  it('creates cleanup generations for only the active requests transitioned by the policy removal', async () => {
-    const execute = vi.fn().mockResolvedValue({ rows: [{ id: 'elevation-1' }, { id: 'elevation-2' }] });
-    const tx = { execute } as any;
-
-    await cleanupSoftwarePolicyElevations(tx, 'policy-1');
-
-    expect(requestPamCleanup).toHaveBeenCalledTimes(2);
-    expect(requestPamCleanup).toHaveBeenNthCalledWith(1, tx, {
-      elevationRequestId: 'elevation-1', cause: 'policy_removed',
-    });
-    expect(requestPamCleanup).toHaveBeenNthCalledWith(2, tx, {
-      elevationRequestId: 'elevation-2', cause: 'policy_removed',
-    });
-  });
-
-  it('propagates cleanup failure so the caller transaction rolls back', async () => {
-    const tx = { execute: vi.fn().mockResolvedValue({ rows: [{ id: 'elevation-1' }] }) } as any;
-    vi.mocked(requestPamCleanup).mockRejectedValueOnce(new Error('cleanup failed'));
-    await expect(cleanupSoftwarePolicyElevations(tx, 'policy-1')).rejects.toThrow('cleanup failed');
-  });
-});
+// A policy lookup result that can be awaited directly or through the PATCH
+// handler's `.for('update')` row lock.
+function lockableRows<T>(rows: T[]) {
+  return Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) });
+}
 
 function makeOrgAuth(orgId: string): AuthContext {
   return {
@@ -349,9 +337,32 @@ describe('POST /:id/remediate — site scope', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(scheduleSoftwareRemediation).mockResolvedValue(1 as any);
+    remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
+      restrictTo ? [...restrictTo] : [DEVICE_ALLOWED, DEVICE_DENIED]);
     mockComplianceUpdate();
     app = new Hono();
     app.route('/software-policies', softwarePoliciesRoutes);
+  });
+
+  it('schedules only the explicitly named devices the policy covers, and counts the rest as notCovered', async () => {
+    setAuth();
+    mockPolicyLookup();
+    // Both devices are in the caller's org; the policy covers one of them.
+    mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }, { id: DEVICE_DENIED }]);
+    remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
+      (restrictTo ?? []).filter((id) => id === DEVICE_ALLOWED));
+
+    const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [DEVICE_ALLOWED, DEVICE_DENIED] }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(remediationCoveredDeviceIds).toHaveBeenCalledWith(POLICY_ID, [DEVICE_ALLOWED, DEVICE_DENIED]);
+    expect(vi.mocked(scheduleSoftwareRemediation)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(scheduleSoftwareRemediation).mock.calls[0]![1]).toEqual([DEVICE_ALLOWED]);
+    expect(await res.json()).toMatchObject({ deviceIds: [DEVICE_ALLOWED], notCovered: 1 });
   });
 
   it('denies the batch when an explicit deviceId is outside the caller site allowlist (403)', async () => {
@@ -849,9 +860,9 @@ describe('partner-wide software policies (#2126)', () => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([
+          limit: vi.fn().mockReturnValue(lockableRows([
             { id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, mode: 'blocklist', name: 'Partner template' },
-          ]),
+          ])),
         }),
       }),
     } as any);
@@ -977,5 +988,112 @@ describe('partner-wide software policies (#2126)', () => {
 
     expect(res.status).toBe(200);
     expect(tx.update).toHaveBeenCalled();
+  });
+
+  // W04-D15 (#6758) moved cleanupSoftwarePolicyElevations into
+  // softwarePolicyService; pin that DELETE still calls it inside its tx.
+  it('DELETE revokes the elevations the policy minted, inside the delete transaction', async () => {
+    setPartnerAuth('all');
+    mockPartnerPolicyLookup();
+    const whereResolved = { where: vi.fn().mockResolvedValue([]) };
+    const tx = {
+      update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue(whereResolved) }),
+      delete: vi.fn().mockReturnValue(whereResolved),
+    };
+    vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx));
+
+    const res = await app.request(`/${POLICY_ID}`, { method: 'DELETE' });
+
+    expect(res.status).toBe(200);
+    expect(cleanupSoftwarePolicyElevations).toHaveBeenCalledWith(tx, POLICY_ID);
+  });
+});
+
+// ───────────── managed (security_agents) policies are read-only (#6960) ─────────────
+describe('software policies generated from a security_agents link are read-only (#6960)', () => {
+  const ORG_ID = '11111111-1111-1111-1111-111111111111';
+  const POLICY_ID = '22222222-2222-2222-2222-222222222222';
+  const LINK_ID = '44444444-4444-4444-4444-444444444444';
+  const CONFIG_POLICY_ID = '66666666-6666-6666-6666-666666666666';
+
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+      c.set('auth', {
+        scope: 'organization',
+        orgId: ORG_ID,
+        accessibleOrgIds: [ORG_ID],
+        canAccessOrg: (orgId: string) => orgId === ORG_ID,
+        orgCondition: () => undefined,
+        user: { id: 'user-123', email: 'test@example.com' },
+      });
+      c.set('permissions', { permissions: [{ resource: '*', action: '*' }] });
+      return next();
+    });
+    app = new Hono();
+    app.route('/software-policies', softwarePoliciesRoutes);
+  });
+
+  function mockManagedPolicyThenLink() {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue(lockableRows([{
+              id: POLICY_ID, orgId: ORG_ID, partnerId: null, mode: 'allowlist', name: 'Security agents',
+              enforceMode: true, remediationOptions: { autoInstall: true, autoUninstall: false },
+              rules: { software: [], allowUnknown: true }, isActive: true, managedByLinkId: LINK_ID,
+            }])),
+          }),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ configPolicyId: CONFIG_POLICY_ID }]),
+          }),
+        }),
+      } as any);
+  }
+
+  const cases: Array<[string, string, string, unknown]> = [
+    ['PATCH', 'PATCH', `/software-policies/${POLICY_ID}`, { name: 'Renamed' }],
+    ['DELETE', 'DELETE', `/software-policies/${POLICY_ID}`, undefined],
+    ['manual remediation', 'POST', `/software-policies/${POLICY_ID}/remediate`, {}],
+  ];
+
+  it.each(cases)('%s → 409 pointing at the owning config policy, nothing written or queued', async (_n, method, path, body) => {
+    mockManagedPolicyThenLink();
+    const res = await app.request(path, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: 'managed_software_policy_read_only',
+      configPolicyId: CONFIG_POLICY_ID,
+    });
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(scheduleSoftwareRemediation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['POST', '/software-policies', { name: 'X', mode: 'allowlist', rules: { software: [{ name: 'A' }] }, managedByLinkId: LINK_ID }],
+    ['PATCH', `/software-policies/${POLICY_ID}`, { name: 'X', managedByLinkId: LINK_ID }],
+  ])('%s with a caller-supplied managedByLinkId → 400 before any lookup', async (method, path, body) => {
+    const res = await app.request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toMatch(/managedByLinkId/);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

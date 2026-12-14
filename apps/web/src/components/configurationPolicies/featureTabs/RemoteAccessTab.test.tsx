@@ -86,6 +86,28 @@ describe('RemoteAccessTab — clipboard policy toggles', () => {
   });
 });
 
+// #10422: a new policy's idle timeout starts at the same 30 min as the
+// no-policy baseline, so linking the feature (e.g. to turn VNC on) does not
+// silently cut the idle timeout back to 5 min.
+describe('RemoteAccessTab — idle timeout default (#10422)', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  it('saves a 30-minute idle timeout for a new policy left at its defaults', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+    expect(saveMock).toHaveBeenCalled();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({
+      idleTimeoutMinutes: 30,
+      maxSessionDurationHours: 8,
+    });
+  });
+});
+
 // #5080: Remote Access gains the same isInherited/effectiveLink/Override/
 // Revert treatment as the other inline-settings tabs (mirrors PamTab.tsx).
 describe('RemoteAccessTab inheritance (#5080)', () => {
@@ -107,19 +129,21 @@ describe('RemoteAccessTab inheritance (#5080)', () => {
     };
   }
 
-  it('shows Configured (inherited) and seeds the form from parentLink when only a parent link exists', () => {
+  it('shows From parent and seeds the form from parentLink when only a parent link exists', () => {
     render(<RemoteAccessTab {...inheritedProps} parentLink={parentLinkWith({ maxConcurrentTunnels: 12 })} />);
 
-    expect(screen.getByText(/Configured \(inherited\)/i)).toBeTruthy();
+    expect(screen.getByText('From parent')).toBeTruthy();
     // maxConcurrentTunnels defaults to 5; the parent link's distinctive
     // override (12) must be reflected in the (read-only) field.
     expect((screen.getByDisplayValue('12') as HTMLInputElement).value).toBe('12');
   });
 
-  it("Override saves a copy of the inherited settings as the policy's own link", () => {
+  it("Change for this policy saves a copy of the inherited settings as the policy's own link", () => {
     render(<RemoteAccessTab {...inheritedProps} parentLink={parentLinkWith({ maxConcurrentTunnels: 12 })} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /override/i }));
+    fireEvent.click(screen.getByTestId('feature-tab-change-for-policy'));
+    expect(saveMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
 
     expect(saveMock).toHaveBeenCalled();
     const [existingId, payload] = saveMock.mock.calls[0] as unknown as [
@@ -147,7 +171,7 @@ describe('RemoteAccessTab inheritance (#5080)', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /revert to parent/i }));
+    fireEvent.click(screen.getByRole('button', { name: /reset to parent/i }));
     // #5314: Revert to Parent now asks for confirmation first.
     fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
 
@@ -173,10 +197,149 @@ describe('RemoteAccessTab — consent-mode help', () => {
     expect(help).toMatch(/doesn't answer/i);
   });
 
+  it('defaults a new policy to block when nobody answers, and saves it', () => {
+    saveMock.mockClear();
+    render(<RemoteAccessTab {...baseProps} />);
+    selectConsent();
+    expect((screen.getByTestId('remote-access-consent-unavailable') as HTMLSelectElement).value).toBe('block');
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({
+      sessionPromptMode: 'consent',
+      consentUnavailableBehavior: 'block',
+    });
+  });
+
+  it('keeps a stored proceed choice on an existing policy', () => {
+    render(
+      <RemoteAccessTab
+        {...baseProps}
+        existingLink={{
+          id: 'link-1',
+          featureType: 'remote_access',
+          featurePolicyId: null,
+          inlineSettings: { sessionPromptMode: 'consent', consentUnavailableBehavior: 'proceed' },
+        } as FeatureTabProps['existingLink']}
+      />,
+    );
+    expect((screen.getByTestId('remote-access-consent-unavailable') as HTMLSelectElement).value).toBe('proceed');
+  });
+
+  it('says block is the default in the help text', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    selectConsent();
+    expect(screen.getByTestId('remote-access-consent-unavailable-help').textContent).toMatch(/block is the default/i);
+  });
+
   it('tells the admin that VNC is refused while consent is required', () => {
     render(<RemoteAccessTab {...baseProps} />);
     expect(screen.queryByTestId('remote-access-consent-vnc-note')).toBeNull();
     selectConsent();
     expect(screen.getByTestId('remote-access-consent-vnc-note').textContent).toMatch(/VNC/);
+  });
+});
+
+describe('RemoteAccessTab saves allowUserEndSession (#10190)', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  function clickSave() {
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+  }
+
+  it('defaults to true and is saved with the rest of the settings', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({ allowUserEndSession: true });
+  });
+
+  it('saves false after the toggle is switched off', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    const label = screen.getByText('Let the user end the session');
+    const toggle = label.closest('div')?.parentElement?.querySelector('button') as HTMLButtonElement;
+    fireEvent.click(toggle);
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({ allowUserEndSession: false });
+  });
+
+  it('shows the disabled toggle as off while the indicator is off, without changing the saved value', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    const toggleFor = (text: string) =>
+      screen.getByText(text).closest('div')?.parentElement?.querySelector('button') as HTMLButtonElement;
+    const indicator = toggleFor('Active-session indicator');
+    expect(toggleFor('Let the user end the session').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(indicator);
+    const endToggle = toggleFor('Let the user end the session');
+    expect(endToggle.disabled).toBe(true);
+    expect(endToggle.getAttribute('aria-pressed')).toBe('false');
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({
+      showActiveIndicator: false,
+      allowUserEndSession: true,
+    });
+
+    fireEvent.click(indicator);
+    expect(toggleFor('Let the user end the session').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('disables the toggle with a hint when the active-session indicator is off', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    const indicator = screen.getByText('Active-session indicator');
+    fireEvent.click(indicator.closest('div')?.parentElement?.querySelector('button') as HTMLButtonElement);
+    const label = screen.getByText('Let the user end the session');
+    const toggle = label.closest('div')?.parentElement?.querySelector('button') as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByText('Turn on the active-session indicator to let users end a session.')).toBeTruthy();
+  });
+});
+
+// Saving an existing policy sends the no-answer behaviour only when the
+// administrator changed it, so a stored value nobody chose stays as stored.
+describe('RemoteAccessTab — no-answer behaviour on save', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  const existing = {
+    id: 'link-1',
+    featureType: 'remote_access',
+    featurePolicyId: null,
+    inlineSettings: { sessionPromptMode: 'consent', consentUnavailableBehavior: 'proceed', vncRelay: false },
+  } as unknown as FeatureTabProps['existingLink'];
+
+  function clickSave(): void {
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+  }
+
+  it('leaves it out when it was not changed', () => {
+    render(<RemoteAccessTab {...baseProps} existingLink={existing} />);
+    clickSave();
+    const settings = inlineSettingsFromCall(saveMock.mock.calls[0] as unknown[]);
+    expect(settings).toBeDefined();
+    expect(settings).not.toHaveProperty('consentUnavailableBehavior');
+    expect(settings).toMatchObject({ sessionPromptMode: 'consent', vncRelay: false });
+  });
+
+  it('sends it when it was changed', () => {
+    render(<RemoteAccessTab {...baseProps} existingLink={existing} />);
+    fireEvent.change(screen.getByTestId('remote-access-consent-unavailable'), { target: { value: 'block' } });
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0] as unknown[])).toMatchObject({ consentUnavailableBehavior: 'block' });
+  });
+
+  it('sends the default for a new policy', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0] as unknown[])).toMatchObject({ consentUnavailableBehavior: 'block' });
   });
 });

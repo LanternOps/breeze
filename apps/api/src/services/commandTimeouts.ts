@@ -1,4 +1,10 @@
+import { RESTORE_POINT_PAYLOAD_KEY, SECURITY_SCAN_TIMEOUT_MINUTES_RANGE } from '@breeze/shared';
 import { CommandTypes } from './commandTypes';
+import { WORKSTATION_TIMEOUT_MAX_MS } from './callerVerification/workstationProtocol';
+import {
+  BACKUP_VERIFY_BASE_BUDGET_MS,
+  backupVerifyBudgetMsFromPayloadValue,
+} from './backupVerifyBudget';
 
 // ── Timeout tiers (milliseconds) ──────────────────────────────────
 const FIVE_MINUTES = 5 * 60 * 1000;
@@ -13,6 +19,37 @@ const DEFAULT_TIMEOUT_MS = THIRTY_MINUTES;
 // nothing younger than the buffer can be due (#3190).
 export const SCRIPT_GRACE_BUFFER_MS = 5 * 60 * 1000;
 const DEFAULT_SCRIPT_TIMEOUT_S = 300;
+
+/**
+ * Extra time a SCRIPT command gets when its payload carries an ENABLED
+ * restore-point block (#9162). The agent takes the System Restore checkpoint
+ * before the script starts, on its own context bounded by
+ * `systemrestore.CommandBudget` (agent/internal/systemrestore/checkpoint.go,
+ * 5 min) — deliberately NOT out of the script's `timeoutSeconds`. Without this
+ * the server deadline (`timeoutSeconds` + grace) could pass while the agent is
+ * still inside a long checkpoint and the reaper would terminalise a command the
+ * agent is about to answer.
+ *
+ * Keep it equal to the agent constant. It is a best-effort bound, not a
+ * guarantee: the two native SRSetRestorePointW calls cannot be cancelled by
+ * that context (see the TIMEOUT CAVEAT on systemrestore.Create), so a wedged
+ * System Restore service can still outlast it.
+ */
+export const RESTORE_POINT_CHECKPOINT_BUDGET_MS = 5 * 60 * 1000;
+
+/**
+ * True when a command payload carries a restore-point block the agent will act
+ * on. Only `enabled: true` triggers a checkpoint; a missing, disabled or
+ * malformed block does not, so it gets no extra budget.
+ */
+function hasEnabledRestorePointBlock(payload?: Record<string, unknown> | null): boolean {
+  const block = payload?.[RESTORE_POINT_PAYLOAD_KEY];
+  return (
+    typeof block === 'object' &&
+    block !== null &&
+    (block as Record<string, unknown>).enabled === true
+  );
+}
 
 // ── Commands that should never be reaped (interactive sessions) ───
 export const EXCLUDED_COMMAND_TYPES = new Set<string>([
@@ -74,15 +111,18 @@ const SHORT_TIMEOUT_TYPES = new Set<string>([
 ]);
 
 const MEDIUM_TIMEOUT_TYPES = new Set<string>([
-  CommandTypes.SECURITY_SCAN,
   CommandTypes.PATCH_SCAN,
   CommandTypes.SOFTWARE_UNINSTALL,
   CommandTypes.FILESYSTEM_ANALYSIS,
   CommandTypes.SYSTEM_CLEANUP_LIST,
   CommandTypes.REBOOT_SAFE_MODE,
+  // #8729: same execution budget as the safe-mode reboot. Its DELIVERY window
+  // is the 15-minute live_only class (commandOfflinePolicy.ts), not this.
+  CommandTypes.FORCE_REBOOT,
   CommandTypes.SELF_UNINSTALL,
   CommandTypes.COLLECT_EVIDENCE,
   CommandTypes.EXECUTE_CONTAINMENT,
+  CommandTypes.RELEASE_CONTAINMENT,
   CommandTypes.ROLLBACK_PATCHES,
   CommandTypes.COLLECT_RELIABILITY_METRICS,
   CommandTypes.APPLY_CIS_REMEDIATION,
@@ -91,6 +131,14 @@ const MEDIUM_TIMEOUT_TYPES = new Set<string>([
   CommandTypes.SECURITY_THREAT_REMOVE,
   CommandTypes.SECURITY_THREAT_RESTORE,
   CommandTypes.BACKUP_RESTORE,
+  // Vendor updates (#11065): the vendor CLI exports then imports its settings,
+  // which takes minutes. The 30-minute tier fits (the 2-hour LONG tier is for
+  // the run, which downloads a tool and flashes firmware); listed explicitly so
+  // the budget is a decision rather than the unknown-type fallback.
+  CommandTypes.OEM_UPDATE_RELEASE,
+  // Read-only vendor observation: a Windows Update driver search (minutes) and at
+  // most two bounded HTTPS reads. Listed so the budget is a decision.
+  CommandTypes.OEM_OBSERVE,
 ]);
 
 /**
@@ -168,7 +216,26 @@ const RESTORE_TIMEOUT_TYPES = new Set<string>([
  */
 export const BACKUP_JOB_ABSOLUTE_TIMEOUT_MS = TWENTY_FOUR_HOURS;
 
+/**
+ * How long a progress-capable backup agent may go silent before the stale
+ * backup reaper fails its job (rule A, jobs/staleCommandReaper.ts). Here
+ * rather than in the reaper so jobs/backupSignalRecording.ts, which the
+ * reaper imports, can size its reset run against the same value.
+ */
+export const BACKUP_STALL_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * #6354 W02 — a `caller_verify` prompt is never on screen longer than
+ * `WORKSTATION_TIMEOUT_MAX_MS` (the helper's own countdown ceiling), and the
+ * verification it serves expires on the same clock. The grace only covers the
+ * result's trip back; a longer budget would hold a dead row for the 30-minute
+ * default (and warn as an unknown type on every command).
+ */
+export const CALLER_VERIFY_TIMEOUT_MS = WORKSTATION_TIMEOUT_MAX_MS + 30_000;
+
 const LONG_TIMEOUT_TYPES = new Set<string>([
+  // Vendor updates (#11065): a vendor tool download plus a firmware flash.
+  CommandTypes.OEM_UPDATE_RUN,
   CommandTypes.AGENT_ROLLBACK_V1,
   // #3525: deliberately NOT SHORT_TIMEOUT_TYPES. The generic reaper clocks
   // `pending` rows from createdAt (jobs/staleCommandReaper.ts), so a 5-minute
@@ -185,8 +252,8 @@ const LONG_TIMEOUT_TYPES = new Set<string>([
   // download + 30 min install ceilings.
   CommandTypes.SOFTWARE_INSTALL,
   CommandTypes.INSTALL_PATCHES,
-  CommandTypes.BACKUP_VERIFY,
-  CommandTypes.BACKUP_TEST_RESTORE,
+  // BACKUP_VERIFY / BACKUP_TEST_RESTORE are not here: their budget scales with
+  // the snapshot (BACKUP_VERIFY_COMMAND_TYPES below).
   CommandTypes.BACKUP_CLEANUP,
   CommandTypes.MSSQL_BACKUP,
   CommandTypes.HYPERV_BACKUP,
@@ -198,9 +265,54 @@ const LONG_TIMEOUT_TYPES = new Set<string>([
 ]);
 
 /**
+ * Integrity verification and test restore. Their execution budget is computed
+ * from the snapshot's file count and size when the verification is created
+ * and carried as `payload.timeBudgetSeconds` (services/backupVerifyBudget.ts),
+ * clamped to [2h, 12h]; a payload without it (a command queued before the
+ * field existed, or by another caller) gets the 2-hour base. The brokered read
+ * session's deadline (backupStorageSessions.ts) and the reaper's `sent` clock
+ * both read this, so they follow the scaled budget. The UNDELIVERED limit does
+ * not: see getCommandUndeliveredTimeoutMs.
+ */
+const BACKUP_VERIFY_COMMAND_TYPES = new Set<string>([
+  CommandTypes.BACKUP_VERIFY,
+  CommandTypes.BACKUP_TEST_RESTORE,
+]);
+
+/**
+ * #10057 — what the server waits for a delivered `security_scan` on top of the
+ * agent's own scan deadline. The agent fetches and compiles the YARA rule sets
+ * BEFORE its scan clock starts (`ruleSetLoadTimeout`, 5 min, in
+ * agent/internal/heartbeat/handlers_security.go), then may trigger Defender
+ * (30 s) and send the result; the other 5 minutes cover that tail.
+ */
+export const SECURITY_SCAN_COMMAND_GRACE_MS = 10 * 60 * 1000;
+
+/**
+ * #10057 — a `security_scan`'s server timeout, derived from the budget the
+ * command carries. It used to be a flat 30 minutes, while a policy can give
+ * the agent up to 720 (`scanTimeoutMinutes`), so the reaper failed long scans
+ * the agent was still running. The payload's `timeoutMinutes` is the agent's
+ * deadline (services/securityScanPayload.ts writes the policy value, or the
+ * 720-minute ceiling when no policy governs the device). A payload with no
+ * budget — a command queued before that change — falls back to the same
+ * ceiling, the bound the sweep pump finalizes on.
+ */
+function securityScanTimeoutMs(payload?: Record<string, unknown> | null): number {
+  const [min, max] = SECURITY_SCAN_TIMEOUT_MINUTES_RANGE;
+  const raw = payload?.timeoutMinutes;
+  const minutes =
+    typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+      ? Math.min(max, Math.max(min, Math.ceil(raw)))
+      : max;
+  return minutes * 60 * 1000 + SECURITY_SCAN_COMMAND_GRACE_MS;
+}
+
+/**
  * Returns the server-side timeout for a command type in milliseconds.
  * For 'script' commands, reads payload.timeoutSeconds and adds a grace buffer
- * so the agent-side timeout fires first.
+ * so the agent-side timeout fires first, plus the restore-point checkpoint
+ * budget when the payload carries an enabled `restorePoint` block (#9162).
  */
 export function getCommandTimeoutMs(
   commandType: string,
@@ -217,17 +329,27 @@ export function getCommandTimeoutMs(
       typeof payload?.timeoutSeconds === 'number'
         ? payload.timeoutSeconds
         : DEFAULT_SCRIPT_TIMEOUT_S;
-    return timeoutSeconds * 1000 + SCRIPT_GRACE_BUFFER_MS;
+    const checkpointBudgetMs = hasEnabledRestorePointBlock(payload)
+      ? RESTORE_POINT_CHECKPOINT_BUDGET_MS
+      : 0;
+    return timeoutSeconds * 1000 + SCRIPT_GRACE_BUFFER_MS + checkpointBudgetMs;
   }
   if (
     commandType === CommandTypes.NETWORK_DIAGNOSTIC ||
     commandType === CommandTypes.NETWORK_DIAGNOSTIC_CANCEL
   )
     return NETWORK_DIAGNOSTIC_TIMEOUT_MS;
+  if (commandType === CommandTypes.SECURITY_SCAN) return securityScanTimeoutMs(payload);
+  if (BACKUP_VERIFY_COMMAND_TYPES.has(commandType)) {
+    return backupVerifyBudgetMsFromPayloadValue(payload?.timeBudgetSeconds);
+  }
   if (SHORT_TIMEOUT_TYPES.has(commandType)) return FIVE_MINUTES;
   if (MEDIUM_TIMEOUT_TYPES.has(commandType)) return THIRTY_MINUTES;
   if (RESTORE_TIMEOUT_TYPES.has(commandType)) return WHOLE_MACHINE_RESTORE_TIMEOUT_MS;
   if (commandType === CommandTypes.BACKUP_RUN) return BACKUP_JOB_ABSOLUTE_TIMEOUT_MS;
+  if (commandType === CommandTypes.CALLER_VERIFY) return CALLER_VERIFY_TIMEOUT_MS;
+  // #8928: showing a toast is quick; an unanswered notice is noise, not work.
+  if (commandType === CommandTypes.PAM_REQUEST_NOTIFY) return 2 * 60 * 1000;
   // Disk Cleanup v2: a native run's real budget is per-selection and lives on
   // the row; this is the ceiling that keeps the reaper from terminalising a
   // command whose run is still inside it.
@@ -237,6 +359,26 @@ export function getCommandTimeoutMs(
     console.warn(`[commandTimeouts] Unknown command type "${commandType}" using default ${DEFAULT_TIMEOUT_MS / 60000}min timeout`);
   }
   return DEFAULT_TIMEOUT_MS;
+}
+
+/**
+ * How long a command with NO `deliver_by` may wait undelivered (`pending`)
+ * before the stale reaper expires it — its legacy clock, `created_at` + this.
+ *
+ * For almost every type that is the execution timeout, as it always was. The
+ * exception is a type whose execution budget scales with its payload while its
+ * delivery window must not: `backup_verify` / `backup_test_restore` can carry
+ * up to 12 hours of execution budget, but they are `live` commands
+ * (commandOfflinePolicy.ts) that are delivered within one send or poll, or
+ * after a short file-index hydration deferral; a row still undelivered after
+ * the 2-hour base is not going to be.
+ */
+export function getCommandUndeliveredTimeoutMs(
+  commandType: string,
+  payload?: Record<string, unknown> | null,
+): number {
+  if (BACKUP_VERIFY_COMMAND_TYPES.has(commandType)) return BACKUP_VERIFY_BASE_BUDGET_MS;
+  return getCommandTimeoutMs(commandType, payload);
 }
 
 /**

@@ -1,7 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { createHmac } from 'crypto';
 import { automationRoutes, automationWebhookRoutes } from './automations';
+
+// W06 R1 (#5221, Decision 8): with Flows enabled (the default) POST /automations
+// answers 410. The legacy create suites below run with Flows off; the R1 suite
+// sets the flag itself.
+beforeEach(() => { vi.stubEnv('FLOWS_ENABLED', 'false'); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 // #7347: models withAuthDbAccessContext as a fresh transaction that COMMITS
 // when its callback resolves (or throws "commit failed" when `failNextCommit`).
@@ -25,9 +31,28 @@ const {
   scanProjectedAutomationRunsMock: vi.fn(),
 }));
 
+// Tool Catalog W06 (#5221) B1: the conversion summary on reads and the shadow
+// reset on edits come from the ledger leaf module.
+const { conversionSummariesForMock, resetShadowIfChangedMock } = vi.hoisted(() => ({
+  conversionSummariesForMock: vi.fn(async () => new Map()),
+  resetShadowIfChangedMock: vi.fn(async () => false),
+}));
+vi.mock('../services/flows/conversion/ledger', () => ({
+  conversionSummariesFor: conversionSummariesForMock,
+  resetShadowIfChanged: resetShadowIfChangedMock,
+}));
+
 vi.mock('../services/automationReadProjection', () => ({
   projectAutomationRunsToSites: projectAutomationRunsToSitesMock,
   scanProjectedAutomationRuns: scanProjectedAutomationRunsMock,
+}));
+
+// #13827: a config-policy run answers to a reader of its policy. The policy
+// read is the seam; the projection and serializers stay real.
+const readableConfigPolicyMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/configPolicyAutomationRuns', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/configPolicyAutomationRuns')>()),
+  readableConfigPolicy: readableConfigPolicyMock,
 }));
 
 vi.mock('../jobs/automationWorker', () => ({
@@ -43,6 +68,7 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/automationRuntime', () => ({
   AutomationValidationError: class AutomationValidationError extends Error {},
+  assertAutomationHasActiveTargetOrganization: vi.fn(async () => undefined),
   createAutomationRunRecord: vi.fn(async () => ({
     run: {
       id: 'run-1',
@@ -83,6 +109,16 @@ vi.mock('../services/automationReferenceAuthorization', () => ({
     }
   },
   resolveOwnedAutomationReferences: resolveOwnedAutomationReferencesMock,
+}));
+
+// #8598 — target-shape validation has its own unit suite
+// (services/automationTargetValidation.test.ts); here it is a seam the
+// create/update routes must call, defaulting to "valid".
+const { validateAutomationTargetConditionsMock } = vi.hoisted(() => ({
+  validateAutomationTargetConditionsMock: vi.fn(async (_input?: unknown): Promise<Record<string, unknown>> => ({ ok: true })),
+}));
+vi.mock('../services/automationTargetValidation', () => ({
+  validateAutomationTargetConditions: validateAutomationTargetConditionsMock,
 }));
 
 vi.mock('../db', () => ({
@@ -238,6 +274,9 @@ vi.mock('../middleware/auth', () => ({
     return next();
   }),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  // The write routes' requireMfa above admits the request; the shared
+  // software-deploy authority check reads the same claim.
+  hasSatisfiedMfa: vi.fn(() => true),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   withAuthDbAccessContext: vi.fn(async (_auth: any, fn: () => Promise<unknown>) => {
@@ -257,12 +296,37 @@ vi.mock('../middleware/auth', () => ({
   }),
 }));
 
+// #5221 B2 — no conversion unless a test says so; the webhook claim cases set one.
+vi.mock('../services/flows/conversion/claims', async () =>
+  (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
+import { claimOccurrence, currentConversionForAutomation } from '../services/flows/conversion/claims';
+// #5221 B6 — a switched Job's old URL forwards to its flow (the forwarder is unit-tested on its own).
+vi.mock('../services/flows/conversion/legacyWebhookForward', () => ({ forwardLegacyWebhook: vi.fn(async () => null) }));
+import { forwardLegacyWebhook } from '../services/flows/conversion/legacyWebhookForward';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { scripts as scriptsTable } from '../db/schema';
 import { resolveAutomationWebhookOwnerContext } from '../services/automationWebhookContext';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import { getRedis } from '../services/redis';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
+import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
 import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord } from '../services/automationRuntime';
+
+// Saving a script or command action needs the saver's scripts:execute and
+// reads every script it names (assertAutomationScriptAuthority). Fixtures that
+// save one as a detail of what they test grant the permission and answer the
+// script read with these.
+const SCRIPTS_EXECUTE = { resource: 'scripts', action: 'execute' };
+function holdingScriptsExecute(perms: Record<string, unknown> = {}) {
+  return { ...perms, permissions: [...((perms.permissions as unknown[] | undefined) ?? []), SCRIPTS_EXECUTE] };
+}
+function scriptLookupOnce(scriptIds: string[], orgId = 'org-123') {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+      limit: vi.fn().mockResolvedValue(scriptIds.map((id) => ({ id, orgId, isSystem: false }))),
+    }) }),
+  } as any);
+}
 
 describe('automations routes', () => {
   let app: Hono;
@@ -282,6 +346,7 @@ describe('automations routes', () => {
 	      unbounded: false,
 	    } as any);
 	    projectAutomationRunsToSitesMock.mockImplementation(async (runs: unknown[]) => runs);
+	    validateAutomationTargetConditionsMock.mockImplementation(async () => ({ ok: true }));
 	    scanProjectedAutomationRunsMock.mockResolvedValue({
 	      rows: [], total: 0, statusCounts: { completed: 0, failed: 0, partial: 0 },
 	    });
@@ -302,6 +367,8 @@ describe('automations routes', () => {
 	    });
 	    replaceAutomationResourceBindingsMock.mockReset().mockResolvedValue(undefined);
 	    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db as any));
+	    conversionSummariesForMock.mockReset().mockResolvedValue(new Map());
+	    resetShadowIfChangedMock.mockReset().mockResolvedValue(false);
 	    app = new Hono();
 	    app.route('/automations/webhooks', automationWebhookRoutes);
 	    app.route('/automations', automationRoutes);
@@ -405,6 +472,95 @@ describe('automations routes', () => {
     expect(db.select).toHaveBeenCalledTimes(2);
   });
 
+  describe('GET /automations jobCounts (Flows completion W01b #12435)', () => {
+    const selectPage = (rows: unknown[]) => ({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue(rows) }),
+          }),
+        }),
+      }),
+    }) as any;
+    const base = {
+      orgId: 'org-123',
+      retiredAt: null,
+      managedByMonitorId: null,
+      managedByAgentId: null,
+      convertedToFlowId: null,
+      trigger: { type: 'manual' },
+    };
+
+    it('GET /automations reports jobCounts.notMoved for standalone unswitched rows only', async () => {
+      // The SQL predicate cannot be checked against the mocked schema; the
+      // real-DB case in __tests__/integration/flowDraftRoutes.integration.test.ts
+      // covers it. Here: the count query's FILTER column surfaces as
+      // jobCounts.notMoved, with no extra query.
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 4, notMoved: 1 }]) }),
+        } as any)
+        .mockReturnValueOnce(selectPage([{ ...base, id: 'auto-1', name: 'One' }]));
+
+      const res = await app.request('/automations?limit=10&page=1', {
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.jobCounts).toEqual({ notMoved: 1 });
+      expect(body.pagination.total).toBe(4);
+      expect(db.select).toHaveBeenCalledTimes(2);
+    });
+
+    it("a site-limited caller's notMoved counts only rows within their sites", async () => {
+      mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+      const rows = [
+        { ...base, id: 'in-scope-plain', name: 'in-scope-plain', trigger: { type: 'event', filter: { eventType: 'x' } } },
+        { ...base, id: 'out-of-scope', name: 'out-of-scope' },
+        { ...base, id: 'monitor', name: 'monitor', managedByMonitorId: 'mon-1' },
+        { ...base, id: 'agent', name: 'agent', managedByAgentId: 'agent-1' },
+        { ...base, id: 'policy', name: 'policy', trigger: { type: 'event', filter: { _policyWorkflow: 'x' } } },
+        { ...base, id: 'switched', name: 'switched', retiredAt: new Date(), convertedToFlowId: '33333333-3333-4333-8333-333333333333' },
+        // No `filter` key at all: the SQL NULL trap; must still count.
+        { ...base, id: 'no-filter', name: 'no-filter', trigger: { type: 'manual' } },
+      ];
+      vi.mocked(db.select).mockReturnValueOnce(selectPage(rows));
+      vi.mocked(checkAutomationTargetsWithinSiteScope).mockImplementation(async (automation: any) => ({
+        ok: automation.name !== 'out-of-scope', outOfScopeDeviceIds: [], unbounded: false,
+      } as any));
+
+      const res = await app.request('/automations?limit=10&page=1', {
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.jobCounts).toEqual({ notMoved: 2 });
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('a partner caller with no reachable org gets jobCounts.notMoved 0', async () => {
+      mockState.auth = {
+        user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+        scope: 'partner',
+        partnerId: null,
+        orgId: null,
+        token: { sub: 'user-123' },
+        accessibleOrgIds: [],
+        canAccessOrg: () => false,
+      };
+      const res = await app.request('/automations?limit=10&page=1', {
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        data: [],
+        pagination: { page: 1, limit: 10, total: 0 },
+        jobCounts: { notMoved: 0 },
+      });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+  });
+
   // The web list renders the "Managed by AI agent" badge and its edit lock off
   // this field alone (#3824). `shapeAutomationForResponse` spreads the whole
   // row today, so the field rides along for free — this pins that, because
@@ -494,6 +650,63 @@ describe('automations routes', () => {
     expect(body.id).toBe('11111111-1111-4111-8111-111111111111');
     expect(body.recentRuns).toHaveLength(1);
     expect(body.statistics.totalRuns).toBe(3);
+  });
+
+  it('GET /automations/:id has conversion null', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: '11111111-1111-4111-8111-111111111111', name: 'Automation One', orgId: 'org-123', trigger: { type: 'manual' },
+            }]),
+          }),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ totalRuns: 0, completedRuns: 0, failedRuns: 0, partialRuns: 0 }]),
+        }),
+      } as any);
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toHaveProperty('conversion', null);
+    expect(conversionSummariesForMock).toHaveBeenCalledWith(['11111111-1111-4111-8111-111111111111']);
+  });
+
+  it('GET /automations carries each row\'s conversion (#5221)', async () => {
+    const conversion = { id: '22222222-2222-4222-8222-222222222222', state: 'shadow', flowId: '33333333-3333-4333-8333-333333333333' };
+    conversionSummariesForMock.mockResolvedValue(new Map([['a-1', conversion]]));
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 2 }]) }) } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockReturnValue({
+              limit: vi.fn().mockReturnValue({
+                offset: vi.fn().mockResolvedValue([
+                  { id: 'a-1', name: 'One', orgId: 'org-123', trigger: { type: 'manual' } },
+                  { id: 'a-2', name: 'Two', orgId: 'org-123', trigger: { type: 'manual' } },
+                ]),
+              }),
+            }),
+          }),
+        }),
+      } as any);
+    const res = await app.request('/automations', { method: 'GET', headers: { Authorization: 'Bearer valid-token' } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.map((r: any) => r.conversion)).toEqual([conversion, null]);
   });
 
   it('returns opaque not-found for an automation definition whose targets escape site scope', async () => {
@@ -644,6 +857,8 @@ describe('automations routes', () => {
   });
 
   it('should create an automation with trigger configuration', async () => {
+    mockState.permissions = holdingScriptsExecute();
+    scriptLookupOnce(['script-1']);
     vi.mocked(db.insert).mockReturnValue({
       values: vi.fn().mockReturnValue({
         returning: vi.fn().mockResolvedValue([{
@@ -677,18 +892,517 @@ describe('automations routes', () => {
     expect(body.trigger.type).toBe('manual');
   });
 
-  describe('script action elevation at the HTTP boundary', () => {
-    const id = '11111111-1111-4111-8111-111111111111';
-    const elevated = { type: 'run_script', scriptId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', runAs: 'elevated' };
-    const ordinary = { ...elevated, runAs: 'system' };
+  // #12310: W06 R1 refused new Jobs while Flows was on (410
+  // `automations_moved_to_flows`). A flow can only be drafted in AI chat, so
+  // that left a tenant without AI unable to create any automation. The refusal
+  // returns with the manual flow editor (#10336).
+  describe('Job creation while Flows is on (#12310)', () => {
+    const body = {
+      name: 'New Job', trigger: { type: 'manual' }, conditions: { type: 'all' },
+      actions: [{ type: 'run_script', scriptId: 'script-1' }], onFailure: 'stop',
+    };
+    const post = (payload: unknown = body) => app.request('/automations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+      body: JSON.stringify(payload),
+    });
+    const mockInsert = () => vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{
+          id: '11111111-1111-4111-8111-111111111111', name: 'New Job', orgId: 'org-123',
+          trigger: { type: 'manual' }, enabled: true,
+        }]),
+      }),
+    } as any);
 
-    function stored(actions: unknown[], orgId = 'org-123') {
-      const row = { id, orgId, name: 'Existing', trigger: { type: 'manual' }, actions };
+    it.each([['unset', undefined], ['true', 'true'], ['false', 'false']] as const)(
+      'POST /automations creates a Job (FLOWS_ENABLED %s)', async (_label, value) => {
+        if (value === undefined) vi.stubEnv('FLOWS_ENABLED', undefined as unknown as string);
+        else vi.stubEnv('FLOWS_ENABLED', value);
+        mockState.permissions = holdingScriptsExecute();
+        scriptLookupOnce(['script-1']);
+        mockInsert();
+        const res = await post();
+        expect(res.status).toBe(201);
+        expect((await res.json()).id).toBe('11111111-1111-4111-8111-111111111111');
+        expect(vi.mocked(db.insert)).toHaveBeenCalled();
+      },
+    );
+
+    it('an invalid body is refused by validation (400), not by a Flows redirect', async () => {
+      vi.stubEnv('FLOWS_ENABLED', 'true');
+      const res = await post({ name: '' });
+      expect(res.status).toBe(400);
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+    });
+  });
+
+  // An automation's install runs under its creator: the software deployment it
+  // creates carries the creator as requester. Saving an automation that
+  // installs software therefore needs the saving user's own devices:execute
+  // (and MFA), the rule configuration-policy automations already follow
+  // (services/configPolicyCodeAuthoring.ts), judged on what the save keeps.
+  describe('software install action needs the author\'s devices:execute', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const install = { type: 'deploy_software', catalogId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
+    const notify = { type: 'send_notification', notificationChannelId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' };
+    const withoutExecute = {
+      permissions: [{ resource: 'automations', action: 'write' }, { resource: 'devices', action: 'read' }],
+      partnerId: null, orgId: 'org-123', roleId: 'role-1', scope: 'organization',
+    };
+    const withExecute = {
+      ...withoutExecute,
+      permissions: [...withoutExecute.permissions, { resource: 'devices', action: 'execute' }],
+    };
+
+    function stored(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
           limit: vi.fn().mockResolvedValue([row]),
         }) }),
       } as any);
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    function create(actions: unknown[]) {
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id, name: 'New', orgId: 'org-123', trigger: { type: 'manual' }, enabled: true, actions }]),
+        }),
+      } as any);
+      return app.request('/automations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'New', trigger: { type: 'manual' }, actions }),
+      });
+    }
+
+    it('refuses a new install action from an author without devices:execute, before any write', async () => {
+      mockState.permissions = withoutExecute;
+      const res = await create([install]);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('saves the install action for an author who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      const res = await create([install]);
+      expect(res.status).toBe(201);
+      expect(db.transaction).toHaveBeenCalled();
+    });
+
+    it('saves an automation without an install action for an author without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      const res = await create([notify]);
+      expect(res.status).toBe(201);
+    });
+
+    it.each(['PUT', 'PATCH'])('%s refuses adding an install action without devices:execute', async (method) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions: [notify, install] }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses changing the catalog of an existing install action without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actions: [{ ...install, catalogId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }] }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it.each([
+      ['a rename', { name: 'Renamed' }],
+      ['new targets', { conditions: { deviceIds: ['ffffffff-ffff-4fff-8fff-ffffffffffff'] } }],
+      ['enabling it', { enabled: true }],
+      ['the same install action re-sent', { actions: [{ type: 'deploy_software', catalogId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }] }],
+    ])('refuses %s of an automation that installs software, without devices:execute', async (_label, body) => {
+      mockState.permissions = withoutExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('lets an edit that removes the install action through without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([install, notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions: [notify] }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('edits an automation that installs software for an editor who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    // The save is judged again on the actions stored when its UPDATE takes the
+    // row lock: another editor may have added an install action after this
+    // request read the row.
+    function storedNowAfterUpdate(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates, actions }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    it('refuses a save when an install action was added after it read the automation, without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('binds references from the actions stored when the save takes the row lock', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(200);
+      expect(resolveAutomationReferencesForOwnerMock).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.arrayContaining([expect.objectContaining({ type: 'deploy_software' })]),
+        expect.anything(),
+      );
+    });
+
+    it('adds an install action for an editor who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions: [notify, install] }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    // Turning an install automation off stops installs and starts none, so it
+    // needs automations:write only; any other change in the same save is
+    // still judged as an edit.
+    it.each(['PUT', 'PATCH'])('%s turns an automation that installs software off without devices:execute', async (method) => {
+      mockState.permissions = withoutExecute;
+      const set = stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }),
+      });
+      expect(res.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('turns an automation that installs software off for an editor who holds devices:execute', async () => {
+      mockState.permissions = withExecute;
+      const set = stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }),
+      });
+      expect(res.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('refuses turning it off together with another change, without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([install]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false, name: 'Renamed' }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SOFTWARE_DEPLOY_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('deletes an automation that installs software without devices:execute', async () => {
+      mockState.permissions = withoutExecute;
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions: [install] }]),
+          }) }),
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) }),
+        } as any);
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db));
+      vi.mocked(db.delete).mockReturnValue({
+        where: vi.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), {
+          returning: vi.fn().mockResolvedValue([{ id }]),
+        })),
+      } as any);
+      const res = await app.request(`/automations/${id}`, { method: 'DELETE' });
+      expect(res.status).toBe(200);
+      expect(vi.mocked(db.delete)).toHaveBeenCalled();
+    });
+  });
+
+  // A script or command action runs under the automation's creator, and an
+  // edit keeps the creator. Saving an automation whose kept actions run a
+  // script or a command therefore needs the saving user's own scripts:execute
+  // and access to every script named, the rule configuration-policy
+  // automations already follow (services/configPolicyCodeAuthoring.ts),
+  // judged on what the save keeps, with the software-install rule's shape.
+  describe('script and command actions need the author\'s scripts:execute', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const ownScriptId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const foreignScriptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const runScript = { type: 'run_script', scriptId: ownScriptId, runAs: 'system' };
+    const foreignScript = { type: 'run_script', scriptId: foreignScriptId, runAs: 'system' };
+    const command = { type: 'execute_command', command: 'whoami' };
+    const notify = { type: 'send_notification', notificationChannelId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' };
+    const scriptRows = [
+      { id: ownScriptId, orgId: 'org-123', isSystem: false },
+      { id: foreignScriptId, orgId: 'org-999', isSystem: false },
+    ];
+    const withoutExecute = {
+      permissions: [{ resource: 'automations', action: 'write' }, { resource: 'scripts', action: 'read' }],
+      partnerId: null, orgId: 'org-123', roleId: 'role-1', scope: 'organization',
+    };
+    const withExecute = {
+      ...withoutExecute,
+      permissions: [...withoutExecute.permissions, { resource: 'scripts', action: 'execute' }],
+    };
+
+    // The automation row for the route's own reads; the scripts the gate
+    // looks up, by the ids it asks for.
+    function selects(row: Record<string, unknown> | null) {
+      vi.mocked(db.select).mockImplementation((() => ({
+        from: vi.fn((table: unknown) => ({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue(
+              table === scriptsTable ? scriptRows : row ? [row] : [],
+            ),
+          }),
+        })),
+      })) as any);
+    }
+
+    function stored(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      selects(row);
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    // The actions stored when the save's UPDATE takes the row lock.
+    function storedNowAfterUpdate(actions: unknown[]) {
+      const row = { id, orgId: 'org-123', name: 'Existing', trigger: { type: 'manual' }, actions };
+      const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ ...row, ...updates, actions }]),
+      }) }));
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+      return set;
+    }
+
+    function create(actions: unknown[]) {
+      selects(null);
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id, name: 'New', orgId: 'org-123', trigger: { type: 'manual' }, enabled: true, actions }]),
+        }),
+      } as any);
+      return app.request('/automations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'New', trigger: { type: 'manual' }, actions }),
+      });
+    }
+
+    function edit(method: string, body: unknown) {
+      return app.request(`/automations/${id}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+    }
+
+    it.each([
+      ['a script', runScript],
+      ['a command', command],
+    ])('refuses creating an automation that runs %s without scripts:execute, before any write', async (_label, action) => {
+      mockState.permissions = withoutExecute;
+      const res = await create([action]);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a script', runScript],
+      ['a command', command],
+    ])('creates an automation that runs %s for an author who holds scripts:execute', async (_label, action) => {
+      mockState.permissions = withExecute;
+      const res = await create([action]);
+      expect(res.status).toBe(201);
+      expect(db.transaction).toHaveBeenCalled();
+    });
+
+    it('refuses creating an automation that names a script outside the author\'s access', async () => {
+      mockState.permissions = withExecute;
+      const res = await create([foreignScript]);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('creates an automation that runs neither for an author without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      const res = await create([notify]);
+      expect(res.status).toBe(201);
+    });
+
+    it.each([
+      ['PUT', 'a script', runScript],
+      ['PATCH', 'a script', runScript],
+      ['PUT', 'a command', command],
+      ['PATCH', 'a command', command],
+    ])('%s refuses adding %s action without scripts:execute', async (method, _label, action) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      const res = await edit(method, { actions: [notify, action] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses rewriting the command of an existing command action without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([command]);
+      const res = await edit('PUT', { actions: [{ ...command, command: 'net user' }] });
+      expect(res.status).toBe(403);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a rename', { name: 'Renamed' }],
+      ['new targets', { conditions: { deviceIds: ['ffffffff-ffff-4fff-8fff-ffffffffffff'] } }],
+      ['enabling it', { enabled: true }],
+    ])('refuses %s of an automation that runs a command, without scripts:execute', async (_label, body) => {
+      mockState.permissions = withoutExecute;
+      stored([command]);
+      const res = await edit('PATCH', body);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each(['PUT', 'PATCH'])('%s turns an automation that runs a script off without scripts:execute', async (method) => {
+      mockState.permissions = withoutExecute;
+      const set = stored([runScript, command]);
+      const res = await edit(method, { enabled: false });
+      expect(res.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('refuses turning it off together with another change, without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([runScript]);
+      const res = await edit('PATCH', { enabled: false, name: 'Renamed' });
+      expect(res.status).toBe(403);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('lets an edit that removes the script and command actions through without scripts:execute', async () => {
+      mockState.permissions = withoutExecute;
+      stored([runScript, command, notify]);
+      const res = await edit('PUT', { actions: [notify] });
+      expect(res.status).toBe(200);
+    });
+
+    it.each([
+      ['a rename', { name: 'Renamed' }],
+      ['a new command', { actions: [{ ...command, command: 'hostname' }] }],
+    ])('edits an automation that runs a script for an editor who holds scripts:execute (%s)', async (_label, body) => {
+      mockState.permissions = withExecute;
+      stored([runScript]);
+      const res = await edit('PATCH', body);
+      expect(res.status).toBe(200);
+    });
+
+    it('refuses swapping in a script outside the editor\'s access', async () => {
+      mockState.permissions = withExecute;
+      stored([runScript]);
+      const res = await edit('PUT', { actions: [foreignScript] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a script', runScript],
+      ['a command', command],
+    ])('refuses a save when %s action was added after it read the automation, without scripts:execute', async (_label, action) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, action]);
+      const res = await edit('PATCH', { name: 'Renamed' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPTS_EXECUTE_REQUIRED' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('refuses a save when a script outside the editor\'s access was added after it read the automation', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, foreignScript]);
+      const res = await edit('PATCH', { name: 'Renamed' });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SCRIPT_NOT_ACCESSIBLE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('saves when a script action was added after it read the automation, for an editor who holds scripts:execute', async () => {
+      mockState.permissions = withExecute;
+      stored([notify]);
+      storedNowAfterUpdate([notify, runScript]);
+      const res = await edit('PATCH', { name: 'Renamed' });
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('script action elevation at the HTTP boundary', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const elevated = { type: 'run_script', scriptId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', runAs: 'elevated' };
+    const ordinary = { ...elevated, runAs: 'system' };
+
+    // The editors here may run scripts; elevation is what is under test.
+    beforeEach(() => { mockState.permissions = holdingScriptsExecute(); });
+
+    function stored(actions: unknown[], orgId = 'org-123') {
+      const row = { id, orgId, name: 'Existing', trigger: { type: 'manual' }, actions };
+      const scriptRow = { id: elevated.scriptId, orgId: 'org-123', isSystem: false };
+      vi.mocked(db.select).mockImplementation((() => ({
+        from: vi.fn((table: unknown) => ({ where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(table === scriptsTable ? [scriptRow] : [row]),
+        }) })),
+      })) as any);
       const set = vi.fn((updates) => ({ where: vi.fn().mockReturnValue({
         returning: vi.fn().mockResolvedValue([{ ...row, ...updates }]),
       }) }));
@@ -778,6 +1492,8 @@ describe('automations routes', () => {
   });
 
   it('rejects a foreign standalone reference before storing the automation or bindings', async () => {
+    mockState.permissions = holdingScriptsExecute();
+    scriptLookupOnce(['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     const insertSpy = vi.fn();
     const tx = { insert: insertSpy };
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
@@ -823,6 +1539,7 @@ describe('automations routes', () => {
   });
 
   it('encrypts and redacts webhook automation trigger secrets on create', async () => {
+    mockState.permissions = holdingScriptsExecute();
     vi.mocked(db.insert).mockReturnValueOnce({
       values: vi.fn((values: any) => ({
         returning: vi.fn(() => Promise.resolve([{
@@ -898,6 +1615,34 @@ describe('automations routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.enabled).toBe(false);
+  });
+
+  it('editing the automation resets shadow counters', async () => {
+    const before = {
+      id: '11111111-1111-4111-8111-111111111111', name: 'Automation One', orgId: 'org-123', partnerId: null, enabled: true,
+      trigger: { type: 'manual' }, conditions: null, actions: [], onFailure: 'stop', notificationTargets: null,
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([before]) }) }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...before, onFailure: 'continue' }]) }),
+      }),
+    } as any);
+
+    const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+      body: JSON.stringify({ onFailure: 'continue' }),
+    });
+    expect(res.status).toBe(200);
+    // Inside the update transaction, with the pre-edit row: the ledger compares its source digest with the stored row's.
+    expect(resetShadowIfChangedMock).toHaveBeenCalledTimes(1);
+    expect(resetShadowIfChangedMock).toHaveBeenCalledWith(db, {
+      automationId: '11111111-1111-4111-8111-111111111111',
+      previous: expect.objectContaining({ trigger: { type: 'manual' }, onFailure: 'stop' }),
+    });
   });
 
   it.each(['PATCH', 'PUT'])('%s rejects even an enabled toggle on a managed automation', async (method) => {
@@ -1064,6 +1809,16 @@ describe('automations routes', () => {
     expect(vi.mocked(db.update)).toHaveBeenCalled();
   });
 
+  /** DELETE runs in one transaction; the row delete returns the deleted id (#10685). */
+  function mockDeleteTransaction() {
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db));
+    vi.mocked(db.delete).mockReturnValue({
+      where: vi.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), {
+        returning: vi.fn().mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111' }]),
+      })),
+    } as any);
+  }
+
   it('should delete an automation', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce({
@@ -1082,9 +1837,7 @@ describe('automations routes', () => {
           where: vi.fn().mockResolvedValue([{ count: 0 }])
         })
       } as any);
-    vi.mocked(db.delete).mockReturnValue({
-      where: vi.fn().mockResolvedValue(undefined)
-    } as any);
+    mockDeleteTransaction();
 
     const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
       method: 'DELETE',
@@ -1156,9 +1909,7 @@ describe('automations routes', () => {
     // stayed refused the row would be unremovable by any product path and
     // every disable+recreate cycle would strand another one.
     mockManagedDeleteSelects('33333333-3333-4333-8333-333333333333', [{ disabledAt: new Date() }]);
-    vi.mocked(db.delete).mockReturnValue({
-      where: vi.fn().mockResolvedValue(undefined),
-    } as any);
+    mockDeleteTransaction();
 
     const res = await app.request('/automations/11111111-1111-4111-8111-111111111111', {
       method: 'DELETE',
@@ -1248,6 +1999,25 @@ describe('automations routes', () => {
       expect(seen.committedAtEnqueue, 'execute-run was enqueued before the run committed').toBe(true);
       expect(seen.openAtEnqueue).toBe(0);
       expect(vi.mocked(enqueueAutomationRun)).toHaveBeenCalledWith('run-1', ['device-1', 'device-2']);
+    });
+
+    it.each(['trigger', 'run'])('POST /:id/%s for a tenant that is not active answers 409 TENANT_INACTIVE and enqueues nothing', async (path) => {
+      mockAutomationRow();
+      vi.mocked(createAutomationRunRecord).mockRejectedValueOnce(new AutomationTenantInactiveError('owner_inactive'));
+
+      const res = await app.request(`/automations/11111111-1111-4111-8111-111111111111/${path}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(vi.mocked(enqueueAutomationRun)).not.toHaveBeenCalled();
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'automation.trigger',
+        result: 'denied',
+        details: expect.objectContaining({ reason: 'owner_inactive' }),
+      }));
     });
 
     it('a run transaction that rolls back enqueues nothing', async () => {
@@ -1348,7 +2118,8 @@ describe('automations routes', () => {
   // ============================================
 
   it('rejects create from a site-restricted caller when target set is unbounded (all-org)', async () => {
-    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    mockState.permissions = holdingScriptsExecute({ allowedSiteIds: ['site-allowed'] });
+    scriptLookupOnce(['script-1']);
     vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValue({
       ok: false,
       outOfScopeDeviceIds: [],
@@ -1378,7 +2149,8 @@ describe('automations routes', () => {
   });
 
   it('allows create from a site-restricted caller when targets are within an allowed site', async () => {
-    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    mockState.permissions = holdingScriptsExecute({ allowedSiteIds: ['site-allowed'] });
+    scriptLookupOnce(['script-1']);
     vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValue({
       ok: true,
       outOfScopeDeviceIds: [],
@@ -1534,7 +2306,227 @@ describe('automations routes', () => {
     const body = await res.json();
     expect(body.accepted).toBe(true);
 	    expect(body.run.id).toBe('run-1');
+    // #5221 B2: a row with no conversion takes today's path — no claim hook.
+    expect(vi.mocked(createAutomationRunRecord).mock.calls.at(-1)![0]).not.toHaveProperty('onCreated');
+    // #5221 B6: and never consults the forwarder.
+    expect(forwardLegacyWebhook).not.toHaveBeenCalled();
 	  });
+
+  describe('a switched row is frozen (#5221 B7, Decision 9)', () => {
+    const AUTO = '11111111-1111-4111-8111-111111111111';
+    const FLOW = '33333333-3333-4333-8333-333333333333';
+    function switchedRow(over: Record<string, unknown> = {}) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: AUTO, name: 'Converted Job', orgId: 'org-123', partnerId: null, enabled: false,
+              retiredAt: new Date(), retiredReason: 'converted_to_flow', convertedToFlowId: FLOW,
+              managedByAgentId: null, managedByMonitorId: null,
+              trigger: { type: 'manual' }, actions: [{ type: 'execute_command', command: 'echo ok' }],
+              ...over,
+            }]),
+          }),
+        }),
+      } as any);
+    }
+    const call = (method: string, path: string, body?: unknown) => app.request(`/automations/${AUTO}${path}`, {
+      method,
+      headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+
+    it.each([
+      ['PUT', '', { name: 'renamed' }],
+      ['PATCH', '', { enabled: true }],
+      ['DELETE', '', undefined],
+      ['POST', '/trigger', undefined],
+      ['POST', '/run', undefined],
+    ] as const)('PUT, DELETE and trigger on a switched row are 409 with flowId (%s %s)', async (method, path, body) => {
+      switchedRow();
+      const res = await call(method, path, body);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'automation_converted', flowId: FLOW });
+      expect(vi.mocked(db.update)).not.toHaveBeenCalled();
+      expect(vi.mocked(db.delete)).not.toHaveBeenCalled();
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+      expect(enqueueAutomationRun).not.toHaveBeenCalled();
+    });
+
+    it('a reverted row (no convertedToFlowId) is not frozen', async () => {
+      mockState.permissions = holdingScriptsExecute();
+      switchedRow({ convertedToFlowId: null, retiredAt: null, retiredReason: null, enabled: true });
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: AUTO, name: 'renamed', orgId: 'org-123' }]) }),
+        }),
+      } as any);
+      const res = await call('PUT', '', { name: 'renamed' });
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('a switched row forwards to its flow (#5221 B6)', () => {
+    const AUTO = '11111111-1111-4111-8111-111111111111';
+    function convertedRow(over: Record<string, unknown> = {}) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: AUTO, name: 'Webhook Automation', orgId: 'org-123', partnerId: null, enabled: false,
+              retiredReason: 'converted_to_flow', convertedToFlowId: '33333333-3333-4333-8333-333333333333',
+              trigger: { type: 'webhook', secret: 'secret-123' }, actions: [{ type: 'execute_command', command: 'echo ok' }],
+              ...over,
+            }]),
+          }),
+        }),
+      } as any);
+    }
+    const send = (headers: Record<string, string> = {}) => app.request(`/automations/webhooks/${AUTO}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: '{"ping":true}',
+    });
+
+    beforeEach(() => {
+      vi.mocked(forwardLegacyWebhook).mockReset().mockResolvedValue(null);
+    });
+
+    it("answers with the forwarder's response before any legacy verification or Redis write", async () => {
+      convertedRow();
+      const redis = { set: vi.fn(async () => 'OK') };
+      vi.mocked(getRedis).mockReturnValue(redis as any);
+      vi.mocked(forwardLegacyWebhook).mockImplementationOnce(async (c: any) => c.json({ status: 'accepted', runId: 'fr-1', deliveryId: 'd-1' }, 202));
+      const res = await send({ 'x-webhook-secret': 'secret-123' });
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ status: 'accepted', runId: 'fr-1', deliveryId: 'd-1' });
+      expect(vi.mocked(forwardLegacyWebhook).mock.calls[0]![1]).toBe(AUTO);
+      expect(redis.set).not.toHaveBeenCalled();
+      expect(resolveAutomationWebhookOwnerContext).not.toHaveBeenCalled();
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+      expect(withDbAccessContext).not.toHaveBeenCalled();
+    });
+
+    it('a row the forwarder does not take (no switched generation) continues on legacy unchanged', async () => {
+      convertedRow();
+      const res = await send();
+      expect(forwardLegacyWebhook).toHaveBeenCalledTimes(1);
+      // Still the disabled row legacy has always refused, with the generic refusal.
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Unauthorized' });
+    });
+  });
+
+  describe('occurrence claims on a converted row (#5221 B2)', () => {
+    const AUTO = '11111111-1111-4111-8111-111111111111';
+    const CONV = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    function signedRequest(eventId: string) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: AUTO, name: 'Webhook Automation', orgId: 'org-123', partnerId: null, enabled: true,
+              trigger: { type: 'webhook', secret: 'secret-123' }, actions: [{ type: 'execute_command', command: 'echo ok' }],
+            }]),
+          }),
+        }),
+      } as any);
+      // A distinct body per case: the Redis replay guard would refuse a repeat signature.
+      const rawBody = JSON.stringify({ ping: eventId });
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signature = `sha256=${createHmac('sha256', 'secret-123').update(`${timestamp}.${rawBody}`).digest('hex')}`;
+      return {
+        timestamp,
+        send: () => app.request(`/automations/webhooks/${AUTO}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-breeze-timestamp': timestamp, 'x-breeze-signature': signature, 'x-breeze-event-id': eventId },
+          body: rawBody,
+        }),
+      };
+    }
+    function runRecordCallingHook() {
+      vi.mocked(createAutomationRunRecord).mockImplementationOnce(async (options: any) => {
+        const run = { id: 'run-1', status: 'running', devicesTargeted: 0, startedAt: new Date() };
+        if (options.onCreated) await options.onCreated({ tx: true }, run);
+        return { run, targetDeviceIds: [], reused: false } as any;
+      });
+    }
+
+    beforeEach(() => {
+      vi.mocked(currentConversionForAutomation).mockReset().mockResolvedValue({ id: CONV, state: 'shadow', switchAt: null });
+      vi.mocked(claimOccurrence).mockReset().mockResolvedValue({ ok: true });
+    });
+
+    it('claims both delivery aliases in the run transaction', async () => {
+      runRecordCallingHook();
+      const req = signedRequest('dlv-1');
+      const res = await req.send();
+      expect(res.status).toBe(202);
+      expect(currentConversionForAutomation).toHaveBeenCalledWith(expect.anything(), AUTO);
+      const [tx, claim] = vi.mocked(claimOccurrence).mock.calls[0]!;
+      expect(tx).toEqual({ tx: true });
+      expect(claim).toMatchObject({
+        automationId: AUTO, owner: { orgId: 'org-123', partnerId: null }, engine: 'legacy',
+        conversionId: CONV, legacyRunId: 'run-1', occurrenceAt: new Date(Number(req.timestamp) * 1000),
+      });
+      expect(claim.keys).toHaveLength(2);
+      expect(claim.keys[0]).toMatch(/^webhook:sig:[0-9a-f]{64}$/);
+      expect(claim.keys[1]).toBe('webhook:dlv:dlv-1');
+    });
+
+    it('a delivery the other engine already admitted is a 409 duplicate and enqueues nothing', async () => {
+      runRecordCallingHook();
+      vi.mocked(claimOccurrence).mockResolvedValue({ ok: false, existing: { engine: 'flow', legacyRunId: null, flowRunId: 'f' } });
+      vi.mocked(enqueueAutomationRun).mockClear();
+      const res = await signedRequest('dlv-2').send();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Duplicate webhook delivery' });
+      expect(enqueueAutomationRun).not.toHaveBeenCalled();
+    });
+
+    // #10685 review — a switch or revert committing mid-request never 404s the delivery on both engines.
+    function rowsInTurn(...rows: Array<Record<string, unknown>>) {
+      let n = 0;
+      vi.mocked(db.select).mockImplementation(() => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockImplementation(async () => [rows[Math.min(n++, rows.length - 1)]]),
+          }),
+        }),
+      }) as any);
+    }
+    const LIVE = {
+      id: AUTO, name: 'Webhook Automation', orgId: 'org-123', partnerId: null, enabled: true, convertedToFlowId: null,
+      trigger: { type: 'webhook', secret: 'secret-123' }, actions: [{ type: 'execute_command', command: 'echo ok' }],
+    };
+    const SWITCHED = { ...LIVE, enabled: false, retiredReason: 'converted_to_flow', convertedToFlowId: '33333333-3333-4333-8333-333333333333' };
+
+    it('a switch committed between the lookup and the write phase forwards the delivery to the flow', async () => {
+      const req = signedRequest('dlv-race-switch');
+      rowsInTurn(LIVE, SWITCHED);
+      vi.mocked(forwardLegacyWebhook).mockReset().mockImplementationOnce(async (c: any) => c.json({ status: 'accepted', runId: 'fr-9' }, 202));
+      const res = await req.send();
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ status: 'accepted', runId: 'fr-9' });
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+    });
+
+    it('a revert committed between the lookup and the forward continues on legacy with the re-read row', async () => {
+      const req = signedRequest('dlv-race-revert');
+      rowsInTurn(SWITCHED, LIVE, LIVE);
+      vi.mocked(forwardLegacyWebhook).mockReset().mockResolvedValue(null);
+      runRecordCallingHook();
+      const res = await req.send();
+      expect(forwardLegacyWebhook).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(202);
+      expect(createAutomationRunRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it('a delivery id the flow side cannot carry is left out of the claim', async () => {
+      runRecordCallingHook();
+      await signedRequest('has spaces/and slashes').send();
+      expect(vi.mocked(claimOccurrence).mock.calls[0]![1].keys).toEqual([expect.stringMatching(/^webhook:sig:/)]);
+    });
+  });
 
 	  it('rejects automation webhook when signed body is modified', async () => {
 	    vi.mocked(db.select).mockReturnValue({
@@ -1595,9 +2587,7 @@ describe('automations routes', () => {
 	    });
 
 	    expect(res.status).toBe(401);
-	    await expect(res.json()).resolves.toMatchObject({
-	      error: 'Missing webhook signature',
-	    });
+	    await expect(res.json()).resolves.toEqual({ error: 'Unauthorized' });
 	  });
 
 	  it('rejects stale signed automation webhooks', async () => {
@@ -1698,15 +2688,96 @@ describe('automations routes', () => {
 	    expect((await requestWith('event-foreign-resend')).status).toBe(409);
 	  });
 
-	  it('returns 404 without querying the database for a malformed webhook automation id', async () => {
+  describe('every refusal before the signature verifies is the same 401', () => {
+    const AUTO = '11111111-1111-4111-8111-111111111111';
+    // The same body flow ingest answers, which this URL reaches for a switched Job.
+    const GENERIC = { error: 'Unauthorized' };
+    function rowIs(row: Record<string, unknown> | null) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue(row ? [{
+              id: AUTO, name: 'Webhook Automation', orgId: 'org-123', enabled: true,
+              trigger: { type: 'webhook', secret: 'secret-123' },
+              actions: [{ type: 'execute_command', command: 'echo ok' }],
+              ...row,
+            }] : []),
+          }),
+        }),
+      } as any);
+    }
+    function signed(rawBody: string, secret = 'secret-123', at = Date.now()) {
+      const timestamp = String(Math.floor(at / 1000));
+      const signature = `sha256=${createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')}`;
+      return { 'x-breeze-timestamp': timestamp, 'x-breeze-signature': signature };
+    }
+    const post = (path: string, headers: Record<string, string>, body = '{"ping":true}') =>
+      app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body });
+
+    beforeEach(() => {
+      delete process.env.AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET;
+    });
+
+    const cases: Array<[string, () => Promise<Response>]> = [
+      ['a malformed id', async () => post('/automations/webhooks/not-a-uuid', signed('{"ping":true}'))],
+      ['an unknown id', async () => { rowIs(null); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['a disabled automation', async () => { rowIs({ enabled: false }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['an unreadable trigger', async () => { rowIs({ trigger: { type: 'webhook', secret: 'enc:v3:not-a-ciphertext' } }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['a trigger that is not a webhook', async () => { rowIs({ trigger: { type: 'manual' } }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['no configured secret', async () => { rowIs({ trigger: { type: 'webhook' } }); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}')); }],
+      ['a bad body under a signature for another body', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}'), '{not json'); }],
+      ['a bad signature', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}', 'wrong-secret')); }],
+      ['a missing signature', async () => { rowIs({}); const { 'x-breeze-timestamp': ts } = signed('{}'); return post(`/automations/webhooks/${AUTO}`, { 'x-breeze-timestamp': ts }); }],
+      ['a malformed timestamp', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, { ...signed('{"ping":true}'), 'x-breeze-timestamp': 'soon' }); }],
+      ['a stale timestamp', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, signed('{"ping":true}', 'secret-123', Date.now() - 10 * 60 * 1000)); }],
+      ['no verification at all', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, {}); }],
+      ['a plain header secret while that path is off', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}`, { 'x-automation-secret': 'secret-123' }); }],
+      ['a query-string secret', async () => { rowIs({}); return post(`/automations/webhooks/${AUTO}?secret=secret-123`, {}); }],
+    ];
+
+    it.each(cases)('%s answers the generic 401', async (_label, send) => {
+      const res = await send();
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual(GENERIC);
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+    });
+
+    it('every refusal answers with the same headers, including Cache-Control: no-store', async () => {
+      const seen: Array<[string, string]> = [];
+      for (const [label, send] of cases) {
+        const res = await send();
+        expect(res.status).toBe(401);
+        seen.push([label, JSON.stringify([...res.headers.entries()].sort())]);
+      }
+      const first = seen[0]![1];
+      expect(JSON.parse(first)).toContainEqual(['cache-control', 'no-store']);
+      expect(seen.filter(([, headers]) => headers !== first)).toEqual([]);
+    });
+
+    it('a correctly signed delivery is still accepted', async () => {
+      rowIs({});
+      const body = '{"ping":"generic-401-honest"}';
+      const res = await post(`/automations/webhooks/${AUTO}`, { ...signed(body), 'x-breeze-event-id': 'generic-401-honest' }, body);
+      expect(res.status).toBe(202);
+    });
+
+    it('a correctly signed delivery whose body is not JSON keeps its own 400', async () => {
+      rowIs({});
+      const res = await post(`/automations/webhooks/${AUTO}`, { ...signed('{not json'), 'x-breeze-event-id': 'generic-401-badjson' }, '{not json');
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid JSON payload' });
+    });
+  });
+
+	  it('refuses a malformed webhook automation id without querying the database', async () => {
 	    const res = await app.request('/automations/webhooks/not-a-uuid', {
 	      method: 'POST',
 	      headers: { 'Content-Type': 'application/json' },
 	      body: JSON.stringify({ ping: true })
 	    });
 
-	    expect(res.status).toBe(404);
-	    expect(await res.json()).toEqual({ error: 'Automation not found' });
+	    expect(res.status).toBe(401);
+	    expect(await res.json()).toEqual({ error: 'Unauthorized' });
 	    expect(db.select).not.toHaveBeenCalled();
 	  });
 
@@ -1733,7 +2804,7 @@ describe('automations routes', () => {
 	      body: JSON.stringify({ ping: true })
 	    });
 
-	    expect(res.status).toBe(403);
+	    expect(res.status).toBe(401);
 	  });
 
 	  it('stores signed automation webhook replay nonces in Redis when available', async () => {
@@ -1922,31 +2993,36 @@ describe('automations routes', () => {
   // F3 (IDOR): config-policy run cross-tenant access
   // ============================================
 
-  it('returns 404 for a config-policy run whose org the caller cannot access', async () => {
-    // First select: the run (automationId null, configPolicyId set).
-    vi.mocked(db.select)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-              automationId: null,
-              configPolicyId: 'policy-1',
-              configItemName: 'Patch Policy',
-              status: 'running',
-              logs: [],
-            }])
-          })
-        })
-      } as any)
-      // Second select: the config policy resolving to org-OTHER (not accessible).
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ orgId: 'org-OTHER' }])
-          })
-        })
-      } as any);
+  function configPolicyRunSelectOnce() {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            automationId: null,
+            configPolicyId: 'policy-1',
+            configItemName: 'Patch Policy',
+            configItemKey: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            triggeredBy: 'schedule:slot',
+            status: 'skipped',
+            skipReason: 'no_target_devices',
+            devicesNotAdmitted: null,
+            devicesTargeted: 0,
+            devicesSucceeded: 0,
+            devicesFailed: 0,
+            devicesCancelled: 0,
+            targetDeviceIds: null,
+            triggerContext: { secret: 'trigger-context' },
+            logs: [{ level: 'warning', message: 'Skipped: the policy\'s assignments resolve to no devices' }],
+          }]),
+        }),
+      }),
+    } as any);
+  }
+
+  it('a config-policy run is 404 for a caller who cannot read its policy', async () => {
+    configPolicyRunSelectOnce();
+    readableConfigPolicyMock.mockResolvedValueOnce(null);
 
     const res = await app.request('/automations/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
       method: 'GET',
@@ -1959,50 +3035,45 @@ describe('automations routes', () => {
     // Must not leak any of the config-policy run details.
     expect(JSON.stringify(body)).not.toContain('policy-1');
     expect(JSON.stringify(body)).not.toContain('Patch Policy');
+    expect(readableConfigPolicyMock).toHaveBeenCalledWith('policy-1', expect.objectContaining({ orgId: 'org-123' }));
   });
 
-  it('returns 200 for a config-policy run whose org the caller can access', async () => {
-    vi.mocked(db.select)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-              automationId: null,
-              configPolicyId: 'policy-1',
-              configItemName: 'Patch Policy',
-              status: 'running',
-              logs: [],
-            }])
-          })
-        })
-      } as any)
-      .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ orgId: 'org-123' }])
-          })
-        })
-      } as any)
-      // Third select: per-device results (#2023).
-      .mockReturnValueOnce(deviceResultsSelectMock([]))
-      // Fourth select: the run's script executions (#3162).
-      .mockReturnValueOnce(scriptExecutionsSelectMock([]))
-      .mockReturnValueOnce(commandResultsSelectMock([]));
+  for (const [label, owner] of [
+    ['org-owned', { id: 'policy-1', orgId: 'org-123', partnerId: null }],
+    ['partner-owned', { id: 'policy-1', orgId: null, partnerId: 'partner-123' }],
+  ] as const) {
+    it(`a config-policy run is readable by a reader of its policy (${label})`, async () => {
+      configPolicyRunSelectOnce();
+      readableConfigPolicyMock.mockResolvedValueOnce(owner);
+      vi.mocked(db.select)
+        // Per-device results (#2023), script executions (#3162), command results (#3188).
+        .mockReturnValueOnce(deviceResultsSelectMock([]))
+        .mockReturnValueOnce(scriptExecutionsSelectMock([]))
+        .mockReturnValueOnce(commandResultsSelectMock([]));
 
-    const res = await app.request('/automations/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
-      method: 'GET',
-      headers: { Authorization: 'Bearer valid-token' }
+      const res = await app.request('/automations/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer valid-token' }
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        configPolicyId: 'policy-1',
+        configItemName: 'Patch Policy',
+        itemName: 'Patch Policy',
+        itemKey: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        status: 'skipped',
+        skipReason: 'no_target_devices',
+        automation: null,
+        deviceResults: [],
+        logs: ["[warning] Skipped: the policy's assignments resolve to no devices"],
+      });
+      // The trigger context is withheld from the run view.
+      expect(body.triggerContext).toBeUndefined();
     });
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.id).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-    expect(body.configPolicyId).toBe('policy-1');
-    expect(body.configItemName).toBe('Patch Policy');
-    expect(body.automation).toBeNull();
-    expect(body.deviceResults).toEqual([]);
-  });
+  }
 
   it('returns 404 for an automation-backed run whose org the caller cannot access', async () => {
     // First select: the run (automationId set).
@@ -2501,6 +3572,85 @@ describe('automations routes', () => {
     );
   });
 
+  it('refuses a verified webhook with 403 and an audit trace when no target organization is active', async () => {
+    mockAutomationReads([WEBHOOK_ROW]);
+    vi.mocked(createAutomationRunRecord).mockRejectedValueOnce(
+      new AutomationTenantInactiveError('no_active_target_organization'),
+    );
+
+    const res = await signedWebhookRequest('event-no-active-target-1');
+
+    expect(res.status).toBe(403);
+    expect(enqueueAutomationRun).not.toHaveBeenCalled();
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: 'automation.trigger.webhook',
+        result: 'denied',
+        details: expect.objectContaining({ reason: 'no_active_target_organization' }),
+      }),
+    );
+  });
+
+  const PARTNER_ID = '22222222-2222-4222-8222-222222222222';
+  const PARTNER_WEBHOOK_ROW = { ...WEBHOOK_ROW, orgId: null, partnerId: PARTNER_ID };
+
+  it('the denied entry of a partner-wide automation whose partner is not active carries that partner', async () => {
+    mockAutomationReads([PARTNER_WEBHOOK_ROW]);
+    vi.mocked(resolveAutomationWebhookOwnerContext).mockResolvedValueOnce(null);
+
+    const res = await signedWebhookRequest('event-partner-inactive-1');
+
+    expect(res.status).toBe(403);
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), {
+      orgId: null,
+      partnerId: PARTNER_ID,
+      action: 'automation.trigger.webhook',
+      resourceType: 'automation',
+      resourceId: PARTNER_WEBHOOK_ROW.id,
+      resourceName: PARTNER_WEBHOOK_ROW.name,
+      actorType: 'system',
+      details: { triggeredBy: 'webhook', reason: 'owner_inactive' },
+      result: 'denied',
+    });
+  });
+
+  it('the denied entry of a partner-wide automation with no active target organization carries its partner', async () => {
+    mockAutomationReads([PARTNER_WEBHOOK_ROW]);
+    vi.mocked(createAutomationRunRecord).mockRejectedValueOnce(
+      new AutomationTenantInactiveError('no_active_target_organization'),
+    );
+
+    const res = await signedWebhookRequest('event-partner-no-target-1');
+
+    expect(res.status).toBe(403);
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.anything(), {
+      orgId: null,
+      partnerId: PARTNER_ID,
+      action: 'automation.trigger.webhook',
+      resourceType: 'automation',
+      resourceId: PARTNER_WEBHOOK_ROW.id,
+      resourceName: PARTNER_WEBHOOK_ROW.name,
+      actorType: 'system',
+      details: { triggeredBy: 'webhook', reason: 'no_active_target_organization' },
+      result: 'denied',
+    });
+  });
+
+  it('the denied entry of an organization-owned automation names its organization and no partner', async () => {
+    mockAutomationReads([WEBHOOK_ROW]);
+    vi.mocked(resolveAutomationWebhookOwnerContext).mockResolvedValueOnce(null);
+
+    await signedWebhookRequest('event-org-inactive-attr-1');
+
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    const entry = vi.mocked(writeAuditEvent).mock.calls[0]![1];
+    expect(entry).toMatchObject({ orgId: 'org-123', result: 'denied' });
+    expect(entry).not.toHaveProperty('partnerId');
+  });
+
   it('does not resolve the owner for a caller whose signature fails (#7363)', async () => {
     mockAutomationReads([{ ...WEBHOOK_ROW, trigger: { type: 'webhook', secret: 'other-secret' } }]);
 
@@ -2841,7 +3991,7 @@ describe('automations routes — POST /runs/:runId/cancel (#3525 W05)', () => {
     expect(cancelAutomationRunMock).not.toHaveBeenCalled();
   });
 
-  it('404s a config-policy run (OD10-B: out of scope, and its RLS arm hides partner-owned policies)', async () => {
+  it('404s a config-policy run (stop is not offered for runs without an automation row)', async () => {
     mockSelectOnce([{ ...orgRun, automationId: null, configPolicyId: 'policy-1' }]);
     const res = await post();
     expect(res.status).toBe(404);
@@ -2946,5 +4096,308 @@ describe('automations routes — POST /runs/:runId/cancel (#3525 W05)', () => {
     const res = await post({ graceSeconds: 999 });
     expect(res.status).toBe(400);
     expect(cancelAutomationRunMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('automations routes — target validation on write (#8598)', () => {
+  let app: Hono;
+  const G1 = '99999999-9999-4999-8999-999999999991';
+  const AUTOMATION_ID = '11111111-1111-4111-8111-111111111111';
+  const invalidGroup = {
+    ok: false,
+    code: 'INVALID_TARGET',
+    error: `Device group(s) not found in this automation's organization: ${G1}`,
+    groupIds: [G1],
+  };
+
+  const orgAutomation = {
+    id: AUTOMATION_ID,
+    name: 'Automation One',
+    orgId: 'org-123',
+    partnerId: null,
+    enabled: true,
+    trigger: { type: 'manual' },
+    conditions: { type: 'all' },
+    actions: [],
+  };
+
+  function mockSelectAutomationOnce(row: Record<string, unknown>) {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }),
+      }),
+    } as any);
+  }
+
+  const send = (method: string, path: string, body: unknown) => app.request(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+    body: JSON.stringify(body),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.permissions = undefined;
+    mockState.auth = undefined;
+    validateAutomationTargetConditionsMock.mockImplementation(async () => ({ ok: true }));
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(db as any));
+    conversionSummariesForMock.mockReset().mockResolvedValue(new Map());
+    resetShadowIfChangedMock.mockReset().mockResolvedValue(false);
+    app = new Hono();
+    app.route('/automations', automationRoutes);
+  });
+
+  it.each(['POST', 'PATCH', 'PUT'])('%s returns the partner-group refusal code with 400 before persisting', async (method) => {
+    if (method !== 'POST') mockSelectAutomationOnce(orgAutomation);
+    validateAutomationTargetConditionsMock.mockResolvedValueOnce({ ...invalidGroup, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED' });
+    const res = await send(method, method === 'POST' ? '/automations' : `/automations/${AUTOMATION_ID}`, {
+      ...(method === 'POST' ? { name: 'Group target', trigger: { type: 'manual' }, actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }] } : {}),
+      conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [G1] });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('create validates the conditions against the resolved owner and rejects with 400 before writing', async () => {
+    validateAutomationTargetConditionsMock.mockResolvedValueOnce(invalidGroup);
+
+    const res = await send('POST', '/automations', {
+      name: 'Group target',
+      trigger: { type: 'manual' },
+      conditions: { type: 'groups', groupIds: [G1] },
+      actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }],
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: invalidGroup.error, code: 'INVALID_TARGET', groupIds: [G1] });
+    expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith({
+      owner: { orgId: 'org-123', partnerId: null },
+      conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
+    });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(checkAutomationTargetsWithinSiteScope).not.toHaveBeenCalled();
+  });
+
+  it('create passes a partner-wide owner to the validator', async () => {
+    mockState.auth = {
+      user: { id: 'user-123', email: 'admin@example.com', name: 'Partner Admin' },
+      scope: 'partner',
+      partnerId: 'partner-1',
+      partnerOrgAccess: 'all',
+      orgId: null,
+      token: { sub: 'user-123' },
+      accessibleOrgIds: ['org-123'],
+      canAccessOrg: (orgId: string) => orgId === 'org-123',
+    };
+    validateAutomationTargetConditionsMock.mockResolvedValueOnce({
+      ok: false, code: 'INVALID_TARGET', error: 'Partner-wide automations cannot target specific device groups',
+    });
+
+    const res = await send('POST', '/automations', {
+      ownerScope: 'partner',
+      name: 'Partner group target',
+      trigger: { type: 'manual' },
+      conditions: { type: 'groups', groupIds: [G1] },
+      actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }],
+    });
+
+    expect(res.status).toBe(400);
+    expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith(expect.objectContaining({
+      owner: { orgId: null, partnerId: 'partner-1' },
+    }));
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each(['PATCH', 'PUT'])('%s validates new conditions against the stored owner', async (method) => {
+    mockSelectAutomationOnce(orgAutomation);
+    validateAutomationTargetConditionsMock.mockResolvedValueOnce(invalidGroup);
+
+    const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: { type: 'groups', groupIds: [G1] } });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_TARGET', groupIds: [G1] });
+    expect(validateAutomationTargetConditionsMock).toHaveBeenCalledWith({
+      owner: { orgId: 'org-123', partnerId: null },
+      conditions: { type: 'groups', groupIds: [G1] },
+      caller: expect.objectContaining({ scope: expect.any(String) }),
+    });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('a site-restricted manual trigger hands the check\'s target diagnostics to the run', async () => {
+    mockState.permissions = { allowedSiteIds: ['site-allowed'] };
+    const targetDiagnostics = { warnings: [], problems: [`Target device group(s) ${G1} no longer exist`] };
+    vi.mocked(checkAutomationTargetsWithinSiteScope).mockResolvedValueOnce({
+      ok: true,
+      outOfScopeDeviceIds: [],
+      unbounded: false,
+      restricted: true,
+      targetDeviceIds: [],
+      targetDiagnostics,
+    } as any);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([orgAutomation]) }),
+      }),
+    } as any);
+
+    await app.request(`/automations/${AUTOMATION_ID}/trigger`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+
+    expect(createAutomationRunRecord).toHaveBeenCalledWith(expect.objectContaining({
+      boundDeviceIds: [],
+      targetDiagnostics,
+    }));
+  });
+
+  describe("a partner user with selected organization access and a partner group target", () => {
+    const selectedAuth = {
+      user: { id: 'user-123', email: 'tech@example.com', name: 'Partner Tech' },
+      scope: 'partner',
+      partnerId: 'partner-1',
+      partnerOrgAccess: 'selected',
+      orgId: null,
+      token: { sub: 'user-123' },
+      accessibleOrgIds: ['org-123'],
+      canAccessOrg: (orgId: string) => orgId === 'org-123',
+    };
+    const partnerGroupAutomation = {
+      ...orgAutomation,
+      orgId: null,
+      partnerId: 'partner-1',
+      conditions: { type: 'groups', groupIds: [G1] },
+    };
+
+    it('cannot create it: 403 before the target is validated', async () => {
+      mockState.auth = selectedAuth;
+      const res = await send('POST', '/automations', {
+        ownerScope: 'partner',
+        name: 'Partner group target',
+        trigger: { type: 'manual' },
+        conditions: { type: 'groups', groupIds: [G1] },
+        actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }],
+      });
+      expect(res.status).toBe(403);
+      expect(validateAutomationTargetConditionsMock).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(['PATCH', 'PUT'])('cannot %s it: 403 before the target is validated', async (method) => {
+      mockState.auth = selectedAuth;
+      mockSelectAutomationOnce(partnerGroupAutomation);
+      const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: { type: 'groups', groupIds: [G1] } });
+      expect(res.status).toBe(403);
+      expect(validateAutomationTargetConditionsMock).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('cannot run it: 403 before any target is resolved', async () => {
+      mockState.auth = selectedAuth;
+      mockSelectAutomationOnce(partnerGroupAutomation);
+      const res = await app.request(`/automations/${AUTOMATION_ID}/trigger`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      expect(res.status).toBe(403);
+      expect(checkAutomationTargetsWithinSiteScope).not.toHaveBeenCalled();
+      expect(createAutomationRunRecord).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the target check\'s warnings on a successful save (#13871)', () => {
+    const warning = `Device group ${G1} was excluded from this execution target because its rules use device-reported fields (hostname).`;
+    const groupsTarget = { type: 'groups', groupIds: [G1] };
+    const createBody = {
+      name: 'Group target',
+      trigger: { type: 'manual' },
+      conditions: groupsTarget,
+      actions: [{ type: 'create_alert', alertSeverity: 'medium', alertMessage: 'x' }],
+    };
+
+    function mockInsertOnce() {
+      vi.mocked(db.insert).mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...orgAutomation, conditions: groupsTarget }]),
+        }),
+      } as any);
+    }
+
+    function mockUpdateOnce() {
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...orgAutomation, conditions: groupsTarget }]),
+          }),
+        }),
+      } as any);
+    }
+
+    it('create answers 201 with the warnings', async () => {
+      validateAutomationTargetConditionsMock.mockResolvedValueOnce({ ok: true, warnings: [warning] });
+      mockInsertOnce();
+
+      const res = await send('POST', '/automations', createBody);
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ id: AUTOMATION_ID, warnings: [warning] });
+    });
+
+    it('create without warnings answers no warnings field', async () => {
+      mockInsertOnce();
+
+      const res = await send('POST', '/automations', createBody);
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.id).toBe(AUTOMATION_ID);
+      expect(body).not.toHaveProperty('warnings');
+    });
+
+    it.each(['PATCH', 'PUT'])('%s answers 200 with the warnings', async (method) => {
+      mockSelectAutomationOnce(orgAutomation);
+      validateAutomationTargetConditionsMock.mockResolvedValueOnce({ ok: true, warnings: [warning] });
+      mockUpdateOnce();
+
+      const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: groupsTarget });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({ id: AUTOMATION_ID, warnings: [warning] });
+    });
+
+    it.each(['PATCH', 'PUT'])('%s without warnings answers no warnings field', async (method) => {
+      mockSelectAutomationOnce(orgAutomation);
+      mockUpdateOnce();
+
+      const res = await send(method, `/automations/${AUTOMATION_ID}`, { conditions: groupsTarget });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.id).toBe(AUTOMATION_ID);
+      expect(body).not.toHaveProperty('warnings');
+    });
+  });
+
+  it('an update that omits conditions skips target validation', async () => {
+    mockSelectAutomationOnce(orgAutomation);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...orgAutomation, enabled: false }]),
+        }),
+      }),
+    } as any);
+
+    const res = await send('PATCH', `/automations/${AUTOMATION_ID}`, { enabled: false });
+
+    expect(res.status).toBe(200);
+    expect(validateAutomationTargetConditionsMock).not.toHaveBeenCalled();
   });
 });

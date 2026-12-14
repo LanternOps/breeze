@@ -8,7 +8,6 @@
 
 import { DelayedError, Queue, Worker, Job } from 'bullmq';
 import { z } from 'zod';
-import { policyAppRuleSchema } from '@breeze/shared/validators';
 import * as dbModule from '../db';
 import {
   patchJobs,
@@ -22,15 +21,24 @@ import { eq, and, sql, inArray } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import {
+  coerceAppRuleList,
   type CategoryRule,
   type PolicyAppRule,
-  type PolicyAutoApproveConfig,
   type RingConfig,
 } from '../services/patchApprovalEvaluator';
-// W02 (#5748): the DB-facing resolver moved to patchEligibility.ts; the call
-// below and its behaviour are unchanged (golden-fixture parity test there).
-import { resolveApprovedPatchesForDevice } from '../services/patchEligibility';
-import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
+import { ringFeatureUpdatesSchema, DEFAULT_RING_FEATURE_UPDATES, type RingFeatureUpdates } from '@breeze/shared/validators';
+// W02 (#5748): the DB-facing resolver moved to patchEligibility.ts. A job
+// without `patches.patchIds` resolves exactly as before (golden-fixture parity
+// test there); one with it narrows to those patches, under the device's live
+// evaluation config.
+import {
+  resolveApprovedPatchesForDevice,
+  areAllPendingPatchesManagedByVendorLane,
+  resolveDevicePatchEvaluation,
+} from '../services/patchEligibility';
+import { requestedPatchIdsSchema } from '../services/patchJobRequestedPatchIds';
+import { dispatchDeviceCommand, type DispatchDeviceCommandResult } from '../services/dispatchDeviceCommand';
+import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
 import {
   deliveryTtlMs,
   type OfflinePolicy,
@@ -43,26 +51,39 @@ import {
   type PatchDeviceTerminal,
 } from '../services/patchJobFinalizer';
 import { captureException } from '../services/sentry';
+import { RING_UNAVAILABLE_SKIP_REASON } from '../services/updateRingQueuedWork';
+
+/** Job-history skip reason: every pending update was left to a vendor lane (#11243). Web label: patchJobDetail.skipReasons. */
+const ALL_MANAGED_BY_VENDOR_SKIP_REASON = 'all_managed_by_vendor_updates';
+/** Job-history skip reason: the job names its patches, and none of them is eligible on this device. */
+const REQUESTED_PATCHES_NOT_ELIGIBLE_SKIP_REASON = 'requested_patches_not_eligible';
+/** Job-history skip reason: the job's `patches.patchIds` is present but not a non-empty list of UUIDs. */
+const INVALID_PATCH_IDS_SKIP_REASON = 'invalid_patch_ids';
+import {
+  buildRestorePointRequest,
+  discardRestorePointRequest,
+  linkRestorePointCommand,
+  restorePointPayloadField,
+} from '../services/restorePointRequest';
 import { attachWorkerObservability } from './workerObservability';
 
-// Strict shape for patches.policyAutoApprove as stored in the job JSONB.
-// deferralDays must be a valid non-negative integer when present — a malformed
-// value must NOT be coerced to 0, because that silently removes the deferral
-// safety window. Absent deferralDays is fine and defaults to 0.
-const jobPolicyAutoApproveSchema = z.object({
-  enabled: z.boolean(),
-  severities: z.array(z.string()),
-  deferralDays: z.number().int().min(0).optional(),
-});
+// A job that names its patches (`patches.patchIds`, written by the AI tool
+// `manage_patches` action `install`); the schema is shared with the delivery
+// revalidation (services/installPatchesRevalidation.ts).
+const jobPatchIdsSchema = requestedPatchIdsSchema;
 
 // Strict shape for one patches.categoryRules entry as stored in the job JSONB.
 // Matches the evaluator's CategoryRule: severityFilter is the legacy stored
 // alias for autoApproveSeverities (pre-2026-08 snapshots), both read-only here.
-const jobCategoryRuleSchema = z.object({
+// zod strips undeclared keys, so a field missing here is silently off in jobs
+// (#12626); patchJobExecutor.categoryRules.test.ts guards the field list.
+export const jobCategoryRuleSchema = z.object({
   category: z.string().min(1),
   autoApprove: z.boolean(),
   autoApproveSeverities: z.array(z.string()).optional(),
   severityFilter: z.array(z.string()).optional(),
+  // A present non-boolean fails the parse, and the caller turns the rule into a deny.
+  autoApproveUnrated: z.boolean().optional(),
   deferralDaysOverride: z.number().int().min(0).nullable().optional(),
 });
 
@@ -87,6 +108,46 @@ export function parseJobCategoryList(value: unknown): string[] | null | undefine
   if (!Array.isArray(value)) return null;
   if (value.some((v) => typeof v !== 'string')) return null;
   return (value as string[]).filter((v) => v.length > 0);
+}
+
+/**
+ * Parse an app-rule list from a job snapshot key (`apps` — policy rules — or
+ * `ringAppRules` — ring rules, #8184). Absent → undefined (a job from before
+ * that key existed). Present but not an array → undefined, loudly; the caller
+ * skips the device for either key. Entries go through `coerceAppRuleList`: malformed but
+ * identifiable rules become `block` (dropping a restriction would widen
+ * install scope); entries with no usable identity are dropped, loudly.
+ */
+export function parseJobAppRules(
+  value: unknown,
+  patchJobId: string,
+  key: 'apps' | 'ringAppRules'
+): PolicyAppRule[] | undefined {
+  if (value === undefined) return undefined;
+  const rules = coerceAppRuleList(value, `[PatchJobExecutor] Job ${patchJobId} (patches.${key})`);
+  if (rules === null) {
+    const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.${key}; skipping the device rather than running it without those app rules`;
+    console.warn(`${message}:`, JSON.stringify(value));
+    captureException(new Error(message));
+    return undefined;
+  }
+  return rules;
+}
+
+/**
+ * Parse the ring's Windows feature-release policy from a job snapshot
+ * (`ringFeatureUpdates`). Absent → block: a job frozen before the control
+ * existed never offered feature releases, so block is what it meant. Present
+ * but malformed → block, loudly (never widen to allow).
+ */
+export function parseJobFeatureUpdates(value: unknown, patchJobId: string): RingFeatureUpdates {
+  if (value === undefined) return DEFAULT_RING_FEATURE_UPDATES;
+  const parsed = ringFeatureUpdatesSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.ringFeatureUpdates; treating Windows feature updates as blocked`;
+  console.warn(`${message}:`, JSON.stringify(value));
+  captureException(new Error(message));
+  return DEFAULT_RING_FEATURE_UPDATES;
 }
 
 const { db } = dbModule;
@@ -134,6 +195,57 @@ function getPatchJobDeviceExecutionId(
 
 function getPatchJobCompletionId(patchJobId: string): string {
   return `patch-job-completion-${patchJobId}`;
+}
+
+/** How long after a job starts its devices may stay pending before the completion check fails them. */
+const COMPLETION_CHECK_DELAY_MS = 35 * 60 * 1000;
+/** Clock slack between the process that started the job and the one that checks it. */
+const COMPLETION_CHECK_CLOCK_SLACK_MS = 60 * 1000;
+/** Shortest wait before a deadline check that ran early checks again. */
+const COMPLETION_RECHECK_MIN_DELAY_MS = 60 * 1000;
+/**
+ * Deadline checks that may find themselves early (clock skew beyond the slack)
+ * before the check acts regardless: at least this many minutes past the
+ * deadline by the checking process's clock.
+ */
+const COMPLETION_MAX_DUE_ATTEMPTS = 30;
+
+type CompletionNotYetDue = { notYetDue: true; dueAt: string };
+
+function isCompletionNotYetDue(outcome: unknown): outcome is CompletionNotYetDue {
+  return typeof outcome === 'object' && outcome !== null && (outcome as { notYetDue?: unknown }).notYetDue === true;
+}
+
+/**
+ * A completion check that ran before its job's deadline did nothing; queue one
+ * for the deadline so the job is still timed out if that early check was the
+ * only one. Keyed by the deadline and the attempt: repeated early ordinary
+ * checks queue one (attempt 1), and a deadline check that itself ran early —
+ * the checking process's clock behind the one that stamped `startedAt` by more
+ * than the slack — queues the next attempt under a new id, which BullMQ
+ * accepts while the current one is still active (re-adding its own id would be
+ * ignored and no check would follow). Such a re-check waits at least a minute.
+ * Runs outside any DB context. Never throws.
+ */
+async function scheduleCompletionCheckAt(patchJobId: string, dueAt: Date, attempt: number): Promise<void> {
+  const minimumDelay = attempt > 1 ? COMPLETION_RECHECK_MIN_DELAY_MS : 0;
+  try {
+    await getPatchJobQueue().add(
+      'check-completion',
+      { type: 'check-completion', patchJobId, dueAttempt: attempt } satisfies CheckCompletionData,
+      {
+        ...PATCH_JOB_COMPLETION_RETENTION,
+        delay: Math.max(dueAt.getTime() - Date.now(), minimumDelay),
+        jobId: `${getPatchJobCompletionId(patchJobId)}-due-${dueAt.getTime()}-${attempt}`,
+      },
+    );
+  } catch (error) {
+    const message = `[PatchJobExecutor] Could not queue the completion check at the deadline of patch job ${patchJobId}`;
+    console.error(`${message}:`, error instanceof Error ? error.message : error);
+    captureException(new PatchCompletionCheckError(message, { cause: error }), undefined, {
+      patch_reconcile_stage: 'completion_check_deadline',
+    });
+  }
 }
 
 /**
@@ -279,6 +391,8 @@ interface ExecutePatchJobDeviceData {
 interface CheckCompletionData {
   type: 'check-completion';
   patchJobId: string;
+  /** Set on a check queued for the job's deadline: which re-check this is (1-based). */
+  dueAttempt?: number;
 }
 
 type PatchJobData = ExecutePatchJobData | CheckCompletionData;
@@ -486,8 +600,13 @@ export function createPatchJobWorker(): Worker<PatchJobData> {
           // processExecutePatchJob opens its own short contexts and does every
           // Redis call outside them.
           return processExecutePatchJob(data);
-        case 'check-completion':
-          return runWithSystemDbAccess(() => processCheckCompletion(data));
+        case 'check-completion': {
+          const outcome = await runWithSystemDbAccess(() => processCheckCompletion(data));
+          if (isCompletionNotYetDue(outcome)) {
+            await scheduleCompletionCheckAt(data.patchJobId, new Date(outcome.dueAt), (data.dueAttempt ?? 0) + 1);
+          }
+          return outcome;
+        }
       }
     },
     {
@@ -678,7 +797,7 @@ async function enqueueCompletionCheck(patchJobId: string): Promise<void> {
   const completionJobId = getPatchJobCompletionId(patchJobId);
   const completionOptions = {
     ...PATCH_JOB_COMPLETION_RETENTION,
-    delay: 35 * 60 * 1000,
+    delay: COMPLETION_CHECK_DELAY_MS,
   };
 
   try {
@@ -801,6 +920,21 @@ async function processCheckCompletion(data: CheckCompletionData): Promise<unknow
     return { finalStatus };
   }
 
+  // Pending devices are failed only once the job's own deadline has passed: a
+  // check that runs early (a redelivered or extra queue entry) must not fail
+  // devices whose installs are still within their time. The scheduled check
+  // fires at the deadline; an early one queues a check for it and returns.
+  const startedAt = patchJob.startedAt ?? patchJob.scheduledAt ?? patchJob.createdAt;
+  if (startedAt) {
+    const dueAt = new Date(new Date(startedAt).getTime() + COMPLETION_CHECK_DELAY_MS);
+    // A deadline check past its last attempt acts, whatever this clock says,
+    // so a skewed clock cannot keep a job running.
+    const outOfAttempts = (data.dueAttempt ?? 0) >= COMPLETION_MAX_DUE_ATTEMPTS;
+    if (!outOfAttempts && Date.now() < dueAt.getTime() - COMPLETION_CHECK_CLOCK_SLACK_MS) {
+      return { notYetDue: true, dueAt: dueAt.toISOString() } satisfies CompletionNotYetDue;
+    }
+  }
+
   // Still has pending devices after timeout — force-fail exactly those. Queued
   // devices are untouched, and the job only terminalises once they resolve too,
   // so the status flip is skipped while any remain.
@@ -852,8 +986,14 @@ export function createPatchJobDeviceWorker(): Worker<PatchJobDeviceData> {
 type PreparedDeviceExecution = {
   kind: 'prepared';
   commandId: string;
-  approvedPatches: Awaited<ReturnType<typeof resolveApprovedPatchesForDevice>>;
+  approvedPatches: readonly ApprovedPatchRef[];
   targets: { deployment?: { rebootPolicy?: string } };
+  /**
+   * The socket push for a command written with `deferDelivery`. Run only after
+   * the preparation transaction has committed (processExecuteDevice does), so
+   * a rolled-back preparation never reaches the agent.
+   */
+  deliver?: () => Promise<DispatchDeviceCommandResult>;
 };
 
 /**
@@ -998,6 +1138,15 @@ async function processExecuteDevice(data: ExecutePatchJobDeviceData): Promise<un
     case 'parent_not_started':
       return prep;
     case 'prepared': {
+      // The command row is committed; only now may it reach the agent.
+      if (prep.deliver) {
+        const delivered = await prep.deliver();
+        if (delivered.ok && delivered.delivery === 'cancelled') {
+          const reason = delivered.cancelReason ?? 'cancelled';
+          return runWithSystemDbAccess(() =>
+            closeCancelledDevice(data.patchJobId, data.deviceId, prep.commandId, reason, data.orgId, prep.targets, prep.approvedPatches));
+        }
+      }
       const finalCommand = await pollForPatchCommandResult(prep.commandId);
       return runWithSystemDbAccess(() => recordDeviceExecution(data, prep, finalCommand));
     }
@@ -1090,7 +1239,7 @@ async function prepareDeviceExecution(
   }
 
   const [device] = await db
-    .select({ id: devices.id })
+    .select({ id: devices.id, osType: devices.osType })
     .from(devices)
     .where(and(eq(devices.id, deviceId), eq(devices.orgId, patchJob.orgId)))
     .limit(1);
@@ -1102,6 +1251,26 @@ async function prepareDeviceExecution(
     return { kind: 'skipped', skipped: true, reason: 'Device not found in patch job org' };
   }
 
+  // A redelivered or retried task for a (job, device) that already sent its
+  // install must not send a second one. Serialised per (job, device) inside
+  // this transaction, so a concurrent run waits and then sees this one's row.
+  const earlier = await findEarlierPatchInstall(patchJobId, deviceId);
+  if (earlier.kind === 'recorded') {
+    // The device already has result rows for this job: the door that wrote
+    // them (queued delivery, a result, a cancel) owns the rest.
+    return { kind: 'skipped', skipped: true, reason: 'Install already sent for this job and device' };
+  }
+  if (earlier.kind === 'in_flight') {
+    // The run that sent the install stopped before recording its result:
+    // follow that command rather than sending another.
+    return {
+      kind: 'prepared',
+      commandId: earlier.commandId,
+      approvedPatches: earlier.approvedPatches,
+      targets: patchJob.targets as PreparedDeviceExecution['targets'],
+    };
+  }
+
   // Extract ring config from job's patches JSONB
   const patchesConfig = patchJob.patches as {
     ringId?: string | null;
@@ -1110,12 +1279,35 @@ async function prepareDeviceExecution(
     excludeCategories?: unknown;
     autoApprove?: unknown;
     sources?: unknown;
-    policyAutoApprove?: unknown;
+    // Frozen snapshots may also carry `policyAutoApprove`; it was never
+    // consulted by the evaluator and is not read (#8188).
     apps?: unknown;
+    ringAppRules?: unknown;
+    ringFeatureUpdates?: unknown;
+    // Only the AI tool `manage_patches` action `install` writes this; scheduled
+    // and policy-driven jobs never carry it.
+    patchIds?: unknown;
   };
   const targets = patchJob.targets as {
     deployment?: { rebootPolicy?: string; offlineBehavior?: string };
   };
+
+  // A job that names its patches installs ONLY those (still under every
+  // eligibility gate below). Absent = every eligible patch, as always. Present
+  // but not a non-empty list of UUIDs skips the device: falling back to
+  // "every approved patch" would install what nobody asked for.
+  let requestedPatchIds: string[] | undefined;
+  if (patchesConfig?.patchIds !== undefined) {
+    const parsed = jobPatchIdsSchema.safeParse(patchesConfig.patchIds);
+    if (!parsed.success) {
+      const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.patchIds; skipping device rather than installing every approved patch`;
+      console.warn(`${message}:`, JSON.stringify(patchesConfig.patchIds));
+      captureException(new Error(message));
+      await markDeviceSkipped(patchJobId, deviceId, INVALID_PATCH_IDS_SKIP_REASON);
+      return { kind: 'skipped', skipped: true, reason: 'Invalid requested patch list' };
+    }
+    requestedPatchIds = [...new Set(parsed.data)];
+  }
 
   // Distinguish absent sources (legacy job → no filtering) from
   // present-but-malformed (shape drift / bad write). Present malformed sources
@@ -1140,78 +1332,23 @@ async function prepareDeviceExecution(
     return { kind: 'skipped', skipped: true, reason: 'Invalid patch source filter' };
   }
 
-  // Malformed auto-approve config degrades to disabled because silently
-  // ENABLING auto-approval is the dangerous direction.
-  let policyAutoApprove: PolicyAutoApproveConfig | undefined;
-  if (patchesConfig?.policyAutoApprove !== undefined) {
-    const parsed = jobPolicyAutoApproveSchema.safeParse(patchesConfig.policyAutoApprove);
-    if (parsed.success) {
-      policyAutoApprove = {
-        enabled: parsed.data.enabled,
-        severities: parsed.data.severities,
-        deferralDays: parsed.data.deferralDays ?? 0,
-      };
-    } else {
-      const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.policyAutoApprove; treating as disabled`;
-      console.warn(`${message}:`, JSON.stringify(patchesConfig.policyAutoApprove));
-      captureException(new Error(message));
-    }
+  // App rules from the ring (`ringAppRules`, #8184) and the legacy `apps` key
+  // are parsed identically and both enforced by the evaluator. New snapshots
+  // no longer write `apps` (#8188), but jobs frozen before that still carry
+  // it, so it is still parsed.
+  const jobApps = parseJobAppRules(patchesConfig?.apps, patchJobId, 'apps');
+  const jobRingAppRules = parseJobAppRules(patchesConfig?.ringAppRules, patchJobId, 'ringAppRules');
+  // A present-but-unparseable rule list skips the device rather than running
+  // it with no app restrictions: a dropped `block` rule widens the install
+  // set. Same posture as the sources and category filters; parseJobAppRules
+  // has already reported both.
+  if (patchesConfig?.apps !== undefined && jobApps === undefined) {
+    await markDeviceSkipped(patchJobId, deviceId, 'invalid_patch_app_rules');
+    return { kind: 'skipped', skipped: true, reason: 'Invalid app rules' };
   }
-
-  // Malformed-but-identifiable rules coerce to 'block' rather than being
-  // dropped — dropping a block rule would silently widen install scope; only
-  // rules whose identity (source + packageId) is unusable are dropped, loudly.
-  let jobApps: PolicyAppRule[] | undefined;
-  if (patchesConfig?.apps !== undefined) {
-    if (!Array.isArray(patchesConfig.apps)) {
-      const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.apps; ignoring app rules`;
-      console.warn(`${message}:`, JSON.stringify(patchesConfig.apps));
-      captureException(new Error(message));
-    } else {
-      const valid: PolicyAppRule[] = [];
-      for (const entry of patchesConfig.apps) {
-        const parsed = policyAppRuleSchema.safeParse(entry);
-        if (parsed.success) {
-          // Strip displayName and any other extra fields before handing to the evaluator.
-          const { source, packageId, action, pinnedVersion } = parsed.data;
-          if (action === 'pin' && pinnedVersion) {
-            valid.push({ source, packageId, action: 'pin', pinnedVersion });
-          } else {
-            // action === 'block' (pin without pinnedVersion is rejected by the schema).
-            valid.push({ source, packageId, action: 'block' });
-          }
-          continue;
-        }
-
-        const e = entry as { source?: unknown; packageId?: unknown } | null;
-        const identifiable =
-          e !== null &&
-          typeof e === 'object' &&
-          typeof e.source === 'string' &&
-          e.source.length > 0 &&
-          typeof e.packageId === 'string' &&
-          e.packageId.length > 0;
-
-        if (identifiable) {
-          // Fail closed: the admin intended to restrict this app; a malformed
-          // restriction (e.g. pin without a version) becomes an outright block.
-          console.warn(
-            `[PatchJobExecutor] Job ${patchJobId} coercing malformed app rule to block (fail-closed):`,
-            JSON.stringify(entry)
-          );
-          valid.push({
-            source: e.source as string,
-            packageId: e.packageId as string,
-            action: 'block',
-          });
-        } else {
-          const message = `[PatchJobExecutor] Job ${patchJobId} dropping malformed app rule with unusable identity`;
-          console.warn(`${message}:`, JSON.stringify(entry));
-          captureException(new Error(message));
-        }
-      }
-      jobApps = valid;
-    }
+  if (patchesConfig?.ringAppRules !== undefined && jobRingAppRules === undefined) {
+    await markDeviceSkipped(patchJobId, deviceId, 'invalid_patch_app_rules');
+    return { kind: 'skipped', skipped: true, reason: 'Invalid ring app rules' };
   }
 
   // Ring category include/exclude filters (#2117). Mirror the sources posture:
@@ -1249,7 +1386,7 @@ async function prepareDeviceExecution(
   }
 
   // Category rules were the one snapshot field cast blind while every sibling
-  // (sources, apps, policyAutoApprove, categories) is validated loudly — and a
+  // (sources, apps, categories) is validated loudly — and a
   // matching rule is now TERMINAL in the evaluator, so a malformed entry
   // silently became a deny. Mirror the apps posture: a rule with a usable
   // category but bad shape coerces to an explicit deny (fail-closed, matching
@@ -1284,7 +1421,36 @@ async function prepareDeviceExecution(
     }
   }
 
-  const ringConfig: RingConfig = {
+  // A job that names its patches was approved against the device's CURRENT
+  // patch policy and ring: the AI path and the intent's effect digest
+  // (manage_patches:install) both judge through `resolvePatchInstallEligibility`,
+  // which reads `resolveDevicePatchEvaluationConfig`. So it is judged under that
+  // same config here, not the job row (which carries no ring snapshot). The
+  // config is used whole: an invalid ring reference keeps `ringReferenceInvalid`
+  // and the evaluator denies every candidate, as the resolver does. A resolved
+  // ring still goes through the locking read below (#8909).
+  let liveConfig: RingConfig | undefined;
+  if (requestedPatchIds) {
+    let live;
+    try {
+      // Savepoint: the catch writes the skipped row on this same transaction (#11225).
+      live = await dbModule.withDbTransaction(() => resolveDevicePatchEvaluation(deviceId));
+    } catch (err) {
+      console.error(`[PatchJobExecutor] Failed to resolve the patch policy for device ${deviceId}:`, err instanceof Error ? err.message : err);
+      await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_patches');
+      return { kind: 'error', error: 'Failed to resolve patches' };
+    }
+    // The device's ring is disabled or deleted. The evaluator would deny every
+    // candidate anyway; record the reason a ring job records (#8909).
+    if (live.ringUnavailable) {
+      console.warn(`[PatchJobExecutor] Skipping device ${deviceId} of job ${patchJobId}: its update ring is deleted or disabled`);
+      await markDeviceSkipped(patchJobId, deviceId, RING_UNAVAILABLE_SKIP_REASON);
+      return { kind: 'skipped', skipped: true, reason: 'Update ring deleted or disabled' };
+    }
+    liveConfig = { ...live.config };
+  }
+
+  let ringConfig: RingConfig = liveConfig ?? {
     ringId: patchesConfig?.ringId ?? null,
     categoryRules: jobCategoryRules,
     autoApprove: patchesConfig?.autoApprove ?? {},
@@ -1292,52 +1458,188 @@ async function prepareDeviceExecution(
     categories: jobCategories,
     excludeCategories: jobExcludeCategories,
     sources: jobSources,
-    policyAutoApprove,
     apps: jobApps,
+    ringAppRules: jobRingAppRules,
+    featureUpdates: parseJobFeatureUpdates(patchesConfig?.ringFeatureUpdates, patchJobId),
   };
 
   // If we have a ringId, load deferralDays and partnerId from the ring.
   // partnerId is threaded into ringConfig so the evaluator can guard against
   // cross-partner ring links (a config policy featurePolicyId is unconstrained).
+  //
+  // #8909: the ring must still be live at DISPATCH time, not just when the job
+  // was created. A deleted ring is soft-deleted (`enabled = false`), so the
+  // row survives and only the flag says it is gone; a missing row fails closed
+  // the same way. The read takes FOR SHARE and this whole function runs in one
+  // transaction that also creates the device command, so:
+  //  - a delete/disable that committed first is seen here (the locking read
+  //    returns the latest committed row), and the device is skipped;
+  //  - a delete/disable still uncommitted makes this read WAIT for it, then
+  //    see the disabled row — instead of reading the stale enabled version;
+  //  - a delete/disable that arrives after this read waits on the share lock
+  //    until this dispatch commits, and its sweep
+  //    (services/updateRingQueuedWork.ts) then sees the committed command and
+  //    cancels it if it was only queued, never delivered.
   if (ringConfig.ringId) {
     const [ring] = await db
-      .select({ deferralDays: patchPolicies.deferralDays, partnerId: patchPolicies.partnerId })
+      .select({
+        deferralDays: patchPolicies.deferralDays,
+        partnerId: patchPolicies.partnerId,
+        enabled: patchPolicies.enabled,
+      })
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, ringConfig.ringId), eq(patchPolicies.kind, 'ring')))
-      .limit(1);
-    if (ring) {
-      ringConfig.deferralDays = ring.deferralDays;
-      ringConfig.ringPartnerId = ring.partnerId;
+      .limit(1)
+      .for('share');
+    if (!ring || ring.enabled !== true) {
+      console.warn(
+        `[PatchJobExecutor] Skipping device ${deviceId} of job ${patchJobId}: update ring ${ringConfig.ringId} `
+        + `is ${ring ? 'deleted or disabled' : 'missing'} (#8909)`
+      );
+      await markDeviceSkipped(patchJobId, deviceId, RING_UNAVAILABLE_SKIP_REASON);
+      return { kind: 'skipped', skipped: true, reason: 'Update ring deleted or disabled' };
     }
+
+    // A job that names its patches read the ring's rules above WITHOUT a lock.
+    // An edit to the ring (an app block, an excluded category) that committed
+    // while this dispatch waited on FOR SHARE would otherwise be missed, so the
+    // config is read again now: the share lock keeps the ring row as it is
+    // until this dispatch commits. If the device now resolves to a different
+    // ring (or to none), the locked ring no longer decides and the new one is
+    // not locked, so the device is skipped rather than judged under it. Jobs
+    // without a list are untouched.
+    if (liveConfig) {
+      const lockedRingId = ringConfig.ringId;
+      let relocked;
+      try {
+        // Savepoint: the catch writes the skipped row on this same transaction (#11225).
+        relocked = await dbModule.withDbTransaction(() => resolveDevicePatchEvaluation(deviceId));
+      } catch (err) {
+        console.error(`[PatchJobExecutor] Failed to re-read the patch policy for device ${deviceId} under the ring lock:`, err instanceof Error ? err.message : err);
+        await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_patches');
+        return { kind: 'error', error: 'Failed to resolve patches' };
+      }
+      if (relocked.config.ringId !== lockedRingId) {
+        console.error(
+          `[PatchJobExecutor] Skipping device ${deviceId} of job ${patchJobId}: its update ring changed from ${lockedRingId} `
+          + `to ${relocked.config.ringId ?? 'none'} during dispatch`
+        );
+        await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_patches');
+        return { kind: 'error', error: 'Failed to resolve patches' };
+      }
+      ringConfig = { ...relocked.config };
+    }
+    ringConfig.deferralDays = ring.deferralDays;
+    ringConfig.ringPartnerId = ring.partnerId;
   }
 
   // 1. Resolve approved patches
   let approvedPatches;
   try {
-    approvedPatches = await resolveApprovedPatchesForDevice(deviceId, orgId, ringConfig);
+    // Savepoint: the catch writes the skipped row on this same transaction (#11225).
+    //
+    // A requested list excludes superseded patches. The AI path judged these
+    // ids with `resolvePatchInstallEligibility`, which excludes them, and the
+    // intent's effect digest (manage_patches:install) pinned that verdict at
+    // approval; with the live config above this is the same evaluation.
+    // Installing a patch the approver saw as `superseded` would contradict it.
+    // Jobs without a list keep their historical no-exclusion behaviour.
+    approvedPatches = await dbModule.withDbTransaction(() => requestedPatchIds
+      ? resolveApprovedPatchesForDevice(deviceId, orgId, ringConfig, { patchIds: requestedPatchIds, excludeSuperseded: true })
+      : resolveApprovedPatchesForDevice(deviceId, orgId, ringConfig));
   } catch (err) {
     console.error(`[PatchJobExecutor] Failed to resolve patches for device ${deviceId}:`, err instanceof Error ? err.message : err);
     await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_patches');
     return { kind: 'error', error: 'Failed to resolve patches' };
   }
 
+  // Belt and braces over the resolver's own narrowing: never dispatch a patch
+  // the job did not name.
+  if (requestedPatchIds) {
+    const requested = new Set(requestedPatchIds);
+    approvedPatches = approvedPatches.filter((p) => requested.has(p.patchId));
+  }
+
   // 2. No approved patches → skip
+  if (approvedPatches.length === 0 && requestedPatchIds) {
+    // The vendor-lane and "nothing approved" reasons describe every pending
+    // update on the device; this job asked about specific ones.
+    await markDeviceSkipped(patchJobId, deviceId, REQUESTED_PATCHES_NOT_ELIGIBLE_SKIP_REASON);
+    return { kind: 'skipped', skipped: true, reason: 'Requested patches are not eligible' };
+  }
   if (approvedPatches.length === 0) {
+    // #11243: every pending update left to a vendor lane is not "nothing approved".
+    let allVendorManaged = false;
+    try {
+      // Isolated: this runs inside the device transaction, so the read needs its
+      // own savepoint for the catch below to contain a failure (CLAUDE.md).
+      allVendorManaged = await dbModule.withSystemDbAccessContextIsolated(() =>
+        areAllPendingPatchesManagedByVendorLane(deviceId, orgId, ringConfig));
+    } catch (err) {
+      // Reason refinement only: fall back to the generic reason, never fail the device.
+      console.warn(`[PatchJobExecutor] vendor-lane skip classification failed for device ${deviceId}:`, err instanceof Error ? err.message : err);
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, { patchJobId, deviceId });
+    }
+    if (allVendorManaged) {
+      await markDeviceSkipped(patchJobId, deviceId, ALL_MANAGED_BY_VENDOR_SKIP_REASON);
+      return { kind: 'skipped', skipped: true, reason: 'All pending updates are managed by vendor updates' };
+    }
     await markDeviceSkipped(patchJobId, deviceId, 'no_approved_patches');
     return { kind: 'skipped', skipped: true, reason: 'No approved patches' };
   }
 
   // 3. Send install_patches command
   const patchIds = approvedPatches.map((p) => p.patchId);
-  const patchRecords = await db
-    .select({
-      id: patches.id,
-      source: patches.source,
-      externalId: patches.externalId,
-      title: patches.title,
-    })
-    .from(patches)
-    .where(inArray(patches.id, patchIds));
+
+  // #4609 W05: the System Restore checkpoint decision is made HERE, when the
+  // concrete per-device command is created. Null (no policy, non-Windows)
+  // leaves the payload exactly as it was before the feature. A resolution
+  // failure fails this device visibly rather than dispatching an install the
+  // policy may have wanted protected.
+  let restorePoint;
+  try {
+    restorePoint = await buildRestorePointRequest({
+      deviceId,
+      orgId,
+      osType: device.osType,
+      trigger: 'patch',
+      label: `install ${patchIds.length} update${patchIds.length === 1 ? '' : 's'}`,
+      patchJobId,
+    });
+  } catch (err) {
+    console.error(
+      `[PatchJobExecutor] System Restore checkpoint policy resolution failed for device ${deviceId}:`,
+      err instanceof Error ? err.message : err,
+    );
+    captureException(err);
+    await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_restore_point');
+    return { kind: 'error', error: 'Failed to resolve the System Restore checkpoint policy' };
+  }
+
+  let patchRecords;
+  try {
+    patchRecords = await db
+      .select({
+        id: patches.id,
+        source: patches.source,
+        externalId: patches.externalId,
+        title: patches.title,
+      })
+      .from(patches)
+      .where(inArray(patches.id, patchIds));
+    // Only alongside a stamped block: the agent's definitions-only skip (W07)
+    // needs it, and without a block the payload stays byte-identical. The
+    // category is the one the eligibility check read for THIS device
+    // (patchSeverityOverlay.ts), never the shared catalog row's.
+    if (restorePoint) {
+      const categoryByPatchId = new Map(approvedPatches.map((p) => [p.patchId, p.category ?? null]));
+      patchRecords = patchRecords.map((record) => ({ ...record, category: categoryByPatchId.get(record.id) ?? null }));
+    }
+  } catch (err) {
+    // No command can exist yet, so the requested row would be a false record.
+    await discardRestorePointRequest(restorePoint);
+    throw err;
+  }
 
   // Enqueue through the single dispatch seam so offline devices can wait for delivery.
   // `patchJobId` is now in the payload: it is what lets a result arriving days
@@ -1357,12 +1659,27 @@ async function prepareDeviceExecution(
   const res = await dispatchDeviceCommand({
     deviceId,
     type: 'install_patches',
-    payload: { patchJobId, patchIds, patches: patchRecords },
+    payload: {
+      patchJobId,
+      patchIds,
+      patches: patchRecords,
+      ...restorePointPayloadField(restorePoint),
+      // Server-side only, like patchJobId (the agent reads neither). A job
+      // that names its patches stores no ring, so the ring its eligibility
+      // was judged under rides on the command; the ring delete-time sweep
+      // (services/updateRingQueuedWork.ts) finds a queued install by it.
+      ...(requestedPatchIds && ringConfig.ringId ? { evaluationRingId: ringConfig.ringId } : {}),
+    },
     expectedOrgId: patchJob.orgId,
     offlinePolicy: offline.policy,
+    // The row is written through this transaction; the push waits for commit
+    // (processExecuteDevice runs `deliver`), so a rollback sends nothing.
+    deferDelivery: true,
   });
 
   if (!res.ok) {
+    // No command exists, so nothing was asked of the agent.
+    await discardRestorePointRequest(restorePoint);
     // An offline device with `offlineBehavior: 'skip'` is still recorded
     // skipped, with the seam's own code as the reason. A stale-deadline
     // fallback gets its own reason so it is not mistaken for a configured skip.
@@ -1378,9 +1695,12 @@ async function prepareDeviceExecution(
 
   const commandId = res.command?.id;
   if (!commandId) {
+    await discardRestorePointRequest(restorePoint);
     await markDeviceSkipped(patchJobId, deviceId, 'command_creation_failed');
     return { kind: 'error', error: 'Failed to create command' };
   }
+
+  await linkRestorePointCommand(restorePoint, commandId);
 
   if (res.delivery === 'queued_offline') {
     await recordDeviceQueued(patchJobId, deviceId, approvedPatches);
@@ -1393,24 +1713,37 @@ async function prepareDeviceExecution(
   }
 
   if (res.delivery === 'cancelled') {
-    // The push's claim-time check refused the install and cancelled the row.
-    // Its own propagation cannot close this device (a deferred door with no
-    // result rows yet defers to this task), so close it here — the same
-    // `cancelled` terminal every other cancel door records — instead of
-    // polling a terminal row for 30 minutes.
-    const reason = res.cancelReason ?? 'cancelled';
-    const { applied } = await finalizePatchJobDevice({
-      patchJobId,
-      deviceId,
-      commandId,
-      completedAt: new Date(),
-      terminal: { kind: 'cancelled', reason },
-      source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
-    });
-    return { kind: 'cancelled', commandId, reason, applied };
+    return closeCancelledDevice(patchJobId, deviceId, commandId, res.cancelReason ?? 'cancelled', orgId, targets, approvedPatches);
   }
 
-  return { kind: 'prepared', commandId, approvedPatches, targets };
+  return { kind: 'prepared', commandId, approvedPatches, targets, ...(res.deliver ? { deliver: res.deliver } : {}) };
+}
+
+/**
+ * The push's claim-time check refused the install and cancelled the row. Its
+ * own propagation cannot close this device (a deferred door with no result
+ * rows yet defers to this task), so close it here — the same `cancelled`
+ * terminal every other cancel door records — instead of polling a terminal row
+ * for 30 minutes.
+ */
+async function closeCancelledDevice(
+  patchJobId: string,
+  deviceId: string,
+  commandId: string,
+  reason: string,
+  orgId: string,
+  targets: PreparedDeviceExecution['targets'] | undefined,
+  approvedPatches: PreparedDeviceExecution['approvedPatches'],
+): Promise<CancelledDeviceExecution> {
+  const { applied } = await finalizePatchJobDevice({
+    patchJobId,
+    deviceId,
+    commandId,
+    completedAt: new Date(),
+    terminal: { kind: 'cancelled', reason },
+    source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
+  });
+  return { kind: 'cancelled', commandId, reason, applied };
 }
 
 function synchronousContext(

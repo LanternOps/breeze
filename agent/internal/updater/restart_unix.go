@@ -5,9 +5,10 @@ package updater
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 // Restart tries service managers in order, then falls back to exec.
@@ -28,7 +29,7 @@ func Restart() error {
 }
 
 func restartSystemd() error {
-	out, err := exec.Command("systemctl", "restart", "breeze-agent").CombinedOutput()
+	out, err := procspawn.Command("systemctl", "restart", "breeze-agent").CombinedOutput()
 	if err != nil {
 		log.Warn("systemd restart failed", "error", err.Error(), "output", string(out))
 		return err
@@ -38,7 +39,7 @@ func restartSystemd() error {
 }
 
 func restartLaunchd() error {
-	out, err := exec.Command("launchctl", "kickstart", "-k", "system/com.breeze.agent").CombinedOutput()
+	out, err := procspawn.Command("launchctl", "kickstart", "-k", "system/com.breeze.agent").CombinedOutput()
 	if err != nil {
 		log.Warn("launchd restart failed", "error", err.Error(), "output", string(out))
 		return err
@@ -57,10 +58,17 @@ func RestartWithHelper(_ BinaryPair, _ *BinaryPair, _ *BinaryPair) error {
 
 func deferRollbackSwapToRestart() bool { return false }
 
-func RestartAfterRollback(_ string) error { return Restart() }
+// RestartAfterRollback restarts the service; on Unix the swap already ran in
+// process, so the journal is not read here.
+func RestartAfterRollback(_ string, _ RollbackJournalBinding) error { return Restart() }
 
-func recoverRollbackSwapPlatform(journalPath string) error {
-	return recoverRollbackSwapInline(journalPath)
+// RestartSelf restarts the agent service from inside the service process.
+// systemd and launchd run the restart job outside this process, so Restart()
+// is safe here; Windows needs a detached helper (restart_windows.go).
+func RestartSelf() error { return Restart() }
+
+func recoverRollbackSwapPlatform(journalPath string, journal rollbackSwapJournal) error {
+	return recoverRollbackSwapInline(journalPath, journal)
 }
 
 func replaceRollbackFile(stagedPath, livePath string) error {

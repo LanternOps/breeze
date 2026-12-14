@@ -54,6 +54,7 @@ var (
 	errBackupHelperReservationUsed   = errors.New("backup helper process reservation was already used")
 	errBackupHelperReservationFailed = errors.New("backup helper process reservation failed")
 	errBackupHelperAlreadyConnected  = errors.New("backup helper already connected")
+	errBackupHelperStopping          = errors.New("backup helper is stopping with the agent")
 )
 
 // backupHelperDiedError is the terminal error reported for a backup run whose
@@ -63,6 +64,65 @@ var (
 // (apps/api/src/jobs/staleCommandReaper.ts) is what a run used to get instead,
 // 15 minutes late and describing the wrong failure.
 const backupHelperDiedError = "backup helper exited unexpectedly"
+
+// backupHelperSessionClosedError leads the terminal error when the agent itself
+// closed the backup helper's session (today only the keepalive does, see
+// runKeepalive) with a run in flight. The helper did not exit on its own, and
+// saying it did sent #11044 hunting for a crash; the session's close reason
+// follows in parentheses. packages/shared backupFailureCategory.ts classifies
+// it by this prefix, so the prefix is fixed.
+const backupHelperSessionClosedError = "agent closed the backup helper session"
+
+// backupStoppedByAgentError is the terminal error for a run that was executing
+// when the agent itself stopped the backup helper (StopBackupHelper, from the
+// agent's own shutdown: the service restart an agent update performs, a
+// service stop, a system shutdown), or when the helper exited on a shutdown
+// signal it announced first (backupHelperStoppingType). It is not a crash,
+// and reporting it as backupHelperDiedError showed an ordinary restart as
+// "Agent problem" (#13804). packages/shared backupFailureCategory.ts classifies it by its
+// "backup stopped because the agent was updated or restarted" lead as
+// cancelled / agent_restarted, so that lead is fixed.
+const backupStoppedByAgentError = "backup stopped because the agent was updated or restarted; the next run continues from where this one stopped"
+
+// backupSessionEndedError is the terminal error for a run whose backup helper
+// session ended mid-run: what the agent did when it closed the session itself,
+// otherwise backupHelperDiedError.
+func backupSessionEndedError(session *Session) string {
+	if session != nil {
+		if reason := session.CloseReason(); reason != "" {
+			return backupHelperSessionClosedError + " (" + reason + ")"
+		}
+	}
+	return backupHelperDiedError
+}
+
+// executingRunEndedError is the terminal error for a run that had started when
+// its helper session ended. It is backupStoppedByAgentError when either side
+// says the stop was a shutdown, so the report does not depend on which comes
+// first on a reboot or service stop:
+//   - stopping, the helper's StopBackupHelper flag read under bh.mu: the agent
+//     itself is stopping the helper;
+//   - the helper announced, on the same connection ahead of its exit, that it
+//     is exiting on a shutdown signal (backupHelperStoppingType).
+//
+// A helper that is killed, crashes or is OOM-killed sends no notice, so with
+// the agent still running it stays backupSessionEndedError.
+func executingRunEndedError(session *Session, stopping bool) string {
+	if stopping || (session != nil && session.backupHelperStopSignalled.Load()) {
+		return backupStoppedByAgentError
+	}
+	return backupSessionEndedError(session)
+}
+
+// backupHelperStoppingType is the message breeze-backup sends on its IPC
+// connection when it exits because it received a shutdown signal (SIGTERM or
+// SIGINT; on Windows also the console close, logoff and shutdown events), so a
+// system restart or service stop that reaches the helper before the agent's
+// own StopBackupHelper is not reported as a crash (#13804). Duplicated as a
+// literal for the same reason as backupRunCommandType below; it must stay in
+// step with the helper's own literal in cmd/breeze-backup/main.go. An agent
+// that predates it logs the message as an unknown type and ignores it.
+const backupHelperStoppingType = "backup_helper_stopping"
 
 // backupRunCommandType is the wire value of the backup command that runs a
 // backup, duplicated here as a literal because internal/remote/tools (which
@@ -148,11 +208,26 @@ type backupHelper struct {
 	// overwrite the first and leave the first stranded for the 15-minute
 	// reaper — the very bug #2998 fixes.
 	//
+	// A run the helper admitted to its execution queue and has not started
+	// (backupRunQueued) is not lost with the helper: when the session ends it
+	// is re-sent to a fresh helper (#12193, backup_redispatch.go).
+	//
 	// Only the async flow is tracked. On the legacy synchronous path the
 	// forwarder is still blocked in Session.SendCommand, which errors out when
 	// the session closes and reports the failure itself — tracking it here too
 	// would double-report the same command.
-	activeRuns map[string]backupRunState
+	activeRuns map[string]*backupRun
+
+	// nextAdmission numbers tracked runs in the order they were forwarded, so
+	// queued runs are re-sent to a fresh helper in their original queue order.
+	nextAdmission uint64
+
+	// stopping is set by StopBackupHelper (agent shutdown) and never cleared:
+	// a helper session that ends after it is the agent's own teardown, so a
+	// queued run is failed instead of being re-sent to a helper the agent
+	// would have to spawn behind its own shutdown, and a started run is
+	// reported as stopped by the agent, not as a crash (#13804).
+	stopping bool
 }
 
 // backupSpawnReservation binds backup-role admission to the exact process the
@@ -194,7 +269,51 @@ const (
 	// failing the command in THAT case would contradict a success the server
 	// already recorded.
 	backupRunDoomed
+	// backupRunQueued: the helper acked {"queued":true} and has not reported
+	// the run leaving its execution queue (a progress phase other than
+	// "queued"). The run waits in the helper's in-process queue
+	// (cmd/breeze-backup/execution_queue.go), so if the helper session ends
+	// nothing has run yet and the run can be sent to a fresh helper (#12193).
+	// Failing it as "backup helper exited unexpectedly" together with the
+	// running run is what #11044 saw.
+	backupRunQueued
+	// backupRunRedispatching: the helper session ended while the run was
+	// queued, and redispatchQueuedBackupRuns owns it until a fresh helper
+	// admits it (or it is failed). It still counts as active, so a binary swap
+	// or the watchdog does not treat the helper as idle in between.
+	backupRunRedispatching
 )
+
+// backupRunTerminalError is a forward error that is the run's whole terminal
+// failure, text included: the helper admitted the run and its session ended
+// before the forwarder resumed. A re-dispatch reports it as is rather than as
+// a run that a new helper never accepted.
+type backupRunTerminalError struct{ msg string }
+
+func (e *backupRunTerminalError) Error() string { return e.msg }
+
+// backupRun is one tracked async backup workload.
+type backupRun struct {
+	state backupRunState
+	// started records that the helper reported the run left its execution
+	// queue. Kept apart from state because the "starting" progress frame can
+	// be dispatched by RecvLoop before the forwarder has resumed from the ack
+	// and promoted the run out of backupRunPendingAck.
+	started bool
+	// req and timeout are what re-sending the run to a fresh helper needs.
+	req     backupipc.BackupCommandRequest
+	timeout time.Duration
+	// redispatches counts how many times this run has been re-sent after its
+	// helper session ended while it was queued.
+	redispatches int
+	// admitted orders runs by when they were forwarded.
+	admitted uint64
+	// stoppedForRestart records that the agent sent this run backup_stop
+	// because it is about to restart the machine (StopBackupRunsForRestart,
+	// #13812). Its end is then reported as stopped by the agent, not as a plain
+	// cancel or a crash, and a queued run is not re-sent.
+	stoppedForRestart bool
+}
 
 // GetOrSpawnBackupHelper returns the existing backup helper session or spawns a new one.
 func (b *Broker) GetOrSpawnBackupHelper(binaryPath string) (*Session, error) {
@@ -227,6 +346,12 @@ func (b *Broker) spawnBackupHelper(binaryPath string) (session *Session, err err
 		s := bh.session
 		bh.mu.Unlock()
 		return s, nil
+	}
+	if bh.stopping {
+		// StopBackupHelper (agent shutdown) has begun: a helper started now
+		// would outlive the kill it is about to do, or run behind it.
+		bh.mu.Unlock()
+		return nil, errBackupHelperStopping
 	}
 	if bh.spawnDone != nil {
 		// A spawn for this helper is already in flight -- most commonly two
@@ -295,6 +420,10 @@ func (b *Broker) spawnBackupHelper(binaryPath string) (session *Session, err err
 	}
 
 	log.Info("spawning backup helper", "path", path, "socket", b.socketPath)
+	// breeze-backup reaches the backup server through the scope:"breeze"
+	// permit, so it stays in the agent cgroup; it places its own children
+	// with procspawn.EnableInAgentCgroup.
+	//procspawn:exempt Breeze backup binary needs the agent's management-plane permit
 	cmd := exec.Command(path, "--socket", b.socketPath)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -458,7 +587,7 @@ func (b *Broker) ClearBackupSession(session *Session) bool {
 	bh.session = nil
 	if bh.process != nil && session != nil && session.PID > 0 && bh.process.Pid == session.PID {
 		log.Info("reaping disconnected backup helper", "pid", bh.process.Pid, "sessionId", session.SessionID)
-		bh.reapDisconnectedLocked()
+		session.backupHelperExited = bh.reapDisconnectedLocked()
 	} else if bh.process != nil && session != nil {
 		// Admission binds the owning session to the tracked child, so this
 		// should not happen. The process is left for the respawn-time or
@@ -489,6 +618,10 @@ func (b *Broker) StopBackupHelper() {
 	if bh == nil {
 		return
 	}
+
+	bh.mu.Lock()
+	bh.stopping = true
+	bh.mu.Unlock()
 
 	deadline := time.Now().Add(backupHelperStopGrace)
 	for {
@@ -521,10 +654,10 @@ func (bh *backupHelper) killAndReapLocked() {
 // reapDisconnectedLocked reaps the resident backup helper process after its
 // session disconnected, then clears the process/cmd/reapOnce fields. Unlike
 // killAndReapLocked it waits before killing (see reapExiting). The caller
-// must hold bh.mu.
-func (bh *backupHelper) reapDisconnectedLocked() {
+// must hold bh.mu. The returned channel closes once the process is gone.
+func (bh *backupHelper) reapDisconnectedLocked() <-chan struct{} {
 	proc, cmd, once := bh.takeProcessLocked()
-	reapExiting(once, cmd, proc, backupHelperExitGrace)
+	return reapExiting(once, cmd, proc, backupHelperExitGrace)
 }
 
 // takeProcessLocked detaches the resident helper process from bh, returning
@@ -584,12 +717,22 @@ func killAndReap(once *sync.Once, cmd *exec.Cmd, proc *os.Process) {
 //
 // once is shared with every other kill site for the same child, exactly as
 // in killAndReap. Nothing here blocks the caller, which holds bh.mu.
-func reapExiting(once *sync.Once, cmd *exec.Cmd, proc *os.Process, grace time.Duration) {
+//
+// The returned channel closes once the process has been waited on, so a
+// caller can make sure it is gone before starting work it must not overlap
+// (redispatchQueuedBackupRuns). When another kill site already owns the reap
+// (the once has fired) it is closed at once: that site killed the process.
+func reapExiting(once *sync.Once, cmd *exec.Cmd, proc *os.Process, grace time.Duration) <-chan struct{} {
+	exited := make(chan struct{})
 	if once == nil || proc == nil {
-		return
+		close(exited)
+		return exited
 	}
+	owned := false
 	once.Do(func() {
+		owned = true
 		go func() {
+			defer close(exited)
 			waited := make(chan error, 1)
 			go func() { waited <- waitBackupHelper(cmd, proc) }()
 			var err error
@@ -607,6 +750,10 @@ func reapExiting(once *sync.Once, cmd *exec.Cmd, proc *os.Process, grace time.Du
 			reportReap(cmd, proc, err)
 		}()
 	})
+	if !owned {
+		close(exited)
+	}
+	return exited
 }
 
 // waitBackupHelper waits on a helper child so the OS releases its
@@ -733,6 +880,16 @@ func (b *Broker) ForwardBackupCommand(commandID, commandType string, payload []b
 		return session.SendCommand(commandID, backupipc.TypeBackupCommand, req, timeout)
 	}
 
+	return b.forwardTrackedBackupRun(bh, session, req, timeout, 0)
+}
+
+// forwardTrackedBackupRun sends an async backup workload to session and tracks
+// it until its terminal result, the helper's death, or a failed admission.
+// redispatches is how many times the run has already been re-sent after its
+// helper session ended while it was queued (0 for a first dispatch).
+func (b *Broker) forwardTrackedBackupRun(bh *backupHelper, session *Session, req backupipc.BackupCommandRequest, timeout time.Duration, redispatches int) (*ipc.Envelope, error) {
+	commandID := req.CommandID
+
 	// Record BEFORE sending, not after. The helper's terminal result is
 	// delivered by the RecvLoop goroutine and can land before this goroutine
 	// resumes from SendCommand — recording afterwards would re-add a command
@@ -741,20 +898,37 @@ func (b *Broker) ForwardBackupCommand(commandID, commandType string, payload []b
 	// dispatch of this command id is ordered after the entry exists.
 	bh.mu.Lock()
 	if bh.activeRuns == nil {
-		bh.activeRuns = make(map[string]backupRunState)
+		bh.activeRuns = make(map[string]*backupRun)
 	}
-	bh.activeRuns[commandID] = backupRunPendingAck
+	bh.nextAdmission++
+	run := &backupRun{
+		state:        backupRunPendingAck,
+		req:          req,
+		timeout:      timeout,
+		redispatches: redispatches,
+		admitted:     bh.nextAdmission,
+	}
+	bh.activeRuns[commandID] = run
 	bh.mu.Unlock()
 
 	env, err := session.SendCommand(commandID, backupipc.TypeBackupCommand, req, timeout)
+	admitted, started := backupRunAdmission(env)
 
 	// Nothing started: drop the entry. The forwarder's own error/failed-ack
 	// return is what reports this command's failure, so the death path must
 	// not report it a second time.
-	if err != nil || !ackStartedRun(env) {
+	if err != nil || !admitted {
 		bh.mu.Lock()
-		delete(bh.activeRuns, commandID)
+		if bh.activeRuns[commandID] == run {
+			delete(bh.activeRuns, commandID)
+		}
 		bh.mu.Unlock()
+		// The agent closed the session while this forward awaited its ack
+		// (the keepalive, #11044): say so, rather than the bare "session
+		// closed" SendCommand returns, which classifies as nothing.
+		if err != nil && session.CloseReason() != "" {
+			return env, fmt.Errorf("%s: %w", backupSessionEndedError(session), err)
+		}
 		return env, err
 	}
 
@@ -768,22 +942,43 @@ func (b *Broker) ForwardBackupCommand(commandID, commandType string, payload []b
 	//     Stay silent.
 	//   - doomed: the helper died while this run was still pending-ack. The
 	//     death path deliberately did not report it, so this call must fail it.
-	//   - otherwise: promote to executing; the death path owns it from here.
+	//   - otherwise: promote to executing, or to queued when the helper only
+	//     admitted it to its execution queue and has not started it; the
+	//     death path owns it from here.
 	//
 	// Those three answers are what make helper-death reporting exactly-once in
 	// every interleaving of this goroutine and the RecvLoop goroutine.
 	bh.mu.Lock()
-	state, stillTracked := bh.activeRuns[commandID]
 	switch {
-	case !stillTracked:
+	case bh.activeRuns[commandID] != run:
 		bh.mu.Unlock()
 		return env, nil
-	case state == backupRunDoomed:
+	case run.state == backupRunDoomed && !started && !run.started:
+		// The helper admitted the run to its queue, then its session ended
+		// before this goroutine resumed: the run never started, exactly as a
+		// queued run the death path finds (#12193). Same rules: re-send it
+		// within the bound, otherwise it never started.
+		if !bh.stopping && !run.stoppedForRestart && run.redispatches < maxBackupRunRedispatches {
+			run.state = backupRunRedispatching
+			bh.mu.Unlock()
+			go b.redispatchQueuedBackupRuns(session, []string{commandID})
+			return env, nil
+		}
 		delete(bh.activeRuns, commandID)
+		stopping := bh.stopping || run.stoppedForRestart
 		bh.mu.Unlock()
-		return env, fmt.Errorf("%s", backupHelperDiedError)
+		return env, &backupRunTerminalError{msg: queuedRunLostFailure(session, stopping)}
+	case run.state == backupRunDoomed:
+		delete(bh.activeRuns, commandID)
+		stopping := bh.stopping || run.stoppedForRestart
+		bh.mu.Unlock()
+		return env, &backupRunTerminalError{msg: executingRunEndedError(session, stopping)}
+	case started || run.started:
+		run.state = backupRunExecuting
+		bh.mu.Unlock()
+		return env, nil
 	default:
-		bh.activeRuns[commandID] = backupRunExecuting
+		run.state = backupRunQueued
 		bh.mu.Unlock()
 		return env, nil
 	}
@@ -802,10 +997,11 @@ func isCancelableBackupVerification(commandType string) bool {
 }
 
 // forwardCancelableBackupVerification keeps the original request registered
-// after a timeout so its eventual reply is consumed as a correlated response,
-// not forwarded to the server as an unsolicited second terminal result.
+// after a timeout, as a tombstone, so its eventual reply is consumed as a
+// correlated response, not forwarded to the server as an unsolicited second
+// terminal result. Nothing waits on the tombstone (#6106).
 func forwardCancelableBackupVerification(session *Session, req backupipc.BackupCommandRequest, timeout time.Duration) (*ipc.Envelope, error) {
-	env, _, err := session.sendCommandWithQuiescence(
+	env, err := session.sendCommandAbandoningLateReply(
 		req.CommandID,
 		backupipc.TypeBackupCommand,
 		req,
@@ -880,20 +1076,22 @@ func cancelTimedOutBackupVerification(session *Session, commandID string) {
 	}
 }
 
-// ackStartedRun reports whether an async backup_run ack means the run is now
-// executing in the helper. It mirrors what the heartbeat forwarder does with
-// the same envelope (forwardToBackupHelper): an ack it cannot parse, or one
-// carrying Success=false, becomes the command's failure result there.
-func ackStartedRun(env *ipc.Envelope) bool {
+// backupRunAdmission reports whether an async backup workload ack admitted the
+// run (its terminal result follows unsolicited), and whether the helper
+// started it right away ({"started":true}) rather than admitting it to its
+// execution queue ({"queued":true}). It mirrors what the heartbeat forwarder
+// does with the same envelope (forwardToBackupHelper): an ack it cannot parse,
+// or one carrying Success=false, becomes the command's failure result there.
+func backupRunAdmission(env *ipc.Envelope) (admitted, started bool) {
 	if env == nil {
-		return false
+		return false, false
 	}
 	var ack backupipc.BackupCommandResult
 	if err := json.Unmarshal(env.Payload, &ack); err != nil {
-		return false
+		return false, false
 	}
 	if !ack.Success {
-		return false
+		return false, false
 	}
 	var admission struct {
 		Started bool `json:"started"`
@@ -901,7 +1099,10 @@ func ackStartedRun(env *ipc.Envelope) bool {
 	}
 	// Older helpers may ignore Async/QueueAsync and return the synchronous
 	// terminal result here. Only explicit admission has an unsolicited finish.
-	return json.Unmarshal([]byte(ack.Stdout), &admission) == nil && (admission.Started || admission.Queued)
+	if json.Unmarshal([]byte(ack.Stdout), &admission) != nil {
+		return false, false
+	}
+	return admission.Started || admission.Queued, admission.Started
 }
 
 // noteBackupRunResult clears the in-flight run once its terminal result has
@@ -933,114 +1134,136 @@ func (b *Broker) noteBackupRunResult(env *ipc.Envelope) {
 	}
 
 	bh.mu.Lock()
+	run := bh.activeRuns[result.CommandID]
+	stoppedForRestart := run != nil && run.stoppedForRestart
 	delete(bh.activeRuns, result.CommandID)
 	bh.mu.Unlock()
+
+	if stoppedForRestart && !result.Success {
+		recordRestartStop(env, result.Stderr)
+	}
 }
 
-// reportBackupHelperDeath synthesizes a terminal backup_result when the backup
-// helper disconnects with a run still in flight (#2998).
+// StopBackupRunsForRestart asks the backup helper to stop every run it is
+// tracking, with the job-targeted backup_stop (#13812): the agent is about to
+// restart the machine. It returns how many runs it marked (and, with a live
+// helper session, sent a stop), without waiting for them to drain; the caller
+// polls the idle signal (StopBackupHelperIfIdle) for that, bounded by the
+// helper's own drain.
 //
-// Before this, the disconnect only cleared local state: the server never
-// learned the run had ended, so the job sat "running" until the 15-minute
-// stale-backup reaper failed it with "no progress reported for 15 minutes" —
-// a misleading cause for a process that died in ~2 seconds.
+// Each run is marked first, so its end is reported with the agent-restart text
+// (backupStoppedByAgentError) when it ends by the stop: the helper's own
+// "backup stopped…" result (recordRestartStop), or the helper's death when the
+// restart takes it down before it drained. A run that completes or fails for
+// another reason meanwhile keeps its own result.
 //
-// The synthetic result is pushed through the same onMessage sink a genuine
-// unsolicited result uses, so it inherits the heartbeat's delivery path
-// including the outbox that survives a WS gap.
-func (b *Broker) reportBackupHelperDeath(session *Session) {
-	if session == nil {
-		return
-	}
-
-	// b.mu only protects the b.backup pointer itself; bh.session and
-	// bh.activeRuns are protected by bh.mu (SetBackupSession,
-	// ClearBackupSession, registerNonLifecycleSession, spawnBackupHelper all
-	// write/read them under bh.mu). This value decides whether a customer's
-	// run gets failed, and an unsynchronized read of it would be a genuine
-	// data race, so fetch bh under b.mu, release b.mu, then do everything
-	// else under bh.mu alone — the pointer in b.backup is never reset once
-	// created, so releasing b.mu here is safe.
+// The marks are not withdrawn if the restart is then cancelled: the stop has
+// already ended those runs. A run dispatched after this call is not marked or
+// stopped; if it is still running when the bounded drain ends, the restart
+// ends it and it is reported through the helper's shutdown notice (#13804).
+func (b *Broker) StopBackupRunsForRestart() int {
 	b.mu.RLock()
 	bh := b.backup
 	b.mu.RUnlock()
 	if bh == nil {
-		return
+		return 0
 	}
+
 	bh.mu.Lock()
-	// A different live session means the runs belong to the helper that
-	// replaced this one; failing them here would kill backups that are still
-	// executing. A nil current session is this session's own teardown (the
-	// shutdown path clears it before the disconnect lands), and the runs are
-	// dead either way, so that case still reports.
-	//
-	// The map is deliberately left untouched on the superseded branch. Any
-	// residue from the superseded session is then attributed to the next
-	// session's death — accepted, because reaching this branch at all requires
-	// a replacement helper to register in the window between RecvLoop
-	// returning and this report, and mis-attributing is strictly better than
-	// failing the live helper's runs.
-	superseded := bh.session != nil && bh.session != session
-	var commandIDs []string
-	stillTracked := len(bh.activeRuns)
-	if !superseded {
-		// Report only the runs the helper confirmed it was executing. A run
-		// still awaiting its ack is the forwarder's to fail — it is either
-		// blocked in SendCommand (which errors when the session closes) or
-		// about to resume and find the tombstone left here. Reporting those
-		// too would double-fail the command.
-		for id, state := range bh.activeRuns {
-			if state == backupRunExecuting {
-				commandIDs = append(commandIDs, id)
-				delete(bh.activeRuns, id)
-				continue
-			}
-			bh.activeRuns[id] = backupRunDoomed
-		}
+	session := bh.session
+	ids := make([]string, 0, len(bh.activeRuns))
+	for id, run := range bh.activeRuns {
+		run.stoppedForRestart = true
+		ids = append(ids, id)
 	}
 	bh.mu.Unlock()
+	if len(ids) == 0 {
+		return 0
+	}
+	sort.Strings(ids)
+	if session == nil {
+		// The runs are already ending with their session; the marks decide how.
+		backupLog.Warn("backup runs to stop for a restart have no helper session", "runs", len(ids))
+		return len(ids)
+	}
+	for _, id := range ids {
+		backupLog.Info("stopping a backup run for a restart", "commandId", id)
+		go sendBackupStopForRestart(session, id)
+	}
+	return len(ids)
+}
 
-	if superseded {
-		if stillTracked > 0 {
-			backupLog.Warn("backup helper session disconnected while another session owns the in-flight runs",
-				"sessionId", session.SessionID, "runs", stillTracked)
-		}
+// sendBackupStopForRestart sends one job-targeted backup_stop. The helper
+// joins the run's unwind for up to BackupStopDrainTimeout before it replies.
+func sendBackupStopForRestart(session *Session, commandID string) {
+	payload, err := json.Marshal(struct {
+		JobID string `json:"jobId"`
+	}{JobID: commandID})
+	if err != nil {
+		backupLog.Warn("failed to marshal backup_stop for a restart", "commandId", commandID, "error", err.Error())
 		return
 	}
-	if len(commandIDs) == 0 {
+	stopID := fmt.Sprintf("%s-restart-stop-%d", commandID, time.Now().UnixNano())
+	req := backupipc.BackupCommandRequest{
+		CommandID:   stopID,
+		CommandType: "backup_stop",
+		Payload:     payload,
+		TimeoutMs:   backupipc.BackupStopForwardTimeout.Milliseconds(),
+	}
+	env, err := session.SendCommand(stopID, backupipc.TypeBackupCommand, req, backupipc.BackupStopForwardTimeout)
+	if err != nil {
+		backupLog.Warn("backup_stop for a restart failed", "commandId", commandID, "error", err.Error())
 		return
 	}
-	// Deterministic order so a multi-run fan-out reports predictably.
-	sort.Strings(commandIDs)
-
-	if b.onMessage == nil {
-		backupLog.Error("no message handler wired, cannot report backup helper death",
-			"sessionId", session.SessionID, "commandIds", strings.Join(commandIDs, ","))
+	var result backupipc.BackupCommandResult
+	if err := json.Unmarshal(env.Payload, &result); err != nil {
+		backupLog.Warn("unparseable backup_stop reply for a restart", "commandId", commandID, "error", err.Error())
 		return
 	}
-
-	for _, commandID := range commandIDs {
-		backupLog.Warn("backup helper exited with a run in flight, failing the job",
-			"sessionId", session.SessionID,
-			"commandId", commandID,
-			"error", backupHelperDiedError,
-		)
-
-		payload, err := json.Marshal(backupipc.BackupCommandResult{
-			CommandID: commandID,
-			Success:   false,
-			Stderr:    backupHelperDiedError,
-		})
-		if err != nil {
-			backupLog.Error("failed to encode backup helper death result",
-				"commandId", commandID, "error", err.Error())
-			continue
-		}
-
-		b.onMessage(session, &ipc.Envelope{
-			ID:      commandID + "-helper-death",
-			Type:    backupipc.TypeBackupResult,
-			Payload: payload,
-		})
+	if !result.Success {
+		backupLog.Warn("backup_stop for a restart was not accepted", "commandId", commandID, "stderr", result.Stderr)
+		return
 	}
+	var state struct {
+		Stopped bool `json:"stopped"`
+		Drained bool `json:"drained"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &state); err != nil {
+		backupLog.Warn("unexpected backup_stop reply for a restart", "commandId", commandID, "error", err.Error())
+		return
+	}
+	if state.Stopped && !state.Drained {
+		backupLog.Warn("backup run still unwinding after backup_stop for a restart", "commandId", commandID)
+	}
+}
+
+// recordRestartStop rewrites the failure of a run stopped for a restart to the
+// agent-restart text (#13804's cause and wording), keeping the helper's own
+// detail after it. Only the helper's stop is rewritten ("backup stopped…"): a
+// run that failed for another reason meanwhile keeps its own failure. Only the
+// stderr member is replaced, so the job body in stdout travels as it was.
+func recordRestartStop(env *ipc.Envelope, stderr string) {
+	stderr = strings.TrimSpace(stderr)
+	if !strings.HasPrefix(strings.ToLower(stderr), "backup stopped") ||
+		strings.HasPrefix(stderr, backupStoppedByAgentError) {
+		return
+	}
+	text := backupStoppedByAgentError
+	if !strings.EqualFold(stderr, "backup stopped") {
+		text += " (" + stderr + ")"
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(env.Payload, &fields); err != nil {
+		backupLog.Warn("could not record a restart stop on a backup result; it keeps the helper's text",
+			"error", err.Error())
+		return
+	}
+	encoded, _ := json.Marshal(text) // a string always marshals
+	fields["stderr"] = encoded
+	payload, err := json.Marshal(fields)
+	if err != nil {
+		backupLog.Warn("failed to record a restart stop on a backup result", "error", err.Error())
+		return
+	}
+	env.Payload = payload
 }

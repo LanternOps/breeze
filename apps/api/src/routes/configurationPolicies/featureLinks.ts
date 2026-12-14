@@ -1,3 +1,5 @@
+import { brandingWriteError } from '../../services/helperBranding';
+import { listAssignments } from '../../services/configurationPolicy';
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { zodValidationErrorBody } from '../../lib/zodIssues';
@@ -9,20 +11,46 @@ import {
   clientSuppliedWarrantyHpCmslConsent,
   duplicateComplianceItemNameMessage,
   duplicateComplianceItemNames,
+  overlongComplianceItemNameMessage,
+  overlongComplianceItemNames,
   hardwareMonitoringInlineSettingsSchema,
+  helperInlineSettingsSchema,
   maintenanceInlineSettingsSchema,
   monitorsInlineSettingsSchema,
   onedriveHelperInlineSettingsSchema,
   patchInlineSettingsSchema,
   timeSyncInlineSettingsSchema,
+  workloadInventoryInlineSettingsSchema,
+  systemProtectionInlineSettingsSchema,
+  containmentInlineSettingsSchema,
+  wakeOnLanInlineSettingsSchema,
   warrantyHpCmslRequested,
   warrantyInlineSettingsSchema,
 } from '@breeze/shared/validators';
 import { ORG_SCOPED_ONLY_FEATURE_TYPES, isRetiredConfigFeatureType } from '@breeze/shared/constants';
 import { writeRouteAudit } from '../../services/auditEvents';
+import { projectFeatureLinksForReader } from '../../services/configPolicyLinkProjection';
+import { featureLinkUpdateAuditDetails } from '../../services/configPolicyLinkAudit';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { codeAuthorityFor, ConfigPolicyCodeAuthoringError } from '../../services/configPolicyCodeAuthoring';
+import {
+  checkSecurityAgentsLinkWrite,
+  SecurityAgentsLinkWriteError,
+} from '../../services/securityAgents/securityAgentsLinkWrite';
+import {
+  checkOemUpdatesLinkWrite,
+  OemUpdatesLinkWriteError,
+} from '../../services/oemUpdates/oemUpdatesLinkWrite';
+import { isCategoryOpen, SHIPPED_OEM_LANES } from '../../services/oemUpdates/toolManifest';
+import { OEM_CATEGORIES, OEM_LANES, type OemCategory, type OemUpdatesGateSnapshot } from '@breeze/shared';
+import {
+  checkOemUpdatesArmAllowed,
+  mayArmOemUpdates,
+  oemUpdatesPreviousForWrite,
+  overrideDeleteArmsOemUpdates,
+} from './oemUpdatesGate';
 import {
   getConfigPolicy,
   getRetiredFeatureLink,
@@ -39,6 +67,8 @@ import {
   PARTNER_LINKABLE_FEATURE_TYPES,
   isBackupProfileReference,
   WarrantyConsentError,
+  BackupDestinationNotInOrgError,
+  PamLinkWriteError,
 } from '../../services/configurationPolicy';
 import { isMonitorAttachableToPolicy } from '../../services/monitors/monitorAttachability';
 import { getMonitorDefinition } from '../../services/monitors/monitorService';
@@ -54,13 +84,30 @@ import {
   linkIdParamSchema,
 } from './schemas';
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
-import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
+import { AutomationValidationError, normalizeAutomationActions } from '../../services/automationRuntime';
+import { AutomationTriggerError, automationSettingsTriggerError } from '../../services/configPolicyAutomationTriggers';
+import { checkHpCmslWriteAllowed, overrideDeleteStartsHpCmslCollection, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
+import {
+  checkExecutableRulesArmAllowed, inheritedSoftwarePolicyLink, linkBringsExecutableRules, linkChangeBringsExecutableRules,
+  softwarePolicyLinkInEffect,
+} from './executableRulesGate';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
+import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
+import { checkSecurityAgentsArmAllowed, mayArmSecurityAgents, overrideDeleteArmsSecurityAgents } from './securityAgentsGate';
+import { checkPamLinkWriteAllowed } from './pamLinkGate';
+import { automationOverrideDeleteActsBeyond, checkAutomationLinkWrite, checkAutomationReachAllowed } from './automationExecuteGate';
+import {
+  uncollectableComplianceRegistryPathMessage,
+  uncollectableComplianceRegistryPaths,
+} from '../agents/policyProbeSafety';
 import { withoutFeatureLinkAuthority } from '../../services/securityScanQuarantineAuthority';
 import type { SensitiveDataAuthorityValues } from '../../services/sensitiveDataPolicyAuthority';
+import { vendorStage } from '../../services/vendorCanary';
 
 /**
- * 400 body when two compliance rule sets in the link share a name, else null.
+ * 400 body when two compliance rule sets in the link share a name, a name
+ * is longer than 200 characters, or a registry_check names a path the agent
+ * never collects (#11976), else null.
  * A rule set is identified by (feature link, name) across saves: the
  * evaluator's persisted state, the due check and the compliance alert all key
  * on it, so two with one name would share a state row and an alert. The rest
@@ -68,18 +115,39 @@ import type { SensitiveDataAuthorityValues } from '../../services/sensitiveDataP
  * predates complianceInlineSettingsSchema); the service refuses duplicates
  * again for callers that bypass this route.
  */
-function duplicateComplianceNamesRefusal(settings: unknown) {
+function complianceNamesRefusal(settings: unknown) {
   const items = settings && typeof settings === 'object' ? (settings as { items?: unknown }).items : undefined;
   if (!Array.isArray(items)) return null;
-  const names = duplicateComplianceItemNames(
-    items.filter((item): item is { name?: unknown } => !!item && typeof item === 'object'),
-  );
-  if (names.length === 0) return null;
-  return {
-    error: duplicateComplianceItemNameMessage(names[0]!),
-    code: 'DUPLICATE_COMPLIANCE_RULE_SET_NAME' as const,
-    names,
-  };
+  const objects = items.filter((item): item is { name?: unknown } => !!item && typeof item === 'object');
+  const names = duplicateComplianceItemNames(objects);
+  if (names.length > 0) {
+    return {
+      error: duplicateComplianceItemNameMessage(names[0]!),
+      code: 'DUPLICATE_COMPLIANCE_RULE_SET_NAME' as const,
+      names,
+    };
+  }
+  // The name is copied into 200-character state, alert and automation-run
+  // columns; rows saved before this cap keep loading.
+  const overlong = overlongComplianceItemNames(objects);
+  if (overlong.length > 0) {
+    return {
+      error: overlongComplianceItemNameMessage(overlong[0]!),
+      code: 'COMPLIANCE_RULE_SET_NAME_TOO_LONG' as const,
+      names: overlong,
+    };
+  }
+  // The probe builder drops these paths, so the rule would report "Registry
+  // value not found" on every evaluation.
+  const uncollectable = uncollectableComplianceRegistryPaths(settings);
+  if (uncollectable.length > 0) {
+    return {
+      error: uncollectableComplianceRegistryPathMessage(uncollectable[0]!),
+      code: 'COMPLIANCE_REGISTRY_PATH_NOT_COLLECTED' as const,
+      paths: uncollectable,
+    };
+  }
+  return null;
 }
 
 // The `config_policy_monitors_compat` deferred constraint trigger
@@ -92,6 +160,53 @@ const MONITOR_NOT_ATTACHABLE_CONSTRAINT = 'config_policy_monitors_compat';
 
 function isMonitorNotAttachableDbError(err: unknown): boolean {
   return pgErrorCode(err) === '23514' && pgErrorConstraint(err) === MONITOR_NOT_ATTACHABLE_CONSTRAINT;
+}
+
+/**
+ * An automation or compliance link can make devices run a script or a command,
+ * so its write carries the writer's script authority for the shared write path
+ * to judge (services/configPolicyCodeAuthoring.ts).
+ */
+function isCodeRunningFeatureType(featureType: string): boolean {
+  return featureType === 'automation' || featureType === 'compliance';
+}
+
+/**
+ * #13623: validate each automation item's actions with the same normaliser the
+ * write path uses, BEFORE any write, so an incomplete action (e.g. run_script
+ * without a script) answers 400 with its message instead of a 500. Then the
+ * trigger list's checks that need no stored state (#13837): the cap, the
+ * shared schema, the quiet period, answered with their code. Pure function:
+ * no query, so no transaction/rollback interplay with the caller.
+ */
+function automationSettingsError(settings: unknown): { error: string; code?: string } | null {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
+  const items = (settings as { items?: unknown }).items;
+  if (!Array.isArray(items)) return null;
+  for (const item of items) {
+    const actions = item && typeof item === 'object' && !Array.isArray(item)
+      ? (item as { actions?: unknown }).actions ?? []
+      : [];
+    try {
+      normalizeAutomationActions(actions);
+    } catch (error) {
+      if (error instanceof AutomationValidationError) return { error: error.message };
+      throw error;
+    }
+  }
+  const triggerError = automationSettingsTriggerError(settings);
+  return triggerError ? { error: triggerError.message, code: triggerError.code } : null;
+}
+
+/**
+ * A refusal decided inside the link write, against the row it locked: thrown
+ * from `onLockedPrevious` so the transaction stops before the UPDATE.
+ */
+class LockedLinkWriteRefusal extends Error {
+  constructor(readonly body: { error: string; code: string }) {
+    super(body.error);
+    this.name = 'LockedLinkWriteRefusal';
+  }
 }
 
 export const featureLinkRoutes = new Hono();
@@ -113,6 +228,33 @@ const requireConfigPolicyWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.res
 const ORG_SCOPED_ONLY_FEATURES: ReadonlySet<string> = ORG_SCOPED_ONLY_FEATURE_TYPES;
 
 // GET /:id/features — list feature links for a policy
+// GET /oem-updates/gates — which vendor update categories the Vendor updates
+// tab may offer (#11070). Code-manifest state only, no tenant data; a category
+// closed here cannot be stored true (oem_updates_category_gate_closed).
+// Registered before the /:id routes so the literal path is never read as an id.
+featureLinkRoutes.get(
+  '/oem-updates/gates',
+  requireScope('organization', 'partner', 'system'),
+  requireConfigPolicyRead,
+  (c) => {
+    const auth = c.get('auth') as AuthContext;
+    const data: OemUpdatesGateSnapshot = {
+      lanes: OEM_LANES.map((lane) => ({
+        lane,
+        shipped: SHIPPED_OEM_LANES.includes(lane),
+        // A vendor canary partner (#11065 observe-first) may switch on a lane
+        // that has not shipped, for its read-only observation. Its categories
+        // stay closed. Only a partner-scoped caller carries a partner here.
+        observable: vendorStage('oem_updates', lane, auth?.partnerId ?? null) !== 'off',
+        categories: Object.fromEntries(
+          OEM_CATEGORIES.map((category) => [category, isCategoryOpen(lane, category)]),
+        ) as Record<OemCategory, boolean>,
+      })),
+    };
+    return c.json({ data });
+  }
+);
+
 featureLinkRoutes.get(
   '/:id/features',
   requireScope('organization', 'partner', 'system'),
@@ -122,10 +264,12 @@ featureLinkRoutes.get(
     const auth = c.get('auth') as AuthContext;
     const { id } = c.req.valid('param');
 
-    const policy = await getConfigPolicy(id, auth);
+    // A read (W03a): the read predicate, so an org admin sees the features of
+    // an MSP-managed policy that applies to its organization.
+    const policy = await getConfigPolicy(id, auth, { access: 'read' });
     if (!policy) return c.json({ error: 'Configuration policy not found' }, 404);
 
-    const links = await listFeatureLinks(id);
+    const links = projectFeatureLinksForReader(await listFeatureLinks(id), policy.orgId, auth);
     return c.json({ data: links });
   }
 );
@@ -151,6 +295,7 @@ const rejectRetiredFeatureType = async (c: Context, next: Next) => {
   if (isRetiredConfigFeatureType(ft)) return c.json(RETIRED_FEATURE_TYPE_GONE(ft), 410);
   await next();
 };
+
 
 // A remote_access link write changes what resolveRemoteAccessForDevice returns;
 // its cache (served to the heartbeat for up to HEARTBEAT_REMOTE_ACCESS_MAX_AGE_MS,
@@ -194,6 +339,27 @@ featureLinkRoutes.post(
       );
     }
 
+    // PAM: the link decides whether elevation requests are captured on every
+    // device the policy reaches, so adding one (switched on or off) needs
+    // pam.manage_policy + MFA, the same as the PAM policy routes.
+    // The service judges the same authority again (configPolicyPamLink.ts).
+    const writesPamLink = data.featureType === 'pam';
+    if (writesPamLink) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    if (data.featureType === 'helper' && data.inlineSettings) {
+      const parsed = helperInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) return c.json(zodValidationErrorBody('Invalid helper settings', parsed.error), 400);
+      data.inlineSettings = parsed.data;
+    }
+
+    if (data.featureType === 'helper' && data.inlineSettings && 'branding' in data.inlineSettings) {
+      const brandingErr = brandingWriteError(data.inlineSettings, (await listAssignments(id)).map((a) => a.level));
+      if (brandingErr) return c.json({ error: brandingErr.error, details: brandingErr.details }, brandingErr.status);
+    }
+
     // #5511 W02 (contract D4): enabling device-side HP warranty collection
     // installs HP software on every HP endpoint this policy reaches, so it
     // carries the deployment gate — devices.execute (and MFA, already enforced
@@ -201,7 +367,10 @@ featureLinkRoutes.post(
     // feature-link write needs. Keyed on the RESULT of the write, not the
     // feature type: an alert-threshold edit installs nothing and stays ungated.
     if (data.featureType === 'warranty' && warrantyHpCmslRequested(data.inlineSettings)) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined, {
+        // Hidden-feature rule: only a write that turns collection on where it is not in force today is refused.
+        newlyEnables: !warrantyCollectionInForce(policy),
+      });
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -217,6 +386,59 @@ featureLinkRoutes.post(
       );
       if (!gate.allowed) return c.json(gate.body, 403);
       securityAuthority = gate.executionAuthority;
+      // #6263 W03: only rule sets every device the policy reaches can fetch.
+      const ruleSets = await checkSecurityRuleSetsWrite(
+        { orgId: policy.orgId, partnerId: policy.partnerId },
+        data.inlineSettings,
+      );
+      if (!ruleSets.ok) return c.json(ruleSets.body, ruleSets.status);
+    }
+
+    // #6960: authorization (arming), NULL featurePolicyId, strict settings and
+    // the enableable gate, in that order — see securityAgentsLinkWrite.ts.
+    let securityAgentsArmAuthorized = false;
+    if (data.featureType === 'security_agents') {
+      securityAgentsArmAuthorized = mayArmSecurityAgents(auth, c.get('permissions') as UserPermissions | undefined);
+      const check = checkSecurityAgentsLinkWrite({
+        featurePolicyId: data.featurePolicyId ?? null,
+        inlineSettings: data.inlineSettings ?? null,
+        armAuthorized: securityAgentsArmAuthorized,
+      });
+      if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
+      data.inlineSettings = check.inlineSettings;
+    }
+
+    if (data.featureType === 'containment' && data.featurePolicyId) {
+      return c.json({ error: 'containment is inline-only; featurePolicyId must not be set' }, 400);
+    }
+
+    if (data.featureType === 'wake_on_lan' && data.featurePolicyId) {
+      return c.json({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' }, 400);
+    }
+
+    // #11070: arming (against the link in effect: the parent's, for a new
+    // override), NULL featurePolicyId, strict settings and closed category
+    // gates, in that order — see oemUpdatesLinkWrite.ts.
+    let oemUpdatesArmAuthorized = false;
+    if (data.featureType === 'oem_updates') {
+      oemUpdatesArmAuthorized = mayArmOemUpdates(auth, c.get('permissions') as UserPermissions | undefined);
+      const check = checkOemUpdatesLinkWrite({
+        featurePolicyId: data.featurePolicyId ?? null,
+        previous: oemUpdatesPreviousForWrite(policy),
+        next: data.inlineSettings ?? null,
+        armAuthorized: oemUpdatesArmAuthorized,
+      });
+      if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
+      data.inlineSettings = check.inlineSettings;
+    }
+
+    // An automation that runs a script, runs a command or deploys software acts
+    // on every device the policy reaches: devices:execute + MFA, like the
+    // sibling device-acting links. Authorization before validation, so a caller
+    // without the grant learns nothing from the validation messages.
+    if (data.featureType === 'automation') {
+      const gate = await checkAutomationLinkWrite(auth, c.get('permissions') as UserPermissions | undefined, null, data.inlineSettings);
+      if (!gate.allowed) return c.json(gate.body, 403);
     }
 
     // Validate the referenced feature policy exists (only when a policy ID is provided)
@@ -236,6 +458,17 @@ featureLinkRoutes.post(
       if (!validation.valid) {
         return c.json({ error: validation.error }, 400);
       }
+    }
+
+    // A software_policy link names the software policy whose executable
+    // allow/deny rules the PAM bridge evaluates. Linking one whose rules are in
+    // force, where the link in effect named another, needs pam.manage_policy.
+    if (
+      data.featureType === 'software_policy'
+      && await linkChangeBringsExecutableRules(data.featurePolicyId ?? null, softwarePolicyLinkInEffect(policy))
+    ) {
+      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
     }
 
     if (data.featureType === 'patch') {
@@ -374,6 +607,11 @@ featureLinkRoutes.post(
       data.inlineSettings = parsed.data;
     }
 
+    if (data.featureType === 'automation') {
+      const automationError = automationSettingsError(data.inlineSettings);
+      if (automationError) return c.json(automationError, 400);
+    }
+
     if (data.featureType === 'hardware_monitoring' && data.inlineSettings) {
       const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
       if (!parsed.success) {
@@ -396,8 +634,46 @@ featureLinkRoutes.post(
       data.inlineSettings = parsed.data;
     }
 
+    if (data.featureType === 'workload_inventory' && data.inlineSettings) {
+      const parsed = workloadInventoryInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) {
+        return c.json(
+          zodValidationErrorBody('Invalid workload inventory settings', parsed.error),
+          400
+        );
+      }
+      data.inlineSettings = parsed.data;
+    }
+
+    if (data.featureType === 'containment') {
+      const parsed = containmentInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) {
+        return c.json(zodValidationErrorBody('Invalid containment settings', parsed.error), 400);
+      }
+      data.inlineSettings = parsed.data;
+    }
+
+    if (data.featureType === 'wake_on_lan') {
+      const parsed = wakeOnLanInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) {
+        return c.json(zodValidationErrorBody('Invalid wake on LAN settings', parsed.error), 400);
+      }
+      data.inlineSettings = parsed.data;
+    }
+
+    if (data.featureType === 'system_protection' && data.inlineSettings) {
+      const parsed = systemProtectionInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) {
+        return c.json(
+          zodValidationErrorBody('Invalid system protection settings', parsed.error),
+          400
+        );
+      }
+      data.inlineSettings = parsed.data;
+    }
+
     if (data.featureType === 'compliance') {
-      const refusal = duplicateComplianceNamesRefusal(data.inlineSettings);
+      const refusal = complianceNamesRefusal(data.inlineSettings);
       if (refusal) return c.json(refusal, 400);
     }
 
@@ -417,6 +693,46 @@ featureLinkRoutes.post(
             undefined,
             { executionAuthority: securityAuthority },
           )
+        : data.featureType === 'security_agents'
+        ? await addFeatureLink(
+            id,
+            data.featureType,
+            data.featurePolicyId,
+            data.inlineSettings,
+            { userId: auth.user.id },
+            undefined,
+            { securityAgentsArmAuthorized },
+          )
+        : data.featureType === 'oem_updates'
+        ? await addFeatureLink(
+            id,
+            data.featureType,
+            data.featurePolicyId,
+            data.inlineSettings,
+            { userId: auth.user.id },
+            undefined,
+            { oemUpdatesArmAuthorized },
+          )
+        : isCodeRunningFeatureType(data.featureType)
+        ? await addFeatureLink(
+            id,
+            data.featureType,
+            data.featurePolicyId,
+            data.inlineSettings,
+            { userId: auth.user.id },
+            undefined,
+            { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) },
+          )
+        : writesPamLink
+        ? await addFeatureLink(
+            id,
+            data.featureType,
+            data.featurePolicyId,
+            data.inlineSettings,
+            { userId: auth.user.id },
+            undefined,
+            { codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined) },
+          )
         : await addFeatureLink(
             id,
             data.featureType,
@@ -425,11 +741,32 @@ featureLinkRoutes.post(
             { userId: auth.user.id }
           );
     } catch (error) {
+      if (error instanceof AutomationTriggerError) {
+        return c.json({ error: error.message, code: error.code }, 400);
+      }
+      if (error instanceof AutomationValidationError) {
+        return c.json({ error: error.message }, 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }
+      if (error instanceof ConfigPolicyCodeAuthoringError) {
+        return c.json(error.body, error.status);
+      }
       if (error instanceof WarrantyConsentError) {
         return c.json({ error: error.message, code: WARRANTY_CONSENT_REFUSAL.code }, 400);
+      }
+      if (error instanceof SecurityAgentsLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof OemUpdatesLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof PamLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof BackupDestinationNotInOrgError) {
+        return c.json({ error: error.message, code: error.code }, 400);
       }
       if (isMonitorNotAttachableDbError(error)) {
         return c.json({ error: 'MONITOR_NOT_ATTACHABLE' }, 400);
@@ -493,11 +830,33 @@ featureLinkRoutes.patch(
       return c.json(RETIRED_FEATURE_TYPE_GONE(existingLink.featureType), 410);
     }
 
+    // PAM: changing the link's settings (or switching it off) needs
+    // pam.manage_policy + MFA, the same as adding it.
+    const changesPamLink = existingLink.featureType === 'pam';
+    if (changesPamLink) {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // Helper branding (Phase 2): replacement blob, validated and partner/org-only.
+    if (existingLink.featureType === 'helper' && data.inlineSettings !== undefined) {
+      if (data.inlineSettings !== null) {
+        const parsed = helperInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) return c.json(zodValidationErrorBody('Invalid helper settings', parsed.error), 400);
+        data.inlineSettings = parsed.data;
+      }
+      const brandingErr = brandingWriteError(data.inlineSettings, (await listAssignments(id)).map((a) => a.level));
+      if (brandingErr) return c.json({ error: brandingErr.error, details: brandingErr.details }, brandingErr.status);
+    }
+
     // Same gate as the POST route (#5511 W02, D4). `data.inlineSettings` is the
     // whole replacement blob (warranty updates are replace, not merge — D5), so
     // the request predicate reads the post-write state directly.
     if (existingLink.featureType === 'warranty' && warrantyHpCmslRequested(data.inlineSettings)) {
-      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined, {
+        // Hidden-feature rule: the stored link already delivers collection, so this write keeps it on.
+        newlyEnables: !warrantyLinkEnablesCollection([existingLink]),
+      });
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -514,6 +873,79 @@ featureLinkRoutes.patch(
       );
       if (!gate.allowed) return c.json(gate.body, 403);
       securityAuthority = gate.executionAuthority;
+      const ruleSets = await checkSecurityRuleSetsWrite(
+        { orgId: policy.orgId, partnerId: policy.partnerId },
+        data.inlineSettings,
+      );
+      if (!ruleSets.ok) return c.json(ruleSets.body, ruleSets.status);
+    }
+
+    // #6960: same checks as POST, applied to whichever fields this PATCH sends.
+    const securityAgentsWrite = existingLink.featureType === 'security_agents';
+    let securityAgentsArmAuthorized = false;
+    if (securityAgentsWrite) {
+      securityAgentsArmAuthorized = mayArmSecurityAgents(auth, c.get('permissions') as UserPermissions | undefined);
+      const check = checkSecurityAgentsLinkWrite({
+        featurePolicyId: data.featurePolicyId,
+        inlineSettings: data.inlineSettings,
+        armAuthorized: securityAgentsArmAuthorized,
+      });
+      if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
+      if (data.inlineSettings !== undefined) data.inlineSettings = check.inlineSettings;
+    }
+
+    // #11070: same checks as POST, compared with the stored link.
+    const oemUpdatesWrite = existingLink.featureType === 'oem_updates';
+    let oemUpdatesArmAuthorized = false;
+    if (oemUpdatesWrite) {
+      oemUpdatesArmAuthorized = mayArmOemUpdates(auth, c.get('permissions') as UserPermissions | undefined);
+      const check = checkOemUpdatesLinkWrite({
+        featurePolicyId: data.featurePolicyId,
+        previous: existingLink.inlineSettings ?? null,
+        next: data.inlineSettings,
+        armAuthorized: oemUpdatesArmAuthorized,
+      });
+      if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
+      if (data.inlineSettings !== undefined) data.inlineSettings = check.inlineSettings;
+    }
+
+    // Same gate as POST, compared with the stored link: only a write that makes
+    // devices do something they were not already doing needs devices:execute.
+    // A featurePolicyId-only edit changes nothing the runtime reads.
+    if (existingLink.featureType === 'automation' && data.inlineSettings !== undefined) {
+      const gate = await checkAutomationLinkWrite(
+        auth,
+        c.get('permissions') as UserPermissions | undefined,
+        existingLink.inlineSettings ?? null,
+        data.inlineSettings,
+      );
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    if (existingLink.featureType === 'containment') {
+      if (data.featurePolicyId) {
+        return c.json({ error: 'containment is inline-only; featurePolicyId must not be set' }, 400);
+      }
+      if (data.inlineSettings !== undefined) {
+        const parsed = containmentInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) {
+          return c.json(zodValidationErrorBody('Invalid containment settings', parsed.error), 400);
+        }
+        data.inlineSettings = parsed.data;
+      }
+    }
+
+    if (existingLink.featureType === 'wake_on_lan') {
+      if (data.featurePolicyId) {
+        return c.json({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' }, 400);
+      }
+      if (data.inlineSettings !== undefined) {
+        const parsed = wakeOnLanInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) {
+          return c.json(zodValidationErrorBody('Invalid wake on LAN settings', parsed.error), 400);
+        }
+        data.inlineSettings = parsed.data;
+      }
     }
 
     if (data.featurePolicyId !== undefined && data.featurePolicyId !== null) {
@@ -531,6 +963,31 @@ featureLinkRoutes.patch(
       }
     }
 
+    // Same as POST: repointing a software_policy link at a policy whose
+    // executable rules are in force needs pam.manage_policy.
+    if (
+      existingLink.featureType === 'software_policy'
+      && data.featurePolicyId !== undefined
+      && await linkChangeBringsExecutableRules(data.featurePolicyId, existingLink.featurePolicyId ?? null)
+    ) {
+      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+    // Keeping the reference the read above found is exempt only while the row
+    // still names it: the write re-judges against the link it locks
+    // (onLockedPrevious below) and refuses before anything is written.
+    let lockedSoftwarePolicyRefusal: { error: string; code: string } | null = null;
+    if (
+      existingLink.featureType === 'software_policy'
+      && data.featurePolicyId !== undefined
+      && data.featurePolicyId === (existingLink.featurePolicyId ?? null)
+    ) {
+      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed && await linkBringsExecutableRules(data.featurePolicyId)) {
+        lockedSoftwarePolicyRefusal = gate.body;
+      }
+    }
+
     if (data.inlineSettings) {
       if (existingLink.featureType === 'patch') {
         const parsed = patchInlineSettingsSchema.safeParse(data.inlineSettings ?? {});
@@ -540,7 +997,6 @@ featureLinkRoutes.patch(
             400
           );
         }
-        data.inlineSettings = parsed.data;
       }
       if (existingLink.featureType === 'backup') {
         // PATCH may keep the existing profile reference (featurePolicyId
@@ -650,6 +1106,10 @@ featureLinkRoutes.patch(
         }
         data.inlineSettings = parsed.data;
       }
+      if (existingLink.featureType === 'automation') {
+        const automationError = automationSettingsError(data.inlineSettings);
+        if (automationError) return c.json(automationError, 400);
+      }
       if (existingLink.featureType === 'hardware_monitoring') {
         const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
         if (!parsed.success) {
@@ -670,25 +1130,99 @@ featureLinkRoutes.patch(
         }
         data.inlineSettings = parsed.data;
       }
+      if (existingLink.featureType === 'workload_inventory') {
+        const parsed = workloadInventoryInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) {
+          return c.json(
+            zodValidationErrorBody('Invalid workload inventory settings', parsed.error),
+            400
+          );
+        }
+        data.inlineSettings = parsed.data;
+      }
+      if (existingLink.featureType === 'system_protection') {
+        const parsed = systemProtectionInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) {
+          return c.json(
+            zodValidationErrorBody('Invalid system protection settings', parsed.error),
+            400
+          );
+        }
+        data.inlineSettings = parsed.data;
+      }
       if (existingLink.featureType === 'compliance') {
-        const refusal = duplicateComplianceNamesRefusal(data.inlineSettings);
+        const refusal = complianceNamesRefusal(data.inlineSettings);
         if (refusal) return c.json(refusal, 400);
       }
     }
 
     let updated;
+    // The audit's old values: the link as the update read it under its row
+    // lock, not the read above, which another writer may have changed since.
+    let lockedPrevious: Record<string, unknown> | undefined;
+    const onLockedPrevious = (previous: Record<string, unknown>) => {
+      if (lockedSoftwarePolicyRefusal && (previous.featurePolicyId ?? null) !== data.featurePolicyId) {
+        throw new LockedLinkWriteRefusal(lockedSoftwarePolicyRefusal);
+      }
+      lockedPrevious = previous;
+    };
     try {
       updated = securitySettingsWrite
         ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
             executionAuthority: securityAuthority,
+            onLockedPrevious,
           })
-        : await updateFeatureLink(linkId, data, id, { userId: auth.user.id });
+        : securityAgentsWrite
+        ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
+            securityAgentsArmAuthorized,
+            onLockedPrevious,
+          })
+        : oemUpdatesWrite
+        ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
+            oemUpdatesArmAuthorized,
+            onLockedPrevious,
+          })
+        : isCodeRunningFeatureType(existingLink.featureType)
+        ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
+            codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+            onLockedPrevious,
+          })
+        : changesPamLink
+        ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
+            codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+            onLockedPrevious,
+          })
+        : await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, { onLockedPrevious });
     } catch (error) {
+      if (error instanceof LockedLinkWriteRefusal) {
+        return c.json(error.body, 403);
+      }
+      if (error instanceof AutomationTriggerError) {
+        return c.json({ error: error.message, code: error.code }, 400);
+      }
+      if (error instanceof AutomationValidationError) {
+        return c.json({ error: error.message }, 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }
+      if (error instanceof ConfigPolicyCodeAuthoringError) {
+        return c.json(error.body, error.status);
+      }
       if (error instanceof WarrantyConsentError) {
         return c.json({ error: error.message, code: WARRANTY_CONSENT_REFUSAL.code }, 400);
+      }
+      if (error instanceof SecurityAgentsLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof OemUpdatesLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof PamLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof BackupDestinationNotInOrgError) {
+        return c.json({ error: error.message, code: error.code }, 400);
       }
       if (isMonitorNotAttachableDbError(error)) {
         return c.json({ error: 'MONITOR_NOT_ATTACHABLE' }, 400);
@@ -703,7 +1237,12 @@ featureLinkRoutes.patch(
       resourceType: 'configuration_policy',
       resourceId: id,
       resourceName: policy.name,
-      details: { linkId, changedFields: Object.keys(data) },
+      details: featureLinkUpdateAuditDetails(
+        linkId,
+        lockedPrevious ? { ...lockedPrevious, featureType: existingLink.featureType } : existingLink,
+        updated,
+        data,
+      ),
     });
     invalidateRemoteAccessCacheFor(existingLink.featureType);
 
@@ -736,20 +1275,76 @@ featureLinkRoutes.delete(
     const existingLink = policy.featureLinks.find((l: any) => l.id === linkId);
     if (!existingLink) return c.json({ error: 'Feature link not found' }, 404);
 
+    // PAM: removing the link changes elevation capture on every device the
+    // policy reaches (for a child, its parent's link takes over), so it needs
+    // pam.manage_policy + MFA, the same as adding it.
+    if (existingLink.featureType === 'pam') {
+      const gate = checkPamLinkWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
     // #5511 W02 (contract D4/D5): deleting a warranty link is normally a pure
     // revocation and stays ungated — but with a parent that COLLECTS, this
     // delete does not end collection, it reverts to the parent's link and
     // starts it. Fails CLOSED when the parent is set but could not be resolved
     // (`parentPolicy` null): "can't tell" must not read as "no parent".
-    const parentUnresolved = !!policy.parentPolicyId && !policy.parentPolicy;
     const revertStartsHpCmslCollection = existingLink.featureType === 'warranty'
-      && (parentUnresolved || warrantyLinkEnablesCollection(policy.parentPolicy?.featureLinks));
+      && overrideDeleteStartsHpCmslCollection(policy);
     if (revertStartsHpCmslCollection) {
       const gate = checkHpCmslWriteAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
-    const deleted = await removeFeatureLink(linkId, id);
+    // Deleting a software_policy override reverts to the parent's link; when
+    // that names another software policy whose executable rules are in force
+    // (or the parent cannot be resolved), it needs pam.manage_policy.
+    if (
+      existingLink.featureType === 'software_policy'
+      && await linkChangeBringsExecutableRules(inheritedSoftwarePolicyLink(policy), existingLink.featurePolicyId ?? null)
+    ) {
+      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #11070: deleting an override reverts the policy to its parent's vendor
+    // updates link. When that revert arms beyond the override, it is arming
+    // through a second door. Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
+      const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // Security agents: deleting an override reverts the policy to its parent's
+    // security_agents link. When that revert installs a vendor (or reaches a
+    // platform) the override did not, it arms installs through a second door.
+    // Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'security_agents' && overrideDeleteArmsSecurityAgents(policy)) {
+      const gate = checkSecurityAgentsArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13622 (Strix, round 2): the same door for automations. Deleting an own
+    // automation link reverts to the parent's; when that has this policy's
+    // devices run a device-acting automation the override did not, it needs
+    // devices:execute + MFA. Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'automation' && await automationOverrideDeleteActsBeyond(policy)) {
+      const gate = checkAutomationReachAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // Removing a child's own automation or compliance link hands that type to
+    // its parent's link: code that link runs needs the caller's authority to
+    // author it (the shared check in removeFeatureLink).
+    let deleted: Awaited<ReturnType<typeof removeFeatureLink>>;
+    try {
+      deleted = await removeFeatureLink(linkId, id, {
+        codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
+      });
+    } catch (error) {
+      if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+      if (error instanceof PamLinkWriteError) return c.json(error.body, error.status);
+      throw error;
+    }
     if (!deleted) return c.json({ error: 'Feature link not found' }, 404);
 
     writeRouteAudit(c, {

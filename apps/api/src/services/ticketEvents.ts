@@ -2,11 +2,12 @@ import { randomUUID } from 'crypto';
 import { Queue } from 'bullmq';
 import { getBullMQConnection } from './redis';
 import { captureException } from './sentry';
-import { ticketStatusEnum, ticketSourceEnum } from '../db/schema';
+import { ticketStatusEnum, ticketSourceEnum, ticketLinkTypeEnum } from '../db/schema';
 
 // Derived locally to avoid an import cycle (ticketService imports ticketEvents).
 type TicketStatus = (typeof ticketStatusEnum.enumValues)[number];
 type TicketSource = (typeof ticketSourceEnum.enumValues)[number];
+type TicketLinkType = (typeof ticketLinkTypeEnum.enumValues)[number];
 
 export const TICKET_EVENTS_QUEUE = 'ticket-events';
 
@@ -41,13 +42,21 @@ export type TicketEvent = TicketEventEnvelope & (
   // worker's resolved-email branch now reads it from the ticket row instead.
   | { type: 'ticket.status_changed'; payload: { from: TicketStatus; to: TicketStatus } }
   | { type: 'ticket.assigned'; payload: { assigneeId: string | null } }
+  | { type: 'ticket.requester_replied'; payload: {
+      commentId: string | null;
+      previousTicketId: string | null;
+      channel: 'assist' | 'email' | 'portal';
+      liveUserId: string | null;
+    } }
   // `inbound` marks a comment that originated from an inbound customer email. The
   // notify worker's ticket.commented branch skips the requester echo when
   // event.payload.inbound is set (guard: `isPublic && !inbound`), so the email is
   // never bounced back to the same sender — preventing a mail loop.
   // verificationId: set when the comment is a caller-verification system
   // effect (#6354); emitted post-commit by ticketOutboxPublisher.
-  | { type: 'ticket.commented'; payload: { commentId: string; isPublic: boolean; inbound?: boolean; verificationId?: string } }
+  // aiReplyIntentId (W07 #4176): set on a published AI reply; the notify
+  // worker mails that intent's pinned recipient with the disclosure.
+  | { type: 'ticket.commented'; payload: { commentId: string; isPublic: boolean; inbound?: boolean; verificationId?: string; aiReplyIntentId?: string } }
   | { type: 'ticket.updated'; payload: { changed: string[] } }
   | { type: 'ticket.sla_breached'; payload: { target: 'response' | 'resolution'; internalNumber: string | null; subject: string; assigneeId: string | null } }
   // One-time autoresponse acknowledgement for an email-created ticket (spec §5).
@@ -55,6 +64,28 @@ export type TicketEvent = TicketEventEnvelope & (
   // ticketNotifyWorker — the single outbound code path.
   // Payload-only: ticketId/orgId/partnerId come from TicketEventEnvelope.
   | { type: 'ticket.autoresponse'; payload: { to: string; internalNumber: string | null; subject: string } }
+  // Customer work approval (#4617 spec §6.4). Ids and enum labels only; the
+  // notify worker (jobs/ticketApprovalNotify.ts) loads the request in system
+  // context and re-validates it against the committed row, because some
+  // emitters queue these inside their transaction (the portal decide route
+  // queues after commit). `revision` is the request revision the emitter wrote:
+  // the worker retries while the committed row is behind it and drops the
+  // event once a newer revision exists. `created` = a new request (else an
+  // existing pending one was re-asked or bumped at `revision`).
+  | { type: 'ticket.approval_requested'; payload: { requestId: string; trigger: 'budget' | 'after_hours'; revision: number; created: boolean } }
+  | { type: 'ticket.approval_decided'; payload: { requestId: string; trigger: 'budget' | 'after_hours'; status: 'approved' | 'denied' | 'expired' | 'cancelled' } }
+  // Ticket-to-ticket links (#7900 W02). Emitted once for EACH of the two
+  // tickets, so either ticket's consumers see the change. Ids and enum labels
+  // only. `direction` is how the link reads from THIS event's ticket
+  // ('outgoing': this ticket is the stored source). `reason: 'org_move'` marks
+  // a link an org move deleted (emitted only for the noted tickets, after the
+  // move commits). No notification fan-out today (ticketNotifyWorker no-op).
+  | { type: 'ticket.link_added'; payload: { linkId: string; linkType: TicketLinkType; otherTicketId: string; direction: 'outgoing' | 'incoming' } }
+  | { type: 'ticket.link_removed'; payload: { linkType: TicketLinkType; otherTicketId: string; reason: 'user' | 'org_move' } }
+  // Ticket merge (#8972, spec §3.7). The envelope's ticketId is the SURVIVOR.
+  // The notify worker tells the survivor's assignee (unless they merged it)
+  // and, when `notifyRequester`, emails the source's requester once.
+  | { type: 'ticket.merged'; payload: { sourceTicketId: string; targetTicketId: string; notifyRequester: boolean } }
 );
 
 export type TicketEventType = TicketEvent['type'];

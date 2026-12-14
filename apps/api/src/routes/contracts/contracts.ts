@@ -68,12 +68,19 @@ contractCrudRoutes.get('/:id/estimate', scopes, readPerm, zValidator('param', id
   catch (err) { return handleContractError(c, err); }
 });
 contractCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), async (c) => {
-  try { return c.json({ data: await getContract(c.req.valid('param').id, contractActorFrom(c)) }); }
+  // #9303: the contract page needs the org's other live contracts for its
+  // double-billing notice and activate confirm.
+  try { return c.json({ data: await getContract(c.req.valid('param').id, contractActorFrom(c), { includeRelated: true }) }); }
   catch (err) { return handleContractError(c, err); }
 });
 contractCrudRoutes.patch('/:id', scopes, writePerm, zValidator('param', idParam), zValidator('json', updateContractSchema), async (c) => {
-  try { return c.json({ data: await updateContract(c.req.valid('param').id, c.req.valid('json'), contractActorFrom(c)) }); }
-  catch (err) { return handleContractError(c, err); }
+  try {
+    const patch = c.req.valid('json');
+    const contract = await updateContract(c.req.valid('param').id, patch, contractActorFrom(c));
+    // Field names only, never values: the row says what changed, the contract says to what.
+    auditBillingDocument(c, 'contract', 'update', contract, { changedFields: Object.keys(patch).sort() });
+    return c.json({ data: contract });
+  } catch (err) { return handleContractError(c, err); }
 });
 contractCrudRoutes.delete('/:id', scopes, writePerm, zValidator('param', idParam), async (c) => {
   try {

@@ -1,0 +1,136 @@
+#!/usr/bin/python3
+"""heavy: machine-wide weighted semaphore for heavy commands (opt-in, not enforced).
+
+  heavy [--slots N] [--wait SECONDS] -- <command...>
+  heavy --status
+  heavy --infer -- <command...>     (print the inferred weight)
+
+Pool: HEAVY_POOL slots (default 8) as kernel flock files in HEAVY_DIR
+(default ~/.cache/heavy-slots). A crashed/killed wrapper releases its slots
+automatically. Slots are taken all-or-nothing under a short allocator lock, so
+two waiters can never each hold part of what they need. Exit 75 on timeout.
+
+Limits: Killing the wrapper with SIGKILL frees its slots while its child keeps
+running. Ctrl-C in a terminal reaches the foreground child from the terminal
+as well as from the wrapper.
+"""
+import fcntl, json, os, random, re, signal, subprocess, sys, time
+
+POOL = int(os.environ.get("HEAVY_POOL", "8"))
+DIR = os.environ.get("HEAVY_DIR") or os.path.expanduser("~/.cache/heavy-slots")
+USAGE = "usage: heavy [--slots N] [--wait SECONDS] -- <command...> | heavy --status"
+
+def infer(argv):
+    text = " ".join(argv)
+    cwd = os.getcwd()
+    api = bool(re.search(r"apps/api|@breeze/api", text)) or cwd.rstrip("/").endswith("apps/api") or "/apps/api/" in cwd + "/"
+    w = 1
+    if re.search(r"\btsc\b|typecheck|type-check", text):
+        w = 4 if api else 2
+    if re.search(r"astro\s+check|\bvitest\b|pnpm\s+(run\s+)?test\b|pnpm\s+(run\s+)?build\b|\bturbo\b|go\s+test|go\s+build"
+                 r"|docker\s+compose\s+.*\bup\b|wt-stack\s+up|test-stack\s+up", text):
+        w = max(w, 2)
+    return w
+
+def slot_path(i): return os.path.join(DIR, "slot-%d" % i)
+
+def status():
+    os.makedirs(DIR, exist_ok=True)
+    held = 0
+    for i in range(POOL):
+        fd = os.open(slot_path(i), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            print("slot-%d: free" % i)
+        except OSError:
+            held += 1
+            try:
+                d = json.loads(os.pread(fd, 4096, 0).decode() or "{}")
+                since = time.strftime("%H:%M:%S", time.localtime(d.get("start", 0)))
+                print("slot-%d: HELD by `%s` since %s (wrapper pid %s, %d slots)" % (i, d.get("cmd", "?"), since, d.get("pid", "?"), d.get("slots", 0)))
+            except Exception:
+                print("slot-%d: HELD (details unavailable)" % i)
+        finally:
+            os.close(fd)
+    print("%d/%d held" % (held, POOL))
+
+def try_acquire(n):
+    """All-or-nothing under the allocator lock. Returns (fds or None, free_count)."""
+    alloc = os.open(os.path.join(DIR, "allocator.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(alloc, fcntl.LOCK_EX)  # short-lived; held only while probing
+        got, free = [], 0
+        for i in range(POOL):
+            fd = os.open(slot_path(i), os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                free += 1
+                if len(got) < n: got.append(fd)
+                else: fcntl.flock(fd, fcntl.LOCK_UN); os.close(fd)
+            except OSError:
+                os.close(fd)
+        if len(got) == n:
+            return got, free
+        for fd in got:
+            os.close(fd)  # closing releases the lock
+        return None, free
+    finally:
+        os.close(alloc)
+
+def main():
+    a = sys.argv[1:]
+    if a == ["--status"]:
+        return status()
+    slots, wait, do_infer = None, 480, False
+    while a and a[0] != "--":
+        if a[0] == "--slots" and len(a) > 1: slots = int(a[1]); a = a[2:]
+        elif a[0] == "--wait" and len(a) > 1: wait = float(a[1]); a = a[2:]
+        elif a[0] == "--infer": do_infer = True; a = a[1:]
+        else: print(USAGE, file=sys.stderr); sys.exit(2)
+    cmd = a[1:]
+    if not cmd: print(USAGE, file=sys.stderr); sys.exit(2)
+    if slots is None: slots = infer(cmd)
+    if do_infer: print(slots); return
+    if slots < 1 or slots > POOL:
+        print("heavy: --slots must be 1..%d" % POOL, file=sys.stderr); sys.exit(2)
+    os.makedirs(DIR, exist_ok=True)
+    start, last_msg = time.time(), 0.0
+    while True:
+        fds, free = try_acquire(slots)
+        if fds: break
+        now = time.time()
+        if now - start >= wait:
+            print("heavy: no slots after %ds; retry later (exit 75)" % int(wait), file=sys.stderr); sys.exit(75)
+        if now - max(last_msg, start) >= 60:
+            print("heavy: waiting; want %d slots, %d free of %d" % (slots, free, POOL), file=sys.stderr)
+            last_msg = now
+        time.sleep(random.uniform(0.2, 0.6))
+    info = json.dumps({"pid": os.getpid(), "cmd": " ".join(cmd)[:200], "start": time.time(), "slots": slots, "cwd": os.getcwd()}).encode()
+    for fd in fds:
+        os.ftruncate(fd, 0); os.pwrite(fd, info, 0)
+    child = None
+    pending = []
+
+    def forward(sig, _frame):
+        if child is None:
+            pending.append(sig)
+        else:
+            child.send_signal(sig)
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, forward)
+    try:
+        child = subprocess.Popen(cmd)
+    except OSError as e:
+        print("heavy: %s: %s" % (cmd[0], e), file=sys.stderr); sys.exit(127 if e.errno == 2 else 126)
+    for sig in pending:
+        child.send_signal(sig)
+    while True:
+        try:
+            rc = child.wait(); break
+        except KeyboardInterrupt:
+            continue
+    sys.exit(rc if rc >= 0 else 128 - rc)
+
+if __name__ == "__main__":
+    main()

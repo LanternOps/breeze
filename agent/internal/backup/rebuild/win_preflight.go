@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/bmr"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
 	"github.com/breeze-rmm/agent/internal/backup/winhive"
 )
@@ -110,6 +110,14 @@ func winPreflight(ctx context.Context, r *run) error {
 	if err != nil {
 		return err
 	}
+	// Say when the plan formats an ESP whose filesystem the snapshot never
+	// recorded (windowsPlannedFilesystem, #12576), so the default is
+	// visible in the result rather than silent.
+	for _, p := range src.Partitions {
+		if p.Role == layout.RoleEFI && p.Filesystem == "" {
+			r.warn("partition %d (EFI system partition) has no recorded filesystem; planned as FAT32", p.Number)
+		}
+	}
 	plan.TargetPath = r.opts.Target.Path
 	if r.opts.Target.Kind == TargetVHDX {
 		free, err := r.opts.WinSystem.FreeSpace(filepath.Dir(r.opts.Target.Path))
@@ -168,8 +176,8 @@ func (r *run) isDomainController() (dc winhive.DCStatus, err error) {
 	if r.stateStaging == "" {
 		return winhive.DCStatus{}, errors.New("domain-controller check: no system-state staging directory")
 	}
-	hivePath := filepath.Join(r.stateStaging, "registry", "SYSTEM")
-	if _, err := os.Stat(hivePath); err != nil {
+	hivePath, err := bmr.TreeHivePath(r.stateStaging, filepath.Join("registry", "SYSTEM"))
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			// 18b row 9e: genuinely cannot tell, never a silent "not a DC" —
 			// the offline state apply's own file-tree check (win_system_

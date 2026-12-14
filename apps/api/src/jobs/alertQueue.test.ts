@@ -48,7 +48,7 @@ vi.mock('../services/alertService', () => ({
 }));
 
 vi.mock('../services/subjectAlertOutbox', () => ({
-  drainSubjectAlertOutbox: vi.fn(async () => undefined),
+  drainSubjectAlertOutbox: vi.fn(async () => ({ backlog: false })),
 }));
 
 import {
@@ -80,7 +80,7 @@ describe('alert queue helpers', () => {
       'evaluate-device',
       expect.objectContaining({ deviceId: 'device-1', orgId: 'org-1' }),
       expect.objectContaining({
-        jobId: expect.stringMatching(/^alert-evaluate-device:device-1:[a-z0-9]+$/),
+        jobId: expect.stringMatching(/^alert-evaluate-device-device-1-[a-z0-9]+$/),
       }),
     );
   });

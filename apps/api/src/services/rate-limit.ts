@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import * as dbModule from '../db';
 
@@ -69,6 +70,13 @@ export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   resetAt: Date;
+  /**
+   * The members this call added to the window, when they are still there
+   * (absent on a fail-closed result and after a refund). A caller that only
+   * learns after the check that the request should not have used this
+   * bucket hands them to refundRateLimitEntries (#12566).
+   */
+  entries?: string[];
 }
 
 export interface RateLimitConfig {
@@ -100,8 +108,16 @@ export interface RateLimiterOptions {
    * Opt in for buckets that throttle an ALREADY-AUTHENTICATED holder and
    * advertise `Retry-After`, where honouring the wait must actually work. Raw
    * request volume there is still bounded by the global per-IP limiter.
+   *
+   * Also used by per-source budgets charged before a credential lookup
+   * (services/credentialLookupSourceLimit.ts, the recovery download budget):
+   * many legitimate clients share one source address there, so punitive
+   * counting would let their own retries lock the whole group out. A refused
+   * request still costs only this Redis round trip, never the lookup.
    */
   refundOnReject?: boolean;
+  /** Select a caller-specific service-unavailable response when the shared counter cannot be read. */
+  onStoreUnavailable?: (cause: unknown) => never;
 }
 
 export async function rateLimiter(
@@ -125,6 +141,7 @@ export async function rateLimiter(
   // If Redis is unavailable, fail closed — deny the request for security
   if (!redis) {
     console.error('[rate-limit] Redis unavailable, failing closed for key:', key);
+    options.onStoreUnavailable?.(new Error('Rate limit Redis client unavailable'));
     return failClosed(windowSeconds);
   }
 
@@ -147,8 +164,11 @@ export async function rateLimiter(
       .exec();
 
     if (!results) {
-      console.error('[rate-limit] Redis multi returned null for key:', key);
-      return failClosed(windowSeconds);
+      throw new Error('Rate limit transaction returned no result');
+    }
+    if (options.onStoreUnavailable) {
+      const commandError = results.find(([error]) => error)?.[0];
+      if (commandError) throw commandError;
     }
 
     const countResult = results[2]?.[1];
@@ -184,13 +204,14 @@ export async function rateLimiter(
     // exactly the number a well-behaved client reads to decide when to retry
     // (#3984).
     //
-    // NOTE on current callers: both `refundOnReject: true` call sites
-    // (apps/api/src/routes/auth/login.ts's /auth/refresh limiter, and
-    // pamReconciliationRateLimit.ts) pass `cost = 1`, and at cost 1 a
+    // NOTE on current callers: the `refundOnReject: true` call sites
+    // (apps/api/src/routes/auth/login.ts's /auth/refresh limiter,
+    // pamReconciliationRateLimit.ts, and middleware/rateLimitBudget.ts) pass
+    // `cost = 1`, and at cost 1 a
     // rejection means `count` was already `>= limit + 1` BEFORE this call's
     // own entry, so refunding just this call's own 1 entry never brings
     // `effectiveCount` below `limit` — `remaining` is still correctly 0
-    // either way. This fix has no observable effect on those two call sites
+    // either way. This fix has no observable effect on those call sites
     // today; it corrects the general `rateLimiter()` contract for any
     // caller (present or future) that passes a weighted `cost > 1`, where a
     // single rejected call CAN refund enough to restore real capacity.
@@ -199,11 +220,199 @@ export async function rateLimiter(
     return {
       allowed,
       remaining: Math.max(0, limit - effectiveCount),
-      resetAt
+      resetAt,
+      ...(refunded ? {} : { entries: zaddArgs.filter((_, i) => i % 2 === 1) as string[] }),
+    };
+  } catch (err) {
+    console.error('[rate-limit] Redis error for key:', key, err);
+    options.onStoreUnavailable?.(err);
+    return failClosed(windowSeconds);
+  }
+}
+
+/**
+ * Whether one more charge would still fit in a sliding-window bucket, WITHOUT
+ * charging it. Pair with a later rateLimiter() call when only some requests
+ * may spend the bucket and that is known only after the request has run (the
+ * token endpoint charges a client's budget for issued tokens only).
+ *
+ * Expired members are trimmed as rateLimiter() does. Concurrent requests that
+ * all peek before any of them charges can overshoot the limit by the number in
+ * flight; callers that need an exact bound must charge up front instead.
+ * Fails closed (allowed: false) when Redis is unavailable or errors, like
+ * rateLimiter().
+ */
+export async function peekRateLimit(
+  redis: Redis | null,
+  key: string,
+  limit: number,
+  windowSeconds: number
+): Promise<RateLimitResult> {
+  assertOutsideHeldDbContextSafe(`peekRateLimit(${rateLimitBucketLabel(key)})`);
+
+  if (!redis) {
+    console.error('[rate-limit] Redis unavailable, failing closed for key:', key);
+    return failClosed(windowSeconds);
+  }
+
+  const now = Date.now();
+  try {
+    const results = await redis
+      .multi()
+      .zremrangebyscore(key, '-inf', now - windowSeconds * 1000)
+      .zcard(key)
+      .exec();
+    if (!results) {
+      console.error('[rate-limit] Redis multi returned null for key:', key);
+      return failClosed(windowSeconds);
+    }
+    const countResult = results[1]?.[1];
+    const count = typeof countResult === 'number' ? countResult : Number(countResult ?? 0);
+    return {
+      allowed: count < limit,
+      remaining: Math.max(0, limit - count),
+      resetAt: new Date(now + windowSeconds * 1000),
     };
   } catch (err) {
     console.error('[rate-limit] Redis error for key:', key, err);
     return failClosed(windowSeconds);
+  }
+}
+
+// Trim expired members, then add ARGV[4] only while the bucket holds fewer
+// than ARGV[3]. Returns {1, count} when reserved, {0, count} when full.
+const RESERVE_RATE_LIMIT_SLOT_SCRIPT = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[2])
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[3]) then
+  return {0, count}
+end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[5])
+return {1, count + 1}
+`;
+
+export interface RateLimitReservation extends RateLimitResult {
+  /** The member holding the reserved slot; null when nothing was reserved. */
+  member: string | null;
+}
+
+/**
+ * Reserve one slot of a sliding-window bucket, in one atomic Redis step: the
+ * member is added only while the bucket is below `limit`, so requests that
+ * reserve at the same time cannot pass it together. Use where a request may
+ * spend the bucket only if it turns out to succeed: reserve before running
+ * it, and hand the member to refundRateLimitEntries when it did not.
+ *
+ * Shares the members of rateLimiter()/peekRateLimit() for the same key.
+ * Fails closed (allowed: false, nothing reserved) when Redis is unavailable,
+ * errors or answers in an unexpected shape, like rateLimiter().
+ */
+export async function reserveRateLimitSlot(
+  redis: Redis | null,
+  key: string,
+  limit: number,
+  windowSeconds: number
+): Promise<RateLimitReservation> {
+  assertOutsideHeldDbContextSafe(`reserveRateLimitSlot(${rateLimitBucketLabel(key)})`);
+
+  if (!redis) {
+    console.error('[rate-limit] Redis unavailable, failing closed for key:', key);
+    return { ...failClosed(windowSeconds), member: null };
+  }
+
+  const now = Date.now();
+  const member = `${now}-r-${randomBytes(8).toString('hex')}`;
+  try {
+    const reply = await redis.eval(
+      RESERVE_RATE_LIMIT_SLOT_SCRIPT,
+      1,
+      key,
+      String(now),
+      String(now - windowSeconds * 1000),
+      String(limit),
+      member,
+      String(windowSeconds)
+    );
+    if (!Array.isArray(reply) || reply.length < 2) {
+      console.error('[rate-limit] Unexpected reservation reply for key:', key);
+      return { ...failClosed(windowSeconds), member: null };
+    }
+    const reserved = Number(reply[0]) === 1;
+    const count = Number(reply[1]);
+    return {
+      allowed: reserved,
+      remaining: Number.isFinite(count) ? Math.max(0, limit - count) : 0,
+      resetAt: new Date(now + windowSeconds * 1000),
+      member: reserved ? member : null,
+    };
+  } catch (err) {
+    console.error('[rate-limit] Redis error for key:', key, err);
+    return { ...failClosed(windowSeconds), member: null };
+  }
+}
+
+/**
+ * Give back the slots an earlier rateLimiter() call took, by the exact
+ * members it returned in `entries`. Returns whether the removal landed.
+ * Redis errors are caught (false); only the strict held-DB-context tripwire
+ * can throw, as in rateLimiter. A failure only leaves the caller charged.
+ */
+export async function refundRateLimitEntries(
+  redis: Redis | null,
+  key: string,
+  entries: readonly string[]
+): Promise<boolean> {
+  if (!redis || entries.length === 0) return false;
+  assertOutsideHeldDbContextSafe(`refundRateLimitEntries(${rateLimitBucketLabel(key)})`);
+  try {
+    await redis.zrem(key, ...entries);
+    return true;
+  } catch (err) {
+    console.error('[rate-limit] refund failed for key:', key, err);
+    return false;
+  }
+}
+
+// Move ARGV[2] to score ARGV[1] only if it is still in the bucket (ZADD XX
+// never adds), and keep the key alive for a window from that new score.
+const RESTAMP_RATE_LIMIT_SLOT_SCRIPT = `
+if redis.call('ZSCORE', KEYS[1], ARGV[2]) then
+  redis.call('ZADD', KEYS[1], 'XX', ARGV[1], ARGV[2])
+  redis.call('EXPIRE', KEYS[1], ARGV[3])
+  return 1
+end
+return 0
+`;
+
+/**
+ * Re-score a slot reserveRateLimitSlot() took to now, once the request it was
+ * reserved for has succeeded, so the window runs from the success rather than
+ * from admission. A member that is no longer in the bucket is left absent.
+ * Returns whether the slot was re-scored. Redis errors are caught (false); a
+ * failure leaves the slot scored at admission, so it ages out earlier.
+ */
+export async function restampRateLimitSlot(
+  redis: Redis | null,
+  key: string,
+  member: string,
+  windowSeconds: number
+): Promise<boolean> {
+  if (!redis) return false;
+  assertOutsideHeldDbContextSafe(`restampRateLimitSlot(${rateLimitBucketLabel(key)})`);
+  try {
+    const reply = await redis.eval(
+      RESTAMP_RATE_LIMIT_SLOT_SCRIPT,
+      1,
+      key,
+      String(Date.now()),
+      member,
+      String(windowSeconds)
+    );
+    return Number(reply) === 1;
+  } catch (err) {
+    console.error('[rate-limit] re-score failed for key:', key, err);
+    return false;
   }
 }
 
@@ -221,7 +430,7 @@ export const loginLimiter: RateLimitConfig = {
 //
 // Operator overrides: LOGIN_ACCOUNT_LOCKOUT_MAX (default 5) and
 // LOGIN_ACCOUNT_LOCKOUT_WINDOW_SECONDS (default 900). Setting MAX=0
-// disables the feature entirely — recordAccountFailure / isAccountLocked
+// disables the feature entirely — reserveAccountAttempt / releaseAccountAttempt
 // short-circuit BEFORE touching Redis so a Redis outage during the
 // disabled state can't accidentally fail-closed and lock everyone out.
 function positiveIntFromEnv(name: string, fallback: number): number {
@@ -289,61 +498,87 @@ function accountFailureKey(email: string): string {
   return `login:account-fail:${email.toLowerCase()}`;
 }
 
-export interface AccountFailureResult {
+export interface AccountAttemptReservation {
+  /**
+   * The credential may be checked and its result honoured. False when the
+   * account is locked (this attempt is past the limit) or the counter could
+   * not be reached.
+   */
+  allowed: boolean;
+  /** Attempts in the current window, this one included. */
   count: number;
-  locked: boolean;
-  // True only on the attempt that crossed the threshold for the first time
-  // in this window. Use it to fire the lockout email exactly once instead of
-  // on every subsequent failed attempt during the lockout window.
-  newlyLocked: boolean;
+  /** This attempt is the last one before the lock. If it fails, the account is now locked. */
+  reachesLimit: boolean;
 }
 
+// Count one attempt and start the window on the first one, atomically on the
+// server. Later attempts (including ones made while locked) never move the
+// expiry, so trying again does not extend a lock.
+const RESERVE_ACCOUNT_ATTEMPT_SCRIPT = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return n
+`;
+
+// Give back a reserved attempt whose credential turned out to be correct.
+const RELEASE_ACCOUNT_ATTEMPT_SCRIPT = `
+local n = redis.call('DECR', KEYS[1])
+if n <= 0 then redis.call('DEL', KEYS[1]) end
+return n
+`;
+
 /**
- * Increment the per-account failure counter. Returns the new count, whether
- * the account is now locked, and whether THIS call is the one that crossed
- * the threshold (so callers can fire a lockout-notice email exactly once).
+ * Reserve one sign-in attempt for an account BEFORE its credential is checked.
+ * Concurrent attempts each get their own count from Redis, so no more than
+ * LOGIN_ACCOUNT_LOCKOUT_MAX credential results are honoured per window,
+ * however the requests are timed. Callers still run the credential check when
+ * `allowed` is false (equal work on every branch) and then deny.
  *
- * Fail-closed on Redis errors: if the counter can't be read or incremented
- * we report `locked: true` so we don't silently let an attacker keep
- * guessing during a Redis outage.
+ * After a correct credential, call releaseAccountAttempt so the counter keeps
+ * measuring failed attempts only; after a wrong one there is nothing to do
+ * (the attempt is already counted). clearAccountFailures still resets the
+ * counter on a completed sign-in.
+ *
+ * Fail-closed, as the lockout check has always been: no Redis, or a Redis
+ * error, reports `allowed: false`. With LOGIN_ACCOUNT_LOCKOUT_MAX=0 the
+ * feature is off and Redis is not touched.
  */
-export async function recordAccountFailure(
+export async function reserveAccountAttempt(
   redis: Redis | null,
   email: string
-): Promise<AccountFailureResult> {
-  // Feature disabled (MAX=0): short-circuit before any Redis call so the
-  // null-Redis fail-closed branch below can't accidentally lock everyone
-  // out when ops have explicitly turned the feature off.
+): Promise<AccountAttemptReservation> {
   const maxAttempts = getAccountLockoutMax();
-  const windowSeconds = getAccountLockoutWindowSeconds();
   if (maxAttempts <= 0) {
-    return { count: 0, locked: false, newlyLocked: false };
+    return { allowed: true, count: 0, reachesLimit: false };
   }
   if (!redis) {
-    console.error('[rate-limit] Redis unavailable, failing closed on account failure for:', email);
-    return { count: maxAttempts, locked: true, newlyLocked: false };
+    console.error('[rate-limit] Redis unavailable, refusing account attempt for:', email);
+    return { allowed: false, count: maxAttempts, reachesLimit: false };
   }
-
-  const key = accountFailureKey(email);
   try {
-    // Atomically increment the counter. newlyLocked is the call where the
-    // INCR's own return value is exactly maxAttempts — only one racer can
-    // observe that boundary, so the lockout email + audit row fire exactly
-    // once per lockout window. (The previous GET-then-INCR pattern let two
-    // concurrent 4→5 / 4→6 callers BOTH return newlyLocked.)
-    const count = await redis.incr(key);
-    if (count === 1) {
-      // Only reset TTL when the counter was just created — otherwise a
-      // sliding TTL would let an attacker keep the counter "young" by
-      // pacing attempts and never trip the lockout.
-      await redis.expire(key, windowSeconds);
+    const count = Number(await redis.eval(
+      RESERVE_ACCOUNT_ATTEMPT_SCRIPT,
+      1,
+      accountFailureKey(email),
+      String(getAccountLockoutWindowSeconds())
+    ));
+    if (!Number.isFinite(count)) {
+      return { allowed: false, count: maxAttempts, reachesLimit: false };
     }
-    const locked = count >= maxAttempts;
-    const newlyLocked = count === maxAttempts;
-    return { count, locked, newlyLocked };
+    return { allowed: count <= maxAttempts, count, reachesLimit: count === maxAttempts };
   } catch (err) {
-    console.error('[rate-limit] Redis error recording account failure for:', email, err);
-    return { count: maxAttempts, locked: true, newlyLocked: false };
+    console.error('[rate-limit] Redis error reserving account attempt for:', email, err);
+    return { allowed: false, count: maxAttempts, reachesLimit: false };
+  }
+}
+
+/** Best-effort: give back an attempt reserved by reserveAccountAttempt after a correct credential. */
+export async function releaseAccountAttempt(redis: Redis | null, email: string): Promise<void> {
+  if (!redis || getAccountLockoutMax() <= 0) return;
+  try {
+    await redis.eval(RELEASE_ACCOUNT_ATTEMPT_SCRIPT, 1, accountFailureKey(email));
+  } catch (err) {
+    console.error('[rate-limit] Redis error releasing account attempt for:', email, err);
   }
 }
 
@@ -361,28 +596,6 @@ export async function clearAccountFailures(redis: Redis | null, email: string): 
     await redis.del(accountFailureKey(email));
   } catch (err) {
     console.error('[rate-limit] Redis error clearing account failures for:', email, err);
-  }
-}
-
-/**
- * Check whether an account is currently locked (failure count at or above
- * the threshold within the lockout window). Fail-closed on Redis errors —
- * treat the account as locked so we don't silently let an attacker keep
- * guessing during a Redis outage.
- */
-export async function isAccountLocked(redis: Redis | null, email: string): Promise<boolean> {
-  const maxAttempts = getAccountLockoutMax();
-  if (maxAttempts <= 0) return false;
-  if (!redis) {
-    console.error('[rate-limit] Redis unavailable, treating account as locked for:', email);
-    return true;
-  }
-  try {
-    const v = await redis.get(accountFailureKey(email));
-    return v !== null && parseInt(v, 10) >= maxAttempts;
-  } catch (err) {
-    console.error('[rate-limit] Redis error checking account lock for:', email, err);
-    return true;
   }
 }
 

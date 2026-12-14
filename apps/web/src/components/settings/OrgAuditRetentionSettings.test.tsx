@@ -60,6 +60,61 @@ describe('OrgAuditRetentionSettings', () => {
     expect(screen.queryByTestId('org-audit-retention-unconfigured')).toBeNull();
   });
 
+  it('shows the enforced window in the field, with the pending one and its date beside it', async () => {
+    mockApi({
+      orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
+      pendingRetentionDays: 30, pendingEffectiveAt: '2027-03-01T00:00:00.000Z',
+    });
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    await waitFor(() => expect(screen.getByTestId('org-audit-retention-pending')).toBeInTheDocument());
+    const notice = screen.getByTestId('org-audit-retention-pending');
+    expect(notice.textContent).toContain('30');
+    expect(notice.textContent).toContain('365');
+    expect(notice.textContent).toMatch(/2027/);
+    const field = screen.getByTestId('org-audit-retention-days') as HTMLInputElement;
+    expect(field.value).toBe('365');
+    const describedBy = field.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).not.toBe('');
+    expect(notice.querySelector(`#${describedBy}`)).not.toBeNull();
+  });
+
+  it('the pending notice does not claim an email was delivered', async () => {
+    mockApi({
+      orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
+      pendingRetentionDays: 30, pendingEffectiveAt: '2027-03-01T00:00:00.000Z',
+    });
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    await waitFor(() => expect(screen.getByTestId('org-audit-retention-pending')).toBeInTheDocument());
+    const notice = screen.getByTestId('org-audit-retention-pending').textContent ?? '';
+    expect(notice).not.toMatch(/have been emailed/i);
+    expect(notice).toMatch(/notified by email where possible/i);
+  });
+
+  it('after a save that is held as pending, the field shows the enforced window', async () => {
+    mockApi({ orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null, pendingRetentionDays: null, pendingEffectiveAt: null });
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    await waitFor(() => expect(screen.getByTestId('org-audit-retention-settings')).toBeInTheDocument());
+    mockApi({
+      orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
+      pendingRetentionDays: 30, pendingEffectiveAt: '2027-03-01T00:00:00.000Z',
+    });
+    fireEvent.change(screen.getByTestId('org-audit-retention-days'), { target: { value: '30' } });
+    fireEvent.click(screen.getByTestId('org-audit-retention-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('org-audit-retention-pending')).toBeInTheDocument());
+    expect((screen.getByTestId('org-audit-retention-days') as HTMLInputElement).value).toBe('365');
+  });
+
+  it('shows no pending notice when nothing is pending', async () => {
+    mockApi({
+      orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null,
+      pendingRetentionDays: null, pendingEffectiveAt: null,
+    });
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    await waitFor(() => expect(screen.getByTestId('org-audit-retention-settings')).toBeInTheDocument());
+    expect(screen.queryByTestId('org-audit-retention-pending')).toBeNull();
+  });
+
   it('shows the unconfigured warning when no policy row exists yet', async () => {
     mockApi({ orgId: ORG_ID, configured: false, retentionDays: 365, lastCleanupAt: null });
     render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
@@ -162,5 +217,13 @@ describe('OrgAuditRetentionSettings', () => {
 
     resolvePut(makeJsonResponse({ data: { orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null } }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
+  });
+
+  it('explains that AI sessions emptied by transcript retention follow this window (decision B)', async () => {
+    mockApi({ orgId: ORG_ID, configured: false, retentionDays: 365, lastCleanupAt: null });
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    const help = await screen.findByTestId('org-audit-retention-ai-stubs-help');
+    expect(help).toHaveTextContent(/AI conversations emptied by transcript retention/);
+    expect(help).toHaveTextContent(/no saved audit retention policy keeps/i);
   });
 });

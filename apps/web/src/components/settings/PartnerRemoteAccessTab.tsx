@@ -1,10 +1,18 @@
-import { useCallback } from 'react';
-import { Plus, Trash2, MonitorPlay, Eye, EyeOff } from 'lucide-react';
+import { useCallback, useId } from 'react';
+import { Plus, Trash2, MonitorPlay, Eye, EyeOff, Globe } from 'lucide-react';
 import { useState } from 'react';
-import { isAllowedLauncherScheme } from '@breeze/shared';
-import type { InheritableRemoteAccessSettings, RemoteAccessProvider } from '@breeze/shared';
+import { isAllowedLauncherScheme, tunnelOriginOptInFromSettings } from '@breeze/shared';
+import type {
+  InheritableRemoteAccessSettings,
+  PartnerNetworkProxySettings,
+  RemoteAccessProvider,
+} from '@breeze/shared';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import SettingBadge from './partnerSettings/SettingBadge';
+import InheritanceLine from './partnerSettings/InheritanceLine';
+import { randomUuid } from '@/lib/randomUuid';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/;
 
@@ -29,13 +37,16 @@ export function urlTemplateError(template: string, translate?: (key: string) => 
 type Props = {
   data: InheritableRemoteAccessSettings;
   onChange: (data: InheritableRemoteAccessSettings) => void;
+  /** `settings.networkProxy` (#8155). Partner-only; saved by the page Save. */
+  networkProxy: PartnerNetworkProxySettings;
+  onNetworkProxyChange: (data: PartnerNetworkProxySettings) => void;
 };
 
 function makeProviderId(): string {
-  // crypto.randomUUID is widely supported in the browsers Breeze targets and
-  // gives a 122-bit-entropy id; Math.random().toString(36).slice(2,10) gave
+  // randomUuid gives a 122-bit-entropy id on any origin, including plain HTTP
+  // (#12802); Math.random().toString(36).slice(2,10) gave
   // ~48 bits and is collidable on large provider lists (issue #714).
-  return `provider-${crypto.randomUUID()}`;
+  return `provider-${randomUuid()}`;
 }
 
 function emptyProvider(): RemoteAccessProvider {
@@ -49,8 +60,12 @@ function emptyProvider(): RemoteAccessProvider {
   };
 }
 
-export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
+export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, onNetworkProxyChange }: Props) {
+  const uid = useId();
   const { t } = useTranslation('settings');
+  // Same resolver as the API (isTunnelOriginEnabledForOrg), so an unset value
+  // shows the platform default the server actually applies.
+  const dedicatedOrigin = tunnelOriginOptInFromSettings({ networkProxy });
   const providers = data.providers ?? [];
   const defaultProviderId = data.defaultProviderId ?? '';
   const [revealPassword, setRevealPassword] = useState<Record<string, boolean>>({});
@@ -90,11 +105,13 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
         <div>
           <div className="flex items-center gap-2">
             <MonitorPlay className="h-5 w-5 text-muted-foreground" />
-            <h2 className="text-lg font-semibold">{t('partnerRemoteAccess.title')}</h2>
+            <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.title')}</h3>
+            <SettingBadge fieldId="remoteAccessProviders.providers" />
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 max-w-prose text-sm text-muted-foreground">
             <Trans i18nKey="partnerRemoteAccess.description" t={t} components={{ connect: <span className="font-medium" /> }} />
           </p>
+          <InheritanceLine fieldId="remoteAccessProviders.providers" />
         </div>
         <button
           type="button"
@@ -110,6 +127,7 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
           back to Breeze's bundled WebRTC desktop session. Always present so
           users can return to the default once they've added providers. */}
       <div
+        data-list-row
         className={`rounded-lg border p-4 ${!defaultProviderId ? 'border-primary bg-primary/5' : ''}`}
       >
         <label className="flex items-center gap-2 text-sm font-medium">
@@ -136,9 +154,11 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
           {providers.map((p, idx) => {
             const templateError = urlTemplateError(p.urlTemplate, t);
             const isDefault = p.id === defaultProviderId;
+            const fid = `${uid}-${p.id}`;
             return (
               <div
                 key={p.id}
+                data-list-row
                 className={`rounded-lg border p-4 ${isDefault ? 'border-primary bg-primary/5' : ''}`}
               >
                 <div className="mb-3 flex items-center gap-3">
@@ -174,8 +194,9 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.displayName')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-name`}>{t('partnerRemoteAccess.displayName')}</label>
                     <input
+                      id={`${fid}-name`}
                       type="text"
                       value={p.name}
                       placeholder={t('partnerRemoteAccess.displayNamePlaceholder')}
@@ -185,8 +206,11 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
                   </div>
 
                   <div className="space-y-1 sm:col-span-2">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.urlTemplate')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-url`}>{t('partnerRemoteAccess.urlTemplate')}</label>
                     <input
+                      id={`${fid}-url`}
+                      aria-describedby={`${fid}-url-note`}
+                      aria-invalid={templateError ? true : undefined}
                       type="text"
                       value={p.urlTemplate}
                       placeholder={t('partnerRemoteAccess.urlPlaceholder')}
@@ -194,15 +218,16 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
                       className={`h-10 w-full rounded-md border bg-background px-3 text-sm font-mono ${templateError ? 'border-destructive' : ''}`}
                     />
                     {templateError ? (
-                      <p className="text-xs text-destructive">{templateError}</p>
+                      <p id={`${fid}-url-note`} className="text-xs text-destructive">{templateError}</p>
                     ) : (
-                      <p className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
+                      <p id={`${fid}-url-note`} className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.customFieldKey')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-field`}>{t('partnerRemoteAccess.customFieldKey')}</label>
                     <input
+                      id={`${fid}-field`}
                       type="text"
                       value={p.customFieldKey}
                       placeholder={t('partnerRemoteAccess.fieldPlaceholder')}
@@ -215,11 +240,12 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">
+                    <label className="text-sm font-medium" htmlFor={`${fid}-password`}>
                       {t('partnerRemoteAccess.presetPassword')} <span className="text-muted-foreground font-normal">({t('common:labels.optional')})</span>
                     </label>
                     <div className="relative">
                       <input
+                        id={`${fid}-password`}
                         type={revealPassword[p.id] ? 'text' : 'password'}
                         value={p.password ?? ''}
                         onChange={(e) => updateProvider(idx, { password: e.target.value })}
@@ -251,6 +277,43 @@ export default function PartnerRemoteAccessTab({ data, onChange }: Props) {
           })}
         </div>
       )}
+
+      {/* Network Proxy transport (#8155). Partner-wide by design: it picks how
+          every session of this partner is served, so no org overrides it. It
+          only takes effect where the region offers a dedicated origin. */}
+      <div className="border-t pt-6">
+        <div className="flex items-center gap-2">
+          <Globe className="h-4 w-4 text-muted-foreground" />
+          <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.networkProxy.title')}</h3>
+          <SettingBadge fieldId="networkProxy.dedicatedTunnelOrigin" />
+          <MaturityBadge feature="proxy_dedicated_origin" />
+        </div>
+        {/* A header-saved boolean is a checkbox; the switch look is reserved for
+            autosave controls (spec §3.1). A partner-wide infrastructure choice
+            must not flip on a misclick. */}
+        <label className="mt-2 flex items-start gap-3">
+          <input
+            type="checkbox"
+            checked={dedicatedOrigin}
+            aria-labelledby="partner-network-proxy-label"
+            aria-describedby="partner-network-proxy-help"
+            data-testid="partner-network-proxy-dedicated-origin"
+            onChange={(e) => onNetworkProxyChange({ ...networkProxy, dedicatedTunnelOrigin: e.target.checked })}
+            className="mt-1 h-4 w-4 shrink-0"
+          />
+          <span>
+            <span id="partner-network-proxy-label" className="block text-sm font-medium">
+              {t('partnerRemoteAccess.networkProxy.label')}
+            </span>
+            <span id="partner-network-proxy-help" className="mt-1 block text-xs text-muted-foreground">
+              {t('partnerRemoteAccess.networkProxy.help')}
+            </span>
+          </span>
+        </label>
+        <div className="mt-1 pl-7">
+          <InheritanceLine fieldId="networkProxy.dedicatedTunnelOrigin" />
+        </div>
+      </div>
     </div>
   );
 }

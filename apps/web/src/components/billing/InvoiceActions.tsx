@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { approvalFriendly } from '../../lib/ticketApproval';
 import { Loader2 } from 'lucide-react';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -129,6 +130,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
 
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
+    // Issue's own 409 refusals: held for a block of hours (#8970), then the
+    // customer-approval codes (409 SOURCE_AWAITING_APPROVAL, #8196).
+    const approval = approvalFriendly(stableT);
+    const issueFriendly = (code: string) => (code === 'SOURCE_HELD_FOR_HOUR_BLOCK'
+      ? stableT('invoiceActions.sourceHeldForHourBlock')
+      : approval(code));
     setIssuing(true);
     try {
       if (alsoSend) {
@@ -142,6 +149,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
             body: JSON.stringify(opts ?? {}),
           }),
           errorFallback: stableT('invoiceActions.issueSendError'),
+          friendly: issueFriendly,
           onUnauthorized: UNAUTHORIZED,
         });
         if (result?.data?.reason === 'notice_queued') {
@@ -156,6 +164,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           request: () => fetchWithAuth(`/invoices/${invoice.id}/issue`, { method: 'POST' }),
           errorFallback: stableT('invoiceActions.issueError'),
           successMessage: stableT('invoiceActions.issueSuccess'),
+          friendly: issueFriendly,
           onUnauthorized: UNAUTHORIZED,
         });
       }
@@ -387,7 +396,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // FIRST-send path (/send), which the server now refuses on 'paid' — there is
   // no sensible "Send invoice" for a settled document that was never emailed.
   // A paid invoice that WAS emailed keeps Re-send ("copy for our records").
-  const canResend = can('invoices', 'send') && !isDraft && invoice.status !== 'void'
+  const canResend = can('invoices', 'send') && !isDraft && invoice.status !== 'void' && invoice.status !== 'refunded'
     && !(invoice.status === 'paid' && invoice.sentAt == null);
   // The payment link is only meaningful while money is still owed, and only
   // exists when the partner's Stripe is connected. Mirrors the gate the
@@ -575,6 +584,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         onSend={(opts) => isDraft ? void issue(true, opts) : void resend(opts)}
         orgId={invoice.orgId}
         invoiceNumber={invoice.invoiceNumber}
+        dueDate={invoice.dueDate}
+        currencyCode={currency}
+        amountPaid={invoice.amountPaid}
+        balance={invoice.balance}
+        depositDue={invoice.depositDue ?? null}
+        documentLocale={invoice.documentLocale ?? null}
         isDraft={isDraft}
         title={isDraft
           ? t('invoiceActions.issueSendConfirm.title')

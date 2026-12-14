@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   HardDrive,
   Plus,
@@ -14,10 +14,14 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import StorageKeyRevocationCard from "./StorageKeyRevocationCard";
+import { useFeatureReadOnly } from "./featureEditing";
 import BackupDestinationSection, {
   emptyConfigForm,
   capabilitySummary,
+  destinationPrefixError,
   supportsProviderImmutability,
 } from "./BackupDestinationSection";
 import type {
@@ -29,7 +33,12 @@ import type {
 import { createOsPresets, createExclusionGroups } from "./backupTabPresets";
 import type { BackupOsPreset } from "./backupTabPresets";
 import { ToggleRow, FieldError, PathList } from "./backupTabPrimitives";
-import { deriveS3RegionFromEndpoint } from "@breeze/shared";
+import {
+  deriveS3RegionFromEndpoint,
+  hypervStagingDirSchema,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
+} from "@breeze/shared";
+import HypervMethodFields from "./HypervMethodFields";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
@@ -46,16 +55,30 @@ type BackupScheduleSettings = {
   scheduleTime: string;
   scheduleDayOfWeek: number;
   scheduleDayOfMonth: number;
+  // #11013: API-only for now. Not editable here, but it has to survive a save:
+  // the schedule is rebuilt from these fields, which would turn it back on.
+  runMissedBackupsOnConnect?: boolean;
+  // The card shown as selected. On load it is derived from the stored numbers,
+  // so a retention that matches no preset reads as Custom (#11278).
   retentionPreset: RetentionPreset;
-  retentionDays: number;
-  retentionVersions: number;
+  // The `preset` label written on save; null leaves it out. Retention
+  // enforcement ignores the label (only the numbers count), so an untouched
+  // retention keeps its stored label, or the lack of one (#11278).
+  retentionPresetLabel: RetentionPreset | null;
+  // For the retention numbers below, null means the field is absent from the
+  // stored retention. In the API, an absent field (or 0) means no constraint:
+  // no retentionDays floor, no maxVersions cap, no GFS tier
+  // (apps/api/src/jobs/backupRetention.ts). It shows as "Not set" and is left
+  // out on save, never replaced with a preset default (#11278).
+  retentionDays: number | null;
+  retentionVersions: number | null;
   paths: string[];
   excludePatterns: string[];
-  gfsDailyRetention: number;
-  gfsWeeklyRetention: number;
-  gfsMonthlyRetention: number;
-  gfsYearlyRetention: number;
-  gfsWeeklyDayOfWeek: number;
+  gfsDailyRetention: number | null;
+  gfsWeeklyRetention: number | null;
+  gfsMonthlyRetention: number | null;
+  gfsYearlyRetention: number | null;
+  gfsWeeklyDayOfWeek: number | null;
   legalHoldEnabled: boolean;
   legalHoldReason: string;
   immutabilityMode: ImmutabilityMode;
@@ -75,14 +98,14 @@ type BackupInlineSettingsPayload = {
     windowEnd?: string;
   };
   retention: {
-    preset: RetentionPreset;
-    retentionDays: number;
-    maxVersions: number;
-    keepDaily: number;
-    keepWeekly: number;
-    keepMonthly: number;
-    keepYearly: number;
-    weeklyDay: number;
+    preset?: RetentionPreset;
+    retentionDays?: number;
+    maxVersions?: number;
+    keepDaily?: number;
+    keepWeekly?: number;
+    keepMonthly?: number;
+    keepYearly?: number;
+    weeklyDay?: number;
     legalHold?: boolean;
     legalHoldReason?: string;
     immutabilityMode?: ImmutabilityMode;
@@ -112,6 +135,7 @@ const scheduleDefaults: BackupScheduleSettings = {
   scheduleDayOfWeek: 0,
   scheduleDayOfMonth: 1,
   retentionPreset: "standard",
+  retentionPresetLabel: "standard",
   retentionDays: 30,
   retentionVersions: 5,
   paths: [],
@@ -151,6 +175,15 @@ const createScheduleOptions = (): {
   },
 ];
 
+const RETENTION_PRESET_LIMITS: Record<
+  Exclude<RetentionPreset, "custom">,
+  { days: number; versions: number }
+> = {
+  standard: { days: 30, versions: 5 },
+  extended: { days: 90, versions: 10 },
+  compliance: { days: 365, versions: 20 },
+};
+
 const createRetentionPresets = (): {
   value: RetentionPreset;
   label: string;
@@ -162,24 +195,21 @@ const createRetentionPresets = (): {
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.standard",
     ),
-    days: 30,
-    versions: 5,
+    ...RETENTION_PRESET_LIMITS.standard,
   },
   {
     value: "extended",
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.extended",
     ),
-    days: 90,
-    versions: 10,
+    ...RETENTION_PRESET_LIMITS.extended,
   },
   {
     value: "compliance",
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.compliance",
     ),
-    days: 365,
-    versions: 20,
+    ...RETENTION_PRESET_LIMITS.compliance,
   },
   {
     value: "custom",
@@ -321,7 +351,56 @@ function scheduleDescription(s: BackupScheduleSettings): string {
   }
 }
 
-function inflateSettings(
+const storedNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const isRetentionPreset = (value: unknown): value is RetentionPreset =>
+  value === "standard" ||
+  value === "extended" ||
+  value === "compliance" ||
+  value === "custom";
+
+// Reads an existing link's retention as stored, gaps included (#11278). The
+// card shown is the labelled preset only while the stored numbers still match
+// it. Anything else, an unlabelled retention included, shows as Custom with
+// the stored values.
+function inflateRetention(
+  retention: Record<string, unknown>,
+): Pick<
+  BackupScheduleSettings,
+  | "retentionPreset"
+  | "retentionPresetLabel"
+  | "retentionDays"
+  | "retentionVersions"
+  | "gfsDailyRetention"
+  | "gfsWeeklyRetention"
+  | "gfsMonthlyRetention"
+  | "gfsYearlyRetention"
+  | "gfsWeeklyDayOfWeek"
+> {
+  const label = isRetentionPreset(retention.preset) ? retention.preset : null;
+  const retentionDays = storedNumber(retention.retentionDays);
+  const retentionVersions = storedNumber(retention.maxVersions);
+  const limits =
+    label && label !== "custom" ? RETENTION_PRESET_LIMITS[label] : null;
+  const matchesLabel =
+    limits !== null &&
+    retentionDays === limits.days &&
+    retentionVersions === limits.versions;
+  return {
+    retentionPreset: matchesLabel && label ? label : "custom",
+    retentionPresetLabel: label,
+    retentionDays,
+    retentionVersions,
+    gfsDailyRetention: storedNumber(retention.keepDaily),
+    gfsWeeklyRetention: storedNumber(retention.keepWeekly),
+    gfsMonthlyRetention: storedNumber(retention.keepMonthly),
+    gfsYearlyRetention: storedNumber(retention.keepYearly),
+    gfsWeeklyDayOfWeek: storedNumber(retention.weeklyDay),
+  };
+}
+
+export function inflateSettings(
   stored?: Record<string, unknown> | null,
 ): BackupScheduleSettings {
   const schedule = (stored?.schedule ?? {}) as Record<string, unknown>;
@@ -346,24 +425,15 @@ function inflateSettings(
       (schedule.dayOfWeek as number) ?? scheduleDefaults.scheduleDayOfWeek,
     scheduleDayOfMonth:
       (schedule.dayOfMonth as number) ?? scheduleDefaults.scheduleDayOfMonth,
-    retentionPreset:
-      (retention.preset as RetentionPreset) ?? scheduleDefaults.retentionPreset,
-    retentionDays:
-      (retention.retentionDays as number) ?? scheduleDefaults.retentionDays,
-    retentionVersions:
-      (retention.maxVersions as number) ?? scheduleDefaults.retentionVersions,
+    ...(typeof schedule.runMissedBackupsOnConnect === "boolean"
+      ? { runMissedBackupsOnConnect: schedule.runMissedBackupsOnConnect }
+      : {}),
+    // No inline settings means a link not yet saved from this form, which
+    // starts on the Standard preset (scheduleDefaults). An existing link's
+    // retention is read as stored; the API returns `{}` when it holds none.
+    ...(stored ? inflateRetention(retention) : {}),
     paths: persistedPaths.length > 0 ? persistedPaths : targetPaths,
     excludePatterns: excludes,
-    gfsDailyRetention:
-      (retention.keepDaily as number) ?? scheduleDefaults.gfsDailyRetention,
-    gfsWeeklyRetention:
-      (retention.keepWeekly as number) ?? scheduleDefaults.gfsWeeklyRetention,
-    gfsMonthlyRetention:
-      (retention.keepMonthly as number) ?? scheduleDefaults.gfsMonthlyRetention,
-    gfsYearlyRetention:
-      (retention.keepYearly as number) ?? scheduleDefaults.gfsYearlyRetention,
-    gfsWeeklyDayOfWeek:
-      (retention.weeklyDay as number) ?? scheduleDefaults.gfsWeeklyDayOfWeek,
     legalHoldEnabled: retention.legalHold === true,
     legalHoldReason:
       (retention.legalHoldReason as string) ?? scheduleDefaults.legalHoldReason,
@@ -381,6 +451,8 @@ function inflateSettings(
 
 // True when settings deviate from defaults in the advanced (GFS / window)
 // controls — used to auto-open the disclosure so saved values are never hidden.
+// An unset GFS tier (null) counts: it differs from what a new link gets and
+// the operator should see it as "Not set" (#11278).
 function hasAdvancedValues(s: BackupScheduleSettings): boolean {
   return (
     s.gfsDailyRetention !== scheduleDefaults.gfsDailyRetention ||
@@ -393,7 +465,18 @@ function hasAdvancedValues(s: BackupScheduleSettings): boolean {
   );
 }
 
-function buildInlineSettings(
+function presentNumbers<K extends string>(
+  values: Record<K, number | null>,
+): Partial<Record<K, number>> {
+  const out: Partial<Record<K, number>> = {};
+  for (const key of Object.keys(values) as K[]) {
+    const value = values[key];
+    if (value !== null) out[key] = value;
+  }
+  return out;
+}
+
+export function buildInlineSettings(
   settings: BackupScheduleSettings,
   backupMode: string,
   targets: Record<string, unknown>,
@@ -421,16 +504,25 @@ function buildInlineSettings(
       ...(settings.backupWindowEnd
         ? { windowEnd: settings.backupWindowEnd }
         : {}),
+      ...(settings.runMissedBackupsOnConnect !== undefined
+        ? { runMissedBackupsOnConnect: settings.runMissedBackupsOnConnect }
+        : {}),
     },
     retention: {
-      preset: settings.retentionPreset,
-      retentionDays: settings.retentionDays,
-      maxVersions: settings.retentionVersions,
-      keepDaily: settings.gfsDailyRetention,
-      keepWeekly: settings.gfsWeeklyRetention,
-      keepMonthly: settings.gfsMonthlyRetention,
-      keepYearly: settings.gfsYearlyRetention,
-      weeklyDay: settings.gfsWeeklyDayOfWeek,
+      ...(settings.retentionPresetLabel
+        ? { preset: settings.retentionPresetLabel }
+        : {}),
+      // A null number was absent from the stored retention: leave it absent
+      // rather than adding a limit nobody set (#11278).
+      ...presentNumbers({
+        retentionDays: settings.retentionDays,
+        maxVersions: settings.retentionVersions,
+        keepDaily: settings.gfsDailyRetention,
+        keepWeekly: settings.gfsWeeklyRetention,
+        keepMonthly: settings.gfsMonthlyRetention,
+        keepYearly: settings.gfsYearlyRetention,
+        weeklyDay: settings.gfsWeeklyDayOfWeek,
+      }),
       ...(settings.legalHoldEnabled
         ? {
             legalHold: true,
@@ -462,6 +554,29 @@ type PolicyBackupProfile = {
   selections: Record<string, unknown> | null;
   isActive: boolean;
 };
+
+// The Hyper-V staging location travels top-level on the link's inline
+// settings (#13128). The API stores it inside `targets` and lifts it out on
+// read; a `targets.stagingDir` is still read here in case an older read
+// shape slips through, and stripped so it is never sent back inside targets.
+function storedStagingDir(
+  inline: Record<string, unknown> | null | undefined,
+): string {
+  if (typeof inline?.stagingDir === "string") return inline.stagingDir;
+  const legacy = (inline?.targets as Record<string, unknown> | undefined)
+    ?.stagingDir;
+  return typeof legacy === "string" ? legacy : "";
+}
+
+function targetsWithoutStagingDir(
+  targets: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!targets) return {};
+  if (!("stagingDir" in targets)) return targets;
+  const rest = { ...targets };
+  delete rest.stagingDir;
+  return rest;
+}
 
 function profileSourceChips(
   selections: Record<string, unknown> | null | undefined,
@@ -495,7 +610,6 @@ export default function BackupTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
   orgId,
 }: FeatureTabProps) {
@@ -507,12 +621,21 @@ export default function BackupTab({
   const osPresets = createOsPresets();
   const exclusionGroups = createExclusionGroups();
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const readOnly = useFeatureReadOnly();
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const meta = FEATURE_META.backup;
   // Partner-wide ("all organizations") policy: destinations are per-org, so
   // the link always resolves each device org's default at job time.
   const isPartnerWide = orgId === null;
+  // Destinations/profiles belong to the org that OWNS the policy, which is not
+  // necessarily the org selected in the header. Pin every backup request to it
+  // (a partner-wide policy has no owner org, so it keeps the ambient scope).
+  const ownerOrg = useMemo(
+    () => (typeof orgId === "string" ? { orgIdOverride: orgId } : {}),
+    [orgId],
+  );
 
   // Source mode: profile-linked (backup_profiles selection) vs custom
   // (legacy per-policy backupMode/paths/targets).
@@ -590,9 +713,18 @@ export default function BackupTab({
     ((effectiveLink?.inlineSettings as Record<string, unknown>)
       ?.backupMode as string) ?? "file",
   );
-  const [targets, setTargets] = useState<Record<string, unknown>>(
-    ((effectiveLink?.inlineSettings as Record<string, unknown>)
-      ?.targets as Record<string, unknown>) ?? {},
+  const [targets, setTargets] = useState<Record<string, unknown>>(() =>
+    targetsWithoutStagingDir(
+      (effectiveLink?.inlineSettings as Record<string, unknown> | null)
+        ?.targets as Record<string, unknown> | undefined,
+    ),
+  );
+  // Hyper-V staging location: its own state, not part of `targets`, because
+  // it is sent top-level and applies to profile-linked links too.
+  const [stagingDir, setStagingDir] = useState<string>(() =>
+    storedStagingDir(
+      effectiveLink?.inlineSettings as Record<string, unknown> | null,
+    ),
   );
   // Set while a type switch would discard edited mode-specific targets
   const [pendingMode, setPendingMode] = useState<string | null>(null);
@@ -603,7 +735,7 @@ export default function BackupTab({
     setConfigsLoading(true);
     setConfigsError("none");
     try {
-      const response = await fetchWithAuth(meta.fetchUrl);
+      const response = await fetchWithAuth(meta.fetchUrl, ownerOrg);
       // Terminal for this user — not something a Retry can clear. Kept out of
       // the throw path so the status is not flattened into a message. (#2429)
       if (response.status === 403) {
@@ -630,7 +762,7 @@ export default function BackupTab({
     } finally {
       setConfigsLoading(false);
     }
-  }, [meta.fetchUrl]);
+  }, [meta.fetchUrl, ownerOrg]);
 
   useEffect(() => {
     fetchConfigs();
@@ -641,7 +773,7 @@ export default function BackupTab({
     (async () => {
       setProfilesLoading(true);
       try {
-        const response = await fetchWithAuth("/backup/profiles");
+        const response = await fetchWithAuth("/backup/profiles", ownerOrg);
         if (!response.ok) {
           throw new Error(`Failed to load backup profiles (${response.status})`);
         }
@@ -667,7 +799,7 @@ export default function BackupTab({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [ownerOrg]);
 
   useEffect(() => {
     const link = existingLink ?? parentLink;
@@ -691,7 +823,12 @@ export default function BackupTab({
       setSettings(next);
       if (hasAdvancedValues(next)) setAdvancedOpen(true);
       if (stored.backupMode) setBackupMode(stored.backupMode as string);
-      if (stored.targets) setTargets(stored.targets as Record<string, unknown>);
+      if (stored.targets) {
+        setTargets(
+          targetsWithoutStagingDir(stored.targets as Record<string, unknown>),
+        );
+      }
+      setStagingDir(storedStagingDir(stored));
     }
   }, [existingLink, parentLink]);
 
@@ -730,13 +867,30 @@ export default function BackupTab({
   };
 
   const handleRetentionPreset = (preset: RetentionPreset) => {
-    update("retentionPreset", preset);
-    const p = retentionPresets.find((r) => r.value === preset);
-    if (p && preset !== "custom") {
-      update("retentionDays", p.days);
-      update("retentionVersions", p.versions);
-    }
+    setSettings((prev) => ({
+      ...prev,
+      retentionPreset: preset,
+      retentionPresetLabel: preset,
+      ...(preset !== "custom"
+        ? {
+            retentionDays: RETENTION_PRESET_LIMITS[preset].days,
+            retentionVersions: RETENTION_PRESET_LIMITS[preset].versions,
+          }
+        : {}),
+    }));
   };
+
+  // These inputs only render on the Custom card, so any edit saves
+  // preset: "custom".
+  const updateCustomRetention = (
+    key: "retentionDays" | "retentionVersions",
+    value: number,
+  ) =>
+    setSettings((prev) => ({
+      ...prev,
+      [key]: value,
+      retentionPresetLabel: "custom",
+    }));
 
   const applyOsPreset = (preset: BackupOsPreset) => {
     clearFieldError("paths");
@@ -788,6 +942,7 @@ export default function BackupTab({
         `/backup/configs/${selectedConfigId}/test`,
         {
           method: "POST",
+          ...ownerOrg,
         },
       );
       const data = await response.json().catch(() => ({}));
@@ -800,13 +955,23 @@ export default function BackupTab({
         );
       }
       const capability = data?.providerCapabilities?.objectLock;
+      // The server reports a destination it does not test (for example a
+      // local destination without API-side storage) as "unsupported": show
+      // its explanation, not a failure.
+      const notTested = response.ok && data.status === "unsupported";
       setTestMessage(
-        capability?.supported === true
-          ? "Connection succeeded and object lock support was verified."
-          : capability?.error || data?.error || "Connection test completed.",
+        notTested
+          ? data?.error || "This destination is not tested from the server."
+          : capability?.supported === true
+            ? "Connection succeeded and object lock support was verified."
+            : capability?.error || data?.error || "Connection test completed.",
       );
       setTestStatus(
-        response.ok && data.status === "success" ? "success" : "failed",
+        notTested
+          ? "unsupported"
+          : response.ok && data.status === "success"
+            ? "success"
+            : "failed",
       );
     } catch (err) {
       // Bind and log: this catch also swallows network faults, JSON parse
@@ -850,6 +1015,7 @@ export default function BackupTab({
       const details = buildProviderDetails();
       const response = await fetchWithAuth("/backup/configs", {
         method: "POST",
+        ...ownerOrg,
         body: JSON.stringify({
           name: configForm.name,
           provider: configForm.provider,
@@ -937,6 +1103,7 @@ export default function BackupTab({
         `/backup/configs/${editingConfigId}`,
         {
           method: "PATCH",
+          ...ownerOrg,
           body: JSON.stringify({
             name: configForm.name,
             encryption: configForm.encryption,
@@ -985,6 +1152,10 @@ export default function BackupTab({
           "policies:configurationPolicies.featureTabs.backupTab.s3BucketNameIsRequired",
         );
       }
+      // Rendered inline by BackupDestinationSection; recorded here so a save
+      // that slips past the disabled button still stops.
+      const prefixError = destinationPrefixError(configForm);
+      if (prefixError) errors.prefix = prefixError;
       if (
         !configForm.region.trim() &&
         !deriveS3RegionFromEndpoint(configForm.endpoint)
@@ -1052,6 +1223,45 @@ export default function BackupTab({
     return configs.find((c) => c.isDefault);
   };
 
+  // The staging location applies only where Hyper-V is backed up: the custom
+  // Hyper-V type, or a linked profile that includes Hyper-V.
+  const selectedProfile = profiles.find((p) => p.id === selectedProfileId);
+  // null while the selected profile is not known yet (list still loading).
+  const profileBacksUpHyperv = selectedProfile
+    ? (
+        selectedProfile.selections as
+          | Record<string, { enabled?: unknown } | undefined>
+          | null
+          | undefined
+      )?.hyperv?.enabled === true
+    : null;
+  const stagingDirVisible =
+    sourceMode === "profile"
+      ? profileBacksUpHyperv === true
+      : backupMode === "hyperv";
+  // Whether a save carries the field. A profile that is not known yet keeps
+  // the stored value instead of clearing it behind the operator's back.
+  const stagingDirApplies =
+    sourceMode === "profile"
+      ? (profileBacksUpHyperv ?? stagingDir.trim() !== "")
+      : backupMode === "hyperv";
+
+  // `null` = invalid (field error shown, nothing saved). Otherwise the fields
+  // to spread into inlineSettings; omitting `stagingDir` clears it.
+  const stagingDirForSave = (): { stagingDir?: string } | null => {
+    if (!stagingDirApplies) return {};
+    const parsed = hypervStagingDirSchema.safeParse(stagingDir);
+    if (!parsed.success) {
+      setFieldErrors({
+        stagingDir: i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocationInvalid",
+        ),
+      });
+      return null;
+    }
+    return parsed.data ? { stagingDir: parsed.data } : {};
+  };
+
   const handleSave = async (options?: {
     downgradeInvalidProvider?: boolean;
   }) => {
@@ -1083,6 +1293,8 @@ export default function BackupTab({
         });
         return;
       }
+      const stagingFields = stagingDirForSave();
+      if (!stagingFields) return;
       const destination = await resolveDestinationForSave();
       if (!destination) return;
       const selected = destinationConfigForCapabilities(destination.destinationConfigId);
@@ -1111,6 +1323,7 @@ export default function BackupTab({
           ...(destination.destinationConfigId
             ? { destinationConfigId: destination.destinationConfigId }
             : {}),
+          ...stagingFields,
         },
       });
       if (result) {
@@ -1142,6 +1355,8 @@ export default function BackupTab({
         return;
       }
     }
+    const stagingFields = stagingDirForSave();
+    if (!stagingFields) return;
     const destination = await resolveDestinationForSave();
     if (!destination) return;
     const selected = destinationConfigForCapabilities(destination.destinationConfigId);
@@ -1172,6 +1387,7 @@ export default function BackupTab({
         ...(destination.destinationConfigId
           ? { destinationConfigId: destination.destinationConfigId }
           : {}),
+        ...stagingFields,
       },
     });
     if (result) {
@@ -1188,30 +1404,6 @@ export default function BackupTab({
     if (ok) onLinkChanged(null, "backup");
   };
 
-  const handleOverride = async () => {
-    clearError();
-    const full = buildInlineSettings(settings, backupMode, targets);
-    const explicitDestination =
-      selectedConfigId && selectedConfigId !== ORG_DEFAULT_DESTINATION
-        ? selectedConfigId
-        : null;
-    const result = await save(null, {
-      featureType: "backup",
-      featurePolicyId: sourceMode === "profile" ? selectedProfileId : null,
-      inlineSettings:
-        sourceMode === "profile"
-          ? {
-              schedule: full.schedule,
-              retention: full.retention,
-              ...(explicitDestination ? { destinationConfigId: explicitDestination } : {}),
-            }
-          : {
-              ...full,
-              ...(explicitDestination ? { destinationConfigId: explicitDestination } : {}),
-            },
-    });
-    if (result) onLinkChanged(result, "backup");
-  };
 
   const handleRevert = async () => {
     if (!existingLink) return;
@@ -1225,6 +1417,12 @@ export default function BackupTab({
       ? defaultConfig
       : configs.find((c) => c.id === selectedConfigId);
   const isSaving = saving || configSaving;
+  // #7081: the destination form shows the key-prefix error inline; Save waits
+  // until it is fixed (the API would refuse the destination anyway).
+  const destinationPrefixInvalid =
+    !isPartnerWide &&
+    (mode === "create" || mode === "edit") &&
+    destinationPrefixError(configForm) !== null;
   const combinedError = configError || error;
   const retentionInfo = retentionPresets.find(
     (p) => p.value === settings.retentionPreset,
@@ -1238,8 +1436,15 @@ export default function BackupTab({
     settings.retentionPreset === "custom"
       ? settings.retentionDays
       : (retentionInfo?.days ?? settings.retentionDays);
+  // An unset retentionDays has no floor, and an unset keepDaily has no daily
+  // tier to fall below it.
   const gfsDailyBelowRetentionFloor =
+    settings.gfsDailyRetention !== null &&
+    effectiveRetentionDays !== null &&
     settings.gfsDailyRetention < effectiveRetentionDays;
+  const retentionNotSet = i18n.t(
+    "policies:configurationPolicies.featureTabs.backupTab.retentionNotSet",
+  );
   const selectedConfigSupportsProvider =
     supportsProviderImmutability(selectedConfig);
   const invalidSavedProviderMode =
@@ -1278,6 +1483,49 @@ export default function BackupTab({
     ? profiles.filter((profile) => profile.partnerId)
     : profiles;
 
+  const stagingDirField = (
+    <div>
+      <label
+        htmlFor="backup-hyperv-staging-dir"
+        className="text-sm font-medium text-foreground"
+      >
+        {i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocation",
+        )}
+      </label>
+      <input
+        id="backup-hyperv-staging-dir"
+        data-testid="backup-hyperv-staging-dir"
+        value={stagingDir}
+        maxLength={HYPERV_STAGING_DIR_MAX_LENGTH}
+        onChange={(e) => {
+          setStagingDir(e.target.value);
+          clearFieldError("stagingDir");
+        }}
+        placeholder={i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocationPlaceholder",
+        )}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={fieldErrors.stagingDir ? true : undefined}
+        aria-describedby="backup-hyperv-staging-dir-help"
+        className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+      />
+      <FieldError
+        message={fieldErrors.stagingDir}
+        testId="backup-hyperv-staging-dir-error"
+      />
+      <p
+        id="backup-hyperv-staging-dir-help"
+        className="mt-1 chart-legend-xs text-muted-foreground"
+      >
+        {i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.stagingLocationHelp",
+        )}
+      </p>
+    </div>
+  );
+
   const showPresetCards = backupMode === "file" && settings.paths.length === 0;
   const remainingPresets = osPresets.filter((p) =>
     p.paths.some((x) => !settings.paths.includes(x)),
@@ -1290,16 +1538,12 @@ export default function BackupTab({
       icon={<HardDrive className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={isSaving}
+      saveDisabled={destinationPrefixInvalid}
       error={combinedError}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
       <div className="space-y-6">
         {/* ════════════════════════════════════════════════════════════════════
@@ -1459,6 +1703,11 @@ export default function BackupTab({
                     ))}
                   </div>
                   <FieldError message={fieldErrors.profile} />
+                  {stagingDirVisible && (
+                    <div className="rounded-md border bg-muted/30 p-4">
+                      {stagingDirField}
+                    </div>
+                  )}
                   <a
                     href="/backup#profiles"
                     className="inline-block text-xs text-primary hover:underline"
@@ -1540,31 +1789,11 @@ export default function BackupTab({
                   "policies:configurationPolicies.featureTabs.backupTab.backupsAreStoredInTheConfiguredStorage",
                 )}
               </p>
-              <div>
-                <label className="text-sm font-medium text-foreground">
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.backupTab.consistencyType",
-                  )}
-                </label>
-                <select
-                  value={(targets.consistencyType as string) ?? "application"}
-                  onChange={(e) =>
-                    setTargets({ ...targets, consistencyType: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="application">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.applicationConsistentVSS",
-                    )}
-                  </option>
-                  <option value="crash">
-                    {i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.crashConsistent",
-                    )}
-                  </option>
-                </select>
-              </div>
+              <HypervMethodFields
+                orgId={typeof orgId === "string" ? orgId : null}
+                targets={targets}
+                setTargets={setTargets}
+              />
               <div>
                 <label className="text-sm font-medium text-foreground">
                   {i18n.t(
@@ -1597,6 +1826,7 @@ export default function BackupTab({
                   )}
                 </p>
               </div>
+              {stagingDirField}
             </div>
           )}
 
@@ -1921,6 +2151,7 @@ export default function BackupTab({
               <button
                 type="button"
                 onClick={() => void fetchConfigs()}
+                data-feature-dirty-ignore
                 className="mt-2 text-xs text-primary hover:underline"
               >
                 {i18n.t(
@@ -2117,9 +2348,13 @@ export default function BackupTab({
                     type="number"
                     min={1}
                     max={3650}
-                    value={settings.retentionDays}
+                    value={settings.retentionDays ?? ""}
+                    placeholder={retentionNotSet}
                     onChange={(e) =>
-                      update("retentionDays", Number(e.target.value) || 30)
+                      updateCustomRetention(
+                        "retentionDays",
+                        Number(e.target.value) || 30,
+                      )
                     }
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
@@ -2134,9 +2369,13 @@ export default function BackupTab({
                     type="number"
                     min={1}
                     max={100}
-                    value={settings.retentionVersions}
+                    value={settings.retentionVersions ?? ""}
+                    placeholder={retentionNotSet}
                     onChange={(e) =>
-                      update("retentionVersions", Number(e.target.value) || 5)
+                      updateCustomRetention(
+                        "retentionVersions",
+                        Number(e.target.value) || 5,
+                      )
                     }
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
@@ -2181,7 +2420,8 @@ export default function BackupTab({
                 aria-hidden
               />
             </button>
-            {advancedOpen && (
+            {/* A read-only viewer's toggle is disabled (fieldset), so show it open (#12469). */}
+            {(advancedOpen || readOnly) && (
               <div className="space-y-5 border-t px-4 py-4">
                 <div>
                   <h4 className="text-xs font-medium">
@@ -2205,7 +2445,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={365}
-                        value={settings.gfsDailyRetention}
+                        value={settings.gfsDailyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsDailyRetention",
@@ -2225,7 +2466,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={260}
-                        value={settings.gfsWeeklyRetention}
+                        value={settings.gfsWeeklyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsWeeklyRetention",
@@ -2245,7 +2487,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={120}
-                        value={settings.gfsMonthlyRetention}
+                        value={settings.gfsMonthlyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsMonthlyRetention",
@@ -2265,7 +2508,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={25}
-                        value={settings.gfsYearlyRetention}
+                        value={settings.gfsYearlyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsYearlyRetention",
@@ -2282,7 +2526,10 @@ export default function BackupTab({
                         )}
                       </label>
                       <select
-                        value={settings.gfsWeeklyDayOfWeek}
+                        // Unset shows Sunday, which is what computeGfsTags in
+                        // apps/api/src/jobs/backupRetention.ts uses. The
+                        // display is all: it stays unset on save until changed.
+                        value={settings.gfsWeeklyDayOfWeek ?? 0}
                         onChange={(e) =>
                           update("gfsWeeklyDayOfWeek", Number(e.target.value))
                         }
@@ -2366,7 +2613,7 @@ export default function BackupTab({
             "policies:configurationPolicies.featureTabs.backupTab.snapshotProtection",
           )}
           subtitle={i18n.t(
-            "policies:configurationPolicies.featureTabs.backupTab.theseSettingsStampFutureSnapshotsAtCreation",
+            "policies:configurationPolicies.featureTabs.backupTab.legalHoldCoversExistingAndFutureSnapshots",
           )}
         >
           {invalidSavedProviderMode && (
@@ -2379,10 +2626,12 @@ export default function BackupTab({
               <p className="mt-1 text-xs text-amber-900/80">
                 {capabilitySummary(selectedConfig)}
               </p>
+              {!readOnly && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={handleTestConnection}
+                  data-feature-dirty-ignore
                   disabled={!selectedConfigId || testStatus === "testing"}
                   className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50"
                 >
@@ -2403,6 +2652,7 @@ export default function BackupTab({
                   )}
                 </button>
               </div>
+              )}
             </div>
           )}
 
@@ -2411,7 +2661,7 @@ export default function BackupTab({
               "policies:configurationPolicies.featureTabs.backupTab.legalHold",
             )}
             description={i18n.t(
-              "policies:configurationPolicies.featureTabs.backupTab.preventRetentionCleanupFromDeletingFutureSnapshots",
+              "policies:configurationPolicies.featureTabs.backupTab.preventRetentionCleanupFromDeletingDeviceSnapshots",
             )}
             checked={settings.legalHoldEnabled}
             onChange={(checked) => {
@@ -2430,7 +2680,7 @@ export default function BackupTab({
                 value={settings.legalHoldReason}
                 onChange={(e) => update("legalHoldReason", e.target.value)}
                 placeholder={i18n.t(
-                  "policies:configurationPolicies.featureTabs.backupTab.reasonForPreservingFutureSnapshots",
+                  "policies:configurationPolicies.featureTabs.backupTab.legalHoldReasonPlaceholder",
                 )}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />

@@ -154,4 +154,20 @@ describe('InvoiceDetail — permission gating', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
     expect(screen.queryByTestId('invoice-void-submit')).not.toBeInTheDocument();
   });
+
+  it('#3792: a refunded invoice offers no void or record-payment even with invoices:send', async () => {
+    state.permissions = [{ resource: 'invoices', action: 'send' }];
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.endsWith('/payments')) return json({ data: [] });
+      return json({ data: {} });
+    });
+    const refunded = { ...issued, invoice: { ...issued.invoice, status: 'refunded' as const, amountPaid: '0.00', balance: '0.00' } };
+    render(<InvoiceDetail detail={refunded} onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('invoice-detail')).toBeInTheDocument());
+    expect(screen.queryByTestId('invoice-void-open')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-payment-form')).not.toBeInTheDocument();
+    expect(screen.getByTestId('invoice-detail-void-state')).toHaveTextContent('Refunded');
+    // The customer can still VIEW a refunded invoice, so its (view) link stays copyable.
+  });
 });
+

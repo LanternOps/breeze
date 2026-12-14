@@ -36,6 +36,7 @@ const refusedKeys: Record<string, string> = {
   checkout_session_unrevoked: 'autopay.chargeRefused.checkout_session_unrevoked',
   retry_not_due: 'autopay.chargeRefused.retry_not_due', not_payable: 'autopay.chargeRefused.not_payable',
   nothing_to_pay: 'autopay.chargeRefused.nothing_to_pay', enrollment_inactive: 'autopay.chargeRefused.enrollment_inactive',
+  balance_not_representable: 'autopay.chargeRefused.balance_not_representable',
   schedule_inactive: 'autopay.chargeRefused.schedule_inactive', schedule_required: 'autopay.chargeRefused.schedule_inactive',
   excluded_contract: 'autopay.chargeRefused.excluded_contract', no_eligible_notice: 'autopay.chargeRefused.no_eligible_notice',
   // The route's own fence answers INVALID_STATE with this message as `error`.
@@ -60,7 +61,10 @@ export function chargeNowAttempted(body: unknown): boolean {
 }
 /** No usable answer from Charge now (network failure, 5xx, unreadable or missing body): whether
  * the provider charged is unknown, so the caller must not suggest retrying and must refresh. */
+/** The second-factor check could not run (routes/billingStepUp.ts): refused before any provider call. */
+export const STEP_UP_UNAVAILABLE = 'STEP_UP_UNAVAILABLE';
 export function chargeNowResultUnknown(error: { status: number; body?: unknown }): boolean {
+  if ((error.body as { code?: unknown } | null | undefined)?.code === STEP_UP_UNAVAILABLE) return false;
   return error.status !== 401 && (error.status === 0 || error.status >= 500 || error.body == null);
 }
 export function chargeNowSuccessKey(body: unknown): string {

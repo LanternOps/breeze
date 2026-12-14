@@ -33,6 +33,22 @@ describe('DeliveryPreview', () => {
     expect(result).toHaveTextContent('gone-channel: unavailable');
     expect(result).toHaveTextContent('Escalates via On-call');
   });
+  // #13382: with nothing matched the Everything else row still lands the alert in the inbox, as that row says.
+  it('names the Everything else row and Inbox only when no row matched', async () => {
+    fetchMock.mockResolvedValue(json({ ...answer, source: 'none', channelIds: [], escalationPolicyId: null,
+      description: { channels: [], escalationPolicy: null, owner: null } }));
+    render(<DeliveryPreview orgId="org-1" severity="low" />);
+    const result = await screen.findByTestId('delivery-preview-result');
+    expect(result).toHaveTextContent('Low → Inbox only');
+    expect(result).toHaveTextContent('Everything else');
+    expect(result).not.toHaveTextContent('Do not notify');
+  });
+  it('keeps Do not notify for a monitor set to no delivery', async () => {
+    fetchMock.mockResolvedValue(json({ ...answer, source: 'monitor_none', channelIds: [], escalationPolicyId: null,
+      description: { channels: [], escalationPolicy: null, owner: null } }));
+    render(<DeliveryPreview orgId="org-1" severity="low" monitorId="m-1" />);
+    expect(await screen.findByTestId('delivery-preview-result')).toHaveTextContent('Low → Do not notify');
+  });
   it('shows the explicit draft escalation instead of the row escalation', async () => {
     render(<DeliveryPreview orgId="org-1" severity="critical" escalationOverride={{ id: 'draft', name: 'Weekend' }} />);
     expect(await screen.findByTestId('delivery-preview-result')).toHaveTextContent('Escalates via Weekend');

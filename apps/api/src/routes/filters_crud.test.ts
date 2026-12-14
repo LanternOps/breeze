@@ -15,6 +15,8 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 vi.mock('../services/filterEngine', () => ({
+  // POST / validates the rule before it writes (#13184 C8); default to valid.
+  validateFilter: vi.fn(() => ({ valid: true, errors: [] })),
   evaluateFilterWithPreview: vi.fn().mockResolvedValue({
     totalCount: 2,
     devices: [
@@ -65,7 +67,9 @@ vi.mock('../middleware/auth', () => ({
   }),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
-  requireScope: vi.fn(() => async (_c: any, next: any) => next())
+  requireScope: vi.fn(() => async (_c: any, next: any) => next()),
+  requireInteractiveSession: vi.fn(() => async (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true)
 }));
 
 import { db } from '../db';
@@ -86,6 +90,13 @@ function makeFilter(overrides: Record<string, unknown> = {}) {
   };
 }
 
+
+/** A group nested `levels` deep, built without recursion. */
+function deepRule(levels: number): Record<string, unknown> {
+  let rule: Record<string, unknown> = { field: 'hostname', operator: 'equals', value: 'x' };
+  for (let i = 0; i < levels; i++) rule = { operator: 'AND', conditions: [rule] };
+  return rule;
+}
 
 describe('filter routes', () => {
   let app: Hono;
@@ -130,6 +141,27 @@ describe('filter routes', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(2);
       expect(body.total).toBe(2);
+    });
+
+    it('returns a stored rule nested deeper than a rule may be as null, and still answers (#13435)', async () => {
+      const deep = deepRule(20_000);
+      expect(() => JSON.stringify(deep), 'fixture must be too deep to serialize').toThrow(RangeError);
+      const filters = [makeFilter({ conditions: deep }), makeFilter({ id: FILTER_ID_2, name: 'Offline Linux' })];
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue(filters)
+          })
+        })
+      } as any);
+
+      const res = await app.request('/filters', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      const byId = new Map(body.data.map((row: { id: string }) => [row.id, row]));
+      expect(byId.get(FILTER_ID_1)).toMatchObject({ name: 'Online Windows', conditions: null });
+      expect(byId.get(FILTER_ID_2)).toMatchObject({ conditions: makeFilter().conditions });
     });
 
     it('should filter by search term in name', async () => {
@@ -225,6 +257,21 @@ describe('filter routes', () => {
       const body = await res.json();
       expect(body.data.id).toBe(FILTER_ID_1);
       expect(body.data.name).toBe('Online Windows');
+    });
+
+    it('returns one stored rule nested deeper than a rule may be as null (#13435)', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([makeFilter({ conditions: deepRule(20_000) })])
+          })
+        })
+      } as any);
+
+      const res = await app.request(`/filters/${FILTER_ID_1}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({ id: FILTER_ID_1, conditions: null });
     });
 
     it('should return 404 when filter not found', async () => {
@@ -439,6 +486,66 @@ describe('filter routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.error).toContain('orgId is required');
+    });
+
+    // #8330: the web create form now names the owning org. With two or more
+    // accessible orgs the route cannot infer it, so the explicit body orgId must
+    // be honoured when the caller can access it and refused when it cannot.
+    describe('partner with two orgs and an explicit orgId (#8330)', () => {
+      const ORG_ID_3 = '44444444-4444-4444-8444-444444444444';
+
+      beforeEach(() => {
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: 'user-456', email: 'partner@example.com', name: 'Partner User' },
+            scope: 'partner',
+            orgId: null,
+            partnerId: PARTNER_ID,
+            accessibleOrgIds: [ORG_ID, ORG_ID_2],
+            canAccessOrg: (orgId: string) => [ORG_ID, ORG_ID_2].includes(orgId)
+          });
+          return next();
+        });
+      });
+
+      it('creates the filter in the accessible org named in the body', async () => {
+        const values = vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([makeFilter({ orgId: ORG_ID_2 })])
+        });
+        vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+        const res = await app.request('/filters', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({
+            name: 'Filter',
+            orgId: ORG_ID_2,
+            conditions: { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] }
+          })
+        });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID_2, createdBy: 'user-456' }));
+        const body = await res.json();
+        expect(body.data.orgId).toBe(ORG_ID_2);
+      });
+
+      it('refuses an orgId the partner cannot access, without inserting', async () => {
+        const res = await app.request('/filters', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({
+            name: 'Filter',
+            orgId: ORG_ID_3,
+            conditions: { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] }
+          })
+        });
+
+        expect(res.status).toBe(403);
+        const body = await res.json();
+        expect(body.error).toContain('Access to this organization denied');
+        expect(db.insert).not.toHaveBeenCalled();
+      });
     });
   });
 

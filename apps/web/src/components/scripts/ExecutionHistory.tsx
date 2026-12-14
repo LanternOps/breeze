@@ -5,12 +5,14 @@ import { Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Eye, Clock, 
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { executionRowStatusConfig as statusConfig, resolveExecutionStatusLabel } from './executionStatus';
-import type { ExecutionStatus, CancelState } from '@breeze/shared';
+import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } from '@breeze/shared';
 import type { RunContextValue } from '@/components/common/RunContext';
 import { hasPermission } from '@/lib/permissions';
 import { FilterSelect } from '../shared/FilterSelect';
+import { DeviceCell } from '../shared/list';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
 export type { ExecutionStatus } from '@breeze/shared';
 type ScriptsT = TFunction<'scripts'>;
 
@@ -50,11 +52,17 @@ export type ScriptExecution = {
   exitCode?: number;
   stdout?: string;
   stderr?: string;
+  // #4342 W2 — set once the retention job removed stdout/stderr (ISO).
+  outputPurgedAt?: string | null;
   duration?: number; // in seconds
   // NULL/absent for every run that emitted no `::breeze:custom-fields::`
   // marker. Only present once the execution-detail endpoint has been fetched
   // (the list endpoint omits it, same as stdout/stderr).
   customFieldResult?: ScriptCustomFieldWriteResult | null;
+  // #4759 W08 — the newest System Restore ledger row for this execution, from
+  // GET /scripts/executions/:id only (the list endpoint omits it). NULL/absent
+  // when Breeze never asked. status 'requested' means the device has not reported.
+  restorePoint?: RestorePointBadgeOutcome | null;
   // #4885 — the runtime values this execution was submitted with. Both
   // GET /scripts/:id/executions and GET /scripts/executions/:id already
   // return `script_executions.parameters` on the wire; this was simply never
@@ -71,6 +79,12 @@ export type ScriptExecution = {
   // "too late" / "stop failed" copy once the execution reaches a terminal
   // status. Absent/null means no cancel was ever requested.
   cancelState?: CancelState | null;
+  // #13159 — status held when the stop was requested; pending/queued + cancelled = never delivered.
+  cancelPrevStatus?: ExecutionStatus | null;
+  // #9563 — the device's own status (devices.status), from both execution read
+  // endpoints. Lets a `queued` run say "device offline" only when the device
+  // really is offline, rather than whenever no agent session took the command.
+  deviceStatus?: string | null;
 };
 
 type ExecutionHistoryProps = {
@@ -397,7 +411,12 @@ export default function ExecutionHistory({
                     {showScriptName && (
                       <td className="px-4 py-3 text-sm font-medium">{execution.scriptName}</td>
                     )}
-                    <td className="px-4 py-3 text-sm">{execution.deviceHostname}</td>
+                    <td className="px-4 py-3 text-sm">
+                      <DeviceCell
+                        device={{ id: execution.deviceId, name: execution.deviceHostname, status: execution.deviceStatus }}
+                        showOrg={false}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         data-testid={`execution-status-${execution.id}`}
@@ -409,14 +428,16 @@ export default function ExecutionHistory({
                           'h-3 w-3',
                           (execution.status === 'running' || execution.status === 'cancelling') && 'animate-spin'
                         )} />
-                        {t(/* i18n-dynamic */ `executionHistory.${resolveExecutionStatusLabel(execution.status, execution.cancelState)}`)}
+                        {t(/* i18n-dynamic */ `executionHistory.${resolveExecutionStatusLabel(execution.status, execution.cancelState, execution.deviceStatus)}`)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {execution.startedAt ? formatDateTime(execution.startedAt, t, timezone) : '—'}
+                      {execution.startedAt && !isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? formatDateTime(execution.startedAt, t, timezone) : '—'}
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {execution.status === 'running' ? (
+                      {isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? (
+                        t('executionDetails.fields.durationNotRun')
+                      ) : execution.status === 'running' ? (
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3 animate-pulse" />
                           {t('executionHistory.status.running')}
@@ -426,7 +447,7 @@ export default function ExecutionHistory({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {execution.exitCode !== undefined ? (
+                      {execution.exitCode !== undefined && !isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus) ? (
                         <span className={cn(
                           'inline-flex items-center rounded px-2 py-0.5 text-xs font-mono',
                           execution.exitCode === 0

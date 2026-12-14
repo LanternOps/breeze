@@ -3,7 +3,7 @@ import {
   TOPOLOGY_INTERFACE_MEASURED_FIELDS, TOPOLOGY_INTERFACE_METRICS_MAX_SAMPLES, unifiEndpointKey,
   type TopologyInterfaceMetricEnvelopeV1, type TopologyInterfaceSampleV1, type TopologyScope, type UnifiResource,
 } from '@breeze/shared';
-import { assertInTransaction, db } from '../../db';
+import { assertInTransaction, db, withDbTransaction } from '../../db';
 import { topologyInterfaces } from '../../db/schema';
 import {
   isTopologyTelemetryAuthorityRegistered, registerTopologyTelemetryAuthority, resolveTopologyTelemetryProducer, TOPOLOGY_TELEMETRY_MAX_AUTHORIZED_INTERFACES,
@@ -24,8 +24,9 @@ import { unifiControllerPortKey, unifiControllerPortNamespace } from './unifiPor
  * controller-port interfaces (unifiPorts) under the `unifi` telemetry producer
  * and the same controller-site authority as the structural source. Nothing
  * else is claimed: no octet counters, no per-port rates (the controller only
- * reports device-level rates), and no PoE until supported-version fixtures prove
- * its fields. A port with no canonical mapping is `port_not_identified`, never
+ * reports device-level rates), and no PoE: per-port PoE state rides the
+ * legacy telemetry rows (unifi_device_telemetry.poe_ports, #7271), not
+ * interface samples. A port with no canonical mapping is `port_not_identified`, never
  * attached to a guess; a failed/unsupported detail resource emits nothing.
  * Unchanged state is refreshed at most every UNIFI_TELEMETRY_REFRESH_MS so the
  * per-source daily quota holds for large controllers.
@@ -131,7 +132,7 @@ export async function ingestUnifiInterfaceTelemetry(input: {
   if (!(await loadTopologyFlags({ scope: input.scope })).interfaceHealth) return { ...receipt, skipped: 'interface_health_disabled' };
   ensureUnifiTelemetryAuthority();
   try {
-    return await db.transaction(async () => {
+    return await withDbTransaction(async () => {
       const producer = await resolveTopologyTelemetryProducer({ producerKind: 'unifi', deviceId: input.deviceId, scope: input.scope,
         authorityKey: input.authorityKey, collectorId: input.collector.id });
       const hostKey = unifiHostKey(input.collector);

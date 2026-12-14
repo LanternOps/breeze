@@ -3,7 +3,10 @@ package heartbeat
 // helperOfferSink is the part of *helper.Manager that consumes the heartbeat's
 // helper version offer.
 type helperOfferSink interface {
-	InstalledVersion() string
+	// DowngradeFloorVersion, not InstalledVersion: after the install is
+	// deleted the heartbeat reports no helper version (#13141), but the
+	// downgrade guard keeps the last known version as its floor.
+	DowngradeFloorVersion() string
 	IsInstalled() bool
 	CheckUpdate(targetVersion string)
 	WithdrawOffer()
@@ -21,7 +24,7 @@ func applyHelperOffer(mgr helperOfferSink, target string) {
 		mgr.WithdrawOffer()
 		return
 	}
-	installedHelper := mgr.InstalledVersion()
+	installedHelper := mgr.DowngradeFloorVersion()
 	installedOnDisk := mgr.IsInstalled()
 	if allowed, reason := helperUpgradeAllowed(target, installedHelper, installedOnDisk); !allowed {
 		// SECURITY: never auto-downgrade the helper. The signed manifest

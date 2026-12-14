@@ -25,7 +25,7 @@ Routing is more than a two-way split between `web` and `api`. In match order, th
 | `/activate/complete`, `/activate/*` (with a `status` query) | `web:4321` | Account-activation pages |
 | `/oauth/consent`, `/oauth/consent/*` | `web:4321` | OAuth consent UI — matched before the API's `/oauth/*` block |
 | `/oauth/*`, the OAuth `.well-known` endpoints | `api:3001` | OAuth provider (authorize, token, registration, discovery) |
-| `/billing/invoices*`, `/billing/quotes*` | `web:4321` | MSP invoicing/quotes UI — matched before the billing sidecar |
+| `/billing/invoices*`, `/billing/quotes*`, `/billing/autopay*` | `web:4321` | MSP invoicing, quotes and automatic-payment UI — matched before the billing sidecar |
 | `/billing`, `/billing/*` | `billing:3002` | Hosted billing UI sidecar |
 | `/portal`, `/portal/*` | `portal:4322` | Customer portal |
 | `/api/*`, `/s/*`, `/health*`, `/ready`, `/metrics/*`, `/i/*` | `api:3001` | General API traffic. Also normalizes the client-certificate assertion headers used by agent mTLS — see [Certificate Pinning & mTLS](/security/mtls/) |
@@ -141,9 +141,38 @@ Check that your proxy:
 
 The API also logs a rate-limited `[force-https]` warning on this path with the values it saw.
 
+### Customer portal pages fail with `FORCE_HTTPS_NON_CANONICAL_HOST`
+
+The portal (and the web app) render pages on the server by calling the API over the private Docker network at `INTERNAL_API_URL` (`http://api:3001` by default). That hop is plain HTTP by design. The API lets it through `FORCE_HTTPS` only when all of these hold:
+
+- the connection's source address is inside `INTERNAL_SERVICE_CIDRS`. The bundled compose files set this to the Docker network (`BREEZE_DOCKER_SUBNET`). The API checks the socket address, not a header;
+- the source is not one of your `TRUSTED_PROXY_CIDRS`, so a request relayed through Caddy never qualifies;
+- the request carries no `X-Forwarded-For`, `X-Real-IP` or `CF-Connecting-IP` header. Proxies add these, so relayed traffic never qualifies even if `TRUSTED_PROXY_CIDRS` is stale;
+- the `Host` is listed in `INTERNAL_API_HOSTS` (default `api:3001`).
+
+If portal pages return this error, check that `INTERNAL_SERVICE_CIDRS` covers the network the portal runs on and that `INTERNAL_API_HOSTS` matches the host and port in `INTERNAL_API_URL`. Do not add the portal to `TRUSTED_PROXY_CIDRS` instead: a trusted proxy can set the client IP, scheme and host the API sees, and an application container must not have that power. `INTERNAL_SERVICE_CIDRS` takes only ranges that sit entirely inside a private network. Setting it to an empty value turns the exemption off.
+
+### Rate limits for customer portal pages
+
+The API's global rate limit charges each request to the client's address: the shared bucket allows 600 requests a minute per address, and some paths (sessions, public pages, webhooks) have their own buckets with other limits. The portal's server-side calls come from the portal container, so on that hop the API cannot see the browser's address by itself. On each server-side call the portal sends the address of the peer that connected to it and the `X-Forwarded-For`, `X-Real-IP` and `CF-Connecting-IP` values that request carried, renamed under `X-Breeze-Ssr-*` headers. The API uses them only when all of these hold:
+
+- the connection's source address is the portal's. `PORTAL_SSR_RELAY_HOSTS` names the portal: exact IP addresses, or host names that the API resolves to the portal container's current address. Ranges are ignored. An address a name resolves to counts only if it lies in the subnet of one of the API's own network interfaces. The bundled compose files set it to `portal`, the portal's service name, when it is unset in `.env`;
+- that source is not one of your `TRUSTED_PROXY_CIDRS`;
+- the request carries no `X-Forwarded-For`, `X-Real-IP` or `CF-Connecting-IP` header.
+
+For the forwarded values, the API also requires `TRUST_PROXY_HEADERS=true` and the peer that connected to the portal to be in `TRUSTED_PROXY_CIDRS`. Otherwise it charges the call to that peer's address. A call from any other source (another container, the Docker network gateway, your proxy) is charged as its own request, and its `X-Breeze-Ssr-*` headers are ignored. The relayed address is used for rate limiting only, not for audit logs or IP allowlists.
+
+The API looks a name up the first time the portal relays an address, and again after a minute. When a call comes from an address the last answer does not contain (for example, after the portal container is recreated), the API looks the name up again as soon as 10 seconds have passed since the previous lookup. A call waits at most one second for a lookup, and only while the API has no answer that matches it. When a lookup fails because no resolver answers, the API keeps using the last good answer for up to 5 minutes; when a lookup says the name no longer exists, the API stops accepting the old address at once. Requests that carry no `X-Breeze-Ssr-*` header never wait for a lookup.
+
+When the API has no `PORTAL_SSR_RELAY_HOSTS` value, or the value is empty, or its names do not resolve, the API accepts no relayed address, and every server-side portal call on the stack shares one rate-limit bucket. With the bundled compose files, leaving the variable unset in `.env` gives `portal`; to turn the relay off, set `PORTAL_SSR_RELAY_HOSTS=` (an empty value) in `.env`.
+
+If you run your own compose file, set `PORTAL_SSR_RELAY_HOSTS` on the API to the portal's service name. In Kubernetes, use a name that resolves to the portal pods' own addresses (a headless service), not a cluster IP. If the portal is reached through a proxy other than the one in `TRUSTED_PROXY_CIDRS`, calls are charged to that proxy's address. The bundled `Caddyfile.prod` strips any client-supplied `X-Breeze-Ssr-*` header at the edge; add the same `request_header -X-Breeze-Ssr-...` lines if you run your own proxy in front of the portal.
+
 ## Nginx (Alternative)
 
 If you prefer nginx, here's an equivalent configuration.
+
+`X-Forwarded-For` is set to `$remote_addr`, so nginx replaces whatever the client sent. Do not use `$proxy_add_x_forwarded_for` here: it appends to the client's value, and the API reads the first address in the list. If another proxy or CDN sits in front of nginx, use `set_real_ip_from` and `real_ip_header` so that `$remote_addr` is the real client.
 
 <Aside type="caution" title="The upstream ports below are not published by default">
   The shipped `docker-compose.yml` publishes host ports for **Caddy only** (`80` and `443`). The `api` (3001), `web` (4321) and `portal` (4322) containers are reachable on the compose network but not from the host, so an nginx (or Nginx Proxy Manager) upstream of `127.0.0.1:4322` returns **502** until you either:
@@ -180,7 +209,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:3001;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
 
             # WebSocket support
@@ -192,6 +221,10 @@ If you prefer nginx, here's an equivalent configuration.
 
         location /health {
             proxy_pass http://127.0.0.1:3001;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
         }
 
         # Customer portal (Astro SSR on :4322 under the /portal base path). This
@@ -204,7 +237,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:4322;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
 
@@ -212,7 +245,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:4322;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
 
@@ -221,7 +254,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:4321;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
     }
@@ -233,6 +266,23 @@ If you prefer nginx, here's an equivalent configuration.
   When using nginx instead of Caddy, remove the `caddy` service from `docker-compose.yml` and set `TRUST_PROXY_HEADERS=true` in your `.env`.
 </Aside>
 
+<Aside type="caution" title="Trust Center embeds and proxy-added framing headers">
+  The server-level `add_header X-Frame-Options "DENY" always;` above also lands on `/portal/trust/embed/` responses, the one portal path that may be framed by the websites a [Trust Center embed](/security/trust-center-embed/) allows. A proxy that adds its own `Content-Security-Policy` to those responses always breaks embedding, because a second, restrictive CSP is enforced alongside the portal's. A proxy-added `X-Frame-Options` is ignored by modern browsers when the portal's `frame-ancestors` is present, but it still blocks the embed in older browsers. Exclude `location /portal/trust/embed/` from both, for example with its own `location` block that sets only the headers you need (nginx does not inherit server-level `add_header` into a block that declares its own).
+</Aside>
+
+### Software package uploads behind your own proxy
+
+Uploading a file to the software catalog is sent in pieces. The dashboard opens an upload session, sends the file as a series of `PUT` requests of up to 8 MB each (`/api/v1/software/catalog/<id>/versions/uploads/<upload>/chunks`), then makes one final `POST` to `…/complete`. The browser waits up to 5 minutes for each chunk and up to 10 minutes for the final request.
+
+The final request does the server-side work (assembling and hashing the file and storing it), so on a large package it can run for minutes with no bytes moving. Your proxy must allow both:
+
+- a request body limit of at least 8 MB on the upload routes, and
+- a response timeout on the `…/complete` route that is longer than the time the largest package takes to finish, ideally at least the browser's 10 minutes.
+
+If a limit is hit, the proxy answers with its own error page (typically `413`, `502`, `504` or a proxy-specific timeout status) rather than a Breeze error. The dashboard reports the failing step and the HTTP status, for example "Uploading the file failed (HTTP 413)", which points at the proxy rather than at Breeze. Check your proxy's body-size and timeout settings for those routes first.
+
+Every piece of one upload must reach the same API process. Breeze supports one `api` container today (see [Container name and scaling](/deploy/worker-split/#container-name-and-scaling)); a proxy that spreads one upload across several API processes produces the `upload_instance_mismatch` message in the dashboard.
+
 ## Security Headers
 
 Both configurations include these security headers:
@@ -241,4 +291,10 @@ Both configurations include these security headers:
 |---|---|---|
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains; preload` | Force HTTPS for 1 year |
 | `X-Content-Type-Options` | `nosniff` | Prevent MIME sniffing |
-| `Referrer-Policy` | `strict-origin-when-cross-origin` | Control referrer information |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Control referrer information. From v0.124.0 the bundled `Caddyfile.prod` sets it as a default only (`?Referrer-Policy`), so the stricter `no-referrer` the application sends on capability URLs (verification pages, public invoices, unsubscribe links) is kept rather than overwritten. If you front Breeze with your own proxy, do not add a `Referrer-Policy` header on those paths. |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()` | Turn off browser features Breeze never uses. Since v0.125.0 the bundled `Caddyfile.prod` sets it as a default (`?Permissions-Policy`), so static assets that the web application does not handle get it too. |
+| `Cross-Origin-Resource-Policy` | `same-site` | Stop other sites from loading Breeze pages and assets (v0.125.0+, Caddy only). Set as a default on every path **except** `/api/*`, `/s/*`, `/i/*`, `/activate/*`, `/health*`, `/ready`, `/metrics/*`, `/oauth/*` and `/.well-known/*`, so the public Trust Center badge and branding images stay embeddable on customers' own sites. |
+
+Since v0.125.0 the bundled `Caddyfile.prod` sets `Strict-Transport-Security` and `X-Content-Type-Options` with Caddy's `>` (replace) form, so a response that already carries one from the application is not sent with the header twice. If you maintain your own copy of `Caddyfile.prod`, carry over the `>` form, the `?Permissions-Policy` default and the `Cross-Origin-Resource-Policy` block with its path exclusions.
+
+The web application adds its own headers on top of the proxy's. From v0.125.0 HTML pages are sent with `Cache-Control: no-store`, and the `Content-Security-Policy` `connect-src` list is built per request from your configured API and WebSocket hosts, with no plaintext `ws:` in production. If a page needs to reach another origin, add it with `CSP_CONNECT_HOSTS` on the `web` service. See [HTTP Security Headers](/security/overview/#http-security-headers).

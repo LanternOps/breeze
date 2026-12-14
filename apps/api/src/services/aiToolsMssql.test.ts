@@ -70,7 +70,7 @@ const EXPECTED_TIERS: Record<(typeof EXPECTED_TOOLS)[number], number> = {
   get_mssql_backup_status: 1,
   trigger_mssql_backup: 3,
   restore_mssql_database: 3,
-  verify_mssql_backup: 2,
+  verify_mssql_backup: 3, // W03 (#6757): supervised
 };
 
 function createQueryChain(rows: any[] = []) {
@@ -397,6 +397,18 @@ describe('aiToolsMssql handlers', () => {
     );
 
     expect(JSON.parse(result)).toEqual({ error: 'Backup destination configuration not found for this snapshot' });
+    expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+  });
+
+  it('refuses a seed checkpoint before MSSQL restore', async () => {
+    mockSelectSequence([
+      [{ id: DEVICE_ID }],
+      [{ id: SNAPSHOT_ID, orgId: ORG_ID, coverageKind: 'seed_checkpoint' }],
+    ]);
+    const result = await toolMap.get('restore_mssql_database')!.handler(
+      { deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, targetDatabase: 'RestoredDb' }, makeAuth(),
+    );
+    expect(JSON.parse(result)).toMatchObject({ code: 'checkpoint_selective_only' });
     expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
   });
 

@@ -49,7 +49,8 @@ import type { DeviceStatus } from './DeviceList';
  * Can this device still accept a QUEUED agent command?
  *
  * The single source of truth for that question — used by the DeviceList row menu,
- * the grid card (DeviceCard) AND the bulk bar (DevicesPage). Keeping one named
+ * the grid card (DeviceCard), the bulk bar (DevicesPage) AND the device page
+ * action bar (DeviceActions, Run Script only — #13116). Keeping one named
  * predicate is the point: the false "must be online" premise spread precisely
  * because the check was re-derived by hand in each new surface (DeviceActions →
  * row menu → bulk bar).
@@ -73,6 +74,11 @@ export function isCommandQueueable(status: string): boolean {
  * runBulkAction's switch already routes them through sendBulkCommand, so they are
  * classified up front: wiring a button later must not silently skip the gate.
  *
+ * `force_reboot` (#8729) is deliberately NOT a bulk action and must not become
+ * one: it force-closes apps on the device, so it is one device at a time, behind
+ * a typed-hostname confirmation and a step-up bound to that device. The API
+ * refuses it on POST /devices/bulk/commands as well.
+ *
  * `decommission` (i.e. bulk Remove) is gated here too, but for a DIFFERENT
  * reason than the agent-command actions above — read this before moving it back
  * to INTENTIONALLY_UNGATED_BULK_ACTIONS. `bulkDecommissionDevices` fires one
@@ -93,6 +99,7 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
   'shutdown',
   'lock',
   'run-script',
+  'send-message',
   'decommission',
 ]);
 
@@ -116,6 +123,15 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
  *                     available and synthetic placeholders otherwise, so a
  *                     decommissioned device is a legitimate — if sometimes
  *                     approximate — comparison subject.)
+ *   move-site       — a DB write (POST /devices/bulk/site, #9796), not an
+ *                     agent command; the API refuses no device status. Its own
+ *                     per-SELECTION rule (agents only, one org, at most the
+ *                     cap) is {@link bulkMoveSiteBlock} below.
+ *   add-to-group /  — a DB write on static-group membership (#9866), not an
+ *   remove-from-group  agent command; the membership routes refuse no device
+ *                     status, and removing a retired device from a group is a
+ *                     legitimate cleanup. Same per-SELECTION rule as
+ *                     move-site, own cap: {@link bulkGroupMembershipBlock}.
  *
  * NOTE (follow-up, deliberately out of scope): the API *also* refuses
  * `decommissioned` for bulk wake (`commands.ts:89`) and for maintenance
@@ -134,7 +150,75 @@ export const INTENTIONALLY_UNGATED_BULK_ACTIONS: ReadonlySet<string> = new Set([
   'link-multiboot',
   'link-vm-host',
   'compare',
+  'move-site',
+  'add-to-group',
+  'remove-from-group',
 ]);
+
+/**
+ * Per-request cap of POST /devices/bulk/site. MIRRORS `BULK_SITE_MOVE_CAP` in
+ * apps/api/src/routes/devices/schemas.ts — change both together. Above it the
+ * bulk action is disabled with a reason; it is never chunked into several
+ * requests (that would be the client loop spec Decision 5 rejected).
+ */
+export const BULK_SITE_MOVE_CAP = 100;
+
+/** Why the bulk "Move to site" item is disabled for a selection. */
+export type BulkMoveSiteBlock = 'no_agents' | 'mixed_org' | 'over_cap';
+
+type MoveSiteCandidate = { orgId: string; deviceClass?: string };
+
+/**
+ * The rows a bulk site move acts on: agent devices only. A network row's id is
+ * a `discovered_assets.id` and a manual row's a `manual_assets.id`; neither is
+ * in `devices`, so the API would answer `not_found` for them.
+ */
+export function bulkMoveSiteAgents<T extends MoveSiteCandidate>(selection: readonly T[]): T[] {
+  return selection.filter((d) => (d.deviceClass ?? 'agent') === 'agent');
+}
+
+/**
+ * Can the bulk "Move to site" item act on this selection? `null` = yes.
+ * Spec §4.4: all selected agents in ONE org (a cross-org move is
+ * MoveDeviceOrgDialog's job), and no more than the API cap. Mixed orgs is
+ * reported before the cap: it is the reason the user can act on first.
+ */
+export function bulkMoveSiteBlock<T extends MoveSiteCandidate>(selection: readonly T[]): BulkMoveSiteBlock | null {
+  return oneOrgAgentSelectionBlock(selection, BULK_SITE_MOVE_CAP);
+}
+
+function oneOrgAgentSelectionBlock<T extends MoveSiteCandidate>(
+  selection: readonly T[],
+  cap: number,
+): BulkMoveSiteBlock | null {
+  const agents = bulkMoveSiteAgents(selection);
+  if (agents.length === 0) return 'no_agents';
+  if (new Set(agents.map((d) => d.orgId)).size > 1) return 'mixed_org';
+  if (agents.length > cap) return 'over_cap';
+  return null;
+}
+
+/**
+ * Per-request cap of the device group membership routes (add, remove, create
+ * with devices). EQUALS `BULK_GROUP_MEMBERSHIP_CAP` in @breeze/shared (a
+ * literal here because this module keeps no runtime imports; the parity test
+ * in bulkActionGating.groupMembership.test.ts holds them together). The
+ * device-list bulk items are disabled above it with a reason, never chunked.
+ */
+export const BULK_GROUP_MEMBERSHIP_CAP = 500;
+
+/**
+ * Can the bulk "Add to group" / "Remove from group" items act on this
+ * selection? `null` = yes. Agents only (a network or manual row's id is not a
+ * `devices.id`), ONE org (a static group belongs to one org and the membership
+ * API refuses a device from another), at most the cap. The groups offered are
+ * narrowed further by BulkGroupMembershipDialog.
+ */
+export type BulkGroupMembershipBlock = BulkMoveSiteBlock;
+
+export function bulkGroupMembershipBlock<T extends MoveSiteCandidate>(selection: readonly T[]): BulkGroupMembershipBlock | null {
+  return oneOrgAgentSelectionBlock(selection, BULK_GROUP_MEMBERSHIP_CAP);
+}
 
 /**
  * Bulk actions that ONLY a removed (decommissioned) device accepts — the exact
@@ -217,7 +301,9 @@ export const notOnlineTitleKeys: Record<Exclude<DeviceStatus, 'online'>, string>
  *
  * NOTE: DeviceActions.tsx (the device detail page) still carries an equivalent
  * private `unavailableTitle` switch — a third copy, not yet consolidated, and not
- * exhaustiveness-checked the way `notOnlineTitleKeys` is.
+ * exhaustiveness-checked the way `notOnlineTitleKeys` is. (Its Run Script gate
+ * uses `notQueueableTitle` from here since #13116; `unavailableTitle` still drives
+ * its live-session and power/refresh gates.)
  */
 export function notOnlineTitle(
   status: DeviceStatus,
@@ -279,3 +365,33 @@ export function actionGateHint(
     ? t('devices:deviceActions.gateHint.liveSessionOnly', { reason })
     : t('devices:deviceActions.gateHint.allCommands', { reason });
 }
+
+/**
+ * Bulk actions that fire immediately against the selected agents and therefore
+ * need an explicit confirm (#9032): one misclick on select-all would otherwise
+ * reboot, lock or wake a customer's whole fleet with only a post-hoc toast.
+ *
+ * Not listed, because they already have their own step before anything is sent:
+ * run-script (picker, then scope-naming confirm), maintenance-on (reason
+ * dialog), deploy-software (wizard), decommission / delete-manual /
+ * permanent-delete (their own dialogs).
+ *
+ * The first four queue for offline devices, so their confirm splits the count
+ * into "online now" and "queued for next check-in". wake and maintenance-off
+ * have no queue semantics, so they get the count + scope only.
+ */
+export const CONFIRM_REQUIRED_BULK_COMMANDS: ReadonlySet<string> = new Set([
+  'reboot',
+  'reboot_safe_mode',
+  'shutdown',
+  'lock',
+  'wake',
+  'maintenance-off',
+]);
+
+export const QUEUEING_BULK_COMMANDS: ReadonlySet<string> = new Set([
+  'reboot',
+  'reboot_safe_mode',
+  'shutdown',
+  'lock',
+]);

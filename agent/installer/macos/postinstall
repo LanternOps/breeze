@@ -24,6 +24,8 @@ DAEMON_PLIST="/Library/LaunchDaemons/com.breeze.agent.plist"
 WATCHDOG_PLIST="/Library/LaunchDaemons/com.breeze.watchdog.plist"
 DESKTOP_USER_PLIST="/Library/LaunchAgents/com.breeze.desktop-helper-user.plist"
 DESKTOP_LOGINWINDOW_PLIST="/Library/LaunchAgents/com.breeze.desktop-helper-loginwindow.plist"
+# Legacy `breeze-agent user-helper` LaunchAgent from older installs.
+LEGACY_AGENT_USER_PLIST="/Library/LaunchAgents/com.breeze.agent-user.plist"
 
 # Pick the install directory BEFORE placing anything: choose_bin_dir keys
 # off whether an agent already lives in the trusted directory.
@@ -42,6 +44,14 @@ install_binary "$STAGING_DIR/breeze-agent" "$BINARY"
 install_binary "$STAGING_DIR/breeze-backup" "$BIN_DIR/breeze-backup"
 if [ -f "$STAGING_DIR/breeze-watchdog" ]; then
     install_binary "$STAGING_DIR/breeze-watchdog" "$WATCHDOG_BINARY"
+fi
+# Network-isolation recovery (#10099): copy a bundled recovery binary out of
+# staging before staging is deleted. Does nothing unless the pkg staged one.
+# Never fatal: this is also the self-update path.
+ISOLATION_RECOVERY=""
+if ! ISOLATION_RECOVERY="$(install_isolation_recovery "$STAGING_DIR/isolation-recovery" /Library/Breeze/isolation-recovery)"; then
+    echo "Warning: the isolation recovery binary was not installed; network isolation stays unavailable on this Mac" >&2
+    ISOLATION_RECOVERY=""
 fi
 rm -rf "$STAGING_DIR"
 
@@ -73,49 +83,6 @@ chmod 0644 "$DAEMON_PLIST"
 chmod 0644 "$DESKTOP_USER_PLIST"
 chmod 0644 "$DESKTOP_LOGINWINDOW_PLIST"
 
-# breeze_group_has_member reports whether $1 is in the breeze group.
-breeze_group_has_member() {
-    dscl . -read /Groups/breeze GroupMembership 2>/dev/null | tr ' ' '\n' | grep -qx "$1"
-}
-
-# Add every logged-in GUI user to the breeze group so their desktop helper can
-# dial the 0660 root:breeze IPC socket. Mirrors the equivalent loop in
-# scripts/install/install-linux.sh. Without this the socket is group-owned by a
-# group nobody is in, and Standard (non-admin) users' helpers are denied
-# (#3133/#3134/#3137).
-#
-# Runs BEFORE the LaunchAgents are bootstrapped below: a helper process inherits
-# its group list when it starts, so membership has to exist first.
-add_console_users_to_breeze_group() {
-    local uid username
-    # This script runs under `set -e`. The `|| continue` on the id lookup is
-    # load-bearing: a bare failing assignment would abort the whole postinstall.
-    # (A failing `[ ... ] && continue` would NOT — set -e exempts a command that
-    # is part of an && list other than the last one.)
-    for uid in $(ps -axo uid= -o comm= | grep -i '[lL]oginwindow' | awk '{print $1}' | sort -u); do
-        # macOS gives human accounts UIDs from 500 up; below that are system and
-        # service accounts, which never run a Breeze desktop helper.
-        if ! [ "$uid" -ge 500 ] 2>/dev/null; then
-            continue
-        fi
-        username=$(id -un "$uid" 2>/dev/null) || continue
-        if [ -z "$username" ]; then
-            continue
-        fi
-        if breeze_group_has_member "$username"; then
-            continue
-        fi
-        dscl . -append /Groups/breeze GroupMembership "$username" 2>/dev/null || true
-        # Verify by re-reading rather than trusting dscl's exit status, so the
-        # success line below cannot claim a membership that did not take.
-        if breeze_group_has_member "$username"; then
-            echo "Added $username to the breeze group for desktop-helper socket access"
-        else
-            echo "Warning: could not add $username to the breeze group; that user's desktop helper will be denied the agent socket" >&2
-        fi
-    done
-}
-
 # Create the breeze group for IPC socket access, or give a GID-less one left by
 # an earlier failed install its GID (#7829). Deliberately not fatal: this
 # script is also the unattended self-update path, the agent daemon is not
@@ -126,7 +93,12 @@ add_console_users_to_breeze_group() {
 if ! ensure_breeze_group; then
     echo "Warning: could not ensure the breeze group; desktop helpers will be denied the agent socket until the agent repairs it on a later start" >&2
 fi
-add_console_users_to_breeze_group
+# Put every account with a graphical login session in the breeze group so its
+# desktop helper can dial the 0660 root:breeze IPC socket. Runs BEFORE the
+# LaunchAgents are bootstrapped below: a helper process inherits its group list
+# when it starts, so membership has to exist first. The rule is shared with the
+# daemon (ensure_ipc_group.sh).
+add_graphical_session_users_to_breeze_group
 
 # Group-own the config directory so anything created inside it inherits the
 # breeze group under BSD semantics. The daemon chowns agent.sock explicitly on
@@ -153,20 +125,51 @@ if [ -f "$WATCHDOG_PLIST" ]; then
     fi
 fi
 
+# Delete the legacy agent-user LaunchAgent. preinstall boots it out of every
+# GUI session, but the plist stayed, so launchd loaded it again at the next
+# login and it ran a second TCC check loop beside the desktop helper (#8058).
+# The desktop helper replaced it; nothing in this package ships it.
+rm -f "$LEGACY_AGENT_USER_PLIST"
+
+# Network-isolation recovery daemon (#10099), a system-domain LaunchDaemon
+# separate from the agent's own. Loaded only when this pkg installed a
+# recovery binary above, and only if none is installed yet. Never fatal: the
+# agent is already running.
+if ! load_isolation_recovery_daemon "$ISOLATION_RECOVERY" "$(dirname "$0")/com.breeze.isolation.plist" /Library/LaunchDaemons/com.breeze.isolation.plist "$CONFIG_DIR/data"; then
+    echo "Warning: the isolation recovery daemon did not load; network isolation stays unavailable until the agent installs it" >&2
+fi
+
 # Load the user helper LaunchAgent for all currently logged-in GUI users.
 # The plist lives in /Library/LaunchAgents/ so launchd will auto-load it
 # for future logins, but we need to bootstrap it now for anyone already
 # logged in so Remote Desktop works immediately after install.
+# reload_launch_agent boots out the previous helper, waits for launchd to
+# finish tearing it down, then bootstraps the new one: an immediate bootstrap
+# fails with EIO 5 and left upgraded Macs with no helper until re-login
+# (#10868). Not fatal: the agent is already up, and its post-update revival
+# bootstraps a helper it finds unloaded.
+gui_users=0
 for uid in $(ps -axo uid= -o comm= | grep -i '[lL]oginwindow' | awk '{print $1}' | sort -u); do
     # Skip root (uid 0) — LaunchAgents are user-session only
     [ "$uid" = "0" ] && continue
-    # Unload any stale instance first
-    launchctl bootout "gui/$uid/com.breeze.desktop-helper-user" 2>/dev/null || true
-    # Bootstrap into the user's GUI domain
-    launchctl bootstrap "gui/$uid" "$DESKTOP_USER_PLIST" 2>/dev/null || true
+    gui_users=$((gui_users + 1))
+    reload_launch_agent "gui/$uid" com.breeze.desktop-helper-user "$DESKTOP_USER_PLIST" || true
 done
 
-launchctl bootstrap loginwindow "$DESKTOP_LOGINWINDOW_PLIST" 2>/dev/null || true
+# The login-window helper. While anyone is logged in, launchctl print,
+# bootstrap and kickstart on the loginwindow domain all answer "Operation not
+# permitted", even as root (measured on the lab mini), so trying would only
+# log a false failure. Its plist has LimitLoadToSessionType=LoginWindow, so
+# launchd loads it from /Library/LaunchAgents at the next login window; a
+# login-window helper already running (Fast User Switching) keeps the old
+# binary until then. With nobody logged in (a headless Mac at the login
+# window), load it now; it is not booted out first (it never was), and an
+# already-loaded one is restarted onto the new binary.
+if [ "$gui_users" -eq 0 ]; then
+    load_launch_agent loginwindow com.breeze.desktop-helper-loginwindow "$DESKTOP_LOGINWINDOW_PLIST" || true
+else
+    echo "Not loading the login-window helper now: $gui_users user(s) logged in; launchd loads it at the next login window"
+fi
 
 echo "Breeze Agent installed and started."
 exit 0

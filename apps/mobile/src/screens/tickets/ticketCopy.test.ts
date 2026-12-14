@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import {
   emptyStateCopy,
+  hasUnreadReplies,
   emptyStateKind,
   isBreached,
   isVisibleActivityEntry,
@@ -63,7 +64,18 @@ describe('priorityLabel', () => {
   });
 });
 
+it('shows an unread mark only for a positive count', () => {
+  expect(hasUnreadReplies({})).toBe(false);
+  expect(hasUnreadReplies({ unreadReplies: 0 })).toBe(false);
+  expect(hasUnreadReplies({ unreadReplies: 1 })).toBe(true);
+});
+
 describe('emptyStateCopy', () => {
+  it('describes the selected reply filter before queue and assignee', () => {
+    expect(emptyStateCopy('open', 'me', 'unread').title).toBe('No unread replies.');
+    expect(emptyStateCopy('closed', 'all', 'waiting').title).toBe('Nothing is waiting for a technician.');
+  });
+
   it('distinguishes "none assigned to you" from "queue is empty"', () => {
     expect(emptyStateCopy('open', 'me').title).toBe('Nothing assigned to you');
     expect(emptyStateCopy('open', 'all').title).toBe('No open tickets');

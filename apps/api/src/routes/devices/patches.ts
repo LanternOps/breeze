@@ -2,20 +2,37 @@ import { Hono } from 'hono';
 import { eq, desc, inArray, and, sql, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
-import { patches, devicePatches, patchApprovals, deviceCommands, users } from '../../db/schema';
+import { patches, devicePatches, deviceCommands, users } from '../../db/schema';
+import { resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
 import { authMiddleware, requireMfa, requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
+import { deviceCommandsInCurrentOrg } from './commandOrgScope';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { resolvePartnerIdForOrg } from '../patches/helpers';
 import { loadDevicePatchInstallState, type PatchInstallAttempt } from '../../services/patchInstallFailures';
 import { EFFECTIVE_PATCH_CATEGORY_SQL, EFFECTIVE_PATCH_SEVERITY_SQL } from '../../services/patchSeverityOverlay';
+import {
+  EFFECTIVE_PATCH_DESCRIPTION_SQL,
+  EFFECTIVE_PATCH_PACKAGE_ID_SQL,
+  EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+  EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
+  EFFECTIVE_PATCH_TITLE_SQL,
+} from '../../services/patchReportedAttributes';
 import { loadDevicePatchApprovalView, type DevicePatchApprovalView } from '../../services/devicePatchApprovalView';
 import { captureException } from '../../services/sentry';
-import type { DevicePatchApprovalEvaluation } from '@breeze/shared';
+import {
+  buildRestorePointRequest,
+  discardRestorePointRequest,
+  linkRestorePointCommand,
+  restorePointPayloadField,
+} from '../../services/restorePointRequest';
+import { compliancePercentWithImageTerm, type DevicePatchApprovalEvaluation } from '@breeze/shared';
+import { containerImageComplianceTerms } from '../../services/workloads/imageCompliance';
 
 export const patchesRoutes = new Hono();
 
@@ -89,6 +106,9 @@ function awaitingRestart(
   }
   return { installedAt: attempt.at.toISOString() };
 }
+
+/** Backstop cap on the agent-reported third-party scan failure reason (#12835). */
+const MAX_THIRD_PARTY_SCAN_FAILURE_LENGTH = 200;
 
 function safeParsePatchResult(result: unknown): unknown {
   if (!result || typeof result !== 'object') return result;
@@ -211,15 +231,17 @@ function normalizePatchHistoryResult(
 }
 
 /**
- * Resolve which of the given patch IDs carry an explicit partner-wide manual-approval
- * record (`patchApprovals.status = 'approved'`) for the partner.
+ * Resolve which of the given patch IDs are manually approved for the partner:
+ * the latest `patch_approvals` decision (approved vs rejected) wins, and a
+ * ring-level decline newer than a blanket approval denies (#9485) — the shared
+ * resolution in `services/patchManualDecisions.ts`.
  *
- * This is intentionally only the partner-wide manual-approval gate. It does NOT consider
+ * This is intentionally only the manual-approval gate. It does NOT consider
  * the device's effective patch ring or category/auto-approve rules — for the full
  * ring + category-aware evaluation see `services/patchEligibility.ts` (the GET route
  * below reports that verdict as `effectiveApproval` via `loadDevicePatchApprovalView`).
  *
- * Known limitation: because this gate is partner-wide and ring-agnostic, a patch that is
+ * Known limitation: because this gate is ring-agnostic, a patch that is
  * approved for ring A passes this gate for a device in ring B. Wiring the install
  * endpoint through the full evaluator (`resolveApprovedPatchesForDevice`) is a tracked
  * follow-up.
@@ -230,20 +252,11 @@ async function getApprovedPatchIdsForPartner(partnerId: string, patchIds: string
   // patch_approvals is partner-axis RLS; org-scoped callers read it through
   // the own-partner SELECT branch, in the request's own connection (#7647).
   // partnerId is SERVER-DERIVED from the device's org (already access-checked).
-  const approvals = await readOwnPartnerAxisRows(partnerId, () =>
-    db
-      .select({ patchId: patchApprovals.patchId })
-      .from(patchApprovals)
-      .where(
-        and(
-          eq(patchApprovals.partnerId, partnerId),
-          inArray(patchApprovals.patchId, patchIds),
-          eq(patchApprovals.status, 'approved')
-        )
-      )
+  const rows = await readOwnPartnerAxisRows(partnerId, () =>
+    selectManualDecisionRows(partnerId, patchIds)
   );
 
-  return new Set(approvals.map((approval) => approval.patchId));
+  return resolveLatestManualDecisions(rows, 'any').approved;
 }
 
 // GET /devices/:id/patches/history - Get patch operation history for a device
@@ -269,6 +282,7 @@ patchesRoutes.get(
 
     const conditions = [
       eq(deviceCommands.deviceId, deviceId),
+      await deviceCommandsInCurrentOrg(device),
       inArray(deviceCommands.type, commandTypes)
     ];
     if (status !== 'all') {
@@ -351,10 +365,13 @@ patchesRoutes.get(
         lastCheckedAt: devicePatches.lastCheckedAt,
         failureCount: devicePatches.failureCount,
         lastError: devicePatches.lastError,
-        // Join patch details
-        title: patches.title,
+        // Join patch details. Identity is this device's own report unless the
+        // curated catalog names the row (patchReportedAttributes.ts).
+        title: EFFECTIVE_PATCH_TITLE_SQL,
         externalId: patches.externalId,
-        description: patches.description,
+        // This device's own report (patchReportedAttributes.ts), never
+        // another tenant's.
+        description: EFFECTIVE_PATCH_DESCRIPTION_SQL,
         // Effective values: shared trusted classification when known, else
         // this device's own reported severity/category — see
         // services/patchSeverityOverlay.ts. Scoped by the deviceId WHERE
@@ -362,9 +379,9 @@ patchesRoutes.get(
         severity: EFFECTIVE_PATCH_SEVERITY_SQL,
         category: EFFECTIVE_PATCH_CATEGORY_SQL,
         source: patches.source,
-        packageId: patches.packageId,
-        releaseDate: patches.releaseDate,
-        requiresReboot: patches.requiresReboot
+        packageId: EFFECTIVE_PATCH_PACKAGE_ID_SQL,
+        releaseDate: EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+        requiresReboot: EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL
       })
       .from(devicePatches)
       .innerJoin(patches, eq(devicePatches.patchId, patches.id))
@@ -382,6 +399,7 @@ patchesRoutes.get(
       .where(
         and(
           eq(deviceCommands.deviceId, deviceId),
+          await deviceCommandsInCurrentOrg(device),
           eq(deviceCommands.type, 'patch_scan'),
           inArray(deviceCommands.status, ['completed', 'failed', 'timeout'])
         )
@@ -406,6 +424,7 @@ patchesRoutes.get(
     // "tried and could not", which is what the UI notes.
     let lastPatchScanUserScopeScanned: boolean | null = null;
     let lastPatchScanUserScopeSkipReason: string | null = null;
+    let lastPatchScanThirdPartyFailure: string | null = null;
     const lastPatchScanResult = asRecord(safeParsePatchResult(lastPatchScan?.result));
     if (lastPatchScanResult) {
       const scanPayload = asRecord(lastPatchScanResult.stdout) ?? lastPatchScanResult;
@@ -414,6 +433,13 @@ patchesRoutes.get(
       }
       if (typeof scanPayload.userScopeSkipReason === 'string') {
         lastPatchScanUserScopeSkipReason = scanPayload.userScopeSkipReason;
+      }
+      // #12835 — the SYSTEM machine-scope winget pass failed, so the third-party
+      // list is "not looked at", not "clean". The agent sends a short sanitized
+      // reason on completed and failed scans alike; capped here as a backstop.
+      if (typeof scanPayload.thirdPartyScanFailure === 'string') {
+        const reason = scanPayload.thirdPartyScanFailure.trim().slice(0, MAX_THIRD_PARTY_SCAN_FAILURE_LENGTH);
+        if (reason) lastPatchScanThirdPartyFailure = reason;
       }
     }
     const patchIds = [...new Set(devicePatchList.map((patch) => patch.patchId))];
@@ -445,11 +471,13 @@ patchesRoutes.get(
     if (approvalViewParam !== '0' && devicePatchList.some((p) => p.status === 'pending')) {
       try {
         const evaluate = () => loadDevicePatchApprovalView(deviceId, device.orgId);
-        approvalView = partnerId
-          ? await readOwnPartnerAxisRows(partnerId, evaluate)
+        // Savepoint: the catch below survives a failed read, and the install
+        // state read after it runs on this same transaction (#11225).
+        approvalView = await withDbTransaction(() => (partnerId
+          ? readOwnPartnerAxisRows(partnerId, evaluate)
           // Partner-less org: the evaluator reads no partner-axis rows (it
           // stops at the org's missing partner), so the request context suffices.
-          : await evaluate();
+          : evaluate()));
         approvalEvaluation = approvalView.evaluation;
         // A pending row the evaluator did not classify (status changed between
         // the two reads, or an org with no partner) keeps the manual-only
@@ -557,10 +585,13 @@ patchesRoutes.get(
         failureCount: p.failureCount
       }));
 
+    // W06 (#8195): stale container images count as pending items, current
+    // ones as installed items; unknowns stay out of the ratio and are only
+    // reported. A device with no workload rows gets exactly the old number
+    // and no `containerImages` key.
+    const imageTerms = (await containerImageComplianceTerms({ deviceIds: [deviceId] })).get(deviceId) ?? null;
     const total = pending.length + installed.length;
-    const compliancePercent = total > 0
-      ? Math.round((installed.length / total) * 100)
-      : 100;
+    const compliancePercent = compliancePercentWithImageTerm(installed.length, total, imageTerms);
 
     return c.json({
       data: {
@@ -569,6 +600,7 @@ patchesRoutes.get(
         lastPatchScanStatus: lastPatchScan?.status ?? null,
         lastPatchScanUserScopeScanned,
         lastPatchScanUserScopeSkipReason,
+        lastPatchScanThirdPartyFailure,
         approvalEvaluation,
         pending,
         missing,
@@ -588,7 +620,8 @@ patchesRoutes.get(
           source: p.source,
           approvalStatus: approvedPatchIds.has(p.patchId) ? 'approved' : 'pending',
           effectiveApproval: p.status === 'pending' ? effectiveApprovalFor(p.patchId) : null
-        }))
+        })),
+        ...(imageTerms ? { containerImages: imageTerms } : {})
       }
     });
   }
@@ -619,8 +652,14 @@ patchesRoutes.post(
         id: patches.id,
         source: patches.source,
         externalId: patches.externalId,
-        packageId: patches.packageId,
-        title: patches.title
+        // Only the package id THIS device reported: the agent prefers it over
+        // the external id when it resolves what to install.
+        packageId: devicePatches.reportedPackageId,
+        title: EFFECTIVE_PATCH_TITLE_SQL,
+        // This device's own category (the agent skips a restore point when
+        // every update is a definitions update), never another tenant's.
+        category: EFFECTIVE_PATCH_CATEGORY_SQL,
+        scope: devicePatches.scope
       })
       .from(devicePatches)
       .innerJoin(patches, eq(devicePatches.patchId, patches.id))
@@ -633,14 +672,17 @@ patchesRoutes.post(
     // `patches.externalId` is the device-observed Windows Update identity: the
     // agent reports the KB article when Windows exposes one and the raw WUA
     // UpdateID otherwise (driver and feature updates carry no KBArticleIDs).
-    // `patches.packageId` is global catalog metadata — ingest fills it once
-    // (`fillIfNull`) and never rewrites it — so it can hold a selector supplied
-    // by whichever device created the row first, in any tenant. It must never
-    // choose the update installed on THIS device, whether or not the row is
-    // KB-bearing. Omitting it is also safe for older agents: with no packageId
-    // their existing fallback resolves the observed externalId through WUA,
-    // which matches both a KB article and an exact UpdateID.
-    const patchRefs = observedPatchRefs.map((patch) =>
+    // The package id sent is only the one THIS device reported for the row
+    // (`device_patches.reported_package_id`), never the shared catalog's,
+    // which another tenant's device may have set; no curated source supplies
+    // one. A device that reported none is sent none, and the agent resolves
+    // the row's external id instead: for package managers that is the
+    // provider-qualified id itself ("winget:<id>", "homebrew:<name>", ...),
+    // the same key every device reporting this row sent. Microsoft rows send
+    // none at all: WUA resolves the observed externalId, which matches both a
+    // KB article and an exact UpdateID.
+    // `scope` gates the request below; it is not part of the command payload.
+    const patchRefs = observedPatchRefs.map(({ scope: _scope, ...patch }) =>
       patch.source === 'microsoft' ? { ...patch, packageId: null } : patch
     );
 
@@ -654,6 +696,21 @@ patchesRoutes.post(
         error: 'Some patches were not found',
         missingPatchIds
       }, 404);
+    }
+
+    // #10249: a per-user WinGet install (#2727) cannot be applied by the
+    // SYSTEM agent — it fails the command, or after an agent restart installs
+    // a second, machine-wide copy. The web UI already disables Install for
+    // these rows; refuse a direct request too, with the same 409 shape as an
+    // unapproved id so the whole batch is rejected rather than half-queued.
+    const userScopePatchIds = observedPatchRefs
+      .filter((patch) => patch.scope === 'user')
+      .map((patch) => patch.id);
+    if (userScopePatchIds.length > 0) {
+      return c.json({
+        error: 'Per-user (user scope) patches cannot be installed by the agent',
+        userScopePatchIds
+      }, 409);
     }
 
     // Derive the partner from the device's org. If null (no partner found), approved
@@ -671,12 +728,35 @@ patchesRoutes.post(
       }, 409);
     }
 
+    // #4609 W05: the System Restore checkpoint decision for this install,
+    // through the same chokepoint as scheduled patch jobs. Null (no policy,
+    // non-Windows) leaves the payload exactly as before; `category` travels
+    // only alongside a stamped block (the agent's definitions-only skip).
+    let restorePoint;
+    try {
+      restorePoint = await buildRestorePointRequest({
+        deviceId,
+        orgId: device.orgId,
+        osType: device.osType,
+        trigger: 'patch',
+        label: `install ${data.patchIds.length} update${data.patchIds.length === 1 ? '' : 's'}`,
+      });
+    } catch (err) {
+      console.error('[devices/patches] System Restore checkpoint policy resolution failed', {
+        deviceId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err);
+      return c.json({ error: 'Failed to resolve the System Restore checkpoint policy' }, 503);
+    }
+
     const queued = await queueCommandForExecution(
       deviceId,
       'install_patches',
       {
         patchIds: data.patchIds,
-        patches: patchRefs
+        patches: restorePoint ? patchRefs : patchRefs.map(({ category: _category, ...ref }) => ref),
+        ...restorePointPayloadField(restorePoint)
       },
       {
         userId: auth.user.id,
@@ -685,10 +765,13 @@ patchesRoutes.post(
     );
 
     if (!queued.command) {
+      await discardRestorePointRequest(restorePoint);
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error || 'Failed to queue install_patches command' }, 503);
     }
 
     const command = queued.command;
+    await linkRestorePointCommand(restorePoint, command.id);
 
     const patchNames = patchRefs.map(p => p.title).filter(Boolean);
 
@@ -745,7 +828,7 @@ patchesRoutes.post(
         id: patches.id,
         source: patches.source,
         externalId: patches.externalId,
-        title: patches.title
+        title: EFFECTIVE_PATCH_TITLE_SQL
       })
       .from(devicePatches)
       .innerJoin(patches, eq(devicePatches.patchId, patches.id))
@@ -774,6 +857,7 @@ patchesRoutes.post(
     );
 
     if (!queued.command) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error || 'Failed to queue rollback_patches command' }, 503);
     }
 

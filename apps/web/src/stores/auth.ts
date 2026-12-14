@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { signupIntentSchema, type SignupIntent } from '@breeze/shared';
 import { persist } from 'zustand/middleware';
 import {
   startAuthentication,
@@ -9,15 +10,35 @@ import {
   type RegistrationResponseJSON
 } from '@simplewebauthn/browser';
 import { extractApiError } from '@/lib/apiError';
+import { runLogoutHooks } from './logoutHooks';
+// #9427 W3: stores register through ./logoutHooks directly (see that module).
+export { registerLogoutHook } from './logoutHooks';
 import { resetPartnerCurrencyCache } from '@/lib/partnerCurrencyCache';
+import { resetEntitlementsCache } from '@/lib/entitlementsCache';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '@/lib/partnerPreviewsCache';
+import { AUTH_BINDING_BOOTSTRAP_PATH, ensureBrowserAuthBinding, resetBrowserAuthBindingBootstrap } from '@/lib/authBinding';
 import { resetApproximateTotalCache } from '@/lib/approximateTotalCache';
+import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
+import { clearRememberedEnrollmentArtifacts } from '@/lib/rememberedEnrollmentArtifacts';
+import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
+import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
+import { isGlobalScopeRoute } from '@/lib/routeScope';
+import { throttleRetryDelayMs } from '@/lib/throttleRetry';
+import {
+  classifyRefreshStatus,
+  reconnectDelayMs,
+  RETRY_JITTER_FACTOR,
+  verdictOfRefreshOutcome,
+  withRetryJitter,
+} from '@/lib/refreshVerdict';
 import {
   parseMfaChallengeResponse,
   type MfaChallenge,
   type MfaMethod,
+  type MfaPrimaryMethod,
 } from '@/lib/mfaChallenge';
-export type { MfaAllowedMethods, MfaChallenge, MfaMethod } from '@/lib/mfaChallenge';
+export type { MfaAllowedMethods, MfaChallenge, MfaMethod, MfaPrimaryMethod } from '@/lib/mfaChallenge';
 import {
   applyAppearancePreferences,
   applyResolvedLocalePreferences,
@@ -42,6 +63,11 @@ export interface UserPreferences {
    * falls back to the tenant default server-side rather than failing a launch.
    */
   remoteAccessProviderId?: string;
+  /**
+   * #9348 (WCAG 2.1.4): single-character keyboard shortcuts (`g`/`c` chords,
+   * `/`, `?`, `[`, ticket-queue keys). Absent = on; only `false` disables.
+   */
+  characterKeyShortcuts?: boolean;
 }
 
 /** A single permission grant ({ resource, action }), mirroring the API. */
@@ -55,6 +81,7 @@ export interface User {
   email: string;
   name: string;
   mfaEnabled: boolean;
+  mfaMethod?: MfaMethod | null;
   avatarUrl?: string;
   requiresSetup?: boolean;
   // True only for platform operators. Gates platform-admin-only nav (e.g.
@@ -84,6 +111,13 @@ export interface User {
   // UNKNOWN, never as "has a password" — always compare with `=== false`, never
   // `!user?.hasPassword`.
   hasPassword?: boolean;
+  // #10650: whether an authenticator app (TOTP) is enrolled — as the primary
+  // (`mfaMethod: 'totp'`) or as the BACKUP beside a primary passkey
+  // (`mfaMethod: 'passkey'`). `mfaMethod` alone cannot say which, because it
+  // only names the primary. Populated by `GET /users/me`; absent on sessions
+  // persisted before the field. Compare with `=== true`: absent means unknown,
+  // and the UI must not offer an authenticator proof it cannot vouch for.
+  totpEnrolled?: boolean;
   preferences?: UserPreferences;
 }
 
@@ -91,6 +125,10 @@ export interface Tokens {
   accessToken: string;
   expiresInSeconds: number;
 }
+
+export type MfaAccountState =
+  | { mfaEnabled: true; mfaMethod: MfaPrimaryMethod }
+  | { mfaEnabled: false; mfaMethod: null };
 
 /**
  * Why the app bounced the user to /login. Rendered as `?reason=<code>` by
@@ -122,6 +160,12 @@ interface AuthState {
   // never paint as an empty-but-loaded page. NOT persisted: a stale throttle
   // must never survive a reload.
   authThrottledUntil: number | null;
+  // Epoch ms of the next attempt to renew the session while POST /auth/refresh
+  // gives no verdict (a 503, a network failure: #13507) and the page has no
+  // access token. Like authThrottledUntil it means "the session is fine";
+  // AuthOverlay shows a "reconnecting" mask while it is set and the boot guards
+  // do not redirect. NOT persisted.
+  authReconnectAt: number | null;
   sessionGeneration: number;
 
   // Actions
@@ -132,7 +176,9 @@ interface AuthState {
   login: (user: User, tokens: Tokens) => void;
   logout: () => void;
   updateUser: (user: Partial<User>) => void;
-  commitMfaEnrollmentIfCurrent: (generation: number, tokens: Tokens) => boolean;
+  commitMfaEnrollmentIfCurrent: (generation: number, method: MfaPrimaryMethod, tokens?: Tokens) => boolean;
+  commitMfaDisableIfCurrent: (generation: number, tokens?: Tokens) => boolean;
+  commitMfaStateIfCurrent: (generation: number, mfa: MfaAccountState, tokens?: Tokens) => boolean;
   commitReissuedSessionIfCurrent: (generation: number, tokens: Tokens) => boolean;
   setAuthThrottledUntil: (until: number | null) => void;
 }
@@ -146,7 +192,7 @@ let sessionExpiryInFlight = false;
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: null,
       tokens: null,
       isAuthenticated: false,
@@ -155,15 +201,20 @@ export const useAuthStore = create<AuthState>()(
       mfaTempToken: null,
       sessionExpiredReason: null,
       authThrottledUntil: null,
+      authReconnectAt: null,
       sessionGeneration: 0,
 
-      setUser: (user) => set((state) => ({
-        user,
-        isAuthenticated: !!user,
-        sessionGeneration: state.user?.id === user?.id
-          ? state.sessionGeneration
-          : state.sessionGeneration + 1,
-      })),
+      setUser: (user) => {
+        // Another user on this document: the previous partner's previews go now.
+        if (get().user?.id !== user?.id) resetPartnerPreviewsCache();
+        set((state) => ({
+          user,
+          isAuthenticated: !!user,
+          sessionGeneration: state.user?.id === user?.id
+            ? state.sessionGeneration
+            : state.sessionGeneration + 1,
+        }));
+      },
 
       setAuthThrottledUntil: (until) => set({ authThrottledUntil: until }),
 
@@ -186,6 +237,10 @@ export const useAuthStore = create<AuthState>()(
         // A fresh login makes any pending throttle-recovery reload stale —
         // the session is already restored, don't reload out from under it.
         cancelThrottleReload();
+        stopSessionReconnect();
+        // Preview features switched on for the previous partner never carry
+        // into this session, even before its own read answers.
+        resetPartnerPreviewsCache();
         set((state) => ({
           user,
           tokens,
@@ -195,6 +250,7 @@ export const useAuthStore = create<AuthState>()(
           mfaTempToken: null,
           sessionExpiredReason: null,
           authThrottledUntil: null,
+          authReconnectAt: null,
           sessionGeneration: state.sessionGeneration + 1,
         }));
       },
@@ -207,13 +263,31 @@ export const useAuthStore = create<AuthState>()(
         // A partner switch in the same tab must never render the previous
         // partner's currency (lib/usePartnerCurrency caches per page).
         resetPartnerCurrencyCache();
+        // Same for the partner's plan entitlements (hooks/useEntitlement).
+        resetEntitlementsCache();
+        // And the preview features switched on for this partner (#13604).
+        resetPartnerPreviewsCache();
+        // #13084: sign-out does not reload the page; the next sign-in on this
+        // document sets up a binding again instead of trusting the old one.
+        resetBrowserAuthBindingBootstrap();
         // Reporting totals are converted into the VIEWER's partner reporting
         // currency (lib/useApproximateTotal), so they must not outlive the
         // session either.
         resetApproximateTotalCache();
+        // #8862: the profile page's stashed SSO re-auth grant is bound to this
+        // session; never let the next sign-in on this tab restore it.
+        clearSsoReauthGrant();
+        // #10923: the Add Device modal's remembered tokens and links are live
+        // enrollment credentials, and sign-out does not unload this tab.
+        clearRememberedEnrollmentArtifacts();
+        // Unsent ticket replies and internal notes belong to this user; the
+        // next sign-in on this tab must not find them in the composer.
+        clearTicketComposerDrafts();
         // An evicted session must never come back via a stray throttle-recovery
         // reload — the redirect to /login owns navigation from here.
         cancelThrottleReload();
+        // Nor via a reconnect attempt that was waiting to run (#13507).
+        stopSessionReconnect();
         set((state) => ({
           user: null,
           tokens: null,
@@ -223,6 +297,7 @@ export const useAuthStore = create<AuthState>()(
           // An evicted session is not "waiting out a throttle" — drop the mask
           // so the expiry overlay/redirect is what the user sees (#3696).
           authThrottledUntil: null,
+          authReconnectAt: null,
           sessionGeneration: state.sessionGeneration + 1,
         }));
       },
@@ -256,7 +331,29 @@ export const useAuthStore = create<AuthState>()(
         return committed;
       },
 
-      commitMfaEnrollmentIfCurrent: (generation, tokens) => {
+      commitMfaEnrollmentIfCurrent: (generation, method, tokens) => {
+        let committed = false;
+        set((state) => {
+          if (
+            state.sessionGeneration !== generation
+            || !state.isAuthenticated
+            || !state.user
+          ) return state;
+          committed = true;
+          const next = { mfaEnabled: true, mfaMethod: method } as const;
+          return {
+            ...(tokens ? { tokens } : {}),
+            user: {
+              ...state.user,
+              ...next,
+              totpEnrolled: totpEnrolledAfterPrimaryChange(next, state.user.totpEnrolled),
+            },
+          };
+        });
+        return committed;
+      },
+
+      commitMfaDisableIfCurrent: (generation, tokens) => {
         let committed = false;
         set((state) => {
           if (
@@ -266,8 +363,29 @@ export const useAuthStore = create<AuthState>()(
           ) return state;
           committed = true;
           return {
-            tokens,
-            user: { ...state.user, mfaEnabled: true },
+            ...(tokens ? { tokens } : {}),
+            user: { ...state.user, mfaEnabled: false, mfaMethod: null, totpEnrolled: false },
+          };
+        });
+        return committed;
+      },
+
+      commitMfaStateIfCurrent: (generation, mfa, tokens) => {
+        let committed = false;
+        set((state) => {
+          if (
+            state.sessionGeneration !== generation
+            || !state.isAuthenticated
+            || !state.user
+          ) return state;
+          committed = true;
+          return {
+            ...(tokens ? { tokens } : {}),
+            user: {
+              ...state.user,
+              ...mfa,
+              totpEnrolled: totpEnrolledAfterPrimaryChange(mfa, state.user.totpEnrolled),
+            },
           };
         });
         return committed;
@@ -307,10 +425,44 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
+// The features store reads the signed-in state from lib/partnerPreviewsCache
+// (#13604), so it never requests GET /config/preview-features while signed out
+// and never imports this store. Covers rehydration, login, logout and setUser.
+setPartnerPreviewsSignedIn(useAuthStore.getState().isAuthenticated);
+useAuthStore.subscribe((state) => setPartnerPreviewsSignedIn(state.isAuthenticated));
+
 // Org-context injection — orgStore registers a provider to avoid circular imports
 let _getOrgId: (() => string | null) | null = null;
 export function registerOrgIdProvider(fn: () => string | null) {
   _getOrgId = fn;
+}
+
+/**
+ * Pure read of the org selection `orgStore` persists ('breeze-org', zustand
+ * persist envelope). Used only until orgStore registers its provider. Mirrors
+ * the provider: null on global-scope routes and when All-orgs is selected.
+ */
+function readPersistedOrgId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (isGlobalScopeRoute(window.location.pathname)) return null;
+    const raw = window.localStorage.getItem('breeze-org');
+    if (!raw) return null;
+    const state = (JSON.parse(raw) as { state?: { currentOrgId?: unknown; allOrgs?: unknown } } | null)?.state;
+    if (!state || state.allOrgs === true) return null;
+    return typeof state.currentOrgId === 'string' && state.currentOrgId ? state.currentOrgId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The organization `fetchWithAuth` injects as `orgId` when a request names
+ * none: the header selection on an organization-scoped route, null in the
+ * All-organizations view and on global (catalog) routes.
+ */
+export function getAmbientOrgId(): string | null {
+  return _getOrgId ? _getOrgId() : readPersistedOrgId();
 }
 
 // API helper functions
@@ -454,6 +606,15 @@ async function fetchAuthIssuerWithBindingRetry(
   return fetch(input, capableInit);
 }
 
+// #13084: the first issuer POST of a page (password sign-in, invite acceptance,
+// email verification) sets up the browser auth binding first, so the API
+// answers it on the first try instead of with a 428 and a second request, both
+// of which its limiters count. Bounded and never throws: on a failed or slow
+// bootstrap the POST goes out anyway and the 428 retry above still applies.
+function ensureAuthBindingForIssuerPost(): Promise<void> {
+  return ensureBrowserAuthBinding(buildApiUrl(AUTH_BINDING_BOOTSTRAP_PATH));
+}
+
 // One low-level /auth/refresh attempt. Returns the new tokens on success, or a
 // discriminated result so the caller can tell three cases apart:
 //   - raced:     a benign concurrent race (server reason 'refresh_raced',
@@ -480,6 +641,9 @@ type RefreshFetchResult = {
   transient: boolean;
   throttledForMs?: number;
   originRejected?: boolean;
+  // A 409: retried inside the ladder like a race, but a refusal if it is
+  // still the answer when the ladder ends (#13507).
+  conflict?: boolean;
 };
 
 // The exact body the API's cookie-CSRF guard answers with when the request's
@@ -498,13 +662,10 @@ const DEFAULT_REFRESH_RETRY_AFTER_MS = 60_000;
 // misconfigured value must not wedge the tab indefinitely.
 const MAX_REFRESH_RETRY_AFTER_MS = 90_000;
 
-// Every client throttled in the same server window reads the same
-// Retry-After and, without this, would wake at the exact same instant — a
-// throttled fleet's own recovery becomes a second synchronized burst (#3984).
-// Jitter only ever ADDS time (never subtracts): retrying before the server's
-// granted window elapses just earns another 429, so the floor stays the raw
-// wait and only the ceiling spreads out.
-const RETRY_JITTER_FACTOR = 0.25;
+// RETRY_JITTER_FACTOR and withRetryJitter live in lib/refreshVerdict, shared
+// with the reconnect schedule (#3984, #13507): a throttled fleet must not wake
+// in lockstep, and retrying before the server's window elapses earns another
+// 429, so jitter only ever adds time.
 
 // The pre-jitter ceiling parseRetryAfterMs clamps to, chosen so base +
 // up-to-25% jitter never exceeds MAX_REFRESH_RETRY_AFTER_MS. Clamping to
@@ -514,10 +675,6 @@ const RETRY_JITTER_FACTOR = 0.25;
 // lockstep problem for precisely the hostile/misconfigured Retry-After values
 // this ceiling exists to bound.
 const MAX_REFRESH_RETRY_BASE_MS = Math.floor(MAX_REFRESH_RETRY_AFTER_MS / (1 + RETRY_JITTER_FACTOR));
-
-function withRetryJitter(waitMs: number): number {
-  return waitMs + Math.floor(Math.random() * waitMs * RETRY_JITTER_FACTOR);
-}
 
 /**
  * Seconds-to-wait from a 429, preferring the standard `Retry-After` header and
@@ -582,7 +739,13 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
     clearTimeout(timeout);
   }
 
-  if (refreshResponse.ok) {
+  // Every status goes through the one shared classification (#13507), so the
+  // heartbeat, foreground requests and the boot guards cannot drift apart.
+  // The body-based sub-cases below (a lost race, a rate limit's wait, an
+  // origin refusal) only refine it.
+  const verdict = classifyRefreshStatus(refreshResponse.status);
+
+  if (verdict === 'refreshed') {
     const { tokens } = await refreshResponse.json().catch(() => ({ tokens: undefined })) as { tokens?: Tokens };
     return { tokens: tokens?.accessToken ? tokens : null, raced: false, transient: false };
   }
@@ -601,16 +764,18 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
   // cookie, so this is the raced path, not an expired session. An org switch
   // hits it every time (reload → bootstrap refresh racing the pre-reload one
   // the unload aborted client-side but the server is still executing).
+  //
+  // classifyRefreshStatus reads a 409 as a refusal: on this endpoint the 409s
+  // that outlast a retry mean a sign-out won (a binding with its logout
+  // pending). So it is retried here like a race, and requestTokenRefresh
+  // takes it as final when it is still the answer at the end of the ladder.
   if (refreshResponse.status === 409) {
-    return { tokens: null, raced: true, transient: false };
+    return { tokens: null, raced: true, transient: false, conflict: true };
   }
 
   // 429 means the rate limiter rejected the request before the refresh cookie
   // was ever evaluated, so no verdict was reached and the session is very
-  // likely still valid. Classifying it as a hard failure evicted people whose
-  // session was fine — a runaway remote-desktop viewer poll exhausting the
-  // shared per-IP budget (#3041), and normal sidebar navigation exhausting the
-  // per-USER budget (#3696, one refresh per full page load in an MPA).
+  // likely still valid (#3041, #3696).
   //
   // Reported as its own kind rather than folded into `transient`: the server
   // told us exactly how long to wait, and an immediate retry both cannot
@@ -628,6 +793,13 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
     };
   }
 
+  // Any other answer without a verdict (a 503 while the store behind refresh
+  // is unavailable, a gateway 502/504, a 408): retryable, not an auth failure.
+  // The cookie is kept and presented again on the next attempt.
+  if (verdict === 'no_verdict') {
+    return { tokens: null, raced: false, transient: true };
+  }
+
   // A 403 "Invalid request origin" is a CONFIGURATION verdict, not a session
   // verdict: the request was rejected on its Origin header before the refresh
   // cookie was evaluated, so retrying (from this address) can only fail again.
@@ -641,15 +813,9 @@ async function refreshFetchOnce(): Promise<RefreshFetchResult> {
     if (body?.error === ORIGIN_REJECTED_ERROR) {
       return { tokens: null, raced: false, transient: false, originRejected: true };
     }
-    return { tokens: null, raced: false, transient: false };
   }
 
-  // 5xx (typically a 502/503/504 from the gateway) means the request never
-  // reached a verdict on the refresh cookie — retryable, not an auth failure.
-  if (refreshResponse.status >= 500) {
-    return { tokens: null, raced: false, transient: true };
-  }
-
+  // 'refused': a definitive answer about the session.
   return { tokens: null, raced: false, transient: false };
 }
 
@@ -678,8 +844,11 @@ const TRANSIENT_REFRESH_BASE_DELAY_MS = 300;
 async function requestTokenRefresh(): Promise<RefreshOutcome> {
   return withRefreshLock(async () => {
     let transientRetries = 0;
+    // Whether the latest failed answer was a 409 (see refreshFetchOnce).
+    let lastWasConflict = false;
     for (;;) {
       const result = await refreshFetchOnce();
+      lastWasConflict = !!result.conflict;
       if (result.tokens) return { kind: 'restored', tokens: result.tokens };
 
       // Rate-limited. Return IMMEDIATELY — do not spend the transient-retry
@@ -699,6 +868,7 @@ async function requestTokenRefresh(): Promise<RefreshOutcome> {
         await new Promise((resolve) => setTimeout(resolve, 200));
         const retry = await refreshFetchOnce();
         if (retry.tokens) return { kind: 'restored', tokens: retry.tokens };
+        lastWasConflict = !!retry.conflict;
         if (retry.throttledForMs !== undefined) {
           return { kind: 'throttled', retryAfterMs: retry.throttledForMs };
         }
@@ -722,7 +892,12 @@ async function requestTokenRefresh(): Promise<RefreshOutcome> {
 
       // Transient gateway/network failure. Retry with bounded exponential
       // backoff before giving up and letting the caller evict the session.
-      if (transientRetries >= MAX_TRANSIENT_REFRESH_RETRIES) return { kind: 'transient' };
+      if (transientRetries >= MAX_TRANSIENT_REFRESH_RETRIES) {
+        // A 409 that outlasted the whole ladder is a definitive answer: a
+        // sign-out won (classifyRefreshStatus, #13507).
+        if (lastWasConflict && classifyRefreshStatus(409) === 'refused') return { kind: 'auth-failed' };
+        return { kind: 'transient' };
+      }
       const delay = TRANSIENT_REFRESH_BASE_DELAY_MS * 2 ** transientRetries;
       transientRetries += 1;
       await new Promise((resolve) => setTimeout(resolve, delay));
@@ -736,7 +911,7 @@ let tokenRefreshInFlight: Promise<RefreshOutcome> | null = null;
 //
 // When the page loads with `#ssoCode=` in the fragment, an SSO token exchange
 // is about to run — but it only starts once AuthOverlay mounts and its 50ms
-// rehydrate timer fires. Sibling islands (Header, AuthGuard, DashboardWrapper)
+// rehydrate timer fires. Sibling islands (such as Header)
 // race ahead of that: with a stale persisted `isAuthenticated: true` and a
 // DEAD refresh cookie (exactly the state an enforce-SSO-locked-out user is
 // in), their first fetchWithAuth/restore call fails the cookie refresh and
@@ -936,6 +1111,8 @@ async function requestTokenRefreshWaitingOutThrottle(): Promise<RefreshOutcome> 
   // that catches all of them.
   if (outcome.kind === 'restored') {
     ssoExchangeFailed = false;
+    // A live session: the next 401 may refresh at once again (#13507).
+    closeNoVerdictWindow();
   }
 
   return outcome;
@@ -1016,6 +1193,174 @@ export async function restoreAccessTokenFromCookieDetailed(): Promise<'restored'
       err
     );
     return 'transient';
+  }
+}
+
+// ---- Reconnect while refresh gives no verdict (#13507) ---------------------
+//
+// A page that has no access token (a boot or a reload) and whose refresh gave
+// no verdict keeps the session and keeps trying: attempt N waits
+// reconnectDelayMs(N) (1s doubling, capped at 30s), only while the tab is
+// visible, and resumes at once when it becomes visible again. A restored
+// token ends it; a definitive refusal evicts; a rate limit hands over to the
+// throttle recovery above, which owns that wait. Each attempt is one call to
+// requestTokenRefreshShared, so it shares the bounded in-attempt retries, the
+// cross-tab lock and the in-flight refresh with every other caller.
+let reconnectActive = false;
+let reconnectAttempt = 0;
+
+// The foreground side of the same schedule (#13507). A page that still holds
+// an (expired) access token gets 401s from every poller; without this, each
+// 401 would start its own bounded refresh, so an outage would cost every open
+// tab about three refresh requests per poll. After a refresh with no verdict
+// on that path, the window stays open for reconnectDelayMs(attempt); requests
+// inside it fail as temporary without refreshing, and the first 401 after it
+// closes tries again. Any minted token, a login and a logout close it.
+let noVerdictUntil = 0;
+let noVerdictAttempt = 0;
+
+function noVerdictWindowOpen(): boolean {
+  return useAuthStore.getState().authReconnectAt !== null || Date.now() < noVerdictUntil;
+}
+
+function openNoVerdictWindow(): void {
+  // Concurrent callers share one in-flight refresh; only the first opens it.
+  if (Date.now() < noVerdictUntil) return;
+  noVerdictUntil = Date.now() + reconnectDelayMs(noVerdictAttempt);
+  noVerdictAttempt += 1;
+}
+
+function closeNoVerdictWindow(): void {
+  noVerdictUntil = 0;
+  noVerdictAttempt = 0;
+}
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectRunning = false;
+let reconnectVisibilityListener: (() => void) | null = null;
+
+function documentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function scheduleReconnectAttempt(): void {
+  if (!reconnectActive) return;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  const delay = reconnectDelayMs(reconnectAttempt);
+  useAuthStore.setState({ authReconnectAt: Date.now() + delay });
+  // Hidden: wait for the visibility listener instead of spending attempts on
+  // a tab nobody is looking at.
+  if (documentHidden()) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void runReconnectAttempt();
+  }, delay);
+}
+
+async function runReconnectAttempt(): Promise<void> {
+  if (!reconnectActive || reconnectRunning) return;
+  reconnectRunning = true;
+  let outcome: RefreshOutcome;
+  try {
+    outcome = await requestTokenRefreshShared();
+  } catch (err) {
+    console.warn('[auth] reconnect attempt failed unexpectedly; retrying later', err);
+    outcome = { kind: 'transient' };
+  } finally {
+    reconnectRunning = false;
+  }
+  if (!reconnectActive) return;
+
+  if (outcome.kind === 'restored') {
+    stopSessionReconnect();
+    useAuthStore.getState().setTokens(outcome.tokens);
+    return;
+  }
+  if (outcome.kind === 'throttled') {
+    // requestTokenRefreshWaitingOutThrottle has published authThrottledUntil
+    // and scheduled its recovery; one owner per wait.
+    stopSessionReconnect();
+    return;
+  }
+  if (verdictOfRefreshOutcome(outcome.kind) === 'refused') {
+    stopSessionReconnect();
+    handleSessionExpired(expiryReasonFor(outcome));
+    return;
+  }
+  reconnectAttempt += 1;
+  scheduleReconnectAttempt();
+}
+
+/**
+ * Keep trying to renew a session whose refresh gave no verdict. Idempotent:
+ * every guard that sees the same outcome may call it.
+ */
+export function beginSessionReconnect(): void {
+  if (reconnectActive) return;
+  const state = useAuthStore.getState();
+  if (!state.isAuthenticated || state.tokens?.accessToken) return;
+  reconnectActive = true;
+  reconnectAttempt = 0;
+  if (typeof document !== 'undefined') {
+    reconnectVisibilityListener = () => {
+      if (!reconnectActive) return;
+      if (documentHidden()) {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        return;
+      }
+      if (!reconnectTimer && !reconnectRunning) void runReconnectAttempt();
+    };
+    document.addEventListener('visibilitychange', reconnectVisibilityListener);
+  }
+  scheduleReconnectAttempt();
+}
+
+/** The "Retry now" action on the reconnecting mask: attempt at once. */
+export function retrySessionReconnectNow(): void {
+  if (!reconnectActive || reconnectRunning) return;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  void runReconnectAttempt();
+}
+
+/** Stop reconnecting and drop the mask. Called on success, verdict, login and logout. */
+export function stopSessionReconnect(): void {
+  closeNoVerdictWindow();
+  reconnectActive = false;
+  reconnectAttempt = 0;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  if (reconnectVisibilityListener && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', reconnectVisibilityListener);
+  }
+  reconnectVisibilityListener = null;
+  // Called from inside the store's own login()/logout() too, which set the
+  // field themselves; the store exists by the time anything can call this.
+  if (typeof useAuthStore !== 'undefined' && useAuthStore.getState().authReconnectAt !== null) {
+    useAuthStore.setState({ authReconnectAt: null });
+  }
+}
+// ----------------------------------------------------------------------------
+
+/**
+ * For "Sign out" on a waiting mask (reconnecting or throttled), which shows
+ * only when the page holds no access token, while /auth/logout needs one.
+ * Stops the reconnect loop and any throttle-recovery reload, then makes ONE
+ * refresh attempt (no ladder, no throttle wait) and returns the token if one
+ * was minted. The caller hands it to apiLogout / apiPrepareCfTerminalLogout,
+ * which evict locally either way. Not stored: the session is ending.
+ */
+export async function mintBearerForSignOut(): Promise<string | undefined> {
+  stopSessionReconnect();
+  cancelThrottleReload();
+  const held = useAuthStore.getState().tokens?.accessToken;
+  if (held) return held;
+  try {
+    const result = await withRefreshLock(() => refreshFetchOnce());
+    return result.tokens?.accessToken ?? undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -1202,9 +1547,31 @@ export class AuthThrottledError extends Error {
 }
 
 /**
- * Reason code for an eviction caused by a failed refresh. Everything except an
- * origin rejection is reported as a plain expiry — including 'transient', where
- * the bounded retries were exhausted without a verdict.
+ * Thrown by `fetchWithAuth` when the session could not be renewed because
+ * POST /auth/refresh gave no verdict: it answered 503 (or another 5xx), or no
+ * answer arrived at all, through every bounded retry (#13507). The session and
+ * its cookie are kept and the next request tries the refresh again, so the
+ * failure is temporary.
+ *
+ * Carries `status = 503` so error UIs that read a status (`lib/errorMessages`,
+ * `runAction`, which toasts its `errorFallback` for any thrown error) present
+ * it as a temporary server-side condition, never as an expired session.
+ * Deliberately NOT a subclass of `AuthSessionExpiredError`, for the same
+ * reason as `AuthThrottledError`: callers that return early on that type would
+ * swallow the failure silently.
+ */
+export class AuthRefreshUnavailableError extends Error {
+  readonly status = 503;
+  constructor(message = 'Could not renew the session right now. You are still signed in; try again in a moment.') {
+    super(message);
+    this.name = 'AuthRefreshUnavailableError';
+  }
+}
+
+/**
+ * Reason code for an eviction caused by a failed refresh: an origin rejection
+ * has its own notice, every other refusal is a plain expiry. Only a refusal
+ * evicts (#13507).
  */
 function expiryReasonFor(outcome: RefreshOutcome): SessionExpiredReason {
   return outcome.kind === 'auth-failed' && outcome.originRejected
@@ -1339,8 +1706,13 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // fail invisibly rather than loudly.
   const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, ...init } = options;
 
-  // Auto-inject orgId from the org store so partner/system users always scope API calls
-  const url = applyOrgId(rawUrl, { skipOrgIdInjection, orgIdOverride, ambient: _getOrgId?.() ?? null });
+  // Auto-inject orgId from the org store so partner/system users always scope API calls.
+  // Astro islands hydrate independently: a page island can reach this before the
+  // header island has imported orgStore (which registers the provider). Fall back
+  // to a side-effect-free read of the persisted selection (no orgStore import, so
+  // no store bootstrap or network) so the first request is scoped (#9642).
+  const ambient = getAmbientOrgId();
+  const url = applyOrgId(rawUrl, { skipOrgIdInjection, orgIdOverride, ambient });
 
   const { tokens: initialTokens, isAuthenticated, setTokens } = useAuthStore.getState();
   let tokens = initialTokens;
@@ -1351,12 +1723,17 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   //
   // This is the ONLY token-recovery point for pages rendered outside the
   // dashboard shell — most importantly the forced-MFA enrollment page
-  // (`/auth/mfa/setup`, AuthLayout), which has no AuthGuard/DashboardWrapper to
+  // (`/auth/mfa/setup`, AuthLayout), which has no dashboard shell to
   // proactively call restoreAccessTokenFromCookie() on mount. That page is
   // always reached via a full-page navigation (`window.location.href`), so the
   // in-memory access token is always gone and enrollment depends entirely on
   // this refresh succeeding here.
   if (!tokens?.accessToken && isAuthenticated) {
+    // While the store is reconnecting (#13507) the loop owns every attempt:
+    // fail at once instead of adding refresh requests outside its schedule.
+    if (useAuthStore.getState().authReconnectAt !== null) {
+      throw new AuthRefreshUnavailableError();
+    }
     const outcome = await requestTokenRefreshShared();
     if (outcome.kind === 'restored') {
       setTokens(outcome.tokens);
@@ -1388,9 +1765,15 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         );
       }
 
-      // This evicts on 'transient' too (bounded retries exhausted), unlike the
-      // background heartbeat which can wait forever: a foreground fetch needs a
-      // verdict now — bounded retries, then evict.
+      // No verdict either (#13507): the bounded retries ended without one (a
+      // 503 while the store behind refresh is unavailable, or no answer at
+      // all). Keep the session, keep reconnecting in the background (the
+      // AuthOverlay mask shows it), and fail this one request as temporary.
+      if (verdictOfRefreshOutcome(outcome.kind) === 'no_verdict') {
+        beginSessionReconnect();
+        throw new AuthRefreshUnavailableError();
+      }
+
       handleSessionExpired(expiryReasonFor(outcome));
       throw new AuthSessionExpiredError();
     }
@@ -1442,8 +1825,10 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // If unauthorized, attempt cookie-backed refresh once (unless the caller's
   // body is single-use and must never be replayed — see skipUnauthorizedRetry).
   if (response.status === 401 && !skipUnauthorizedRetry) {
-    const outcome = await requestTokenRefreshShared();
-    if (outcome.kind === 'restored') {
+    // Inside an open no-verdict window (#13507) no refresh is sent; the
+    // request may still replay with a token another caller minted meanwhile.
+    const outcome: RefreshOutcome | null = noVerdictWindowOpen() ? null : await requestTokenRefreshShared();
+    if (outcome?.kind === 'restored') {
       setTokens(outcome.tokens);
 
       // Retry original request with new token
@@ -1456,13 +1841,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         headers.set('Authorization', `Bearer ${latestToken}`);
         response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal });
       } else {
-        // Refresh failed and no newer token exists; the session is
-        // unrecoverable. Still return the 401 below — callers may inspect it,
-        // and the page is navigating away.
-        //
-        // Also reached on 'transient' (bounded retries exhausted), unlike the
-        // background heartbeat which can wait forever: a foreground fetch needs
-        // a verdict now — bounded retries, then evict.
+        // Refresh failed and no newer token exists.
         //
         // A THROTTLE is not an expiry (#3696): the server never judged the
         // refresh cookie, so there is nothing to evict on. Throw rather than
@@ -1471,11 +1850,24 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
         // put the same false copy in every widget's error card. The typed error
         // is unrecognised by callers (deliberately — see AuthThrottledError) and
         // AuthOverlay's waiting mask owns the visible state.
+        if (outcome === null) {
+          throw new AuthRefreshUnavailableError();
+        }
         if (outcome.kind === 'throttled') {
           throw new AuthThrottledError(
             useAuthStore.getState().authThrottledUntil ?? Date.now() + outcome.retryAfterMs
           );
         }
+        // No verdict at all (#13507): same reasoning. The session and the
+        // access token in memory stay, and the window above opens, so the
+        // next attempt follows the backoff schedule. Thrown, not the 401, for
+        // the same copy reason as above.
+        if (verdictOfRefreshOutcome(outcome.kind) === 'no_verdict') {
+          openNoVerdictWindow();
+          throw new AuthRefreshUnavailableError();
+        }
+        // A refusal: the session is over. Still return the 401 below —
+        // callers may inspect it, and the page is navigating away.
         handleSessionExpired(expiryReasonFor(outcome));
       }
     }
@@ -1525,6 +1917,52 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
     }
   }
 
+  // 429 on a READ: the condition clears on its own, so wait out the advertised
+  // window (bounded + jittered) and retry once instead of handing the caller a
+  // failure (#11195). Safe methods only — a mutation is never replayed. A
+  // second 429, a missing/oversized wait, or an aborted signal falls through to
+  // the caller, whose error UI reads a 429 as "Please wait".
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (response.status === 429 && (method === 'GET' || method === 'HEAD') && !signal.aborted) {
+    const waitMs = await throttleRetryDelayMs(response);
+    if (waitMs !== null && !signal.aborted) {
+      const stillLive = await new Promise<boolean>((resolve) => {
+        const onAbort = () => {
+          clearTimeout(timer);
+          resolve(false);
+        };
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(true);
+        }, waitMs);
+        signal.addEventListener('abort', onAbort, { once: true });
+        // Aborted during the body read above: the event already fired.
+        if (signal.aborted) onAbort();
+      });
+      if (stillLive) {
+        // The first fetch's timeout timer is spent; give the retry its own so a
+        // stalled connection cannot hang it, and pick up any token refreshed
+        // while we waited.
+        const retryTimeout = new AbortController();
+        const retryTimer = setTimeout(
+          () => retryTimeout.abort(new DOMException(`Request timed out after ${Math.round(timeoutMs / 1000)}s`, 'TimeoutError')),
+          timeoutMs,
+        );
+        const retrySignal = externalSignal
+          ? AbortSignal.any([externalSignal, retryTimeout.signal])
+          : retryTimeout.signal;
+        const freshToken = useAuthStore.getState().tokens?.accessToken;
+        if (freshToken) headers.set('Authorization', `Bearer ${freshToken}`);
+        void response.body?.cancel().catch(() => {});
+        try {
+          response = await fetch(buildApiUrl(url), { ...init, headers, credentials: 'include', signal: retrySignal });
+        } finally {
+          clearTimeout(retryTimer);
+        }
+      }
+    }
+  }
+
   return response;
 }
 
@@ -1570,6 +2008,7 @@ export async function apiLogin(email: string, password: string): Promise<{
   error?: string;
 }> {
   try {
+    await ensureAuthBindingForIssuerPost();
     const response = await fetchAuthIssuerWithBindingRetry(buildApiUrl('/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1800,7 +2239,8 @@ export async function apiRegisterPartner(
   companyName: string,
   email: string,
   password: string,
-  name: string
+  name: string,
+  signupIntent?: SignupIntent
 ): Promise<
   | { success: true; message: string }
   | { success: false; error: string; action?: { url: string; label: string } }
@@ -1810,7 +2250,7 @@ export async function apiRegisterPartner(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ companyName, email, password, name, acceptTerms: true })
+      body: JSON.stringify({ companyName, email, password, name, acceptTerms: true, ...(signupIntent ? { signupIntent } : {}) })
     });
 
     const data = await response.json();
@@ -1847,11 +2287,15 @@ export type CfTerminalLogoutPreparationOutcome =
   | Readonly<{ kind: 'partial'; message: string }>;
 
 function evictLocalAuthState(): void {
+  // #9427 W3: clear runtime AI state (workspace tabs, attach readers) BEFORE
+  // any storage removal, or a persist write would put the old tabs back.
+  runLogoutHooks();
   useAuthStore.getState().logout();
   try {
     localStorage.removeItem('breeze-auth');
     localStorage.removeItem('breeze-org');
     localStorage.removeItem('breeze-ai-chat');
+    localStorage.removeItem('breeze-workspace');
   } catch {
     // localStorage may be unavailable
   }
@@ -1965,7 +2409,41 @@ export async function apiPrepareCfTerminalLogout(
   return outcome;
 }
 
+/**
+ * Session generation that `ensureSessionPermissions` last asked /users/me for.
+ * Keyed on `sessionGeneration`, so every login / logout / user switch re-arms it
+ * without a logout hook, and a failed read is not retried in a loop.
+ */
+let permissionsSelfHealGeneration: number | null = null;
+
+/**
+ * #9927 / #9586: the sidebar gates every permission-gated item on
+ * `user.permissions` and treats `undefined` as hidden. Some sessions reach the
+ * dashboard with a user object that never carried the field — the signup
+ * auto-login (`/auth/verify-email` returns a bare user), the forced-MFA
+ * hand-off, or a `breeze-auth` blob persisted before /users/me resolved — and
+ * nothing re-read /users/me until the next login-page sign-in.
+ *
+ * Called from the dashboard shell (AuthOverlay). Once the session has an access
+ * token and its user still has no permission list, pull /users/me once for this
+ * session generation. Missing permissions stay "hidden" until the server
+ * answers (a failed read leaves the nav closed); the API still enforces every
+ * permission server-side, so this only fixes what the nav shows.
+ */
+export function ensureSessionPermissions(): Promise<void> {
+  const { user, isAuthenticated, tokens, sessionGeneration } = useAuthStore.getState();
+  if (!isAuthenticated || !user || !tokens?.accessToken) return Promise.resolve();
+  if (Array.isArray(user.permissions)) return Promise.resolve();
+  if (permissionsSelfHealGeneration === sessionGeneration) return Promise.resolve();
+  permissionsSelfHealGeneration = sessionGeneration;
+  return fetchAndApplyPreferences();
+}
+
 export async function fetchAndApplyPreferences(): Promise<void> {
+  // Fence on the session: a same-document sign-out followed by another
+  // account's sign-in must never receive the previous account's /users/me
+  // (permissions, platform-admin flag, preferences, locale).
+  const generation = useAuthStore.getState().sessionGeneration;
   try {
     const response = await fetchWithAuth('/users/me');
     if (!response.ok) {
@@ -1976,6 +2454,17 @@ export async function fetchAndApplyPreferences(): Promise<void> {
     }
 
     const data = await response.json();
+    if (useAuthStore.getState().sessionGeneration !== generation) {
+      console.warn('[fetchAndApplyPreferences] session changed while /users/me was in flight; response dropped');
+      return;
+    }
+    // A refresh cookie for a different account than the persisted user (another
+    // tab signed in elsewhere) must not graft that account's grants onto it.
+    const storedUserId = useAuthStore.getState().user?.id;
+    if (typeof data.id === 'string' && storedUserId && data.id !== storedUserId) {
+      console.warn('[fetchAndApplyPreferences] /users/me answered for a different user; response dropped');
+      return;
+    }
     // isPlatformAdmin rides along with this refresh: fresh logins carry it in
     // the login payload, but sessions persisted before the field existed only
     // learn it here — without the merge, the platform-admin nav stays hidden
@@ -1987,6 +2476,10 @@ export async function fetchAndApplyPreferences(): Promise<void> {
     // the field existed still pick up their grants without a re-login.
     if (Array.isArray(data.permissions)) {
       useAuthStore.getState().updateUser({ permissions: data.permissions });
+    } else if (!Array.isArray(useAuthStore.getState().user?.permissions)) {
+      // The nav keeps every permission-gated item hidden in this state (#9927);
+      // make that diagnosable instead of a silently empty sidebar.
+      console.warn('[fetchAndApplyPreferences] GET /users/me returned no permissions list; gated navigation stays hidden');
     }
     // #4018: same rationale — the password-login path stores `data.user` from
     // /auth/login, which carries no hasPassword, and sessions persisted before
@@ -1998,6 +2491,11 @@ export async function fetchAndApplyPreferences(): Promise<void> {
     }
     if (typeof data.canManagePartnerWide === 'boolean') {
       useAuthStore.getState().updateUser({ canManagePartnerWide: data.canManagePartnerWide });
+    }
+    // #10650: same rationale as hasPassword — /auth/login's `user` carries no
+    // factor detail, so this refresh is what makes the field real.
+    if (typeof data.totpEnrolled === 'boolean') {
+      useAuthStore.getState().updateUser({ totpEnrolled: data.totpEnrolled });
     }
     if (data.preferences) {
       useAuthStore.getState().updateUser({ preferences: data.preferences });
@@ -2037,9 +2535,17 @@ export async function apiForgotPassword(email: string): Promise<{
   }
 }
 
+// The code the API puts on its one body for a reset link it will not honour
+// (unknown, used, expired, superseded or not issued by it). The body is kept
+// identical across those cases on purpose, so the page can only learn "this
+// link is dead". Keyed on the code, not the English wording.
+const RESET_LINK_INVALID_CODE = 'reset_link_invalid';
+
 export async function apiResetPassword(token: string, password: string): Promise<{
   success: boolean;
   error?: string;
+  /** The link itself was refused: the user needs a new one, not a new password. */
+  linkInvalid?: boolean;
 }> {
   try {
     const response = await fetch(buildApiUrl('/auth/reset-password'), {
@@ -2053,7 +2559,14 @@ export async function apiResetPassword(token: string, password: string): Promise
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      return { success: false, error: extractApiError(data, 'Failed to reset password') };
+      const error = extractApiError(data, 'Failed to reset password');
+      return {
+        success: false,
+        error,
+        linkInvalid: response.status === 400
+          && typeof data === 'object' && data !== null
+          && (data as { code?: unknown }).code === RESET_LINK_INVALID_CODE,
+      };
     }
 
     return { success: true };
@@ -2062,7 +2575,7 @@ export async function apiResetPassword(token: string, password: string): Promise
   }
 }
 
-export async function apiVerifyEmail(token: string): Promise<{
+export async function apiVerifyEmail(token: string, password?: string): Promise<{
   success: boolean;
   error?: 'invalid' | 'expired' | 'consumed' | string;
   partnerId?: string;
@@ -2076,26 +2589,29 @@ export async function apiVerifyEmail(token: string): Promise<{
   // holder to sign in.
   user?: User;
   tokens?: Tokens;
-  status?: 'sign_in';
+  status?: 'sign_in' | 'password_required';
+  signupIntent?: SignupIntent;
   redirectUrl?: string;
 }> {
   try {
+    await ensureAuthBindingForIssuerPost();
     const response = await fetchAuthIssuerWithBindingRetry(buildApiUrl('/auth/verify-email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ token })
+      body: JSON.stringify({ token, password })
     });
 
     const data = await response.json();
     if (!response.ok) {
-      return { success: false, error: data.error };
+      return { success: false, error: data.error, ...(data.status === 'password_required' ? { status: 'password_required' as const } : {}) };
     }
 
     // Registration-completion path bounced to sign-in (address already taken).
     // 200 body but `verified: false` — surface the status, not success.
     if (data.verified === false && data.status === 'sign_in') {
-      return { success: false, error: 'already_registered', status: 'sign_in' };
+      const selected = signupIntentSchema.safeParse(data.signupIntent);
+      return { success: false, error: 'already_registered', status: 'sign_in', ...(selected.success ? { signupIntent: selected.data } : {}) };
     }
 
     return {
@@ -2382,6 +2898,7 @@ export async function apiAcceptInvite(token: string, password: string): Promise<
   error?: string;
 }> {
   try {
+    await ensureAuthBindingForIssuerPost();
     const response = await fetchAuthIssuerWithBindingRetry(buildApiUrl('/auth/accept-invite'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -1,8 +1,10 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, eq } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+import { and, eq, getTableColumns } from 'drizzle-orm';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+// Type only: the registry itself is imported dynamically below.
+import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { dbWriteExpectingRows } from '../../db/dbWriteExpectingRows';
 import { commandCasPriorStatusTags } from '../../services/commandCasDiagnostics';
 import { deviceCommands } from '../../db/schema';
@@ -10,6 +12,7 @@ import type { AgentAuthContext } from '../../middleware/agentAuth';
 import { writeAuditEvent } from '../../services/auditEvents';
 import {
   commandResultSchema,
+  MAX_AGENT_COMMAND_ID_LENGTH,
   securityCommandTypes,
   filesystemAnalysisCommandType,
   sensitiveDataCommandTypes,
@@ -23,9 +26,11 @@ import {
   handleCisCommandResult,
 } from './helpers';
 import { captureException } from '../../services/sentry';
+import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { markCommandResultProcessingFailed } from '../../services/commandResultProcessingFailure';
 import { processCollectedAuditPolicyCommandResult } from '../../services/auditBaselineService';
 import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -35,8 +40,8 @@ import { applyVaultSyncCommandResult } from '../../services/vaultSyncPersistence
 import { processBackupVerificationResult } from '../backup/verificationService';
 import { updateRestoreJobByCommandId } from '../../services/restoreResultPersistence';
 import { detectResultValidationFamily, validateCriticalCommandResult, DR_COMMAND_TYPES } from '../../services/agentCommandResultValidation';
-import { redactSecretsFromOutput, redactAgentResultErrorFields } from '../../services/secretRedaction';
-import { isRawStdoutArtifactCommand } from '../../services/commandAudit';
+import { redactAgentResultErrorFields } from '../../services/secretRedaction';
+import { buildStoredCommandResult } from '../../services/storedCommandResult';
 import {
   reconcileSoftwareInstallResult,
 } from '../../services/softwareDeploymentResult';
@@ -46,19 +51,20 @@ import {
   BACKUP_QUEUE_ACK_RESULT_STATUS,
   commandAcceptsAgentResult,
   commandAcceptsAgentResultCondition,
-  collapseAgentReportedTimeoutStatus,
 } from '../../services/commandResultAcceptance';
+import { commandIncarnationIsCurrentCondition, commandStampMatchesCaller } from '../../services/commandIncarnation';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../../services/commandTypes';
 import { tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import {
   pamAgentResultV2Schema,
-  type PamActuationResultClassification,
+  toV1PamResultClassification,
+  type PamActuationResultClassificationV1,
 } from '../../services/pamActuationResult';
 import { consumePamReconciliationRateLimit } from '../../services/pamReconciliationRateLimit';
 
 export type PamResultAcknowledgement = {
   protocolVersion: 1;
-  classification: PamActuationResultClassification;
+  classification: PamActuationResultClassificationV1;
 };
 
 export const commandsRoutes = new Hono();
@@ -89,12 +95,18 @@ export const commandsRoutes = new Hono();
  * receive — a behaviour change beyond this PR's one intentional one.
  */
 const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
+  'wake_on_lan',
+  // Vendor updates (#11065): both transports reach the same handler.
+  'oem_update_run',
+  'oem_update_release',
+  'oem_observe',
   // Disk Cleanup v2 W04. Listed here because this route has NO inline block
   // for it — the handler is registry-only precisely so both transports run
   // exactly the same code.
   'system_cleanup_run',
   'file_delete',
   'network_discovery',
+  'network_discovery_guarded',
   'hyperv_backup',
   'mssql_backup',
   'snmp_poll',
@@ -112,6 +124,22 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   // than through the inline restore branch below (which would only do the
   // first half and, if listed in both, do it twice).
   'bare_metal_rebuild',
+  // #8385: a vault configuration the helper could not apply is recorded on
+  // the vault. Registry-only, like system_cleanup_run.
+  'vault_configure',
+  // #6354 W02: caller verification. Registry-only so both transports apply
+  // the human's answer through the same leaf handler.
+  'caller_verify',
+  // #8742 W02: endpoint-message delivery state follows the notify_user result.
+  'notify_user',
+  'retract_message',
+  // #8743 W03: conversation / message state follows the chat command results.
+  'chat_open',
+  'chat_message',
+  // #9662: the incident action follows the execute_containment result.
+  // Registry-only, so both transports apply the same leaf handler.
+  'execute_containment',
+  'release_containment',
 ]);
 
 const PAM_COMMAND_TYPES = new Set(['pam_apply_v2', 'pam_cleanup_v2']);
@@ -119,35 +147,6 @@ const PAM_COMMAND_TYPES = new Set(['pam_apply_v2', 'pam_cleanup_v2']);
 function commandResultToStdout(data: z.infer<typeof commandResultSchema>): string | undefined {
   return data.stdout ??
     (data.result !== undefined ? JSON.stringify(data.result) : undefined);
-}
-
-function buildStoredCommandResult(
-  commandType: string,
-  data: z.infer<typeof commandResultSchema>,
-  stdout: string | undefined,
-) {
-  // Defense-in-depth: strip full PEM private-key blocks from agent output
-  // before it is persisted and later shown to scripts:read users. Pre-update
-  // agents don't redact server-side-visible output, so we redact here.
-  // Preserve null/undefined (don't coerce to '') to keep the stored shape stable.
-  //
-  // Exception: artifact-bearing stdout (capture_pprof base64 profiles) must be
-  // stored byte-for-byte -- the redaction patterns statistically fire inside
-  // megabytes of random base64 and would silently corrupt the artifact (#2401).
-  const skipStdoutRedaction = isRawStdoutArtifactCommand(commandType);
-  return {
-    // See collapseAgentReportedTimeoutStatus: an agent-reported 'timeout'
-    // must never be stored verbatim — that literal string doubles as the
-    // server's own reopen marker.
-    status: collapseAgentReportedTimeoutStatus(data.status),
-    exitCode: data.exitCode,
-    stdout: stdout != null && !skipStdoutRedaction ? redactSecretsFromOutput(stdout) : stdout,
-    stderr: data.stderr != null ? redactSecretsFromOutput(data.stderr) : data.stderr,
-    durationMs: data.durationMs,
-    error: data.error != null
-      ? redactSecretsFromOutput(data.error)
-      : data.status === 'timeout' ? 'Agent reported a timeout' : data.error,
-  };
 }
 
 function normalizeCriticalResultIfNeeded(
@@ -210,7 +209,7 @@ function normalizeCriticalResultIfNeeded(
 
 const commandResultParamSchema = z.object({
   id: z.string().min(1),
-  commandId: z.string().min(1),
+  commandId: z.string().min(1).max(MAX_AGENT_COMMAND_ID_LENGTH),
 });
 
 commandsRoutes.get('/:id/commands', async (c) => {
@@ -236,7 +235,7 @@ commandsRoutes.get('/:id/commands', async (c) => {
   const deliverableCommands = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
       const commands = await claimPendingCommandsForDevice(
-        agent.deviceId,
+        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
         10,
         agent.role,
         // #2774 / #3986 — drain narrowing (tenant offboarding OR device
@@ -251,6 +250,23 @@ commandsRoutes.get('/:id/commands', async (c) => {
 
   return c.json({ commands: deliverableCommands });
 });
+
+// Results for ids with no device_commands row (non-UUID: WebSocket-direct
+// commands such as Network Proxy `http-req-…`, which older agents also POST
+// here once per proxied request, #11464) are answered from the id alone,
+// BEFORE the body validator, so a no-op never pays for parsing a result body
+// of up to the route's size limit. A draining agent is refused for them (it may
+// only report persisted, allowlist-checkable commands; #2774 / #3986). No
+// database access happens on this path, which agentAuthMiddleware relies on
+// when it skips the request-long transaction for `http-req-…` results.
+const answerRowlessCommandResult: MiddlewareHandler = async (c, next) => {
+  const commandId = c.req.param('commandId') ?? '';
+  if (uuidRegex.test(commandId)) return next();
+  const agent = c.get('agent') as AgentAuthContext | undefined;
+  if (!agent?.deviceId) return c.json({ error: 'Agent context not found' }, 401);
+  if (agent.claimTypeAllowlist) return c.json({ error: 'drain_restricted' }, 403);
+  return c.json({ success: true });
+};
 
 // #2774 / #3986 — drain narrowing for the result endpoint below. This prose
 // lives ABOVE the route declaration on purpose: the site-scope route scanner
@@ -268,6 +284,7 @@ commandsRoutes.get('/:id/commands', async (c) => {
 commandsRoutes.post(
   '/:id/commands/:commandId/result',
   zValidator('param', commandResultParamSchema),
+  answerRowlessCommandResult,
   zValidator('json', commandResultSchema),
   async (c) => {
     const { id: agentId, commandId } = c.req.valid('param');
@@ -280,16 +297,8 @@ commandsRoutes.post(
 
     const deviceId = agent.deviceId;
 
+    // Non-UUID (rowless) ids were answered by answerRowlessCommandResult.
     const drainClaimAllowlist = agent.claimTypeAllowlist;
-    if (drainClaimAllowlist && !uuidRegex.test(commandId)) {
-      return c.json({ error: 'drain_restricted' }, 403);
-    }
-
-    // Commands dispatched directly over WebSocket can use non-UUID IDs and
-    // intentionally have no device_commands row.
-    if (!uuidRegex.test(commandId)) {
-      return c.json({ success: true });
-    }
 
     // Query device_commands OUTSIDE the agentAuth transaction.
     // device_commands has no RLS; querying via the pool (auto-commit)
@@ -305,9 +314,16 @@ commandsRoutes.post(
     // device_commands ever gains an RLS policy, this read becomes a silent
     // 0-row no-op and MUST move into withSystemDbAccessContext — same caveat as
     // services/commandDispatch.ts.
+    //
+    // #8318: `incarnationCurrent` is read in the same statement — is the row
+    // stamped for the device's CURRENT install incarnation? (A SECURITY
+    // DEFINER resolver, so it answers on this contextless read.)
     const [command] = await runOutsideDbContext(() =>
       db
-        .select()
+        .select({
+          ...getTableColumns(deviceCommands),
+          incarnationCurrent: commandIncarnationIsCurrentCondition(),
+        })
         .from(deviceCommands)
         .where(
           and(
@@ -336,6 +352,28 @@ commandsRoutes.post(
     const commandTargetRole = command.targetRole === 'watchdog' ? 'watchdog' : 'agent';
     if (commandTargetRole !== agent.role) {
       return c.json({ error: 'Command role mismatch' }, 403);
+    }
+
+    // #8318 §5.2: work queued for an EARLIER install incarnation of this
+    // device. Nothing about it is recorded — not the result, not a late
+    // caller-verification receipt, not cleanup evidence, not PAM evidence —
+    // and it is acknowledged like any other result the server no longer
+    // wants, so a replaying outbox stops. The terminal CAS below carries the
+    // same check in SQL (commandAcceptsAgentResultCondition); this answers
+    // before any of the branches that bypass it. Compared with `=== false`
+    // because the column is always a boolean from the database.
+    //
+    // §6.4, the caller half: a row stamped for a LATER incarnation than the
+    // one this request authenticated under (enqueued after a reattach confirm
+    // the request predates) is refused the same way.
+    if (
+      command.incarnationCurrent === false
+      || !commandStampMatchesCaller(command.deviceIncarnation, agent.installIncarnation)
+    ) {
+      if (PAM_COMMAND_TYPES.has(command.type)) {
+        return c.json<PamResultAcknowledgement>({ protocolVersion: 1, classification: 'stale' });
+      }
+      return c.json({ success: true });
     }
 
     // Supplemental PAM evidence for every terminal command state, including a
@@ -373,7 +411,7 @@ commandsRoutes.post(
       }
       return c.json<PamResultAcknowledgement>({
         protocolVersion: 1,
-        classification: outcome.classification,
+        classification: toV1PamResultClassification(outcome.classification),
       });
     }
     if (isTerminalPamCommand) {
@@ -385,6 +423,33 @@ commandsRoutes.post(
     // reaper) remains acceptable for non-PAM commands. Every other terminal
     // result preserves the historical short circuit.
     const acceptsResult = commandAcceptsAgentResult(command.status, command.result, command.type);
+
+    // Caller verification (#6354 W02): "This is not me" must survive a
+    // command that is already terminal. The row was authorized above (this
+    // device, agent role); the receipt is merged into it without reopening
+    // it, and the decision runs in the same savepoint — a failure rolls both
+    // back and the agent's retry re-applies it.
+    if (!acceptsResult && command.type === 'caller_verify') {
+      const late = await import('../../services/callerVerification/workstationResult');
+      const lateStdout = commandResultToStdout(data);
+      if (late.isCallerNotMe(lateStdout, data.result)) {
+        await withDbTransaction(async () => {
+          const recorded = await late.persistCallerNotMeReceipt({
+            commandId, deviceId: command.deviceId, stdout: lateStdout, result: data.result,
+          });
+          if (!recorded) {
+            console.warn(`[agents] late caller rejection for command ${commandId} could not be recorded; ignored`);
+          } else {
+            await late.handleCallerVerifyResult({
+              agentId: agent.agentId ?? agentId, command, commandId, result: data,
+              resolvedDeviceId: command.deviceId, stdout: lateStdout,
+            });
+          }
+        });
+      }
+      return c.json({ success: true });
+    }
+
     if (!acceptsResult && command.type !== 'file_delete' && command.type !== 'system_cleanup_run') {
       return c.json({ success: true });
     }
@@ -475,7 +540,7 @@ commandsRoutes.post(
     // the terminal pre-read above usually short-circuits first — which is
     // itself a useful signal.
     const terminalCompletedAt = new Date();
-    const storedCommandResult = buildStoredCommandResult(command.type, normalizedData, stdout);
+    const storedCommandResult = buildStoredCommandResult(command.type, normalizedData, stdout, command.payload);
     const commandPayload =
       command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
         ? command.payload as Record<string, unknown>
@@ -485,6 +550,8 @@ commandsRoutes.post(
         ? commandPayload.drExecutionId
         : null;
     let pamAcknowledgement: PamResultAcknowledgement | undefined;
+    // #12502: queue work a handler owes once the request transaction commits.
+    let afterCommit: CommandResultAfterCommit | undefined;
 
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
     try {
@@ -516,7 +583,7 @@ commandsRoutes.post(
                 eq(deviceCommands.id, commandId),
                 eq(deviceCommands.deviceId, deviceId),
                 eq(deviceCommands.targetRole, agent.role),
-                commandAcceptsAgentResultCondition()
+                commandAcceptsAgentResultCondition(agent)
               )) as any;
 
             updated = typeof query.returning === 'function'
@@ -600,6 +667,7 @@ commandsRoutes.post(
             status: normalizedData.status,
             stdout,
             error: normalizedData.error,
+            errorCode: normalizedData.errorCode,
           });
         }
 
@@ -670,13 +738,14 @@ commandsRoutes.post(
               resolvedDeviceId: command.deviceId,
               stdout,
             });
+            if (outcome && outcome.kind === 'afterCommit') afterCommit = outcome;
             if (PAM_COMMAND_TYPES.has(command.type)) {
               if (!outcome || outcome.kind !== 'pam') {
                 throw new Error(`PAM result handler returned no acknowledgement for ${command.type}`);
               }
               pamAcknowledgement = {
                 protocolVersion: 1,
-                classification: outcome.classification,
+                classification: toV1PamResultClassification(outcome.classification),
               };
             }
           }
@@ -703,6 +772,7 @@ commandsRoutes.post(
           commandId,
           deviceId,
           targetRole: agent.role,
+          caller: agent,
           storedResult: storedCommandResult,
         });
       } catch (markErr) {
@@ -722,6 +792,31 @@ commandsRoutes.post(
       return c.json({ success: true });
     }
     if (finalized === 'queue_ack') return c.json({ success: true });
+
+    // #12502: registered only now that the savepoint returned 'recorded' (a work item registered inside a
+    // savepoint that rolls back would still run when the request commits). It starts after the request
+    // transaction commits, so a lock the handler took is released before its queue I/O, and it is dropped if
+    // the request rolls back. The agent's answer does not wait for it; a failure is recorded on the job.
+    if (afterCommit) runAfterDbContextCommit(afterCommit.label, afterCommit.run);
+
+    // #4757 W06: terminalise the restore-point ledger only after the CAS won
+    // (a losing duplicate returned 'stale' above), outside the savepoint so a
+    // ledger failure can never roll the result back, and before the
+    // 'rejected' return (the command still went terminal). The ingest escapes
+    // this request's org-scoped transaction into its own system context, so
+    // the ledger write commits independently of the request's final commit.
+    // Skipped entirely when the agent sent no restorePoint. Never fails the
+    // result.
+    if (data.restorePoint !== undefined) {
+      try {
+        await ingestRestorePointOutcome(data.restorePoint, {
+          orgId: agent.orgId, deviceId, deviceCommandId: commandId,
+        });
+      } catch (err) {
+        console.error(`[agents] restore-point ledger ingest failed for ${commandId}; result unaffected:`, err);
+        captureException(err, undefined, { restore_point_ingest: 'call_site' });
+      }
+    }
 
     // The guarded command transition is the authority, so the automation
     // ledger follows it only once it (and its persistence) succeeded. Before
@@ -756,7 +851,10 @@ commandsRoutes.post(
             )
           )
         );
-        if (!collectResult.command) {
+        if (!collectResult.command && isTenantInactiveRefusal(collectResult)) {
+          // Expected while the device's organization or partner is not active.
+          console.debug(`[agents] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+        } else if (!collectResult.command) {
           const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
           console.error(`[agents] ${errMsg}`);
           captureException(new Error(errMsg));

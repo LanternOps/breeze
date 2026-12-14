@@ -70,8 +70,30 @@ vi.mock('../aiAgents/effectivePolicy', () => ({
   resolveEffectiveAgent: policyState.resolveEffectiveAgent,
 }));
 
+// Wisp W02: the pinned grant ceiling. The REAL assertWithinCeiling runs; only
+// the live resolve is stubbed (spied so call shape can be asserted).
+const grantState = vi.hoisted(() => ({ resolveGrantCeiling: vi.fn(), assertWithinCeiling: vi.fn(), assertToolCallWithinCeiling: vi.fn() }));
+vi.mock('../wisp/grantAuthority', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../wisp/grantAuthority')>();
+  grantState.assertWithinCeiling.mockImplementation(actual.assertWithinCeiling);
+  grantState.assertToolCallWithinCeiling.mockImplementation(actual.assertToolCallWithinCeiling);
+  return { ...actual, resolveGrantCeiling: grantState.resolveGrantCeiling, assertWithinCeiling: grantState.assertWithinCeiling, assertToolCallWithinCeiling: grantState.assertToolCallWithinCeiling };
+});
+
+// #10428 W06: the standing-instruction release check (rules pinned in
+// wisp/standingInstructionRelease.test.ts). Default: nothing denies.
+const standingState = vi.hoisted(() => ({ check: vi.fn(async (..._args: unknown[]): Promise<unknown> => null) }));
+vi.mock('../wisp/standingInstructionRelease', () => ({
+  checkStandingInstructionsForRelease: (...args: unknown[]) => standingState.check(...args),
+}));
+
+// #4176 W04: the ticket_work admission re-check before a card releases.
+const ticketWorkState = vi.hoisted(() => ({ resolveTicketWorkAdmission: vi.fn() }));
+vi.mock('../aiAgents/ticketWorkAdmission', () => ({ resolveTicketWorkAdmission: ticketWorkState.resolveTicketWorkAdmission }));
+
 import { AI_AGENT_LIMIT_DEFAULTS, type AiAgentPolicy } from '@breeze/shared';
 import type { ActionIntent } from '../../db/schema/actionIntents';
+import { TicketServiceError } from '../ticketService';
 import { checkAgentReleaseAuthority } from './agentReleaseAuthority';
 // Real (unmocked) module — checkAgentReleaseAuthority now imports it for
 // real (Wave-5A review fix, #3827), driven through the `../../db` mock's
@@ -761,5 +783,186 @@ describe('checkAgentReleaseAuthority', () => {
 
       expect(result).toMatchObject({ ok: false, errorCode: 'agent_policy_denied' });
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Wisp W02 — the pinned delegation ceiling (Wisp design §4.3)
+  // -------------------------------------------------------------------------
+  describe('grant-bearing runs', () => {
+    const grantRun = () => ({ ...runRow(), grantId: 'g1', grantRevisionId: 'r1' });
+    const ceiling = (o: Record<string, unknown> = {}) => ({
+      grantId: 'g1', revisionId: 'r1', partnerId: 'partner-1', grantorUserId: 'u1', scopeOrgId: null, partnerWide: true,
+      orgIds: new Set(['org-1']), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
+      deniedTools: new Set(['manage_ai_agents']), orgTerms: new Map(), status: 'active', ...o,
+    });
+
+    it('#10428 W06 Review Focus 3 (Tier 3): an instruction confirmed after the intent was raised refuses at release (terminal)', async () => {
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling());
+      const details = { instructionId: 'i-1', text: "don't reboot PC-01", reason: 'Refused: this now conflicts with a standing instruction. Ask the user to lift it, or act from the device page.' };
+      standingState.check.mockResolvedValueOnce({ errorCode: 'standing_instruction_denied', details });
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toEqual({
+        ok: false, errorCode: 'standing_instruction_denied', details: { ...details, grantId: 'g1', grantRevisionId: 'r1' },
+      });
+      expect(standingState.check).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String) }), expect.objectContaining({ grantId: 'g1' }));
+    });
+
+    it('#10428 W06: a standing check that cannot run is grant_ceiling_unavailable (pausable, captured)', async () => {
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling());
+      standingState.check.mockRejectedValueOnce(new Error('db down'));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({
+        ok: false, errorCode: 'grant_ceiling_unavailable', details: { grantId: 'g1', code: 'unavailable' },
+      });
+    });
+
+    it('#10428 W06: a run with no grant never runs the standing check, and a ceiling violation wins over it', async () => {
+      seedHappyRows();
+      await checkAgentReleaseAuthority(intentFixture());
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling({ orgIds: new Set(['another-org']) }));
+      await checkAgentReleaseAuthority(intentFixture());
+      expect(standingState.check).not.toHaveBeenCalled();
+    });
+
+    it('a run with no grant never calls resolveGrantCeiling', async () => {
+      seedHappyRows();
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toEqual({ ok: true });
+      expect(grantState.resolveGrantCeiling).not.toHaveBeenCalled();
+    });
+
+    it('grant_inactive when the grant is PAUSED (pausable)', async () => {
+      const { GrantInactiveError } = await import('../wisp/grantAuthority');
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockRejectedValue(new GrantInactiveError('g1', 'paused'));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toEqual({
+        ok: false, errorCode: 'grant_inactive', details: { grantId: 'g1', grantRevisionId: 'r1', code: 'inactive' },
+      });
+    });
+
+    it('grant_ended (terminal) when the grant was revoked or expired', async () => {
+      const { GrantInactiveError } = await import('../wisp/grantAuthority');
+      for (const status of ['revoked', 'expired'] as const) {
+        seedHappyRows({ run: grantRun() });
+        grantState.resolveGrantCeiling.mockRejectedValueOnce(new GrantInactiveError('g1', status));
+        await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({
+          ok: false, errorCode: 'grant_ended', details: { grantId: 'g1', status },
+        });
+      }
+    });
+
+    it('a corrupt pin is a terminal violation, never a pause', async () => {
+      const { GrantInactiveError } = await import('../wisp/grantAuthority');
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockRejectedValue(new GrantInactiveError('g1', 'active', 'malformed ceiling snapshot', 'corrupt'));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({
+        ok: false, errorCode: 'grant_ceiling_violation', details: { code: 'corrupt' },
+      });
+    });
+
+    it('an evaluator outage is grant_ceiling_unavailable (pausable), never a throw that strands the claim', async () => {
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockRejectedValue(new Error('connection terminated'));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({
+        ok: false, errorCode: 'grant_ceiling_unavailable', details: { grantId: 'g1', code: 'unavailable' },
+      });
+    });
+
+    it('grant_ceiling_violation {code:"org"} when the intent org left the live ceiling', async () => {
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling({ orgIds: new Set(['another-org']) }));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toEqual({
+        ok: false, errorCode: 'grant_ceiling_violation', details: { grantId: 'g1', grantRevisionId: 'r1', code: 'org' },
+      });
+    });
+
+    it('grant_ceiling_violation {code:"permission"} when the grantor no longer holds the tool\'s permission', async () => {
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling({ permissionKeys: new Set(['devices:read']) }));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({
+        ok: false, errorCode: 'grant_ceiling_violation', details: { code: 'permission' },
+      });
+    });
+
+    it('checks tool = intent.actionName, permission from TOOL_PERMISSIONS, orgId = intent.orgId, siteId = the resolved target device site', async () => {
+      seedHappyRows({ run: grantRun(), deviceSiteId: 'site-a' });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling());
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toEqual({ ok: true });
+      expect(grantState.resolveGrantCeiling).toHaveBeenCalledWith('g1', 'r1');
+      expect(grantState.assertToolCallWithinCeiling).toHaveBeenCalledWith(
+        expect.objectContaining({ grantId: 'g1' }),
+        { toolName: 'manage_services', orgId: 'org-1', siteId: 'site-a' },
+        expect.arrayContaining([expect.objectContaining({ resource: 'devices' })]),
+      );
+    });
+
+    it('an action with no resolvable human permission is a terminal violation (fail closed)', async () => {
+      seedHappyRows({ run: grantRun() });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling());
+      await expect(checkAgentReleaseAuthority(intentFixture({ actionName: 'no_such_tool_mapping' } as Partial<ActionIntent>)))
+        .resolves.toMatchObject({ ok: false, errorCode: 'grant_ceiling_violation', details: { code: 'permission' } });
+    });
+
+    it('the grant check runs BEFORE the policy candidates loop (a ceiling violation wins over a snapshot deny)', async () => {
+      // The snapshot allowlist is empty, so the candidates loop alone would say agent_policy_denied.
+      seedHappyRows({ run: { ...runRow(effectivePolicy({ toolAllowlist: [] })), grantId: 'g1', grantRevisionId: 'r1' } });
+      grantState.resolveGrantCeiling.mockResolvedValue(ceiling({ orgIds: new Set(['another-org']) }));
+      await expect(checkAgentReleaseAuthority(intentFixture())).resolves.toMatchObject({ errorCode: 'grant_ceiling_violation' });
+    });
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// AI-run helpdesk loop W04 (#4176) — a ticket_work card re-checks the
+// ticket's admission (W03) before it releases.
+// ---------------------------------------------------------------------------
+describe('ticket_work admission re-check (#4176 W04)', () => {
+  const helpdeskAgent = { id: 'agent-1', orgId: 'org-1', partnerId: null, name: 'Helpdesk', kind: 'helpdesk' };
+  const ticketWorkRun = (over: Record<string, unknown> = {}) => ({
+    ...runRow(), profile: 'ticket_work', ticketId: 'ticket-1', deviceId: 'dev-1', modeAtStart: 'shadow', ...over,
+  });
+  const seed = (over: Record<string, unknown> = {}) => seedHappyRows({ run: ticketWorkRun(over), agent: helpdeskAgent });
+
+  beforeEach(() => {
+    ticketWorkState.resolveTicketWorkAdmission.mockReset();
+    ticketWorkState.resolveTicketWorkAdmission.mockResolvedValue({ admit: true, ground: 'technician_attestation', deviceId: 'dev-1' });
+  });
+
+  it('refuses a ticket_work card when the stage was turned off', async () => {
+    seed();
+    ticketWorkState.resolveTicketWorkAdmission.mockResolvedValue({ admit: false, reason: 'stage_disabled' });
+    expect(await checkAgentReleaseAuthority(intentFixture())).toMatchObject({
+      ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: 'stage_disabled' },
+    });
+  });
+
+  it('refuses when admission now resolves to another device', async () => {
+    seed();
+    ticketWorkState.resolveTicketWorkAdmission.mockResolvedValue({ admit: true, ground: 'technician_attestation', deviceId: 'dev-2' });
+    expect(await checkAgentReleaseAuthority(intentFixture())).toMatchObject({
+      ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: 'device_changed' },
+    });
+  });
+
+  it('a deleted ticket is ticket_not_found', async () => {
+    seed();
+    ticketWorkState.resolveTicketWorkAdmission.mockRejectedValue(new TicketServiceError('Ticket not found', 404));
+    expect(await checkAgentReleaseAuthority(intentFixture())).toMatchObject({
+      ok: false, errorCode: 'ticket_work_admission_lost', details: { reason: 'ticket_not_found' },
+    });
+  });
+
+  it('calls the re-check with the run id; an admitted card on its device passes it', async () => {
+    seed();
+    const result = await checkAgentReleaseAuthority(intentFixture());
+    expect(ticketWorkState.resolveTicketWorkAdmission).toHaveBeenCalledWith({ orgId: 'org-1', ticketId: 'ticket-1', runId: 'run-1' });
+    expect(result).not.toMatchObject({ errorCode: 'ticket_work_admission_lost' });
+  });
+
+  it('never re-checks for another profile', async () => {
+    seedHappyRows({ run: { ...runRow(), profile: 'device_troubleshooting', ticketId: null } });
+    await checkAgentReleaseAuthority(intentFixture());
+    expect(ticketWorkState.resolveTicketWorkAdmission).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,167 @@
+import type { FilterConditionGroup } from './filters';
+import type { DeviceListSortKey } from '../constants/deviceListColumns';
+
+export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
+export type DeviceRowClass = Exclude<DeviceListClass, 'all'>;
+export type DeviceListSortDir = 'asc' | 'desc';
+export const DEVICE_LIST_PAGE_SIZES = [10, 25, 50, 100, 200] as const;
+export type DeviceListPageSize = (typeof DEVICE_LIST_PAGE_SIZES)[number];
+
+/** A request for a registered projection (`software`). */
+export interface DeviceListProjectionRequest {
+  name: string;
+  args?: unknown;
+}
+
+/**
+ * Args of the `software` projection. `vendor` absent matches any vendor; an
+ * empty string matches only installations that report no vendor. Name and
+ * vendor compare case-insensitively.
+ */
+export interface DeviceListSoftwareProjectionArgs {
+  name: string;
+  vendor?: string;
+}
+
+/** `projections.software` of a row: one application on one device. */
+export interface DeviceListSoftwareProjection {
+  /** At least one installation matches the name (and vendor). */
+  installed: boolean;
+  /** Distinct reported versions, highest first; installations with no version add none. */
+  versions: string[];
+  /** The latest inventory report of a matching installation (ISO 8601, UTC). */
+  lastSeen: string | null;
+}
+
+/** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
+export interface DeviceListPatchProjectionArgs {
+  ringId?: string;
+}
+
+/** `projections.patch` of a row: the device's outstanding patches (`device_patches.status = 'pending'`). `approved + awaitingApproval + failed = pending`. */
+export interface DeviceListPatchProjection {
+  /** Outstanding patch rows. */
+  pending: number;
+  /** Outstanding, latest install attempt not failed, approved. */
+  approved: number;
+  /** Outstanding, latest install attempt not failed, not approved. */
+  awaitingApproval: number;
+  /** Outstanding and the latest install attempt failed. */
+  failed: number;
+  /** Outstanding with effective severity critical. */
+  critical: number;
+  /** Outstanding with effective severity important. */
+  important: number;
+  /** Outstanding with source microsoft, apple or linux. */
+  os: number;
+  /** Outstanding with source third_party or custom. */
+  thirdParty: number;
+  /** Distinct container (repository, tag) with any replica behind. */
+  staleImages: number;
+  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
+  compliant: boolean;
+  /** Latest patch install (ISO 8601, UTC). */
+  lastInstalledAt: string | null;
+  /** Latest patch scan (ISO 8601, UTC). */
+  lastScannedAt: string | null;
+  /** The later of lastInstalledAt and lastScannedAt (ISO 8601, UTC). */
+  lastActivity: string | null;
+}
+
+export interface DeviceListQuery {
+  scope: { orgIds?: string[]; siteIds?: string[]; groupIds?: string[] };
+  class: DeviceListClass; // W1a accepts 'agent' only; W3a1 adds the rest
+  filter?: FilterConditionGroup;
+  search?: string; // trimmed, 2..100 chars
+  sort?: { key: DeviceListSortKey; dir: DeviceListSortDir }; // absent = natural order
+  page: number; // 1-based
+  pageSize: DeviceListPageSize;
+  include?: DeviceListProjectionRequest[]; // <= 3
+  includeDecommissioned?: boolean;
+  includeTotal?: boolean; // default true
+  fields?: Array<'disks' | 'warranty'>; // optional heavy fields
+}
+
+export interface DeviceSummary {
+  rowId: string; // `${class}:${id}`
+  id: string;
+  class: DeviceRowClass;
+  orgId: string;
+  orgName: string;
+  siteId: string | null;
+  siteName: string | null;
+  agentId: string | null;
+  hostname: string;
+  displayName: string | null;
+  status: string;
+  os: string | null;
+  osVersion: string | null;
+  osBuild: string | null;
+  architecture: string | null;
+  deviceRole: string | null;
+  isHeadless: boolean | null;
+  pendingReboot: boolean | null;
+  cpuPercent: number | null; // latest sample; null when none
+  ramPercent: number | null;
+  batteryStatus: unknown | null;
+  cpuModel: string | null;
+  cpuCores: number | null;
+  ramTotalMb: number | null;
+  diskTotalGb: number | null;
+  serialNumber: string | null;
+  productSku: string | null;
+  hardwareModel: string | null;
+  lastSeenAt: string | null;
+  enrolledAt: string | null;
+  agentVersion: string | null;
+  watchdogVersion: string | null;
+  helperVersion: string | null;
+  agentServerUrl: string | null;
+  wanIp: string | null;
+  lanIp: string | null;
+  tags: string[];
+  lastUser: string | null;
+  uptimeSeconds: number | null;
+  desktopAccess: unknown | null;
+  activeVpns: unknown | null;
+  reliabilityScore: number | null;
+  hardwareHealth: string | null;
+  linkGroupId: string | null;
+  linkGroupRole: string | null;
+  /** Only with `fields: ['disks']`. */
+  disks?: Array<{
+    id: string;
+    mountPoint: string;
+    isOsVolume: boolean | null;
+    totalGb: number;
+    usedGb: number;
+    freeGb: number;
+    usedPercent: number;
+  }>;
+  /** Only with `fields: ['warranty']`. */
+  warrantyEndDate?: string | null;
+  warrantyStatus?: string | null;
+  /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
+  assetType?: string;
+  /** Network and manual rows only: what the scan or the person recorded. */
+  manufacturer?: string | null;
+  model?: string | null;
+  /** Network rows only. */
+  macAddress?: string | null;
+  /** Network rows only: how the row was created (scan, unifi, manual). */
+  source?: string | null;
+  /** Network rows only: the identity of a website or service asset. */
+  url?: string | null;
+  /** Manual rows only. */
+  assetTag?: string | null;
+  location?: string | null;
+  projections?: Record<string, unknown>;
+}
+
+export interface DeviceListPage {
+  data: DeviceSummary[];
+  pagination: { page: number; pageSize: DeviceListPageSize; total: number | null };
+  classCounts?: Record<DeviceRowClass, number>; // W3a1
+  appliedSort: { key: DeviceListSortKey; dir: DeviceListSortDir } | null;
+  evaluatedAt: string;
+}

@@ -92,6 +92,13 @@ const { enqueueOrgMergeMock, getJobMock } = vi.hoisted(() => ({
   enqueueOrgMergeMock: vi.fn(),
   getJobMock: vi.fn(),
 }));
+const { createRequestMock } = vi.hoisted(() => ({
+  createRequestMock: vi.fn(async (_input: unknown) => ({ id: '77777777-7777-4777-8777-777777777777' })),
+}));
+vi.mock('../services/orgJobRequests', () => ({
+  createOrgJobRequest: createRequestMock,
+}));
+
 vi.mock('../jobs/orgMerge', () => ({
   enqueueOrgMerge: enqueueOrgMergeMock,
   getOrgMergeQueue: vi.fn(() => ({ getJob: getJobMock })),
@@ -375,6 +382,7 @@ describe('org merge routes', () => {
         loserOrgId: LOSER_ID,
         survivorOrgId: SURVIVOR_ID,
         partnerId: PARTNER_ID,
+        requestId: '77777777-7777-4777-8777-777777777777',
         performedBy: 'user-1',
         performedByEmail: 'tech@example.com',
       });
@@ -388,6 +396,34 @@ describe('org merge routes', () => {
           resourceId: LOSER_ID,
         }),
       );
+    });
+
+    it('records the merge request (pair, partner, requester, typed name) before enqueueing, and the job names it', async () => {
+      const res = await postJson(buildApp(), `/orgs/organizations/${LOSER_ID}/merge`, {
+        survivorId: SURVIVOR_ID,
+        confirmName: 'Acme Loser',
+      });
+      expect(res.status).toBe(202);
+      expect(createRequestMock).toHaveBeenCalledWith({
+        kind: 'org_merge',
+        subjectOrgId: LOSER_ID,
+        survivorOrgId: SURVIVOR_ID,
+        subjectPartnerId: PARTNER_ID,
+        requestedBy: 'user-1',
+        basis: 'org_merge',
+        confirmation: 'Acme Loser',
+      });
+      expect(enqueueOrgMergeMock).toHaveBeenCalledWith(expect.objectContaining({
+        requestId: '77777777-7777-4777-8777-777777777777',
+      }));
+      expect(createRequestMock.mock.invocationCallOrder[0]!).toBeLessThan(enqueueOrgMergeMock.mock.invocationCallOrder[0]!);
+    });
+
+    it('writes no merge request when a check refuses', async () => {
+      await postJson(buildApp(), `/orgs/organizations/${LOSER_ID}/merge`, { survivorId: SURVIVOR_ID, confirmName: 'Wrong Name' });
+      previewOrgMergeMock.mockResolvedValue({ ...PREVIEW_RESULT, verdict: 'too-large' });
+      await postJson(buildApp(), `/orgs/organizations/${LOSER_ID}/merge`, { survivorId: SURVIVOR_ID, confirmName: 'Acme Loser' });
+      expect(createRequestMock).not.toHaveBeenCalled();
     });
 
     it('400s on a confirmName mismatch and never enqueues', async () => {
@@ -419,6 +455,20 @@ describe('org merge routes', () => {
         confirmName: 'Acme Loser',
       });
       expect(res.status).toBe(422);
+      expect(enqueueOrgMergeMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an unresolved isolation with 409 and never enqueues', async () => {
+      previewOrgMergeMock.mockResolvedValueOnce({
+        ...PREVIEW_RESULT, verdict: 'blocked',
+        blockers: ['Release network isolation first. Payment collection is still in flight.', 'Merge lineage depth exceeded.'],
+        blockerCodes: ['isolation_unresolved'],
+      });
+      const res = await postJson(buildApp(), `/orgs/organizations/${LOSER_ID}/merge`, {
+        survivorId: SURVIVOR_ID, confirmName: 'Acme Loser',
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'isolation_unresolved', message: 'Release network isolation first. Payment collection is still in flight. Merge lineage depth exceeded.' });
       expect(enqueueOrgMergeMock).not.toHaveBeenCalled();
     });
 

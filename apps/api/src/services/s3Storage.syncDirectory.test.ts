@@ -68,6 +68,7 @@ vi.mock('@aws-sdk/client-s3', () => {
   return {
     S3Client: class S3Client {
       send = s3SendMock;
+      middlewareStack = { addRelativeTo: () => undefined };
     },
     PutObjectCommand: cmd('put'),
     GetObjectCommand: cmd('get'),
@@ -135,6 +136,31 @@ describe('syncDirectory: a failed upload never leaves the stale object servable 
     await expect(s3.getPresignedUrl('agent/breeze-watchdog-linux-amd64')).resolves.toContain(
       'agent/breeze-watchdog-linux-amd64',
     );
+  });
+
+  it('evictOnFailure:false keeps the existing object servable when its re-upload fails (#12843 kept copies)', async () => {
+    // A kept release copy is written once per version; a restart that hits an
+    // S3 blip must not destroy the only copy that serves pinned installs.
+    const key = 'agent/versions/0.129.0/breeze-agent-linux-amd64';
+    bucket.set(key, { body: OLD_AGENT, sha256: sha256(OLD_AGENT) });
+    failPutFor.set(key, Infinity);
+    const s3 = await import('./s3Storage');
+
+    const result = await s3.syncDirectory(dir, 'agent/versions/0.129.0', { retryDelayMs: 0, evictOnFailure: false });
+
+    expect(result.failedKeys).toEqual([key]);
+    expect(bucket.get(key)?.body.equals(OLD_AGENT)).toBe(true);
+    await expect(s3.getPresignedUrl(key)).resolves.toContain(key);
+    expect(result.errors[0]).toContain('existing object kept');
+  });
+
+  it('reports a directory that cannot be read as a failed sync, not an empty one', async () => {
+    const s3 = await import('./s3Storage');
+
+    const result = await s3.syncDirectory(join(dir, 'missing'), 'agent', { retryDelayMs: 0 });
+
+    expect(result.readFailed).toBe(true);
+    expect(result.uploaded + result.skipped).toBe(0);
   });
 
   it('still refuses to serve the stale object when the compensating delete also fails', async () => {

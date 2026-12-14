@@ -12,6 +12,8 @@ export type FieldKind = 'number' | 'text' | 'select' | 'operator' | 'script' | '
 export interface KindField {
   key: string;
   labelKey: string;
+  /** Optional help text rendered under the input (`condition-field-hint-<key>`). */
+  hintKey?: string;
   kind: FieldKind;
   options?: readonly string[];
   min?: number;
@@ -58,7 +60,7 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
       kind: 'select',
       options: ['security', 'hardware', 'application', 'system'],
     },
-    { key: 'level', labelKey: 'monitoring:fields.level', kind: 'select', options: ['warning', 'error', 'critical'] },
+    { key: 'level', labelKey: 'monitoring:fields.level', kind: 'select', options: ['info', 'warning', 'error', 'critical'] },
     { key: 'sourcePattern', labelKey: 'monitoring:fields.sourcePattern', kind: 'text', optional: true },
     { key: 'messagePattern', labelKey: 'monitoring:fields.messagePattern', kind: 'text', optional: true },
     { key: 'countThreshold', labelKey: 'monitoring:fields.countThreshold', kind: 'number', min: 1 },
@@ -293,7 +295,35 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
       max: 10,
     },
   ],
+  container_image_currency: [
+    {
+      key: 'minDaysBehind',
+      labelKey: 'monitoring:monitors.fields.container_image_currency.minDaysBehind',
+      kind: 'number',
+      min: 0,
+      max: 365,
+    },
+  ],
+  disk_runway: [
+    {
+      key: 'withinDays',
+      labelKey: 'monitoring:monitors.fields.disk_runway.withinDays',
+      hintKey: 'monitoring:monitors.fields.disk_runway.withinDaysHint',
+      kind: 'number',
+      min: 1,
+      max: 365,
+    },
+  ],
 };
+
+/**
+ * Kinds whose NEW monitors start with auto-resolve On in the editor instead of
+ * Inherit. Applies only while the form's `autoResolve` is still `null`, and
+ * never to an existing monitor. The API and the AI tool keep `null` (inherit).
+ * `disk_runway`: an alert closes when the volume's projection recovers, which
+ * needs auto-resolve on, and the built-in default is off.
+ */
+export const NEW_MONITOR_AUTO_RESOLVE: Partial<Record<MonitorKind, true>> = { disk_runway: true };
 
 /**
  * Per-`checkType` default targets for the `network_check` kind (#MSA-1). When
@@ -379,5 +409,9 @@ export function defaultConditionFor(kind: MonitorKind): Record<string, unknown> 
         findings: ['sync_stale', 'sync_disabled'],
         consecutiveSnapshots: 2,
       };
+    case 'container_image_currency':
+      return { minDaysBehind: 7 };
+    case 'disk_runway':
+      return { withinDays: 30 };
   }
 }

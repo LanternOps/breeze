@@ -23,7 +23,14 @@ var allCommandTypes = []string{
 	tools.CmdRegistryKeys, tools.CmdRegistryValues, tools.CmdRegistryGet,
 	tools.CmdRegistrySet, tools.CmdRegistryDelete,
 	tools.CmdRegistryKeyCreate, tools.CmdRegistryKeyDelete,
-	tools.CmdReboot, tools.CmdShutdown, tools.CmdLock, tools.CmdRebootSafeMode, tools.CmdWakeOnLan,
+	tools.CmdReboot, tools.CmdShutdown, tools.CmdLock, tools.CmdRebootSafeMode, tools.CmdForceReboot, tools.CmdWakeOnLan,
+
+	// handlers_oem.go init()
+	tools.CmdOemUpdateRun,
+	tools.CmdOemUpdateRelease,
+	// handlers_oem_observe.go init()
+	tools.CmdOemObserve,
+
 	tools.CmdRefreshInventory,
 	tools.CmdCollectSoftware, tools.CmdSoftwareUninstall, tools.CmdSoftwareInstall, tools.CmdSoftwareUpdate,
 
@@ -85,6 +92,9 @@ var allCommandTypes = []string{
 	tools.CmdHypervDiscover, tools.CmdHypervBackup, tools.CmdHypervRestore,
 	tools.CmdHypervCheckpoint, tools.CmdHypervVMState,
 
+	// handlers_vault_forward.go init()
+	tools.CmdVaultSync, tools.CmdVaultStatus, tools.CmdVaultConfigure,
+
 	// handlers_systemstate_forward.go init()
 	tools.CmdSystemStateCollect, tools.CmdHardwareProfile,
 
@@ -93,7 +103,9 @@ var allCommandTypes = []string{
 	tools.CmdBMRRecover, tools.CmdBareMetalRebuild,
 
 	// handlers_user.go init()
-	CmdNotifyUser, CmdTrayUpdate,
+	CmdNotifyUser, CmdTrayUpdate, CmdRetractMessage,
+	// caller_verify.go (#6354 W02)
+	cmdCallerVerify,
 
 	// handlers.go — log shipping
 	tools.CmdSetLogLevel,
@@ -133,7 +145,7 @@ var allCommandTypes = []string{
 	tools.CmdSupportEnd,
 
 	// handlers_incident_response.go init()
-	tools.CmdCollectEvidence, tools.CmdExecuteContainment,
+	tools.CmdCollectEvidence, tools.CmdExecuteContainment, tools.CmdReleaseContainment,
 
 	// handlers_tunnel.go init()
 	tools.CmdTunnelOpen, tools.CmdTunnelData, tools.CmdTunnelClose,
@@ -142,6 +154,10 @@ var allCommandTypes = []string{
 	// handlers_actuate.go init() — PAM Track 5
 	tools.CmdActuateElevation,
 	tools.CmdPamApplyV2, tools.CmdPamCleanupV2,
+	tools.CmdPamReconcileV2,
+
+	// handlers_pam_notify.go init() — #8928 outcome notices
+	tools.CmdPamRequestNotify,
 
 	// handlers_encryption.go init()
 	tools.CmdEncryptionCollectKeys, tools.CmdEncryptionRotateKey,
@@ -163,6 +179,15 @@ func TestHandlerRegistryNoExtraEntries(t *testing.T) {
 	for cmdType := range handlerRegistry {
 		if !known[cmdType] {
 			t.Errorf("handlerRegistry contains unknown command type %q — add it to allCommandTypes", cmdType)
+		}
+	}
+}
+
+func TestChatCommandsAreNotRegistered(t *testing.T) {
+	h := &Heartbeat{}
+	for _, typ := range []string{"chat_open", "chat_message", "chat_close"} {
+		if _, handled := h.dispatchCommand(Command{Type: typ}); handled {
+			t.Errorf("dispatchCommand handled retired command %q", typ)
 		}
 	}
 }

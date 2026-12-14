@@ -31,6 +31,13 @@ const { evaluateCapability, partnerTrustMode, requireCapability } = vi.hoisted((
 
 // services/aiAgent.ts (reached transitively) resolves session models through
 // the registry (W03 #7601); stub its DB adapters under this partial schema mock.
+// The generic key mint routes refuse an org Breeze manages; these tests
+// target ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock('../services/aiModels/sessionModel', () => ({ chooseSessionModel: vi.fn() }));
 vi.mock('../services/aiModels/candidateLoader', () => ({ readOrgPartnerId: vi.fn() }));
 
@@ -64,12 +71,16 @@ vi.mock('../services/enrollmentKeySecurity', () => ({
 const assertTtlWithinCapMock = vi.fn(
   async (_orgId: string, _ttlMinutes: number | undefined) => null as string | null,
 );
+const clampTtlToCapMock = vi.fn(
+  async (_orgId: string, ttlMinutes: number) => ttlMinutes,
+);
 const permissionSiteScope = vi.hoisted(() => ({
   allowedSiteIds: undefined as string[] | undefined,
 }));
 vi.mock('../services/enrollmentDefaults', () => ({
   assertTtlWithinCap: (...args: [string, number | undefined]) =>
     assertTtlWithinCapMock(...args),
+  clampTtlToCap: (...args: [string, number]) => clampTtlToCapMock(...args),
 }));
 
 /**
@@ -88,6 +99,9 @@ function mockEnrollmentDefaults(opts: { maxTtlMinutes: number }) {
         : null;
     },
   );
+  clampTtlToCapMock.mockImplementation(
+    async (_orgId: string, ttlMinutes: number) => Math.min(ttlMinutes, opts.maxTtlMinutes),
+  );
 }
 
 vi.mock('../services/permissions', () => ({
@@ -97,7 +111,10 @@ vi.mock('../services/permissions', () => ({
       const parts = prop.toLowerCase().split('_');
       return { resource: parts[0], action: parts.slice(1).join('_') };
     }
-  })
+  }),
+  // GET /devices/:id lists the Connect menu's tools only for a remote:access
+  // holder (#10922). Not the subject of this suite, so the menu stays empty.
+  hasPermission: vi.fn(() => false),
 }));
 
 vi.mock('drizzle-orm', () => {
@@ -116,6 +133,7 @@ vi.mock('drizzle-orm', () => {
     and: vi.fn((...args: unknown[]) => ({ and: args })),
     gte: vi.fn((...args: unknown[]) => ({ gte: args })),
     like: vi.fn((...args: unknown[]) => ({ like: args })),
+    ilike: vi.fn((...args: unknown[]) => ({ ilike: args })),
     sql: sqlTag,
     desc: vi.fn((col: unknown) => ({ desc: col })),
     asc: vi.fn((col: unknown) => ({ asc: col })),
@@ -155,6 +173,10 @@ vi.mock('../services/dispatchDeviceCommand', () => ({
 // calls are hoisted above top-level variable initializers, so a `dbMock`
 // declared outside this factory and merely referenced inside it would throw
 // "Cannot access 'dbMock' before initialization" at import time.
+// PATCH /devices/:id requests a dynamic-group re-evaluation after commit (#8832);
+// stub the producer (covered in jobs/deviceGroupJobs.test.ts).
+vi.mock('../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluationAfterCommit: vi.fn() }));
+
 vi.mock('../db', () => {
   const dbMock: Record<string, ReturnType<typeof vi.fn>> = {
     select: vi.fn(() => ({
@@ -200,6 +222,8 @@ vi.mock('../db', () => {
     runOutsideDbContext: vi.fn((fn) => fn()),
     withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    // #8318: decommission registers the partner-wide reinstall-link clear.
+    runAfterDbContextCommit: vi.fn(),
     db: dbMock
   };
 });
@@ -215,6 +239,7 @@ vi.mock('../services/deviceUninstallDrain', () => ({
 }));
 
 vi.mock('../db/schema', async (importOriginal) => ({
+  deviceReliabilityBaselines: { id: 'id', deviceId: 'deviceId', baselineAt: 'baselineAt', createdAt: 'createdAt', clearedAt: 'clearedAt', reason: 'reason', source: 'source' },
   // services/patchSeverityOverlay.ts builds module-level SQL fragments from these at import time.
   patches: { severity: 'patches.severity', category: 'patches.category' },
   devicePatches: { reportedSeverity: 'device_patches.reported_severity', reportedCategory: 'device_patches.reported_category' },
@@ -225,7 +250,7 @@ vi.mock('../db/schema', async (importOriginal) => ({
   auditLogs: { actorType: 'actorType', details: 'details', timestamp: 'timestamp', action: 'action' },
   devices: { id: 'id', orgId: 'orgId', siteId: 'siteId', status: 'status', hostname: 'hostname', displayName: 'displayName', osType: 'osType', lastSeenAt: 'lastSeenAt', createdAt: 'createdAt', updatedAt: 'updatedAt', tags: 'tags', agentVersion: 'agentVersion' },
   deviceHardware: { deviceId: 'deviceId' },
-  deviceReliability: { deviceId: 'deviceId', reliabilityScore: 'reliabilityScore', trendDirection: 'trendDirection' },
+  deviceReliability: { deviceId: 'deviceId', details: 'details', reliabilityScore: 'reliabilityScore', trendDirection: 'trendDirection' },
   deviceHardwareHealth: { deviceId: 'hardwareDeviceId', health: 'hardwareHealth', summary: 'hardwareHealthSummary' },
   deviceNetwork: { deviceId: 'deviceId' },
   deviceMetrics: { deviceId: 'deviceId', timestamp: 'timestamp' },
@@ -271,6 +296,7 @@ vi.mock('../middleware/auth', () => ({
     return next();
   }),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
+  withAuthDbAccessContext: vi.fn(async (_auth: unknown, fn: () => Promise<unknown>) => fn()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
     // Populate the `permissions` context value so getDeviceWithOrgAndSiteCheck
     // doesn't trip its "called without requirePermission" 500 safety throw.
@@ -380,6 +406,21 @@ describe('device routes', () => {
   });
 
   describe('POST /devices/onboarding-token', () => {
+    it('refuses an org Breeze manages with 409 before selecting a site or minting a key', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'managed', code: 'ORG_PROTECTED' } as any);
+
+      const res = await app.request('/devices/onboarding-token', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('denies an empty site allowlist before selecting a site or minting a key', async () => {
       permissionSiteScope.allowedSiteIds = [];
 
@@ -411,6 +452,73 @@ describe('device routes', () => {
       expect(res.status).toBe(200);
       expect(JSON.stringify(where.mock.calls[0]![0])).toContain(allowedSiteId);
       expect(values).toHaveBeenCalledWith(expect.objectContaining({ siteId: allowedSiteId }));
+    });
+
+    it('bounds an omitted TTL by the partner cap instead of the 30-day default', async () => {
+      mockEnrollmentDefaults({ maxTtlMinutes: 60 });
+      const siteId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(siteRows([{ id: siteId }])) }),
+      } as any);
+      const values = vi.fn().mockResolvedValue(undefined);
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+      const before = Date.now();
+
+      const res = await app.request('/devices/onboarding-token', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const stored = values.mock.calls[0]![0] as { expiresAt: Date };
+      const ttlMs = stored.expiresAt.getTime() - before;
+      expect(ttlMs).toBeGreaterThanOrEqual(59 * 60_000);
+      expect(ttlMs).toBeLessThanOrEqual(61 * 60_000);
+    });
+
+    it('keeps the 30-day default for an omitted TTL when the partner cap is wider', async () => {
+      mockEnrollmentDefaults({ maxTtlMinutes: 525_600 });
+      const siteId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(siteRows([{ id: siteId }])) }),
+      } as any);
+      const values = vi.fn().mockResolvedValue(undefined);
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+      const before = Date.now();
+
+      const res = await app.request('/devices/onboarding-token', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const stored = values.mock.calls[0]![0] as { expiresAt: Date };
+      const ttlDays = (stored.expiresAt.getTime() - before) / 86_400_000;
+      expect(ttlDays).toBeGreaterThan(29.9);
+      expect(ttlDays).toBeLessThan(30.1);
+    });
+
+    // #11116: the web modal needs the minted key's id to run GET
+    // /enrollment-keys/:id on a remembered CLI token. The row id is chosen by
+    // the route and written in the insert, so the response id is the stored id.
+    it('returns the minted key id alongside the token (#11116)', async () => {
+      const siteId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(siteRows([{ id: siteId }])) }),
+      } as any);
+      const values = vi.fn().mockResolvedValue(undefined);
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+      const res = await app.request('/devices/onboarding-token', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.token).toMatch(/^enroll_/);
+      expect(body.childKeyId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ id: body.childKeyId }));
     });
 
     // #7035: the automatic pick used to be `WHERE org_id = ? LIMIT 1` with no
@@ -657,6 +765,7 @@ describe('device routes', () => {
           headers: { Authorization: 'Bearer token', Host: 'control.example.test' }
         });
         expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('no-store');
         return res.json();
       };
 
@@ -665,7 +774,7 @@ describe('device routes', () => {
         expect(body.serverUrl).toBe('https://agents.example.test');
       });
 
-      it('falls back to API_URL like the server-built installers', async () => {
+      it('falls back to API_URL', async () => {
         const body = await mintWith({ PUBLIC_API_URL: '', API_URL: 'https://api-only.example.test' });
         expect(body.serverUrl).toBe('https://api-only.example.test');
       });

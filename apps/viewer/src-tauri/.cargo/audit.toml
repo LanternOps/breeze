@@ -42,4 +42,19 @@ ignore = [
   # it is unfixable from this crate's perspective.
   "RUSTSEC-2026-0194",
   "RUSTSEC-2026-0195",
+  # zbus stack unmaintained (2026-10-17): zvariant (0370), zbus_names (0371),
+  # zvariant_derive (0372). Informational "unmaintained" notices, not
+  # vulnerabilities; reached only via tauri-plugin-single-instance (zbus 5.x,
+  # Linux D-Bus single-instance), which this crate depends on directly. Not
+  # fixable from here. Re-evaluate when tauri-plugin-single-instance moves to a
+  # maintained zbus line; remove these three ids then (tracked in #9113).
+  "RUSTSEC-2026-0370", # zvariant
+  "RUSTSEC-2026-0371", # zbus_names
+  "RUSTSEC-2026-0372", # zvariant_derive
+  # TIME-LIMITED — EXPIRES 2027-02-16. RUSTSEC-2026-0543: chrono is unmaintained.
+  # Informational notice, not a vulnerability. Reached only transitively
+  # (tauri-utils → serde_with → chrono); not fixable from this crate. Remove
+  # this entry when chrono is replaced or upgraded upstream; review/remove by
+  # the expiry date. Tracked in #12126.
+  "RUSTSEC-2026-0543", # chrono
 ]

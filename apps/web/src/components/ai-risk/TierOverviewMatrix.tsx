@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { formatToolName } from "../../lib/utils";
+import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { TIER_DEFINITIONS, groupByCategory } from "./tierConfig";
 import type { ToolCategory, TierIconName } from "./tierConfig";
 
@@ -75,14 +76,18 @@ function TierCard({
 }) {
   const { t } = useTranslation("security");
   const Icon = TIER_ICONS[tier.iconName];
+  // Tools of hidden features the server does not preview are not listed.
+  const previewFeatures = usePreviewFeatures();
   const filteredTools = useMemo(() => {
-    if (!search) return tier.tools;
-    return tier.tools.filter(
+    const tools = tier.tools.filter((t) => !isToolHiddenForViewer(t.name, previewFeatures));
+    if (!search) return tools;
+    return tools.filter(
       (t) =>
         t.name.toLowerCase().includes(search) ||
+        formatToolName(t.name).toLowerCase().includes(search) ||
         t.description.toLowerCase().includes(search),
     );
-  }, [tier.tools, search]);
+  }, [tier.tools, search, previewFeatures]);
   const groups = useMemo(() => groupByCategory(filteredTools), [filteredTools]);
   if (search && filteredTools.length === 0) return null;
   return (
@@ -92,12 +97,7 @@ function TierCard({
       {/* Header */}
       <div className="flex items-center justify-between p-5 pb-3">
         <div className="flex items-center gap-2">
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tier.badgeBg} ${tier.badgeText}`}
-          >
-            {t("aiRiskTierOverviewMatrix.tier", { tier: tier.tier })}
-          </span>
-          <h3 className="text-sm font-semibold">{tier.label}</h3>
+          <h3 className="text-sm font-semibold">{t(/* i18n-dynamic */ tier.label)}</h3>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">

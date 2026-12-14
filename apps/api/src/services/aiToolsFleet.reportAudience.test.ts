@@ -43,6 +43,8 @@ const { deleteSpy, reportScopeMocks, reportPreflightMock } = vi.hoisted(() => ({
   },
 }));
 vi.mock('../db', () => ({
+  hasDbAccessContext: () => false,
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -82,6 +84,7 @@ import {
 } from './siteScope';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
+import { REPORT_TYPES } from '@breeze/shared';
 
 const mockCheck = checkAutomationTargetsWithinSiteScope as unknown as ReturnType<typeof vi.fn>;
 
@@ -301,17 +304,109 @@ describe('ruling P8b: generate_report hides a type whose read permission the cal
       { resource: 'tickets', action: 'read' },
       { resource: 'time_entries', action: 'read' },
       { resource: 'ai_sessions', action: 'read_all' },
+      // #9828: held so this caller lacks invoices:read ONLY (mrr_renewals needs contracts:read).
+      { resource: 'contracts', action: 'read' },
+      // #9828 W2: held so this caller lacks invoices:read ONLY (quote_win_rate needs quotes:read).
+      { resource: 'quotes', action: 'read' },
     ],
   };
   beforeEach(() => {
     permissionsMock.getUserPermissions.mockResolvedValue(NO_INVOICES);
   });
 
+  // #9828 W1 (Gate B 1): mrr_renewals is AI-reachable through the inherited
+  // gates only — hidden from a caller without contracts:read.
+  it('list: mrr_renewals is excluded for a caller without contracts:read, and not once it is held', async () => {
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [...NO_INVOICES.permissions.filter((p) => p.resource !== 'contracts'), { resource: 'invoices', action: 'read' }],
+    });
+    selectReturning(null);
+    await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
+    expect(notInTypes(wheres[0])).toEqual(['mrr_renewals']);
+    wheres.length = 0;
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [...NO_INVOICES.permissions, { resource: 'invoices', action: 'read' }],
+    });
+    await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
+    expect(notInTypes(wheres[0])).toEqual([]);
+  });
+
+  it('create mrr_renewals: a partner caller without contracts:read is refused', async () => {
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [{ resource: 'reports', action: '*' }, { resource: 'invoices', action: 'read' }],
+    });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'mrr_renewals', orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.error).toBe('Insufficient permissions');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  // #9828 W2 (Gate B 1): quote_win_rate is AI-reachable through the inherited
+  // gates only — hidden from a partner caller that holds reports:* but not
+  // quotes:read; an org-scope caller never reaches it (msp_staff audience, see
+  // the BUSINESS org-scope refusal below).
+  it('list: quote_win_rate is excluded for a caller without quotes:read, and not once it is held', async () => {
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [...NO_INVOICES.permissions.filter((p) => p.resource !== 'quotes'), { resource: 'invoices', action: 'read' }],
+    });
+    selectReturning(null);
+    await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
+    expect(notInTypes(wheres[0])).toEqual(['quote_win_rate']);
+    wheres.length = 0;
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [...NO_INVOICES.permissions, { resource: 'invoices', action: 'read' }],
+    });
+    await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
+    expect(notInTypes(wheres[0])).toEqual([]);
+  });
+
+  it('create quote_win_rate: a partner caller without quotes:read is refused, nothing written', async () => {
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [{ resource: 'reports', action: '*' }, { resource: 'invoices', action: 'read' }],
+    });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'quote_win_rate', orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.error).toBe('Insufficient permissions');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  // #9828 W3 (Gate B 1): client_profitability needs invoices:read AND
+  // time_entries:read; AI-reachable through the inherited gates only.
+  it('list: client_profitability is excluded for a caller without time_entries:read, and not once it is held', async () => {
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [...NO_INVOICES.permissions.filter((p) => p.resource !== 'time_entries'), { resource: 'invoices', action: 'read' }],
+    });
+    selectReturning(null);
+    await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
+    // technician_time_billability needs time_entries:read too; order follows REPORT_TYPES.
+    expect(notInTypes(wheres[0])).toEqual(REPORT_TYPES.filter((t) => t === 'technician_time_billability' || t === 'client_profitability'));
+    wheres.length = 0;
+    permissionsMock.getUserPermissions.mockResolvedValue({
+      permissions: [...NO_INVOICES.permissions, { resource: 'invoices', action: 'read' }],
+    });
+    await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
+    expect(notInTypes(wheres[0])).toEqual([]);
+  });
+
+  it.each([
+    ['time_entries:read', [{ resource: 'reports', action: '*' }, { resource: 'invoices', action: 'read' }]],
+    ['invoices:read', [{ resource: 'reports', action: '*' }, { resource: 'time_entries', action: 'read' }]],
+  ])('create client_profitability: a partner caller without %s is refused', async (_missing, permissions) => {
+    permissionsMock.getUserPermissions.mockResolvedValue({ permissions });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'client_profitability', orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.error).toBe('Insufficient permissions');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
   // ai_usage_by_client (#7608) also needs invoices:read, so it is hidden too.
   it('list: excludes the invoices:read types only; nothing excluded for a caller holding invoices:read', async () => {
     selectReturning(null);
     await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
-    expect(notInTypes(wheres[0])).toEqual(['ar_aging', 'ai_usage_by_client']);
+    expect(notInTypes(wheres[0])).toEqual(['ar_aging', 'ai_usage_by_client', 'client_profitability']);
     wheres.length = 0;
     permissionsMock.getUserPermissions.mockResolvedValue({ permissions: [{ resource: '*', action: '*' }] });
     await handlerFor('generate_report')({ action: 'list' }, partnerAuth());
@@ -376,5 +471,242 @@ describe('generate_report never edits or deletes a multi-org series child (W02)'
     const r = JSON.parse(await handlerFor('generate_report')({ action: 'update', reportId: 'rep1', name: 'Renamed' }, partnerAuth()));
     expect(r.success).toBe(true);
     expect(new PgDialect().sqlToQuery(updateWheres[0] as SQL).sql).toContain('"reports"."series_id" is null');
+  });
+});
+
+/**
+ * #9222 — the four business report types (ticket_sla_attainment,
+ * technician_time_billability, ar_aging, ai_usage_by_client) are reachable from
+ * generate_report with the same gates the HTTP routes apply: msp_staff audience
+ * (F1), per-type read permissions (P8), and a site-restricted caller refused
+ * (tickets/time/invoices/AI ledger have no site axis).
+ */
+describe('generate_report accepts the business report types behind the route gates (#9222)', () => {
+  const BUSINESS = ['ticket_sla_attainment', 'technician_time_billability', 'ar_aging', 'ai_usage_by_client', 'mrr_renewals', 'quote_win_rate', 'client_profitability'] as const;
+  const ALL_PERMS = { permissions: [{ resource: '*', action: '*' }] };
+  const restricted = () => ({
+    ok: true,
+    authority: {
+      principalKind: 'user',
+      scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: ['site-1'] },
+      principalUserId: 'u1',
+      capturedAt: new Date('2026-07-25T12:00:00.000Z'),
+      fingerprint: 'f'.repeat(64),
+    },
+  });
+  let insertValues: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    permissionsMock.getUserPermissions.mockResolvedValue(ALL_PERMS);
+    insertValues = vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'new-report', name: 'R' }]) }));
+    mockDb.insert.mockReturnValue({ values: insertValues });
+  });
+
+  it('the registry input_schema and the zod schema both enumerate the business types', async () => {
+    const reg = new Map<string, AiTool>();
+    registerFleetTools(reg);
+    const enumValues = (reg.get('generate_report')!.definition.input_schema.properties as any).reportType.enum;
+    const { fleetToolInputSchemas } = await import('./aiToolSchemasFleet');
+    for (const t of BUSINESS) {
+      expect(enumValues).toContain(t);
+      expect(fleetToolInputSchemas.generate_report!.safeParse({ action: 'data', reportType: t }).success).toBe(true);
+    }
+  });
+
+  it.each(BUSINESS)('create %s: a partner caller holding the permissions creates the definition', async (type) => {
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: type, orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type, orgId: ORG_ID }));
+  });
+
+  it.each(BUSINESS)('create %s: a site-restricted caller is refused, nothing written', async (type) => {
+    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: type, orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.success).not.toBe(true);
+    expect(r.error).toMatch(/site-restricted/i);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it.each(BUSINESS)('generate %s (ad hoc): a site-restricted caller is refused', async (type) => {
+    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
+    const r = JSON.parse(await handlerFor('generate_report')({ action: 'generate', reportType: type }, partnerAuth()));
+    expect(r.success).not.toBe(true);
+    expect(r.error).toMatch(/site-restricted/i);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it.each(BUSINESS)('data %s: a site-restricted partner caller is refused; unrestricted passes the gate', async (type) => {
+    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
+    const refused = JSON.parse(await handlerFor('generate_report')({ action: 'data', reportType: type }, partnerAuth()));
+    expect(refused.error).toMatch(/site-restricted/i);
+    reportScopeMocks.resolveRequestReportAuthority.mockClear();
+    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue({
+      ok: true,
+      authority: {
+        principalKind: 'user', scope: { version: 1, kind: 'unrestricted', orgId: ORG_ID }, principalUserId: 'u1',
+        capturedAt: new Date(), fingerprint: 'f'.repeat(64),
+      },
+    });
+    const ok = JSON.parse(await handlerFor('generate_report')({ action: 'data', reportType: type }, partnerAuth()));
+    expect(ok.error).toBeUndefined();
+  });
+
+  it.each(BUSINESS)('generate %s (ad hoc): a partner caller with permissions and unrestricted scope is accepted', async (type) => {
+    const r = JSON.parse(await handlerFor('generate_report')({ action: 'generate', reportType: type }, partnerAuth()));
+    expect(r.success).toBe(true);
+  });
+
+  it('create refuses email recipients on a business type (needs export + MFA in the routes); legacy unaffected', async () => {
+    const biz = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'ar_aging', orgId: ORG_ID, config: { emailRecipients: ['x@example.com'] } }, partnerAuth(),
+    ));
+    expect(biz.error).toMatch(/web UI/);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    const legacy = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'device_inventory', orgId: ORG_ID, config: { emailRecipients: ['x@example.com'] } }, partnerAuth(),
+    ));
+    expect(legacy.success).not.toBe(true);
+    expect(legacy.error).toMatch(/manage_report_recipients/);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('update refuses email recipients on a stored business definition, no write', async () => {
+    selectReturning({ ...definition('ar_aging'), seriesId: null });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', config: { emailRecipients: ['x@example.com'] } }, partnerAuth(),
+    ));
+    expect(r.error).toMatch(/web UI/);
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('generate by reportId: a site-restricted caller is refused for a stored business definition, no run row', async () => {
+    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
+    reportScopeMocks.intersectSiteScopes.mockReturnValue({ version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: ['site-1'] });
+    selectReturning(definition('ar_aging'));
+    const r = JSON.parse(await handlerFor('generate_report')({ action: 'generate', reportId: 'rep1' }, partnerAuth()));
+    expect(r.success).not.toBe(true);
+    expect(r.error).toMatch(/site-restricted/i);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it.each(BUSINESS)('%s: an org-scope caller is refused (msp_staff audience), nothing written', async (type) => {
+    const create = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: type }, orgAuth(),
+    ));
+    expect(create.error).toBe('Insufficient permissions');
+    const gen = JSON.parse(await handlerFor('generate_report')({ action: 'generate', reportType: type }, orgAuth()));
+    expect(gen.error).toBe('Insufficient permissions');
+    const data = JSON.parse(await handlerFor('generate_report')({ action: 'data', reportType: type }, orgAuth()));
+    expect(data.error).toBe('Insufficient permissions');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('create ar_aging: a partner caller without invoices:read is refused', async () => {
+    permissionsMock.getUserPermissions.mockResolvedValue({ permissions: [{ resource: 'reports', action: '*' }] });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'ar_aging', orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.error).toBe('Insufficient permissions');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('positive control: a legacy type is unaffected for a site-restricted caller', async () => {
+    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'device_inventory', orgId: ORG_ID }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    expect(permissionsMock.getUserPermissions).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The assistant's report tool never changes who receives a report: a recipient
+ * change goes through `manage_report_recipients` or the web report builder,
+ * which hold it to the export permission and an MFA-verified session.
+ */
+describe('generate_report leaves the email recipient list to the recipient tool', () => {
+  const STORED = ['Ops@Example.com', 'lead@example.com'];
+  let insertValues: ReturnType<typeof vi.fn>;
+  let setArgs: Array<Record<string, unknown>>;
+  beforeEach(() => {
+    insertValues = vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'new-report', name: 'R' }]) }));
+    mockDb.insert.mockReturnValue({ values: insertValues });
+    setArgs = [];
+    mockDb.update.mockReturnValue({
+      set: (v: Record<string, unknown>) => {
+        setArgs.push(v);
+        return { where: () => ({ returning: () => Promise.resolve([{ id: 'rep1' }]) }) };
+      },
+    });
+  });
+
+  it.each(['device_inventory', 'alert_summary', 'executive_summary'])(
+    'create %s with email recipients is refused for every caller, nothing written',
+    async (type) => {
+      for (const auth of [partnerAuth(), orgAuth()]) {
+        const r = JSON.parse(await handlerFor('generate_report')(
+          { action: 'create', name: 'R', reportType: type, orgId: ORG_ID, config: { emailRecipients: ['x@example.com'] } }, auth,
+        ));
+        expect(r.success).not.toBe(true);
+        expect(r.error).toMatch(/manage_report_recipients/);
+      }
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('create without recipients still creates the definition (honest path)', async () => {
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'device_inventory', orgId: ORG_ID, config: { emailRecipients: [] } }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    expect(insertValues).toHaveBeenCalledTimes(1);
+  });
+
+  it('update that would change the stored recipient list is refused, nothing written', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    for (const next of [['x@example.com'], [...STORED, 'x@example.com'], ['ops@example.com']]) {
+      const r = JSON.parse(await handlerFor('generate_report')(
+        { action: 'update', reportId: 'rep1', config: { emailRecipients: next } }, partnerAuth(),
+      ));
+      expect(r.success).not.toBe(true);
+      expect(r.error).toMatch(/manage_report_recipients/);
+    }
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('update that repeats the stored list (any case or order) is accepted and writes the stored list back', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', config: { emailRecipients: ['LEAD@example.com', 'ops@example.com'], siteIds: [] } }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    const rendered = new PgDialect().sqlToQuery(setArgs[0]!.config as SQL);
+    expect(rendered.sql).toContain(`"reports"."config" -> 'emailRecipients'`);
+    expect(JSON.stringify(rendered.params)).not.toContain('LEAD@example.com');
+  });
+
+  it('update whose config omits the list keeps the stored list (it never clears recipients)', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', config: { siteIds: [] } }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    const rendered = new PgDialect().sqlToQuery(setArgs[0]!.config as SQL);
+    expect(rendered.sql).toContain(`"reports"."config" -> 'emailRecipients'`);
+    expect(rendered.params).toContain(JSON.stringify({ siteIds: [] }));
+  });
+
+  it('an update of another field leaves config untouched', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', name: 'Renamed' }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    expect(setArgs[0]).not.toHaveProperty('config');
+    expect(setArgs[0]).toMatchObject({ name: 'Renamed' });
   });
 });

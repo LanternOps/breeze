@@ -15,10 +15,10 @@
  * All gates reuse W03's rule table via checkEnableEligibility, and every DB
  * failure goes through toRegistryWriteError.
  */
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import type { AiSurface, OfferingDetailsPatch, OfferingOptions } from '@breeze/shared';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { isConfigurableAiSurface, isGatewayConnectionKind, type AiSurface, type AiToolAllowlist, type AiToolProfile, type OfferingDetailsPatch, type OfferingOptions } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { aiModelAssignments, partnerAiConnections, partnerAiModels } from '../../db/schema';
+import { aiAgents, aiModelAssignments, partnerAiConnections, partnerAiModels } from '../../db/schema';
 import { isHosted } from '../../config/env';
 import { loadOfferingCandidate, loadPartnerFacts, platformCandidateFacts, type LoadedCandidate } from './candidateLoader';
 import { checkEnableEligibility, onDisconnectedConnection, type EnableEligibilityContext } from './eligibility';
@@ -26,6 +26,7 @@ import { tryLockPartnerRegistryWrite } from './registryWriteLock';
 import { enableOffering, getOffering, offeringPriceSource, type Offering } from './offerings';
 import { getPlatformInferenceGeo, getPlatformModelById, type PlatformModel } from './platformModels';
 import { CONNECTION_DISCONNECTED_MESSAGE, REGISTRY_BUSY_MESSAGE, RegistryWriteError, toRegistryWriteError } from './registryWriteErrors';
+import { hasToolSettings, loadServedToolSurfaces, validateToolSettingsPatch, type ToolProfileCatalog } from './toolSettingsWrite';
 
 export interface OfferingInUse { surface: AiSurface; level: 'partner' | 'org'; orgId: string | null }
 
@@ -79,11 +80,14 @@ export async function listOfferingDefaultUses(partnerId: string, offeringId: str
       eq(aiModelAssignments.offeringPartnerId, partnerId),
       eq(aiModelAssignments.defaultOfferingId, offeringId),
     ));
-  return rows.map((r) => ({
-    surface: r.surface as AiSurface,
-    level: r.orgId === null ? 'partner' : 'org',
-    orgId: r.orgId,
-  }));
+  // Platform-only surfaces (patch_test) are not partner-manageable: never block on them (#9455, #9496).
+  return rows
+    .filter((r) => isConfigurableAiSurface(r.surface))
+    .map((r) => ({
+      surface: r.surface as AiSurface,
+      level: r.orgId === null ? 'partner' as const : 'org' as const,
+      orgId: r.orgId,
+    }));
 }
 
 /** Fast mode is selectable on this platform model (supported + rated). */
@@ -288,17 +292,49 @@ async function assertNotEnvManagedConnection(partnerId: string, connectionId: st
   }
 }
 
+/** The tool settings of an offering, before and after a write (#11398, for the audit record). */
+export interface ToolSettingsSnapshot {
+  toolProfile: AiToolProfile;
+  toolAllowlist: AiToolAllowlist | null;
+  contextWindowOverride: number | null;
+}
+export type OfferingDetailsResult = Offering & {
+  /** Set when the patch carried a tool field; null otherwise. */
+  toolSettingsChange: { from: ToolSettingsSnapshot; to: ToolSettingsSnapshot } | null;
+};
+
+const toolSettingsOf = (o: Offering): ToolSettingsSnapshot => ({
+  toolProfile: o.toolProfile,
+  toolAllowlist: o.toolAllowlist ?? null,
+  contextWindowOverride: o.contextWindowOverride ?? null,
+});
+
+/** The offering's connection when it is a gateway (OpenAI-compatible) one; null otherwise. Ambient context. */
+async function gatewayConnectionOf(partnerId: string, connectionId: string | null): Promise<{ configVersion: number } | null> {
+  if (!connectionId) return null;
+  const [conn] = await db
+    .select({ kind: partnerAiConnections.kind, configVersion: partnerAiConnections.configVersion })
+    .from(partnerAiConnections)
+    .where(and(eq(partnerAiConnections.id, connectionId), eq(partnerAiConnections.partnerId, partnerId)))
+    .limit(1);
+  return conn && isGatewayConnectionKind(conn.kind) ? { configVersion: conn.configVersion } : null;
+}
+
 export async function updateOfferingDetails(input: {
   partnerId: string; offeringId: string; patch: OfferingDetailsPatch;
-}): Promise<Offering> {
+  /** Required when the patch carries a tool field (#11398); built by the routes (toolProfileCatalog.ts). */
+  toolCatalog?: ToolProfileCatalog;
+}): Promise<OfferingDetailsResult> {
   return inPartnerRegistryWrite(input.partnerId, 'aiModels.updateOfferingDetails', 'Could not save the model.',
     () => updateOfferingDetailsLocked(input));
 }
 
 async function updateOfferingDetailsLocked(input: {
-  partnerId: string; offeringId: string; patch: OfferingDetailsPatch;
-}): Promise<Offering> {
+  partnerId: string; offeringId: string; patch: OfferingDetailsPatch; toolCatalog?: ToolProfileCatalog;
+}): Promise<OfferingDetailsResult> {
   const { patch } = input;
+  const toolPatch = hasToolSettings(patch);
+  if (toolPatch && !input.toolCatalog) throw new Error('updateOfferingDetails: a tool settings patch needs the tool catalog');
   const current = await getOffering(input.offeringId);
   if (!current || current.partnerId !== input.partnerId) throw new RegistryWriteError('Model not found.', 'not_found', 404);
   if (!sameVersion(current.updatedAt, patch.expectedUpdatedAt)) {
@@ -371,6 +407,21 @@ async function updateOfferingDetailsLocked(input: {
     set.refusalFallbackOfferingId = patch.refusalFallbackOfferingId;
   }
 
+  // #11398: tool profile, custom allow-list, context window override. Access
+  // policy like the options above (so an env-managed connection's models take
+  // it too), validated on the merged state against every surface this model
+  // serves, inside this locked transaction so an assignment cannot move
+  // between the check and the write.
+  if (toolPatch) {
+    Object.assign(set, validateToolSettingsPatch({
+      stored: current,
+      patch,
+      gateway: await gatewayConnectionOf(input.partnerId, current.connectionId),
+      served: await loadServedToolSurfaces(input.partnerId, input.offeringId),
+      catalog: input.toolCatalog!,
+    }));
+  }
+
   const [updated] = await db
     .update(partnerAiModels)
     .set(set)
@@ -381,5 +432,101 @@ async function updateOfferingDetailsLocked(input: {
     ))
     .returning();
   if (!updated) throw new RegistryWriteError('This model was changed by someone else. Reload and try again.', 'stale_write', 409);
-  return updated;
+  return { ...updated, toolSettingsChange: toolPatch ? { from: toolSettingsOf(current), to: toolSettingsOf(updated) } : null };
+}
+
+export interface OfferingReference extends OfferingInUse { via: 'default' | 'fallback' | 'permitted' }
+
+/**
+ * Removes a hand-added (source 'manual') offering (#8510). Refuses, never
+ * cascades: another partner's id and unknown ids are 404; discovered, platform
+ * and catalog rows are 409 not_removable (a sync would re-create them; disable
+ * instead); anything that still points at the row is 409 offering_in_use with
+ * the list. History survives by construction: invocation-ledger and agent-run
+ * offering ids carry no FK. ai_sessions null their binding on delete (a live
+ * session then re-resolves from the assignment default, as on connection
+ * delete); ai_agents bindings are refused above rather than silently nulled.
+ */
+export async function removeOffering(input: { partnerId: string; offeringId: string }): Promise<Offering> {
+  return inPartnerRegistryWrite(input.partnerId, 'aiModels.removeOffering', 'Could not remove the model.', async () => {
+    const current = await getOffering(input.offeringId);
+    if (!current || current.partnerId !== input.partnerId) throw new RegistryWriteError('Model not found.', 'not_found', 404);
+    if (current.source !== 'manual') {
+      throw new RegistryWriteError(
+        'Only models you added by hand can be removed. Disable this one instead; it is re-listed on every sync.',
+        'not_removable', 409,
+      );
+    }
+    if (current.connectionId) await assertNotEnvManagedConnection(input.partnerId, current.connectionId);
+
+    const id = input.offeringId;
+    const referencesOffering = or(
+      eq(aiModelAssignments.defaultOfferingId, id),
+      sql`${id}::uuid = ANY(${aiModelAssignments.fallbackOfferingIds})`,
+      sql`${id}::uuid = ANY(${aiModelAssignments.permittedOfferingIds})`,
+    );
+    const assignments = await db
+      .select({
+        surface: aiModelAssignments.surface,
+        orgId: aiModelAssignments.orgId,
+        defaultOfferingId: aiModelAssignments.defaultOfferingId,
+        fallbackOfferingIds: aiModelAssignments.fallbackOfferingIds,
+        permittedOfferingIds: aiModelAssignments.permittedOfferingIds,
+      })
+      .from(aiModelAssignments)
+      .where(and(eq(aiModelAssignments.offeringPartnerId, input.partnerId), referencesOffering));
+    const inUse: OfferingReference[] = [];
+    const inertSurfaces = new Set<string>();
+    for (const a of assignments) {
+      // Platform-only surfaces (patch_test): the resolver never reads the row and
+      // no UI row manages it, so it must not block the removal (#9496).
+      if (!isConfigurableAiSurface(a.surface)) { inertSurfaces.add(a.surface); continue; }
+      const via = a.defaultOfferingId === id ? 'default'
+        : a.fallbackOfferingIds?.includes(id) ? 'fallback' : 'permitted';
+      inUse.push({ surface: a.surface as AiSurface, level: a.orgId === null ? 'partner' : 'org', orgId: a.orgId, via });
+    }
+    const fallbackFor = await db
+      .select({ id: partnerAiModels.id })
+      .from(partnerAiModels)
+      .where(and(eq(partnerAiModels.partnerId, input.partnerId), eq(partnerAiModels.refusalFallbackOfferingId, id)));
+    const agents = await db
+      .select({ kind: aiAgents.kind })
+      .from(aiAgents)
+      .where(and(eq(aiAgents.offeringPartnerId, input.partnerId), eq(aiAgents.offeringId, id)));
+    if (inUse.length > 0 || fallbackFor.length > 0 || agents.length > 0) {
+      const parts = [
+        ...inUse.map((r) => `${r.surface} (${r.level === 'org' ? 'organization' : 'partner'} ${r.via})`),
+        ...(fallbackFor.length > 0 ? [`${fallbackFor.length} model refusal fallback${fallbackFor.length > 1 ? 's' : ''}`] : []),
+        ...agents.map((r) => `agent ${r.kind}`),
+      ];
+      const shown = parts.slice(0, 5).join(', ') + (parts.length > 5 ? `, +${parts.length - 5} more` : '');
+      throw new RegistryWriteError(
+        `This model is still used by: ${shown}. Remove it from those first.`,
+        'offering_in_use', 409,
+        { inUse, refusalFallbackFor: fallbackFor.map((r) => r.id), agentKinds: agents.map((r) => r.kind) },
+      );
+    }
+    if (inertSurfaces.size > 0) {
+      // The default FK has no cascade, and a fallback/permitted id would dangle:
+      // drop those inert rows in this same locked transaction (#9496).
+      await db
+        .delete(aiModelAssignments)
+        .where(and(
+          eq(aiModelAssignments.offeringPartnerId, input.partnerId),
+          inArray(aiModelAssignments.surface, [...inertSurfaces] as AiSurface[]),
+          referencesOffering,
+        ))
+        .returning({ id: aiModelAssignments.id });
+    }
+    const [deleted] = await db
+      .delete(partnerAiModels)
+      .where(and(
+        eq(partnerAiModels.id, id),
+        eq(partnerAiModels.partnerId, input.partnerId),
+        eq(partnerAiModels.source, 'manual'),
+      ))
+      .returning();
+    if (!deleted) throw new RegistryWriteError('Model not found.', 'not_found', 404);
+    return deleted;
+  });
 }

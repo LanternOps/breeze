@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const selectMock = vi.fn();
-vi.mock('../../db', () => ({ db: { select: (...a: unknown[]) => selectMock(...a) } }));
+vi.mock('../../db', () => ({
+  db: { select: (...a: unknown[]) => selectMock(...a) },
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
+}));
 vi.mock('../../db/schema', () => ({
   devices: { id: 'devices.id', orgId: 'devices.org_id', displayName: 'devices.display_name', hostname: 'devices.hostname' },
 }));
@@ -20,6 +23,14 @@ describe('attachDeviceNames (#7213)', () => {
     ]));
     const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }, { deviceId: 'd1' }]);
     expect(out.map((r) => r.deviceName)).toEqual(['Front Desk', 'srv-02', null, 'Front Desk']);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('names nothing for a row with no device, and skips the query when no row has one (#13447)', async () => {
+    selectMock.mockReturnValueOnce(chain([{ id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' }]));
+    const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: null }]);
+    expect(out.map((r) => r.deviceName)).toEqual(['Front Desk', null]);
+    expect(await attachDeviceNames('org-1', [{ deviceId: null }])).toEqual([{ deviceId: null, deviceName: null }]);
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 

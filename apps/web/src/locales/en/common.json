@@ -3,8 +3,9 @@
     "separator": ", "
   },
   "aiInitiator": {
-    "assistant": "AI assistant",
+    "assistant": "Breeze AI",
     "agent": "AI agent",
+    "flow": "Flow",
     "originUnavailable": "Origin not available",
     "openSession": "Open conversation",
     "openAgentRun": "Open agent run",
@@ -16,20 +17,25 @@
     "dashboard": "Dashboard",
     "devices": "Devices & Assets",
     "alerts": "Alerts",
-    "approvals": "Approvals",
+    "approvals": "Action approvals",
     "pendingApprovals": "{{count}} pending approvals",
     "pendingApprovals_one": "{{count}} pending approval",
     "pendingApprovals_other": "{{count}} pending approvals",
     "tickets": "Tickets",
-    "incidents": "Incidents",
+    "incidents": "Security Response",
     "remoteAccess": "Remote Access",
     "scripts": "Scripts",
     "patches": "Patches",
     "vulnerabilities": "Vulnerabilities",
     "oneDrive": "OneDrive",
-    "aiForOffice": "AI for Office",
+    "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Network",
+    "printers": "Printers",
     "jobs": "Jobs",
+    "flows": "Flows",
+    "previewTag": "Preview",
+    "automations": "Automations",
+    "automationsSections": "Automations sections",
     "monitoring": "Monitoring",
     "networkDiscovery": "Network Discovery",
     "edr": "EDR",
@@ -47,6 +53,7 @@
     "timesheets": "Timesheets",
     "productCatalog": "Product Catalog",
     "deviceGroups": "Device Groups",
+    "sites": "Sites",
     "unassignedDevices": "Unassigned Devices",
     "configPolicies": "Config Policies",
     "integrations": "Integrations",
@@ -64,13 +71,8 @@
     "scriptAuthoring": "Script authoring",
     "toolSources": "Tool Sources",
     "aiAgents": "AI Agents",
-    "aiAgentRuns": "AI Agent Runs",
-    "aiImpact": "AI Impact",
-    "fixMemory": "Fix memory",
-    "fleetDesign": "Fleet Design",
     "customFields": "Custom Fields",
     "variables": "Variables",
-    "savedFilters": "Saved Filters",
     "moreSettings": "More settings",
     "users": "Users",
     "roles": "Roles",
@@ -88,17 +90,16 @@
     "sectionExtensions": "Extensions",
     "llmProviderCatalog": "LLM Provider Catalog",
     "aiKillSwitch": "AI Kill Switch",
+    "wisp": "Wisp",
     "sectionAi": "AI",
     "sectionFleetManagement": "Fleet Management",
     "sectionBilling": "Billing",
     "sectionAdministration": "Administration",
-    "fleetOrchestration": "Fleet Orchestration",
-    "aiAssistant": "AI Assistant",
     "software": "Software",
     "softwareInventory": "Software Inventory",
     "softwarePolicies": "Software Policies",
     "securityOverview": "Overview",
-    "aiRisk": "AI Risk",
+    "aiRisk": "AI governance",
     "deviceBackup": "Device Backup",
     "sectionServiceDesk": "Service Desk",
     "serviceManagement": "Service Management",
@@ -107,10 +108,27 @@
     "securityScans": "IOC Scans",
     "system": "System",
     "monitorConversion": "Monitor Conversion",
+    "previewFeatures": "Preview Features",
     "timeSync": "Time Sync",
     "aiModels": "AI Models",
     "autopay": "Autopay",
-    "payments": "Payments"
+    "payments": "Payments",
+    "ticketsIncidents": "Incidents",
+    "ticketsServiceRequests": "Service Requests",
+    "ticketsProblems": "Problems",
+    "ticketsChanges": "Change Requests",
+    "endpointMessages": "Messages",
+    "securityDetectionRules": "Detection Rules",
+    "planAndFeatures": "Plan & features",
+    "breezeAi": "Breeze AI",
+    "workersHeading": "Workers",
+    "agents": "Agents",
+    "runs": "Runs",
+    "aiTasks": "AI Tasks",
+    "findings": "Findings",
+    "impact": "Impact",
+    "aiKnowledgeSources": "Knowledge sources",
+    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server."
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -223,10 +241,6 @@
     },
     "help": "Help",
     "more": "More",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "This feature is in early access. Functionality may change, and some operations may not work as expected. Not recommended for production use without testing."
-    },
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",
@@ -256,6 +270,12 @@
       "searchPlaceholder": "Search time zones…",
       "noResults": "No matching time zones",
       "invalidStored": "“{{value}}” is not a recognized time zone. Pick one from the list — this setting cannot be saved until you do."
+    },
+    "sortableTh": {
+      "ascending": "Ascending",
+      "descending": "Descending",
+      "sortBy": "Sort by {{label}}",
+      "sortByWithDirection": "Sort by {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -310,6 +330,17 @@
       "action": "Action",
       "target": "Target",
       "time": "Time"
+    },
+    "recentlyViewed": {
+      "title": "Pick up where you left off",
+      "kind": {
+        "device": "Device",
+        "org": "Organization",
+        "ticket": "Ticket",
+        "alert": "Alert",
+        "site": "Site",
+        "page": "Page"
+      }
     },
     "alerts": {
       "title": "Recent Alerts",
@@ -408,13 +439,23 @@
       "unratedPending": "{{count}} unrated patches pending (won't auto-approve)",
       "unratedPending_one": "{{count}} unrated patch pending (won't auto-approve)",
       "unratedPending_other": "{{count}} unrated patches pending (won't auto-approve)",
-      "empty": "No patch data yet"
+      "empty": "No patch data yet",
+      "imagesNotChecked_one": "{{count}} container image not checked",
+      "imagesNotChecked_other": "{{count}} container images not checked",
+      "devicesNeedPatches_one": "{{count}} device needs patches",
+      "devicesNeedPatches_other": "{{count}} devices need patches",
+      "viewPendingDevices": "View devices with pending patches",
+      "viewFailedDevices": "View devices with failed patches",
+      "viewCriticalDevices": "View devices with critical patches"
     },
     "vuln": {
       "title": "Vulnerabilities",
       "criticalOpen": "Critical open",
       "kev": "Known exploited",
       "patchReady": "Patch available",
+      "viewCritical": "View critical CVEs",
+      "viewPatchReady": "View patch-ready CVEs",
+      "viewOpen": "View open CVEs",
       "totalOpen": "{{count}} open findings",
       "totalOpen_one": "{{count}} open finding",
       "totalOpen_other": "{{count}} open findings",
@@ -459,25 +500,6 @@
       "any": "Any (OR)",
       "remove": "Remove group"
     },
-    "saved": {
-      "title": "Saved Filters",
-      "edit": "Edit Filter",
-      "create": "Create Filter",
-      "new": "New Filter",
-      "nameRequired": "Name is required",
-      "namePlaceholder": "e.g., Windows Servers",
-      "description": "Description (optional)",
-      "descriptionPlaceholder": "Describe what this filter matches",
-      "conditions": "Conditions",
-      "saveChanges": "Save Changes",
-      "search": "Search filters…",
-      "noMatches": "No filters match your search",
-      "empty": "No saved filters yet. Create one to reuse across groups and deployments.",
-      "createFirst": "Create your first filter",
-      "created": "Created {{date}}",
-      "deleteConfirm": "Delete this filter?",
-      "duplicate": "Duplicate"
-    },
     "targets": {
       "modes": {
         "all": "All Devices",
@@ -493,8 +515,10 @@
       "selectedGroups": "{{count}} groups selected",
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
-      "loadSaved": "Load saved filter:",
-      "select": "Select"
+      "dynamic": "Dynamic",
+      "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
+      "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
+      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
     },
     "preview": {
       "title": "Matching Devices",
@@ -529,7 +553,9 @@
       "after": "is after",
       "between": "is between",
       "withinLast": "within last",
-      "notWithinLast": "not within last"
+      "notWithinLast": "not within last",
+      "below": "below",
+      "atLeast": "at least"
     },
     "value": {
       "noValue": "No value needed",
@@ -551,6 +577,32 @@
       },
       "enumOverrides": {
         "decommissioned": "Removed"
+      },
+      "softwareName": "Software name",
+      "softwareVersion": "Software version"
+    },
+    "groupExecution": {
+      "skip": "Scripts, automations and software deployments will skip this group.",
+      "skipFields": "Scripts, automations and software deployments will skip this group: its rule uses {{fields}}, which the device reports itself.",
+      "skipFieldsReferenced": "Scripts, automations and software deployments will skip this group: a group its rules reference uses {{fields}}, which the device reports itself.",
+      "reasons": {
+        "unavailable": "This group could not be resolved: it no longer exists or is not visible here.",
+        "unavailableReferenced": "A group this group's rules reference could not be resolved: it no longer exists or is not in the same organization. Remove the reference, or point it at a group of the same organization.",
+        "unavailableUnnamed": "This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.",
+        "cycle": "This group's rules reference groups in a chain that leads back to one of them. Remove one of the references.",
+        "limit": "This group's rules reference more device groups, directly or through other groups, than a target may. Reduce how deeply groups reference each other.",
+        "unexplainedMembers": "This group holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unexplainedMembersReferenced": "A group this group's rules reference holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unreadableRules": "This group's rules cannot be read. Open the group and save its rules again.",
+        "unreadableRulesReferenced": "The rules of a group this group references cannot be read. Open that group and save its rules again."
+      },
+      "policy": {
+        "fields": "This group's rule uses {{fields}}, which the device reports itself.",
+        "fieldsReferenced": "A group this group's rules reference uses {{fields}}, which the device reports itself.",
+        "skips_one": "{{features}} will skip this group.",
+        "skips_other": "{{features}} will skip this group.",
+        "applies_one": "{{features}} still applies.",
+        "applies_other": "{{features}} still apply."
       }
     }
   },
@@ -635,7 +687,7 @@
     },
     "apps": {
       "title": "Connected apps",
-      "description": "AI assistants and other MCP clients (Claude.ai, ChatGPT, Cursor, …) you've authorized to act on your behalf. Revoke access at any time — tokens stop working within 10 minutes.",
+      "description": "AI clients (Claude.ai, ChatGPT, Cursor, …) you've authorized to act on your behalf. Revoke access at any time — tokens stop working within 10 minutes.",
       "empty": "No connected apps",
       "emptyDescription": "When you authorize a Claude.ai chat, ChatGPT, Cursor, or any other MCP client, it will appear here so you can revoke it later.",
       "authorized": "Authorized",
@@ -645,7 +697,7 @@
       "revokeTitle": "Revoke {{app}}?",
       "revokeDescription": "All grants and refresh tokens for this client will be wiped. Tokens stop working within 10 minutes. You'll need to re-authorize the next time you use it.",
       "onlyAppTitle": "This is your only authorized app.",
-      "onlyAppDescription": "After revoking, you'll need to re-authorize before any AI assistant can act on your tenant.",
+      "onlyAppDescription": "After revoking, you'll need to re-authorize before any AI client can act on your tenant.",
       "reasonPlaceholder": "No longer needed, suspicious activity, …",
       "revokeAction": "Revoke access"
     }
@@ -653,7 +705,6 @@
   "layout": {
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
-    "redirectingToLogin": "Redirecting to login…",
     "scope": {
       "catalogLine": "Catalog — same for every organization",
       "fleetLine": "Showing all organizations · {{count}}",
@@ -674,20 +725,39 @@
       "toast": {
         "showingAll": "Showing all organizations",
         "showing": "Showing {{name}}",
-        "switched": "Switched to {{name}}"
+        "switched": "Switched to {{name}}",
+        "linkedOrgUnavailable": "The linked organization is not available. Showing your current selection instead."
       },
-      "fleetView": "Fleet view · {{count}} organizations",
+      "fleetView_one": "Fleet view · {{count}} organization",
+      "fleetView_other": "Fleet view · {{count}} organizations",
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",
-      "legacyFilterNotice": "Organization filtering now follows the header selector."
+      "legacyFilterNotice": "Organization filtering now follows the header selector.",
+      "recent": "Recent",
+      "pane": {
+        "destinations": {
+          "overview": "Overview",
+          "devices": "Devices",
+          "tickets": "Tickets",
+          "alerts": "Alerts",
+          "sites": "Sites",
+          "billing": "Billing"
+        },
+        "offlineCount": "{{count}} offline",
+        "openCount": "{{count}} open",
+        "criticalCount": "{{count}} critical",
+        "noCritical": "none",
+        "hint": "Click a name to switch · click a page to switch and go there"
+      }
     },
     "header": {
       "menu": "Menu",
       "openMenu": "Open navigation menu",
-      "ai": "AI Assistant",
-      "aiTitle": "AI Assistant (Cmd+Shift+A)",
+      "ai": "Breeze AI",
+      "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Help and docs",
+      "ticketReply": "Ticket reply",
       "helpTitle": "Help & Docs (Cmd+Shift+H)",
       "theme": "Theme",
       "themeOptions": {
@@ -730,9 +800,9 @@
     },
     "search": {
       "prompt": "Search Breeze",
-      "placeholder": "Search devices, scripts, alerts, users, settings…",
+      "placeholder": "Search devices, scripts, alerts, settings…",
       "searching": "Searching…",
-      "startTyping": "Start typing to search across devices, scripts, alerts, users, and settings.",
+      "startTyping": "Start typing to search across devices, scripts, alerts, and settings.",
       "noResults": "No results found. Try a different query.",
       "navigationHint": "Use arrows to navigate, Enter to open",
       "closeHint": "Esc to close",
@@ -742,6 +812,7 @@
         "devices": "Devices",
         "scripts": "Scripts",
         "alerts": "Alerts",
+        "pages": "Pages",
         "users": "Users",
         "settings": "Settings",
         "recent-devices": "Recent devices",
@@ -755,11 +826,20 @@
         "alertRules": "Alert rules",
         "alertRulesDescription": "Manage alerting in Configuration Policies",
         "keyboardShortcuts": "Keyboard shortcuts",
-        "keyboardShortcutsDescription": "Every key and chord, on one card"
+        "keyboardShortcutsDescription": "Every key and chord, on one card",
+        "askBreezeAi": "Ask Breeze AI",
+        "askBreezeAiDescription": "Open the Breeze AI side panel",
+        "wispHome": "Open Wisp",
+        "wispHomeDescription": "Go to your Wisp home"
       },
-      "numberHint": "{{mod}}1–9 to open"
+      "numberHint": "{{mod}}1–9 to open",
+      "thisCustomerOnly": "This customer only",
+      "partnerWide": "Partner-wide"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Open"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} unread",
       "ariaUnread_one": "Notifications, {{count}} unread",
@@ -769,6 +849,8 @@
       "unread_other": "{{count}} unread",
       "markAllRead": "Mark all read",
       "markAllUnread": "Mark all unread",
+      "muteSound": "Mute approval sound",
+      "unmuteSound": "Unmute approval sound",
       "confirmClear": "Confirm clear",
       "clearAll": "Clear all",
       "loading": "Loading notifications…",
@@ -797,9 +879,9 @@
       "expand": "Expand sidebar",
       "collapseSections": "Collapse all sections",
       "closeMenu": "Close menu",
-      "recentDevices": "Recent devices",
-      "hideRecentDevices": "Hide recent devices",
-      "showRecentDevices": "Show recent devices"
+      "recent": "Recent",
+      "hideRecent": "Hide recent",
+      "showRecent": "Show recent"
     },
     "orgRequired": {
       "title": "Select an organization",
@@ -822,6 +904,8 @@
       "cycleSidebar": "Cycle the sidebar mode",
       "help": "Open the help panel",
       "showThis": "Show this card",
+      "orgSwitcher": "Open the organization switcher",
+      "aiSidebar": "Toggle Breeze AI",
       "close": "Close a dialog or menu",
       "typingNote": "Single-key shortcuts pause while you are typing in a field.",
       "create": "Create",
@@ -833,6 +917,22 @@
         "invoice": "New invoice",
         "contract": "New contract",
         "script": "New script"
+      },
+      "charKeysOn": "Character-key shortcuts are on.",
+      "charKeysOff": "Character-key shortcuts are off. Only Ctrl/Cmd shortcuts work.",
+      "charKeysManage": "Change in profile settings",
+      "queueTitle": "Tickets queue",
+      "queueHint": "On the Tickets page, outside a text field.",
+      "queue": {
+        "next": "Next ticket",
+        "previous": "Previous ticket",
+        "open": "Open the ticket (after a resolve: the offered next one)",
+        "toggleBulk": "Add to or remove from the bulk selection",
+        "assignMe": "Assign to me",
+        "reply": "Write a reply",
+        "internal": "Write an internal note",
+        "resolve": "Resolve with a note",
+        "back": "Back to the queue"
       }
     }
   },
@@ -1014,6 +1114,68 @@
       }
     },
     "psa": {
+      "PsaAlertTicketingCard": {
+        "title": "Alert tickets",
+        "scopeNote": "Partner-wide; no per-organization override.",
+        "pausedBanner": "Paused: the PSA rejected the credentials. Run Test connection to resume.",
+        "yes": "On",
+        "no": "Off",
+        "selectPlaceholder": "Select…",
+        "priorityDefault": "PSA default",
+        "closedSuffix": "{{name}} (closed)",
+        "saved": "Alert ticket settings saved",
+        "saving": "Saving…",
+        "save": "Save",
+        "conflict": "These settings were changed elsewhere. The latest values have been loaded; review them and save again.",
+        "errors": {
+          "save": "Could not save alert ticket settings"
+        },
+        "status": {
+          "active": "Alert tickets are enabled for this connection.",
+          "notExternal": "Bind this connection as the service-management PSA (external mode) to use alert tickets.",
+          "disabled": "Alert tickets are turned off.",
+          "paused": "Alert tickets are paused until the PSA connection is working again.",
+          "companyLinksUnverified": "Confirm company links for this PSA instance.",
+          "invalidConfig": "The saved alert ticket settings are not valid. Review and save them again.",
+          "unsupportedProvider": "Alert tickets are not available for this PSA provider.",
+          "credentialsUnusable": "This connection's credentials are incomplete or unreadable. Edit the connection and re-enter them."
+        },
+        "fields": {
+          "enabled": "Enable alert tickets",
+          "board": "Board",
+          "openStatus": "New ticket status",
+          "closedStatus": "Closed status",
+          "priorityHeading": "PSA priority by alert severity",
+          "minSeverity": "Minimum severity",
+          "minSeverityHelp": "Low includes warning-level monitors",
+          "closeOnResolve": "Close the ticket when the alert resolves",
+          "noteOnAcknowledge": "Add a note when the alert is acknowledged",
+          "confirmCompanyLinks": "Organization company links match this PSA instance"
+        },
+        "severity": {
+          "critical": "Critical",
+          "high": "High",
+          "medium": "Medium",
+          "low": "Low",
+          "info": "Info"
+        },
+        "options": {
+          "error": "Could not load options from the PSA",
+          "retry": "Retry",
+          "truncated": "Only the first results from the PSA are shown."
+        },
+        "readOnly": {
+          "enabled": "Alert tickets"
+        },
+        "loadError": {
+          "message": "Could not load alert ticket settings",
+          "retry": "Retry"
+        },
+        "configInvalid": {
+          "warning": "The saved alert ticket settings could not be read. Saving replaces them.",
+          "confirm": "Replace the unreadable settings"
+        }
+      },
       "PsaCompanyImport": {
         "title": "Import companies",
         "subtitle": "Create organizations from the companies in {{name}}.",
@@ -1106,28 +1268,7 @@
         "sections": {
           "basicInformation": "Basic Information",
           "connectionDetails": "Connection Details",
-          "credentials": "Credentials",
-          "syncSettings": "Sync Settings"
-        },
-        "sync": {
-          "autoClose": "Auto-close PSA tickets",
-          "autoCloseHelp": "Close linked tickets when Breeze alerts are resolved.",
-          "enable": "Enable sync",
-          "enableHelp": "Keep tickets and alert links up to date on a schedule.",
-          "notes": "Sync alert notes",
-          "notesHelp": "Push Breeze comments and updates to the PSA ticket timeline."
-        },
-        "syncDirections": {
-          "bidirectional": "Bidirectional",
-          "inbound": "PSA → Breeze",
-          "outbound": "Breeze → PSA"
-        },
-        "syncIntervals": {
-          "daily": "Daily",
-          "every15Minutes": "Every 15 minutes",
-          "every30Minutes": "Every 30 minutes",
-          "every6Hours": "Every 6 hours",
-          "everyHour": "Every hour"
+          "credentials": "Credentials"
         },
         "testDirtyHint": "Save first — Test checks the stored credentials, not your unsaved edits.",
         "validation": {
@@ -1151,7 +1292,7 @@
         },
         "connectionCount": "{{filtered}} of {{total}} connections",
         "empty": {
-          "noConnections": "Connect a PSA provider to start syncing tickets.",
+          "noConnections": "Connect a PSA provider to test it and import its companies.",
           "noMatches": "No connections match your search or filters.",
           "title": "No PSA connections configured"
         },
@@ -1185,7 +1326,7 @@
           "tryAgain": "Try again"
         },
         "delete": {
-          "activeWarning": "This connection is active. Ticket syncing will stop immediately.",
+          "activeWarning": "This connection is active. Deleting it removes the connection immediately.",
           "confirm": "Are you sure you want to delete {{name}}?",
           "irreversible": "This action cannot be undone.",
           "title": "Delete PSA Connection",
@@ -1204,10 +1345,10 @@
         "modal": {
           "addDescription": "Set up a new PSA connection for your organization.",
           "addTitle": "Add PSA Connection",
-          "editDescription": "Update the PSA connection details and sync preferences.",
+          "editDescription": "Update the PSA connection details.",
           "editTitle": "Edit PSA Connection"
         },
-        "subtitle": "Connect your PSA to sync tickets and link alerts.",
+        "subtitle": "Test PSA connections and import companies as organizations.",
         "test": {
           "failedMessage": "Unable to connect to the PSA provider.",
           "failedTitle": "Connection failed",
@@ -1215,15 +1356,15 @@
           "successTitle": "Connection successful",
           "testing": "Testing {{name}}",
           "title": "Connection Test Result",
-          "verifyHelp": "Verify the credentials and API permissions for this connection."
+          "verifyHelp": "Check this connection's server address, credentials and API permissions."
         },
         "title": "PSA Integrations"
       },
       "PsaTicketList": {
         "empty": {
           "noMatches": "No tickets match your search or filters.",
-          "noTickets": "Sync your first PSA connection to see tickets here.",
-          "title": "No PSA tickets synced"
+          "noTickets": "No alert tickets yet. Enable alert ticketing on the bound ConnectWise Manage connection to get started.",
+          "title": "No PSA tickets"
         },
         "filters": {
           "allStatuses": "All statuses",
@@ -1235,19 +1376,53 @@
           "updated": "Updated"
         },
         "searchPlaceholder": "Search tickets",
-        "status": {
-          "closed": "Closed",
-          "inProgress": "In Progress",
-          "open": "Open",
-          "resolved": "Resolved",
-          "waiting": "Waiting"
-        },
         "ticketCount": "{{filtered}} of {{total}} tickets",
-        "title": "Synced Tickets",
+        "title": "Alert tickets",
         "unlinked": "Unlinked"
+      },
+      "PsaAlertTicketingActivity": {
+        "title": "Ticket activity",
+        "refresh": "Refresh",
+        "redrive": "Re-drive",
+        "loading": "Loading ticket activity…",
+        "loadFailed": "Could not load ticket activity. Refresh to try again.",
+        "actionFailed": "Could not update ticket activity.",
+        "actionSucceeded": "Ticket activity updated.",
+        "help": "Re-drive retries failed creates and alerts without company links. Mark handled stops work on the mapping without changing the PSA ticket.",
+        "empty": "No tickets need attention.",
+        "viewAlert": "View alert",
+        "createAnyway": "Create anyway",
+        "markHandled": "Mark handled",
+        "duplicateWarning": "A ticket may already exist in the PSA. Check there first: this one-time retry can create a duplicate.",
+        "confirmCreate": "Create one more ticket",
+        "cancel": "Cancel",
+        "previous": "Previous",
+        "next": "Next",
+        "page": "Page {{page}} of {{total}}",
+        "states": {
+          "never_attempted": "Queued",
+          "create_in_flight": "Creating",
+          "created": "Created",
+          "create_outcome_unknown": "Create outcome unknown",
+          "rejected": "Rejected",
+          "failed": "Failed",
+          "needs_attention": "Needs attention",
+          "handled": "Handled",
+          "skipped_no_company": "No company link",
+          "skipped_ambiguous_company": "Ambiguous company link",
+          "skipped_resolved_before_create": "Resolved before create"
+        }
       }
     },
     "webhooks": {
+      "ownership": {
+        "label": "Ownership",
+        "allOrganizations": "All organizations",
+        "thisOrganizationOnly": "This organization only",
+        "all": "All",
+        "organization": "Organization",
+        "test": "Test"
+      },
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} delivery attempts",
         "empty": "No delivery attempts yet.",
@@ -1300,6 +1475,14 @@
             "description": "Triggered when a device connects.",
             "label": "Device Online"
           },
+          "deviceReinstallSuspected": {
+            "description": "Triggered when a newly enrolled device looks like a reinstall of an existing, silent device record.",
+            "label": "Possible Device Reinstall"
+          },
+          "deviceReinstalled": {
+            "description": "Triggered when a reinstalled machine is reattached to its existing device record.",
+            "label": "Device Reinstalled"
+          },
           "scriptCompleted": {
             "description": "Triggered when a script finishes.",
             "label": "Script Completed"
@@ -1307,6 +1490,50 @@
           "ticketCreated": {
             "description": "Triggered when a ticket is created.",
             "label": "Ticket Created"
+          },
+          "ticketMerged": {
+            "description": "Triggered when a ticket is merged into another ticket.",
+            "label": "Ticket Merged"
+          },
+          "ticketCommented": {
+            "description": "Triggered when a comment or note is added to a ticket.",
+            "label": "Ticket Commented"
+          },
+          "ticketStatusChanged": {
+            "description": "Triggered when a ticket changes status.",
+            "label": "Ticket Status Changed"
+          },
+          "ticketUpdated": {
+            "description": "Triggered when ticket fields are edited.",
+            "label": "Ticket Updated"
+          },
+          "ticketAssigned": {
+            "description": "Triggered when a ticket is assigned or unassigned.",
+            "label": "Ticket Assigned"
+          },
+          "migrationWindowClosed": {
+            "description": "Triggered once per organization when a ticket migration window closes, with the counts it imported.",
+            "label": "Migration Window Closed"
+          },
+          "integrationHealthOpened": {
+            "description": "Triggered when a health incident is opened for an organization's connection.",
+            "label": "Connection health incident opened"
+          },
+          "integrationHealthResolved": {
+            "description": "Triggered when a connection health incident is resolved.",
+            "label": "Connection health incident resolved"
+          },
+          "alertAcknowledged": {
+            "label": "Alert Acknowledged",
+            "description": "Triggered when an alert is acknowledged."
+          },
+          "alertSuppressed": {
+            "label": "Alert Suppressed",
+            "description": "Triggered when an alert is suppressed."
+          },
+          "alertEscalated": {
+            "label": "Alert Escalated",
+            "description": "Triggered when an escalation policy step fires for an alert that is still active."
           }
         },
         "fields": {
@@ -1328,6 +1555,12 @@
           "signingSecret": "Use this secret to verify webhook signatures."
         },
         "invalidJsonPreview": "Invalid JSON in template.",
+        "otherEvents": {
+          "allEvents": "All events (*)",
+          "allEventsHint": "This webhook is subscribed to all events, so the individual events below are not used. Remove \"All events\" to choose specific ones.",
+          "remove": "Remove {{event}}",
+          "title": "Other subscribed events"
+        },
         "payload": {
           "previewEmpty": "Preview appears once JSON is valid.",
           "subtitle": "Define the JSON payload shape sent to your destination.",
@@ -1341,7 +1574,7 @@
           "name": "Production Webhook",
           "signingSecret": "Enter a signing secret"
         },
-        "subtitle": "Set delivery, authentication, and payload behavior.",
+        "subtitle": "Set the destination, events, authentication, and headers.",
         "title": "Webhook configuration",
         "validation": {
           "eventRequired": "Select at least one event",
@@ -1352,6 +1585,22 @@
           "secretRequired": "Secret is required for HMAC authentication",
           "tokenRequired": "Token is required for bearer authentication",
           "urlRequired": "URL is required"
+        },
+        "neverDelivered": {
+          "marker": "Never delivered",
+          "explanation": "Breeze never sends this event. It will be removed when you save this webhook.",
+          "banner": "Breeze never sends this event, so this webhook has never delivered. Choose another event before saving."
+        },
+        "payloadVersion": {
+          "title": "Payload version",
+          "v2": {
+            "label": "v2 (recommended)",
+            "description": "Alert events include hostname, site, organization, status, and a link to the alert."
+          },
+          "v1": {
+            "label": "v1 (original)",
+            "description": "The original alert payload, kept for existing integrations."
+          }
         }
       },
       "WebhookList": {
@@ -1403,7 +1652,7 @@
           "noPayloadTemplate": "No payload template saved yet.",
           "payloadPreview": "Payload template preview",
           "testEvent": "Test event",
-          "testEventHelp": "Tests use the selected event and your payload template.",
+          "testEventHelp": "Sends a sample payload for the selected event to this endpoint.",
           "title": "Webhook details"
         },
         "emptySelection": "Select a webhook to view delivery history and testing tools.",
@@ -1431,8 +1680,10 @@
           "created": "Webhook created",
           "disabled": "Webhook disabled",
           "enabled": "Webhook enabled",
+          "retryQueued": "Delivery retry queued",
           "testQueued": "Test delivery queued",
-          "updated": "Webhook updated"
+          "updated": "Webhook updated",
+          "deleted": "Webhook \"{{name}}\" deleted"
         },
         "title": "Webhooks"
       }
@@ -1688,7 +1939,8 @@
         "deleteEntry": "Delete entry {{id}}",
         "deleteConfirmTitle": "Delete time entry?",
         "deleteConfirmMessage": "This permanently removes the {{duration}} entry on ticket {{ticket}}. It can't be undone.",
-        "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone."
+        "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone.",
+        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
       },
       "sourceBadge": {
         "timer": "Timer",
@@ -1809,7 +2061,7 @@
         "paused": "Paused",
         "everyInterval": "every {{interval}}",
         "lastPolled": "Last polled {{time}}",
-        "configureMonitoring": "Configure Monitoring",
+        "configureMonitoring": "Configure monitoring",
         "pauseSnmpPolling": "Pause SNMP polling",
         "resumeSnmpPolling": "Resume SNMP polling",
         "disableSnmpMonitoring": "Disable SNMP monitoring",
@@ -1833,7 +2085,7 @@
         },
         "ip": "IP",
         "snmp": "SNMP",
-        "networkChecks": "Network Checks",
+        "networkChecks": "Network checks",
         "emptyAssets": "No assets found.",
         "lastSeen": "Last seen {{time}}",
         "activeRatio": "{{active}}/{{total}} active",
@@ -1921,8 +2173,8 @@
         "errors": {
           "loadFailed": "Failed to load fleet stats"
         },
-        "title": "Fleet Orchestration",
-        "description": "Manage policies, deployments, patches, and automations across your fleet",
+        "title": "Findings",
+        "description": "Cross-device patterns the workers found, worth one action instead of many",
         "partialWarning": "Some data may be incomplete. Failed to load: {{endpoints}}",
         "cards": {
           "policies": "Policies",
@@ -1936,7 +2188,7 @@
           "reports": "Reports"
         },
         "aiFleetActions": "AI Fleet Actions",
-        "aiFleetActionsHint": "Click to ask the AI assistant",
+        "aiFleetActionsHint": "Click to ask Breeze AI",
         "quickActions": {
           "checkCompliance": "Check compliance",
           "activeDeployments": "Active deployments",
@@ -2149,7 +2401,7 @@
         },
         "loading": "Loading incidents...",
         "tryAgain": "Try again",
-        "title": "Incidents",
+        "title": "Security Response",
         "description": "Tracked incidents and EDR findings across your organizations.",
         "filters": {
           "tracked": "Tracked",
@@ -2173,11 +2425,19 @@
           "closed": "closed"
         },
         "viewInSource": "View in {{source}}",
+        "disconnectedIntegration": "Disconnected integration",
+        "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
         "promoteFromEdr": "Promote from the EDR view",
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
-        "previous": "Previous"
+        "previous": "Previous",
+        "genericEdrProvider": "EDR provider"
       },
       "IncidentDetailPage": {
+        "actors": {
+          "brain": "Breeze AI",
+          "user": "Technician",
+          "system": "System"
+        },
         "errors": {
           "notFound": "Incident not found",
           "fetchFailed": "Failed to fetch incident"
@@ -2225,6 +2485,7 @@
           "invalidTimeRange": "Start time must be before end time.",
           "searchFailed": "Failed to search logs",
           "saveFailed": "Failed to save query",
+          "savedQueriesFailed": "Could not load saved queries.",
           "noRowsExport": "No rows to export."
         },
         "savePrompt": "Name this saved query:",
@@ -2244,10 +2505,14 @@
         },
         "searchFleetLogs": "Search Fleet Logs",
         "saveQuery": "Save Query",
+        "savedQueries": "Saved queries",
+        "customSearch": "Custom search",
+        "usingSavedFilters": "This search uses the stored filters.",
         "exportCsv": "Export CSV",
         "resultsTitle": "Search Results",
         "loading": "Loading...",
         "resultsCount": "{{shown}} shown of {{total}} total",
+        "resultsCountWithoutTotal": "{{shown}} shown",
         "table": {
           "timestamp": "Timestamp",
           "level": "Level",
@@ -2257,6 +2522,7 @@
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
         "pageCount": "Page {{page}} of {{totalPages}}",
+        "currentPage": "Page {{page}}",
         "previous": "Previous"
       }
     },
@@ -2265,7 +2531,8 @@
         "errors": {
           "requestFailed": "Request failed ({{status}})",
           "submissionFailed": "Submission failed ({{status}})",
-          "network": "Network error"
+          "network": "Network error",
+          "notThisBrowser": "This authorization request can't be completed in this browser. It was started in another browser, was replaced by a newer request started in this browser, or the session it was started in has ended or changed. Start the connection again from this browser."
         },
         "loading": "Loading authorization request…",
         "signInTitle": "Sign in to continue",
@@ -2281,12 +2548,16 @@
         "clientId": "Client ID: {{clientId}}",
         "unverifiedLabel": "Unverified integration",
         "unverifiedDescription": "Breeze has not verified this integration. Its name is self-reported and could impersonate a trusted app. Only approve if you started this connection and recognize the callback destination below.",
+        "metadataHostedAt": "App details published by {{host}}",
+        "localhostRedirectWarning": "This app will receive access on this computer. Continue only if you started this connection yourself.",
         "callbackLabel": "Authorization code will be sent to:",
         "missingRedirectTitle": "Can't verify the callback destination",
         "missingRedirectDescription": "This authorization request didn't include a callback destination, so it can't be safely approved. Return to your MCP client and start the connection again.",
         "approving": "Approving…",
         "approve": "Approve",
         "deny": "Deny",
+        "mfaNextStep": "To approve, sign in again with your second factor, or set one up first:",
+        "mfaSetupAction": "Set up a second factor",
         "revokeHint": "You can revoke this access anytime from Settings → Connected apps.",
         "scopeIntro": "This will allow the app to:",
         "scopes": {
@@ -2308,15 +2579,15 @@
           },
           "search": {
             "title": "Search anything",
-            "description": "Press Cmd+K to instantly find devices, scripts, alerts, users, or settings."
+            "description": "Press Cmd+K to instantly find devices, scripts, alerts, or settings."
           },
           "switchOrgs": {
             "title": "Switch organizations",
             "description": "Managing multiple clients? Switch between organizations here."
           },
           "aiHelp": {
-            "title": "AI-powered help",
-            "description": "Ask questions about your fleet, troubleshoot issues, or generate reports. Press Cmd+Shift+A anytime."
+            "title": "Breeze AI",
+            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press ⌘⇧A anywhere."
           }
         },
         "skipTour": "Skip tour",
@@ -2467,7 +2738,7 @@
           "parameters": "Parameters"
         },
         "accept": "Accept",
-        "reject": "Reject",
+        "reject": "Deny",
         "execute": "Execute",
         "requestApprovalTitle": "Request PAM approval before execution",
         "requesting": "Requesting...",
@@ -2574,6 +2845,55 @@
         "sending": "Sending…",
         "send": "Send"
       }
+    },
+    "mcpDomains": {
+      "legend": "Tool access",
+      "allLabel": "All tools (including areas added later)",
+      "selectedLabel": "Only these areas",
+      "coreLabel": "Core (always included)",
+      "error": "Select at least one area, or choose All tools.",
+      "allEquivalentNote": "Every area is selected, so this is the same as All tools, including areas added later.",
+      "reconnectNote": "Applies to this connection. To narrow an existing connection, revoke it under Connected apps, then reconnect.",
+      "apiKeyHint": "Choose which tool areas this key can use through the AI/MCP interface.",
+      "allTools": "All tools",
+      "areaCount_one": "{{count}} area",
+      "areaCount_other": "{{count}} areas",
+      "labels": {
+        "devices": "Devices",
+        "scripts": "Scripts & automation",
+        "patching": "Patching & software",
+        "monitoring": "Monitoring & alerts",
+        "network": "Network",
+        "security": "Security & compliance",
+        "backup": "Backup & recovery",
+        "tickets": "Tickets & time",
+        "billing": "Billing",
+        "accounts": "Accounts",
+        "integrations": "Integrations",
+        "admin": "Administration",
+        "ai": "AI agents"
+      }
+    },
+    "mcpToolListMode": {
+      "label": "MCP tool list",
+      "inherit": "Inherit (deployment default: {{mode}})",
+      "full": "Full",
+      "progressive": "Progressive",
+      "mixed": "Multiple values",
+      "effective": "Shown now: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Will show: {{mode}} — {{source}}",
+      "sourceKey": "set on this key",
+      "sourceConnection": "set on this connection",
+      "sourceDeploymentDefault": "deployment default",
+      "hint": "Full lists every tool. Progressive lists a small core plus tool search, for clients that have no tool search of their own. It changes what is listed, never what is allowed.",
+      "perKey": "Set per key. Organizations cannot override it.",
+      "perConnection": "Set per connection. Organizations cannot override it.",
+      "allConnections": "Applies to all of your active connections to this app, across all partners.",
+      "mixedHelp": "Your connections to this app have different values. Choose one to apply to all of them.",
+      "save": "Save tool list",
+      "saving": "Saving…",
+      "saved": "MCP tool list saved",
+      "saveFailed": "Could not save the MCP tool list"
     }
   },
   "whatsNew": {
@@ -2597,7 +2917,8 @@
     "dismiss": "Dismiss two-factor authentication reminder"
   },
   "mfaPolicyOffBanner": {
-    "message": "Multi-factor authentication is not required for your team. Password-only sessions can run scripts, move devices and change policies.",
+    "label": "MFA reminder",
+    "message": "MFA isn't required for your team. Password-only sessions can run scripts.",
     "cta": "Require MFA",
     "dismiss": "Dismiss the MFA policy reminder for today"
   },
@@ -2606,6 +2927,9 @@
     "noneConfigured": "No {{source}} configured",
     "overriding": "Overrides {{source}}",
     "overridingWithValue": "Overrides {{source}} ({{value}})"
+  },
+  "inheritChoice": {
+    "inherit": "Inherit — {{value}} ({{source}})"
   },
   "fixMemoryPage": {
     "title": "Fix memory",
@@ -2667,5 +2991,101 @@
     "errors": {
       "loadFailed": "Could not load fix memory."
     }
+  },
+  "islandError": {
+    "title": "This section crashed",
+    "description": "A rendering error stopped this page from displaying. Try again, and if it keeps happening, include the message below when you report it.",
+    "retry": "Try again"
+  },
+  "featureLock": {
+    "lockedLabel": "Locked",
+    "upgrade": "See plans"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Select all on this page",
+      "selectRow": "Select {{name}}",
+      "selectAllMatching": "Select all {{formatted}} matching",
+      "selectAllMatching_one": "Select the {{formatted}} matching row",
+      "selectAllMatching_other": "Select all {{formatted}} matching",
+      "pageSelected": "All {{formatted}} on this page are selected.",
+      "pageSelected_one": "The {{formatted}} row on this page is selected.",
+      "pageSelected_other": "All {{formatted}} on this page are selected.",
+      "clear": "Clear selection",
+      "announceSelected": "{{formatted}} selected",
+      "announceSelected_one": "{{formatted}} selected",
+      "announceSelected_other": "{{formatted}} selected",
+      "announceAllMatching": "All {{formatted}} matching selected",
+      "announceCleared": "Selection cleared because the filter changed"
+    },
+    "bulk": {
+      "toolbarLabel": "Bulk actions",
+      "more": "More bulk actions",
+      "overCap": "{{action}} takes up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "belowMin": "{{action}} needs at least {{min}} eligible.",
+      "noneEligible": "{{action}} does not apply to any selected row.",
+      "skipped": "{{skipped}} of {{selected}} selected will be skipped.",
+      "mixedOrg": "The selection spans more than one organization.",
+      "unavailable": "Bulk actions are unavailable until the list loads.",
+      "counting": "Counting eligible rows…",
+      "countFailed": "The eligible count could not be loaded. Clear the selection and choose it again."
+    },
+    "row": {
+      "actionsHeader": "Row actions",
+      "menuLabel": "Actions for {{name}}"
+    },
+    "columns": {
+      "trigger": "Columns",
+      "title": "Columns",
+      "searchLabel": "Filter columns",
+      "searchPlaceholder": "Filter columns…",
+      "noMatches": "No columns match “{{query}}”",
+      "shown": "Shown, in order",
+      "hidden": "Hidden",
+      "showColumn": "Show {{column}}",
+      "hideColumn": "Hide {{column}}",
+      "alwaysShown": "Always shown",
+      "moveUp": "Move {{column}} up",
+      "moveDown": "Move {{column}} down",
+      "reset": "Reset to defaults"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Rows per page"
+    },
+    "states": {
+      "loading": "Loading…",
+      "emptyTitle": "Nothing here yet",
+      "noMatchTitle": "No results match",
+      "noMatchDescription": "Try a different filter or search.",
+      "clearFilters": "Clear filters",
+      "errorTitle": "The list could not be loaded",
+      "retry": "Retry",
+      "timeoutTitle": "The list took too long to load",
+      "timeoutDescription": "Narrow the filter or retry.",
+      "orgRequiredTitle": "Choose an organization",
+      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+    },
+    "sort": {
+      "label": "Sort by",
+      "none": "Default order",
+      "optionAsc": "{{column}}, ascending",
+      "optionDesc": "{{column}}, descending",
+      "refused": "This list can't be sorted that way here, so it is shown in its default order."
+    },
+    "preset": {
+      "locked": "This filter is part of the list and cannot be removed."
+    },
+    "preferences": {
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+    },
+    "actionFailed": "The action could not be completed."
   }
 }

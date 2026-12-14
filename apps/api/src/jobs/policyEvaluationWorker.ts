@@ -10,7 +10,7 @@ import * as dbModule from '../db';
 import { automationPolicies } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
-import { evaluatePolicy, scanAndEvaluateConfigPolicyCompliance } from '../services/policyEvaluationService';
+import { evaluatePolicy, scanAndEvaluateConfigPolicyComplianceInBatches } from '../services/policyEvaluationService';
 import type { ComplianceAlertReconcileResult } from '../services/complianceAlertReconcile';
 import type { ComplianceAlertReconcileScope } from '../services/complianceAlertReconcileTrigger';
 
@@ -135,10 +135,8 @@ async function processScanDuePolicies(): Promise<{ queued: number }> {
  * anything is enqueued. The worker calls these with no ambient context, so
  * this transaction is the outermost one and really commits when it returns.
  *
- * The config-compliance scan also publishes its policy.* events from
- * `afterCommit`. The policy-alert-bridge reads the committed compliance row on
- * its own connection, so an event published inside the transaction made the
- * first failing check raise nothing.
+ * The config-compliance scan does not use this: it commits per batch and hands
+ * each batch on itself (`scanAndEvaluateConfigPolicyComplianceInBatches`).
  */
 async function commitThenEnqueue<R extends object>(
   evaluate: () => Promise<R & { afterCommit?: () => Promise<void> }>,
@@ -199,26 +197,36 @@ async function admitEvaluatePolicy(policyId: string): Promise<{
   };
 }
 
+/**
+ * #13957 — the scan owns its transactions: one short read of the due set, then
+ * one per batch of devices, each handing on its remediation runs and policy.*
+ * events once it has committed (#7347). It used to run inside one
+ * `commitThenEnqueue` transaction that held a pooled connection for the whole
+ * due fleet. Called with no ambient context (see the processor below).
+ */
 async function processConfigPolicyComplianceScan(): Promise<{
   rulesScanned: number;
   devicesEvaluated: number;
+  devicesFailed: number;
+  ruleSetsFailed: number;
+  devicesSkipped: number;
 }> {
   try {
-    return await commitThenEnqueue(async () => {
-      const result = await scanAndEvaluateConfigPolicyCompliance({ deferEnqueue: true });
-      return {
-        rulesScanned: result.rulesScanned,
-        devicesEvaluated: result.devicesEvaluated,
-        ...(result.afterCommit ? { afterCommit: result.afterCommit } : {}),
-      };
-    });
+    const result = await scanAndEvaluateConfigPolicyComplianceInBatches();
+    return {
+      rulesScanned: result.rulesScanned,
+      devicesEvaluated: result.devicesEvaluated,
+      devicesFailed: result.devicesFailed,
+      ruleSetsFailed: result.ruleSetsFailed,
+      devicesSkipped: result.devicesSkipped,
+    };
   } catch (error: unknown) {
     if (isRelationNotFoundError(error)) {
       if (!_configPolicyTableWarningLogged) {
         _configPolicyTableWarningLogged = true;
         console.warn('[PolicyEvaluationWorker] Config policy tables not found — run "pnpm db:migrate" to create them. Skipping compliance scan.');
       }
-      return { rulesScanned: 0, devicesEvaluated: 0 };
+      return { rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0, devicesSkipped: 0 };
     }
     throw error;
   }
@@ -290,8 +298,9 @@ export function createPolicyEvaluationWorker(): Worker<PolicyEvaluationJobData> 
         return runWithSystemDbAccess(() => processScanDuePolicies());
       }
 
-      // #7347 — both evaluations own their transaction (commitThenEnqueue) and
-      // enqueue remediation runs only after it commits, so they run with NO
+      // #7347 — both evaluations own their transactions (evaluate-policy via
+      // commitThenEnqueue, the compliance scan one per batch, #13957) and
+      // enqueue remediation runs only after they commit, so they run with NO
       // ambient context here: wrapped in a worker transaction, theirs would
       // join it and the enqueue would again precede the commit.
       if (data.type === 'scan-config-policy-compliance') {

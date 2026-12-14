@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteSession } from './SessionHistory';
 
 const sessionState = vi.hoisted(() => ({
@@ -56,8 +56,19 @@ vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(),
 }));
 
+// The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['session_recording'] as const),
+  };
+});
+
 import SessionHistoryPage from './SessionHistoryPage';
 import { fetchWithAuth } from '@/stores/auth';
+import { useFeaturesStore } from '@/stores/featuresStore';
+import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '@/lib/partnerPreviewsCache';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -73,6 +84,18 @@ describe('SessionHistoryPage', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/remote/sessions');
     sessionState.recordingUrl = 'javascript:alert(1)';
+    // The Recording section is a hidden feature; these cases cover it once previewed.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['session_recording'] });
+  });
+
+  it('shows no Recording section while session_recording is hidden, even for a safe URL', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    sessionState.recordingUrl = '/recording.mp4';
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+
+    expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
+    expect(screen.queryByText('Recording')).toBeNull();
   });
 
   it('does not render unsafe recording URLs as links', () => {
@@ -92,6 +115,38 @@ describe('SessionHistoryPage', () => {
 
     expect(screen.getByText('Awaiting device confirmation')).toBeInTheDocument();
     sessionState.session = { ...sessionState.session, terminationPhase: 'confirmed' };
+  });
+
+  it('session detail shows Ended by the user', () => {
+    sessionState.session = { ...sessionState.session, endReason: 'ended_by_user' };
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+
+    expect(screen.getByText('Ended by the user')).toBeInTheDocument();
+    sessionState.session = { ...sessionState.session, endReason: null };
+  });
+
+  // #11839 — the detail panel names the reason and the recorded error.
+  it('session detail shows the end reason and the error message', () => {
+    sessionState.session = {
+      ...sessionState.session,
+      endReason: 'never_connected',
+      errorMessage: 'Session timed out: connection was never established',
+    };
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+
+    expect(screen.getByText('Never connected')).toBeInTheDocument();
+    expect(screen.getByText('Session timed out: connection was never established')).toBeInTheDocument();
+    sessionState.session = { ...sessionState.session, endReason: null, errorMessage: null };
+  });
+
+  it('session detail omits Ended by the user when endReason is null', () => {
+    sessionState.session = { ...sessionState.session, endReason: null };
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+
+    expect(screen.queryByText('Ended by the user')).toBeNull();
   });
 
   it('does not show the teardown-pending label for a confirmed end', () => {
@@ -182,5 +237,56 @@ describe('SessionHistoryPage CSV export', () => {
     expect(csv).toContain('"evil ""quote"""');
     // Header row still present.
     expect(csv.split('\n')[0]).toContain('Device');
+  });
+});
+
+describe('SessionHistoryPage preview features per partner', () => {
+  // Answers /config with an empty server list and /config/preview-features with the partner's grants.
+  function answerAs(partnerPreviews: Array<{ key: string; enabledAt: string }>) {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === '/config') return makeJsonResponse({ previewFeatures: [] });
+      if (url === '/config/preview-features') return makeJsonResponse({ partnerPreviews });
+      throw new Error(`unexpected request ${url}`);
+    });
+  }
+
+  function signInAsNewPartner() {
+    setPartnerPreviewsSignedIn(true);
+    resetPartnerPreviewsCache();
+    useFeaturesStore.setState({
+      loaded: false,
+      configOk: false,
+      serverPreviewFeatures: [],
+      partnerPreviews: [],
+      partnerPreviewsSettled: false,
+      previewFeatures: [],
+    });
+  }
+
+  afterEach(() => {
+    fetchWithAuthMock.mockReset();
+    setPartnerPreviewsSignedIn(false);
+  });
+
+  it('the recording link shows for a partner granted session_recording and not for another partner', async () => {
+    sessionState.recordingUrl = '/recording.mp4';
+
+    // Partner A holds the grant.
+    answerAs([{ key: 'session_recording', enabledAt: '2026-12-01T10:00:00.000Z' }]);
+    signInAsNewPartner();
+    const first = render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(await screen.findByRole('link', { name: 'View Recording' })).toBeInTheDocument();
+    first.unmount();
+
+    // Partner B signs in on the same document with no grant and no server-wide preview.
+    answerAs([]);
+    signInAsNewPartner();
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    await waitFor(() => {
+      expect(useFeaturesStore.getState().partnerPreviewsSettled).toBe(true);
+    });
+    expect(screen.queryByRole('link', { name: 'View Recording' })).toBeNull();
   });
 });

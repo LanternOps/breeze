@@ -27,40 +27,86 @@ const (
 	StartCold StartMode = "cold"
 )
 
+// Cadence profiles. ProfileCurrent is what agents poll like today and is the
+// default; ProfileLegacy keeps the cadences of agents older than v0.123.0 so a
+// run can still be made with them (#13617).
+const (
+	ProfileCurrent = "current"
+	ProfileLegacy  = "legacy"
+)
+
 // Cadence is every periodic interval the simulator drives. Zero disables a
 // stream (except Heartbeat, which drives the tick loop).
 type Cadence struct {
-	Heartbeat     time.Duration
-	UnifiPoll     time.Duration
-	CrawlConfig   time.Duration
-	ProcessSample time.Duration
-	Security      time.Duration
-	Sessions      time.Duration
-	Inventory     time.Duration
-	Posture       time.Duration
-	EventLogs     time.Duration
-	WSPing        time.Duration
+	Heartbeat time.Duration
+	// UnifiPoll is the unifi-collectors interval while the agent has
+	// collectors (and the first fetch of a cold start). With UnifiIdle zero it
+	// is the only interval, fixed, as in agents older than v0.123.0.
+	UnifiPoll time.Duration
+	// UnifiIdle > 0 is the interval, ±25 % jitter, after a fetch that returned
+	// no collectors. A true unifi_collectors_assigned hint on a heartbeat ends
+	// the wait early, at most once per UnifiPoll.
+	UnifiIdle time.Duration
+	// CrawlConfig is the fixed crawl-config interval (±10 %), or, with
+	// CrawlConfigFromServer, the fallback used when a 200 carries no valid
+	// pollIntervalSeconds (the agent's own default is 60 s).
+	CrawlConfig time.Duration
+	// CrawlConfigFromServer waits the server's pollIntervalSeconds after a 200.
+	CrawlConfigFromServer bool
+	// CrawlConfigServer is the interval the server is expected to return; the
+	// request-rate model uses it because the model is computed, not observed.
+	CrawlConfigServer time.Duration
+	ProcessSample     time.Duration
+	Security          time.Duration
+	Sessions          time.Duration
+	Inventory         time.Duration
+	Posture           time.Duration
+	EventLogs         time.Duration
+	WSPing            time.Duration
 }
 
-// DefaultCadence mirrors the real agent at this commit.
+// DefaultCadence mirrors the real agent at this commit (ProfileCurrent).
 func DefaultCadence() Cadence {
 	return Cadence{
-		Heartbeat:     time.Duration(config.DefaultHeartbeatIntervalSeconds) * time.Second,
-		UnifiPoll:     30 * time.Second, // internal/unifi/collector.go StartCollectorLoop ticker
-		CrawlConfig:   60 * time.Second, // internal/workspaceindex/loop.go default poll, ±10 %
-		ProcessSample: time.Duration(config.Default().ProcessSampleIntervalSeconds) * time.Second,
-		Security:      5 * time.Minute,  // heartbeat.go Start(): shouldSendSecurity
-		Sessions:      5 * time.Minute,  // shouldSendSessions
-		Inventory:     15 * time.Minute, // shouldSendInventory -> sendInventory()
-		Posture:       15 * time.Minute, // shouldSendPosture
-		EventLogs:     15 * time.Minute, // collectors/eventlogs.go intervalMinutes default
-		WSPing:        54 * time.Second, // internal/websocket/client.go pingPeriod
+		Heartbeat:             time.Duration(config.DefaultHeartbeatIntervalSeconds) * time.Second,
+		UnifiPoll:             30 * time.Second,  // internal/unifi/collector_schedule.go ActiveFetchInterval
+		UnifiIdle:             15 * time.Minute,  // IdleFetchInterval, ±25 %; the sim has no collectors
+		CrawlConfig:           60 * time.Second,  // internal/workspaceindex/loop.go jitterPollInterval fallback
+		CrawlConfigFromServer: true,              // loop.go: nextFetch = now + jitter(config.PollIntervalSeconds)
+		CrawlConfigServer:     300 * time.Second, // ee/workspace/src/routes/agent.ts POLL_INTERVAL_SECONDS
+		ProcessSample:         time.Duration(config.Default().ProcessSampleIntervalSeconds) * time.Second,
+		Security:              5 * time.Minute,  // heartbeat.go Start(): shouldSendSecurity
+		Sessions:              5 * time.Minute,  // shouldSendSessions
+		Inventory:             15 * time.Minute, // shouldSendInventory -> sendInventory()
+		Posture:               15 * time.Minute, // shouldSendPosture
+		EventLogs:             15 * time.Minute, // collectors/eventlogs.go intervalMinutes default
+		WSPing:                54 * time.Second, // internal/websocket/client.go pingPeriod
 	}
 }
 
+// CadenceForProfile returns the cadences of a named profile.
+func CadenceForProfile(profile string) (Cadence, bool) {
+	switch profile {
+	case ProfileCurrent:
+		return DefaultCadence(), true
+	case ProfileLegacy:
+		c := DefaultCadence()
+		// Before v0.123.0: a fixed 30 s UniFi ticker (collector.go) and a fixed
+		// 60 s ±10 % crawl-config poll that ignored the server's interval.
+		c.UnifiIdle = 0
+		c.CrawlConfigFromServer = false
+		c.CrawlConfigServer = 0
+		return c, true
+	}
+	return Cadence{}, false
+}
+
+// CadenceProfileNames lists the names --cadence-profile accepts.
+func CadenceProfileNames() []string { return []string{ProfileCurrent, ProfileLegacy} }
+
 // CadenceNames lists the names --cadence accepts, in report order.
 func CadenceNames() []string {
-	return []string{"heartbeat", "unifi", "crawl-config", "process-sample", "security",
+	return []string{"heartbeat", "unifi", "unifi-idle", "crawl-config", "crawl-config-server", "process-sample", "security",
 		"sessions", "inventory", "posture", "eventlogs", "ws-ping"}
 }
 
@@ -70,8 +116,12 @@ func (c *Cadence) field(name string) *time.Duration {
 		return &c.Heartbeat
 	case "unifi":
 		return &c.UnifiPoll
+	case "unifi-idle":
+		return &c.UnifiIdle
 	case "crawl-config":
 		return &c.CrawlConfig
+	case "crawl-config-server":
+		return &c.CrawlConfigServer
 	case "process-sample":
 		return &c.ProcessSample
 	case "security":
@@ -160,10 +210,46 @@ type Config struct {
 	StartMode         StartMode
 	WSEnabled         bool
 	Cadence           Cadence
+	CadenceProfile    string // ProfileCurrent (default) or ProfileLegacy; Cadence is built from it, then overridden
 	Retry             httputil.RetryConfig
 	RequestTimeout    time.Duration
 	CommandDelay      time.Duration
 	Commander         CommanderConfig
+
+	// Storm scenarios (W06). Storm nil = a plain run: no timeline, pool or
+	// storm sections in the report.
+	Storm          *Scenario
+	StormPath      string        // for the report
+	StormPreWindow time.Duration // baseline window before each event (60 s; tests shorten it)
+	Timeline       bool          // per-step timeline without a storm
+	TimelineStep   time.Duration
+	// Pool sampler: scrape /metrics/scrape when ScrapeToken is set
+	// (METRICS_SCRAPE_TOKEN, never a flag). ScrapeURL overrides ServerURL+/metrics/scrape.
+	ScrapeURL      string
+	ScrapeToken    string
+	ScrapeInterval time.Duration
+	// Gates are opt-in pass/fail thresholds; zero = not evaluated. The
+	// consuming waves (W04/W08/W09) own the values: there are no defaults.
+	Gates Gates
+	// LegacyRetryFraction of agents ignore Retry-After (agents older than v0.64.3).
+	LegacyRetryFraction float64
+	// PreW09Fraction of agents pace reconnects like the #9145 agent: no start
+	// jitter, U(1 s, 5 s) after a server close, drain hints ignored,
+	// Retry-After honoured. Agents older than #9145 are not modelled.
+	PreW09Fraction float64
+
+	wsPaceScale float64 // tests only: scales every reconnect wait; 0 = 1
+
+	executor Executor // tests only; nil = osExecutor
+}
+
+// Gates are the optional storm pass/fail thresholds. A zero field is off.
+type Gates struct {
+	HeartbeatP95 time.Duration // max of the storm and recovery phase p95
+	PoolRecovery time.Duration // pool back to max (effective == permits, not wedged) after the end
+	MaxGap       time.Duration // longest time one agent went without a successful heartbeat
+	PoolMinRatio float64       // minimum effective/permits over the event
+	LostPct      float64       // logical requests lost after retries, percent
 }
 
 // DefaultConfig is the smoke-test shape: 20 agents for 3 minutes.
@@ -182,10 +268,14 @@ func DefaultConfig() Config {
 		StartMode:         StartWarm,
 		WSEnabled:         true,
 		Cadence:           DefaultCadence(),
+		CadenceProfile:    ProfileCurrent,
 		Retry:             httputil.DefaultRetryConfig(),
 		RequestTimeout:    30 * time.Second, // heartbeat.go newHeartbeatHTTPClient
 		CommandDelay:      250 * time.Millisecond,
 		Commander:         CommanderConfig{CommandType: "refresh_inventory"},
+		StormPreWindow:    preWindow,
+		TimelineStep:      time.Second,
+		ScrapeInterval:    5 * time.Second,
 	}
 }
 
@@ -231,6 +321,9 @@ func (c Config) Validate() error {
 	if !hostnamePrefixRe.MatchString(c.HostnamePrefix) {
 		errs = append(errs, fmt.Errorf("--hostname-prefix must match %s, got %q", hostnamePrefixRe, c.HostnamePrefix))
 	}
+	if _, ok := CadenceForProfile(c.CadenceProfile); !ok {
+		errs = append(errs, fmt.Errorf("--cadence-profile must be one of %s, got %q", strings.Join(CadenceProfileNames(), ", "), c.CadenceProfile))
+	}
 	if c.Cadence.Heartbeat <= 0 {
 		errs = append(errs, errors.New("the heartbeat cadence cannot be disabled: it drives the tick loop every gated stream hangs off"))
 	}
@@ -243,7 +336,37 @@ func (c Config) Validate() error {
 	if c.RampPerSecond > 0 && c.Duration > 0 {
 		if open, closeAt := c.SteadyWindow(); open >= closeAt {
 			errs = append(errs, fmt.Errorf("--duration %s leaves no steady window: the ramp plus --warmup takes %s", closeAt, open))
+		} else if c.Storm != nil {
+			if err := c.Storm.FitsWindow(closeAt - open); err != nil {
+				errs = append(errs, fmt.Errorf("--storm does not fit this run (raise --duration): %w", err))
+			}
 		}
+	}
+	if (c.Storm != nil || c.Timeline) && c.TimelineStep <= 0 {
+		errs = append(errs, errors.New("the timeline step must be positive"))
+	}
+	if c.Storm != nil && c.StormPreWindow <= 0 {
+		errs = append(errs, errors.New("the storm pre window must be positive"))
+	}
+	if c.LegacyRetryFraction < 0 || c.LegacyRetryFraction > 1 {
+		errs = append(errs, fmt.Errorf("--legacy-retry-fraction must be in [0,1], got %v", c.LegacyRetryFraction))
+	}
+	if c.PreW09Fraction < 0 || c.PreW09Fraction > 1 {
+		errs = append(errs, fmt.Errorf("--pre-w09-fraction must be in [0,1], got %v", c.PreW09Fraction))
+	}
+	if c.ScrapeToken != "" {
+		if c.ScrapeInterval < time.Second {
+			errs = append(errs, fmt.Errorf("--scrape-interval must be at least 1s, got %s", c.ScrapeInterval))
+		}
+		if c.ScrapeURL != "" {
+			if u, err := url.Parse(c.ScrapeURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				errs = append(errs, fmt.Errorf("--scrape-url must be an http(s) URL, got %q", c.ScrapeURL))
+			}
+		}
+	}
+	g := c.Gates
+	if g.HeartbeatP95 < 0 || g.PoolRecovery < 0 || g.MaxGap < 0 || g.PoolMinRatio < 0 || g.PoolMinRatio > 1 || g.LostPct < 0 || g.LostPct > 100 {
+		errs = append(errs, errors.New("gate thresholds cannot be negative; --gate-pool-min-ratio is in [0,1] and --gate-lost-pct in [0,100]"))
 	}
 	return errors.Join(errs...)
 }

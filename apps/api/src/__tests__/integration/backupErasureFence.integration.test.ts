@@ -16,7 +16,7 @@ import { mkdtemp, mkdir, writeFile, utimes, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { __backupGcTestHooks, sweepUnreferencedBackupObjects } from '../../jobs/backupRetention';
@@ -37,15 +37,43 @@ const PERFORMED_BY = '00000000-0000-0000-0000-0000000000ab';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
 
-async function writeAged(root: string, relPath: string, ageMs: number, contents = 'x'): Promise<void> {
-  const full = join(root, relPath);
-  await mkdir(join(full, '..'), { recursive: true });
-  await writeFile(full, contents);
-  const t = new Date(Date.now() - ageMs);
-  await utimes(full, t, t);
+// The API reads a local destination only from
+// <BACKUP_LOCAL_ROOT>/<org id>/<config id>. These scenarios are about several
+// organizations on ONE physical store, which an operator gets by mounting the
+// same storage at each of their directories. The fixture models that: every
+// org seeded on a stored path joins that path's group, a write goes to every
+// directory in the group, and listAll() returns what every directory in the
+// group still holds (a delete through any of them removes the shared object).
+let operatorRoot = '';
+const sharedDirsByStoredPath = new Map<string, string[]>();
+
+beforeAll(async () => {
+  operatorRoot = await mkdtemp(join(tmpdir(), 'breeze-fence-operator-'));
+});
+beforeEach(() => {
+  vi.stubEnv('BACKUP_LOCAL_ROOT', operatorRoot);
+});
+
+function dirsFor(root: string): string[] {
+  return sharedDirsByStoredPath.get(root) ?? [root];
 }
 
-async function listAll(root: string, prefix = ''): Promise<string[]> {
+async function writeAged(root: string, relPath: string, ageMs: number, contents = 'x'): Promise<void> {
+  for (const dir of dirsFor(root)) {
+    const full = join(dir, relPath);
+    await mkdir(join(full, '..'), { recursive: true });
+    await writeFile(full, contents);
+    const t = new Date(Date.now() - ageMs);
+    await utimes(full, t, t);
+  }
+}
+
+async function listAll(root: string): Promise<string[]> {
+  const listings = await Promise.all(dirsFor(root).map((dir) => listDir(dir)));
+  return listings.reduce((kept, listing) => kept.filter((key) => listing.includes(key)));
+}
+
+async function listDir(root: string, prefix = ''): Promise<string[]> {
   let entries;
   try {
     entries = await readdir(join(root, prefix), { withFileTypes: true });
@@ -55,7 +83,7 @@ async function listAll(root: string, prefix = ''): Promise<string[]> {
   const out: string[] = [];
   for (const e of entries) {
     const rel = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...(await listAll(root, rel)));
+    if (e.isDirectory()) out.push(...(await listDir(root, rel)));
     else out.push(rel);
   }
   return out.sort();
@@ -109,20 +137,29 @@ async function seedOrg(partnerId: string, rootPath: string): Promise<SeededOrg> 
     VALUES (${orgId}, ${`Fence Config ${u}`}, 'file', 'local', ${JSON.stringify({ path: rootPath })}::jsonb)
     RETURNING id
   `);
+  const dir = join(operatorRoot, orgId, config!.id);
+  await mkdir(dir, { recursive: true });
+  sharedDirsByStoredPath.set(rootPath, [...(sharedDirsByStoredPath.get(rootPath) ?? []), dir]);
   return {
     orgId, partnerId, siteId: site!.id, deviceId: device!.id, configId: config!.id, identity: `local::${rootPath}`,
   };
 }
 
-async function insertSnapshot(seed: SeededOrg, snapshotId: string, opts: { identity?: string | null } = {}): Promise<string> {
+async function insertSnapshot(
+  seed: SeededOrg,
+  snapshotId: string,
+  opts: { identity?: string | null; keyPrefix?: string } = {},
+): Promise<string> {
   const [job] = await exec<{ id: string }>(sql`
     INSERT INTO backup_jobs (org_id, config_id, device_id, status, snapshot_id)
     VALUES (${seed.orgId}, ${seed.configId}, ${seed.deviceId}, 'completed', ${snapshotId}) RETURNING id
   `);
   const identity = opts.identity === undefined ? seed.identity : opts.identity;
   const [snap] = await exec<{ id: string }>(sql`
-    INSERT INTO backup_snapshots (org_id, job_id, device_id, config_id, snapshot_id, storage_identity, size, file_count, backup_type)
-    VALUES (${seed.orgId}, ${job!.id}, ${seed.deviceId}, ${seed.configId}, ${snapshotId}, ${identity}, 4096, 2, 'file')
+    INSERT INTO backup_snapshots (org_id, job_id, device_id, config_id, snapshot_id, storage_identity, size, file_count, backup_type,
+                                  key_layout, key_prefix)
+    VALUES (${seed.orgId}, ${job!.id}, ${seed.deviceId}, ${seed.configId}, ${snapshotId}, ${identity}, 4096, 2, 'file',
+            ${opts.keyPrefix ? 'prefixed_flat' : 'legacy_flat'}, ${opts.keyPrefix ?? null})
     RETURNING id
   `);
   return snap!.id;
@@ -408,6 +445,41 @@ describe('erasure fence capture', () => {
     expect(audit?.details).toEqual({ objectsRetained: true, snapshotPrefixes: 4, recoveryMediaKeys: 5, unresolvedIdentity: 0 });
   });
 
+  runDb('the up-front capture records each fenced snapshot prefix\'s key root (#7081)', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'breeze-fence-'));
+    const partnerId = await seedPartner();
+    const a = await seedOrg(partnerId, root);
+    await insertSnapshot(a, 'ROOT-LEGACY');
+    const prefixedDbId = await insertSnapshot(a, 'ROOT-PREFIXED', { keyPrefix: 'msp/acme' });
+    await exec(sql`
+      INSERT INTO backup_snapshot_retirements (org_id, config_id, device_id, snapshot_id, storage_identity, backup_type, reason, key_layout, key_prefix)
+      VALUES (${a.orgId}, ${a.configId}, ${a.deviceId}, 'ROOT-RET', ${a.identity}, 'file', 'expired', 'prefixed_flat', 'msp/acme')
+    `);
+    await exec(sql`
+      INSERT INTO backup_snapshot_id_reservations (snapshot_id, org_id, device_id, config_id, storage_identity, source, state, key_layout, key_prefix)
+      VALUES ('ROOT-RES', ${a.orgId}, ${a.deviceId}, ${a.configId}, ${a.identity}, 'server_minted', 'reserved', 'prefixed_flat', 'msp/acme')
+    `);
+    const tokenId = await insertRecoveryToken(a, prefixedDbId);
+    await exec(sql`
+      INSERT INTO recovery_media_artifacts (org_id, token_id, snapshot_id, platform, architecture, status, storage_key)
+      VALUES (${a.orgId}, ${tokenId}, ${prefixedDbId}, 'linux', 'amd64', 'ready', 'recovery-media/r/bundle.tar.gz')
+    `);
+
+    await captureBackupErasureFence(a.orgId);
+
+    const rows = await exec<{ kind: string; source: string; snapshot_id: string | null; key_layout: string | null; key_prefix: string | null }>(sql`
+      SELECT kind, source, snapshot_id, key_layout, key_prefix FROM backup_erasure_targets
+       WHERE subject_org_id = ${a.orgId} ORDER BY kind, snapshot_id, source
+    `);
+    expect(rows).toEqual([
+      { kind: 'recovery_media_key', source: 'recovery_media', snapshot_id: 'ROOT-PREFIXED', key_layout: null, key_prefix: null },
+      { kind: 'snapshot_prefix', source: 'snapshot', snapshot_id: 'ROOT-LEGACY', key_layout: 'legacy_flat', key_prefix: null },
+      { kind: 'snapshot_prefix', source: 'snapshot', snapshot_id: 'ROOT-PREFIXED', key_layout: 'prefixed_flat', key_prefix: 'msp/acme' },
+      { kind: 'snapshot_prefix', source: 'reservation', snapshot_id: 'ROOT-RES', key_layout: 'prefixed_flat', key_prefix: 'msp/acme' },
+      { kind: 'snapshot_prefix', source: 'retirement', snapshot_id: 'ROOT-RET', key_layout: 'prefixed_flat', key_prefix: 'msp/acme' },
+    ]);
+  });
+
   runDb('rows created after the up-front capture and deleted by a PARENT step\'s ON DELETE CASCADE are fenced', async () => {
     const root = await mkdtemp(join(tmpdir(), 'breeze-fence-'));
     const a = await seedOrg(await seedPartner(), root);
@@ -475,8 +547,14 @@ describe('erasure fence capture', () => {
     expect(at('backup_snapshots')).toBeGreaterThanOrEqual(0);
     // config_policy_feature_links has no org_id: it goes with its
     // configuration_policies row (ON DELETE CASCADE), so that row's position
-    // covers it.
-    for (const later of ['backup_policies', 'configuration_policies', 'config_policy_backup_settings', 'backup_configs', 'devices']) {
+    // covers it. device_groups, devices, sites and organizations carry the
+    // config_policy_assignments the configuration-policy hold resolves
+    // through; those are cleared in their target's step (#12538), so every
+    // target step must come later too.
+    for (const later of [
+      'backup_policies', 'configuration_policies', 'config_policy_backup_settings', 'backup_configs',
+      'device_groups', 'devices', 'sites', 'organizations',
+    ]) {
       expect(at(later), later).toBeGreaterThan(at('backup_snapshots'));
     }
   });

@@ -8,7 +8,7 @@ import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
-import { registryFriendly } from './surfaceLabels';
+import { isBaseUrlRefusal, registryFriendly } from './surfaceLabels';
 import { ConnectionKindForm, type KindDraft } from './connectionForms/ConnectionKindForm';
 import type { OpenAiDraft as OpenAiDraftT } from './connectionForms/OpenAiCompatibleConnectionForm';
 import type { AddableConnectionKind } from './connectionForms/connectionKinds';
@@ -24,17 +24,26 @@ export interface ConnectionDrawerProps {
   initialKind?: AddableConnectionKind;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  /** #12456: Refresh answered 202 and finishes in a background job; the card owns the re-read (it outlives this drawer). */
+  onJobQueued?: () => void;
 }
 
 const onUnauthorized = () => { void navigateTo('/login', { replace: true }); };
 
-export default function ConnectionDrawer({ connection, catalog, catalogEnabled, initialKind, onClose, onSaved }: ConnectionDrawerProps) {
+export default function ConnectionDrawer({ connection, catalog, catalogEnabled, initialKind, onClose, onSaved, onJobQueued }: ConnectionDrawerProps) {
   const { t } = useTranslation('settings');
   const kind: AddableConnectionKind = connection?.kind === 'openai_compatible' ? 'openai_compatible'
     : connection === null ? initialKind ?? 'anthropic_byok' : 'anthropic_byok';
   const isGateway = kind === 'openai_compatible';
   const [kindDraft, setKindDraft] = useState<KindDraft | null>(null);
-  const onDraftChange = useCallback((d: KindDraft) => setKindDraft(d), []);
+  // The last Base URL the server refused, and why (#7803). Any edit to the URL
+  // clears it: the message describes the URL that was sent, and a retyped URL
+  // has not been re-tested (DNS may have been fixed since).
+  const [baseUrlRefusal, setBaseUrlRefusal] = useState<{ url: string; message: string } | null>(null);
+  const onDraftChange = useCallback((d: KindDraft) => {
+    setKindDraft(d);
+    setBaseUrlRefusal((prev) => (prev !== null && d.draft.baseUrl.trim() !== prev.url ? null : prev));
+  }, []);
   const [name, setName] = useState(connection?.name ?? '');
   const [geo, setGeo] = useState<string | null>(connection?.inferenceGeo ?? null);
   const [apiKey, setApiKey] = useState('');
@@ -89,10 +98,15 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
 
   const handleGatewaySave = async (d: OpenAiDraftT) => {
     setSaving(true);
+    setBaseUrlRefusal(null);
     // Set once the endpoint/key PATCH committed, so a later failure can reload the new configVersion.
     let gatewaySaved = false;
+    // True only while the request that carries the Base URL (create / gateway PATCH) is in
+    // flight: only that request's refusal belongs on the field, and only it suppresses the toast.
+    let urlStep = false;
     try {
       if (connection === null) {
+        urlStep = true;
         await runAction({
           request: () => fetchWithAuth('/ai/models/connections', {
             method: 'POST',
@@ -111,7 +125,10 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
           errorFallback: t('aiModels.connections.saveFailed'),
           friendly,
           onUnauthorized,
+          // A refused Base URL is reported on the field (catch below), not as a toast.
+          suppressErrorToast: isBaseUrlRefusal,
         });
+        urlStep = false;
       } else {
         const base = `/ai/models/connections/${connection.id}`;
         const gatewayPatch: Record<string, unknown> = {};
@@ -119,6 +136,7 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
         if (d.removeKey) gatewayPatch.apiKey = null;
         else if (d.apiKey.trim()) gatewayPatch.apiKey = d.apiKey.trim();
         if (Object.keys(gatewayPatch).length > 0) {
+          urlStep = true;
           await runAction({
             request: () => fetchWithAuth(`${base}/gateway`, {
               method: 'PATCH',
@@ -127,7 +145,9 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
             errorFallback: t('aiModels.connections.saveFailed'),
             friendly,
             onUnauthorized,
+            suppressErrorToast: isBaseUrlRefusal,
           });
+          urlStep = false;
           gatewaySaved = true;
         }
         if (d.name.trim() !== connection.name) {
@@ -145,7 +165,12 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.connections.saveFailed') });
-      // non-401 ActionError already toasted by runAction; the drawer stays open
+      // A refused Base URL (toast suppressed above) goes on the field; any other
+      // non-401 ActionError was already toasted by runAction. The drawer stays open.
+      // The form is locked while saving (disabled={busy}), so d.baseUrl is still the draft's URL.
+      if (urlStep && err instanceof ActionError && isBaseUrlRefusal(err.status, err.code)) {
+        setBaseUrlRefusal({ url: d.baseUrl.trim(), message: err.message });
+      }
       if (gatewaySaved) {
         // The endpoint/key committed (configVersion moved) before the rename failed: reload and close so a
         // retry starts from the fresh version instead of failing as a stale write.
@@ -253,6 +278,7 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
         friendly,
         onUnauthorized,
       });
+      onJobQueued?.();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiModels.connections.refreshFailed') });
@@ -295,7 +321,7 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
       dataTestId="ai-connection-drawer"
       closeDisabled={busy}
     >
-      <div className="space-y-5">
+      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4" data-testid="ai-connection-drawer-body">
         {connection?.status === 'error' && (
           <div role="alert" className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
             <p className="flex items-center gap-2 font-medium">
@@ -307,7 +333,8 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
           </div>
         )}
 
-        {isGateway && <ConnectionKindForm kind={kind} connection={connection} onDraftChange={onDraftChange} />}
+        {isGateway && <ConnectionKindForm kind={kind} connection={connection} onDraftChange={onDraftChange}
+          baseUrlError={baseUrlRefusal?.message ?? null} disabled={busy} />}
 
         {!isGateway && (<>
         <div className="space-y-1">
@@ -384,36 +411,36 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
           </p>
         )}
         </>)}
+      </div>
 
-        <div className="flex items-center justify-between gap-2 border-t pt-4">
-          <div className="flex flex-wrap gap-2">
-            {canRefresh && (
-              <button type="button" data-testid="ai-connection-refresh" onClick={() => { void handleRefresh(); }} disabled={busy}
-                className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
-                {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                {t('aiModels.drawer.refresh')}
-              </button>
-            )}
-            {/* A released env connection is read-only, but the partner may still remove it. */}
-            {connection !== null && (connection.managedBy !== 'env' || connection.envReleased) && (
-              <button type="button" data-testid="ai-connection-disconnect" onClick={() => setConfirmDisconnect(true)} disabled={busy}
-                className="inline-flex items-center gap-2 rounded-md border border-destructive/60 px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50">
-                <Unplug className="h-4 w-4" />
-                {t('aiModels.drawer.disconnect')}
-              </button>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <button type="button" data-testid="ai-connection-cancel" onClick={onClose} disabled={busy}
-              className="rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
-              {t('common:actions.cancel')}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-4" data-testid="ai-connection-drawer-footer">
+        <div className="flex flex-wrap gap-2">
+          {canRefresh && (
+            <button type="button" data-testid="ai-connection-refresh" onClick={() => { void handleRefresh(); }} disabled={busy}
+              className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
+              {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {t('aiModels.drawer.refresh')}
             </button>
-            <button type="button" data-testid="ai-connection-save" onClick={() => { void handleSave(); }} disabled={!canSave || busy}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? t('common:states.saving') : t('common:actions.save')}
+          )}
+          {/* A released env connection is read-only, but the partner may still remove it. */}
+          {connection !== null && (connection.managedBy !== 'env' || connection.envReleased) && (
+            <button type="button" data-testid="ai-connection-disconnect" onClick={() => setConfirmDisconnect(true)} disabled={busy}
+              className="inline-flex items-center gap-2 rounded-md border border-destructive/60 px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50">
+              <Unplug className="h-4 w-4" />
+              {t('aiModels.drawer.disconnect')}
             </button>
-          </div>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <button type="button" data-testid="ai-connection-cancel" onClick={onClose} disabled={busy}
+            className="rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
+            {t('common:actions.cancel')}
+          </button>
+          <button type="button" data-testid="ai-connection-save" onClick={() => { void handleSave(); }} disabled={!canSave || busy}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? t('common:states.saving') : t('common:actions.save')}
+          </button>
         </div>
       </div>
 

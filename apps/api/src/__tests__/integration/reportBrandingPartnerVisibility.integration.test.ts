@@ -29,7 +29,7 @@ import './setup';
 import { afterEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { organizations, partners } from '../../db/schema';
+import { organizations, partners, portalBranding } from '../../db/schema';
 import { loadReportBrandingForOrg } from '../../services/reportBranding';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -98,6 +98,7 @@ afterEach(async () => {
   // lock once an organization lock is held, so batching two tenants' deletes
   // into one transaction raises P0001.
   for (const id of createdOrgIds) {
+    await withSystemDbAccessContext(() => db.delete(portalBranding).where(eq(portalBranding.orgId, id)));
     await withSystemDbAccessContext(() => db.delete(organizations).where(eq(organizations.id, id)));
   }
   for (const id of createdPartnerIds) {
@@ -127,6 +128,25 @@ describe('report branding — partner visibility under a portal org-scoped conte
     },
   );
 
+  // #9673: the org override is read in the caller's own context. Only a real
+  // org-scoped session proves that read sees the row.
+  runDb(
+    "the org's portal_branding colours override the partner's for an org-scoped portal caller",
+    async () => {
+      const { orgId } = await seedTenant('override');
+      await withSystemDbAccessContext(() =>
+        db.insert(portalBranding).values({ orgId, primaryColor: '#0f766e', secondaryColor: null }),
+      );
+
+      const branding = await withDbAccessContext(portalOrgContext(orgId), () =>
+        loadReportBrandingForOrg(orgId),
+      );
+
+      expect(branding.primaryColor).toBe('#0f766e');
+      expect(branding.accentColor).toBe('#123456');
+    },
+  );
+
   runDb(
     'an orgId belonging to ANOTHER partner returns empty branding (the org read stays under the caller RLS)',
     async () => {
@@ -142,6 +162,33 @@ describe('report branding — partner visibility under a portal org-scoped conte
       );
 
       expect(branding).toEqual({ name: null, logoDataUrl: null, logoAspect: null });
+    },
+  );
+
+  // #12048: the browser PDF export of an org-scoped STAFF user (a real user id,
+  // not the portal's null) gets its branding from this loader via the run
+  // download. Deny and positive control run in the same context so the deny
+  // cannot be a vacuous empty result.
+  runDb(
+    "org-scoped staff of partner A resolve A's page size and logo, and partner B's org yields nothing",
+    async () => {
+      const a = await seedTenant('staffA');
+      const b = await seedTenant('staffB');
+      await withSystemDbAccessContext(async () => {
+        await db.update(partners).set({ documentPageSize: 'letter' }).where(eq(partners.id, a.partnerId));
+        await db.update(partners).set({ documentPageSize: 'a4' }).where(eq(partners.id, b.partnerId));
+      });
+      const staffContext: DbAccessContext = { ...portalOrgContext(a.orgId), userId: '11111111-1111-4111-8111-111111111111' };
+
+      const [own, foreign] = await withDbAccessContext(staffContext, async () => [
+        await loadReportBrandingForOrg(a.orgId),
+        await loadReportBrandingForOrg(b.orgId),
+      ] as const);
+
+      expect(own.name).toBe(a.partnerName);
+      expect(own.pageSize).toBe('letter');
+      expect(foreign).toEqual({ name: null, logoDataUrl: null, logoAspect: null });
+      expect(JSON.stringify(foreign)).not.toContain(b.partnerName);
     },
   );
 

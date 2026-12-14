@@ -12,12 +12,15 @@ const { insertMock, updateMock, selectMock, resolvePolicyDeviceIdsMock, schedule
   schedulePolicyDevicesMock: vi.fn().mockResolvedValue(['job-1']),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: resolvePolicyDeviceIdsMock,
   schedulePeripheralPolicyDevices: schedulePolicyDevicesMock,
 }));
 
 vi.mock('../db', () => ({
+  hasDbAccessContext: () => false,
   db: {
     insert: insertMock,
     update: updateMock,
@@ -33,6 +36,9 @@ vi.mock('../db', () => ({
   },
 }));
 
+// Cut middleware/auth's transitive pull on the full schema barrel (via the
+// MFA gate). The gate itself is covered by aiToolMfaGate.routeParity.contract.test.ts.
+vi.mock('../middleware/auth', () => ({ hasSatisfiedMfa: () => true }));
 vi.mock('../db/schema/patches', () => ({
   patchPolicies: {
     id: 'patchPolicies.id',
@@ -450,6 +456,61 @@ describe('manage_update_rings autoApprove fail-closed write boundary (#1317)', (
     expect(parsed.ring).not.toHaveProperty('sources');
     expect(parsed.ring.id).toBe(RING_ID);
   });
+
+  it('manage_update_rings get returns the ring appRules (#8184) — full-row read', async () => {
+    const rules = [{ source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' }];
+    mockSelectReturns({ id: RING_ID, partnerId: PARTNER_ID, name: 'Ring A', kind: 'ring', appRules: rules });
+    const tool = getTool();
+    const output = await tool.handler({ action: 'get', ringId: RING_ID }, makeAuth());
+
+    // No explicit projection: a future one must remember app_rules.
+    expect(selectMock.mock.calls[0]).toEqual([]);
+    expect(JSON.parse(output).ring.appRules).toEqual(rules);
+  });
+
+  it('manage_update_rings create/update persist appRules (#8184)', async () => {
+    const appRules = [{ source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' }];
+    mockInsertReturns({ id: RING_ID, name: 'Ring A' });
+    const tool = getTool();
+    const createOutput = await tool.handler({ action: 'create', name: 'Ring A', appRules }, makeAuth());
+    expect(JSON.parse(createOutput).success).toBe(true);
+    const createdValues = insertMock.mock.results[0]!.value.values.mock.calls[0][0];
+    expect(createdValues.appRules).toEqual(appRules);
+
+    vi.clearAllMocks();
+    mockSelectReturns({ id: RING_ID, partnerId: PARTNER_ID, name: 'Ring A', kind: 'ring' });
+    mockUpdate();
+    const updateOutput = await tool.handler({ action: 'update', ringId: RING_ID, name: 'Ring B', appRules }, makeAuth());
+    expect(JSON.parse(updateOutput).success).toBe(true);
+    const updatedValues = updateMock.mock.results[0]!.value.set.mock.calls[0][0];
+    expect(updatedValues.appRules).toEqual(appRules);
+  });
+
+  it('manage_update_rings update omitting appRules leaves the column untouched (#8184)', async () => {
+    mockSelectReturns({ id: RING_ID, partnerId: PARTNER_ID, name: 'Ring A', kind: 'ring' });
+    mockUpdate();
+    const tool = getTool();
+    const out = await tool.handler({ action: 'update', ringId: RING_ID, name: 'Ring B' }, makeAuth());
+    expect(JSON.parse(out).success).toBe(true);
+    expect(updateMock.mock.results[0]!.value.set.mock.calls[0][0]).not.toHaveProperty('appRules');
+  });
+
+  it('manage_update_rings rejects duplicate appRules on create and update (#8184)', async () => {
+    vi.clearAllMocks();
+    const appRules = [
+      { source: 'third_party', packageId: 'Mozilla.Firefox', action: 'block' },
+      { source: 'custom', packageId: 'mozilla.firefox', action: 'block' }
+    ];
+    const tool = getTool();
+    const createOutput = await tool.handler({ action: 'create', name: 'Ring A', appRules }, makeAuth());
+    expect(JSON.parse(createOutput).error).toMatch(/duplicate application rule/i);
+    expect(insertMock).not.toHaveBeenCalled();
+
+    mockSelectReturns({ id: RING_ID, partnerId: PARTNER_ID, name: 'Ring A', kind: 'ring' });
+    const updateOutput = await tool.handler({ action: 'update', ringId: RING_ID, appRules }, makeAuth());
+    expect(JSON.parse(updateOutput).error).toMatch(/duplicate application rule/i);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
 });
 
 // manage_backup_configs used to write `providerConfig` straight to the DB,
@@ -594,6 +655,80 @@ describe('manage_backup_configs S3 endpoint validation (Sentry BREEZE-P residual
     expect(setArg.providerConfig.endpoint).toBe('https://minio.internal.example.com:9000/');
   });
 
+  // #7081: the destination key prefix goes through the same validation and
+  // normalization as the REST routes.
+  describe('destination key prefix (#7081)', () => {
+    const s3Config = { bucket: 'backups', region: 'us-east-1', accessKey: 'key', secretKey: 'secret' };
+    const stored = {
+      id: BACKUP_CONFIG_ID,
+      orgId: ORG_ID,
+      name: 'S3 backup',
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1' },
+    };
+
+    it('rejects create with a reserved prefix and does NOT write', async () => {
+      const output = await getBackupConfigsTool().handler(
+        { action: 'create', name: 'S3 backup', type: 'file', provider: 's3', providerConfig: { ...s3Config, prefix: 'snapshots' } },
+        makeOrgAuth()
+      );
+      expect(JSON.parse(output).error).toBe('Invalid key prefix: must not contain a "snapshots" segment');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('stores the normalized prefix on create', async () => {
+      mockInsertReturns({ id: BACKUP_CONFIG_ID, name: 'S3 backup' });
+      const output = await getBackupConfigsTool().handler(
+        { action: 'create', name: 'S3 backup', type: 'file', provider: 's3', providerConfig: { ...s3Config, prefix: '/acme/' } },
+        makeOrgAuth()
+      );
+      expect(JSON.parse(output).success).toBe(true);
+      expect(insertMock.mock.results[0]!.value.values.mock.calls[0][0].providerConfig.prefix).toBe('acme');
+    });
+
+    it('rejects update with a reserved prefix and does NOT write', async () => {
+      mockSelectReturns(stored);
+      const output = await getBackupConfigsTool().handler(
+        { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { ...s3Config, prefix: 'snapshots' } },
+        makeOrgAuth()
+      );
+      expect(JSON.parse(output).error).toMatch(/Invalid key prefix/);
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('accepts an update that leaves an invalid stored prefix unchanged', async () => {
+      mockSelectReturns({ ...stored, providerConfig: { ...stored.providerConfig, prefix: 'Acme Corp' } });
+      mockUpdate();
+      const output = await getBackupConfigsTool().handler(
+        { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { ...s3Config, prefix: 'Acme Corp' } },
+        makeOrgAuth()
+      );
+      expect(JSON.parse(output).success).toBe(true);
+      expect(updateMock.mock.results[0]!.value.set.mock.calls[0][0].providerConfig.prefix).toBe('Acme Corp');
+    });
+
+    it('stores the normalized prefix on update, and drops an empty one', async () => {
+      mockSelectReturns(stored);
+      mockUpdate();
+      const output = await getBackupConfigsTool().handler(
+        { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { ...s3Config, prefix: '/acme/' } },
+        makeOrgAuth()
+      );
+      expect(JSON.parse(output).success).toBe(true);
+      expect(updateMock.mock.results[0]!.value.set.mock.calls[0][0].providerConfig.prefix).toBe('acme');
+
+      vi.clearAllMocks();
+      mockSelectReturns(stored);
+      mockUpdate();
+      const second = await getBackupConfigsTool().handler(
+        { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { ...s3Config, prefix: '/' } },
+        makeOrgAuth()
+      );
+      expect(JSON.parse(second).success).toBe(true);
+      expect(updateMock.mock.results[0]!.value.set.mock.calls[0][0].providerConfig).not.toHaveProperty('prefix');
+    });
+  });
+
   // Site-ceiling gate contract §3/finding 2: this AI-tool write is a second
   // (non-route) write path to backup_configs and needs its own bump.
   it('bumps approvalGeneration on update (site-ceiling gate contract §3)', async () => {
@@ -614,6 +749,30 @@ describe('manage_backup_configs S3 endpoint validation (Sentry BREEZE-P residual
     expect(JSON.parse(output).success).toBe(true);
     const setArg = updateMock.mock.results[0]!.value.set.mock.calls[0][0];
     expect(setArg.approvalGeneration).toBeDefined();
+  });
+
+  it('refuses an update to a backup config of the Quick Support org and writes nothing', async () => {
+    const { managedOrgRefusal } = await import('./unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({
+      error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+      code: 'ORG_PROTECTED',
+    });
+    mockSelectReturns({
+      id: BACKUP_CONFIG_ID,
+      orgId: ORG_ID,
+      name: 'S3 backup',
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1' },
+    });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { bucket: 'elsewhere', region: 'us-east-1' } },
+      makeOrgAuth()
+    );
+
+    expect(JSON.parse(output)).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   // An endpoint-only (or bucket-only) update used to replace providerConfig
@@ -945,6 +1104,33 @@ describe('write-org resolution for org-owning creates (#6667)', () => {
     });
   });
 
+  // W03 quorum QW6 (#6757): an approver sees only the new values, so the
+  // update returns what it replaced — undoable from the transcript.
+  describe('manage_backup_profiles:update returns the previous state', () => {
+    it('includes previous name, description, selections and isActive', async () => {
+      const existing = {
+        id: 'bp-1', orgId: ORG_ID, partnerId: null, name: 'Old', description: 'before',
+        selections: { file: { enabled: true, paths: ['/data', '/home'] } }, isActive: true,
+      };
+      mockSelectReturns(existing);
+      updateMock.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...existing, selections: { file: { enabled: true, paths: ['/data'] } } }]),
+          }),
+        }),
+      });
+      const parsed = JSON.parse(await getToolByName('manage_backup_profiles').handler(
+        { action: 'update', profileId: 'bp-1', selections: { file: { enabled: true, paths: ['/data'] } } },
+        makeAuth(),
+      ));
+      expect(parsed.success).toBe(true);
+      expect(parsed.previous).toEqual({
+        name: 'Old', description: 'before', selections: { file: { enabled: true, paths: ['/data', '/home'] } }, isActive: true,
+      });
+    });
+  });
+
   describe('manage_backup_configs:create', () => {
     const INPUT = {
       action: 'create',
@@ -1113,5 +1299,106 @@ describe('manage_backup_configs writes a destination change and its key record t
       makeOrgAuth(),
     );
     expect(txn.log).toEqual(['insert:1', 'record:1']);
+  });
+});
+
+describe('manage_software_policies update refuses a generated (security_agents) policy (#6960)', () => {
+  beforeEach(() => {
+    insertMock.mockReset();
+    updateMock.mockReset();
+    selectMock.mockReset();
+  });
+
+  it('returns the read-only refusal and writes nothing', async () => {
+    mockSelectReturns({ id: 'policy-1', orgId: ORG_ID, partnerId: null, name: 'Security agents', managedByLinkId: 'link-1' });
+    const output = await getToolByName('manage_software_policies').handler(
+      { action: 'update', policyId: 'policy-1', name: 'Renamed' },
+      makeOrgAuth(),
+    );
+    const parsed = JSON.parse(output);
+    expect(parsed.code).toBe('managed_software_policy_read_only');
+    expect(parsed.error).toMatch(/configuration policy/i);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('still updates an ordinary policy', async () => {
+    mockSelectReturns({ id: 'policy-1', orgId: ORG_ID, partnerId: null, name: 'Ordinary', managedByLinkId: null });
+    updateMock.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) });
+    const output = await getToolByName('manage_software_policies').handler(
+      { action: 'update', policyId: 'policy-1', name: 'Renamed' },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).success).toBe(true);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('manage_backup_configs refuses local destinations on a network share', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(['\\\\nas\\breeze', '//nas/breeze', '\\\\?\\UNC\\nas\\breeze', '\\\\?\\C:\\breeze', '\\\\?\\GLOBALROOT\\Device\\HarddiskVolume3\\breeze'])('create refuses %s before writing', async (path) => {
+    mockInsertReturns({ id: BACKUP_CONFIG_ID, name: 'NAS', provider: 'local', providerConfig: { path } });
+    const output = await getBackupConfigsTool().handler(
+      { action: 'create', name: 'NAS', type: 'file', provider: 'local', providerConfig: { path } },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).error).toMatch(/not supported/);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(recordCredentialChangeMock).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ Path: '\\\\nas\\breeze' }], [{ PATH: '\\\\nas\\breeze' }], [{}]])('create refuses local settings %j', async (providerConfig) => {
+    mockInsertReturns({ id: BACKUP_CONFIG_ID, name: 'NAS', provider: 'local', providerConfig });
+    const output = await getBackupConfigsTool().handler(
+      { action: 'create', name: 'NAS', type: 'file', provider: 'local', providerConfig },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).error).toBeTruthy();
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('update refuses a differently spelled path key merged into a local destination', async () => {
+    mockSelectReturns({ id: BACKUP_CONFIG_ID, orgId: ORG_ID, name: 'Disk', provider: 'local', providerConfig: { path: '/var/backups/breeze' } });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { Path: '\\\\nas\\breeze' } },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).error).toBeTruthy();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('update refuses moving a local destination onto a share', async () => {
+    mockSelectReturns({ id: BACKUP_CONFIG_ID, orgId: ORG_ID, name: 'Disk', provider: 'local', providerConfig: { path: '/var/backups/breeze' } });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { path: '\\\\nas\\breeze' } },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).error).toMatch(/not supported/);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('update refuses switching a destination to local on a share', async () => {
+    mockSelectReturns({ id: BACKUP_CONFIG_ID, orgId: ORG_ID, name: 'S3', provider: 's3', providerConfig: { bucket: 'b', region: 'us-east-1' } });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, provider: 'local', providerConfig: { path: '//nas/breeze' } },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).error).toMatch(/not supported/);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('a rename of a saved share destination still saves', async () => {
+    mockSelectReturns({ id: BACKUP_CONFIG_ID, orgId: ORG_ID, name: 'NAS', provider: 'local', providerConfig: { path: '\\\\nas\\breeze' } });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, name: 'NAS (retired)' },
+      makeOrgAuth(),
+    );
+    expect(JSON.parse(output).success).toBe(true);
   });
 });

@@ -95,7 +95,10 @@ function canonicalHive(hive: string): string {
  * trust that upstream validation always will.
  */
 function registryPathSegments(path: string): string[] {
-  const normalized = path.toLowerCase().replace(/\//g, '\\');
+  // Upper-case first: Windows compares key names upper-cased, and some
+  // non-ASCII letters only fold to ASCII that way (U+017F long s -> S, U+0131
+  // dotless i -> I), so `ſam` opens SAM while `'ſam'.toLowerCase()` stays `ſam`.
+  const normalized = path.toUpperCase().toLowerCase().replace(/\//g, '\\');
   const raw = normalized.split('\\').filter((seg) => seg.length > 0);
   const resolved: string[] = [];
   for (const seg of raw) {
@@ -115,4 +118,22 @@ export function isDeniedRegistryTarget(hive: string, path: string): boolean {
   const segments = registryPathSegments(path);
   const root = segments[0];
   return root !== undefined && DENIED_HKLM_ROOTS.has(root);
+}
+
+// Registry values that hold a usable secret in plain form, by key (segments
+// below HKLM, as registryPathSegments yields them) and value name (lower-case).
+// Compliance probes may read them; the server keeps only a match key for each.
+const WINLOGON_KEYS = [
+  'software\\microsoft\\windows nt\\currentversion\\winlogon',
+  'software\\wow6432node\\microsoft\\windows nt\\currentversion\\winlogon',
+];
+const SECRET_BEARING_HKLM_VALUES: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  WINLOGON_KEYS.map((key) => [key, new Set(['defaultpassword', 'altdefaultpassword'])]),
+);
+
+/** True when `hive`+`path`+`valueName` is a registry value known to hold a secret. */
+export function isSecretBearingRegistryValue(hive: string, path: string, valueName: string): boolean {
+  if (canonicalHive(hive) !== 'HKLM') return false;
+  const names = SECRET_BEARING_HKLM_VALUES.get(registryPathSegments(path).join('\\'));
+  return names !== undefined && names.has(valueName.trim().toUpperCase().toLowerCase());
 }

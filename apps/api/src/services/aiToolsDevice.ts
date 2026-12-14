@@ -9,14 +9,29 @@
  * - resolve_device_context (Tier 2): Mark context entry as resolved
  * - manage_tags (Tier 2): List/add/remove device tags
  * - query_custom_fields (Tier 1): Get custom field definitions or device values
+ * - get_fleet_device_stats (Tier 1): Exact fleet-wide device counts by status, typed filter, group-by, device sample
  */
 
 import {
+  WORKLOAD_RUNTIMES,
+  WORKLOAD_STATES,
   TIME_SYNC_DOMAIN_ROLES,
   TIME_SYNC_FINDING_CODES,
   TIME_SYNC_HEALTH,
 } from '@breeze/shared';
-import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
+import { RUN_SCRIPT_AI_MAX_DEVICES } from './actionIntents/runScriptLimits';
+import { MAX_OFFSET, pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
+import { FilterQueryTimeoutError, withFilterStatementTimeout } from './filterEngine';
+import { reportFilterPreviewTimeout } from './filterPreviewTimeout';
+import {
+  FLEET_SAMPLE_PAGE,
+  fleetFilterExecutionRefusedFields,
+  fleetFilterFieldsUsed,
+  fleetFilterParamSchema,
+  fleetFilterZodShape,
+  fleetGroupByParamSchema,
+} from './fleetFilter';
+import { orgNameOf, readReachSpansOrgs, splitOrgLegend } from './aiToolOrgLegend';
 import { db } from '../db';
 import {
   devices,
@@ -25,20 +40,30 @@ import {
   deviceDisks,
   deviceMemoryModules,
   deviceMetrics,
+  deviceVolumes,
   sites,
   customFieldDefinitions,
 } from '../db/schema';
-import { eq, and, asc, desc, sql, inArray, SQL } from 'drizzle-orm';
+import { eq, and, asc, desc, sql, inArray, isNotNull, SQL } from 'drizzle-orm';
 import { escapeLike } from '../utils/sql';
+import { z } from 'zod';
+import { sqlTextArray } from '../db/sqlValues';
 import type { AuthContext } from '../middleware/auth';
+import { mfaGatedToolError } from './aiToolMfaGate';
 import type { AiTool } from './aiTools';
 import { verifyDeviceAccess } from './aiTools';
-import { resolveSiteAllowedDeviceIds, runFrozenDeviceIds } from './aiToolsSiteScope';
+import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
+import { deviceListReachConditions, resolveSiteAllowedDeviceIds, runFrozenDeviceIds, siteScopeCondition, deviceScopeCondition } from './aiToolsSiteScope';
+import { pageFleetDevices, queryDeviceStats, queryFleetDeviceStats } from './deviceStats';
 import { getDeviceHardwareHealthView } from './hardwareHealth/view';
 import { getDeviceTimeStatusView } from './timeSync/view';
+import { getDeviceWorkloadsView } from './workloads/view';
+import { projectWorkloadsForAi } from './workloads/aiProjection';
 import { fleetTimeFiltersSchema, listFleetTimeStatus } from './timeSync/fleet';
 import { getDeviceReliability, getDeviceReliabilityOffenders } from './reliabilityScoring';
-import { projectPublicDevice } from '../routes/devices/helpers';
+import { projectPublicDeviceForCaller } from '../routes/devices/helpers';
+import { readPlacement } from './assetPlacement';
+import { MAX_CATALOG_VOLUMES_PER_DEVICE } from './deviceVolumeHistory';
 import {
   sanitizeUntrustedText,
   wrapUntrustedData,
@@ -50,7 +75,10 @@ import {
   createDeviceContext,
   resolveDeviceContext,
 } from './brainDeviceContext';
+import { olderDeviceNotesLine, unattendedNoteContentError, unattendedNoteExpiryDays } from './deviceNoteBounds';
+import { noteWriteCardFreeExpiryDays } from './aiNoteWrites';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { DEVICE_HARDWARE_READ_COLUMNS } from './deviceHardwareColumns';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -90,6 +118,8 @@ export function customFieldDefinitionConditions(auth: AuthContext): SQL[] {
   return conditions;
 }
 
+// Ordered by name, then id: names are not unique (an org and a partner-wide
+// definition may share one) and query_custom_fields pages this list.
 export async function readCustomFieldDefinitions(auth: AuthContext) {
   const conditions = customFieldDefinitionConditions(auth);
   return db
@@ -105,13 +135,23 @@ export async function readCustomFieldDefinitions(auth: AuthContext) {
     })
     .from(customFieldDefinitions)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(customFieldDefinitions.name);
+    .orderBy(asc(customFieldDefinitions.name), asc(customFieldDefinitions.id));
 }
 
 // #5351 — per-slot memory inventory for get_device_details. A 4-socket
 // server can report 48+ slots; the list is capped like disks/NICs, while the
 // summary is computed from every slot first so free-slot counts stay exact.
 const MEMORY_MODULES_TOOL_LIMIT = 32;
+
+// #13096 — stored volume forecasts in get_device_details, capped like disks
+// (soonest to fill first) with the real count beside them.
+const VOLUME_FORECASTS_TOOL_LIMIT = 16;
+
+// get_fleet_device_stats (#12418 W01). Read only inside the handler: this
+// module and ./aiTools import each other, and registerDeviceTools can run
+// before this module's top-level bindings initialise, so the registration
+// itself must not read a module-level const.
+const fleetStatsArgsSchema = z.object(fleetFilterZodShape());
 
 type MemoryModuleRow = typeof deviceMemoryModules.$inferSelect;
 
@@ -124,7 +164,7 @@ function projectMemoryModule(row: MemoryModuleRow) {
   };
 }
 
-function summarizeMemory(hardware: typeof deviceHardware.$inferSelect | null, modules: MemoryModuleRow[]) {
+function summarizeMemory(hardware: Omit<typeof deviceHardware.$inferSelect, 'tpmEkPubSha256' | 'tpmEkMismatchSha256'> | null, modules: MemoryModuleRow[]) {
   // No module rows and no applied memory block = the agent never reported
   // slot inventory (needs an agent update) — not "zero slots".
   if (modules.length === 0 && !hardware?.memoryObservedAt) return { reported: false as const };
@@ -140,6 +180,19 @@ function summarizeMemory(hardware: typeof deviceHardware.$inferSelect | null, mo
     observedAt: hardware?.memoryObservedAt ?? null,
   };
 }
+
+/**
+ * `get_fleet_device_stats` result when the filter engine's statement bound
+ * cancelled the filtered or grouped query (#12655). Fixed copy: no SQL, no
+ * tenant values. Same `code` as the filter preview endpoints' 422 body.
+ */
+const FLEET_STATS_GROUP_NOTE =
+  'This count uses the group\'s last evaluated members. A flow step resolves the group from its current rules, so the devices it selects can differ; its approval names the exact count.';
+
+const FLEET_STATS_TIMEOUT_RESULT = {
+  error: 'This filter took too long to evaluate. Narrow the filter (for example add orgId, siteId or osType, or drop a software term) and try again; the same call will time out again.',
+  code: 'filter_query_timeout',
+} as const;
 
 export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
   function registerTool(tool: AiTool): void {
@@ -166,25 +219,33 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
           siteId: { type: 'string', description: 'Filter by site UUID' },
           search: { type: 'string', description: 'Search by hostname or display name (partial match)' },
           tags: { type: 'array', items: { type: 'string' }, description: 'Filter by tags (devices must have all specified tags)' },
-          ...pageParamSchema(25, 100),
+          // Default 20 (was 25): the 25-row budget-fixture page (DEVICE_ROW in
+          // aiToolsDevice.outputShape.test.ts) sat within ~100 chars of
+          // MAX_TOOL_RESULT_CHARS, leaving no room for the org fields a
+          // multi-org caller gets (#10408).
+          ...pageParamSchema(20, 100),
         }
       }
     },
     handler: async (input, auth) => {
-      const page = readPageArgs('query_devices', input, { defaultLimit: 25, maxLimit: 100 });
+      const page = readPageArgs('query_devices', input, { defaultLimit: 20, maxLimit: 100 });
       if (!page.ok) return JSON.stringify({ error: page.error, code: page.code });
       const { limit, offset, fingerprint } = page;
 
-      const conditions: SQL[] = [];
-      const orgCondition = auth.orgCondition(devices.orgId);
-      if (orgCondition) conditions.push(orgCondition);
-
-      // Quick Support's hidden 'quick_support' org stays inside accessibleOrgIds
-      // (so RLS lets techs read their own sessions), so ephemeral devices are NOT
-      // filtered by the org axis — exclude them explicitly from model-visible lists.
-      conditions.push(eq(devices.isEphemeral, false));
-      // Devices parked in a holding org are never model-visible, whatever the scope.
-      conditions.push(notParkedDeviceCondition());
+      // The tool's reach (deviceListReachConditions, shared with Wisp's standing
+      // state, #11677): the org axis; never a Quick Support device (its hidden
+      // 'quick_support' org stays inside accessibleOrgIds so RLS lets techs read
+      // their own sessions) or one parked in a holding org; and the site and
+      // exact-device axes (app-layer only; RLS does NOT enforce them). A
+      // site-restricted caller is narrowed to the real allowed device set, not
+      // to the optional, attacker-controlled `siteId` input below; a device-LESS
+      // analysis run (W04, #5715) to the device set frozen at admission. Null =
+      // nothing in reach: an empty page, no query.
+      const reach = await deviceListReachConditions(auth);
+      if (!reach) {
+        return JSON.stringify(pageEnvelope({ key: 'devices', items: [], limit, offset, fingerprint, total: 0 }));
+      }
+      const conditions: SQL[] = [...reach];
 
       if (input.status) conditions.push(eq(devices.status, input.status as typeof devices.status.enumValues[number]));
       if (input.osType) conditions.push(eq(devices.osType, input.osType as typeof devices.osType.enumValues[number]));
@@ -197,25 +258,16 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
           sql`(${devices.hostname} ILIKE ${searchPattern} OR ${devices.displayName} ILIKE ${searchPattern})`
         );
       }
-
-      // Site axis (app-layer only; RLS does NOT enforce it): a site-restricted
-      // caller may only enumerate devices in their allowed sites. The optional
-      // `siteId` input is attacker-controlled (a filter, not a restriction), so
-      // narrow to the real allowed device set instead.
-      const queryOrgId = auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
-      if (auth.allowedSiteIds && queryOrgId) {
-        const allowed = await resolveSiteAllowedDeviceIds(queryOrgId, auth);
-        if (!allowed || allowed.length === 0) {
-          return JSON.stringify(pageEnvelope({ key: 'devices', items: [], limit, offset, fingerprint, total: 0 }));
-        }
-        conditions.push(inArray(devices.id, allowed));
+      // `tags` is documented as "devices must have ALL specified tags" → array
+      // containment (@>), not overlap (&&). (#9122)
+      if (Array.isArray(input.tags)) {
+        const tagFilter = input.tags.filter((t): t is string => typeof t === 'string' && t.length > 0);
+        if (tagFilter.length > 0) conditions.push(sql`${devices.tags} @> ${sqlTextArray(tagFilter)}`);
       }
-      // W04 (#5715): a device-LESS analysis run carries no site axis, only the
-      // device set frozen at admission. Without this it enumerates the whole
-      // org — see `runFrozenDeviceIds`'s docstring.
-      const frozenDeviceIds = runFrozenDeviceIds(auth);
-      if (frozenDeviceIds) conditions.push(inArray(devices.id, frozenDeviceIds));
 
+      // #10408: a caller reaching several orgs gets each row's org, or it mixes
+      // customers (wrong-org narration, cross-org proposals the write path refuses).
+      const spansOrgs = readReachSpansOrgs(auth);
       const results = await db
         .select({
           id: devices.id,
@@ -227,7 +279,8 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
           agentVersion: devices.agentVersion,
           lastSeenAt: devices.lastSeenAt,
           tags: devices.tags,
-          siteName: sites.name
+          siteName: sites.name,
+          ...(spansOrgs ? { orgId: devices.orgId, orgName: orgNameOf(devices.orgId) } : {}),
         })
         .from(devices)
         .leftJoin(sites, eq(devices.siteId, sites.id))
@@ -249,7 +302,14 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
 
       const total = Number(countResult[0]?.count ?? 0);
 
-      return JSON.stringify(pageEnvelope({ key: 'devices', items: results, limit, offset, fingerprint, total }));
+      if (!spansOrgs) {
+        return JSON.stringify(pageEnvelope({ key: 'devices', items: results, limit, offset, fingerprint, total }));
+      }
+      const legend = splitOrgLegend(results as Array<(typeof results)[number] & { orgId: string; orgName: string | null }>);
+      return JSON.stringify({
+        ...pageEnvelope({ key: 'devices', items: legend.rows, limit, offset, fingerprint, total }),
+        organizations: legend.organizations,
+      });
     }
   });
 
@@ -265,7 +325,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'get_device_details',
-      description: 'Get comprehensive details about a specific device including hardware specs, installed memory modules per RAM slot (capacity, type, speed, manufacturer, part/serial number, free slots), network interfaces, disk usage, and recent metrics.',
+      description: 'Get comprehensive details about a specific device including hardware specs, installed memory modules per RAM slot (capacity, type, speed, manufacturer, part/serial number, free slots), network interfaces, disk usage, physical placement (room, rack, rack unit), and recent metrics.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -282,8 +342,8 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       const { device } = access;
 
       // Fetch related data in parallel
-      const [hardware, network, disks, recentMetrics, memoryModules] = await Promise.all([
-        db.select().from(deviceHardware).where(eq(deviceHardware.deviceId, deviceId)).limit(1),
+      const [hardware, network, disks, recentMetrics, memoryModules, placement, volumeForecasts] = await Promise.all([
+        db.select(DEVICE_HARDWARE_READ_COLUMNS).from(deviceHardware).where(eq(deviceHardware.deviceId, deviceId)).limit(1),
         db.select().from(deviceNetwork).where(eq(deviceNetwork.deviceId, deviceId)),
         db.select().from(deviceDisks).where(eq(deviceDisks.deviceId, deviceId)),
         db.select().from(deviceMetrics)
@@ -293,6 +353,32 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         db.select().from(deviceMemoryModules)
           .where(eq(deviceMemoryModules.deviceId, deviceId))
           .orderBy(asc(deviceMemoryModules.slotIndex), asc(deviceMemoryModules.id)),
+        // #8134: room / rack / rack unit / height U, or null when not recorded.
+        readPlacement('device', deviceId, device.orgId),
+        // #13096: each volume's stored forecast, as the nightly job left it
+        // (a null state means not eligible or not computed yet: left out).
+        // Soonest to fill first, so the cap below drops the least urgent; the
+        // catalog holds at most MAX_CATALOG_VOLUMES_PER_DEVICE volumes.
+        db.select({
+          mountPoint: deviceVolumes.mountPoint,
+          state: deviceVolumes.forecastState,
+          paceBytesPerDay: deviceVolumes.paceBytesPerDay,
+          projectedFullOn: deviceVolumes.projectedFullOn,
+          earliestFullOn: deviceVolumes.earliestFullOn,
+          basisDays: deviceVolumes.forecastBasisDays,
+          usesEstimatedHistory: deviceVolumes.forecastUsesEstimated,
+          computedFor: deviceVolumes.forecastComputedFor,
+          totalBytes: deviceVolumes.forecastTotalBytes,
+          freeBytes: deviceVolumes.forecastFreeBytes,
+        })
+          .from(deviceVolumes)
+          .where(and(
+            eq(deviceVolumes.deviceId, deviceId),
+            eq(deviceVolumes.orgId, device.orgId),
+            isNotNull(deviceVolumes.forecastState),
+          ))
+          .orderBy(sql`${deviceVolumes.projectedFullOn} asc nulls last`, asc(deviceVolumes.mountPoint))
+          .limit(MAX_CATALOG_VOLUMES_PER_DEVICE),
       ]);
 
       // Get site name
@@ -307,7 +393,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       // (no jsonb on device_hardware/device_network/device_disks).
       return JSON.stringify({
         device: {
-          ...projectPublicDevice(device),
+          ...(await projectPublicDeviceForCaller(device, auth)),
           siteName: site?.name
         },
         hardware: hardware[0] ?? null,
@@ -319,6 +405,9 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         memorySummary: summarizeMemory(hardware[0] ?? null, memoryModules),
         memoryModules: memoryModules.slice(0, MEMORY_MODULES_TOOL_LIMIT).map(projectMemoryModule),
         memoryModuleCount: memoryModules.length,
+        placement,
+        volumeForecasts: volumeForecasts.slice(0, VOLUME_FORECASTS_TOOL_LIMIT),
+        volumeForecastCount: volumeForecasts.length,
         recentMetrics
       }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
     }
@@ -354,6 +443,115 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       JSON.stringify(
         await listFleetTimeStatus(fleetTimeFiltersSchema.parse(input), auth),
       ),
+  });
+
+  // get_fleet_device_stats - Tier 1 (auto-execute). #6797; typed filter,
+  // groupBy and a paged device sample #12418 W01.
+  registerTool({
+    tier: 1,
+    domain: 'devices',
+    searchHint: 'how many devices, device count, online offline totals, fleet size, devices by status',
+    definition: {
+      name: 'get_fleet_device_stats',
+      description:
+        'Exact live fleet device counts (total, online, offline, byStatus, migration and log-shipping counts), optionally narrowed by a typed filter, grouped by one dimension, with a paged device sample. Use instead of paging query_devices to count. Excludes decommissioned, parked and Quick Support devices.',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          orgId: { type: 'string', format: 'uuid', description: 'Narrow to one organization' },
+          filter: fleetFilterParamSchema(),
+          groupBy: fleetGroupByParamSchema(),
+          ...pageParamSchema(FLEET_SAMPLE_PAGE.defaultLimit, FLEET_SAMPLE_PAGE.maxLimit),
+        },
+      },
+    },
+    handler: async (input, auth) => {
+      const orgId = typeof input.orgId === 'string' ? input.orgId : undefined;
+      // Same tenant narrowing as GET /devices/stats (routes/devices/scope.ts):
+      // org axis + optional orgId (denied when inaccessible), plus the site and
+      // exact-device axes that only the AI surface carries.
+      if (orgId && !auth.canAccessOrg(orgId)) {
+        return JSON.stringify({ error: 'Access to this organization denied' });
+      }
+      const scope = and(
+        auth.orgCondition(devices.orgId),
+        siteScopeCondition(auth, devices.siteId),
+        deviceScopeCondition(auth, devices.id),
+        orgId ? eq(devices.orgId, orgId) : undefined,
+      );
+      if (input.filter === undefined && input.groupBy === undefined) {
+        // No filter or groupBy: the original path and response shape.
+        return JSON.stringify(await queryDeviceStats(scope));
+      }
+
+      // validateToolInput already applied this shape; parse again so a direct
+      // handler call can never hand the SQL builder an unchecked value.
+      const parsed = fleetStatsArgsSchema.safeParse({ filter: input.filter, groupBy: input.groupBy });
+      if (!parsed.success) {
+        return JSON.stringify({ error: `Invalid filter or groupBy: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}` });
+      }
+      const { filter, groupBy } = parsed.data;
+
+      // The filter and group-by SQL is model-supplied, so every statement on
+      // these paths runs serially inside ONE filter-engine statement bound
+      // (#12655); a cancellation becomes a bounded "narrow it" result, caught
+      // here, outside the bounded transaction. Not retried: the same query
+      // over the same fleet hits the same bound.
+      const timedOut = (error: unknown): string => {
+        if (!(error instanceof FilterQueryTimeoutError)) throw error;
+        reportFilterPreviewTimeout(orgId ?? auth.orgId ?? null);
+        return JSON.stringify(FLEET_STATS_TIMEOUT_RESULT);
+      };
+
+      if (!filter) {
+        // Paging belongs to the filtered device sample; refuse it here rather
+        // than ignore it (#12656).
+        if ([input.limit, input.offset, input.cursor].some((v) => v !== undefined && v !== null && v !== '')) {
+          return JSON.stringify({ error: 'limit, offset and cursor page the filtered device sample. Add a filter to use them, or drop them for groupBy counts.' });
+        }
+        try {
+          return JSON.stringify(await withFilterStatementTimeout((tx) => queryFleetDeviceStats(tx, { scope, groupBy })));
+        } catch (error) {
+          return timedOut(error);
+        }
+      }
+      const page = readPageArgs('get_fleet_device_stats', input, FLEET_SAMPLE_PAGE);
+      if (!page.ok) return JSON.stringify({ error: page.error, code: page.code });
+      const { limit, offset, fingerprint } = page;
+
+      let stats: Awaited<ReturnType<typeof queryFleetDeviceStats>>;
+      let rows: Awaited<ReturnType<typeof pageFleetDevices>>;
+      try {
+        ({ stats, rows } = await withFilterStatementTimeout(async (tx) => {
+          const counted = await queryFleetDeviceStats(tx, { scope, filter, groupBy });
+          const paged = await pageFleetDevices(tx, { scope, filter, limit, offset });
+          return { stats: counted, rows: paged };
+        }));
+      } catch (error) {
+        return timedOut(error);
+      }
+      return JSON.stringify({
+        ...stats,
+        filter: {
+          fieldsUsed: fleetFilterFieldsUsed(filter),
+          executionRefusedFields: fleetFilterExecutionRefusedFields(filter),
+          // #12418 W02: the one field this count and a flow step read differently.
+          ...(filter.groupId === undefined ? {} : { groupNote: FLEET_STATS_GROUP_NOTE }),
+        },
+        // #12418 W02: the most devices an AI-initiated action may cover; a larger set is refused, not truncated.
+        aiActionLimit: RUN_SCRIPT_AI_MAX_DEVICES,
+        ...pageEnvelope({
+          key: 'devices',
+          items: rows,
+          limit,
+          offset,
+          fingerprint,
+          total: stats.total,
+          totalMode: 'exact',
+          maxOffset: MAX_OFFSET,
+        }),
+      });
+    },
   });
 
   // get_device_hardware_health - Tier 1 (auto-execute)
@@ -398,6 +596,15 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
               trendDirection: reliability.trendDirection,
               // The scored inputs behind the number: per-factor score/weight/lostPoints/evidence.
               drivers: reliability.drivers ?? [],
+              // #5876: a fresh score after a fix/reimage is not long-term health.
+              baseline: reliability.baseline
+                ? {
+                    reason: reliability.baseline.reason,
+                    baselineAt: reliability.baseline.baselineAt,
+                    provisional: reliability.baseline.provisional,
+                    reportedDaysSinceBaseline: reliability.baseline.reportedDaysSinceBaseline,
+                  }
+                : null,
             }
           : null;
         // Top hardware offenders (source + distinct event count) for the same
@@ -432,6 +639,44 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       const access = await verifyDeviceAccess(deviceId, auth);
       if ('error' in access) return JSON.stringify({ error: access.error });
       return JSON.stringify(await getDeviceTimeStatusView(deviceId));
+    },
+  });
+
+  // query_device_workloads - Tier 1 (auto-execute, read-only)
+  registerTool({
+    tier: 1,
+    domain: 'devices',
+    deviceArgs: ['deviceId'],
+    searchHint:
+      'containers, virtual machines, Docker, Podman, Hyper-V, Proxmox, workload inventory, compose projects',
+    definition: {
+      name: 'query_device_workloads',
+      description:
+        'List containers and VMs (Docker, Podman, Hyper-V, Proxmox) on a device with per-runtime status and counts; workloads are capped (see truncated). containerd is detect-only (no counts). Collection is off by default until a configuration policy enables "Workload inventory".',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          deviceId: { type: 'string', description: 'The device UUID' },
+          runtime: { type: 'string', enum: [...WORKLOAD_RUNTIMES], description: 'Only workloads of this runtime' },
+          state: { type: 'string', enum: [...WORKLOAD_STATES], description: 'Only workloads in this state' },
+          limit: { type: 'integer', minimum: 1, maximum: 200, default: 200, description: 'Max workloads returned (default 200, max 200)' },
+        },
+        required: ['deviceId'],
+      },
+    },
+    handler: async (input, auth) => {
+      const deviceId = input.deviceId as string;
+      const access = await verifyDeviceAccess(deviceId, auth);
+      if ('error' in access) return JSON.stringify({ error: access.error });
+      const view = await getDeviceWorkloadsView(deviceId);
+      if (!view) return JSON.stringify({ error: 'Device not found or access denied' });
+      return JSON.stringify(
+        projectWorkloadsForAi(deviceId, access.device?.hostname, view, {
+          runtime: input.runtime as (typeof WORKLOAD_RUNTIMES)[number] | undefined,
+          state: input.state as (typeof WORKLOAD_STATES)[number] | undefined,
+          limit: typeof input.limit === 'number' ? input.limit : undefined,
+        }),
+      );
     },
   });
 
@@ -471,7 +716,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       const access = await verifyDeviceAccess(deviceId, auth);
       if ('error' in access) return JSON.stringify({ error: access.error });
 
-      const results = includeResolved
+      const { entries: results, olderCount } = includeResolved
         ? await getAllDeviceContext(deviceId, auth)
         : await getActiveDeviceContext(deviceId, auth);
 
@@ -504,6 +749,11 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         return output;
       });
 
+      // The reader returns the newest notes; say how many older ones it left
+      // out (#11986). A number computed here, never note text. First, so the
+      // block's size cap cuts the oldest notes, never this line.
+      const olderLine = olderDeviceNotesLine(olderCount);
+      if (olderLine) formatted.unshift(olderLine);
       const block = wrapUntrustedData('device_memory', formatted.join('\n\n---\n\n'), memoryFlags);
       if (memoryFlags.length > 0) {
         console.warn(
@@ -559,12 +809,28 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         required: ['deviceId', 'contextType', 'summary'],
       },
     },
-    handler: async (input, auth) => {
+    handler: async (input, auth, context) => {
       const deviceId = input.deviceId as string;
       const contextType = input.contextType as 'issue' | 'quirk' | 'followup' | 'preference';
       const summary = input.summary as string;
       const details = (input.details as Record<string, unknown>) ?? null;
-      const expiresInDays = input.expiresInDays as number | undefined;
+      // #12140 / #11986: a note no person approves is bounded in size and expiry
+      // here and in active notes per device by the service (one locked path,
+      // brainDeviceContext.ts). Both signals are pinned by server code, never
+      // by the model: the MCP / flow-step dispatch flag / a Wisp unattended-reads
+      // classification (unattended), and the chat gate's card-free flag.
+      const unattended = context?.unattendedNoteWrite === true
+        || context?.pinnedWispUnattendedRead?.kind === 'device_context';
+      const cardFree = context?.noteWriteCardFree === true;
+      if (unattended) {
+        const contentError = unattendedNoteContentError(input);
+        if (contentError) return JSON.stringify({ error: contentError });
+      }
+      const expiresInDays = unattended
+        ? unattendedNoteExpiryDays(input)
+        : cardFree
+          ? noteWriteCardFreeExpiryDays(input)
+          : input.expiresInDays as number | undefined;
 
       const expiresAt = expiresInDays
         ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
@@ -583,14 +849,18 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         summary,
         details,
         auth,
-        expiresAt
+        expiresAt,
+        unattended || cardFree
+          ? { ...(unattended && { unattended: true }), ...(cardFree && { cardFree: true }) }
+          : undefined
       );
 
       if ('error' in result) {
         return JSON.stringify({ error: result.error });
       }
 
-      return `Context recorded successfully (ID: ${result.id}). This will be remembered in future conversations about this device.`;
+      const expiry = unattended || cardFree ? ` It expires in ${expiresInDays} days.` : '';
+      return `Context recorded successfully (ID: ${result.id}). This will be remembered in future conversations about this device.${expiry}`;
     },
   });
 
@@ -660,6 +930,8 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
     },
     handler: async (input, auth) => {
       const action = input.action as string;
+      const mfaError = mfaGatedToolError('manage_tags', action, auth);
+      if (mfaError) return mfaError;
 
       if (action === 'list') {
         const conditions: SQL[] = [];
@@ -712,17 +984,32 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         if ('error' in access) return JSON.stringify({ error: access.error });
 
         if (action === 'add') {
-          const tagsArray = sql`${tagsInput}::text[]`;
+          // ARRAY[$1, $2, ...]::text[], one bound parameter per tag. A bare
+          // `${tagsInput}::text[]` is spread by Drizzle into `($1, $2)::text[]`,
+          // which Postgres rejects for every list length (#8297).
+          const tagsArray = sql`ARRAY[${sql.join(tagsInput.map((tag) => sql`${tag}`), sql`, `)}]::text[]`;
+          // own-device-row-allowlisted: ai-tool-device-tags
           await db.execute(
             sql`UPDATE devices SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(array_cat(tags, ${tagsArray})) t), updated_at = now() WHERE id = ${deviceId}`
           );
         } else {
           for (const tag of tagsInput) {
+            // own-device-row-allowlisted: ai-tool-device-tags
             await db.execute(
               sql`UPDATE devices SET tags = array_remove(tags, ${tag}), updated_at = now() WHERE id = ${deviceId}`
             );
           }
         }
+
+        // Dynamic groups store membership; a tag rule is stale until this
+        // device is re-evaluated (#8832), same as PATCH /devices/:id.
+        requestDeviceGroupReevaluationAfterCommit({
+          deviceId,
+          orgId: access.device.orgId,
+          eventType: 'device.updated',
+          changedFields: ['tags'],
+          reason: 'ai_manage_tags',
+        });
 
         const [updated] = await db
           .select({ tags: devices.tags })
@@ -753,7 +1040,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'query_custom_fields',
-      description: 'Get custom field definitions for the organization, or get custom field values for a specific device. Actions: list_definitions, get_device_values.',
+      description: 'Get custom field definitions for the organization, or get custom field values for a specific device. Actions: list_definitions, get_device_values (values for the definitions on the returned page). Paged by definition: follow nextCursor while hasMore.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -762,18 +1049,28 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
             enum: ['list_definitions', 'get_device_values'],
             description: 'Action: list_definitions to see available fields, get_device_values to see a device\'s field values'
           },
-          deviceId: { type: 'string', description: 'Device UUID (required for get_device_values)' }
+          deviceId: { type: 'string', description: 'Device UUID (required for get_device_values)' },
+          // Literals, not a module const: aiTools.ts calls registerDeviceTools inside
+          // an import cycle, before this module's top-level consts are initialised.
+          ...pageParamSchema(15, 100),
         },
         required: ['action']
       }
     },
     handler: async (input, auth) => {
       const action = input.action as string;
+      const page = readPageArgs('query_custom_fields', input, { defaultLimit: 15, maxLimit: 100 });
+      if (!page.ok) return JSON.stringify({ error: page.error, code: page.code });
+      // Definitions are a small, name-ordered config list, read whole and paged here.
+      const definitionPage = <T>(all: T[]) => pageEnvelope({
+        key: 'definitions', items: all.slice(page.offset, page.offset + page.limit),
+        limit: page.limit, offset: page.offset, fingerprint: page.fingerprint, total: all.length,
+      });
 
       if (action === 'list_definitions') {
         const definitions = await readCustomFieldDefinitions(auth);
 
-        return JSON.stringify({ definitions, total: definitions.length });
+        return JSON.stringify(definitionPage(definitions));
       }
 
       if (action === 'get_device_values') {
@@ -798,13 +1095,21 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
           })
           .from(customFieldDefinitions)
           .where(conditions.length > 0 ? and(...conditions) : undefined)
-          .orderBy(customFieldDefinitions.name);
+          .orderBy(asc(customFieldDefinitions.name), asc(customFieldDefinitions.id));
 
+        // Values only for the definitions on this page — the value map is keyed
+        // by fieldKey and is as large as the definition list.
+        const envelope = definitionPage(definitions);
+        const values = (device.customFields ?? {}) as Record<string, unknown>;
+        const customFields: Record<string, unknown> = {};
+        for (const d of envelope.definitions as Array<{ fieldKey: string }>) {
+          if (Object.prototype.hasOwnProperty.call(values, d.fieldKey)) customFields[d.fieldKey] = values[d.fieldKey];
+        }
         return JSON.stringify({
           deviceId,
           hostname: device.hostname,
-          customFields: device.customFields ?? {},
-          definitions,
+          customFields,
+          ...envelope,
         });
       }
 

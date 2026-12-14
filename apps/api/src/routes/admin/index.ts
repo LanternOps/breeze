@@ -10,13 +10,21 @@ import { aiModelsAdminRoutes } from './aiModels';
 import { aiKillStateAdminRoutes } from './aiKillState';
 import { aiPromptVariantAdminRoutes } from './aiPromptVariants';
 import { aiToolUsageAdminRoutes } from './aiToolUsage';
+import { aiBillingAdminRoutes } from './aiBilling';
 import { trustAdminRoutes } from './trust';
 import { trustActionAdminRoutes } from './trustAct';
+import { trustFraudFlagAdminRoutes } from './trustFraudFlags';
 import { adminMonitorConversionRoutes } from './monitorConversion';
 import { adminSendingDomainsRoutes } from './sendingDomains';
 import { deprecationsAdminRoutes } from './deprecations';
 import { systemConnectionsAdminRoutes } from './systemConnections';
+import { systemConnectionHealthAdminRoutes } from './systemConnectionHealth';
+import { systemHealthAdminRoutes } from './systemHealth';
 import { adminAutopayRolloutRoutes } from './autopayRollout';
+import { entitlementsAdminRoutes } from './entitlements';
+import { previewFeaturesAdminRoutes } from './previewFeatures';
+import { partnersAdminRoutes } from './partners';
+import { wispAdminRoutes } from './wisp';
 
 export const adminRoutes = new Hono();
 
@@ -25,6 +33,7 @@ adminRoutes.route('/', adminAutopayRolloutRoutes);
 adminRoutes.route('/', abuseRoutes);
 adminRoutes.route('/', trustAdminRoutes);
 adminRoutes.route('/', trustActionAdminRoutes);
+adminRoutes.route('/', trustFraudFlagAdminRoutes);
 // Task 30 — GDPR org-wide erasure + export.
 // Mounted UNDER the platformAdminMiddleware above; tenantErasureRoutes
 // adds its own requireMfa() middleware on top.
@@ -47,6 +56,10 @@ adminRoutes.route('/ai-models', aiModelsAdminRoutes);
 // (including the SQL fallback for when no platform admin exists — true of
 // production today): docs/deploy/ai-kill-switch.md.
 adminRoutes.route('/ai-kill-state', aiKillStateAdminRoutes);
+// #7717: stuck platform AI credit debits (re-drive under the ORIGINAL key and
+// amount) and dead pending settlements (replay). Cross-tenant billing state,
+// so platform-admin (gate above) + MFA on every mutation inside the router.
+adminRoutes.route('/ai-billing', aiBillingAdminRoutes);
 // A-W01 (#6148): read-only cross-tenant AI tool-usage report.
 adminRoutes.route('/ai', aiToolUsageAdminRoutes);
 // AI model registry W11 (#7609): read-only, cross-tenant prompt variant
@@ -67,6 +80,25 @@ adminRoutes.route('/deprecations', deprecationsAdminRoutes);
 // gate above; GET only. Never mount this as api.route('/admin/...') in
 // src/index.ts — that would sit outside platformAdminMiddleware.
 adminRoutes.route('/system', systemConnectionsAdminRoutes);
+// Connection health W4: reconciler / digest liveness (Redis only, GET only).
+adminRoutes.route('/system', systemConnectionHealthAdminRoutes);
+adminRoutes.route('/system', systemHealthAdminRoutes);
 
 // Hosted conversion sweep: platform-admin gate here, MFA on POSTs in the router.
 adminRoutes.route('/monitor-conversion', adminMonitorConversionRoutes);
+
+// Partner Entitlements W1 (#9907): an entitlement is a partner-axis commercial
+// fact, so a partner can never self-grant — platform-admin only (gate above),
+// with requireMfa() on the mutating verbs inside the router.
+adminRoutes.route('/', entitlementsAdminRoutes);
+// Preview features per partner (#13604): only a platform administrator switches a
+// preview on or off for a partner (platform-admin check above, requireMfa() on writes).
+adminRoutes.route('/', previewFeaturesAdminRoutes);
+// Partner search for admin pickers (#13604): read-only, platform-admin check above.
+adminRoutes.route('/', partnersAdminRoutes);
+
+// Wisp W07 Task 9 (#10141): read-only cross-partner Wisp overview (grants per
+// partner, today's assessments / specialists / spend, paused reasons).
+// Platform-admin only via the gate above; GET only; 404 `wisp_disabled` while
+// BREEZE_WISP_ENABLED is off.
+adminRoutes.route('/wisp', wispAdminRoutes);

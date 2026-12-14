@@ -7,7 +7,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 // Settlement waits up to 30 s for the org lock, twice. The contention cases
 // below need it to give up fast; nothing else about the bound is under test.
@@ -22,6 +22,16 @@ vi.mock('../../db/lockTimeout', async (importOriginal) => {
 
 import { db, withSystemDbAccessContext } from '../../db';
 import { settleAndDebitAiReservations } from '../../jobs/aiBudgetReservationSweep';
+import { aiAgentRuns, aiAgents, wispGrants } from '../../db/schema';
+import { spentUnderGrant, summaryRefineSourceRef } from '../../services/wisp/budget';
+import { settleComputeCents } from '../../services/aiCostTracker';
+import {
+  listFailedPlatformCreditDebits,
+  listUndeliveredCreditDebits,
+  redriveFailedCreditDebit,
+  replayDeadPendingSettlement,
+  requeueFailedCreditDebits,
+} from '../../services/aiCreditDebits';
 import {
   AiBudgetPendingSettlementError,
   clearCreditDebitFailure,
@@ -29,6 +39,7 @@ import {
   listDeadPendingSettlements,
   listUndebitedPlatformSettlements,
   MAX_PENDING_SETTLEMENT_REPLAY_ATTEMPTS,
+  attestUnboundRate,
   persistPendingSettlement,
   readSdkUsageSnapshot,
   replayPendingAiSettlements,
@@ -39,10 +50,10 @@ import type { SdkUsageSnapshot, TurnOutcome } from '../../services/aiModels/invo
 import { getPlatformModelById } from '../../services/aiModels/platformModels';
 import { priceInvocation } from '../../services/aiModels/pricing';
 import { resolveModel } from '../../services/aiModels/resolveModel';
-import { settleInvocation, type SettleInvocationInput } from '../../services/aiModels/settleInvocation';
+import { quoteInvocationCents, settleInvocation, type SettleInvocationInput } from '../../services/aiModels/settleInvocation';
 import { deleteAnthropicConnection } from '../../services/aiModels/anthropicConnectionWrites';
 import { turnBindingFrom, type TurnBinding } from '../../services/aiModels/turnBinding';
-import { closeRegistryFixtures, fixtureSql } from './aiModelRegistryFixtures';
+import { closeRegistryFixtures, fixtureSql, seedOffering } from './aiModelRegistryFixtures';
 import { seedPricedPlatformModel, seedRegistryPartner, type SeededRegistryPartner } from './helpers/aiModelRegistrySeed';
 
 const RUN = !!process.env.DATABASE_URL;
@@ -229,6 +240,23 @@ describe.skipIf(!RUN)('ai_invocations is the source of truth for every rollup', 
     expect(await reservationState(id)).toMatchObject({ status: 'settled' });
   });
 
+  it('#10390: a session summary settled the way threadSummaryRefine settles it lands in its grant\'s daily spend', async () => {
+    const [grant] = await sys(() => db.insert(wispGrants).values({
+      partnerId: s.partnerId, orgId: null, grantorUserId: s.userId, status: 'active',
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+    }).returning({ id: wispGrants.id }));
+    expect(await spentUnderGrant(grant!.id)).toBe(0);
+
+    const id = await reserve(s, binding, { session: false });
+    const out = await settleInvocation(settleInput(s, binding, id, {
+      sessionId: null, sourceRef: summaryRefineSourceRef(grant!.id),
+    }));
+
+    expect(out.costCents).toBeGreaterThan(0);
+    expect(out.deferred).toBe(false);
+    expect(await spentUnderGrant(grant!.id)).toBe(Math.ceil(out.costCents));
+  });
+
   it('a $0 SDK cost on a model added by today\'s discovery bills its platform rate', async () => {
     const pm = (await getPlatformModelById(await seedPricedPlatformModel()))!;
     const fresh = { ...binding, wireModel: pm.modelId, logicalModel: pm.modelId, rateSnapshot: { source: 'platform' as const, standard: pm.rates! } };
@@ -242,6 +270,42 @@ describe.skipIf(!RUN)('ai_invocations is the source of truth for every rollup', 
     const [usage] = await q<{ c: string }>(sql`
       SELECT total_cost_cents AS c FROM ai_cost_usage WHERE org_id = ${s.orgId}::uuid AND period = 'daily'`);
     expect(Number(usage!.c)).toBeCloseTo(out.costCents, 6);
+  });
+
+  it('#10413: the CLI background call settles as model_role background, fallback_used false, at its own platform rate', async () => {
+    const bg = (await getPlatformModelById(await seedPricedPlatformModel()))!;
+    const id = await reserve(s, binding);
+    const BGT = { input: 900, output: 15, cacheRead: 0, cacheWrite: 0 };
+    const out = await settleInvocation(settleInput(s, binding, id, {
+      usage: [
+        { model: binding.wireModel, tokens: T, webSearchRequests: 0, speedServed: 'standard', providerModel: null },
+        { model: bg.modelId, tokens: BGT, webSearchRequests: 0, speedServed: 'standard', providerModel: null },
+      ],
+    }));
+    const expected = priceInvocation(binding.rateSnapshot, T, {}) + priceInvocation({ source: 'platform', standard: bg.rates! }, BGT, {});
+    expect(out.costCents).toBeCloseTo(expected, 6);
+    const rows = await q<{ requested_model: string; model_role: string | null; fallback_used: boolean; cost_cents: string }>(sql`
+      SELECT requested_model, model_role, fallback_used, cost_cents FROM ai_invocations
+      WHERE org_id = ${s.orgId}::uuid ORDER BY (requested_model = ${binding.wireModel}) DESC`);
+    expect(rows.map((r) => [r.requested_model, r.model_role, r.fallback_used])).toEqual([
+      [binding.wireModel, 'primary', false],
+      [bg.modelId, 'background', false],
+    ]);
+    expect(rows.reduce((sum, r) => sum + Number(r.cost_cents), 0)).toBeCloseTo(expected, 6);
+    expect(await reservationState(id)).toMatchObject({ status: 'settled' });
+  });
+
+  it('#10413: ai_invocations_model_role_chk ties model_role fallback to fallback_used', async () => {
+    // Resolves to the violated constraint's name (drizzle wraps the pg error in `cause`), or null when the row inserted.
+    const insert = (role: string, fallbackUsed: boolean) => q(sql`
+      INSERT INTO ai_invocations (org_id, surface, funding_source, requested_model, served_model, ledger_mode, model_role, fallback_used)
+      VALUES (${s.orgId}::uuid, 'chat', 'platform', 'm', 'm', 'shadow', ${role}, ${fallbackUsed})`)
+      .then(() => null, (e: { cause?: { constraint_name?: string } }) => e.cause?.constraint_name ?? 'unexpected error');
+    expect(await insert('background', true)).toBe('ai_invocations_model_role_chk');
+    expect(await insert('fallback', false)).toBe('ai_invocations_model_role_chk');
+    expect(await insert('helper', false)).toBe('ai_invocations_model_role_chk');
+    expect(await insert('fallback', true)).toBeNull();
+    expect(await insert('background', false)).toBeNull();
   });
 
   it('a settlement carrying a rate the turn did not bind is rejected and writes nothing — not even the SDK snapshot', async () => {
@@ -706,4 +770,570 @@ describe.skipIf(!RUN)('money moves exactly once (Step 8a, findings 1 and 2)', ()
     expect(deductCalls).toHaveLength(0);
     expect(await reservationState(id)).toMatchObject({ status: 'settled', credits_debit_due_at: null });
   });
+});
+
+describe.skipIf(!RUN)('an unbound BYOK refusal-fallback key at its own offering rate (#7773)', () => {
+  const OWN = { inputCentsPerM: 300, outputCentsPerM: 1500, cacheReadCentsPerM: 30, cacheWriteCentsPerM: 375 };
+  const swapped = (model: string): TurnOutcome => ({ ...OK(model, 1.23), fallbackUsed: true });
+
+  async function priceOffering(offeringId: string): Promise<void> {
+    await fixtureSql`
+      UPDATE partner_ai_models SET price_input_cents_per_m = 300, price_output_cents_per_m = 1500,
+             price_cache_read_cents_per_m = 30, price_cache_write_cents_per_m = 375
+       WHERE id = ${offeringId}`;
+  }
+
+  async function settleUnbound(b: SeededRegistryPartner, binding: TurnBinding, model: string) {
+    const id = await reserve(b, binding);
+    const out = await settleInvocation(settleInput(b, binding, id, {
+      usage: [{ model, tokens: T, webSearchRequests: 0, speedServed: 'standard', providerModel: null }],
+      outcome: swapped(model),
+    }));
+    expect(out.deferred).toBe(false);
+    expect(out.invocationIds).toHaveLength(1);
+    const [row] = await q<{ requested_model: string; fallback_used: boolean; rate_snapshot: unknown; cost_cents: string; funding_source: string }>(sql`
+      SELECT requested_model, fallback_used, rate_snapshot, cost_cents, funding_source
+      FROM ai_invocations WHERE id = ${out.invocationIds[0]}::uuid`);
+    return { out, row: row!, state: await reservationState(id) };
+  }
+
+  it('prices it at the own price of that model\'s enabled offering on the SAME connection, re-verified in the settlement transaction', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-fb-${randomUUID()}`;
+    await priceOffering(await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: true }));
+
+    const { out, row, state } = await settleUnbound(b, binding, fbModel);
+    const expected = priceInvocation({ source: 'offering', standard: OWN }, T, {});
+    expect(row).toMatchObject({ requested_model: fbModel, fallback_used: true, funding_source: 'partner_key' });
+    expect(row.rate_snapshot).toEqual({ source: 'offering', standard: OWN });
+    expect(Number(row.cost_cents)).toBeCloseTo(expected, 6);
+    expect(out.costCents).toBeCloseTo(expected, 6);
+    expect(Number(state.actual_cost_cents)).toBeCloseTo(expected, 6);
+    expect(state.credits_debit_due_at).toBeNull();
+  });
+
+  it('an unpriced offering linked to a platform row takes the linked row\'s rate', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-linked-${randomUUID()}`;
+    const linkedId = await seedPricedPlatformModel(fbModel);
+    await fixtureSql`
+      UPDATE ai_platform_models SET input_cents_per_m = 300, output_cents_per_m = 1500,
+             cache_read_cents_per_m = 30, cache_write_cents_per_m = 375
+       WHERE id = ${linkedId}`;
+    await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, platformModelId: linkedId, modelId: fbModel, source: 'discovered', enabled: true });
+
+    const { row } = await settleUnbound(b, binding, fbModel);
+    expect(row.rate_snapshot).toEqual({ source: 'linked_platform', standard: OWN });
+    expect(Number(row.cost_cents)).toBeCloseTo(priceInvocation({ source: 'linked_platform', standard: OWN }, T, {}), 6);
+  });
+
+  it('no enabled offering for that model on the connection (a disabled one; one on another partner\'s connection) keeps the bound rate', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const other = await seedRegistryPartner('byok');
+    const fbModel = `w7773-none-${randomUUID()}`;
+    await priceOffering(await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: false }));
+    await priceOffering(await seedOffering({ partnerId: other.partnerId, connectionId: other.connectionId, modelId: fbModel, source: 'manual', enabled: true }));
+
+    const { row } = await settleUnbound(b, binding, fbModel);
+    expect(row).toMatchObject({ requested_model: fbModel, fallback_used: true });
+    expect(row.rate_snapshot).toEqual(binding.rateSnapshot);
+    expect(Number(row.cost_cents)).toBeCloseTo(priceInvocation(binding.rateSnapshot, T, {}), 6);
+  });
+
+  // Round 2: a settlement deferred by org-lock contention replays later. A
+  // partner that reprices, disables or deletes the fallback offering in the
+  // meantime must not dead-letter it: it settles at the rate the turn ran at,
+  // verified in-tx against the attestation the turn wrote on its reservation.
+  it.each([
+    ['repriced', (id: string) => fixtureSql`UPDATE partner_ai_models SET price_input_cents_per_m = 999 WHERE id = ${id}`],
+    ['disabled', (id: string) => fixtureSql`UPDATE partner_ai_models SET enabled = false WHERE id = ${id}`],
+    ['deleted', (id: string) => fixtureSql`DELETE FROM partner_ai_models WHERE id = ${id}`],
+  ] as const)('a deferred settlement replays at the turn-time rate after the offering is %s, exactly once', async (_label, mutate) => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-replay-${randomUUID()}`;
+    const offeringId = await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: true });
+    await priceOffering(offeringId);
+    const id = await reserve(b, binding);
+
+    const blocker = await holdOrganizationLock(b.orgId);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const out = await settleInvocation(settleInput(b, binding, id, {
+        usage: [{ model: fbModel, tokens: T, webSearchRequests: 0, speedServed: 'standard', providerModel: null }],
+        outcome: swapped(fbModel),
+      }));
+      expect(out).toMatchObject({ deferred: true });
+      expect(out.unrecorded).toBeFalsy();
+    } finally {
+      await blocker.release();
+      error.mockRestore();
+    }
+    await mutate(offeringId);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const first = await replayPendingAiSettlements();
+    const second = await replayPendingAiSettlements();
+    warn.mockRestore();
+    expect(first.filter((r) => r.reservationId === id)).toMatchObject([{ kind: 'settled' }]);
+    expect(second.filter((r) => r.reservationId === id)).toEqual([]);
+    const expected = priceInvocation({ source: 'offering', standard: OWN }, T, {});
+    expect(await reservationState(id)).toMatchObject({ status: 'settled', pending_settlement: null });
+    expect(Number((await reservationState(id)).actual_cost_cents)).toBeCloseTo(expected, 6);
+    const rows = await q<{ rate_snapshot: unknown; cost_cents: string }>(sql`
+      SELECT rate_snapshot, cost_cents FROM ai_invocations WHERE org_id = ${b.orgId}::uuid AND requested_model = ${fbModel}`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.rate_snapshot).toEqual({ source: 'offering', standard: OWN });
+    expect(Number(rows[0]!.cost_cents)).toBeCloseTo(expected, 6);
+  }, 30_000);
+
+  const fbUsage = (model: string) => [{ model, tokens: T, webSearchRequests: 0, speedServed: 'standard' as const, providerModel: null }];
+  async function attestationsOf(id: string): Promise<unknown> {
+    const [row] = await q<{ unbound_rate_attestations: unknown }>(sql`
+      SELECT unbound_rate_attestations FROM ai_budget_reservations WHERE id = ${id}::uuid`);
+    return row!.unbound_rate_attestations;
+  }
+
+  it('a repeated settle of a settled turn reprices from its attestation after the offering is deleted: already_settled, one ledger row', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-again-${randomUUID()}`;
+    const offeringId = await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: true });
+    await priceOffering(offeringId);
+    const id = await reserve(b, binding);
+    const input = settleInput(b, binding, id, { usage: fbUsage(fbModel), outcome: swapped(fbModel) });
+    const first = await settleInvocation(input);
+    expect(first.invocationIds).toHaveLength(1);
+
+    await fixtureSql`DELETE FROM partner_ai_models WHERE id = ${offeringId}`;
+    const again = await settleInvocation(input);   // would bill the bound rate -> "Conflicting settlement" without the attestation
+    expect(again).toMatchObject({ deferred: false, invocationIds: [] });
+    expect(again.costCents).toBeCloseTo(first.costCents, 6);
+    expect(await q(sql`SELECT 1 FROM ai_invocations WHERE org_id = ${b.orgId}::uuid AND requested_model = ${fbModel}`)).toHaveLength(1);
+  });
+
+  it('the quote attests the decision the settlement then bills, even after a reprice in between', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-quote-${randomUUID()}`;
+    const offeringId = await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: true });
+    await priceOffering(offeringId);
+    const id = await reserve(b, binding);
+    const quoted = await quoteInvocationCents(binding, fbUsage(fbModel), { orgId: b.orgId, reservationId: id });
+    expect(quoted).toBeCloseTo(priceInvocation({ source: 'offering', standard: OWN }, T, {}), 6);
+    expect(await attestationsOf(id)).toEqual({
+      [`${b.connectionId}:${fbModel}`]: { connectionId: b.connectionId, offeringId, rate: { source: 'offering', standard: OWN } },
+    });
+
+    await fixtureSql`UPDATE partner_ai_models SET price_input_cents_per_m = 999 WHERE id = ${offeringId}`;
+    const out = await settleInvocation(settleInput(b, binding, id, { usage: fbUsage(fbModel), outcome: swapped(fbModel) }));
+    expect(out.costCents).toBeCloseTo(quoted, 6);
+    expect(Number((await reservationState(id)).actual_cost_cents)).toBeCloseTo(quoted, 6);
+  });
+
+  it('a miss is attested too: an offering enabled after the quote does not change what the turn bills', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-miss-${randomUUID()}`;
+    const offeringId = await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: false });
+    await priceOffering(offeringId);
+    const id = await reserve(b, binding);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const quoted = await quoteInvocationCents(binding, fbUsage(fbModel), { orgId: b.orgId, reservationId: id });
+      expect(quoted).toBeCloseTo(priceInvocation(binding.rateSnapshot, T, {}), 6);
+      await fixtureSql`UPDATE partner_ai_models SET enabled = true WHERE id = ${offeringId}`;
+      const out = await settleInvocation(settleInput(b, binding, id, { usage: fbUsage(fbModel), outcome: swapped(fbModel) }));
+      expect(out.costCents).toBeCloseTo(quoted, 6);
+    } finally {
+      warn.mockRestore();
+    }
+    const [row] = await q<{ rate_snapshot: unknown }>(sql`
+      SELECT rate_snapshot FROM ai_invocations WHERE org_id = ${b.orgId}::uuid AND requested_model = ${fbModel}`);
+    expect(row!.rate_snapshot).toEqual(binding.rateSnapshot);
+  });
+
+  it('attestUnboundRate on real Postgres: first write wins, and a settled reservation takes no new entry', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const model = `w7773-fww-${randomUUID()}`;
+    const id = await reserve(b, binding);
+    const at = (input: number) => ({ connectionId: b.connectionId!, offeringId: null, rate: { source: 'offering' as const, standard: { ...OWN, inputCentsPerM: input } } });
+    const attest = (input: number, reservationId = id, m = model) => withSystemDbAccessContext(
+      () => attestUnboundRate({ orgId: b.orgId, reservationId, model: m, attestation: at(input) }), 'test.attest');
+
+    expect(await attest(111)).toEqual(at(111));
+    expect(await attest(222)).toEqual(at(111));   // the second writer gets the stored entry back
+    expect(await attestationsOf(id)).toEqual({ [`${b.connectionId}:${model}`]: at(111) });
+
+    await settleInvocation(settleInput(b, binding, id));   // the bound turn settles the reservation
+    expect((await reservationState(id)).status).toBe('settled');
+    const other = `w7773-late-${randomUUID()}`;
+    expect(await attest(333, id, other)).toBeNull();
+    expect(await attestationsOf(id)).toEqual({ [`${b.connectionId}:${model}`]: at(111) });
+  });
+
+  it('a stable-key retry that rebinds the reservation clears the old attempt\'s attestations', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-rebind-${randomUUID()}`;
+    await priceOffering(await seedOffering({ partnerId: b.partnerId, connectionId: b.connectionId, modelId: fbModel, source: 'manual', enabled: true }));
+    const key = `t:${randomUUID()}`;
+    const id = await reserve(b, binding, { key });
+    await quoteInvocationCents(binding, fbUsage(fbModel), { orgId: b.orgId, reservationId: id });
+    expect(await attestationsOf(id)).not.toBeNull();
+
+    const rebound: TurnBinding = { ...binding, rateSnapshot: { ...binding.rateSnapshot, standard: { ...binding.rateSnapshot.standard, inputCentsPerM: binding.rateSnapshot.standard.inputCentsPerM + 1 } } };
+    expect(await reserve(b, rebound, { key })).toBe(id);
+    expect(await attestationsOf(id)).toBeNull();
+  });
+
+  it('an enabled, priced offering of that model on ANOTHER connection of the same partner is never used', async () => {
+    const b = await seedRegistryPartner('byok');
+    const binding = await bindingFor(b);
+    const fbModel = `w7773-otherconn-${randomUUID()}`;
+    // The partner's other connection is a gateway one.
+    const [second] = await fixtureSql`
+      INSERT INTO partner_ai_connections (partner_id, kind, name, base_url, status)
+      VALUES (${b.partnerId}, 'openai_compatible', 'W7773 second', 'https://llm.example.test/v1', 'active')
+      RETURNING id`;
+    await priceOffering(await seedOffering({ partnerId: b.partnerId, connectionId: String(second!.id), modelId: fbModel, source: 'manual', enabled: true }));
+
+    const { row } = await settleUnbound(b, binding, fbModel);
+    expect(row.rate_snapshot).toEqual(binding.rateSnapshot);
+    expect(Number(row.cost_cents)).toBeCloseTo(priceInvocation(binding.rateSnapshot, T, {}), 6);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #9451 + #7717: compute and unreserved token debits are keyed and durable, and
+// an operator can re-drive anything that failed terminally — always under the
+// ORIGINAL key and amount, so the billing service's dedupe makes a re-drive
+// unable to double-charge.
+// ---------------------------------------------------------------------------
+
+async function seedAgentRun(s: SeededRegistryPartner, reservedCents = 25): Promise<string> {
+  return sys(async () => {
+    // One agent per (org, kind): reuse it for a second run in the same org.
+    const [agent] = (await db.select({ id: aiAgents.id }).from(aiAgents)
+      .where(and(eq(aiAgents.orgId, s.orgId), eq(aiAgents.kind, 'triage'))).limit(1))
+      .concat(await db.insert(aiAgents).values({
+        orgId: s.orgId, partnerId: null, kind: 'triage', name: 'Compute debit fixture', createdBy: s.userId,
+      }).onConflictDoNothing().returning({ id: aiAgents.id }));
+    const [run] = await db.insert(aiAgentRuns).values({
+      agentId: agent!.id, orgId: s.orgId, triggerKind: 'manual', dedupeKey: `compute-${randomUUID()}`,
+      modeAtStart: 'shadow', policySnapshot: { schemaVersion: 1 } as never, computeReservedCents: reservedCents,
+    }).returning({ id: aiAgentRuns.id });
+    return run!.id as string;
+  });
+}
+
+function computeCallsFor(runId: string): DeductCall[] {
+  return deductCalls.filter((c) => c.key?.startsWith(`ai-compute:${runId}:`));
+}
+
+async function creditDebitRow(key: string) {
+  const [row] = await q<{
+    id: string; source: string; source_id: string; cost_cents: string; debited_at: string | null;
+    failed_at: string | null; error: string | null; attempts: number;
+  }>(sql`SELECT id, source, source_id, cost_cents, debited_at, failed_at, error, attempts
+         FROM ai_credit_debits WHERE idempotency_key = ${key}`);
+  return row;
+}
+
+async function backdateCreditDebit(key: string): Promise<void> {
+  await fixtureSql`UPDATE ai_credit_debits SET created_at = now() - interval '10 minutes' WHERE idempotency_key = ${key}`;
+}
+
+async function computeRollup(orgId: string): Promise<number> {
+  const [row] = await q<{ c: string | null }>(sql`
+    SELECT compute_cents AS c FROM ai_cost_usage WHERE org_id = ${orgId}::uuid AND period = 'daily'`);
+  return Number(row?.c ?? 0);
+}
+
+const billingStatus = (code: number, error?: string) => async () =>
+  new Response(JSON.stringify(error ? { error } : { success: false }), { status: code });
+
+describe.skipIf(!RUN)('compute and unreserved token debits are keyed and durable (#9451, #7717 item 2)', () => {
+  let s: SeededRegistryPartner;
+  let binding: TurnBinding;
+
+  beforeEach(async () => {
+    installBillingStub();
+    s = await seedRegistryPartner('platform');
+    binding = await bindingFor(s);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.BILLING_SERVICE_URL;
+    delete process.env.BILLING_SERVICE_API_KEY;
+  });
+
+  it('compute debits once under ai-compute:<runId>:<attempt>; a second settle of the same attempt changes nothing', async () => {
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'platform');
+    const calls = computeCallsFor(runId);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.key).toMatch(new RegExp(`^ai-compute:${runId}:\\d+$`));
+    expect(calls[0]).toEqual({ key: calls[0]!.key, headerKey: calls[0]!.key, costCents: 13 });
+    const row = await creditDebitRow(calls[0]!.key!);
+    expect(row).toMatchObject({ source: 'compute', source_id: runId, attempts: 0, failed_at: null });
+    expect(row!.debited_at).not.toBeNull();
+
+    // The reservation-release path (transitionRunStatus) settling the same
+    // attempt again, at the reservation, must neither re-bill nor re-roll-up.
+    await settleComputeCents(s.orgId, runId, 25, 'platform');
+    expect(computeCallsFor(runId)).toHaveLength(1);
+    const [run] = await q<{ compute_cents: number; compute_reserved_cents: number | null }>(sql`
+      SELECT compute_cents, compute_reserved_cents FROM ai_agent_runs WHERE id = ${runId}::uuid`);
+    expect(run).toEqual({ compute_cents: 13, compute_reserved_cents: null });
+    expect(await computeRollup(s.orgId)).toBe(13);
+  });
+
+  it('partner_key compute is charged on the run and rollup once, and never debited', async () => {
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'partner_key');
+    await settleComputeCents(s.orgId, runId, 13, 'partner_key');
+    expect(deductCalls).toHaveLength(0);
+    expect(await q(sql`SELECT 1 FROM ai_credit_debits WHERE source_id = ${runId}::uuid`)).toHaveLength(0);
+    expect(await computeRollup(s.orgId)).toBe(13);
+  });
+
+  it('a lost compute response is retried by the sweep under the SAME key and amount, then never again', async () => {
+    deductResponses.push(async () => { throw new TypeError('fetch failed'); });
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'platform');
+    const key = computeCallsFor(runId)[0]!.key!;
+    expect(await creditDebitRow(key)).toMatchObject({ debited_at: null, failed_at: null, attempts: 1, error: 'transport' });
+
+    // Inside the grace the settling call may still be in flight: the sweep leaves it.
+    expect((await listUndeliveredCreditDebits()).map((r) => r.idempotencyKey)).not.toContain(key);
+    await backdateCreditDebit(key);
+    await settleAndDebitAiReservations();
+    const calls = computeCallsFor(runId);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+    expect((await creditDebitRow(key))!.debited_at).not.toBeNull();
+
+    await settleAndDebitAiReservations();
+    expect(computeCallsFor(runId)).toHaveLength(2);
+  });
+
+  it('inside a caller\'s open SYSTEM transaction that already updated the run (the reaper inside admission): no self-deadlock; the intent commits with the caller and the sweep sends it', async () => {
+    const runId = await seedAgentRun(s);
+    await sys(async () => {
+      // What transitionRunStatus does first, uncommitted, in admission's transaction.
+      await db.execute(sql`UPDATE ai_agent_runs SET status = 'failed' WHERE id = ${runId}::uuid`);
+      await Promise.race([
+        settleComputeCents(s.orgId, runId, 25, 'platform'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('settleComputeCents blocked on the caller\'s own row lock')), 10_000)),
+      ]);
+    });
+    // Not sent inline (it was not committed yet); owed durably.
+    expect(computeCallsFor(runId)).toHaveLength(0);
+    const [row] = await q<{ key: string; debited_at: string | null }>(sql`
+      SELECT idempotency_key AS key, debited_at FROM ai_credit_debits WHERE source_id = ${runId}::uuid`);
+    expect(row).toMatchObject({ debited_at: null });
+    await backdateCreditDebit(row!.key);
+    await settleAndDebitAiReservations();
+    expect(computeCallsFor(runId)).toEqual([{ key: row!.key, headerKey: row!.key, costCents: 25 }]);
+  }, 30_000);
+
+  it('a deployment with no billing service records no debit intent (nothing to owe, nothing to replay later) and cannot re-drive', async () => {
+    delete process.env.BILLING_SERVICE_URL;
+    delete process.env.BILLING_SERVICE_API_KEY;
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'platform');
+    const out = await settleInvocation(settleInput(s, binding, undefined));
+    expect(await q(sql`SELECT 1 FROM ai_credit_debits WHERE org_id = ${s.orgId}::uuid`)).toHaveLength(0);
+    expect(out.invocationIds).toHaveLength(1);
+    expect(await computeRollup(s.orgId)).toBe(13);   // still charged on the run + rollup
+    await expect(redriveFailedCreditDebit({ source: 'compute', id: randomUUID() })).rejects.toThrow(/billing service/);
+    await expect(requeueFailedCreditDebits({ orgId: s.orgId, limit: 10 })).rejects.toThrow(/billing service/);
+  });
+
+  it('a reclaimed run is a new attempt: it debits under a NEW key', async () => {
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'platform');
+    // What the enqueue_failed reclaim does: re-stamp queued_at, reopen settlement.
+    await fixtureSql`UPDATE ai_agent_runs SET queued_at = now() + interval '1 second', compute_settled_at = NULL,
+                     compute_reserved_cents = 25 WHERE id = ${runId}`;
+    await settleComputeCents(s.orgId, runId, 7, 'platform');
+    const calls = computeCallsFor(runId);
+    expect(calls.map((c) => c.costCents)).toEqual([13, 7]);
+    expect(new Set(calls.map((c) => c.key)).size).toBe(2);
+  });
+
+  it('an unreserved platform token settlement writes its debit intent with the ledger rows; the sweep retries a 5xx under the same key', async () => {
+    deductResponses.push(billingStatus(503, 'deduct_unconfirmed'));
+    const out = await settleInvocation(settleInput(s, binding, undefined));
+    expect(out.invocationIds).toHaveLength(1);
+    const key = `ai-invocation:${out.invocationIds[0]}`;
+    const row = await creditDebitRow(key);
+    expect(row).toMatchObject({ source: 'invocation', source_id: out.invocationIds[0], attempts: 1, error: 'http_503:deduct_unconfirmed', failed_at: null });
+    expect(Number(row!.cost_cents)).toBeCloseTo(out.costCents, 6);
+
+    await backdateCreditDebit(key);
+    await settleAndDebitAiReservations();
+    const calls = deductCalls.filter((c) => c.key === key);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(calls[0]!.costCents).toBe(Number(row!.cost_cents));
+    expect((await creditDebitRow(key))!.debited_at).not.toBeNull();
+  });
+});
+
+describe.skipIf(!RUN)('operator re-drive of terminally failed debits (#7717 item 1)', () => {
+  let s: SeededRegistryPartner;
+  let binding: TurnBinding;
+
+  beforeEach(async () => {
+    installBillingStub();
+    s = await seedRegistryPartner('platform');
+    binding = await bindingFor(s);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.BILLING_SERVICE_URL;
+    delete process.env.BILLING_SERVICE_API_KEY;
+  });
+
+  it('a billing-key rotation (401/403): every source is listed as auth, bulk re-queued, and re-sent under its ORIGINAL key and amount', async () => {
+    deductResponses.push(billingStatus(401, 'unauthorized'), billingStatus(401, 'unauthorized'), billingStatus(403));
+    const reservationId = await reserve(s, binding);
+    await settleInvocation(settleInput(s, binding, reservationId));
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'platform');
+    const unreserved = await settleInvocation(settleInput(s, binding, undefined));
+    const firstCalls = [...deductCalls];
+    expect(firstCalls).toHaveLength(3);
+
+    const failed = await listFailedPlatformCreditDebits({ orgId: s.orgId, failureClass: 'auth' });
+    expect(failed.map((f) => f.source).sort()).toEqual(['compute', 'invocation', 'settlement']);
+    expect(failed.map((f) => f.idempotencyKey).sort()).toEqual(firstCalls.map((c) => c.key).sort());
+    expect(failed.find((f) => f.source === 'settlement')).toMatchObject({ id: reservationId, error: 'http_401:unauthorized', failureClass: 'auth' });
+    expect(failed.find((f) => f.source === 'invocation')!.idempotencyKey).toBe(`ai-invocation:${unreserved.invocationIds[0]}`);
+
+    // Terminal: the sweep does not touch them on its own.
+    await backdateDebit(reservationId);
+    await settleAndDebitAiReservations();
+    expect(deductCalls).toHaveLength(3);
+
+    const requeued = await requeueFailedCreditDebits({ orgId: s.orgId, failureClass: 'auth', limit: 100 });
+    expect(requeued.map((r) => r.source).sort()).toEqual(['compute', 'invocation', 'settlement']);
+    // As if the operator fixed the key a while after the rotation: past the grace.
+    await fixtureSql`UPDATE ai_credit_debits SET created_at = now() - interval '10 minutes' WHERE org_id = ${s.orgId}`;
+    await settleAndDebitAiReservations();
+    const byKey = (a: DeductCall, b: DeductCall) => a.key!.localeCompare(b.key!);
+    // Same key, same amount for every row: the billing service's dedupe makes it one charge.
+    expect(deductCalls.slice(3).sort(byKey)).toEqual([...firstCalls].sort(byKey));
+    expect(await listFailedPlatformCreditDebits({ orgId: s.orgId })).toEqual([]);
+    expect((await reservationState(reservationId)).credits_debited_at).not.toBeNull();
+
+    // Nothing is left to re-drive, and a further sweep sends nothing.
+    expect(await requeueFailedCreditDebits({ orgId: s.orgId, failureClass: 'auth', limit: 100 })).toEqual([]);
+    await settleAndDebitAiReservations();
+    expect(deductCalls).toHaveLength(6);
+  });
+
+  it('the failure-class and time-window filters only re-queue what they match', async () => {
+    deductResponses.push(billingStatus(409, 'idempotency_key_reused'), billingStatus(401));
+    const runA = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runA, 13, 'platform');
+    const runB = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runB, 9, 'platform');
+    expect((await listFailedPlatformCreditDebits({ orgId: s.orgId })).map((f) => f.failureClass).sort()).toEqual(['auth', 'rejected']);
+    expect((await listFailedPlatformCreditDebits({ orgId: s.orgId, failureClass: 'rejected' })).map((f) => f.idempotencyKey))
+      .toEqual([computeCallsFor(runA)[0]!.key]);
+
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    expect(await requeueFailedCreditDebits({ orgId: s.orgId, failureClass: 'auth', failedBefore: hourAgo, limit: 100 })).toEqual([]);
+    expect(await requeueFailedCreditDebits({ orgId: s.orgId, failureClass: 'auth', failedAfter: hourAgo, limit: 100 })).toHaveLength(1);
+    expect((await listFailedPlatformCreditDebits({ orgId: s.orgId })).map((f) => f.failureClass)).toEqual(['rejected']);
+  });
+
+  it('a single re-drive sends immediately under the original key; refused again it is re-stamped failed; a row that is not failed is not_found', async () => {
+    deductResponses.push(billingStatus(401), billingStatus(401));
+    const runId = await seedAgentRun(s);
+    await settleComputeCents(s.orgId, runId, 13, 'platform');
+    const [row] = await listFailedPlatformCreditDebits({ orgId: s.orgId });
+    expect(row).toBeDefined();
+
+    expect(await redriveFailedCreditDebit({ source: 'compute', id: row!.id })).toEqual({ kind: 'attempted', outcome: 'rejected' });
+    expect(await listFailedPlatformCreditDebits({ orgId: s.orgId })).toHaveLength(1);
+
+    expect(await redriveFailedCreditDebit({ source: 'compute', id: row!.id })).toEqual({ kind: 'attempted', outcome: 'debited' });
+    const calls = computeCallsFor(runId);
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((c) => JSON.stringify(c))).size).toBe(1);
+    expect(await redriveFailedCreditDebit({ source: 'compute', id: row!.id })).toEqual({ kind: 'not_found' });
+    expect(await redriveFailedCreditDebit({ source: 'settlement', id: randomUUID() })).toEqual({ kind: 'not_found' });
+  });
+});
+
+describe.skipIf(!RUN)('dead pending settlement replay (#7717 item 3)', () => {
+  let s: SeededRegistryPartner;
+
+  beforeEach(async () => {
+    installBillingStub();
+    s = await seedRegistryPartner('platform');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.BILLING_SERVICE_URL;
+    delete process.env.BILLING_SERVICE_API_KEY;
+  });
+
+  /** A real turn deferred by lock contention (priced ledger rows persisted), then given up on. */
+  async function deadPending(binding: TurnBinding, over: Partial<SettleInvocationInput> = {}): Promise<string> {
+    const id = await reserve(s, binding);
+    const blocker = await holdOrganizationLock(s.orgId);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await settleInvocation(settleInput(s, binding, id, over))).deferred).toBe(true);
+    } finally {
+      await blocker.release();
+      error.mockRestore();
+    }
+    await fixtureSql`UPDATE ai_budget_reservations SET pending_settlement_attempts = ${MAX_PENDING_SETTLEMENT_REPLAY_ATTEMPTS},
+                     pending_settlement_error = 'boom', pending_settlement_dead_at = now() WHERE id = ${id}`;
+    return id;
+  }
+
+  it('replays a dead settlement once and debits it under its own reservation key', async () => {
+    const binding = await bindingFor(s);
+    const id = await deadPending(binding);
+    expect((await listDeadPendingSettlements(500)).map((r) => r.reservationId)).toContain(id);
+    expect(deductCalls).toHaveLength(0);
+
+    expect(await replayDeadPendingSettlement(id)).toMatchObject({ kind: 'replayed', settlement: 'settled', debit: 'debited' });
+    const amount = Number((await reservationState(id)).actual_cost_cents);
+    expect(amount).toBeCloseTo(priceInvocation(binding.rateSnapshot, T, {}), 6);
+    expect(callsFor(id)).toEqual([{ key: `ai-settlement:${id}`, headerKey: `ai-settlement:${id}`, costCents: amount }]);
+    expect(await q(sql`SELECT 1 FROM ai_invocations WHERE session_id = ${s.chatSessionId}::uuid`)).toHaveLength(1);
+    expect(await reservationState(id)).toMatchObject({ status: 'settled', pending_settlement: null });
+    expect((await listDeadPendingSettlements(500)).map((r) => r.reservationId)).not.toContain(id);
+
+    expect(await replayDeadPendingSettlement(id)).toEqual({ kind: 'not_found' });
+    expect(callsFor(id)).toHaveLength(1);
+  }, 30_000);
+
+  it('refuses an SDK-usage settlement whose usage a later turn of the same session already billed', async () => {
+    const binding = await bindingFor(s);
+    const snapshot: SdkUsageSnapshot = { version: 1, models: { [binding.wireModel]: { tokens: T, webSearchRequests: 0 } } };
+    const id = await deadPending(binding, {
+      sdkUsage: { sessionId: s.chatSessionId, nextSnapshot: snapshot, usageConfirmed: true, usageNote: 'first_result' },
+    });
+    // A later turn settles in the same session: its delta was taken against the
+    // stored snapshot, which never saw the dead turn, so it billed that usage.
+    const later = await reserve(s, binding);
+    await settleInvocation(settleInput(s, binding, later));
+
+    expect(await replayDeadPendingSettlement(id)).toEqual({ kind: 'superseded' });
+    expect(callsFor(id)).toHaveLength(0);
+    expect((await listDeadPendingSettlements(500)).map((r) => r.reservationId)).toContain(id);
+  }, 30_000);
 });

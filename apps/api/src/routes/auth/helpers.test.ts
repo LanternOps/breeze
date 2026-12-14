@@ -23,6 +23,8 @@ import {
   _resetAuthCookieWarnStateForTests,
   type PendingMfaRecord,
   genericAuthError,
+  resolveSessionTokenContextForRefresh,
+  SessionTenantAxisError,
 } from './helpers';
 import type { AuthorizedUserSession } from '../../services/userSession';
 import type { RequestLike } from '../../services/auditEvents';
@@ -449,15 +451,25 @@ describe('evaluatePendingMfaMethod (#3853)', () => {
     allowedMethods: { totp: true, sms: true, passkey: false },
     expiresAt: Date.now() + 300_000,
   };
+  // #10650: one live row per method. A secret beside an SMS primary is stale
+  // (SMS enable clears it), so no single row is enrolled in both.
   const enrolled = {
-    mfaSecret: 'encrypted-secret',
+    mfaEnabled: true,
+    mfaSecret: null,
     mfaMethod: 'sms' as const,
     phoneNumber: '+15550000001',
   };
+  const totpEnrolled = {
+    mfaEnabled: true,
+    mfaSecret: 'encrypted-secret',
+    mfaMethod: 'totp' as const,
+    phoneNumber: null,
+  };
+  const liveFor = (method: 'totp' | 'sms' | 'recovery') => (method === 'totp' ? totpEnrolled : enrolled);
   const liveAllowed = { totp: true, sms: true, passkey: true };
 
   it.each(['totp', 'sms', 'recovery'] as const)('authorizes an allowed and enrolled %s switch', (method) => {
-    expect(evaluatePendingMfaMethod(pending, method, enrolled, liveAllowed)).toEqual({ ok: true });
+    expect(evaluatePendingMfaMethod(pending, method, liveFor(method), liveAllowed)).toEqual({ ok: true });
   });
 
   it('rejects a method the pending challenge never authorized without making the challenge terminal', () => {
@@ -470,7 +482,9 @@ describe('evaluatePendingMfaMethod (#3853)', () => {
   });
 
   it.each([
-    ['totp', { ...enrolled, mfaSecret: null }],
+    ['totp', { ...totpEnrolled, mfaSecret: null }],
+    ['totp', { ...totpEnrolled, mfaMethod: 'sms' as const }],
+    ['totp', { ...totpEnrolled, mfaEnabled: false }],
     ['sms', { ...enrolled, mfaMethod: 'totp' as const }],
     ['sms', { ...enrolled, phoneNumber: null }],
   ] as const)('rejects %s when the live account is not enrolled in that factor', (method, user) => {
@@ -494,7 +508,7 @@ describe('evaluatePendingMfaMethod (#3853)', () => {
     expect(evaluatePendingMfaMethod(
       pending,
       'totp',
-      enrolled,
+      totpEnrolled,
       { ...liveAllowed, totp: false },
     )).toEqual({ ok: false, reason: 'live_policy_disallowed', terminal: true });
   });
@@ -982,5 +996,21 @@ describe('genericAuthError', () => {
 
   it('exposes no discriminator field beyond error and code', () => {
     expect(Object.keys(genericAuthError()).sort()).toEqual(['code', 'error']);
+  });
+});
+
+describe('resolveSessionTokenContextForRefresh — refuses claims that name no tenant on their axis', () => {
+  // Every case below is refused before any database read, so a token whose
+  // claims do not name the tenant for their own scope can never fall through
+  // to a user-wide membership lookup.
+  it.each([
+    ['partner scope with no partnerId', { scope: 'partner', orgId: 'org-1', partnerId: null }],
+    ['partner scope with an empty partnerId', { scope: 'partner', orgId: null, partnerId: '' }],
+    ['organization scope with no orgId', { scope: 'organization', orgId: null, partnerId: 'partner-1' }],
+    ['organization scope with a non-string orgId', { scope: 'organization', orgId: 42, partnerId: null }],
+    ['an absent scope', { scope: undefined, orgId: 'org-1', partnerId: 'partner-1' }],
+    ['an unknown scope', { scope: 'tenant', orgId: 'org-1', partnerId: 'partner-1' }],
+  ])('%s', async (_label, minted) => {
+    await expect(resolveSessionTokenContextForRefresh('user-1', minted)).rejects.toBeInstanceOf(SessionTenantAxisError);
   });
 });

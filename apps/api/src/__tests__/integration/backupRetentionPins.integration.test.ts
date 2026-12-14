@@ -1,6 +1,6 @@
 import './setup';
 
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
@@ -34,12 +34,27 @@ async function seedOrgDeviceConfig(unique: string) {
   return { orgId: org!.id, deviceId: device!.id, configId: config!.id };
 }
 
+// Retention keeps a device's newest restorable snapshot whatever its expiry.
+// Scenarios about another retention rule first give the device a newer,
+// unexpired snapshot under the same configuration, so the row under test is
+// never that one.
+async function seedNewerSnapshot(orgId: string, deviceId: string, configId: string, unique: string) {
+  const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
+  await db.insert(backupSnapshots).values({
+    orgId, jobId: job!.id, deviceId, configId, snapshotId: `newer-${unique}`, backupType: 'file',
+    storageIdentity: `local::/tmp/gc-test-${unique}`,
+    timestamp: new Date(Date.now() + 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  });
+}
+
 // D18 §3.2: a base-pinned snapshot must survive retention even though its
 // expires_at is in the past -- the pin, not the expiry, decides.
 runDb("skips an expired snapshot pinned as a running job's base and writes no retirement", async () => {
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [baseJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [baseSnap] = await db.insert(backupSnapshots).values({
       orgId, jobId: baseJob!.id, deviceId, configId,
@@ -71,6 +86,7 @@ runDb('deletes an unpinned expired snapshot and writes its retirement row', asyn
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({
       orgId, jobId: job!.id, deviceId, configId,
@@ -102,6 +118,7 @@ runDb("one row failing on a unique-constraint collision does not undo an earlier
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const identity = `local::/tmp/gc-test-${unique}`;
     const [job1] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [collideSnap] = await db.insert(backupSnapshots).values({ orgId, jobId: job1!.id, deviceId, configId, snapshotId: `collide-${unique}`, backupType: 'file', storageIdentity: identity, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
@@ -131,6 +148,7 @@ runDb('restore pin holds a snapshot with an in-flight, commanded restore', async
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({ orgId, jobId: job!.id, deviceId, configId, snapshotId: `restore-pin-${unique}`, backupType: 'file', storageIdentity: `local::/tmp/gc-test-${unique}`, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
     const [command] = await db.insert(deviceCommands).values({ deviceId, type: 'backup_restore', payload: {}, status: 'sent' }).returning({ id: deviceCommands.id });
@@ -151,6 +169,7 @@ runDb('a COMMANDLESS pending restore pins only for the linger, not indefinitely'
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({ orgId, jobId: job!.id, deviceId, configId, snapshotId: `commandless-restore-${unique}`, backupType: 'file', storageIdentity: `local::/tmp/gc-test-${unique}`, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
     // commandId NULL, status pending, created recently -- still within the
@@ -169,6 +188,7 @@ runDb('recovery-token pin holds a snapshot with an active BMR token', async () =
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({ orgId, jobId: job!.id, deviceId, configId, snapshotId: `recovery-pin-${unique}`, backupType: 'system_image', storageIdentity: `local::/tmp/gc-test-${unique}`, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
     await db.insert(recoveryTokens).values({
@@ -293,6 +313,7 @@ runDb('processCleanupExpiredSnapshots: an org with a failing row still commits e
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const identity = `local::/tmp/gc-test-${unique}`;
     const [job1] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [okSnap] = await db.insert(backupSnapshots).values({ orgId, jobId: job1!.id, deviceId, configId, snapshotId: `worker-ok-${unique}`, backupType: 'file', storageIdentity: identity, expiresAt: new Date(Date.now() - 60 * 60 * 1000) }).returning({ id: backupSnapshots.id });
@@ -325,6 +346,7 @@ runDb("an ACTIVE MSSQL chain's full snapshot is held by retention and its pointe
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({
       orgId, jobId: job!.id, deviceId, configId, snapshotId: `chain-full-${unique}`, backupType: 'application',
@@ -357,6 +379,7 @@ runDb('an INACTIVE chain does not hold its full snapshot -- the hold releases', 
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
     const [snap] = await db.insert(backupSnapshots).values({
       orgId, jobId: job!.id, deviceId, configId, snapshotId: `dead-chain-full-${unique}`, backupType: 'application',
@@ -604,6 +627,7 @@ runDb('never retires an expired snapshot written in an unsupported key layout; l
   const past = new Date(Date.now() - 60 * 60 * 1000);
   const ctx = await withSystemDbAccessContext(async () => {
     const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+    await seedNewerSnapshot(orgId, deviceId, configId, unique);
     const insert = async (snapshotId: string, extra: Record<string, unknown>) => {
       const [job] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
       const [row] = await db.insert(backupSnapshots).values({
@@ -633,5 +657,149 @@ runDb('never retires an expired snapshot written in an unsupported key layout; l
     }
     const retirements = await db.select().from(backupSnapshotRetirements).where(eq(backupSnapshotRetirements.storageIdentity, identity));
     expect(retirements.map((r) => r.snapshotId)).toEqual([`plain-${unique}`]);
+  });
+});
+
+// #11027: the reason a run has no incremental base used to live only in a log
+// line. These drive the real dispatch stamp against Postgres.
+describe('full_backup_reason (#11027)', () => {
+  async function stampedReason(
+    ctx: { deviceId: string; configId: string; dispatchJobId: string },
+    providerConfig: Record<string, unknown>,
+    provider = 'local',
+  ) {
+    const outcome = await withSystemDbAccessContext(() => __testOnly.stampDispatchPinAndIdentity({
+      deviceId: ctx.deviceId, configId: ctx.configId, jobId: ctx.dispatchJobId,
+      mode: 'file', provider, providerConfig,
+    }));
+    const row = await withSystemDbAccessContext(async () => {
+      const [r] = await db.select().from(backupJobs).where(eq(backupJobs.id, ctx.dispatchJobId));
+      return r!;
+    });
+    return { outcome, row };
+  }
+
+  runDb('first dispatch stamps no_prior_snapshot', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const ctx = await withSystemDbAccessContext(async () => {
+      const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+      const [dispatchJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'pending' }).returning({ id: backupJobs.id });
+      return { deviceId, configId, dispatchJobId: dispatchJob!.id };
+    });
+
+    const { outcome, row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
+
+    expect(outcome.baseSnapshotId).toBe('');
+    expect(row.fullBackupReason).toBe('no_prior_snapshot');
+  });
+
+  runDb('an invalid destination prefix stamps invalid_destination_prefix', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const ctx = await withSystemDbAccessContext(async () => {
+      const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+      const [dispatchJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'pending' }).returning({ id: backupJobs.id });
+      return { deviceId, configId, dispatchJobId: dispatchJob!.id };
+    });
+
+    const { outcome, row } = await stampedReason(ctx, { bucket: `b-${unique}`, region: 'us-east-1', prefix: 'msp//acme' }, 's3');
+
+    expect(outcome.baseSnapshotId).toBe('');
+    expect(row.fullBackupReason).toBe('invalid_destination_prefix');
+  });
+
+  runDb('dispatch with an eligible base leaves it NULL', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const identity = `local::/tmp/gc-test-${unique}`;
+    const ctx = await withSystemDbAccessContext(async () => {
+      const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+      const [baseJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
+      await db.insert(backupSnapshots).values({
+        orgId, jobId: baseJob!.id, deviceId, configId,
+        snapshotId: `reason-base-${unique}`, backupType: 'file', storageIdentity: identity,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      // A reason left by an earlier dispatch of the same job must not survive
+      // a later dispatch that found a base.
+      const [dispatchJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'pending', fullBackupReason: 'no_prior_snapshot' }).returning({ id: backupJobs.id });
+      return { deviceId, configId, dispatchJobId: dispatchJob!.id };
+    });
+
+    const { outcome, row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
+
+    expect(outcome.baseSnapshotId).toBe(`reason-base-${unique}`);
+    expect(row.baseSnapshotId).toBe(`reason-base-${unique}`);
+    expect(row.fullBackupReason).toBeNull();
+  });
+
+  runDb('key-root change stamps key_root_changed', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const identity = `local::/tmp/gc-test-${unique}`;
+    const ctx = await withSystemDbAccessContext(async () => {
+      const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+      const [baseJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
+      // Same device, config and destination, recorded under another prefix.
+      await db.insert(backupSnapshots).values({
+        orgId, jobId: baseJob!.id, deviceId, configId,
+        snapshotId: `reason-root-${unique}`, backupType: 'file', storageIdentity: identity,
+        keyLayout: 'prefixed_flat', keyPrefix: 'msp/old',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      });
+      const [dispatchJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'pending' }).returning({ id: backupJobs.id });
+      return { deviceId, configId, dispatchJobId: dispatchJob!.id };
+    });
+
+    const { outcome, row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
+
+    expect(outcome.baseSnapshotId).toBe('');
+    expect(row.fullBackupReason).toBe('key_root_changed');
+  });
+
+  // A helper that verifies its base is only handed an attested one. The
+  // transaction stamps no_verified_base; the probe after commit then says why
+  // more precisely when it can.
+  async function seedAttestedHelper(unique: string, snapshot?: Record<string, unknown>) {
+    return withSystemDbAccessContext(async () => {
+      const { orgId, deviceId, configId } = await seedOrgDeviceConfig(unique);
+      await db.update(devices).set({ backupIntegrityProtocolVersion: 1 }).where(eq(devices.id, deviceId));
+      if (snapshot) {
+        const [baseJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'completed', startedAt: new Date(), completedAt: new Date() }).returning({ id: backupJobs.id });
+        await db.insert(backupSnapshots).values({
+          orgId, jobId: baseJob!.id, deviceId, configId,
+          snapshotId: `reason-attest-${unique}`, backupType: 'file', storageIdentity: `local::/tmp/gc-test-${unique}`,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          ...snapshot,
+        });
+      }
+      const [dispatchJob] = await db.insert(backupJobs).values({ orgId, configId, deviceId, status: 'pending' }).returning({ id: backupJobs.id });
+      return { deviceId, configId, dispatchJobId: dispatchJob!.id };
+    });
+  }
+
+  runDb('a verifying helper with no earlier backup at all stamps no_prior_snapshot', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const ctx = await seedAttestedHelper(unique);
+
+    const { row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
+
+    expect(row.fullBackupReason).toBe('no_prior_snapshot');
+  });
+
+  runDb('a verifying helper whose only candidate is unattested stamps no_verified_base', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const ctx = await seedAttestedHelper(unique, {});
+
+    const { outcome, row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
+
+    expect(outcome.baseSnapshotId).toBe('');
+    expect(row.fullBackupReason).toBe('no_verified_base');
+  });
+
+  runDb('a verifying helper after a prefix change stamps key_root_changed', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const ctx = await seedAttestedHelper(unique, { keyLayout: 'prefixed_flat', keyPrefix: 'msp/old' });
+
+    const { row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
+
+    expect(row.fullBackupReason).toBe('key_root_changed');
   });
 });

@@ -49,11 +49,34 @@ export interface RunActionOptions<T> {
   treatUnauthorizedAsError?: boolean | ((body: unknown) => boolean);
   /**
    * Skip the error toast for a failure the caller handles as an expected
-   * outcome (still throws ActionError). Receives the HTTP status and `code`.
+   * outcome (still throws ActionError). Receives HTTP status, `code`, and the
+   * parsed response body. Status 0 means the request rejected before a response.
    * E.g. the accounting workbench treats a post-decision `sync_in_progress`
    * 409 as "the worker is already syncing this row" (#7386).
    */
-  suppressErrorToast?: (status: number, code: string | undefined) => boolean;
+  suppressErrorToast?: (status: number, code: string | undefined, body?: unknown) => boolean;
+  /**
+   * Opt in to showing WHY `request()` rejected (network failure, timeout, or an
+   * error the request thunk threw) as the toast's detail line under the
+   * `errorFallback` headline. Off by default: most thunks are a bare fetch whose
+   * rejection message ("Failed to fetch") adds nothing. Intended for multi-step
+   * thunks (the chunked package upload) that throw a message naming the failed
+   * step. Only the first line is shown, capped, and never a stack; an
+   * AbortError is a caller-driven cancel and gets no detail. `ActionError`
+   * still carries the fallback message and status 0 either way.
+   */
+  showRequestErrorDetail?: boolean;
+}
+
+const REQUEST_ERROR_DETAIL_MAX = 200;
+
+function requestErrorDetail(err: unknown): string | undefined {
+  if (!(err instanceof Error) || err.name === 'AbortError') return undefined;
+  const firstLine = err.message.split('\n')[0]?.trim();
+  if (!firstLine) return undefined;
+  return firstLine.length > REQUEST_ERROR_DETAIL_MAX
+    ? `${firstLine.slice(0, REQUEST_ERROR_DETAIL_MAX - 1)}…`
+    : firstLine;
 }
 
 function isZodValidationFailure(data: unknown): boolean {
@@ -92,8 +115,11 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
   let response: Response;
   try {
     response = await opts.request();
-  } catch {
-    showToast({ message: opts.errorFallback, type: 'error' });
+  } catch (err) {
+    if (!opts.suppressErrorToast?.(0, undefined)) {
+      const detail = opts.showRequestErrorDetail ? requestErrorDetail(err) : undefined;
+      showToast({ message: opts.errorFallback, ...(detail !== undefined ? { detail } : {}), type: 'error' });
+    }
     throw new ActionError(opts.errorFallback, 0);
   }
 
@@ -175,7 +201,7 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
         message = headline;
       }
     }
-    if (opts.suppressErrorToast?.(response.status, code)) {
+    if (opts.suppressErrorToast?.(response.status, code, data)) {
       // Caller treats this as an expected outcome and renders its own state.
     } else if (response.status === 403 && isTrustDenial(data)) {
       // Best-effort UI handoff: if a mounted TrustProbationBanner picks this
@@ -195,7 +221,9 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
   try {
     result = (opts.parseSuccess ? opts.parseSuccess(data) : (data as T));
   } catch {
-    showToast({ message: opts.errorFallback, type: 'error' });
+    if (!opts.suppressErrorToast?.(response.status, undefined, data)) {
+      showToast({ message: opts.errorFallback, type: 'error' });
+    }
     throw new ActionError(opts.errorFallback, response.status);
   }
   if (opts.successMessage) {

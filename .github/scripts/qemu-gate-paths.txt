@@ -20,6 +20,7 @@ agent/recovery-media/
 # Go packages (module-internal transitive deps of the two commands):
 agent/cmd/breeze-backup/
 agent/cmd/breeze-recovery-fakeserver/
+agent/internal/agentfile/
 agent/internal/authstate/
 agent/internal/backup/
 agent/internal/backup/bmr/
@@ -29,8 +30,10 @@ agent/internal/backup/hyperv/
 agent/internal/backup/integrity/
 agent/internal/backup/layout/
 agent/internal/backup/mssql/
+agent/internal/backup/objectkey/
 agent/internal/backup/providers/
 agent/internal/backup/rebuild/
+agent/internal/backup/seedinventory/
 agent/internal/backup/storagesession/
 agent/internal/backup/systemstate/
 agent/internal/backup/vss/
@@ -39,12 +42,21 @@ agent/internal/backup/wingpt/
 agent/internal/backup/winhive/
 agent/internal/backupipc/
 agent/internal/config/
+agent/internal/ech/
 agent/internal/hostpolicy/
 agent/internal/httputil/
 agent/internal/ipc/
 agent/internal/logging/
 agent/internal/mtls/
+agent/internal/netcache/
+agent/internal/parked/
+agent/internal/powerrequest/
+agent/internal/procspawn/
+agent/internal/psscript/
 agent/internal/recoveryconsole/
 agent/internal/secmem/
 agent/internal/securefs/
+agent/internal/volinfo/
+agent/internal/wingetenv/
 agent/internal/wire/
+agent/pkg/httpguard/

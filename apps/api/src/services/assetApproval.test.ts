@@ -51,6 +51,34 @@ describe('buildApprovalDecision', () => {
     expect(decision.shouldAlert).toBe(false);
   });
 
+  it.each([
+    ['aabbccddeeff', 'aa:bb:cc:dd:ee:ff'],
+    ['aa:bb:cc:dd:ee:ff', 'aabbccddeeff'],
+    ['aa-bb-cc-dd-ee-ff', 'AA:BB:CC:DD:EE:FF'],
+    ['aabb.ccdd.eeff', 'aa:bb:cc:dd:ee:ff']
+  ])('keeps approved status when MAC differs only in format (%s vs %s)', (stored, incoming) => {
+    const decision = buildApprovalDecision({
+      existingAsset: { approvalStatus: 'approved', macAddress: stored },
+      incomingMac: incoming,
+      isKnownGuest: false,
+      alertSettings: { enabled: true, alertOnNew: true, alertOnDisappeared: true, alertOnChanged: true, changeRetentionDays: 90 }
+    });
+    expect(decision.approvalStatus).toBe('approved');
+    expect(decision.shouldAlert).toBe(false);
+    expect(decision.eventType).toBeUndefined();
+  });
+
+  it('still flags a genuinely different MAC when formats differ', () => {
+    const decision = buildApprovalDecision({
+      existingAsset: { approvalStatus: 'approved', macAddress: 'aabbccddeeff' },
+      incomingMac: 'aa:bb:cc:dd:ee:00',
+      isKnownGuest: false,
+      alertSettings: { enabled: true, alertOnNew: false, alertOnDisappeared: false, alertOnChanged: true, changeRetentionDays: 90 }
+    });
+    expect(decision.approvalStatus).toBe('pending');
+    expect(decision.eventType).toBe('device_changed');
+  });
+
   it('returns pending + alert when MAC changes on approved device', () => {
     const decision = buildApprovalDecision({
       existingAsset: { approvalStatus: 'approved', macAddress: 'aa:bb:cc:00:00:01' },

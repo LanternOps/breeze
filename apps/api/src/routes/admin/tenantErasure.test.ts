@@ -13,6 +13,14 @@ vi.mock('../../jobs/tenantErasure', () => ({
   enqueueTenantErasure: enqueueMock,
 }));
 
+const { createRequestMock } = vi.hoisted(() => ({
+  createRequestMock: vi.fn(async (_input: unknown) => ({ id: '55555555-5555-4555-8555-555555555555' })),
+}));
+
+vi.mock('../../services/orgJobRequests', () => ({
+  createOrgJobRequest: createRequestMock,
+}));
+
 vi.mock('../../services/auditService', () => ({
   createAuditLog: createAuditLogMock,
   createAuditLogAsync: createAuditLogAsyncMock,
@@ -22,12 +30,20 @@ vi.mock('../../services/clientIp', () => ({
   getTrustedClientIpOrUndefined: vi.fn(() => '127.0.0.1'),
 }));
 
-const { legalHoldMock } = vi.hoisted(() => ({
+const { legalHoldMock, isolationMock, findEvidenceHoldMock } = vi.hoisted(() => ({
   legalHoldMock: vi.fn(async () => false),
+  isolationMock: vi.fn(async () => false),
+  findEvidenceHoldMock: vi.fn(async (_orgId: string): Promise<null | { survivorOrgId: string; mergeEventId: string; reason: string }> => null),
+}));
+
+vi.mock('../../services/orgEvidenceHold', () => ({
+  EVIDENCE_HOLD_DEFERRED_ACTION: 'tenant.erasure.deferred_evidence_hold',
+  findEvidenceHold: findEvidenceHoldMock,
 }));
 
 vi.mock('../../services/tenantCascade', () => ({
   hasActiveBackupLegalHold: legalHoldMock,
+  hasUnresolvedNetworkIsolations: isolationMock,
   LEGAL_HOLD_ACTIVE_MESSAGE:
     'This organization has one or more backup snapshots under legal hold. '
     + 'Release the hold before erasing the organization.',
@@ -144,6 +160,90 @@ describe('POST /admin/tenant-erasure', () => {
     vi.clearAllMocks();
     orgLookup.current = { id: ORG_ID, name: 'Acme Inc', partnerId: 'p-1' };
     legalHoldMock.mockResolvedValue(false);
+    isolationMock.mockResolvedValue(false);
+    findEvidenceHoldMock.mockResolvedValue(null);
+  });
+
+  it('enqueues a held org (erasure is scoped), audits what the hold retains, and says so in the 202', async () => {
+    findEvidenceHoldMock.mockResolvedValue({ survivorOrgId: 'survivor-1', mergeEventId: 'merge-evt-1', reason: 'pam_evidence' });
+    const app = buildApp(platformAdminAuth);
+    const res = await app.request('/admin/tenant-erasure', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.status).toBe('accepted');
+    expect(body.evidenceHold).toEqual({ retained: true, survivorOrgId: 'survivor-1' });
+    expect(findEvidenceHoldMock).toHaveBeenCalledWith(ORG_ID);
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, source: 'platform_admin' }));
+    expect(createAuditLogMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'tenant.erasure.deferred_evidence_hold',
+        resourceId: ORG_ID,
+        result: 'success',
+        details: expect.objectContaining({
+          stage: 'admin_request',
+          survivorOrgId: 'survivor-1',
+          mergeEventId: 'merge-evt-1',
+          holdReason: 'pam_evidence',
+        }),
+      }),
+    );
+    expect(createAuditLogMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'tenant.erasure.enqueued',
+        details: expect.objectContaining({ evidenceHoldScoped: true }),
+      }),
+    );
+  });
+
+  it('writes a platform-admin request record before enqueueing, and the job names only that record', async () => {
+    const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'Admin@Breeze.test' }),
+    });
+    expect(res.status).toBe(202);
+    expect(createRequestMock).toHaveBeenCalledTimes(1);
+    expect(createRequestMock).toHaveBeenCalledWith({
+      kind: 'tenant_erasure',
+      subjectOrgId: ORG_ID,
+      requestedBy: 'admin-1',
+      basis: 'platform_admin',
+      confirmation: 'admin@breeze.test',
+    });
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG_ID,
+      requestId: '55555555-5555-4555-8555-555555555555',
+    }));
+    expect(createRequestMock.mock.invocationCallOrder[0]!).toBeLessThan(enqueueMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('writes no request record when a check refuses (wrong confirmation, legal hold)', async () => {
+    const wrong = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'someone-else@breeze.test' }),
+    });
+    expect(wrong.status).toBe(400);
+    legalHoldMock.mockResolvedValue(true);
+    const held = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(held.status).toBe(409);
+    expect(createRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 and does not enqueue while network isolation is unresolved', async () => {
+    isolationMock.mockResolvedValue(true);
+    const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'isolation_unresolved', message: 'Release network isolation first' });
+    expect(enqueueMock).not.toHaveBeenCalled();
   });
 
   it('returns 409 and does not enqueue when the org has a snapshot under legal hold', async () => {
@@ -237,6 +337,7 @@ describe('POST /admin/tenant-erasure', () => {
     expect(body.orgName).toBe('Acme Inc');
     expect(enqueueMock).toHaveBeenCalledWith({
       orgId: ORG_ID,
+      requestId: '55555555-5555-4555-8555-555555555555',
       performedBy: 'admin-1',
       performedByEmail: 'admin@breeze.test',
       source: 'platform_admin',

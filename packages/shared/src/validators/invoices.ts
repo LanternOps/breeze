@@ -5,6 +5,8 @@ import { INVOICE_STATUSES, PAYMENT_METHODS } from '../types/billing-enums';
 import { BULK_ID_LIMIT } from '../constants';
 import { nullableHttpUrlField } from './httpUrl';
 import { currencyCodeSchema } from './currency';
+import { INVOICE_LINE_GROUPINGS } from '../utils/invoiceLineDetail';
+import { agreementDefaultsSettingsFields } from './agreementRequests';
 
 const money = z.number().nonnegative().multipleOf(0.01);
 const positiveQty = z.number().positive().multipleOf(0.01);
@@ -72,15 +74,34 @@ export const updateInvoiceSchema = z.object({
   notes: z.string().max(5000).optional(),
   siteId: z.string().guid().nullable().optional(),
   dueDate: isoDate.optional(),
-  termsAndConditions: z.string().max(20_000).nullable().optional()
+  termsAndConditions: z.string().max(20_000).nullable().optional(),
+  // #8604 per-invoice line itemization override (drafts only — the PATCH is
+  // draft-locked). null = inherit the partner default; frozen at issue.
+  lineGrouping: z.enum([...INVOICE_LINE_GROUPINGS]).nullable().optional(),
+  lineShowDate: z.boolean().nullable().optional(),
+  lineShowNote: z.boolean().nullable().optional(),
+  lineShowWorkedTime: z.boolean().nullable().optional()
 });
+
+/**
+ * A caller-chosen key naming ONE intended payment (#3803). Opaque and
+ * case-sensitive: 1–255 visible ASCII characters, no whitespace, so the same
+ * key survives an HTTP header round trip unchanged. Send a fresh key per
+ * payment and the same key on every retry of it.
+ */
+export const idempotencyKeySchema = z.string().regex(
+  /^[\x21-\x7E]{1,255}$/,
+  'idempotency key must be 1-255 visible ASCII characters with no whitespace'
+);
 
 export const recordPaymentSchema = z.object({
   amount: z.number().positive().multipleOf(0.01),
   method: z.enum([...PAYMENT_METHODS]),
   reference: z.string().max(255).optional(),
   receivedAt: isoDate,
-  note: z.string().max(2000).optional()
+  note: z.string().max(2000).optional(),
+  // Also accepted as the Idempotency-Key header (routes/invoices/payments.ts).
+  idempotencyKey: idempotencyKeySchema.optional()
 });
 
 export const voidInvoiceSchema = z.object({
@@ -113,6 +134,12 @@ export const partnerBillingSettingsSchema = z.object({
   // OFF (partners.invoice_device_appendix NOT NULL DEFAULT false). Resolved once
   // at issue onto invoices.device_appendix and frozen there.
   invoiceDeviceAppendix: z.boolean().optional(),
+  // #8604: invoice labor line itemization defaults (date / note / worked time /
+  // per-day grouping). Resolved once at issue onto invoices.line_* and frozen.
+  invoiceLineGrouping: z.enum([...INVOICE_LINE_GROUPINGS]).optional(),
+  invoiceLineShowDate: z.boolean().optional(),
+  invoiceLineShowNote: z.boolean().optional(),
+  invoiceLineShowWorkedTime: z.boolean().optional(),
   // Auto-email the issued invoice (with its public pay link) when a quote is
   // accepted. Default ON — see partners.auto_email_invoice_on_quote_accept.
   autoEmailInvoiceOnQuoteAccept: z.boolean().optional(),
@@ -126,7 +153,9 @@ export const partnerBillingSettingsSchema = z.object({
   // to quote PDFs/HTML. Partner-owned — see documentTheme/documentPageSize on
   // the `partners` schema for the full justification.
   documentTheme: z.enum(['classic', 'condensed']).optional(),
-  documentPageSize: z.enum(['letter', 'a4']).optional(),
+  // #12097: null = no choice; documents print on the partner's region default
+  // (Letter for the US and Canada, A4 elsewhere — documents/pageSize.ts).
+  documentPageSize: z.enum(['letter', 'a4']).nullable().optional(),
   // Seller "From" contact profile (snapshotted onto each document at issue).
   billingCompanyName: z.string().max(255).nullable().optional(),
   billingPhone: z.string().max(40).nullable().optional(),
@@ -141,6 +170,10 @@ export const partnerBillingSettingsSchema = z.object({
   billingAddressPostalCode: z.string().max(40).nullable().optional(),
   billingAddressCountry: z.string().length(2).nullable().optional(),
   billingTermsAndConditions: z.string().max(20_000).nullable().optional(),
+  // #9075 W4a (OD8): agreement-request defaults (partner level only — no org
+  // override). The route additionally requires agreements:send when any of
+  // these is present, since they decide customer-facing reminder emails.
+  ...agreementDefaultsSettingsFields,
 });
 
 export const orgBillingSettingsSchema = z.object({
@@ -190,6 +223,19 @@ export const orgBillingSettingsSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['expectedCurrentCurrencyCode'], message: 'expectedCurrentCurrencyCode is required when currencyCode is supplied' });
   }
 });
+
+/**
+ * The org billing-settings fields that change the org's billing contact, the default recipient of its invoices,
+ * quotes and autopay notices. A patch that carries any of them (an explicit null included) needs billing:manage on top
+ * of invoices:write, on PATCH /orgs/:orgId/billing-settings and on the AI tool that writes the same settings.
+ */
+export const ORG_BILLING_CONTACT_SETTINGS_KEYS = ['billingContactEmail', 'billingContactName'] as const satisfies
+  ReadonlyArray<keyof z.infer<typeof orgBillingSettingsSchema>>;
+
+/** True when an org billing-settings patch changes the billing contact (see ORG_BILLING_CONTACT_SETTINGS_KEYS). */
+export function changesOrgBillingContact(patch: Readonly<Record<string, unknown>>): boolean {
+  return ORG_BILLING_CONTACT_SETTINGS_KEYS.some((key) => patch[key] !== undefined);
+}
 
 export const orgCurrencyImpactQuerySchema = z.object({ currencyCode: currencyCodeSchema }).strict();
 

@@ -1,4 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Membership writers take the org export lock first; it is a database call
+// this file's mocked db cannot run. Each writer's lock order is checked on
+// real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
+vi.mock('../../services/deviceGroupOwnership', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceGroupOwnership')>(),
+  acquireMembershipExportOrgLock: vi.fn(async () => {}),
+}));
+
 import { Hono } from 'hono';
 
 // ---------------------------------------------------------------------------
@@ -29,6 +47,8 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: mockSelect,
     insert: mockInsert,
@@ -36,6 +56,16 @@ vi.mock('../../db', () => ({
     delete: mockDelete,
     transaction: mockTransaction,
   },
+}));
+
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
 }));
 
 vi.mock('../../db/schema', () => ({
@@ -46,6 +76,8 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((_c: any, next: any) => next()),
   requireScope: vi.fn(() => (_c: any, next: any) => next()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
@@ -245,6 +277,25 @@ describe('Device Groups routes — multi-tenant isolation', () => {
       delete: mockDelete,
     }));
     app = buildApp(makeAuth());
+  });
+
+  it.each([
+    ['PATCH', '', { name: 'Changed' }],
+    ['DELETE', '', undefined],
+    ['POST', '/members', { deviceIds: ['22222222-2222-4222-8222-222222222222'] }],
+    ['DELETE', '/members', { deviceIds: ['22222222-2222-4222-8222-222222222222'] }],
+  ])('legacy %s group%s refuses partner groups before persisting', async (method, suffix, body) => {
+    mockSelect.mockReturnValueOnce(chainSelect([{ id: GROUP_ID, orgId: null, partnerId: 'partner-1', siteId: null }]));
+    const res = await app.request(`/devices/groups/${GROUP_ID}${suffix}`, {
+      method: String(method), headers: { 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_READ_ONLY' });
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(mockDeleteDeviceGroup).not.toHaveBeenCalled();
   });
 
   // ========================================================================
@@ -579,7 +630,8 @@ describe('Device Groups routes — multi-tenant isolation', () => {
         SITE_ID,
         ORG_A,
         expect.anything(),
-        { deferPeripheralReconciliation: true },
+        // The updated row is passed along, so the prune does not re-read it.
+        { deferPeripheralReconciliation: true, group: expect.objectContaining({ id: GROUP_ID, siteId: SITE_ID, orgId: ORG_A }) },
       );
       expect(mockSchedulePeripheralPolicyDevice).toHaveBeenCalledWith(
         DEVICE_1,
@@ -742,7 +794,7 @@ describe('Device Groups routes — multi-tenant isolation', () => {
       const json = await res.json();
       expect(json.success).toBe(true);
       expect(writeRouteAudit).toHaveBeenCalled();
-      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, ORG_A);
+      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A });
       expect(mockSchedulePeripheralPolicyDevice.mock.calls).toEqual([
         [DEVICE_1, 'group_deleted'],
         [DEVICE_2, 'group_deleted'],
@@ -896,7 +948,7 @@ describe('Device Groups routes — multi-tenant isolation', () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: 'Cannot delete group with child groups' });
-      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, ORG_A);
+      expect(mockDeleteDeviceGroup).toHaveBeenCalledWith(GROUP_ID, { orgId: ORG_A });
     });
   });
 

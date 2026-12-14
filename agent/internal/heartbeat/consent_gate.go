@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -33,6 +35,10 @@ const consentTimeoutGraceMs = 2000
 var (
 	desktopPromptsMu sync.Mutex
 	desktopPrompts   = map[string]*ipc.DesktopPrompt{}
+	// desktopPromptStarted is when each remembered prompt's session started,
+	// so the session-ended notice can say how long it lasted (#10190 W04).
+	// Guarded by desktopPromptsMu; taken with the prompt.
+	desktopPromptStarted = map[string]time.Time{}
 )
 
 func rememberDesktopPrompt(sessionID string, prompt *ipc.DesktopPrompt) {
@@ -41,18 +47,43 @@ func rememberDesktopPrompt(sessionID string, prompt *ipc.DesktopPrompt) {
 	}
 	desktopPromptsMu.Lock()
 	desktopPrompts[sessionID] = prompt
+	desktopPromptStarted[sessionID] = time.Now()
 	desktopPromptsMu.Unlock()
 }
 
+// desktopPromptActive reports, without taking it, whether sessionID still
+// has a remembered prompt: the session has not ended yet.
+func desktopPromptActive(sessionID string) bool {
+	desktopPromptsMu.Lock()
+	defer desktopPromptsMu.Unlock()
+	_, ok := desktopPrompts[sessionID]
+	return ok
+}
+
+// indicatorLifecycleMu serializes a session's end against a re-show of its
+// indicator after a failed user end: either the end runs first and the
+// re-show sees the session gone, or the re-show runs first and the end
+// closes what it showed. Never held by anything the prompt host calls.
+var indicatorLifecycleMu sync.Mutex
+
 func takeDesktopPrompt(sessionID string) *ipc.DesktopPrompt {
+	prompt, _ := takeDesktopPromptWithStart(sessionID)
+	return prompt
+}
+
+// takeDesktopPromptWithStart takes the remembered prompt and when its
+// session started (zero when unknown).
+func takeDesktopPromptWithStart(sessionID string) (*ipc.DesktopPrompt, time.Time) {
 	if sessionID == "" {
-		return nil
+		return nil, time.Time{}
 	}
 	desktopPromptsMu.Lock()
 	prompt := desktopPrompts[sessionID]
+	started := desktopPromptStarted[sessionID]
 	delete(desktopPrompts, sessionID)
+	delete(desktopPromptStarted, sessionID)
 	desktopPromptsMu.Unlock()
-	return prompt
+	return prompt, started
 }
 
 // parseDesktopPrompt re-marshals the optional `prompt` block from a start_desktop
@@ -152,6 +183,8 @@ func (h *Heartbeat) runConsentGate(sessionID string, prompt *ipc.DesktopPrompt, 
 	v := decideConsent(att, prompt.ConsentUnavailableBehavior,
 		func() string { return consentOccupancyFn(targetWinSession) },
 		func() bool { return consentVisibleFn(att.helper) })
+	v.renderer = att.renderer
+	v.rendererAccepted = h.serverAcceptsConsentRenderer
 	log.Info("consent gate decided",
 		"sessionId", sessionID,
 		"proceed", v.proceed,
@@ -159,6 +192,11 @@ func (h *Heartbeat) runConsentGate(sessionID string, prompt *ipc.DesktopPrompt, 
 		"outcome", v.outcome,
 		"occupancy", v.occupancy,
 		"detail", v.detail,
+		// What drew the prompt (assist | native). Logged always; in the
+		// start result (consentRenderer) only for a server that declares it,
+		// checked again when the result is built.
+		"renderer", att.renderer,
+		"serverAcceptsRenderer", h.serverAcceptsConsentRenderer(),
 	)
 	return v
 }
@@ -236,6 +274,11 @@ func (h *Heartbeat) solicitConsent(sessionID string, prompt *ipc.DesktopPrompt, 
 	}
 	answerWait := time.Duration(prompt.ConsentTimeoutMs+consentTimeoutGraceMs) * time.Millisecond
 
+	// remote.consent through the prompt host when all three switches are on
+	// for this user's session (W06); otherwise exactly today's request.
+	if att, ok := h.solicitConsentPrompt(ctx, session, req, prompt); ok {
+		return att
+	}
 	var att consentAttempt
 	if session.ConsentProtocolVersion >= ipc.ConsentProtocolVersion {
 		att = solicitConsentV2(ctx, session, "consent-"+sessionID, req, answerWait)
@@ -243,6 +286,7 @@ func (h *Heartbeat) solicitConsent(sessionID string, prompt *ipc.DesktopPrompt, 
 		att = solicitConsentLegacy(ctx, session, "consent-"+sessionID, req, answerWait)
 	}
 	att.helper = session
+	att.renderer = consentRendererLabel(session.HelperRole)
 	return att
 }
 
@@ -474,13 +518,19 @@ func consentCaptureTarget(goos, target string, helper *sessionbroker.Session) st
 // sameConsentPrincipal reports whether the capture helper serves the desktop
 // the consenting helper's user answered on. On Windows the capture helper runs
 // as SYSTEM inside the user's session, so the WTS session is the binding; on
-// macOS the capture helper runs as the user. Linux has no capture helper.
+// macOS the capture helper runs as the user. On Linux the capture helper is
+// the user's own desktop helper, admitted with a spawn ticket for one logind
+// session (#12117): the consenting user must be that helper's uid, and a
+// capture that is not such a helper never matches.
 func sameConsentPrincipal(goos string, consent, capture *sessionbroker.Session) bool {
 	switch goos {
 	case "windows":
 		return consent.WinSessionID != "" && consent.WinSessionID == capture.WinSessionID
 	case "darwin":
 		return consent.IdentityKey != "" && consent.IdentityKey == capture.IdentityKey
+	case "linux":
+		return capture.LinuxDesktop != nil && consent.UID != 0 &&
+			consent.UID == capture.UID && capture.LinuxDesktop.UID == capture.UID
 	default:
 		return true
 	}
@@ -607,7 +657,9 @@ func (h *Heartbeat) afterDesktopStart(sessionID string, prompt *ipc.DesktopPromp
 		h.sendSessionNotify(connectedNotifyBody(prompt), targetWinSession)
 	}
 	if prompt.ShowIndicator {
-		h.sendBannerShow(sessionID, prompt, targetWinSession)
+		// remote.session where the session's renderer draws it and the
+		// server enables it (#10190 W06); otherwise exactly today's banner.
+		h.showSessionIndicator(sessionID, prompt, targetWinSession)
 	}
 }
 
@@ -616,58 +668,43 @@ func (h *Heartbeat) afterDesktopStart(sessionID string, prompt *ipc.DesktopPromp
 // targetWinSession keeps the legacy machine-global selection; a non-empty one
 // routes strictly to that Windows session (see sessionNoticeTarget).
 func (h *Heartbeat) sendSessionNotify(body, targetWinSession string) {
-	if h.sessionBroker == nil || body == "" {
-		return
+	_ = h.sendSessionNotifyTitled("Breeze Agent", body, targetWinSession)
+}
+
+// Why sendSessionNotifyTitled did not hand a notice to a helper.
+var (
+	errNoticeNoSessionBroker = errors.New("no session broker")
+	errNoticeEmptyBody       = errors.New("notice body is empty")
+	errNoticeNoNotifyHelper  = errors.New("no notify-capable helper in the target session")
+)
+
+// sendSessionNotifyTitled is sendSessionNotify with a caller-chosen title. The
+// PAM outcome notices (#8928) use it so the toast headline is the outcome
+// ("Request approved") rather than the product name. It returns nil only when
+// the notice was handed to a helper; the PAM callers report that as "shown".
+func (h *Heartbeat) sendSessionNotifyTitled(title, body, targetWinSession string) error {
+	if h.sessionBroker == nil {
+		return errNoticeNoSessionBroker
+	}
+	if body == "" {
+		return errNoticeEmptyBody
 	}
 	session := h.sessionNoticeTarget(targetWinSession)
 	if session == nil {
-		log.Warn("no notify-capable helper for session notice")
-		return
+		log.Warn("no notify-capable helper for session notice", "title", title, "targetWinSession", targetWinSession)
+		return errNoticeNoNotifyHelper
 	}
-	req := sessionNoticeRequest(body)
-	if err := session.SendNotify("session-notify-"+randomNotifyID(), ipc.TypeNotify, req); err != nil {
+	req := sessionNoticeRequest(title, body)
+	// SendNotification, not SendNotify: the helper answers every notify, and
+	// the answer must have a waiter or it is dropped at WARN (#10224).
+	if err := session.SendNotification("session-notify-"+randomNotifyID(), req); err != nil {
 		log.Warn("failed to send session notify", "error", err.Error())
+		return fmt.Errorf("send session notify: %w", err)
 	}
+	return nil
 }
 
-// sendBannerShow tells the consent-UI helper (assist app, or the native
-// user-helper as fallback) to display the on-screen session indicator
-// banner. Fire-and-forget; the helper renders it. See
-// consentUISessionForTarget for the targeting semantics.
-func (h *Heartbeat) sendBannerShow(sessionID string, prompt *ipc.DesktopPrompt, targetWinSession string) {
-	if h.sessionBroker == nil {
-		return
-	}
-	session := h.consentUISessionForTarget(targetWinSession)
-	if session == nil {
-		log.Warn("no consent-ui-capable helper for session banner", "sessionId", sessionID)
-		return
-	}
-	req := ipc.BannerShowRequest{
-		SessionID:       sessionID,
-		Label:           bannerLabel(prompt),
-		StartedAtUnixMs: time.Now().UnixMilli(),
-	}
-	if err := session.SendNotify("banner-show-"+sessionID, ipc.TypeBannerShow, req); err != nil {
-		log.Warn("failed to send banner show", "sessionId", sessionID, "error", err.Error())
-	}
-}
-
-// sendBannerHide tells the consent-UI helper (assist app, or the native
-// user-helper as fallback) to remove the session banner. See
-// consentUISessionForTarget for the targeting semantics.
-func (h *Heartbeat) sendBannerHide(sessionID, targetWinSession string) {
-	if h.sessionBroker == nil {
-		return
-	}
-	session := h.consentUISessionForTarget(targetWinSession)
-	if session == nil {
-		return
-	}
-	if err := session.SendNotify("banner-hide-"+sessionID, ipc.TypeBannerHide, map[string]any{"sessionId": sessionID}); err != nil {
-		log.Warn("failed to send banner hide", "sessionId", sessionID, "error", err.Error())
-	}
-}
+// sendBannerShow and sendBannerHide live in banner_reliability.go (#10316).
 
 // handleConsentSessionEnd fires the ended notice + banner-hide for a session that
 // had a remembered prompt, then forgets the mapping. Called from the peer
@@ -682,7 +719,12 @@ func (h *Heartbeat) sendBannerHide(sessionID, targetWinSession string) {
 func (h *Heartbeat) handleConsentSessionEnd(sessionID string) {
 	targetWinSession := h.takeDesktopTarget(sessionID)
 
-	prompt := takeDesktopPrompt(sessionID)
+	indicatorLifecycleMu.Lock()
+	prompt, startedAt := takeDesktopPromptWithStart(sessionID)
+	if prompt != nil && prompt.ShowIndicator {
+		h.closeSessionIndicator(sessionID)
+	}
+	indicatorLifecycleMu.Unlock()
 	if prompt == nil {
 		return
 	}
@@ -690,15 +732,37 @@ func (h *Heartbeat) handleConsentSessionEnd(sessionID string) {
 		h.sendBannerHide(sessionID, targetWinSession)
 	}
 	if prompt.NotifyOnEnd {
-		h.sendSessionNotify("Remote session ended", targetWinSession)
+		// A notice.info card where the session's renderer draws it and the
+		// server enables it (#10190 W04); otherwise exactly today's notice.
+		h.notifySessionEnded(sessionID, prompt, startedAt, targetWinSession)
 	}
+}
+
+// consentRendererCapability is advertised by an API whose desk-* result
+// schema declares result.consentRenderer (apps/api/src/routes/agentWs.ts
+// AGENT_WS_CAPABILITIES). That object is .strict(): an API without the field
+// drops the whole consent result, so the renderer is sent only to a server
+// that advertised this on the current connection.
+const consentRendererCapability = "consent_renderer"
+
+// serverAcceptsConsentRenderer reports whether the API on the current
+// connection advertised consentRendererCapability. Asked when the result is
+// built (consentMarkerFields), not when the prompt is shown: the prompt can
+// stay open for its whole countdown, and a reconnect meanwhile can land on a
+// server that does not declare the field. The capability set is reset on
+// every reconnect, so a connection that has not finished its handshake
+// answers false.
+func (h *Heartbeat) serverAcceptsConsentRenderer() bool {
+	return h.wsClient != nil && h.wsClient.HasServerCapability(consentRendererCapability)
 }
 
 // consentMarkerFields is the structured consent record a consent-mode start
 // result carries to the API (apps/api/src/routes/agentWs.ts
 // desktopCommandResultSchema): the protocol, what happened to the prompt,
 // whether anyone was signed in (only when that decided it), and a short
-// machine-readable detail.
+// machine-readable detail, and which renderer drew the prompt (only when the
+// server on the current connection advertised consentRendererCapability,
+// asked now: see serverAcceptsConsentRenderer).
 func consentMarkerFields(v consentVerdict) map[string]any {
 	m := map[string]any{
 		"consentProtocol": ipc.ConsentProtocolVersion,
@@ -709,6 +773,9 @@ func consentMarkerFields(v consentVerdict) map[string]any {
 	}
 	if v.detail != "" {
 		m["consentDetail"] = v.detail
+	}
+	if v.renderer != "" && v.rendererAccepted != nil && v.rendererAccepted() {
+		m["consentRenderer"] = v.renderer
 	}
 	return m
 }
@@ -760,8 +827,8 @@ func bannerLabel(prompt *ipc.DesktopPrompt) string {
 	return technicianLine(prompt) + " is connected"
 }
 
-// technicianLine renders the who-is-this prefix: "Billy from Olive Technology",
-// "Billy", "A technician from Olive Technology", or "A technician". The partner
+// technicianLine renders the who-is-this prefix: "Billy from Fabrikam MSP",
+// "Billy", "A technician from Fabrikam MSP", or "A technician". The partner
 // name is the trust anchor for the end user, so it is kept even when the
 // identity level redacts the technician's name.
 func technicianLine(prompt *ipc.DesktopPrompt) string {
@@ -793,11 +860,17 @@ func errString(err error) string {
 	return err.Error()
 }
 
-// randomNotifyID returns a short unique-ish ID for fire-and-forget notify
-// envelopes. The notify path doesn't await a response, so the ID only needs to
-// avoid colliding with a pending command on the same session within a tick.
+// notifyIDSeq makes randomNotifyID unique within the process.
+var notifyIDSeq atomic.Uint64
+
+// randomNotifyID returns a short unique ID for notice envelopes. The notice
+// senders register a waiter for the helper's reply (Session.SendNotification,
+// #10224) and a duplicate in-flight id is refused outright, so a time-of-day
+// string alone is not enough: two notices raised inside one clock tick would
+// collide and the second would never be shown. The time part only keeps the
+// id readable in logs; the counter makes it unique.
 func randomNotifyID() string {
-	return time.Now().Format("150405.000000000")
+	return fmt.Sprintf("%s-%d", time.Now().Format("150405.000000000"), notifyIDSeq.Add(1))
 }
 
 // sessionNoticeTarget picks the helper that draws the remote-session start/end
@@ -820,9 +893,9 @@ func (h *Heartbeat) sessionNoticeTarget(targetWinSession string) *sessionbroker.
 // cannot be shown (toasts can be disabled, suppressed by Focus Assist, or
 // unavailable to the process). It carries no Actions: it is an announcement,
 // not a prompt.
-func sessionNoticeRequest(body string) ipc.NotifyRequest {
+func sessionNoticeRequest(title, body string) ipc.NotifyRequest {
 	return ipc.NotifyRequest{
-		Title:          "Breeze Agent",
+		Title:          title,
 		Body:           body,
 		Urgency:        "normal",
 		FallbackDialog: true,

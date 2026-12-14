@@ -3,6 +3,11 @@ import { Hono } from 'hono';
 
 // ── Mocks ──────────────────────────────────────────────────────────
 
+vi.mock('drizzle-orm', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('drizzle-orm')>();
+  return { ...actual, ne: vi.fn(actual.ne) };
+});
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -59,6 +64,8 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     hostname: 'devices.hostname',
     osType: 'devices.osType',
+    siteId: 'devices.siteId',
+    status: 'devices.status',
   },
 }));
 
@@ -90,10 +97,12 @@ vi.mock('./networkShared', () => ({
 }));
 
 import { db } from '../db';
+import { ne } from 'drizzle-orm';
 import { authMiddleware } from '../middleware/auth';
 import { auditBaselineRoutes } from './auditBaselines';
 import { resolveOrgId } from './networkShared';
 import { queueCommandForExecution } from '../services/commandQueue';
+import { baselineApplyRecord } from '../services/auditBaselineApplyBinding';
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -213,6 +222,155 @@ describe('auditBaselines routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.error).toContain('approvalRequestId is required');
+    });
+
+    it('refuses to consume an approval when an approved device no longer resolves', async () => {
+      const DEVICE_ID_2 = '66666666-6666-6666-6666-666666666666';
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: BASELINE_ID,
+              orgId: ORG_ID,
+              name: 'Baseline',
+              osType: 'windows',
+              profile: 'cis_l1',
+              settings: {},
+            }]),
+          }),
+        }),
+      } as any);
+      // Two devices were approved; one has since been removed or decommissioned.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([
+            { id: DEVICE_ID, osType: 'windows', hostname: 'PC-01', siteId: null },
+          ]),
+        }),
+      } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: APPROVAL_ID,
+              orgId: ORG_ID,
+              baselineId: BASELINE_ID,
+              requestedBy: 'user-2',
+              status: 'approved',
+              requestPayload: { baselineId: BASELINE_ID, deviceIds: [DEVICE_ID, DEVICE_ID_2] },
+              expiresAt: new Date('2099-01-01T00:00:00Z'),
+              approvedBy: 'user-3',
+              approvedAt: NOW,
+              consumedAt: null,
+              createdAt: NOW,
+              updatedAt: NOW,
+            }]),
+          }),
+        }),
+      } as any);
+
+      const res = await app.request('/baselines/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          baselineId: BASELINE_ID,
+          deviceIds: [DEVICE_ID, DEVICE_ID_2],
+          approvalRequestId: APPROVAL_ID,
+        }),
+      });
+
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error).toContain('no longer exist');
+      expect(ne).toHaveBeenCalledWith('devices.status', 'decommissioned');
+      expect(db.update).not.toHaveBeenCalled();
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('marks a device whose organization or partner is not active as failed with code TENANT_INACTIVE and still queues the others', async () => {
+      const DEVICE_ID_2 = '66666666-6666-6666-6666-666666666666';
+      const BASELINE_ROW = {
+        id: BASELINE_ID,
+        orgId: ORG_ID,
+        name: 'Baseline',
+        osType: 'windows',
+        profile: 'cis_l1',
+        settings: {},
+      };
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([BASELINE_ROW]),
+          }),
+        }),
+      } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([
+            { id: DEVICE_ID, osType: 'windows', hostname: 'PC-01', siteId: null },
+            { id: DEVICE_ID_2, osType: 'windows', hostname: 'PC-02', siteId: null },
+          ]),
+        }),
+      } as any);
+      const approvalRow = {
+        id: APPROVAL_ID,
+        orgId: ORG_ID,
+        baselineId: BASELINE_ID,
+        requestedBy: 'user-2',
+        status: 'approved',
+        // The request records the baseline it was approved for; apply refuses
+        // one whose baseline no longer matches.
+        requestPayload: {
+          baselineId: BASELINE_ID,
+          deviceIds: [DEVICE_ID, DEVICE_ID_2],
+          ...baselineApplyRecord(BASELINE_ROW as never),
+        },
+        expiresAt: new Date('2099-01-01T00:00:00Z'),
+        approvedBy: 'user-3',
+        approvedAt: NOW,
+        consumedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([approvalRow]),
+          }),
+        }),
+      } as any);
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...approvalRow, status: 'consumed', consumedAt: NOW }]),
+          }),
+        }),
+      } as any);
+      vi.mocked(queueCommandForExecution).mockImplementation(async (deviceId: string) =>
+        deviceId === DEVICE_ID
+          ? {
+              error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+              refusal: 'tenant_inactive',
+            } as any
+          : { command: { id: 'cmd-2' } } as any);
+
+      const res = await app.request('/baselines/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          baselineId: BASELINE_ID,
+          deviceIds: [DEVICE_ID, DEVICE_ID_2],
+          approvalRequestId: APPROVAL_ID,
+        }),
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.queued).toEqual([{ deviceId: DEVICE_ID_2, commandId: 'cmd-2' }]);
+      expect(body.failed).toHaveLength(1);
+      expect(body.failed[0]).toMatchObject({ deviceId: DEVICE_ID, code: 'TENANT_INACTIVE' });
     });
   });
 

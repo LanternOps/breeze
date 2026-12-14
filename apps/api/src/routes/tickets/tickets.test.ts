@@ -1,11 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
+import { sql } from 'drizzle-orm';
 
-const { serviceMocks, ticketTriageMocks, dbSelectMock, dbGroupByMock, authRef, lastWhereArgs, lastOrderByArgs, writeRouteAuditMock, lastSelectColumns } = vi.hoisted(() => {
+const { checklistCountsMock, serviceMocks, ticketTriageMocks, dbSelectMock, dbGroupByMock, authRef, lastWhereArgs, lastOrderByArgs, writeRouteAuditMock, lastSelectColumns } = vi.hoisted(() => {
   const lastSelectColumns: unknown[] = [];
   const lastWhereArgs: { conditions: unknown[] }[] = [];
   const lastOrderByArgs: unknown[][] = [];
   return {
+    checklistCountsMock: vi.fn(async () => new Map()),
     serviceMocks: {
       createTicket: vi.fn(),
       changeTicketStatus: vi.fn(),
@@ -57,6 +59,42 @@ vi.mock('../../services/ticketService', async () => {
 
 vi.mock('../../services/ticketTriage', () => ticketTriageMocks);
 
+// #13240 W05: the Assist projection is one batched lookup per page; its SQL is
+// pinned in assistProjection.test.ts. Here: how the routes call it.
+const { assistMocks } = vi.hoisted(() => ({
+  assistMocks: {
+    loadAssistBlocks: vi.fn(async (): Promise<Map<string, unknown>> => new Map()),
+    loadContinuedAs: vi.fn(async (_ticket: unknown, _canSee: (id: string) => Promise<unknown>): Promise<unknown> => null),
+    // A recognisable stand-in; the real SQL is pinned in assistProjection.test.ts.
+    wantsPersonCondition: vi.fn((wants: boolean) => sql.raw(`WANTS_PERSON:${wants}`)),
+  },
+}));
+vi.mock('./assistProjection', async () => {
+  const { loadAssistLive } = await vi.importActual<typeof import('./assistProjection')>('./assistProjection');
+  return { ...assistMocks, loadAssistLive };
+});
+
+const readAssistPresenceHolder = vi.hoisted(() =>
+  vi.fn<typeof import('../../services/assistRequests/presence').readAssistPresenceHolder>().mockResolvedValue(null)
+);
+vi.mock('../../services/assistRequests/presence', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/assistRequests/presence')>(),
+  readAssistPresenceHolder,
+}));
+
+const replies = vi.hoisted(() => ({
+  unreadRepliesCondition: vi.fn((_user: string, value: boolean) => sql.raw(`UNREAD:${value}`)),
+  waitingForTechnicianCondition: vi.fn((_open: unknown, value: boolean) => sql.raw(`WAITING:${value}`)),
+  unreadReplyCounts: vi.fn(async () => new Map<string, number>()),
+}));
+vi.mock('./replyFilters', () => replies);
+
+// #9180 — the queue's checklist progress comes from ONE grouped count.
+vi.mock('../../services/ticketChecklistService', async () => {
+  const actual = await vi.importActual<typeof import('../../services/ticketChecklistService')>('../../services/ticketChecklistService');
+  return { ...actual, checklistCountsForTickets: checklistCountsMock };
+});
+
 // #4211 (W01) — aiDrafts.ts (mounted under ticketsRoutes) now imports
 // getLatestTicketProposal, which pulls in runTrace.ts's real dependency
 // chain (alertVerdicts/sweepFindings -> actionIntents/intentService ->
@@ -96,6 +134,7 @@ vi.mock('../../middleware/auth', async () => ({
   },
   requirePermission: () => async (_c: any, next: any) => next(),
   requireMfa: () => async (_c: any, next: any) => next(),
+  requireInteractiveSession: () => async (_c: any, next: any) => next(),
   // Real implementation, not a re-implementation: siteAccessCheck is a pure
   // function and the single source of truth for site-allowlist semantics —
   // re-exporting it keeps these route tests honest if those semantics change.
@@ -113,6 +152,7 @@ vi.mock('../../db', () => ({
       // the bytea `data` column (spec D10).
       ...(lastSelectColumns.push(cols) ? {} : {}),
       from: vi.fn(() => ({
+        innerJoin: vi.fn().mockReturnThis(),
         leftJoin: vi.fn(() => ({
           leftJoin: vi.fn(() => ({
             leftJoin: vi.fn(() => ({
@@ -176,6 +216,7 @@ vi.mock('../../db', () => ({
   }
 }));
 vi.mock('../../db/schema', () => ({
+  actionIntents: { id: 'action_intents.id', orgId: 'action_intents.org_id', decidedByUserId: 'action_intents.decided_by_user_id' },
   tickets: {
     id: 'id', orgId: 'orgId', partnerId: 'partnerId', status: 'status',
     priority: 'priority', assignedTo: 'assignedTo', categoryId: 'categoryId',
@@ -185,7 +226,15 @@ vi.mock('../../db/schema', () => ({
     responseSlaMinutes: 'response_sla_minutes', resolutionSlaMinutes: 'resolution_sla_minutes',
     slaPausedAt: 'sla_paused_at', slaPausedMinutes: 'sla_paused_minutes',
     slaBreachReason: 'sla_breach_reason', statusId: 'statusId',
-    deletedAt: 'deletedAt', deletedBy: 'deletedBy'
+    deletedAt: 'deletedAt', deletedBy: 'deletedBy', ticketType: 'ticket_type',
+    mergedIntoTicketId: 'mergedIntoTicketId', mergedAt: 'merged_at',
+    migrationWindowId: 'migrationWindowId',
+    submitterName: 'submitter_name',
+    // #8973 W3 stored deadlines.
+    responseDueAt: 'response_due_at', resolutionDueAt: 'resolution_due_at',
+    responseWarnAt: 'response_warn_at', resolutionWarnAt: 'resolution_warn_at',
+    // #8973 W4 calendar snapshot.
+    slaCalendarRevisionId: 'sla_calendar_revision_id'
   },
   ticketStatuses: { id: 'id', name: 'name', color: 'color' },
   ticketComments: { ticketId: 'ticketId', deletedAt: 'deletedAt', createdAt: 'createdAt' },
@@ -266,6 +315,51 @@ describe('GET /tickets', () => {
     expect(body).toHaveProperty('pagination');
   });
 
+  describe('checklist progress on queue rows (#9180)', () => {
+    beforeEach(() => { checklistCountsMock.mockReset(); });
+
+    it('adds checklist {done,total} per row from ONE batched count (null when no steps)', async () => {
+      dbSelectMock.mockResolvedValue([{ id: 't-1' }, { id: 't-2' }]);
+      checklistCountsMock.mockResolvedValue(new Map([['t-1', { done: 2, total: 5 }]]));
+      const res = await makeApp().request('/tickets');
+      const body = await res.json();
+      expect(body.data[0].checklist).toEqual({ done: 2, total: 5 });
+      expect(body.data[1].checklist).toBeNull();
+      expect(checklistCountsMock).toHaveBeenCalledTimes(1);
+      expect(checklistCountsMock).toHaveBeenCalledWith(['t-1', 't-2']);
+    });
+
+    it('never exposes checklist data to an ORG-scoped caller (checklists are internal MSP procedure)', async () => {
+      authRef.current = { ...DEFAULT_AUTH, scope: 'organization', partnerId: null, orgId: 'org-1', canAccessOrg: () => true };
+      dbSelectMock.mockResolvedValue([{ id: 't-1' }]);
+      checklistCountsMock.mockResolvedValue(new Map([['t-1', { done: 1, total: 1 }]]));
+      const res = await makeApp().request('/tickets');
+      const body = await res.json();
+      expect(body.data[0]).not.toHaveProperty('checklist');
+      expect(checklistCountsMock).not.toHaveBeenCalled();
+    });
+
+    it('does not query counts for an empty page', async () => {
+      dbSelectMock.mockResolvedValue([]);
+      await makeApp().request('/tickets');
+      expect(checklistCountsMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('selects the requester name for queue rows (triage row line 2)', async () => {
+    dbSelectMock.mockResolvedValue([{ id: 't-1', internalNumber: 'T-2026-0001', subject: 'Printer', submitterName: 'Dana Whitfield' }]);
+    const res = await makeApp().request('/tickets');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].submitterName).toBe('Dana Whitfield');
+
+    const { db } = await import('../../db');
+    const listSelection = (db.select as any).mock.calls
+      .map((args: unknown[]) => args[0])
+      .find((cols: any) => cols && typeof cols === 'object' && 'internalNumber' in cols && 'subject' in cols);
+    expect(listSelection).toHaveProperty('submitterName', 'submitter_name');
+  });
+
   it('selects SLA fields and returns them in list rows (SLA chips)', async () => {
     dbSelectMock.mockResolvedValue([
       {
@@ -308,6 +402,22 @@ describe('GET /tickets', () => {
     });
   });
 
+  it('selects the merged marker for list rows (#8972 W2: "Merged" chip under showMerged)', async () => {
+    dbSelectMock.mockResolvedValue([
+      { id: 't-1', internalNumber: 'T-2026-0001', subject: 'Printer', mergedIntoTicketId: 't-9', mergedAt: '2026-10-20T12:00:00.000Z' },
+    ]);
+    const res = await makeApp().request('/tickets?showMerged=true');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0]).toMatchObject({ mergedIntoTicketId: 't-9', mergedAt: '2026-10-20T12:00:00.000Z' });
+
+    const { db } = await import('../../db');
+    const listSelection = (db.select as any).mock.calls.find(
+      (args: any[]) => args[0] && typeof args[0] === 'object' && 'internalNumber' in args[0] && 'subject' in args[0]
+    )?.[0];
+    expect(listSelection).toMatchObject({ mergedIntoTicketId: 'mergedIntoTicketId', mergedAt: 'merged_at' });
+  });
+
   it('GET /tickets?slaState=breached filters on sla_breached_at IS NOT NULL', async () => {
     dbSelectMock.mockResolvedValue([]);
     const res = await makeApp().request('/tickets?slaState=breached');
@@ -329,8 +439,9 @@ describe('GET /tickets', () => {
     expect(serialized).toContain('sla_breached_at');
     expect(serialized).toContain('OR');
     expect(serialized).toContain('sla_paused_at');
-    expect(serialized).toContain('response_sla_minutes');
-    expect(serialized).toContain('resolution_sla_minutes');
+    // #8973 W3: at-risk reads the stored warn points, not the targets.
+    expect(serialized).toContain('response_warn_at');
+    expect(serialized).toContain('resolution_warn_at');
   });
 
   it('default (non-archived) list excludes soft-deleted tickets (deleted_at IS NULL)', async () => {
@@ -422,6 +533,115 @@ describe('GET /tickets', () => {
     expect(serialized).toContain(DEVICE_ID);
   });
 
+  it('hides merged tombstones by default (merged_into_ticket_id IS NULL) (#8972)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).toContain('mergedIntoTicketId');
+  });
+
+  it('showMerged=true includes tombstones (no merged_into_ticket_id predicate) (#8972)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?showMerged=true');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).not.toContain('mergedIntoTicketId');
+  });
+
+  it('imported=true lists only window-imported tickets; absent or false adds no predicate (#8313)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    let res = await makeApp().request('/tickets?imported=true');
+    expect(res.status).toBe(200);
+    let serialized = JSON.stringify(lastWhereArgs.at(-1)!.conditions);
+    expect(serialized).toContain('"migrationWindowId",{"value":[" is not null"]}');
+
+    for (const query of ['', '?imported=false']) {
+      lastWhereArgs.length = 0;
+      res = await makeApp().request(`/tickets${query}`);
+      expect(res.status).toBe(200);
+      serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
+      expect(serialized).not.toContain('migrationWindowId');
+    }
+  });
+
+  it.each([true, false])('applies both reply filters (%s) to the page and total', async value => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets?unreadReplies=${value}&waitingForTechnician=${value}`);
+    expect(res.status).toBe(200);
+    expect(replies.unreadRepliesCondition).toHaveBeenCalledWith('u-1', value);
+    expect(replies.waitingForTechnicianCondition).toHaveBeenCalledWith(['new', 'open', 'pending', 'on_hold'], value);
+    expect(lastWhereArgs).toHaveLength(2);
+    for (const where of lastWhereArgs) {
+      expect(JSON.stringify(where.conditions)).toContain(`UNREAD:${value}`);
+      expect(JSON.stringify(where.conditions)).toContain(`WAITING:${value}`);
+    }
+  });
+
+  it.each(['unreadReplies', 'waitingForTechnician'])('rejects invalid %s', async key => {
+    expect((await makeApp().request(`/tickets?${key}=1`)).status).toBe(400);
+  });
+
+  it('loads unread replies once for the page and defaults missing counts to zero', async () => {
+    dbSelectMock.mockResolvedValueOnce([{ id: TICKET_ID }, { id: CONTACT_ID }]).mockResolvedValueOnce([{ count: 2 }]);
+    replies.unreadReplyCounts.mockResolvedValueOnce(new Map([[TICKET_ID, 2]]));
+    const res = await makeApp().request('/tickets');
+    expect(await res.json()).toMatchObject({ data: [
+      { id: TICKET_ID, unreadReplies: 2 }, { id: CONTACT_ID, unreadReplies: 0 },
+    ] });
+    expect(replies.unreadReplyCounts).toHaveBeenCalledExactlyOnceWith('u-1', [TICKET_ID, CONTACT_ID]);
+  });
+
+  it('wantsPerson=true lists only tickets whose request wants a person', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?wantsPerson=true&statusGroup=open&assignee=me&page=2&limit=10');
+    expect(res.status).toBe(200);
+    expect(assistMocks.wantsPersonCondition).toHaveBeenCalledWith(true);
+    // The page query and the total count share one WHERE: both carry the
+    // predicate beside the other filters.
+    expect(lastWhereArgs.length).toBeGreaterThanOrEqual(2);
+    for (const where of lastWhereArgs.slice(0, 2)) {
+      const serialized = JSON.stringify(where.conditions);
+      expect(serialized).toContain('WANTS_PERSON:true');
+      expect(serialized).toContain('assignedTo');
+      expect(serialized).toContain('status');
+    }
+    expect((await res.json()).pagination).toMatchObject({ page: 2, limit: 10 });
+  });
+
+  it('wantsPerson=false lists the rest; absent adds no predicate (#13240 W07)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    let res = await makeApp().request('/tickets?wantsPerson=false');
+    expect(res.status).toBe(200);
+    expect(assistMocks.wantsPersonCondition).toHaveBeenCalledWith(false);
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).toContain('WANTS_PERSON:false');
+
+    lastWhereArgs.length = 0;
+    assistMocks.wantsPersonCondition.mockClear();
+    res = await makeApp().request('/tickets');
+    expect(res.status).toBe(200);
+    expect(assistMocks.wantsPersonCondition).not.toHaveBeenCalled();
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).not.toContain('WANTS_PERSON');
+  });
+
+  it('rejects a wantsPerson value other than true or false (#13240 W07)', async () => {
+    const res = await makeApp().request('/tickets?wantsPerson=yes');
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects an imported value other than true or false (#8313)', async () => {
+    const res = await makeApp().request('/tickets?imported=1');
+    expect(res.status).toBe(400);
+  });
+
+  it('the breached / at-risk queue filters exclude tombstones even with showMerged=true (#8972)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    for (const slaState of ['breached', 'at_risk']) {
+      lastWhereArgs.length = 0;
+      const res = await makeApp().request(`/tickets?showMerged=true&slaState=${slaState}`);
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(lastWhereArgs[0]!.conditions)).toContain('mergedIntoTicketId');
+    }
+  });
+
   it('rejects a non-uuid deviceId', async () => {
     const res = await makeApp().request('/tickets?deviceId=not-a-uuid');
     expect(res.status).toBe(400);
@@ -447,6 +667,25 @@ describe('GET /tickets', () => {
 
 describe('POST /tickets', () => {
   beforeEach(() => { vi.clearAllMocks(); resetAuth(); });
+
+  it('W03: a create stamps technician for an interactive session and api for an API key', async () => {
+    serviceMocks.createTicket.mockResolvedValue({ id: 't-1', internalNumber: 'T-2026-0001' });
+    const post = () => makeApp().request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, subject: 'Printer offline', deviceLinkSource: 'alert', requesterVerification: 'matched_contact' })
+    });
+    authRef.current = { ...authRef.current, principal: { kind: 'user_session' } } as typeof authRef.current;
+    expect((await post()).status).toBe(201);
+    const sessionInput = serviceMocks.createTicket.mock.calls.at(-1)![0];
+    expect(sessionInput.deviceLinkSource).toBe('technician');
+    // The HTTP schema drops a client-sent verification; the service derives it.
+    expect(sessionInput).not.toHaveProperty('requesterVerification');
+
+    authRef.current = { ...authRef.current, principal: { kind: 'api_key' } } as typeof authRef.current;
+    expect((await post()).status).toBe(201);
+    expect(serviceMocks.createTicket.mock.calls.at(-1)![0].deviceLinkSource).toBe('api');
+  });
 
   it('creates via ticketService and returns 201', async () => {
     serviceMocks.createTicket.mockResolvedValue({ id: 't-1', internalNumber: 'T-2026-0001' });
@@ -637,6 +876,14 @@ describe('GET /tickets/stats', () => {
     expect(serialized).toContain('is null');
   });
 
+  it('excludes merged tombstones from queue counts (#8972)', async () => {
+    dbGroupByMock.mockResolvedValue([]);
+    dbSelectMock.mockResolvedValue([{ atRisk: 0 }]);
+    const res = await makeApp().request('/tickets/stats');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).toContain('mergedIntoTicketId');
+  });
+
   it('403 when partner scope has null partnerId (broken context)', async () => {
     authRef.current = { ...DEFAULT_AUTH, scope: 'partner', partnerId: null };
     const res = await makeApp().request('/tickets/stats');
@@ -764,6 +1011,26 @@ describe('GET /tickets/:id — scoped pre-check', () => {
     expect(body.data.orgName).toBeNull();
     expect(body.data.deviceHostname).toBeNull();
     expect(body.data.assigneeName).toBeNull();
+  });
+
+  it('detail comments carry replyApprovedByName for an AI reply and null otherwise', async () => {
+    const now = new Date().toISOString();
+    dbSelectMock
+      .mockResolvedValueOnce([STUB_TICKET])  // scoped ticket lookup
+      .mockResolvedValueOnce([])             // decoration query
+      .mockResolvedValueOnce([               // comments query
+        { id: 'c-ai', ticketId: TICKET_ID, content: 'hello', deletedAt: null, editedAt: null, createdAt: now, isPublic: true, originPrincipalKind: 'ai_agent', replyIntentId: 'intent-1' },
+        { id: 'c-tech', ticketId: TICKET_ID, content: 'hi', deletedAt: null, editedAt: null, createdAt: now, isPublic: true, originPrincipalKind: 'user', replyIntentId: null }
+      ])
+      .mockResolvedValueOnce([])             // attachments
+      .mockResolvedValueOnce([{ id: 'intent-1', name: 'Tess Tech' }]) // reply approver lookup
+      .mockResolvedValue([]);
+
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`);
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries((await res.json()).data.comments.map((c: { id: string }) => [c.id, c]));
+    expect(byId['c-ai'].replyApprovedByName).toBe('Tess Tech');
+    expect(byId['c-tech'].replyApprovedByName).toBeNull();
   });
 
   it('returns soft-deleted comments to staff as tombstones with empty content', async () => {
@@ -1030,7 +1297,7 @@ describe('POST /tickets/:id/status', () => {
 
   it('calls changeTicketStatus with id, status, opts, actor and returns 200', async () => {
     dbSelectMock.mockResolvedValueOnce([STUB_TICKET]); // getScopedTicketOr404
-    serviceMocks.changeTicketStatus.mockResolvedValue({ ...STUB_TICKET, status: 'resolved' });
+    serviceMocks.changeTicketStatus.mockResolvedValue({ ...STUB_TICKET, status: 'closed' });
 
     const res = await makeApp().request(`/tickets/${TICKET_ID}/status`, {
       method: 'POST',
@@ -1068,6 +1335,31 @@ describe('POST /tickets/:id/status', () => {
       body: JSON.stringify({ status: 'pending' })
     });
     expect(res.status).toBe(409);
+  });
+});
+
+describe('POST /tickets/:id/status — merged tombstone (#8972 W1)', () => {
+  beforeEach(() => { vi.clearAllMocks(); resetAuth(); });
+
+  it('handleServiceError maps TicketMergedError to 409 { error, code: TICKET_MERGED, details: { mergedIntoTicketId } }', async () => {
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]);
+    const { TicketMergedError } = await import('../../services/ticketMerge/errors');
+    serviceMocks.changeTicketStatus.mockRejectedValue(new TicketMergedError(TICKET_ID, 'surv-1'));
+    // The production app.onError rebuilds an HTTPException's body WITHOUT
+    // `details`, so the route itself must map it: an app whose onError answers
+    // 500 proves the 409 + survivor id come from handleServiceError.
+    const app = makeApp();
+    app.onError((_err, c) => c.json({ error: 'unmapped' }, 500));
+
+    const res = await app.request(`/tickets/${TICKET_ID}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'pending' })
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: expect.any(String), code: 'TICKET_MERGED', details: { mergedIntoTicketId: 'surv-1' },
+    });
   });
 });
 
@@ -1341,7 +1633,38 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
     expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
       TICKET_ID,
       expect.objectContaining({ subject: 'Updated subject' }),
-      expect.objectContaining({ userId: 'u-1' })
+      expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
+    );
+  });
+
+  // #4617 W03: the budget is the customer's spend ceiling under the approval
+  // gate. It is a partner-staff decision; time entries (what the budget is
+  // measured against) are not visible to organization scope at all.
+  it.each([{ budgetMinutes: 60 }, { budgetAmount: '100.00' }, { budgetAmount: null }])(
+    'refuses budget field %o from an organization-scope caller with 403',
+    async (body) => {
+      authRef.current = { ...DEFAULT_AUTH, scope: 'organization', orgId: ORG_ID, partnerId: null, canAccessOrg: () => true };
+      const res = await makeApp().request(`/tickets/${TICKET_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(403);
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+    },
+  );
+
+  it('passes budget fields through for a partner-scope caller', async () => {
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]);
+    serviceMocks.updateTicketFields.mockResolvedValue({ ...STUB_TICKET, budgetMinutes: 60 });
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ budgetMinutes: 60, budgetAmount: '250.00' }),
+    });
+    expect(res.status).toBe(200);
+    expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
+      TICKET_ID, { budgetMinutes: 60, budgetAmount: '250.00' }, expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
     );
   });
 
@@ -1452,7 +1775,35 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
       expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
         TICKET_ID,
         expect.objectContaining({ deviceId: DEVICE_ID }),
-        expect.objectContaining({ userId: 'u-1' })
+        expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
+    );
+    });
+
+    it('W03: an interactive session stamps technician; an API key stamps api', async () => {
+      dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: 'org-1' }]);
+      serviceMocks.updateTicketFields.mockResolvedValue({ ...STUB_TICKET, deviceId: DEVICE_ID });
+      authRef.current = { ...authRef.current, principal: { kind: 'user_session' } } as typeof authRef.current;
+      const res = await makeApp().request(`/tickets/${TICKET_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: DEVICE_ID })
+      });
+      expect(res.status).toBe(200);
+      expect(serviceMocks.updateTicketFields).toHaveBeenLastCalledWith(
+        TICKET_ID, expect.objectContaining({ deviceId: DEVICE_ID }), expect.objectContaining({ userId: 'u-1' }),
+        undefined, { deviceLinkSource: 'technician' },
+      );
+
+      dbSelectMock.mockResolvedValueOnce([{ ...STUB_TICKET, orgId: 'org-1' }]);
+      authRef.current = { ...authRef.current, principal: { kind: 'api_key' } } as typeof authRef.current;
+      await makeApp().request(`/tickets/${TICKET_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: DEVICE_ID })
+      });
+      expect(serviceMocks.updateTicketFields).toHaveBeenLastCalledWith(
+        TICKET_ID, expect.objectContaining({ deviceId: DEVICE_ID }), expect.objectContaining({ userId: 'u-1' }),
+        undefined, { deviceLinkSource: 'api' },
       );
     });
 
@@ -1469,8 +1820,8 @@ describe('PATCH /tickets/:id — delegates to updateTicketFields', () => {
       expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
         TICKET_ID,
         expect.objectContaining({ deviceId: null }),
-        expect.objectContaining({ userId: 'u-1' })
-      );
+        expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
+    );
     });
   });
 });
@@ -1518,6 +1869,42 @@ describe('POST /tickets/bulk', () => {
         details: expect.objectContaining({ ticketIds: [T1, T2], updated: 2, skipped: 0 })
       })
     );
+  });
+
+  it('a mixed-org bulk action writes one audit row per org, each with only that org\'s ids and counts', async () => {
+    const T3 = 'cccccccc-1111-4222-8333-444455556666';
+    const T4 = 'dddddddd-1111-4222-8333-444455556666';
+    dbSelectMock
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T1, orgId: 'org-a' }])
+      .mockResolvedValueOnce([]) // T3: out of scope or missing
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T2, orgId: 'org-b' }])
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T4, orgId: 'org-a' }]);
+    serviceMocks.changeTicketStatus
+      .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
+      .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
+      .mockRejectedValueOnce(new TicketServiceError('Cannot transition ticket from closed to pending', 409, 'INVALID_TRANSITION'));
+
+    const res = await post({ ticketIds: [T1, T3, T2, T4], action: 'status', status: 'pending' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data).toEqual({ updated: 2, skipped: 2, failed: 0, skippedReasons: { OUT_OF_SCOPE: 1, INVALID_TRANSITION: 1 }, total: 4 });
+
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(2);
+    const rows = writeRouteAuditMock.mock.calls.map(([, row]) => row);
+    const byOrg = new Map(rows.map((r: any) => [r.orgId, r]));
+    expect(byOrg.get('org-a')).toMatchObject({
+      action: 'ticket.bulk_status',
+      resourceType: 'ticket',
+      resourceId: T1,
+      details: { ticketIds: [T1, T4], updated: 1, skipped: 1, failed: 0, skippedReasons: { INVALID_TRANSITION: 1 } },
+    });
+    expect(byOrg.get('org-b')).toMatchObject({
+      action: 'ticket.bulk_status',
+      resourceId: T2,
+      details: { ticketIds: [T2], updated: 1, skipped: 0, failed: 0, skippedReasons: {} },
+    });
+    // An id no org could account for (out of scope or missing) is in no row.
+    for (const r of rows as any[]) expect(r.details.ticketIds).not.toContain(T3);
   });
 
   it('bulk assign with null assigneeId (unassign) passes null to the service', async () => {
@@ -1797,7 +2184,7 @@ describe('site-axis scoping — alert-link routes gate on the ALERT device', () 
     );
   });
 
-  it('deviceless alerts stay linkable for restricted users (no device lookup)', async () => {
+  it('deviceless alerts are not linkable for restricted users (no device lookup)', async () => {
     dbSelectMock
       .mockResolvedValueOnce([{ ...STUB_TICKET, orgId: 'org-1', deviceId: null }]) // ticket fetch
       .mockResolvedValueOnce([{ deviceId: null }]);                                // alert row (deviceless)
@@ -1807,7 +2194,8 @@ describe('site-axis scoping — alert-link routes gate on the ALERT device', () 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ alertId: ALERT_ID })
     });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(404);
+    expect(serviceMocks.linkAlertToTicket).not.toHaveBeenCalled();
   });
 
   it('a nonexistent alert row 404s before the service call', async () => {
@@ -2143,6 +2531,18 @@ describe('GET /tickets/:id comment attachments (W08 #3902)', () => {
 
   beforeEach(() => { vi.clearAllMocks(); resetAuth(); lastSelectColumns.length = 0; });
 
+  it.each(['technician', 'form'])('projects comment provenance and the %s starter', async entryPoint => {
+    const startedBy = entryPoint === 'technician' ? { name: 'Sam' } : null;
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[T, { block: { entryPoint, startedBy }, folded: false }]]));
+    const comment = { id: 'c-1', ticketId: T, channel: 'email', authorRole: 'requester' };
+    rigDetail([comment], []);
+    const res = await makeApp().request(`/tickets/${T}`);
+    expect((await res.json()).data).toMatchObject({ assist: { entryPoint, startedBy }, comments: [comment] });
+    expect(lastSelectColumns).toContainEqual(expect.objectContaining({
+      channel: expect.anything(), authorRole: expect.anything(),
+    }));
+  });
+
   it('groups attachments onto their parent comment', async () => {
     rigDetail(
       [{ id: 'c-1', ticketId: T, content: 'see photo', deletedAt: null, createdAt: new Date() },
@@ -2187,5 +2587,440 @@ describe('GET /tickets/:id comment attachments (W08 #3902)', () => {
     );
     expect(Object.keys(attachmentSelect!)).not.toContain('data');
     expect(Object.keys(attachmentSelect!)).not.toContain('storageKey');
+  });
+});
+
+// ─── #7900 / #8592 W01: ticket_type on the staff routes ──────────────────────
+
+describe('ticket_type — staff routes', () => {
+  beforeEach(() => { vi.clearAllMocks(); resetAuth(); });
+
+  const listSelection = async () => {
+    const { db } = await import('../../db');
+    return (db.select as any).mock.calls
+      .map((args: unknown[]) => args[0])
+      .find((sel: any) => sel && typeof sel === 'object' && 'internalNumber' in sel && 'subject' in sel);
+  };
+
+  it('GET /tickets selects ticketType in list rows', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets');
+    expect(res.status).toBe(200);
+    expect(await listSelection()).toMatchObject({ ticketType: 'ticket_type' });
+  });
+
+  it('GET /tickets?ticketType=problem filters on ticket_type', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?ticketType=problem');
+    expect(res.status).toBe(200);
+    const serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
+    expect(serialized).toContain('ticket_type');
+    expect(serialized).toContain('problem');
+  });
+
+  it('GET /tickets?ticketType=incident,change accepts a comma list and composes with status/category/assignee and soft-delete', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request(
+      `/tickets?ticketType=incident,change&status=open&categoryId=${ORG_ID}&assignee=unassigned`
+    );
+    expect(res.status).toBe(200);
+    const serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
+    expect(serialized).toContain('ticket_type');
+    expect(serialized).toContain('incident');
+    expect(serialized).toContain('change');
+    expect(serialized).toContain('categoryId');
+    expect(serialized).toContain('assignedTo');
+    expect(serialized).toContain('deletedAt');
+  });
+
+  it('GET /tickets with no ticketType adds no type condition (existing clients unchanged)', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?status=open');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(lastWhereArgs[0]!.conditions)).not.toContain('ticket_type');
+  });
+
+  it.each(['outage', 'incident,outage', '', ','])('GET /tickets?ticketType=%s is a 400', async (value) => {
+    const res = await makeApp().request(`/tickets?ticketType=${encodeURIComponent(value)}`);
+    expect(res.status).toBe(400);
+  });
+
+  it('GET /tickets?ticketType= still applies the site-scope condition for a site-restricted caller', async () => {
+    authRef.current = { ...DEFAULT_AUTH, scope: 'organization', orgId: 'org-1', partnerId: null, allowedSiteIds: ['site-1'] } as typeof authRef.current;
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?ticketType=problem');
+    expect(res.status).toBe(200);
+    // The type filter is ADDED to the scoped predicate, never a replacement for
+    // it: the list WHERE carries both the type condition and the site-scope
+    // condition (deviceless OR device in an allowed site).
+    const listWhere = lastWhereArgs
+      .map((w) => JSON.stringify(w.conditions))
+      .find((serialized) => serialized.includes('ticket_type'));
+    expect(listWhere).toBeDefined();
+    // ticketSiteScopeCondition: (device_id IS NULL OR device_id IN (<allowed-site devices>)).
+    expect(listWhere).toContain('"deviceId",{"value":[" is null"]}');
+    expect(listWhere).toContain('"deviceId",{"value":[" in "]}');
+    expect(listWhere).toContain('{"value":[" or "]}');
+  });
+
+  it('POST /tickets passes an explicit ticketType through to createTicket', async () => {
+    serviceMocks.createTicket.mockResolvedValue({ id: 't-1', internalNumber: 'T-2026-0001', ticketType: 'service_request' });
+    const res = await makeApp().request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, subject: 'New laptop', ticketType: 'service_request' })
+    });
+    expect(res.status).toBe(201);
+    expect(serviceMocks.createTicket).toHaveBeenCalledWith(
+      expect.objectContaining({ ticketType: 'service_request', source: 'manual' }),
+      expect.anything()
+    );
+  });
+
+  it('POST /tickets without ticketType sends none (the service defaults it)', async () => {
+    serviceMocks.createTicket.mockResolvedValue({ id: 't-1', internalNumber: 'T-2026-0001' });
+    await makeApp().request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, subject: 'Printer offline' })
+    });
+    expect(serviceMocks.createTicket.mock.calls[0]![0]).not.toHaveProperty('ticketType');
+  });
+
+  it('POST /tickets with an unknown ticketType is a 400', async () => {
+    const res = await makeApp().request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, subject: 'X', ticketType: 'outage' })
+    });
+    expect(res.status).toBe(400);
+    expect(serviceMocks.createTicket).not.toHaveBeenCalled();
+  });
+
+  it('PATCH /tickets/:id { ticketType } delegates to updateTicketFields', async () => {
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]);
+    serviceMocks.updateTicketFields.mockResolvedValue({ ...STUB_TICKET, ticketType: 'problem' });
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticketType: 'problem' })
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ ticketType: 'problem' });
+    expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
+      TICKET_ID,
+      { ticketType: 'problem' },
+      expect.objectContaining({ userId: 'u-1' }), undefined, { deviceLinkSource: 'api' },
+    );
+  });
+
+  it('PATCH /tickets/:id with an unknown ticketType is a 400 and never reaches the service', async () => {
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticketType: 'outage' })
+    });
+    expect(res.status).toBe(400);
+    expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+  });
+
+  it('POST /tickets/bulk strips a ticketType key: it is never forwarded to any service call', async () => {
+    const T1 = 'aaaaaaaa-1111-4222-8333-444455556666';
+    dbSelectMock.mockResolvedValue([STUB_TICKET]);
+    serviceMocks.changeTicketStatus.mockResolvedValue({ ...STUB_TICKET, status: 'closed' });
+    const res = await makeApp().request('/tickets/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticketIds: [T1], action: 'status', status: 'closed', ticketType: 'problem' })
+    });
+    expect(res.status).toBe(200);
+    expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+    for (const fn of Object.values(serviceMocks) as Array<{ mock?: { calls: unknown[][] } }>) {
+      for (const call of fn.mock?.calls ?? []) {
+        expect(JSON.stringify(call)).not.toContain('ticketType');
+      }
+    }
+  });
+});
+
+// #8973 W3 (spec §4.3 readers 2, 5, 6): the staff queue's at-risk filter and
+// the list/detail payloads read the STORED deadlines.
+describe('stored SLA deadlines in the staff queue (#8973)', () => {
+  beforeEach(() => { vi.clearAllMocks(); resetAuth(); });
+
+  it('at-risk is now() >= *_warn_at per unfrozen arm, with no target arithmetic', async () => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request('/tickets?slaState=at_risk');
+    expect(res.status).toBe(200);
+    const serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
+    expect(serialized).toContain('response_warn_at');
+    expect(serialized).toContain('resolution_warn_at');
+    expect(serialized).toContain('first_response_at');
+    expect(serialized).not.toContain('response_sla_minutes');
+    expect(serialized).not.toContain('sla_paused_minutes');
+    expect(serialized).not.toContain('0.8');
+    expect(serialized).not.toContain('interval');
+  });
+
+  it('the list selects the four stored deadlines and adds slaBusinessMinutesRemaining: null', async () => {
+    const due = '2026-06-11T11:00:00.000Z';
+    dbSelectMock.mockResolvedValue([{
+      id: 't-1', internalNumber: 'T-2026-0001', subject: 'Printer',
+      responseDueAt: due, resolutionDueAt: null, responseWarnAt: due, resolutionWarnAt: null,
+    }]);
+    const res = await makeApp().request('/tickets');
+    const body = await res.json();
+    expect(body.data[0]).toMatchObject({
+      responseDueAt: due, resolutionDueAt: null, responseWarnAt: due, resolutionWarnAt: null,
+      slaBusinessMinutesRemaining: null,
+    });
+
+    const { db } = await import('../../db');
+    const listSelection = (db.select as any).mock.calls
+      .map((args: unknown[]) => args[0])
+      .find((sel: any) => sel && 'internalNumber' in sel && 'subject' in sel);
+    expect(listSelection).toMatchObject({
+      responseDueAt: 'response_due_at',
+      resolutionDueAt: 'resolution_due_at',
+      responseWarnAt: 'response_warn_at',
+      resolutionWarnAt: 'resolution_warn_at',
+    });
+  });
+
+  it('the detail payload adds slaBusinessMinutesRemaining: null (W4 fills it on a calendar)', async () => {
+    dbSelectMock
+      .mockResolvedValueOnce([{ ...STUB_TICKET, responseDueAt: '2026-06-11T11:00:00.000Z' }])
+      .mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data).toMatchObject({ responseDueAt: '2026-06-11T11:00:00.000Z', slaBusinessMinutesRemaining: null });
+  });
+});
+
+// #8973 W4 (spec §4.3 readers 5–6): business minutes remaining, computed
+// server-side only when the ticket has a calendar revision; the page's
+// revisions are loaded ONCE per distinct revision id (no per-row query).
+const { loadTicketCalendarsMock } = vi.hoisted(() => ({ loadTicketCalendarsMock: vi.fn() }));
+vi.mock('../../services/ticketSlaDeadlines', async () => {
+  const actual = await vi.importActual<typeof import('../../services/ticketSlaDeadlines')>('../../services/ticketSlaDeadlines');
+  return { ...actual, loadTicketCalendars: loadTicketCalendarsMock };
+});
+
+describe('slaBusinessMinutesRemaining (#8973 W4)', () => {
+  const NY = {
+    revision: { timezone: 'America/New_York', intervals: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMinute: 540, endMinute: 1020 })) },
+    holidays: [],
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // Monday 10:00 New York.
+    vi.setSystemTime(new Date('2030-06-03T14:00:00Z'));
+    loadTicketCalendarsMock.mockReset().mockImplementation(async (_db: unknown, ids: Array<string | null>) =>
+      new Map(ids.filter((id): id is string => id === 'rev-ny').map((id) => [id, NY])));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const row = (id: string, rev: string | null) => ({
+    id, internalNumber: id, subject: 'Printer', slaCalendarRevisionId: rev,
+    firstResponseAt: null, resolvedAt: null, slaBreachReason: null,
+    responseDueAt: '2030-06-03T15:00:00.000Z', resolutionDueAt: '2030-06-04T17:00:00.000Z',
+    responseWarnAt: null, resolutionWarnAt: null,
+  });
+
+  it('the list fills it only for rows with a revision, from one batch load', async () => {
+    dbSelectMock.mockResolvedValue([row('t-1', 'rev-ny'), row('t-2', null), row('t-3', 'rev-ny')]);
+    const res = await makeApp().request('/tickets');
+    const body = await res.json();
+    expect(loadTicketCalendarsMock).toHaveBeenCalledTimes(1);
+    expect(loadTicketCalendarsMock.mock.calls[0]![1]).toEqual(['rev-ny', null, 'rev-ny']);
+    // Mon 10:00 → response Mon 11:00 = 60; resolution Tue 13:00 = 420 + 240.
+    expect(body.data[0].slaBusinessMinutesRemaining).toEqual({ response: 60, resolution: 660 });
+    expect(body.data[1].slaBusinessMinutesRemaining).toBeNull();
+    expect(body.data[2].slaBusinessMinutesRemaining).toEqual({ response: 60, resolution: 660 });
+  });
+
+  it('the detail payload fills it when the ticket has a revision', async () => {
+    dbSelectMock
+      .mockResolvedValueOnce([{ ...STUB_TICKET, ...row(TICKET_ID, 'rev-ny') }])
+      .mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets/${TICKET_ID}`);
+    const body = await res.json();
+    expect(body.data.slaBusinessMinutesRemaining).toEqual({ response: 60, resolution: 660 });
+  });
+
+  it('a revision the reader cannot load reads null, never a wall-clock guess', async () => {
+    dbSelectMock.mockResolvedValue([row('t-1', 'rev-gone')]);
+    const res = await makeApp().request('/tickets');
+    expect((await res.json()).data[0].slaBusinessMinutesRemaining).toBeNull();
+  });
+});
+
+const ASSIST_BLOCK = {
+  entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
+  deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
+};
+
+describe('Assist requests in the technician view (#13240 W05)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map());
+    assistMocks.loadContinuedAs.mockResolvedValue(null);
+  });
+
+  it('ticket detail returns the assist block only for a ticket with a request row', async () => {
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
+    const withRow = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
+    expect(withRow.data.assist).toEqual({ ...ASSIST_BLOCK, live: null });
+    expect(withRow.data.continuedAs).toBeNull();
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: 'org-1' })], expect.objectContaining({ scope: 'partner' }));
+    expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
+
+    dbSelectMock.mockReset();
+    dbSelectMock.mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    const without = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
+    expect(without.data.assist).toBeNull();
+    expect(without.data.continuedAs).toBeNull();
+    expect(JSON.stringify(without.data)).not.toContain('ownerKey');
+  });
+
+  it('a folded request names the ticket it continues on, through the scoped ticket lookup', async () => {
+    const HEAD_ID = '3f2f1d8e-9999-4222-8333-444455556666';
+    dbSelectMock
+      .mockResolvedValueOnce([STUB_TICKET]) // scoped lookup of this ticket
+      .mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: true }]]));
+    assistMocks.loadContinuedAs.mockImplementationOnce(async (_ticket: unknown, canSee: (id: string) => Promise<unknown>) => {
+      dbSelectMock.mockResolvedValueOnce([{ id: HEAD_ID, orgId: 'org-1', internalNumber: 'T-2026-0042', ticketNumber: 'ABCDEFGHJK' }]);
+      const head = (await canSee(HEAD_ID)) as { id: string; internalNumber: string } | null;
+      return head ? { ticketId: head.id, ticketNumber: head.internalNumber } : null;
+    });
+
+    const body = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
+    expect(body.data.continuedAs).toEqual({ ticketId: HEAD_ID, ticketNumber: 'T-2026-0042' });
+    // canSee went through getScopedTicketOr404: the head lookup carries the partner's org list.
+    const headLookup = lastWhereArgs.map((w) => { try { return JSON.stringify(w.conditions); } catch { return ''; } })
+      .find((text) => text.includes(HEAD_ID));
+    expect(headLookup).toBeDefined();
+    expect(headLookup).toContain('org-1');
+  });
+
+  it('the list attaches assist from ONE batched lookup for the whole page', async () => {
+    dbSelectMock.mockResolvedValue([{ id: 't-1', orgId: 'org-1' }, { id: 't-2', orgId: 'org-1' }, { id: 't-3', orgId: 'org-2' }]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([['t-2', { block: ASSIST_BLOCK, folded: true }]]));
+
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledTimes(1);
+    expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 't-1', orgId: 'org-1' }),
+      expect.objectContaining({ id: 't-2', orgId: 'org-1' }),
+      expect.objectContaining({ id: 't-3', orgId: 'org-2' }),
+    ], expect.objectContaining({ scope: 'partner' }));
+    expect(body.data.map((r: { assist: unknown }) => r.assist)).toEqual([null, ASSIST_BLOCK, null]);
+    expect(body.data[1]).not.toHaveProperty('folded');
+    expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
+  });
+
+  it('an organization-scoped list also carries assist', async () => {
+    authRef.current = { ...DEFAULT_AUTH, scope: 'organization', partnerId: null, orgId: 'org-1', canAccessOrg: () => true };
+    dbSelectMock.mockResolvedValue([{ id: 't-1', orgId: 'org-1' }]);
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([['t-1', { block: ASSIST_BLOCK, folded: false }]]));
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
+  });
+});
+
+describe('who is live on the ticket detail (#13986)', () => {
+  const sam = { userId: 'u-sam', name: 'Sam' };
+  const detail = () => makeApp().request(`/tickets/${TICKET_ID}`);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    authRef.current.user = { ...DEFAULT_AUTH.user, id: 'u-alex' };
+    readAssistPresenceHolder.mockReset().mockResolvedValue(null);
+    dbSelectMock.mockReset().mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
+  });
+
+  afterEach(() => {
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map());
+    readAssistPresenceHolder.mockReset().mockResolvedValue(null);
+    resetAuth();
+  });
+
+  it('keeps the assist block with null live when nobody is live', async () => {
+    const body = await (await detail()).json();
+    expect(body.data.assist).toEqual({ ...ASSIST_BLOCK, live: null });
+  });
+
+  it('shows Alex the name of the holder without the user id', async () => {
+    readAssistPresenceHolder.mockResolvedValueOnce(sam);
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: 'Sam', self: false });
+    expect(readAssistPresenceHolder).toHaveBeenCalledWith(TICKET_ID, expect.any(Function));
+    expect(JSON.stringify(body)).not.toContain('u-sam');
+  });
+
+  it('identifies Sam as the holder when Sam opens the ticket', async () => {
+    authRef.current.user.id = 'u-sam';
+    readAssistPresenceHolder.mockResolvedValueOnce(sam);
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: 'Sam', self: true });
+  });
+
+  it('preserves an empty stored name', async () => {
+    readAssistPresenceHolder.mockResolvedValueOnce({ ...sam, name: '' });
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: '', self: false });
+  });
+
+  it('returns the ticket and warns once without the subject when the presence store fails', async () => {
+    readAssistPresenceHolder.mockImplementationOnce(async (_ticketId, onStoreError) => {
+      onStoreError?.(new Error('Redis unavailable'));
+      return null;
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await detail();
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.id).toBe(TICKET_ID);
+      expect(body.data.assist.live).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { ticketId: TICKET_ID, kind: 'Error', error: 'Redis unavailable' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(STUB_TICKET.subject);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('skips presence when there is no assist block', async () => {
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map());
+    const body = await (await detail()).json();
+    expect(body.data.assist).toBeNull();
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
+  });
+
+  it('returns the scoped 404 without reading presence for an unreadable ticket', async () => {
+    dbSelectMock.mockReset().mockResolvedValue([]);
+    readAssistPresenceHolder.mockResolvedValue(sam);
+    const res = await detail();
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body).toEqual({ error: 'Ticket not found', code: 'NOT_FOUND' });
+    expect(JSON.stringify(body)).not.toContain('live');
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
+  });
+
+  it('keeps live off list rows and skips presence even for an assist ticket', async () => {
+    dbSelectMock.mockReset().mockResolvedValue([STUB_TICKET]);
+    readAssistPresenceHolder.mockResolvedValue(sam);
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
+    expect(body.data[0].assist).not.toHaveProperty('live');
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
   });
 });

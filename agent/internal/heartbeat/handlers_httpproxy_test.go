@@ -17,7 +17,7 @@ import (
 )
 
 // TestFetchAndEncodeHttp exercises the post-guard fetch→encode path against a
-// loopback httptest server. This helper does NOT run IsBlocked, so binding to
+// loopback httptest server. This helper does NOT run the deny list, so binding to
 // 127.0.0.1 is fine here — the guards are tested separately in
 // TestHandleHttpRequest. This runs deterministically in ANY environment,
 // including CI containers that only have a loopback interface.
@@ -191,23 +191,14 @@ func TestHandleHttpRequest(t *testing.T) {
 		// instead of "completed". Non-vacuity: flip skipTlsVerify to false (or remove
 		// it) and the test fails — the completed result is only achievable because the
 		// flag disabled cert verification all the way down.
-		host := nonLoopbackIPv4(t)
-		if host == "" {
-			t.Skip("no non-loopback IPv4 address available; skipping TLS threading test")
-		}
-
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}))
-		ln, err := net.Listen("tcp", "0.0.0.0:0")
-		if err != nil {
-			t.Skipf("cannot bind TLS test server: %v", err)
-		}
-		srv.Listener = ln
 		srv.StartTLS()
 		defer srv.Close()
 
 		port := srv.Listener.Addr().(*net.TCPAddr).Port
+		host := routeProxyTargetToLoopback(t, port)
 		allowlistRule := host + "/32:" + strconv.Itoa(port)
 
 		result := handleHttpRequest(&Heartbeat{}, Command{
@@ -231,23 +222,14 @@ func TestHandleHttpRequest(t *testing.T) {
 		// Leg B: proves the verify-on path through handleHttpRequest yields the stable
 		// "tls_cert_untrusted" error token. Mirrors Leg A's setup but omits
 		// skipTlsVerify so it defaults to false, which should trigger cert rejection.
-		host := nonLoopbackIPv4(t)
-		if host == "" {
-			t.Skip("no non-loopback IPv4 address available; skipping TLS threading test")
-		}
-
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}))
-		ln, err := net.Listen("tcp", "0.0.0.0:0")
-		if err != nil {
-			t.Skipf("cannot bind TLS test server: %v", err)
-		}
-		srv.Listener = ln
 		srv.StartTLS()
 		defer srv.Close()
 
 		port := srv.Listener.Addr().(*net.TCPAddr).Port
+		host := routeProxyTargetToLoopback(t, port)
 		allowlistRule := host + "/32:" + strconv.Itoa(port)
 
 		result := handleHttpRequest(&Heartbeat{}, Command{
@@ -273,30 +255,17 @@ func TestHandleHttpRequest(t *testing.T) {
 	t.Run("allowed target returns completed result with decoded body", func(t *testing.T) {
 		const responseBody = "hello from proxy"
 
-		// 127.0.0.1 is block-listed, so we bind the test server to all
-		// interfaces and connect via the machine's non-loopback IPv4 address so
-		// IsBlocked passes. If no such address exists (e.g. loopback-only CI),
-		// skip — the fetch→encode path is covered by TestFetchAndEncodeHttp.
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("X-Test", "yes")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(responseBody))
 		}))
 
-		ln, err := net.Listen("tcp", "0.0.0.0:0")
-		if err != nil {
-			t.Skipf("cannot bind test server: %v", err)
-		}
-		srv.Listener = ln
 		srv.Start()
 		defer srv.Close()
 
 		port := srv.Listener.Addr().(*net.TCPAddr).Port
-
-		host := nonLoopbackIPv4(t)
-		if host == "" {
-			t.Skip("no non-loopback IPv4 address available; skipping network proxy test")
-		}
+		host := routeProxyTargetToLoopback(t, port)
 
 		allowlistRule := host + "/32:" + strconv.Itoa(port)
 
@@ -369,37 +338,26 @@ func TestFetchAndEncodeHttp_TLSCertUntrusted(t *testing.T) {
 	}
 }
 
-// nonLoopbackIPv4 returns the first non-loopback IPv4 address on the machine,
-// or "" if none is found.
-func nonLoopbackIPv4(t *testing.T) string {
+// routeProxyTargetToLoopback makes the destination check send
+// handleHttpRequest to a loopback test server. The server stays on 127.0.0.1:
+// listening on a non-loopback address makes the macOS firewall ask about
+// heartbeat.test on every run. The deny list and allowlist are covered by
+// tunnel.ResolveDestination's own tests. It returns the target host to put in
+// the payload, and checks that the handler passed that host, the port and the
+// payload's allowlist rule to the destination check.
+func routeProxyTargetToLoopback(t *testing.T, port int) string {
 	t.Helper()
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return ""
+	const host = "192.0.2.10"
+	previous := resolveTunnelDestination
+	resolveTunnelDestination = func(gotHost string, gotPort int, isVNC bool, rules []tunnel.AllowlistRule) (string, error) {
+		if gotHost != host || gotPort != port || isVNC {
+			t.Fatalf("destination check got %s:%d vnc=%v, want %s:%d vnc=false", gotHost, gotPort, isVNC, host, port)
+		}
+		if len(rules) != 1 || rules[0].Network.String() != host+"/32" {
+			t.Fatalf("destination check got rules %v, want the payload's %s/32 rule", rules, host)
+		}
+		return "127.0.0.1", nil
 	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			var ip net.IP
-			switch v := a.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-			if ip == nil || ip.IsLoopback() {
-				continue
-			}
-			if v4 := ip.To4(); v4 != nil {
-				return v4.String()
-			}
-		}
-	}
-	return ""
+	t.Cleanup(func() { resolveTunnelDestination = previous })
+	return host
 }

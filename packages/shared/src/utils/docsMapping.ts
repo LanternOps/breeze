@@ -19,7 +19,9 @@ interface DocsEntry {
    * Optional per-tab docs, keyed by the first segment of the URL hash (e.g.
    * `#patches` or `#anomalies/<id>` → `patches` / `anomalies`). When the current
    * hash matches a key, that tab's doc wins over the page-level `docsPath`; an
-   * unknown or absent hash falls back to `docsPath`. This is how tabbed pages
+   * unknown or absent hash falls back to `docsPath`. A two-segment key
+   * (`performance/storage`) is tried first; an unknown second segment falls back
+   * to the first-segment tab. This is how tabbed pages
    * surface a dedicated doc per tab from the single global help button.
    */
   tabs?: Record<string, DocsTabEntry>;
@@ -35,6 +37,8 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/settings/enrollment-keys', docsPath: '/agents/enrollment-keys/', label: 'Enrollment Keys' },
   { pattern: '/settings/api-keys', docsPath: '/reference/api-keys/', label: 'API Keys' },
   { pattern: '/settings/connected-apps', docsPath: '/features/mcp-server/', label: 'Connected Apps & MCP' },
+  { pattern: '/settings/ticket-checklist-templates', docsPath: '/features/ticketing/', label: 'Checklist Templates' },
+  { pattern: '/settings/tool-sources', docsPath: '/features/tool-sources/', label: 'Tool Sources' },
   {
     pattern: '/settings/organization',
     docsPath: '/reference/organizations-and-sites/',
@@ -52,17 +56,22 @@ const docsMapping: DocsEntry[] = [
       'event-logs': { docsPath: '/features/event-log-forwarding/', label: 'Event Logs' },
       notifications: { docsPath: '/features/notifications/', label: 'Notifications' },
       ticketing: { docsPath: '/features/ticketing/', label: 'Ticketing' },
+      ai: { docsPath: '/features/ai/', label: 'AI' },
     },
   },
   { pattern: '/settings/sso', docsPath: '/reference/sso/', label: 'Single Sign-On' },
+  { pattern: '/settings/wisp-memory', docsPath: '/features/wisp/#memory', label: 'Wisp Memory' },
   { pattern: '/settings/ai-agents', docsPath: '/features/ai-agents/', label: 'AI Agents' },
   { pattern: '/settings/deliverable-templates', docsPath: '/features/contracts/#service-deliverables', label: 'Deliverable Templates' },
   { pattern: '/settings/ai-usage', docsPath: '/features/ai/', label: 'AI Assistant' },
+  { pattern: '/settings/ai-script-authoring', docsPath: '/features/ai-script-authoring/', label: 'AI Script Authoring' },
+  // Settings → AI hub (#10135); segment-boundary matching keeps /settings/ai-* entries above it distinct.
+  { pattern: '/settings/ai', docsPath: '/features/ai/', label: 'AI Settings' },
   { pattern: '/settings/custom-fields', docsPath: '/features/custom-fields/', label: 'Custom Fields' },
   { pattern: '/settings/access-reviews', docsPath: '/reference/access-reviews/', label: 'Access Reviews' },
   { pattern: '/settings/notifications', docsPath: '/features/notifications/', label: 'Notifications' },
   { pattern: '/settings/branding', docsPath: '/features/branding/', label: 'Branding' },
-  { pattern: '/settings/alert-templates', docsPath: '/features/alert-templates/', label: 'Alert Templates' },
+  { pattern: '/settings/alert-templates', docsPath: '/features/monitors/', label: 'Alert Templates' },
   { pattern: '/settings/integrations/backup', docsPath: '/backup/backup-providers/', label: 'Backup Providers' },
   { pattern: '/settings/integrations/huntress', docsPath: '/features/edr-integrations/', label: 'EDR Integrations' },
   { pattern: '/settings/integrations/security', docsPath: '/features/edr-integrations/', label: 'Security Integrations' },
@@ -86,8 +95,10 @@ const docsMapping: DocsEntry[] = [
       notifications: { docsPath: '/features/notifications/', label: 'Notifications' },
       ticketing: { docsPath: '/features/ticketing/', label: 'Ticketing' },
       'ai-budgets': { docsPath: '/features/ai/', label: 'AI Budgets' },
+      'ai-features': { docsPath: '/features/ai/', label: 'AI Features' },
       branding: { docsPath: '/features/branding/', label: 'Branding' },
       'login-branding': { docsPath: '/features/branding/', label: 'Login Branding' },
+      'trust-center': { docsPath: '/security/trust-center/#partner-defaults', label: 'Trust Center' },
     },
   },
   { pattern: '/settings/roles', docsPath: '/reference/users-and-roles/', label: 'Roles' },
@@ -108,6 +119,7 @@ const docsMapping: DocsEntry[] = [
 
   // Admin / Partner
   { pattern: '/partner', docsPath: '/reference/partner-management/', label: 'Partner Management' },
+  { pattern: '/admin/wisp', docsPath: '/features/wisp/', label: 'Wisp' },
   { pattern: '/admin/system', docsPath: '/deploy/upgrades/', label: 'System' },
   { pattern: '/admin/third-party-catalog', docsPath: '/features/patch-management/', label: 'Third-Party Catalog' },
   { pattern: '/admin/account-deletion-requests', docsPath: '/reference/account-deletion/', label: 'Account Deletion Requests' },
@@ -126,11 +138,12 @@ const docsMapping: DocsEntry[] = [
     tabs: {
       'linked-profiles': { docsPath: '/features/linked-profiles/', label: 'Linked Profiles' },
       performance: { docsPath: '/features/performance-metrics/', label: 'Performance Metrics' },
+      'performance/storage': { docsPath: '/features/disk-space-over-time/', label: 'Disk Space Over Time' },
       alerts: { docsPath: '/features/alerts/', label: 'Alerts' },
       anomalies: { docsPath: '/features/ml-insights/', label: 'Anomalies' },
       tickets: { docsPath: '/features/ticketing/', label: 'Tickets' },
       eventlog: { docsPath: '/features/event-log-forwarding/', label: 'Event Log' },
-      monitoring: { docsPath: '/features/service-monitoring/', label: 'Service Monitoring' },
+      monitoring: { docsPath: '/features/monitors/', label: 'Service Monitoring' },
       compliance: { docsPath: '/features/configuration-policies/', label: 'Compliance' },
       software: { docsPath: '/features/software-inventory/', label: 'Software Inventory' },
       patches: { docsPath: '/features/patch-management/', label: 'Patch Management' },
@@ -147,22 +160,30 @@ const docsMapping: DocsEntry[] = [
       filesystem: { docsPath: '/features/filesystem-analysis/', label: 'Disk Cleanup' },
       'boot-performance': { docsPath: '/features/boot-performance/', label: 'Boot Performance' },
       backup: { docsPath: '/backup/overview/', label: 'Backup' },
+      'system-restore': { docsPath: '/features/devices/#system-restore-tab', label: 'System Restore' },
     },
   },
-  { pattern: '/alerts/rules', docsPath: '/features/alert-templates/', label: 'Alert Rules' },
+  { pattern: '/alerts/rules', docsPath: '/features/monitors/', label: 'Alert Rules' },
   { pattern: '/alerts/channels', docsPath: '/features/alerts/', label: 'Notification Channels' },
   { pattern: '/alerts/correlations', docsPath: '/features/ml-insights/', label: 'Alert Correlations' },
   { pattern: '/alerts', docsPath: '/features/alerts/', label: 'Alerts' },
+  { pattern: '/tickets/import', docsPath: '/features/ticket-import/', label: 'Ticket Import' },
   { pattern: '/tickets', docsPath: '/features/ticketing/', label: 'Ticketing' },
   { pattern: '/timesheet', docsPath: '/features/ticketing/', label: 'Timesheet' },
   { pattern: '/billing/invoices', docsPath: '/features/invoices/', label: 'Invoices' },
   { pattern: '/billing/quotes', docsPath: '/features/quotes/', label: 'Quotes' },
   { pattern: '/billing', docsPath: '/features/invoices/', label: 'Billing' },
   { pattern: '/contracts', docsPath: '/features/contracts/', label: 'Recurring Contracts' },
+  { pattern: '/agreements', docsPath: '/features/agreements/', label: 'Agreements' },
   {
     pattern: '/organizations',
     docsPath: '/reference/organizations-and-sites/#the-organisation-record-page',
     label: 'Organization Record',
+    // OrganizationRecordPage writes the tab id to the hash; only the Trust
+    // Center tab has a doc of its own.
+    tabs: {
+      trust: { docsPath: '/security/trust-center/', label: 'Trust Center' },
+    },
   },
   { pattern: '/ai-script-proposals', docsPath: '/features/ai-script-authoring/', label: 'AI Script Proposal' },
   { pattern: '/scripts', docsPath: '/features/scripts/', label: 'Scripts' },
@@ -183,6 +204,7 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/security/antivirus', docsPath: '/deploy/antivirus-exceptions/', label: 'Antivirus Exceptions' },
   { pattern: '/security/user-risk', docsPath: '/features/user-risk/', label: 'User Risk' },
   { pattern: '/security/edr', docsPath: '/features/edr-integrations/', label: 'EDR Operations' },
+  { pattern: '/security/detection-rules', docsPath: '/features/security/#detection-rules', label: 'Detection Rules' },
   { pattern: '/security', docsPath: '/features/security/', label: 'Security' },
   { pattern: '/pam', docsPath: '/features/pam/', label: 'Privileged Access' },
   { pattern: '/sensitive-data', docsPath: '/features/sensitive-data/', label: 'Sensitive Data' },
@@ -211,7 +233,8 @@ const docsMapping: DocsEntry[] = [
       alert_rule: { docsPath: '/features/alerts/', label: 'Alert Rules' },
       backup: { docsPath: '/backup/policies/', label: 'Backup Policy' },
       security: { docsPath: '/features/security/', label: 'Security' },
-      monitoring: { docsPath: '/features/service-monitoring/', label: 'Service Monitoring' },
+      security_agents: { docsPath: '/features/configuration-policies/#security-agents', label: 'Security Agents' },
+      monitoring: { docsPath: '/features/monitors/', label: 'Service Monitoring' },
       maintenance: { docsPath: '/features/maintenance-windows/', label: 'Maintenance Windows' },
       compliance: { docsPath: '/features/cis-hardening/', label: 'Compliance' },
       automation: { docsPath: '/features/automations/', label: 'Automations' },
@@ -234,7 +257,13 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/integrations', docsPath: '/features/integrations/', label: 'Integrations' },
   { pattern: '/incidents', docsPath: '/features/incident-response/', label: 'Incident Response' },
   { pattern: '/reports', docsPath: '/features/reports/', label: 'Reports' },
-  { pattern: '/analytics', docsPath: '/features/reports/', label: 'Analytics' },
+  {
+    pattern: '/analytics',
+    docsPath: '/features/reports/',
+    label: 'Analytics',
+    // The Storage runway list lives on the #capacity tab.
+    tabs: { capacity: { docsPath: '/features/disk-space-over-time/', label: 'Disk Space Over Time' } },
+  },
   { pattern: '/audit', docsPath: '/reference/audit-logs/', label: 'Audit Logs' },
   { pattern: '/logs', docsPath: '/features/log-shipping/', label: 'Log Shipping' },
   { pattern: '/fleet', docsPath: '/features/fleet-hygiene/', label: 'Fleet Hygiene Findings' },
@@ -243,7 +272,14 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/operator/tasks', docsPath: '/features/ai-agents/#ai-operator-preview', label: 'AI Operator Tasks' },
   { pattern: '/operator', docsPath: '/features/ai-agents/#ai-operator-preview', label: 'AI Operator' },
   { pattern: '/approvals', docsPath: '/features/ai-agents/', label: 'Approvals' },
-  { pattern: '/workspace', docsPath: '/features/ai/', label: 'AI Workspace' },
+  // The full-page Breeze AI chat lives at /ai/chat (W05 #10136); /wisp/chat and
+  // /workspace only redirect there. /wisp/chat stays before /wisp (the home) —
+  // first prefix match wins.
+  { pattern: '/ai/chat', docsPath: '/features/breeze-ai/', label: 'Breeze AI' },
+  { pattern: '/wisp/chat', docsPath: '/features/breeze-ai/', label: 'Breeze AI' },
+  { pattern: '/wisp', docsPath: '/features/wisp/', label: 'Wisp' },
+  { pattern: '/workspace', docsPath: '/features/breeze-ai/', label: 'Breeze AI' },
+  { pattern: '/ai/wisp', docsPath: '/features/wisp/', label: 'Wisp' },
 
   // Account
   { pattern: '/account/delete', docsPath: '/reference/account-deletion/', label: 'Account Deletion' },
@@ -263,9 +299,9 @@ const docsMapping: DocsEntry[] = [
  * Resolve the best-matching documentation URL and label for a given app path,
  * optionally narrowing to a tab-specific doc using the current URL hash.
  *
- * `hash` may be passed with or without a leading `#`; only its first
- * slash-delimited segment is used (so `#anomalies/<id>` matches the `anomalies`
- * tab). When it matches a tab of the winning path entry, that tab's doc is
+ * `hash` may be passed with or without a leading `#`; the first two
+ * slash-delimited segments are tried as a key (`performance/storage`), then the
+ * first alone (so `#anomalies/<id>` matches the `anomalies` tab). When it matches a tab of the winning path entry, that tab's doc is
  * returned; otherwise the page-level doc is used. Omitting `hash` preserves the
  * original path-only behavior.
  */
@@ -274,11 +310,18 @@ export function getDocsForPath(
   hash?: string,
 ): { url: string; label: string } {
   const normalized = pathname.replace(/\/$/, '') || '/';
-  const tabKey = hash ? hash.replace(/^#/, '').split('/')[0] : '';
+  const segments = hash ? hash.replace(/^#/, '').split('/') : [];
+  const firstKey = segments[0] ?? '';
+  // A two-segment key (`performance/storage`) is tried before the first segment.
+  const pairKey = segments.length > 1 && segments[1] ? `${segments[0]}/${segments[1]}` : '';
 
   for (const entry of docsMapping) {
     if (normalized === entry.pattern || normalized.startsWith(entry.pattern + '/')) {
-      const tab = tabKey ? entry.tabs?.[tabKey] : undefined;
+      const own = (key: string): DocsTabEntry | undefined =>
+        key && entry.tabs && Object.prototype.hasOwnProperty.call(entry.tabs, key)
+          ? entry.tabs[key]
+          : undefined;
+      const tab = own(pairKey) ?? own(firstKey);
       if (tab) {
         return { url: `${DOCS_BASE_URL}${tab.docsPath}`, label: tab.label };
       }

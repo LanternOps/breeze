@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 
 const addTicketComment = vi.fn();
 // The real module pulls in astro-only imports through @/lib/navigation, so it
@@ -13,7 +14,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 import { TicketDetails } from './TicketDetails';
-import type { TicketDetails as TicketDetailsType, TicketStatus } from '@/lib/api';
+import type { TicketDetails as TicketDetailsType, TicketStatus, PortalMergedTicket } from '@/lib/api';
 
 const ticket = (over: Partial<TicketDetailsType> = {}): TicketDetailsType => ({
   id: 't1',
@@ -40,6 +41,47 @@ const ticket = (over: Partial<TicketDetailsType> = {}): TicketDetailsType => ({
 
 beforeEach(() => addTicketComment.mockReset());
 
+describe('TicketDetails opening and authors', () => {
+  it.each(['Sam', ''])('shows a technician opening once for name "%s"', (name) => {
+    const message = 'I can help with your printer.';
+    render(<TicketDetails ticket={ticket({
+      startedBy: { name },
+      description: message,
+      comments: [{
+        id: 'c1', authorName: name, authorType: 'assist', authorRole: 'technician',
+        content: message, createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    expect(screen.getByTestId('ticket-started-by').textContent)
+      .toBe(name ? 'Sam started this request' : 'Your IT team started this request');
+    expect(screen.queryByText('Description')).toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain(message);
+    expect(comment).toContain('Your IT team');
+  });
+
+  it('keeps the description for older tickets', () => {
+    render(<TicketDetails ticket={ticket()} />);
+    expect(screen.getByText('Description')).toBeTruthy();
+    expect(screen.getByText('Drops every afternoon.')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-started-by')).toBeNull();
+  });
+
+  it.each(['Alex', ''])('identifies a participant with name "%s"', (authorName) => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c1', authorName, authorType: 'email', authorRole: 'participant',
+        content: 'Same issue here.', createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain(authorName || 'Someone at your organization');
+    expect(comment).not.toContain('You');
+    expect(comment).not.toContain('Your IT team');
+  });
+});
+
 describe('TicketDetails — statuses', () => {
   const ALL: TicketStatus[] = ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'];
   it.each(ALL)('renders status %s without throwing and with activity copy', (status) => {
@@ -52,6 +94,96 @@ describe('TicketDetails — statuses', () => {
     render(<TicketDetails ticket={ticket({ status: 'closed' })} />);
     expect(screen.queryByTestId('ticket-reply-form')).toBeNull();
     expect(screen.getByTestId('ticket-closed-note')).toBeTruthy();
+  });
+});
+
+describe('TicketDetails — pending approval banner (#8200)', () => {
+  const budgetApproval = {
+    trigger: 'budget' as const,
+    ticketNumber: 'T-1',
+    ask: { minutes: 60, amount: null, currencyCode: null, coverageStartsAt: null, coverageEndsAt: null },
+  };
+
+  it('server-renders no ask sentence, so no server-zone time reaches the HTML', () => {
+    // RTL runs effects, so only a server render shows what the `mounted` gate
+    // keeps out of the SSR HTML (the sentence formats times in the runtime zone).
+    const html = renderToString(
+      <TicketDetails
+        ticket={ticket()}
+        pendingApproval={{
+          id: 'req-9',
+          approval: {
+            trigger: 'after_hours',
+            ticketNumber: 'T-1',
+            ask: { minutes: null, amount: null, currencyCode: null, coverageStartsAt: '2026-12-02T00:25:00.000Z', coverageEndsAt: '2026-12-02T02:25:00.000Z' },
+          },
+        }}
+      />
+    );
+    expect(html).toContain('This ticket has work waiting for your approval');
+    expect(html).not.toContain('Approve after-hours work');
+  });
+
+  it('renders the after-hours window in the viewer local time, not the server UTC', () => {
+    const startIso = '2026-12-02T00:25:00.000Z';
+    const endIso = '2026-12-02T02:25:00.000Z';
+    // Assigning process.env.TZ in-test is best-effort only: measured here, it
+    // took effect under vitest's default (forks) pool but not under
+    // --pool=threads, and ci.yml warns it may not apply at all. So derive the
+    // expected clock times from whichever zone is actually in effect.
+    const prevTz = process.env.TZ;
+    process.env.TZ = 'America/Chicago'; // UTC-6 in December, when it applies
+    const clock = (iso: string, timeZone?: string) =>
+      new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone });
+    try {
+      render(
+        <TicketDetails
+          ticket={ticket()}
+          pendingApproval={{
+            id: 'req-9',
+            approval: {
+              trigger: 'after_hours',
+              ticketNumber: 'T-1',
+              ask: {
+                minutes: null,
+                amount: null,
+                currencyCode: null,
+                coverageStartsAt: startIso,
+                coverageEndsAt: endIso,
+              },
+            },
+          }}
+        />
+      );
+      const text = screen.getByTestId('ticket-pending-approval').textContent ?? '';
+      expect(text).toContain(clock(startIso));
+      expect(text).toContain(clock(endIso));
+      // Discriminates only where the effective zone is not UTC (when the TZ
+      // above applied, or on any non-UTC host).
+      if (clock(startIso) !== clock(startIso, 'UTC')) {
+        expect(text).not.toContain(clock(startIso, 'UTC'));
+      }
+    } finally {
+      if (prevTz === undefined) delete process.env.TZ;
+      else process.env.TZ = prevTz;
+    }
+  });
+
+  it('shows a banner linking to the request when work awaits approval', () => {
+    render(<TicketDetails ticket={ticket()} pendingApproval={{ id: 'req-9', approval: budgetApproval }} />);
+    const banner = screen.getByTestId('ticket-pending-approval');
+    expect(banner.textContent).toContain('This ticket has work waiting for your approval');
+    expect(banner.textContent).toContain('Approve up to 1 h more on ticket #T-1');
+    const link = screen.getByTestId('ticket-pending-approval-link') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toMatch(/\/approvals#req-9$/);
+  });
+
+  it('shows no banner without a pending approval', () => {
+    const { unmount } = render(<TicketDetails ticket={ticket()} />);
+    expect(screen.queryByTestId('ticket-pending-approval')).toBeNull();
+    unmount();
+    render(<TicketDetails ticket={ticket()} pendingApproval={null} />);
+    expect(screen.queryByTestId('ticket-pending-approval')).toBeNull();
   });
 });
 
@@ -124,6 +256,18 @@ describe('TicketDetails — who wrote it', () => {
     expect(byAuthor.portal).not.toContain('Your IT team');
   });
 
+  it("shows an Assist comment as the requester's", () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'assist', authorName: 'Maya', authorType: 'assist', content: 'From this computer',
+        createdAt: '2026-08-03T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment');
+    expect(comment.textContent).toContain('Maya');
+    expect(comment.textContent).not.toContain('Your IT team');
+  });
+
   it('labels an email-authored reply from a resolved portal sender as customer email', () => {
     render(<TicketDetails ticket={ticket({
       comments: [{
@@ -183,6 +327,70 @@ describe('TicketDetails — who wrote it', () => {
     const item = screen.getByTestId('ticket-comment').textContent ?? '';
     expect(item).not.toContain('Customer email');
     expect(item).not.toContain('Your IT team');
+  });
+
+  // #8313: a customer's reply imported from another helpdesk is stored with
+  // author_type 'email' and no portal login; original_author_kind is the only
+  // thing that says the customer wrote it.
+  it("labels an imported requester reply as the customer's, not the IT team's", () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c-imported-requester',
+        authorName: 'Maya',
+        authorType: 'email',
+        senderPortalUserId: null,
+        originalAuthorKind: 'requester',
+        content: 'Written in the old helpdesk',
+        createdAt: '2021-03-04T00:00:00Z',
+      }],
+    })} />);
+
+    const item = screen.getByTestId('ticket-comment').textContent ?? '';
+    expect(screen.getByTestId('ticket-comment-imported-customer').textContent).toBe('Customer');
+    expect(item).not.toContain('Your IT team');
+  });
+
+  it('keeps labelling an imported staff reply as the IT team', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c-imported-staff',
+        authorName: 'Former Tech',
+        authorType: 'internal',
+        senderPortalUserId: null,
+        originalAuthorKind: 'staff',
+        content: 'Answered in the old helpdesk',
+        createdAt: '2021-03-04T00:00:00Z',
+      }],
+    })} />);
+
+    const item = screen.getByTestId('ticket-comment').textContent ?? '';
+    expect(item).toContain('Your IT team');
+    expect(screen.queryByTestId('ticket-comment-imported-customer')).toBeNull();
+  });
+});
+
+describe('TicketDetails — AI replies', () => {
+  const aiTicket = () => ticket({
+    comments: [{
+      id: 'c-ai', authorName: 'Breeze', authorType: 'ai_agent', isAiReply: true,
+      content: 'Try restarting the spooler.', createdAt: '2026-08-02T00:00:00Z',
+    }],
+  });
+
+  it('portal labels an AI reply and drops "Your IT team"', () => {
+    render(<TicketDetails ticket={aiTicket()} />);
+    const item = screen.getByTestId('ticket-comment').textContent ?? '';
+    expect(item).toContain('AI assistant');
+    expect(screen.getByTestId('ticket-comment-ai-badge').textContent).toBe('Replies reach your IT team');
+    expect(item).not.toContain('Your IT team');
+  });
+
+  it('a technician comment keeps "Your IT team"', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{ id: 'c-t', authorName: 'Tech', authorType: 'user', isAiReply: false, content: 'On it', createdAt: '2026-08-02T00:00:00Z' }],
+    })} />);
+    expect(screen.getByTestId('ticket-comment').textContent).toContain('Your IT team');
+    expect(screen.queryByTestId('ticket-comment-ai-badge')).toBeNull();
   });
 });
 
@@ -254,5 +462,77 @@ describe('TicketDetails — column sits against the sheet edge', () => {
     const src = readFileSync('src/components/portal/TicketDetails.tsx', 'utf8');
     expect(src).toMatch(/max-w-3xl/);
     expect(src).not.toMatch(/mx-auto max-w-3xl|max-w-3xl mx-auto/);
+  });
+});
+
+describe('TicketDetails — ticket type (#8596)', () => {
+  it('shows the type label in the header', () => {
+    render(<TicketDetails ticket={ticket({ ticketType: 'service_request' })} />);
+    expect(screen.getByTestId('portal-ticket-type').textContent).toBe('Service request');
+  });
+
+  it('renders no type label when the API omits ticketType', () => {
+    render(<TicketDetails ticket={ticket({ ticketType: undefined })} />);
+    expect(screen.queryByTestId('portal-ticket-type')).toBeNull();
+  });
+
+  it('does not render an unknown type value raw at the customer', () => {
+    render(<TicketDetails ticket={ticket({ ticketType: 'mystery' as never })} />);
+    expect(screen.queryByTestId('portal-ticket-type')).toBeNull();
+  });
+});
+
+describe('TicketDetails — merged request (#8972)', () => {
+  const merged = (over: Partial<PortalMergedTicket> = {}): PortalMergedTicket => ({
+    merged: true,
+    mergedInto: { id: 'surv-1', ticketNumber: 'HD0XTUGGVV' },
+    mergedAt: '2026-10-20T12:00:00.000Z',
+    survivorDeleted: false,
+    ...over,
+  });
+
+  it('shows the banner with a link to the ticket it was merged into', () => {
+    render(<TicketDetails ticket={merged()} />);
+    const banner = screen.getByTestId('portal-ticket-merged-banner');
+    // #10072: the survivor is named the way the tickets list and header name
+    // it (`#<ticketNumber>`, the number the API sends: the T-number since #12865).
+    expect(banner.textContent).toContain('This request was merged into #HD0XTUGGVV.');
+    const link = screen.getByTestId('portal-ticket-merged-link');
+    expect(link.textContent).toBe('Open #HD0XTUGGVV');
+    expect(link.getAttribute('href')).toMatch(/\/tickets\/surv-1$/);
+    // A tombstone takes no replies and has no status of its own to report.
+    expect(screen.queryByTestId('ticket-reply-form')).toBeNull();
+    expect(screen.queryByTestId('ticket-activity-status')).toBeNull();
+    expect(screen.queryByText('Ticket not found')).toBeNull();
+  });
+
+  it('says the target was removed, with no link, when the survivor was deleted (Review Focus #5)', () => {
+    render(<TicketDetails ticket={merged({ mergedInto: null, survivorDeleted: true })} />);
+    expect(screen.getByTestId('portal-ticket-merged-banner').textContent).toContain(
+      'This request was merged into a ticket that has since been removed.',
+    );
+    expect(screen.queryByTestId('portal-ticket-merged-link')).toBeNull();
+    expect(screen.queryByTestId('ticket-reply-form')).toBeNull();
+  });
+
+  it('never renders a staff internalNumber from an older API, and still links by id', () => {
+    const legacy = { id: 'surv-1', internalNumber: 'T-2026-0002' } as unknown as PortalMergedTicket['mergedInto'];
+    render(<TicketDetails ticket={merged({ mergedInto: legacy })} />);
+    const banner = screen.getByTestId('portal-ticket-merged-banner');
+    expect(banner.textContent).toContain('This request was merged into another request.');
+    expect(banner.textContent).not.toContain('T-2026-0002');
+    const link = screen.getByTestId('portal-ticket-merged-link');
+    expect(link.textContent).toBe('Open the request');
+    expect(link.getAttribute('href')).toMatch(/\/tickets\/surv-1$/);
+  });
+
+  it('names no target and links nowhere when the survivor is not readable', () => {
+    render(<TicketDetails ticket={merged({ mergedInto: null })} />);
+    expect(screen.getByTestId('portal-ticket-merged-banner').textContent).toContain('This request was merged into another request.');
+    expect(screen.queryByTestId('portal-ticket-merged-link')).toBeNull();
+  });
+
+  it('renders on the server without touching ticket fields a tombstone does not have', () => {
+    expect(() => renderToString(<TicketDetails ticket={merged()} />)).not.toThrow();
   });
 });

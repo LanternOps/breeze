@@ -122,6 +122,69 @@ export class ReleaseManifestTooOldError extends ReleaseAssetNotDistributableErro
 // v0.105.0 has `edition`, v0.112.0 is the first with signingIdentity/TeamId.
 export const FIRST_RELEASE_WITH_EDITION = "v0.105.0";
 export const FIRST_RELEASE_WITH_MACOS_PUBLISHER = "v0.112.0";
+// #12169: the first release whose manifest stamps `minOs` on every darwin
+// asset (release.yml, from agent/platform-floors.json). v0.130.0-rc.1 was cut
+// without it, so the threshold is the next minor; rc tags of the threshold
+// itself must carry it (see releasePredates). If this ships after v0.131.0 is
+// cut, raise it to the first release that actually carries `minOs`.
+export const FIRST_RELEASE_WITH_MIN_OS = "v0.131.0";
+
+// The darwin assets the release stamps with `minOs` (agent/backup/watchdog/
+// desktop-helper binaries and the agent pkg) — never `-unsigned` signing
+// inputs or the Tauri apps. Kept in step with release.yml's MIN_OS_ASSET_RE.
+const DARWIN_MIN_OS_ASSET_RE =
+  /^breeze-(?:(?:agent|backup|watchdog|desktop-helper)-darwin-(?:amd64|arm64)|agent-darwin-(?:amd64|arm64)\.pkg)$/;
+const MIN_OS_RE = /^\d{1,3}(\.\d{1,3}){0,2}$/;
+
+/** True for an asset the release stamps with `minOs` (#12169). */
+export function isDarwinMinOsAsset(assetName: string): boolean {
+  return DARWIN_MIN_OS_ASSET_RE.test(assetName);
+}
+
+/**
+ * True when a darwin asset of `release` must carry a `minOs` (#12169): the
+ * asset is in the stamped set and the release is not older than
+ * FIRST_RELEASE_WITH_MIN_OS. `release` may omit the leading "v".
+ */
+export function darwinMinOsRequired(assetName: string, release: string): boolean {
+  const tag = release.startsWith("v") ? release : `v${release}`;
+  return isDarwinMinOsAsset(assetName) && !releasePredates(tag, FIRST_RELEASE_WITH_MIN_OS);
+}
+
+/**
+ * The `minOs` a schema-v1 release manifest records for `assetName`, or null
+ * (other manifest shapes, no entry, or no/invalid floor). Parses only — call
+ * it on a manifest that has already been verified.
+ */
+export function readManifestAssetMinOs(manifest: string | null | undefined, assetName: string): string | null {
+  if (!manifest) return null;
+  let parsed: ReleaseArtifactManifest;
+  try {
+    parsed = JSON.parse(manifest) as ReleaseArtifactManifest;
+  } catch {
+    return null;
+  }
+  if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.assets)) return null;
+  const entry = (parsed.assets as ReleaseArtifactManifestAsset[]).find((a) => a?.name === assetName);
+  return typeof entry?.minOs === "string" && MIN_OS_RE.test(entry.minOs) ? entry.minOs : null;
+}
+
+/**
+ * A darwin asset of a release at or after FIRST_RELEASE_WITH_MIN_OS whose
+ * signed manifest records no `minOs` (#12169). Registering it would leave its
+ * Macs ungated, so registration refuses it instead (fail closed: those Macs
+ * stay on their current version, and the refusal is reported). A policy
+ * refusal, so it subclasses ReleaseAssetNotDistributableError.
+ */
+export class ReleaseManifestMinOsMissingError extends ReleaseAssetNotDistributableError {
+  constructor(assetName: string, release: string) {
+    super(
+      `The signed release manifest for ${release} records no minOs for ${assetName}; every darwin asset since ` +
+        `${FIRST_RELEASE_WITH_MIN_OS} must carry one (agent/platform-floors.json), so it is not registered.`,
+    );
+    this.name = "ReleaseManifestMinOsMissingError";
+  }
+}
 
 function parseReleaseTag(tag: string): [number, number, number] | null {
   const match = /^v(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(tag);
@@ -152,6 +215,28 @@ const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
  * from this value — an unexported copy there was a comment-enforced promise.
  */
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
+
+/**
+ * Overall bound on downloading one release artifact, redirects included, when
+ * the caller's `signal` does not end it sooner (#12788). Sized from the signed
+ * manifest's `size`: 60 s for the redirect chain, plus the size at 64 KiB/s
+ * (about 0.5 Mbit/s, the same minimum rate safeFetch's default bound assumes),
+ * within [10 min, 2 h]. The 256 MiB helper gets about 69 min and needs about
+ * 0.5 Mbit/s; at 1 Mbit/s it takes about 36 min. The rate is restated here
+ * rather than imported because many suites replace `./urlSafety` wholesale.
+ */
+const RELEASE_ARTIFACT_DOWNLOAD_MIN_BYTES_PER_SECOND = 64 * 1024;
+const RELEASE_ARTIFACT_DOWNLOAD_HOPS_MS = 60_000;
+const RELEASE_ARTIFACT_DOWNLOAD_FLOOR_MS = 10 * 60_000;
+const RELEASE_ARTIFACT_DOWNLOAD_CEILING_MS = 2 * 60 * 60_000;
+
+export function releaseArtifactDownloadDeadlineMs(size: number): number {
+  const transferMs = Math.ceil((Math.max(0, size) * 1000) / RELEASE_ARTIFACT_DOWNLOAD_MIN_BYTES_PER_SECOND);
+  return Math.min(
+    Math.max(RELEASE_ARTIFACT_DOWNLOAD_HOPS_MS + transferMs, RELEASE_ARTIFACT_DOWNLOAD_FLOOR_MS),
+    RELEASE_ARTIFACT_DOWNLOAD_CEILING_MS,
+  );
+}
 const PUBLIC_KEY_ENV_NAMES = [
   "RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS",
   "BREEZE_RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS",
@@ -174,6 +259,8 @@ type ReleaseArtifactManifestAsset = {
   edition?: unknown;
   signingIdentity?: unknown;
   signingTeamId?: unknown;
+  // Minimum OS the asset supports (#12169), e.g. "12.0". Darwin assets only.
+  minOs?: unknown;
 };
 
 type ReleaseArtifactManifest = {
@@ -230,7 +317,35 @@ export type VerifiedReleaseArtifact = {
   edition: string | null;
   signingIdentity: string | null;
   signingTeamId: string | null;
+  /** The asset's minimum OS (#12169); null when the manifest records none. */
+  minOs: string | null;
 };
+
+/**
+ * Read an asset's `minOs`. Absent → null. Present but malformed → refuse:
+ * a manifest that claims a floor must state a usable one (D4 precedent).
+ * With `required`, a darwin asset of a release at or after
+ * FIRST_RELEASE_WITH_MIN_OS must carry one (registration paths only).
+ */
+function readMinOs(
+  entry: ReleaseArtifactManifestAsset,
+  assetName: string,
+  release: string,
+  required: boolean,
+): string | null {
+  if (entry.minOs === undefined) {
+    if (required && darwinMinOsRequired(assetName, release)) {
+      throw new ReleaseManifestMinOsMissingError(assetName, release);
+    }
+    return null;
+  }
+  if (typeof entry.minOs !== "string" || !MIN_OS_RE.test(entry.minOs)) {
+    throw new ReleaseManifestAssetLookupError(
+      `Release artifact manifest has invalid minOs for ${assetName}`,
+    );
+  }
+  return entry.minOs;
+}
 
 function readMacosPublisher(
   entry: ReleaseArtifactManifestAsset,
@@ -279,6 +394,98 @@ function readMacosPublisher(
 
 function sha256Hex(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
+}
+
+/**
+ * Release artifact bytes together with the SHA-256 of those bytes, computed
+ * while they were read. Only objects returned by readHashedArtifactBytes are
+ * registered, and verifyHashedReleaseArtifact refuses any other (checked at
+ * run time; the type alone cannot prevent a hand-built object), so a digest
+ * can never be supplied by a caller instead of computed from the bytes. The
+ * buffer itself is not copied or frozen: callers must not modify it.
+ */
+export type HashedArtifactBytes = {
+  readonly buffer: Buffer;
+  readonly sha256: string;
+};
+const hashedByReader = new WeakSet<HashedArtifactBytes>();
+
+/**
+ * Reads a release artifact body into one buffer of exactly `expectedSize`
+ * bytes, hashing each chunk as it arrives (#13938), so no synchronous step is
+ * larger than one chunk of the transport (a socket or file read), whatever
+ * the size of the artifact, and the bytes are copied once, into their final
+ * buffer.
+ *
+ * Throws, and stops reading (the source is cancelled or destroyed), on the
+ * first byte past `expectedSize`; throws on a body that ends short or whose
+ * stream errors. The digest is NOT checked here; the caller passes the result
+ * to verifyHashedReleaseArtifact, which does.
+ */
+export async function readHashedArtifactBytes(
+  source: AsyncIterable<Uint8Array | string> | ReadableStream<Uint8Array>,
+  expectedSize: number,
+  assetName: string,
+): Promise<HashedArtifactBytes> {
+  if (!Number.isSafeInteger(expectedSize) || expectedSize < 0) {
+    if (isWebReadableStream(source)) await source.cancel().catch(() => {});
+    else (source as { destroy?: () => void }).destroy?.();
+    throw new Error(`Release artifact ${assetName} has an invalid expected size`);
+  }
+  const chunks = isWebReadableStream(source) ? webStreamChunks(source) : source;
+  // Allocated on the first byte, not up front: a body that stalls before
+  // delivering anything holds no artifact-sized buffer.
+  let buffer: Buffer | null = null;
+  const hash = createHash("sha256");
+  let offset = 0;
+  for await (const chunk of chunks) {
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    if (bytes.length > expectedSize - offset) {
+      // Leaving the loop by throwing cancels/destroys the source.
+      throw new Error(`Release artifact ${assetName} exceeded its signed size`);
+    }
+    if (bytes.length === 0) continue;
+    buffer ??= Buffer.allocUnsafe(expectedSize);
+    buffer.set(bytes, offset);
+    // Hash what was stored, so the digest is of exactly the bytes returned.
+    hash.update(buffer.subarray(offset, offset + bytes.length));
+    offset += bytes.length;
+  }
+  if (offset !== expectedSize) {
+    throw new Error(
+      `Release artifact size mismatch for ${assetName}: expected ${expectedSize}, got ${offset}`,
+    );
+  }
+  const result: HashedArtifactBytes = Object.freeze({
+    buffer: buffer ?? Buffer.alloc(0),
+    sha256: hash.digest("hex"),
+  });
+  hashedByReader.add(result);
+  return result;
+}
+
+function isWebReadableStream(value: unknown): value is ReadableStream<Uint8Array> {
+  return typeof (value as ReadableStream<Uint8Array> | null)?.getReader === "function";
+}
+
+async function* webStreamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  let done = false;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) {
+        done = true;
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    // A consumer that stopped early (overrun) must release the socket. Best
+    // effort: the error that stopped it is what propagates.
+    if (!done) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 function getConfiguredPublicKeyStrings(): string[] {
@@ -495,9 +702,8 @@ function assertSha256Equal(
   }
 }
 
-export async function verifyReleaseArtifactBuffer(args: {
+type ReleaseArtifactVerificationArgs = {
   assetName: string;
-  assetBuffer: Buffer;
   manifestBytes: Buffer;
   signatureBytes: Buffer;
   expectedRepository?: string;
@@ -505,7 +711,43 @@ export async function verifyReleaseArtifactBuffer(args: {
   expectedPlatformTrust?: string;
   expectedEdition?: string;
   requireMacosPublisher?: boolean;
-}): Promise<VerifiedReleaseArtifact> {
+};
+
+export async function verifyReleaseArtifactBuffer(
+  args: ReleaseArtifactVerificationArgs & { assetBuffer: Buffer },
+): Promise<VerifiedReleaseArtifact> {
+  // The digest is computed only after the signature and size checks pass, so
+  // a doomed input (bad signature, wrong length) is never hashed.
+  return verifyAssetDigestAgainstManifest(args, {
+    size: args.assetBuffer.length,
+    sha256: () => sha256Hex(args.assetBuffer),
+  });
+}
+
+/**
+ * verifyReleaseArtifactBuffer for bytes hashed while they were read
+ * (readHashedArtifactBytes): the same signature, entry, size and digest
+ * checks, without hashing the whole buffer again in one synchronous call.
+ */
+export async function verifyHashedReleaseArtifact(
+  args: ReleaseArtifactVerificationArgs & { asset: HashedArtifactBytes },
+): Promise<VerifiedReleaseArtifact> {
+  if (!hashedByReader.has(args.asset)) {
+    throw new Error(
+      `Release artifact ${args.assetName} was not hashed by readHashedArtifactBytes`,
+    );
+  }
+  const { sha256 } = args.asset;
+  return verifyAssetDigestAgainstManifest(args, {
+    size: args.asset.buffer.length,
+    sha256: () => sha256,
+  });
+}
+
+async function verifyAssetDigestAgainstManifest(
+  args: ReleaseArtifactVerificationArgs,
+  actual: { size: number; sha256: () => string },
+): Promise<VerifiedReleaseArtifact> {
   verifyManifestSignature(args.manifestBytes, args.signatureBytes);
   const manifest = parseManifest(args.manifestBytes);
   const entry = selectManifestAsset({
@@ -517,13 +759,13 @@ export async function verifyReleaseArtifactBuffer(args: {
     expectedEdition: args.expectedEdition,
   });
 
-  if (entry.size !== args.assetBuffer.length) {
+  if (entry.size !== actual.size) {
     throw new Error(
-      `Release artifact size mismatch for ${args.assetName}: expected ${entry.size}, got ${args.assetBuffer.length}`,
+      `Release artifact size mismatch for ${args.assetName}: expected ${entry.size}, got ${actual.size}`,
     );
   }
 
-  const actualSha256 = sha256Hex(args.assetBuffer);
+  const actualSha256 = actual.sha256();
   assertSha256Equal(actualSha256, entry.sha256, args.assetName);
   const publisher = readMacosPublisher(
     entry,
@@ -535,7 +777,7 @@ export async function verifyReleaseArtifactBuffer(args: {
   return {
     assetName: args.assetName,
     sha256: actualSha256,
-    size: args.assetBuffer.length,
+    size: actual.size,
     release: manifest.release as string,
     repository: manifest.repository as string,
     platformTrust:
@@ -543,6 +785,7 @@ export async function verifyReleaseArtifactBuffer(args: {
     intendedUse: readIntendedUse(entry, args.assetName),
     edition: typeof entry.edition === 'string' ? entry.edition : null,
     ...publisher,
+    minOs: readMinOs(entry, args.assetName, manifest.release as string, false),
   };
 }
 
@@ -724,6 +967,12 @@ export async function verifyReleaseArtifactManifestAsset(args: {
   expectedPlatformTrust?: string;
   expectedEdition?: string;
   requireMacosPublisher?: boolean;
+  /**
+   * #12169: refuse a darwin asset of a release at or after
+   * FIRST_RELEASE_WITH_MIN_OS that carries no `minOs`. Only the registration
+   * paths (binarySync) pass this; the serving path never does.
+   */
+  requireDarwinMinOs?: boolean;
 }): Promise<VerifiedReleaseArtifact> {
   verifyManifestSignature(args.manifestBytes, args.signatureBytes);
   const manifest = parseManifest(args.manifestBytes);
@@ -741,6 +990,12 @@ export async function verifyReleaseArtifactManifestAsset(args: {
     args.requireMacosPublisher === true,
     manifest.release as string,
   );
+  const minOs = readMinOs(
+    entry,
+    args.assetName,
+    manifest.release as string,
+    args.requireDarwinMinOs === true,
+  );
   return {
     assetName: args.assetName,
     sha256: entry.sha256,
@@ -752,6 +1007,7 @@ export async function verifyReleaseArtifactManifestAsset(args: {
     intendedUse: readIntendedUse(entry, args.assetName),
     edition: typeof entry.edition === 'string' ? entry.edition : null,
     ...publisher,
+    minOs,
   };
 }
 
@@ -842,7 +1098,11 @@ export function verifyReleaseArtifactManifestIdentity(args: {
   };
 }
 
-async function fetchSmallBuffer(url: string, label: string): Promise<Buffer> {
+async function fetchSmallBuffer(
+  url: string,
+  label: string,
+  signal?: AbortSignal,
+): Promise<Buffer> {
   // A naive `redirect: "follow"` on verification inputs was an SSRF bypass
   // (#3649): a trusted URL could redirect into private space. The guarded
   // helper re-validates and pins every hop before it is dialed. `maxBytes`
@@ -850,6 +1110,7 @@ async function fetchSmallBuffer(url: string, label: string): Promise<Buffer> {
   // overrun rather than the body being buffered and measured afterwards.
   const resp = await safeFetchFollowingRedirects(url, {
     maxBytes: MAX_MANIFEST_BYTES,
+    ...(signal ? { signal } : {}),
   });
   if (!resp.ok) {
     throw new Error(`Failed to fetch ${label}: ${resp.status}`);
@@ -911,6 +1172,15 @@ export async function probeSafeReleaseArtifact(url: string): Promise<Response> {
   });
 }
 
+/**
+ * Every body fetchVerifiedGithubReleaseArtifact has verified, with the digest
+ * it was verified against. A body offered back through `reuseVerifiedBody` is
+ * accepted only if it is listed here under the newly selected digest, so a
+ * caller can hand back bytes this module verified, never bytes of its own.
+ * Weak: it keeps nothing alive.
+ */
+const verifiedGithubBodies = new WeakMap<Buffer, string>();
+
 export async function fetchVerifiedGithubReleaseArtifact(args: {
   assetName: string;
   assetUrl: string;
@@ -922,6 +1192,18 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
   expectedEdition?: string;
   requireMacosPublisher?: boolean;
   maxAssetBytes: number;
+  /** Aborts the manifest, signature and asset fetches (e.g. AbortSignal.timeout). */
+  signal?: AbortSignal;
+  /**
+   * Called once, after the manifest pair has verified and the asset record is
+   * selected and size-checked, before the body is requested. It may return a
+   * body this function verified earlier against an identical record; the
+   * call then resolves with that body and the newly verified record, without
+   * downloading. Returning null downloads and verifies against the same
+   * manifest pair. A returned body that this function did not verify under
+   * the selected digest and size is refused.
+   */
+  reuseVerifiedBody?: (selected: VerifiedReleaseArtifact) => Buffer | null;
 }): Promise<{ buffer: Buffer; verified: VerifiedReleaseArtifact }> {
   if (!isReleaseArtifactManifestVerificationConfigured()) {
     throw new Error(
@@ -930,10 +1212,11 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
   }
 
   const [manifestBytes, signatureBytes] = await Promise.all([
-    fetchSmallBuffer(args.manifestUrl, "release artifact manifest"),
+    fetchSmallBuffer(args.manifestUrl, "release artifact manifest", args.signal),
     fetchSmallBuffer(
       args.signatureUrl,
       "release artifact manifest Ed25519 signature",
+      args.signal,
     ),
   ]);
   const selected = await verifyReleaseArtifactManifestAsset({
@@ -952,16 +1235,40 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
     );
   }
 
+  const reused = args.reuseVerifiedBody?.(selected) ?? null;
+  if (reused) {
+    const verifiedDigest = verifiedGithubBodies.get(reused);
+    if (verifiedDigest !== selected.sha256 || reused.length !== selected.size) {
+      throw new Error(
+        `Release artifact ${args.assetName} offered for reuse was not verified against the signed record ` +
+          `(signed sha256 ${selected.sha256}, size ${selected.size}; offered body verified as ` +
+          `${verifiedDigest ?? "unregistered"}, length ${reused.length})`,
+      );
+    }
+    return { buffer: reused, verified: selected };
+  }
+
+  // streamResponse: hand back the live body instead of one buffered copy, so
+  // the digest is built chunk by chunk as the bytes arrive (#13938). maxBytes,
+  // the deadline and the signal still bound the body as it flows.
   const response = await safeFetchFollowingRedirects(args.assetUrl, {
     maxBytes: selected.size,
+    deadlineMs: releaseArtifactDownloadDeadlineMs(selected.size),
+    streamResponse: true,
+    ...(args.signal ? { signal: args.signal } : {}),
   });
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Failed to fetch release artifact ${args.assetName}: ${response.status}`);
   }
-  const buffer = Buffer.from(await response.arrayBuffer());
-  const verified = await verifyReleaseArtifactBuffer({
+  if (!response.body) {
+    throw new Error(`Release artifact ${args.assetName} response has no body`);
+  }
+  const asset = await readHashedArtifactBytes(response.body, selected.size, args.assetName);
+  const buffer = asset.buffer;
+  const verified = await verifyHashedReleaseArtifact({
     assetName: args.assetName,
-    assetBuffer: buffer,
+    asset,
     manifestBytes,
     signatureBytes,
     expectedRepository: args.expectedRepository,
@@ -970,7 +1277,45 @@ export async function fetchVerifiedGithubReleaseArtifact(args: {
     expectedEdition: args.expectedEdition,
     requireMacosPublisher: args.requireMacosPublisher,
   });
+  verifiedGithubBodies.set(buffer, verified.sha256);
   return { buffer, verified };
+}
+
+/**
+ * Fetches and signature-verifies ONLY the manifest pair (a few KB) and returns
+ * the verified entry for one asset, without downloading the asset itself.
+ * Lets a cache refresher compare the signed sha256 against what it already
+ * holds and skip the (up to 128 MiB) body download when nothing changed.
+ */
+export async function peekVerifiedGithubReleaseArtifact(args: {
+  assetName: string;
+  manifestUrl: string;
+  signatureUrl: string;
+  expectedRepository?: string;
+  expectedRelease?: string | null;
+  expectedPlatformTrust?: string;
+  expectedEdition?: string;
+  requireMacosPublisher?: boolean;
+}): Promise<VerifiedReleaseArtifact> {
+  if (!isReleaseArtifactManifestVerificationConfigured()) {
+    throw new Error(
+      "Release artifact manifest public key is required for privileged installer downloads",
+    );
+  }
+  const [manifestBytes, signatureBytes] = await Promise.all([
+    fetchSmallBuffer(args.manifestUrl, "release artifact manifest"),
+    fetchSmallBuffer(args.signatureUrl, "release artifact manifest Ed25519 signature"),
+  ]);
+  return verifyReleaseArtifactManifestAsset({
+    assetName: args.assetName,
+    manifestBytes,
+    signatureBytes,
+    expectedRepository: args.expectedRepository,
+    expectedRelease: args.expectedRelease,
+    expectedPlatformTrust: args.expectedPlatformTrust,
+    expectedEdition: args.expectedEdition,
+    requireMacosPublisher: args.requireMacosPublisher,
+  });
 }
 
 export async function verifyGithubReleaseArtifactBuffer(args: {

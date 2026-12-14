@@ -1,16 +1,15 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { scriptParametersSchema } from '@breeze/shared';
-import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../db';
 import {
   automations,
   automationActionResults,
   automationRuns,
   automationRunDeviceResults,
-  configurationPolicies,
   devices,
   scriptExecutions,
   scripts,
@@ -23,13 +22,23 @@ import {
   withAuthDbAccessContext,
   type AuthContext,
 } from '../middleware/auth';
+import { classifyAutomation } from '../services/flows/conversion/classify';
+import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { getTrustedClientIp } from '../services/clientIp';
+import { verifyBreezeHmacSignature, type BreezeHmacFailure } from '../services/webhookSignature';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import {
+  assertAutomationScriptAuthority,
+  assertAutomationSoftwareDeployAuthority,
+  codeAuthorityFor,
+  ConfigPolicyCodeAuthoringError,
+} from '../services/configPolicyCodeAuthoring';
 import { getRedis } from '../services/redis';
 import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import {
   AutomationValidationError,
+  assertAutomationHasActiveTargetOrganization,
   checkAutomationTargetsWithinSiteScope,
   createAutomationRunRecord,
   normalizeAutomationActions,
@@ -38,8 +47,14 @@ import {
   replaceAutomationResourceBindings,
   resolveAutomationReferencesForOwner,
   withWebhookDefaults,
+  type AutomationTargetDiagnostics,
 } from '../services/automationRuntime';
+import {
+  validateAutomationTargetConditions,
+  type AutomationTargetValidationResult,
+} from '../services/automationTargetValidation';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
+import { canAccessAutomation } from '../services/automationAccess';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import {
   canManagePartnerWidePolicies,
@@ -57,8 +72,12 @@ import {
 import { UUID_REGEX } from '../utils/uuid';
 import { captureException } from '../services/sentry';
 import { resolveAutomationWebhookOwnerContext } from '../services/automationWebhookContext';
-import { projectAutomationRunsToSites, scanProjectedAutomationRuns } from '../services/automationReadProjection';
+import { projectAutomationRunsToSites, scanProjectedAutomationRuns, type ProjectedAutomationRun } from '../services/automationReadProjection';
+import { projectConfigPolicyRunsForReader, readableConfigPolicy, serializeRunLogs, toRunStatus } from '../services/configPolicyAutomationRuns';
 import { managedByMonitorResponse } from '../services/monitors/managedRowGuard';
+import { conversionSummariesFor, resetShadowIfChanged } from '../services/flows/conversion/ledger';
+import { OccurrenceClaimedError, claimOccurrence, currentConversionForAutomation } from '../services/flows/conversion/claims';
+import { legacyWebhookDeliveryIdHeader, webhookOccurrenceInstant, webhookOccurrenceKeys } from '../services/flows/conversion/webhookOccurrence';
 
 export const automationRoutes = new Hono();
 export const automationWebhookRoutes = new Hono();
@@ -197,6 +216,7 @@ async function reserveAutomationWebhookReplayNonce(replayKey: string, now: numbe
   }
 }
 
+
 async function verifyAutomationWebhookSignature(input: {
   automationId: string;
   secret: string;
@@ -204,38 +224,29 @@ async function verifyAutomationWebhookSignature(input: {
   signatureHeader?: string | null;
   timestampHeader?: string | null;
   eventIdHeader?: string | null;
-}): Promise<{ ok: true } | { ok: false; error: string; status: 400 | 401 | 409 | 503 }> {
-  const signature = input.signatureHeader?.trim();
-  if (!signature) return { ok: false, error: 'Missing webhook signature', status: 401 };
-
-  const timestamp = input.timestampHeader?.trim();
-  if (!timestamp) return { ok: false, error: 'Missing webhook timestamp', status: 401 };
-
-  const parsedTimestamp = Number(timestamp);
-  if (!Number.isFinite(parsedTimestamp) || parsedTimestamp <= 0) {
-    return { ok: false, error: 'Invalid webhook timestamp', status: 400 };
-  }
-
-  const timestampMs = parsedTimestamp > 1_000_000_000_000
-    ? parsedTimestamp
-    : parsedTimestamp * 1000;
+}): Promise<
+  | { ok: true; signatureDigest: string }
+  | { ok: false; unverified: BreezeHmacFailure }
+  | { ok: false; unverified?: undefined; error: string; status: 409 | 503 }
+> {
+  // The shared Breeze HMAC scheme (services/webhookSignature.ts, also used by
+  // flow webhooks — Tool Catalog W05 #5220). A failure here is reported as its
+  // reason only: the route answers every unverified delivery the same way.
   const now = Date.now();
-  if (Math.abs(now - timestampMs) > AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS) {
-    return { ok: false, error: 'Webhook signature timestamp is outside the replay window', status: 401 };
-  }
-
-  const expected = `sha256=${createHmac('sha256', input.secret).update(`${timestamp}.${input.payload}`).digest('hex')}`;
-  const normalizedSignature = signature.startsWith('sha256=') ? signature : `sha256=${signature}`;
-  const expectedBuffer = Buffer.from(expected, 'utf8');
-  const providedBuffer = Buffer.from(normalizedSignature, 'utf8');
-  if (expectedBuffer.length !== providedBuffer.length || !timingSafeEqual(expectedBuffer, providedBuffer)) {
-    return { ok: false, error: 'Invalid webhook signature', status: 401 };
-  }
+  const verified = verifyBreezeHmacSignature({
+    secret: input.secret,
+    timestamp: input.timestampHeader,
+    signature: input.signatureHeader,
+    payload: input.payload,
+    now,
+    windowMs: AUTOMATION_WEBHOOK_SIGNATURE_WINDOW_MS,
+  });
+  if (!verified.ok) return { ok: false, unverified: verified.reason };
 
   // The replay key is always derived from the verified signature, never from a
   // caller-supplied header alone — an unsigned event-id is not trustworthy as
   // the sole dedup key, since a byte-identical resend can carry a fresh one.
-  const signatureNonceHash = createHash('sha256').update(normalizedSignature).digest('hex');
+  const signatureNonceHash = verified.signatureDigest;
   const signatureReplayKey = `${input.automationId}:${signatureNonceHash}`;
   const signatureReservation = await reserveAutomationWebhookReplayNonce(signatureReplayKey, now);
   if (!signatureReservation.ok) return signatureReservation;
@@ -248,7 +259,7 @@ async function verifyAutomationWebhookSignature(input: {
     if (!eventIdReservation.ok) return eventIdReservation;
   }
 
-  return { ok: true };
+  return { ok: true, signatureDigest: verified.signatureDigest };
 }
 
 function getPagination(query: { page?: string; limit?: string }) {
@@ -294,10 +305,26 @@ const requireValidRunId = requireUuidParam('runId', 'Automation run not found');
  * Unrestricted callers always pass, with an empty `targetDeviceIds` (the
  * dispatch path resolves its own target set in that case, same as before).
  */
+function automationTargetInvalid(
+  c: Context,
+  result: Extract<AutomationTargetValidationResult, { ok: false }>,
+): Response {
+  return c.json({
+    error: result.error,
+    code: result.code,
+    ...(result.groupIds ? { groupIds: result.groupIds } : {}),
+    ...(result.deviceIds ? { deviceIds: result.deviceIds } : {}),
+  }, 400);
+}
+
 async function enforceAutomationSiteScope(
   c: Context,
   automation: Parameters<typeof checkAutomationTargetsWithinSiteScope>[0],
-): Promise<{ denied: Response | null; targetDeviceIds: string[] | null }> {
+): Promise<{
+  denied: Response | null;
+  targetDeviceIds: string[] | null;
+  targetDiagnostics?: AutomationTargetDiagnostics;
+}> {
   const perms = c.get('permissions') as UserPermissions | undefined;
   const result = await checkAutomationTargetsWithinSiteScope(automation, perms);
   if (!result.ok) {
@@ -317,25 +344,46 @@ async function enforceAutomationSiteScope(
   // its own resolution, exactly as before the field-provenance/TOCTOU fix) from "site-restricted
   // caller whose resolved target legitimately came back empty" (`[]`, which
   // must be bound as-is, not treated as "resolve your own").
-  return { denied: null, targetDeviceIds: result.restricted ? result.targetDeviceIds : null };
+  return {
+    denied: null,
+    targetDeviceIds: result.restricted ? result.targetDeviceIds : null,
+    // #8598 — travels with the bound set so a broken group target still fails
+    // the run visibly instead of running as an empty bound set.
+    ...(result.restricted && result.targetDiagnostics ? { targetDiagnostics: result.targetDiagnostics } : {}),
+  };
 }
 
-// Dual-ownership (#2133): an automation is org-owned (orgId set) or
-// partner-wide (orgId NULL, partnerId set).
 
-// Access to a LOADED automation row: org-owned keeps the org check; partner-
-// wide rows are visible to system scope and the owning partner's own tokens.
-// Org tokens never see partner-wide automations (RLS is stricter than the app
-// layer — org contexts never pass breeze_has_partner_access).
-function canAccessAutomation(
-  auth: AuthContext,
-  automation: { orgId: string | null; partnerId: string | null },
-): boolean {
-  if (automation.orgId !== null) {
-    return auth.canAccessOrg(automation.orgId);
+/**
+ * Tool Catalog W06 (#5221, Decision 9): a switched Job is frozen. Its flow is
+ * the one engine for it now; PUT/PATCH/DELETE/trigger/run answer
+ * `409 automation_converted { flowId }`. DELETE is refused too: an in-flight
+ * legacy run re-reads its source row on resume. Only a switch sets
+ * `converted_to_flow_id` and a revert clears it, so a shadow or reverted row
+ * is never frozen (editing a shadow row resets the shadow instead).
+ */
+function convertedAutomationResponse(
+  c: Context,
+  automation: { convertedToFlowId: string | null },
+): Response | null {
+  if (!automation.convertedToFlowId) return null;
+  return c.json({ error: 'automation_converted', flowId: automation.convertedToFlowId }, 409);
+}
+
+/** Rolls back a write whose row changed (switched or deleted) since the route read it. */
+class AutomationChangedSinceRead extends Error {}
+
+/** Rolls back a write the route refuses once it holds the row lock; carries the refusal. */
+class AutomationSaveRefused extends Error {
+  constructor(readonly response: Response) {
+    super('automation save refused');
   }
-  if (auth.scope === 'system') return true;
-  return auth.scope === 'partner' && !!auth.partnerId && automation.partnerId === auth.partnerId;
+}
+
+/** A write matched no row: the Job was switched (409, frozen) or deleted (404) since it was read. */
+async function convertedSinceReadResponse(c: Context, automationId: string, auth: AuthContext): Promise<Response> {
+  const current = await getAutomationWithOrgCheck(automationId, auth);
+  return (current && convertedAutomationResponse(c, current)) || c.json({ error: 'Automation not found' }, 404);
 }
 
 async function getAutomationWithOrgCheck(automationId: string, auth: AuthContext) {
@@ -446,23 +494,6 @@ function shapeRestrictedAutomationForResponse(automation: typeof automations.$in
   return safe;
 }
 
-function toRunStatus(status: (typeof automationRuns.$inferSelect)['status']) {
-  if (status === 'completed') return 'success';
-  return status;
-}
-
-function serializeRunLogs(logs: unknown): string[] {
-  if (!Array.isArray(logs)) return [];
-  return logs
-    .map((entry) => {
-      if (!isPlainRecord(entry)) return null;
-      const level = asString(entry.level) ?? 'info';
-      const message = asString(entry.message) ?? '';
-      if (!message) return null;
-      return `[${level}] ${message}`;
-    })
-    .filter((line): line is string => Boolean(line));
-}
 
 // This response is re-fetched by the run-history panel on every progress tick
 // (4s while a run is live), and `script_executions.stdout` accepts up to 5MB per
@@ -730,6 +761,38 @@ function elevatedActionRefused(c: Context) {
   }, 400);
 }
 
+// An automation's install runs under its creator: the software deployment it
+// creates carries the creator as requester, re-checked for devices:execute
+// when each install is claimed. Saving an automation whose kept actions
+// include deploy_software therefore needs the saving user's own
+// devices:execute and MFA, judged on what the save keeps: a rename, new
+// targets or turning it on count, a save that removes the install action
+// needs nothing, and so does a save that only turns it off. The rule is
+// shared with the AI/MCP manage_automations tool
+// (assertAutomationSoftwareDeployAuthority).
+//
+// Script and command actions run under the creator too, and an edit keeps the
+// creator, so the same save is judged for them on the same terms: the saving
+// user's own scripts:execute and access to every script named
+// (assertAutomationScriptAuthority). Named scripts are read through
+// `executor`, the save's transaction when the row is locked.
+async function softwareDeployRefusal(
+  c: Context,
+  actions: unknown,
+  turnsOffOnly = false,
+  executor: Parameters<typeof assertAutomationScriptAuthority>[0] = db,
+): Promise<Response | null> {
+  const authority = () => codeAuthorityFor(c.get('auth'), c.get('permissions') as UserPermissions | undefined);
+  try {
+    await assertAutomationSoftwareDeployAuthority(authority, { actions, turnsOffOnly });
+    await assertAutomationScriptAuthority(executor, authority, { actions, turnsOffOnly });
+    return null;
+  } catch (error) {
+    if (error instanceof ConfigPolicyCodeAuthoringError) return c.json(error.body, error.status);
+    throw error;
+  }
+}
+
 const createAutomationSchema = z.object({
   orgId: z.string().guid().optional(),
   // 'partner' creates a partner-wide ("all orgs") automation: orgId NULL,
@@ -766,7 +829,7 @@ const updateAutomationSchema = z.object({
 const listRunsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  status: z.enum(['running', 'completed', 'failed', 'partial']).optional(),
+  status: z.enum(['running', 'completed', 'failed', 'partial', 'skipped']).optional(),
 });
 
 automationRoutes.use('*', authMiddleware);
@@ -774,6 +837,21 @@ automationRoutes.use('*', authMiddleware);
 // ============================================
 // Read-only routes
 // ============================================
+
+// Standalone (class S) Jobs not yet switched to a flow. SQL mirror of
+// classifyAutomation() === 'S' && !convertedToFlowId in
+// services/flows/conversion/classify.ts. The policy-workflow test is NULL-safe
+// (IS NOT TRUE) so a trigger with no `filter` key still counts.
+const standaloneNotMovedCondition = and(
+  isNull(automations.retiredAt),
+  isNull(automations.convertedToFlowId),
+  isNull(automations.managedByMonitorId),
+  isNull(automations.managedByAgentId),
+  sql`(jsonb_typeof(${automations.trigger}->'filter') = 'object' AND jsonb_exists(${automations.trigger}->'filter', '_policyWorkflow')) IS NOT TRUE`,
+);
+
+/** The list's `jobCounts.notMoved` column; exported for the real-DB test (flowDraftRoutes.integration.test.ts). */
+export const notMovedCountColumn = sql<number>`count(*) filter (where ${standaloneNotMovedCondition})`;
 
 automationRoutes.get(
   '/',
@@ -786,7 +864,11 @@ automationRoutes.get(
     const query = c.req.valid('query');
     const { page, limit, offset } = getPagination(query);
 
-    const conditions: SQL<unknown>[] = [isNull(automations.retiredAt)];
+    // Retired rows stay out of the list (W05c1), except a Job switched to a
+    // flow (#5221): it is listed read-only with its conversion so the Jobs page
+    // can link to the flow and offer Revert. `converted_to_flow_id` is set only
+    // by a switch and cleared by a revert (its CHECK pins the retired reason).
+    const conditions: SQL<unknown>[] = [or(isNull(automations.retiredAt), isNotNull(automations.convertedToFlowId))!];
 
     if (auth.scope === 'organization') {
       if (!auth.orgId) {
@@ -816,6 +898,7 @@ automationRoutes.get(
           return c.json({
             data: [],
             pagination: { page, limit, total: 0 },
+            jobCounts: { notMoved: 0 },
           });
         }
         const orgCondition = orgIds.length > 0 ? inArray(automations.orgId, orgIds) : undefined;
@@ -836,6 +919,7 @@ automationRoutes.get(
 
     let rows: Array<typeof automations.$inferSelect>;
     let total: number;
+    let notMoved = 0;
     if (permissions?.allowedSiteIds !== undefined) {
       const scanSize = 100;
       let databaseOffset = 0;
@@ -856,6 +940,7 @@ automationRoutes.get(
         for (const automation of candidates) {
           const check = await checkAutomationTargetsWithinSiteScope(automation, permissions);
           if (!check.ok) continue;
+          if (classifyAutomation(automation) === 'S' && !automation.convertedToFlowId) notMoved += 1;
           if (total >= offset && rows.length < limit) rows.push(automation);
           total += 1;
         }
@@ -863,11 +948,16 @@ automationRoutes.get(
         if (candidates.length < scanSize) break;
       }
     } else {
+      // W01b (#12435, Decision P6): the Jobs tab count rides the same count query.
       const countResult = await db
-        .select({ count: sql<number>`count(*)` })
+        .select({
+          count: sql<number>`count(*)`,
+          notMoved: notMovedCountColumn,
+        })
         .from(automations)
         .where(whereCondition);
       total = Number(countResult[0]?.count ?? 0);
+      notMoved = Number(countResult[0]?.notMoved ?? 0);
 
       rows = await db
         .select()
@@ -878,11 +968,17 @@ automationRoutes.get(
         .offset(offset);
     }
 
+    // W06 (#5221, Decision 9): additive `conversion: { id, state, flowId } | null`.
+    const conversions = await conversionSummariesFor(rows.map((automation) => automation.id));
     return c.json({
-      data: rows.map((automation) => permissions?.allowedSiteIds === undefined
-        ? shapeAutomationForResponse(automation)
-        : shapeRestrictedAutomationForResponse(automation)),
+      data: rows.map((automation) => ({
+        ...(permissions?.allowedSiteIds === undefined
+          ? shapeAutomationForResponse(automation)
+          : shapeRestrictedAutomationForResponse(automation)),
+        conversion: conversions.get(automation.id) ?? null,
+      })),
       pagination: { page, limit, total },
+      jobCounts: { notMoved },
     });
   },
 );
@@ -907,37 +1003,26 @@ automationRoutes.get(
       return c.json({ error: 'Automation run not found' }, 404);
     }
 
-    // For config policy runs (automationId is null), return a lightweight response.
-    // These runs have no automation row to org-check against, so resolve the
-    // owning org via the config policy and enforce tenant access the same way
-    // getAutomationWithOrgCheck does. 404 (not 403) on cross-tenant to avoid an
-    // existence oracle, matching the automation-backed branch below.
+    // A configuration-policy run (automationId null) answers to a caller who
+    // may read its policy (the policy's own read predicate, partner-owned
+    // policies included; RLS on automation_runs decides which runs exist for
+    // the caller). Counts are the recorded ones; devices and per-device log
+    // lines pass through the caller's device access and site scope. 404, not
+    // 403, so a run id is no existence oracle.
     if (!run.automationId) {
       if (!run.configPolicyId) {
         return c.json({ error: 'Automation run not found' }, 404);
       }
-      const [policy] = await db
-        .select({ orgId: configurationPolicies.orgId })
-        .from(configurationPolicies)
-        .where(eq(configurationPolicies.id, run.configPolicyId))
-        .limit(1);
-      // Partner-owned policies (org_id NULL, #1724) have no owning org to
-      // tenant-check against on this org-scoped path; treat as not found.
-      if (!policy || policy.orgId === null || !ensureOrgAccess(policy.orgId, auth)) {
+      const reader = { ...auth, allowedSiteIds: permissions?.allowedSiteIds };
+      const policy = await readableConfigPolicy(run.configPolicyId, reader);
+      if (!policy) {
         return c.json({ error: 'Automation run not found' }, 404);
       }
-
-      const [visibleRun] = await projectAutomationRunsToSites([run], permissions?.allowedSiteIds);
-      if (!visibleRun) return c.json({ error: 'Automation run not found' }, 404);
-
+      const [view] = await projectConfigPolicyRunsForReader([run], reader);
       return c.json({
-        ...visibleRun,
-        status: toRunStatus(visibleRun.status),
-        logs: serializeRunLogs(visibleRun.logs),
+        ...view,
         deviceResults: await fetchRunDeviceResults(run.id, auth, permissions?.allowedSiteIds),
         automation: null,
-        configPolicyId: run.configPolicyId,
-        configItemName: run.configItemName,
       });
     }
 
@@ -1017,9 +1102,8 @@ automationRoutes.post(
       return c.json({ error: 'Automation run not found' }, 404);
     }
 
-    // OD10-B: config-policy runs are out of scope. automation_runs' RLS admits
-    // that arm only through breeze_has_org_access(cp.org_id), so partner-owned
-    // policy runs are invisible today. 404 matches the GET above.
+    // A configuration-policy run has no automation row to authorize a stop
+    // against, so it is not stoppable here (404, as in the GET above).
     if (!run.automationId) {
       return c.json({ error: 'Automation run not found' }, 404);
     }
@@ -1118,6 +1202,9 @@ automationRoutes.get(
       if (!siteCheck.ok) return c.json({ error: 'Automation not found' }, 404);
     }
 
+    // W06 (#5221, Decision 9): additive `conversion: { id, state, flowId } | null`.
+    const conversion = (await conversionSummariesFor([automationId])).get(automationId) ?? null;
+
     if (permissions?.allowedSiteIds !== undefined) {
       const scan = await scanProjectedAutomationRuns({
         automationId,
@@ -1132,6 +1219,7 @@ automationRoutes.get(
       };
       return c.json({
         ...shapeAutomationForResponse(automation),
+        conversion,
         runCount: scan.total,
         lastRunAt: scan.rows[0]?.startedAt ?? null,
         recentRuns: scan.rows.map((run) => ({
@@ -1162,6 +1250,7 @@ automationRoutes.get(
 
     return c.json({
       ...shapeAutomationForResponse(automation),
+      conversion,
       recentRuns: recentRuns.map((run) => ({
         ...run,
         status: toRunStatus(run.status),
@@ -1211,7 +1300,7 @@ automationRoutes.get(
 
     const whereCondition = and(...conditions);
 
-    let rows: Array<typeof automationRuns.$inferSelect>;
+    let rows: ProjectedAutomationRun[];
     let total: number;
     if (permissions?.allowedSiteIds !== undefined) {
       const scan = await scanProjectedAutomationRuns({
@@ -1254,6 +1343,12 @@ automationRoutes.get(
 // DEPRECATED: Automations are now managed via Configuration Policies.
 // These mutation routes remain for legacy compatibility.
 // ============================================
+
+// #12310: W06 R1 (#5221, plan Decision 8) refused this route with 410
+// `automations_moved_to_flows` while Flows was on. A flow can only be drafted in
+// AI chat or moved from an existing Job, so the refusal left a tenant without
+// AI unable to create any automation. Creation stays open whatever
+// FLOWS_ENABLED says; the refusal returns with the manual flow editor (#10336).
 
 // DEPRECATED: Automations are now managed via Configuration Policies. These routes remain for legacy compatibility.
 automationRoutes.post(
@@ -1319,12 +1414,22 @@ automationRoutes.post(
       return elevatedActionRefused(c);
     }
 
+    const createDeployRefusal = await softwareDeployRefusal(c, data.actions);
+    if (createDeployRefusal) return createDeployRefusal;
+
     // ai_triage wiring is seeded per AI agent (services/aiAgents/managedAutomation.ts)
     // and resolved through automations.managed_by_agent_id. A user-authored copy would
     // be an unmanaged automation whose action has no owning agent, and — worse — would
     // carry the automation's whole configured target set into the agent gate.
     if (containsAiTriageAction(data.actions)) {
       return c.json({ error: AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE }, 400);
+    }
+
+    // #8598 — the target shape and every group/device id it names, checked
+    // against the resolved owner before anything is written.
+    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions, caller: auth });
+    if (!targetCheck.ok) {
+      return automationTargetInvalid(c, targetCheck);
     }
 
     try {
@@ -1395,7 +1500,8 @@ automationRoutes.post(
         details: { enabled: automation.enabled },
       });
 
-      return c.json(shapeAutomationForResponse(automation), 201);
+      // Same shape as the software deployment saves: present only when a target group runs on no device.
+      return c.json({ ...shapeAutomationForResponse(automation), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) }, 201);
     } catch (error) {
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
@@ -1427,6 +1533,8 @@ async function handleUpdateAutomation(c: Context) {
   if (!automation) {
     return c.json({ error: 'Automation not found' }, 404);
   }
+  const frozen = convertedAutomationResponse(c, automation);
+  if (frozen) return frozen;
 
   // #5289 — a row compiled from a monitor definition must be edited only by
   // the compiler; a side edit here would silently drift from the definition
@@ -1445,6 +1553,19 @@ async function handleUpdateAutomation(c: Context) {
   // partner — administrable only with the partner-wide capability (#2133).
   if (automation.orgId === null && !canManagePartnerWidePolicies(auth)) {
     return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+  }
+
+  // #8598 — only when the update replaces the target; ownership never changes
+  // on update, so the stored owner is the one to check against.
+  const targetCheck = data.conditions !== undefined
+    ? await validateAutomationTargetConditions({
+      owner: { orgId: automation.orgId, partnerId: automation.partnerId },
+      conditions: data.conditions,
+      caller: auth,
+    })
+    : { ok: true as const };
+  if (!targetCheck.ok) {
+    return automationTargetInvalid(c, targetCheck);
   }
 
   try {
@@ -1526,6 +1647,13 @@ async function handleUpdateAutomation(c: Context) {
       ? updates.notificationTargets as ReturnType<typeof normalizeNotificationTargets>
       : normalizeNotificationTargets(automation.notificationTargets);
 
+    // Judged on the actions this save keeps (see softwareDeployRefusal). A
+    // save whose only change is turning the automation off starts nothing.
+    const turnsOffOnly = data.enabled === false
+      && Object.entries(data).every(([key, value]) => key === 'enabled' || value === undefined);
+    const updateDeployRefusal = await softwareDeployRefusal(c, effectiveActions, turnsOffOnly);
+    if (updateDeployRefusal) return updateDeployRefusal;
+
     // Site-scope gate: re-validate the post-update target set against the
     // caller's allowlist. Covers conditions/trigger changes that would widen
     // the target set beyond a site-restricted editor's sites.
@@ -1546,18 +1674,40 @@ async function handleUpdateAutomation(c: Context) {
         effectiveActions,
         effectiveNotificationTargets,
       );
+      // `converted_to_flow_id IS NULL` is re-evaluated after any lock wait: a switch
+      // that committed after the frozen check above leaves nothing to update (#10685).
       const [row] = await tx
         .update(automations)
         .set(updates)
-        .where(eq(automations.id, automationId))
+        .where(and(eq(automations.id, automationId), isNull(automations.convertedToFlowId)))
         .returning();
       if (!row) return null;
-      await replaceAutomationResourceBindings(tx, automationId, axes, resolved);
+      // The UPDATE holds the row lock and returns the actions stored now. A save
+      // that keeps the stored actions is judged again on them when another
+      // editor changed them after this request read the row; a refusal rolls
+      // the write back.
+      let finalResolved = resolved;
+      if (data.actions === undefined) {
+        const lockedActions = normalizeAutomationActions(row.actions);
+        if (JSON.stringify(lockedActions) !== JSON.stringify(effectiveActions)) {
+          const lockedDeployRefusal = await softwareDeployRefusal(c, lockedActions, turnsOffOnly, tx);
+          if (lockedDeployRefusal) throw new AutomationSaveRefused(lockedDeployRefusal);
+          finalResolved = await resolveAutomationReferencesForOwner(
+            tx,
+            axes,
+            lockedActions,
+            effectiveNotificationTargets,
+          );
+        }
+      }
+      await replaceAutomationResourceBindings(tx, automationId, axes, finalResolved);
+      // W06 (#5221, Decision 3): a source edit restarts a shadow conversion's counters.
+      await resetShadowIfChanged(tx, { automationId, previous: automation });
       return row;
     });
 
     if (!updated) {
-      return c.json({ error: 'Automation not found' }, 404);
+      return convertedSinceReadResponse(c, automationId, auth);
     }
 
     writeRouteAudit(c, {
@@ -1569,8 +1719,9 @@ async function handleUpdateAutomation(c: Context) {
       details: { changedFields: Object.keys(data) },
     });
 
-    return c.json(shapeAutomationForResponse(updated));
+    return c.json({ ...shapeAutomationForResponse(updated), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) });
   } catch (error) {
+    if (error instanceof AutomationSaveRefused) return error.response;
     if (error instanceof AutomationValidationError) {
       return c.json({ error: error.message }, 400);
     }
@@ -1618,6 +1769,8 @@ automationRoutes.delete(
     if (!automation) {
       return c.json({ error: 'Automation not found' }, 404);
     }
+    const frozen = convertedAutomationResponse(c, automation);
+    if (frozen) return frozen;
 
     // #5289 — see the guard in handleUpdateAutomation. Unlike the agent-managed
     // case below, there is no soft-disable escape hatch for a monitor-managed
@@ -1657,13 +1810,26 @@ automationRoutes.delete(
       }, 409);
     }
 
-    await db
-      .delete(automationRuns)
-      .where(eq(automationRuns.automationId, automationId));
-
-    await db
-      .delete(automations)
-      .where(eq(automations.id, automationId));
+    // One transaction, and the row delete re-checks `converted_to_flow_id IS NULL` after
+    // any lock wait: a switch that committed after the frozen check above leaves the
+    // Job (and its run history) in place (#10685).
+    const deleted = await db.transaction(async (tx) => {
+      await tx
+        .delete(automationRuns)
+        .where(eq(automationRuns.automationId, automationId));
+      const rows = await tx
+        .delete(automations)
+        .where(and(eq(automations.id, automationId), isNull(automations.convertedToFlowId)))
+        .returning({ id: automations.id });
+      if (rows.length === 0) throw new AutomationChangedSinceRead();
+      return true;
+    }).catch((error: unknown) => {
+      if (error instanceof AutomationChangedSinceRead) return false;
+      throw error;
+    });
+    if (!deleted) {
+      return convertedSinceReadResponse(c, automationId, auth);
+    }
 
     writeRouteAudit(c, {
       orgId: automation.orgId,
@@ -1767,6 +1933,8 @@ async function admitManualAutomationRun(
   if (!automation) {
     return c.json({ error: 'Automation not found' }, 404);
   }
+  const frozen = convertedAutomationResponse(c, automation);
+  if (frozen) return frozen;
 
   // #5289 — see the guard in handleUpdateAutomation.
   if (automation.managedByMonitorId) {
@@ -1795,15 +1963,38 @@ async function admitManualAutomationRun(
   // Site-scope gate: re-validate the *current* resolved target set. Protects
   // against a target set that drifted (new devices/sites) since creation, and
   // against an automation created before the user's sites were restricted.
-  const { denied: siteScopeDenied, targetDeviceIds: siteScopedTargetDeviceIds } = await enforceAutomationSiteScope(c, automation);
+  const {
+    denied: siteScopeDenied,
+    targetDeviceIds: siteScopedTargetDeviceIds,
+    targetDiagnostics: siteScopedTargetDiagnostics,
+  } = await enforceAutomationSiteScope(c, automation);
   if (siteScopeDenied) {
     return siteScopeDenied;
   }
 
-  const { run, targetDeviceIds } = await createAutomationRunRecord({
-    automation,
-    triggeredBy,
-    details,
+  // An automation of an organization or partner that is not active is refused
+  // here, after access to it was established: 409 TENANT_INACTIVE, no run
+  // record. The refusal is a decision, not a failed statement, and it comes
+  // before any write, so catching it leaves this context healthy. Any other
+  // error (a failed read included) is rethrown.
+  let created: Awaited<ReturnType<typeof createAutomationRunRecord>>;
+  try {
+    // A partner-wide automation whose targets all belong to organizations that
+    // are not active: a partner caller's context hides those organizations, so
+    // run creation under it would see no target at all and record an empty run
+    // that then fails. The targets are worked out in system scope instead, on
+    // their own connection, as the webhook does; only a read, before any write.
+    if (automation.orgId === null) {
+      await runOutsideDbContext(() => withSystemDbAccessContext(
+        () => assertAutomationHasActiveTargetOrganization(automation),
+        'automations.trigger.targets',
+      ));
+    }
+
+    created = await createAutomationRunRecord({
+      automation,
+      triggeredBy,
+      details,
     // Reuse the target set the site-scope check above already resolved
     // instead of letting createAutomationRunRecord re-resolve independently
     // (TOCTOU — see enforceAutomationSiteScope's doc comment). `null` means
@@ -1811,8 +2002,25 @@ async function admitManualAutomationRun(
     // createAutomationRunRecord falls back to its own resolution as before;
     // an empty array is a real (possibly zero-device) resolved result and is
     // bound as-is.
-    ...(siteScopedTargetDeviceIds !== null ? { boundDeviceIds: siteScopedTargetDeviceIds } : {}),
-  });
+      ...(siteScopedTargetDeviceIds !== null ? { boundDeviceIds: siteScopedTargetDeviceIds } : {}),
+      ...(siteScopedTargetDeviceIds !== null && siteScopedTargetDiagnostics
+        ? { targetDiagnostics: siteScopedTargetDiagnostics }
+        : {}),
+    });
+  } catch (err) {
+    if (!(err instanceof AutomationTenantInactiveError)) throw err;
+    writeRouteAudit(c, {
+      orgId: automation.orgId,
+      action: 'automation.trigger',
+      resourceType: 'automation',
+      resourceId: automation.id,
+      resourceName: automation.name,
+      details: { triggeredBy, reason: err.reason },
+      result: 'denied',
+    });
+    return err.getResponse();
+  }
+  const { run, targetDeviceIds } = created;
 
   return { automation, run, targetDeviceIds };
 }
@@ -1847,11 +2055,59 @@ automationRoutes.post(
 // Webhook trigger route
 // ============================================
 
+/**
+ * The webhook route has no caller auth, so every entry of a partner-wide
+ * automation names its partner explicitly; otherwise it would be a
+ * platform-level row the partner's audit trail never shows.
+ */
+function webhookAuditPartner(automation: { orgId: string | null; partnerId: string | null }): { partnerId?: string | null } {
+  return automation.orgId ? {} : { partnerId: automation.partnerId };
+}
+
+/**
+ * The webhook's refusal for a tenant that is not active: one denied entry,
+ * and the owner refusal's answer, so the sender learns nothing about which
+ * organizations the automation targets.
+ */
+function refuseWebhookForTenant(
+  c: Context,
+  automation: { id: string; name: string; orgId: string | null; partnerId: string | null },
+  reason: string,
+): Response {
+  console.warn(`[automations] Webhook ${automation.id} refused: ${reason}`);
+  writeAuditEvent(c, {
+    orgId: automation.orgId,
+    ...webhookAuditPartner(automation),
+    action: 'automation.trigger.webhook',
+    resourceType: 'automation',
+    resourceId: automation.id,
+    resourceName: automation.name,
+    actorType: 'system',
+    details: { triggeredBy: 'webhook', reason },
+    result: 'denied',
+  });
+  return c.json({ error: 'Automation owner is not active' }, 403);
+}
+
+// Every refusal before the delivery's signature (or legacy secret) verifies
+// answers the same 401 with the same body, so a caller holding only the URL
+// learns nothing about the automation behind it: not whether it exists, is
+// enabled, is a webhook Job or has a secret. The body and the headers are the
+// ones flow ingest answers with (through `forwardLegacyWebhook`, which sets
+// Cache-Control: no-store), which this URL reaches for a Job switched to a flow.
+// The reason is logged for the operator, never the secret or the signature.
+const WEBHOOK_UNAUTHORIZED = { error: 'Unauthorized' } as const;
+
 automationWebhookRoutes.post('/:id', async (c) => {
   const automationId = c.req.param('id')!;
+  const refuse = (reason: string) => {
+    console.warn(`[automation-webhook] delivery refused before verification ${JSON.stringify({ automationId, reason })}`);
+    c.header('Cache-Control', 'no-store');
+    return c.json(WEBHOOK_UNAUTHORIZED, 401);
+  };
 
   if (!UUID_REGEX.test(automationId)) {
-    return c.json({ error: 'Automation not found' }, 404);
+    return refuse('malformed_id');
   }
 
   // #7363 — this route is unauthenticated (mounted without authMiddleware), so
@@ -1860,7 +2116,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
   // two read-only lookups: this one (the automation row, before the secret
   // check) and the owner's tenant context (after it). Every write runs as the
   // automation's owner, never as system.
-  const automation = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+  const lookup = () => runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const [row] = await db
       .select()
       .from(automations)
@@ -1868,9 +2124,26 @@ automationWebhookRoutes.post('/:id', async (c) => {
       .limit(1);
     return row ?? null;
   }, 'automations.webhook.lookup'));
+  let automation = await lookup();
 
-  if (!automation || !automation.enabled) {
-    return c.json({ error: 'Automation not found' }, 404);
+  // #5221 B6 — a Job switched to a flow keeps its URL: the delivery goes to the
+  // flow's ingest (its verification, replay protection and claims), before any
+  // legacy verification or Redis write. Only a row the switch retired can be
+  // switched (`converted_to_flow_id`, cleared again by a revert), so every
+  // other row skips this (and the module) entirely. Null ⇒ legacy continues.
+  if (automation?.convertedToFlowId) {
+    const { forwardLegacyWebhook } = await import('../services/flows/conversion/legacyWebhookForward');
+    const forwarded = await forwardLegacyWebhook(c, automationId);
+    if (forwarded) return forwarded;
+    // A revert committed since the lookup: legacy takes the delivery, with the row as it is now.
+    automation = await lookup();
+  }
+
+  if (!automation) {
+    return refuse('not_found');
+  }
+  if (!automation.enabled) {
+    return refuse('disabled');
   }
 
   // Managed rows cannot become webhooks: their event trigger is seeded and the update route rejects changes.
@@ -1878,21 +2151,21 @@ automationWebhookRoutes.post('/:id', async (c) => {
   try {
     trigger = normalizeAutomationTrigger(decryptAutomationTriggerSecret(automation.trigger));
   } catch {
-    return c.json({ error: 'Invalid automation trigger configuration' }, 400);
+    return refuse('trigger_unreadable');
   }
 
   if (trigger.type !== 'webhook') {
-    return c.json({ error: 'Automation is not configured for webhook triggering' }, 400);
+    return refuse('not_a_webhook_trigger');
   }
 
   if (!trigger.secret) {
-    return c.json({ error: 'Webhook secret is not configured for this automation' }, 403);
+    return refuse('secret_absent');
   }
 
   const rawBody = await c.req.text();
   const signatureHeader = c.req.header('x-breeze-signature');
   const timestampHeader = c.req.header('x-breeze-timestamp');
-  const eventIdHeader = c.req.header('x-breeze-event-id') ?? c.req.header('x-breeze-nonce');
+  const eventIdHeader = legacyWebhookDeliveryIdHeader((name) => c.req.header(name));
   const headerSecret = c.req.header('x-automation-secret')
     ?? c.req.header('x-webhook-secret');
 
@@ -1900,9 +2173,10 @@ automationWebhookRoutes.post('/:id', async (c) => {
   // The value would end up in every proxy/load-balancer/CDN access log on the
   // request path and remain replayable forever. There is no flag to re-enable it.
   if (c.req.query('secret')) {
-    return c.json({ error: 'Query-string webhook secrets are no longer accepted; use HMAC signing (x-breeze-signature + x-breeze-timestamp)' }, 401);
+    return refuse('query_string_secret');
   }
 
+  let signatureDigest: string | null = null;
   if (signatureHeader || timestampHeader) {
     const signatureCheck = await verifyAutomationWebhookSignature({
       automationId,
@@ -1913,18 +2187,21 @@ automationWebhookRoutes.post('/:id', async (c) => {
       eventIdHeader,
     });
     if (!signatureCheck.ok) {
+      if (signatureCheck.unverified) return refuse(signatureCheck.unverified);
+      // Verified, then refused as a replay (409) or for want of replay protection (503).
       return c.json({ error: signatureCheck.error }, signatureCheck.status);
     }
+    signatureDigest = signatureCheck.signatureDigest;
   } else {
     if (!headerSecret) {
-      return c.json({ error: 'Missing signed webhook verification' }, 401);
+      return refuse('no_verification');
     }
     // Default is HMAC-only. Operators may set AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET=true
     // as a short-term emergency rollback while migrating legacy senders to HMAC, but the
     // plain x-webhook-secret in transit is replayable forever. This flag will be removed
     // in a future release.
     if (!envFlag('AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET', false)) {
-      return c.json({ error: 'Signed webhook verification is required (HMAC: x-breeze-signature + x-breeze-timestamp)' }, 401);
+      return refuse('header_secret_disabled');
     }
     console.warn(
       `[automations] Webhook ${automationId} accepted via legacy header secret. ` +
@@ -1934,7 +2211,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
     const expected = Buffer.from(trigger.secret, 'utf8');
     const provided = Buffer.from(headerSecret, 'utf8');
     if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
-      return c.json({ error: 'Invalid webhook secret' }, 401);
+      return refuse('header_secret_mismatch');
     }
   }
 
@@ -1954,18 +2231,25 @@ automationWebhookRoutes.post('/:id', async (c) => {
   if (!ownerContext) {
     // Verified sender, but the owning org/partner is not active. Leave a trace
     // for the tenant: their integration silently stopping is otherwise invisible.
-    console.warn(`[automations] Webhook ${automationId} refused: owning tenant is not active`);
-    writeAuditEvent(c, {
-      orgId: automation.orgId,
-      action: 'automation.trigger.webhook',
-      resourceType: 'automation',
-      resourceId: automation.id,
-      resourceName: automation.name,
-      actorType: 'system',
-      details: { triggeredBy: 'webhook', reason: 'owner_inactive' },
-      result: 'denied',
-    });
-    return c.json({ error: 'Automation owner is not active' }, 403);
+    return refuseWebhookForTenant(c, automation, 'owner_inactive');
+  }
+
+  // A partner-wide automation whose targets all belong to organizations that
+  // are not active is refused the same way. Its owner context hides those
+  // organizations, so run creation under it would see no target at all; the
+  // targets are worked out here in system scope instead. A decision, thrown
+  // before any write, and caught outside this read's transaction.
+  if (!automation.orgId) {
+    const targetRefusal = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+      try {
+        await assertAutomationHasActiveTargetOrganization(automation);
+        return null;
+      } catch (err) {
+        if (err instanceof AutomationTenantInactiveError) return err.reason;
+        throw err;
+      }
+    }, 'automations.webhook.targets'));
+    if (targetRefusal) return refuseWebhookForTenant(c, automation, targetRefusal);
   }
 
   // Write phase, as the automation's owner — the context a user of that owner
@@ -1978,6 +2262,8 @@ automationWebhookRoutes.post('/:id', async (c) => {
       .from(automations)
       .where(eq(automations.id, automationId))
       .limit(1);
+    // A switch committed since the lookup: the delivery is the flow's (forwarded below).
+    if (current?.convertedToFlowId) return 'switched' as const;
     if (
       !current
       || !current.enabled
@@ -1987,19 +2273,63 @@ automationWebhookRoutes.post('/:id', async (c) => {
     ) {
       return null;
     }
-    return createAutomationRunRecord({
-      automation: current,
-      triggeredBy: 'webhook',
-      details: {
-        sourceIp: getTrustedClientIp(c, 'unknown'),
-        userAgent: c.req.header('user-agent') ?? 'unknown',
-        payload,
-      },
-    });
+    // #5221 B2 (Decision 6) — a row with a conversion in any state claims the
+    // delivery (both aliases) in the run's own transaction. The row is enabled
+    // here, so its generation is shadow or reverted and legacy is the
+    // preferred engine (a switched row is disabled and never gets this far).
+    // A row with no conversion keeps today's path: no lock, no hook.
+    const conversion = await currentConversionForAutomation(db, current.id);
+    const claimKeys = conversion ? webhookOccurrenceKeys(signatureDigest, eventIdHeader) : [];
+    try {
+      return await createAutomationRunRecord({
+        automation: current,
+        triggeredBy: 'webhook',
+        details: {
+          sourceIp: getTrustedClientIp(c, 'unknown'),
+          userAgent: c.req.header('user-agent') ?? 'unknown',
+          payload,
+        },
+        ...(conversion && claimKeys.length > 0
+          ? {
+              onCreated: async (tx, run) => {
+                const claim = await claimOccurrence(tx, {
+                  automationId: current.id,
+                  owner: { orgId: current.orgId, partnerId: current.partnerId },
+                  keys: claimKeys,
+                  engine: 'legacy',
+                  conversionId: conversion.id,
+                  legacyRunId: run.id,
+                  occurrenceAt: webhookOccurrenceInstant(timestampHeader),
+                });
+                if (!claim.ok) throw new OccurrenceClaimedError(claim.existing);
+              },
+            }
+          : {}),
+      });
+    } catch (err) {
+      if (err instanceof OccurrenceClaimedError) return 'claimed' as const;
+      // No active target organization for a partner-wide automation (the
+      // owner itself was checked above). A decision before any write, not a
+      // failed statement, so the context stays healthy.
+      if (err instanceof AutomationTenantInactiveError) return { tenantRefused: err.reason } as const;
+      throw err;
+    }
   }));
 
+  if (admitted && typeof admitted === 'object' && 'tenantRefused' in admitted) {
+    return refuseWebhookForTenant(c, automation, admitted.tenantRefused);
+  }
+
+  if (admitted === 'switched') {
+    const { forwardLegacyWebhook } = await import('../services/flows/conversion/legacyWebhookForward');
+    return (await forwardLegacyWebhook(c, automationId)) ?? c.json({ error: 'Automation not found' }, 404);
+  }
   if (!admitted) {
     return c.json({ error: 'Automation not found' }, 404);
+  }
+  if (admitted === 'claimed') {
+    // The same answer a Redis replay hit gives: this delivery was already admitted.
+    return c.json({ error: 'Duplicate webhook delivery' }, 409);
   }
   const { run, targetDeviceIds } = admitted;
 
@@ -2022,6 +2352,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
     });
     writeAuditEvent(c, {
       orgId: automation.orgId,
+      ...webhookAuditPartner(automation),
       action: 'automation.trigger.webhook',
       resourceType: 'automation',
       resourceId: automation.id,
@@ -2038,6 +2369,7 @@ automationWebhookRoutes.post('/:id', async (c) => {
   // system actor: it records a non-user actor without touching auth context.
   writeAuditEvent(c, {
     orgId: automation.orgId,
+    ...webhookAuditPartner(automation),
     action: 'automation.trigger.webhook',
     resourceType: 'automation',
     resourceId: automation.id,

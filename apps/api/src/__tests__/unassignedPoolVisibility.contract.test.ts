@@ -72,12 +72,14 @@ const EXECUTION_SITES: Record<string, string> = {
 /** About Quick Support itself, not an enumeration of orgs a person sees. */
 const QUICK_SUPPORT_SPECIFIC: Record<string, string> = {
   'services/quickSupportOrg.ts': 'the Quick Support org helpers themselves',
+  'routes/remote/supportSessions.ts': 'Quick Support routes: matches a session to the caller\'s own partner\'s Quick Support org before revealing or replacing its code (#11836); never lists orgs',
   'services/timeSuggestionService.ts': 'attributes Quick Support session time to the customer org; a parked device never has a session',
   'services/orgArchive.ts': 'protected lifecycle: already refuses both types (NON_ARCHIVABLE_ORG_TYPES)',
   'services/orgMerge.ts': 'protected lifecycle: Quick Support merge refusal; the holding org is refused separately',
   'services/vulnerabilityCorrelation.ts': 'skips ephemeral Quick Support devices during correlation; org lists come from feature resolution',
   'services/unassignedPool/assignParkedDevice.ts': 'assignment refuses both hidden types as a destination',
   'services/unassignedPool/visibility.ts': 'the visibility list itself',
+  'services/unassignedPool/protectedOrg.ts': 'protected org writes: the generic org/site surfaces refuse both Breeze-managed types, each with its own message',
 };
 
 describe('contract: the holding org is hidden wherever Quick Support is', () => {
@@ -141,18 +143,27 @@ const DEVICE_FILES = [...FILES, ...walk(join(SRC, 'jobs')).map(rel)];
 /** Ephemeral-only filters where a parked device cannot appear, or must. */
 const EPHEMERAL_ONLY: Record<string, string> = {
   'routes/agents/enrollment.ts': 'enrollment identity match for a new agent; deploy-key enrollment owns its own admission',
+  'routes/agents/enrollmentDeployKey.ts': 'deploy-key enrollment identity match: the lookup is scoped to the partner\'s holding org and site, so it selects parked rows on purpose and never a customer row',
   'routes/partnerApi/deviceStatus.ts': 'partner API reach (partnerApiAuth) never includes the holding org; same org set as /devices',
   'routes/partnerApi/devices.ts': 'partner API reach (partnerApiAuth) never includes the holding org',
   'routes/portal/assets.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/deviceReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/hardwareHealthReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/hardwareInventoryReadModel.ts': 'portal users belong to one customer org, never a holding org',
+  'services/portal/performanceReadModel.ts': 'portal users belong to one customer org, never a holding org',
+  'services/portal/softwareInventoryReadModel.ts': 'portal users belong to one customer org, never a holding org',
+  'services/portal/patchDetailReadModel.ts': 'portal users belong to one customer org, never a holding org',
+  'services/portal/vulnerabilityDetailReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/securityReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/portal/backupReadModel.ts': 'portal users belong to one customer org, never a holding org',
   'services/quickSupportOrg.ts': 'the Quick Support helpers themselves',
   'services/unassignedPool/assignParkedDeviceSteps.ts': 'identity collisions in the assignment destination, a real customer org',
   'services/abuseSignals/invariants.ts': 'abuse signals must count every device of a partner, parked devices included',
   'services/aiAgents/sweepSubjectProbe.ts': 're-probes one device already named by a sweep finding',
+  'services/wisp/serviceChecks.ts': 'reads the newest service check of the one device an already-approved Wisp restart names, org-pinned; it can only refuse a release',
+  'services/wisp/serviceVerification.ts': 'grades the service checks of the one device a released Wisp restart named, org-pinned; it never selects a target',
+  'services/wisp/wispCredit.ts': 'the same hold-window re-check as serviceVerification.ts, in SQL, for the one device each credited Wisp restart named, org-pinned; it counts credit for a promotion record and never selects a target',
+  'services/wisp/serviceObservation.ts': 'reads the newest service checks of the one device an unattended Wisp restart proposal already names, org-pinned; it can only refuse, never selects a target',
   'services/aiAgents/designEvidence.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
   'services/aiAgents/narrativeContext.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
   'services/aiAgents/patchEvidence.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
@@ -164,8 +175,72 @@ const EPHEMERAL_ONLY: Record<string, string> = {
   'services/topology/originEligibility.ts': 'pinned to the calling technician\'s org and site',
 };
 
-/** Pinned: every file with an ephemeral-device filter, all buckets together. */
-const EPHEMERAL_DISCOVERED_FILES = 71;
+/**
+ * Pinned: every file with an ephemeral-device filter, all buckets together.
+ * 76 → 74 (#9611): routes/patches/compliance.ts and
+ * jobs/patchComplianceReportWorker.ts now take their device population from
+ * techFacingDeviceConditions() in services/deviceStats.ts, which stays in this
+ * scan with the ephemeral filter and notParkedDeviceCondition() side by side.
+ * 74 → 75 (#6263 W05): services/securityScanSweepTargets.ts, the IOC sweep
+ * target selector (a FANOUT_MODULES entry, parked guard beside the filter).
+ * 75 → 76 (#9635): services/softwarePolicyCoverage.ts, the org device set the
+ * Inventory Approve / Deny placement check resolves (parked guard beside it).
+ * 76 → 77 (#11065): jobs/oemUpdatesWorker.ts, the vendor update not-returned
+ * monitor (a FANOUT_MODULES entry, parked guard beside the filter).
+ * 77 → 80 (#11072): services/oemUpdates/candidates.ts, rebootSweep.ts and
+ * releaseSweep.ts, the vendor update scheduler's device selectors (each a
+ * parkedFanoutModules entry, parked guard beside the filter).
+ * 80 → 81 (#11073): services/oemUpdates/laneDelivery.ts, which classes a vendor
+ * lane delivers on a device (a parkedFanoutModules entry, parked guard beside the
+ * filter).
+ * 81 → 82 (#11074): routes/oemUpdates/fleet.ts, the Vendor updates fleet list
+ * (parked guard beside the filter), and services/oemUpdates/overdueSweep.ts,
+ * its alerts (a parkedFanoutModules entry) 82 → 83.
+ * 83 → 82 (#11562): the report generators now take their population from
+ * managedDeviceConditions() in services/managedDeviceScope.ts, so the files that
+ * hand-rolled the ephemeral filter drop out and that one helper (ephemeral filter
+ * and notParkedDeviceCondition() side by side) joins the scan.
+ * 82 → 83 (#8318 wave 2-1): services/reinstallCandidates/index.ts, the SQL
+ * half of the reinstall-target rule (notHiddenOrgType() beside the filter;
+ * hidden-org targets never qualify).
+ * 83 → 84 (#11065 observe-first): services/oemUpdates/observe.ts, the vendor
+ * canary observe sweep (notParkedDeviceCondition() beside the filter).
+ * 84 → 85 (#11677): services/aiToolsSiteScope.ts, deviceListReachConditions —
+ * query_devices' reach moved there to be shared with the Wisp standing state
+ * (notParkedDeviceCondition() beside the filter; a FANOUT module).
+ * 85 → 86 (#12369 W03a): services/learnedNetworks/eligibility.ts, guarded
+ * discovery agent eligibility (notParkedDeviceCondition() beside the filter in
+ * each of its three queries; a parkedFanoutModules entry).
+ * 86 → 87 (#8318 wave D-1): routes/agents/enrollmentDeployKey.ts, the
+ * deploy-key enrollment's hostname-collision lookup, scoped to the holding
+ * org itself (EPHEMERAL_ONLY).
+ * 87 → 89 (#12956 W02): services/wisp/serviceChecks.ts and
+ * services/wisp/serviceVerification.ts, the Wisp restart's release check and
+ * its verification, each over the one device the intent already names
+ * (EPHEMERAL_ONLY).
+ * 89 → 90 (#12956 W03a): services/wisp/wispCredit.ts, the same hold-window
+ * re-check in SQL for the devices credited restarts already named
+ * (EPHEMERAL_ONLY).
+ * 90 → 91 (#12956 W03b): services/wisp/serviceObservation.ts, the unattended
+ * restart's "recently observed down" read over the one device the proposal
+ * already names (EPHEMERAL_ONLY).
+ * 91 → 92 (#13090): services/monitors/diskRunway/orgSweep.ts, the nightly disk
+ * runway alert sweep's candidate devices (notParkedDeviceCondition() beside the
+ * filter; a parkedFanoutModules entry).
+ * 92 → 93 (#13090 W06): services/storageRunway.ts, the Analytics storage runway
+ * and query_analytics disk answers (notHoldingOrgCondition() beside the filter,
+ * over the organizations join every statement carries).
+ * 93 → 92: the alert sweep (jobs/alertWorker.ts) and the disk runway sweep
+ * (services/monitors/diskRunway/orgSweep.ts) take their ephemeral filter from
+ * services/alertSweepEligibility.ts (alertEligibleDeviceCondition, beside
+ * notParkedDeviceCondition()), which carries it now; two files left, one came in.
+ * 92 → 93: services/deviceIdentityCollisionAlert.ts, the hostname check a
+ * heartbeat rename runs (notParkedDeviceCondition() beside the filter).
+ * 93 → 94 (#13852 W1a): services/deviceListQuery/scope.ts, the device list
+ * scope of POST /devices/query (notParkedDeviceCondition() beside the filter;
+ * a parkedFanoutModules entry).
+ */
+const EPHEMERAL_DISCOVERED_FILES = 94;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Chargement...",
     "loadingBackupOverview": "Chargement de la sauvegarde générale...",
-    "alpha": "Alpha",
     "tryAgain": "Réessayer",
     "activeInstantBoots": "Démarrages instantanés actifs",
     "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours."
@@ -41,6 +40,10 @@
     "stalledTooltip": "Aucune donnée reçue depuis {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} fichiers",
     "speedValue": "{{value}}/s",
+    "etaValue": "encore environ {{value}}",
+    "writerWaitLabel": "En attente de la libération de l’exécution interrompue",
+    "writerWaitRemaining": "démarre dans environ {{value}}",
+    "writerWaitExplain": "Une exécution précédente de cette sauvegarde a été interrompue. La suivante attend que la première ne puisse plus écrire dans le même instantané, afin que les données ne se mélangent jamais. Rien n’est défectueux; la sauvegarde démarre d’elle-même.",
     "created": "Création",
     "updated": "Mise à jour",
     "files": "Dossiers",
@@ -48,7 +51,7 @@
     "policyId": "Politique ID",
     "featureLinkId": "Lien de fonctionnalité ID",
     "errorLog": "Journal d’erreurs",
-    "savings": "{{protected}} protégés — {{uploaded}} téléversés",
+    "warningLabel": "Avertissement",
     "errorCount_one": "{{count}} erreur",
     "errorCount_other": "{{count}} erreurs",
     "failedCount_one": "{{count}} en échec",
@@ -139,6 +142,7 @@
     "verificationActions": "Actions de vérification",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Effectuez des vérifications pour valider l’intégrité et la récupérabilité de la sauvegarde.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "L’appareil est hors ligne. La vérification nécessite un agent connecté.",
+    "verificationStartsOnlyWhenOnline": "La vérification ne démarre que lorsque l'état de l'appareil est En ligne. Réessayez à ce moment-là.",
     "integrityCheck": "Contrôle d’intégrité",
     "testRestore": "Restauration par test",
     "refresh": "Actualiser",
@@ -157,6 +161,8 @@
     "noBackupConfigured": "Aucune sauvegarde configurée",
     "assignABackupPolicyToProtectThisDevice": "Attribuez une politique de sauvegarde pour protéger cet appareil.",
     "lastBackup": "Dernière sauvegarde",
+    "lastBackupEnded": "terminée {{time}}",
+    "lastBackupNoneFinished": "Aucune sauvegarde terminée pour l'instant",
     "policyAssigned": "Politique attribuée",
     "awaitingFirstBackupRun": "En attente de la première sauvegarde",
     "lastSuccess": "Dernier succès :",
@@ -165,7 +171,10 @@
     "starting": "Démarrage...",
     "backupStartedForThisDevice": "Sauvegarde démarrée pour cet appareil.",
     "aBackupIsAlreadyRunningForThisDevice": "Une sauvegarde est déjà en cours pour cet appareil.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Une sauvegarde est déjà en file d'attente ou en cours pour cet appareil.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "L'appareil est hors ligne. Les sauvegardes nécessitent un agent connecté.",
+    "backupsStartOnlyWhenOnline": "Les sauvegardes ne démarrent que lorsque l'état de l'appareil est En ligne. Réessayez à ce moment-là.",
+    "fullLog": "Journal complet",
     "refresh": "Actualiser",
     "jobHistory": "Historique professionnel",
     "type": "Type",
@@ -179,7 +188,9 @@
     "oneOrMoreVssWritersAreNotStable": "Un ou plusieurs rédacteurs VSS ne sont pas stables. Consultez les derniers écrits des auteurs avant la prochaine édition.",
     "vssUnprotectedVolumes": "Lu à partir du volume actif, et non d’une copie fantôme VSS : {{volumes}}. Les fichiers en cours d’utilisation sur ces volumes peuvent avoir été ignorés ou capturés dans un état incohérent.",
     "lastBackupFailed": "Échec de la dernière sauvegarde",
+    "lastBackupFailedWithCategory": "Échec de la dernière sauvegarde : {{category}}",
     "lastBackupCompletedWithWarnings": "Dernière sauvegarde terminée avec des avertissements",
+    "warningLabel": "Avertissement",
     "lastBackupCompletedWithErrors": "Dernière sauvegarde terminée avec des erreurs",
     "writer": "Écrivain",
     "state": "État",
@@ -204,8 +215,6 @@
     "reason": "Raison :",
     "protectionControls": "Contrôles de protection",
     "theseActionsApplyOnlyToTheSelectedRestore": "Ces actions ne s’appliquent qu’au point de restauration sélectionné. La protection des applications est assurée par le nettoyage de la rétention Breeze. La libération de la protection peut rendre un instantané expiré éligible à suppression immédiatement.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Le nettoyage de la rétention est actuellement bloqué par",
-    "forThisRestorePoint": "pour ce point de restauration.",
     "reason2": "Raison",
     "reasonForApplyingOrReleasingProtection": "Raison de la demande ou de la levée de la protection",
     "immutableForDays": "Immuable pendant (jours)",
@@ -219,10 +228,35 @@
     "created2": "Création",
     "expires2": "Expiration",
     "protection2": "Protection",
+    "integrity": "Intégrité",
     "hold": "Tiens",
     "standard": "Standard",
     "restorePointCount_one": "{{count}} point de restauration",
-    "restorePointCount_other": "{{count}} points de restauration"
+    "restorePointCount_other": "{{count}} points de restauration",
+    "activePhase": {
+      "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
+      "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
+      "waiting_for_previous_run": "En attente de la libération d’une exécution interrompue",
+      "checking": "Vérification des données déjà téléversées",
+      "resuming": "Reprise d’une sauvegarde interrompue",
+      "scanning": "Analyse des fichiers",
+      "backing_up": "Sauvegarde en cours"
+    },
+    "activeJobs": {
+      "title": "Sauvegarde en cours d’exécution",
+      "processedOfTotal": "{{done}} sur {{total}} traités",
+      "processed": "{{done}} traités",
+      "checked": "{{done}} vérifiés",
+      "checkedWithFiles_one": "{{done}} vérifiés · {{files}} fichier",
+      "checkedWithFiles_other": "{{done}} vérifiés · {{files}} fichiers",
+      "lastHeard": "Dernier signal de l'appareil : {{relative}}",
+      "mode": {
+        "file": "Sauvegarde de fichiers",
+        "system_image": "Sauvegarde d’image système",
+        "mssql": "Sauvegarde SQL Server",
+        "hyperv": "Sauvegarde Hyper-V"
+      }
+    }
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Chargement de l’état du coffre...",
@@ -245,28 +279,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Chargement des clés de chiffrement...",
     "encryptionKeys": "Clés de chiffrement",
-    "createKey": "Créer une clé",
-    "keyName": "Nom clé",
-    "eGProductionBackupKey": "par exemple : Clé de sauvegarde de production",
-    "keyType": "Type de clé",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Créer",
-    "cancel": "Annuler",
-    "keyCreatedSuccessfully": "Clé créée avec succès",
-    "saveThisKeyHashSecurelyItWillNot": "enregistrez ce hachage de clé de manière sécurisée. Il ne sera plus diffusé.",
     "noEncryptionKeysConfigured": "Aucune clé de chiffrement configurée.",
     "name": "Nom",
     "type": "Type",
     "status": "Statut",
     "created": "Création",
     "expires": "Expiration",
-    "actions": "Actions",
-    "rotate": "Effectuer une rotation",
-    "deactivate": "Désactiver",
-    "rotateEncryptionKey": "Effectuer une rotation de la clé de chiffrement",
-    "thisWillGenerateANewKeyAndMark": "Cela générera une nouvelle clé et marquera la clé actuelle comme tournée. Les sauvegardes existantes chiffrées avec l’ancienne clé resteront accessibles.",
-    "confirmRotate": "Confirmer la rotation"
+    "unavailableNotice": "Les clés de chiffrement côté client ne sont pas encore offertes. Les clés listées ici ne servent à chiffrer aucune sauvegarde.",
+    "providerEncryptionNote": "Aujourd'hui, les sauvegardes sont chiffrées au repos par le fournisseur de stockage, lorsque la destination le prend en charge (chiffrement côté serveur d'Amazon S3).",
+    "statusActive": "Active",
+    "statusInactive": "Inactive"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Chargement des Hyper-V VMs...",
@@ -277,6 +299,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Un hôte protégé Hyper-V existe, mais la découverte exige que l’hôte soit en ligne.",
     "hyperVBackup": "Hyper-V Soutien",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gérer les VM, les points de contrôle, la restauration en tant que VM et les opérations de démarrage instantané.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gérez les VM, les points de contrôle et les opérations de restauration en tant que VM.",
     "discoverHyperVHost": "Découvrez Hyper-V hôte",
     "selectProtectedHost": "Sélectionner l’hôte protégé",
     "noProtectedHyperVHosts": "Pas d’hôtes protégés Hyper-V",
@@ -376,7 +399,7 @@
     "selective": "Sélectif",
     "expiresInHours": "Expire dans quelques heures",
     "optionalTargetConfigJson": "Configuration optionnelle de la cible JSON",
-    "targetpathsNotesOptional": "{\"targetPaths » :[...],\"notes » :\"optionnels\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"facultatif\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Stocké sur le jeton pour l’agent de récupération. Laissez le vide si vous n’avez pas besoin de dérogations.",
     "createToken": "Créer un jeton",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Le jeton en clair n’est retourné qu’une seule fois, donc copiez la commande immédiatement après la création.",
@@ -467,6 +490,8 @@
     "failedToLoadToken": "Impossible de charger le jeton",
     "failedToRefreshToken": "Impossible de rafraîchir le jeton",
     "failedToPreviewBootstrap": "Impossible de prévisualiser le bootstrap",
+    "previewUnavailableSessionActive": "L'aperçu n'est pas disponible : ce jeton a déjà une session de récupération. Un aperçu se connecte avec le jeton et ne peut pas lire une session détenue par l'assistant de récupération. Utilisez Actualiser pour suivre la restauration.",
+    "previewUnavailableNeedsRecoveryHelper": "L'aperçu n'est pas disponible : cet instantané fait référence à des fichiers stockés avec des instantanés antérieurs, que seul l'assistant de récupération peut lire. Exécutez la commande de récupération sur l'ordinateur cible.",
     "failedToRevokeToken": "Impossible de révoquer le jeton",
     "failedToCopyToClipboard": "Impossible de copier dans le presse-papiers.",
     "failedToCreateRecoveryBundle": "Impossible de créer un kit de récupération",
@@ -487,6 +512,22 @@
     "selectASnapshot": "Sélectionnez un instantané",
     "chooseTheRecoveryPointYouWantToRestore": "Choisissez le point de récupération à restaurer.",
     "noSnapshotsAvailable": "Aucune capture d’écran disponible.",
+    "device": "Appareil",
+    "selectADevice": "Sélectionnez un appareil",
+    "chooseTheDeviceToRestore": "Choisissez l’appareil dont vous voulez restaurer la sauvegarde.",
+    "deviceOption_one": "{{device}} ({{count}} instantané)",
+    "deviceOption_other": "{{device}} ({{count}} instantanés)",
+    "unknownDevice": "Appareil inconnu",
+    "reviewDevice": "Appareil : {{device}}",
+    "snapshotNeedsSecondFactor": "Second facteur requis",
+    "secondFactorNote": "Ce point de restauration n’est pas vérifié. Le démarrage de la restauration vous demandera de confirmer avec votre second facteur.",
+    "secondFactorNoteNotEnrolled": "Ce point de restauration n’est pas vérifié et vous n’avez aucun second facteur configuré. Le démarrage de la restauration en exigera un.",
+    "secondFactorSetUp": "Configurer l’authentification à deux facteurs",
+    "commandDetails": "Détails de la commande",
+    "copyCommandId": "Copier l’ID de la commande",
+    "commandIdCopied": "ID de la commande copié",
+    "commandIdCopyFailed": "Impossible de copier l’ID de la commande",
+    "carriedSnapshotUnavailable": "L’instantané avec lequel vous avez ouvert l’assistant n’est plus disponible. Choisissez un appareil et l’un de ses instantanés.",
     "selectRestoreType": "Sélectionner le type de restauration",
     "fullRestoresEverythingSelectiveRestoresSpecificFiles": "Restaure tout en complet, la sélective restaure des fichiers spécifiques.",
     "fullRestore": "Restauration complète",
@@ -499,10 +540,14 @@
     "destination": "Destination",
     "restoreToAStagingFolderOrProvideAn": "Restaurez dans un dossier de préparation sur l’appareil ou dans un chemin de votre choix.",
     "stagingFolder": "Dossier de préparation sur l’appareil",
-    "stagingFolderHint": "Les fichiers sont placés dans le répertoire temporaire de l’appareil (breeze-restore); les originaux ne sont jamais écrasés.",
+    "stagingFolderHint": "Les fichiers sont placés dans un dossier intermédiaire du répertoire de données de l’agent Breeze; les originaux ne sont jamais écrasés.",
     "alternatePath": "Chemin alternatif",
     "alternatePathPlaceholder": "p. ex. D:\\Restored ou /var/restore",
     "alternatePathRequired": "Saisissez un chemin de destination pour continuer.",
+    "alternatePathLayoutHint": "Chaque fichier conserve son chemin d'origine complet sous ce dossier. Par exemple, C:\\Users\\a\\report.docx, restauré vers D:\\Restored, se retrouve sous D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} est la racine d'un lecteur ou d'un partage. Chaque fichier conserve son chemin complet sous la destination : si les fichiers proviennent de ce lecteur, une restauration ici écrase chaque original. Pour conserver les originaux, choisissez plutôt un nouveau dossier vide.",
+    "rootTargetConfirm": "Écraser les fichiers d'origine",
+    "reviewOverwritesOriginals": "Écrase les fichiers d'origine à leur emplacement d'origine.",
     "restoreToANewFolder": "Restaurez les fichiers dans un nouveau dossier.",
     "reviewConfirm": "Vérifiez et confirmez",
     "confirmTheRestoreSummaryBeforeStarting": "Confirmez le résumé de la restauration avant de commencer.",
@@ -522,6 +567,7 @@
     "commandTarget": "Commandement / cible",
     "command": "Commandement :",
     "targetPath": "Chemin de la cible :",
+    "restoredTo": "Fichiers écrits dans :",
     "completed": "Terminé :",
     "noRestoreHistoryYetStartARestoreTo": "Aucun historique de restauration pour l’instant. Commencez une restauration pour charger les détails des résultats en direct ici.",
     "recentRestoreHistory": "Historique récent de la restauration",
@@ -529,9 +575,18 @@
     "noRestoreHistoryYet": "Aucun historique de restauration pour l’instant.",
     "files2": "Fichiers :",
     "size": "Taille :",
-    "filesSelected_one": "{{count}} fichier sélectionné",
-    "filesSelected_other": "{{count}} fichiers sélectionnés",
-    "unknownDevice": "Appareil inconnu",
+    "filesSelected_one": "{{formatted}} fichier sélectionné",
+    "filesSelected_other": "{{formatted}} fichiers sélectionnés",
+    "folderFileCount_one": "{{formatted}} fichier",
+    "folderFileCount_other": "{{formatted}} fichiers",
+    "allFilesFromSnapshot": "Tous les fichiers de l'instantané",
+    "selectionFiles_one": "{{formatted}} fichier",
+    "selectionFiles_other": "{{formatted}} fichiers",
+    "selectionFolders_one": "{{formatted}} dossier",
+    "selectionFolders_other": "{{formatted}} dossiers",
+    "largeFolderSelectionTitle": "Sélection volumineuse",
+    "selectFolder": "Sélectionner le dossier {{name}}",
+    "confirmLargeFolderSelection": "Cette sélection couvre environ {{formatted}} fichiers et la restauration peut prendre du temps. Continuer?",
     "kindVm": "Restaurer en tant que VM",
     "kindInstantBoot": "Démarrage instantané",
     "kindSelective": "Restauration sélective",
@@ -561,7 +616,8 @@
     "sendAlertWhenSlaIsBreached": "Envoyez une alerte lorsque SLA est violé",
     "active": "Active",
     "enableSlaMonitoring": "Activez la surveillance SLA",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils."
   },
   "sLADashboard": {
     "loadingSlaData": "Chargement des données SLA...",
@@ -585,7 +641,12 @@
     "device": "Appareil",
     "eventType": "Type d’événement",
     "detected": "Détecté",
-    "resolved": "Résolu"
+    "resolved": "Résolu",
+    "notMeasured": "Non mesuré",
+    "noSlaConfiguredPrompt": "Aucun SLA configuré. Ajoutez une configuration SLA pour commencer à mesurer la conformité des sauvegardes.",
+    "noTargetedConfigsPrompt": "Aucune configuration SLA active ne cible un appareil ou un groupe : rien n'est mesuré.",
+    "unscopedConfigsWarning": "{{count}} configuration(s) SLA ne ciblent aucun appareil ni groupe. Elles ne sont pas mesurées et ne comptent pas dans la conformité. Modifiez-les pour choisir une portée.",
+    "noTargets": "Aucune cible"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Chargement des instantanés...",
@@ -612,8 +673,6 @@
     "reason": "Raison :",
     "protectionControls": "Contrôles de protection",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Ces actions s’appliquent uniquement à l’instantané sélectionné. La protection des applications est assurée par le nettoyage de la rétention Breeze. La libération de la protection peut rendre un instantané expiré éligible à suppression immédiatement.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Le nettoyage de la rétention est actuellement bloqué par",
-    "forThisSnapshot": "pour ce cliché.",
     "reason2": "Raison",
     "reasonForApplyingOrReleasingProtection": "Raison de la demande ou de la levée de la protection",
     "applicationImmutabilityDays": "Jours d’immuabilité des applications",
@@ -625,13 +684,30 @@
     "providerEnforcedImmutabilityCannotBeReleasedFromBreeze": "L’immutabilité imposée par le fournisseur ne peut pas être libérée de Breeze.",
     "fileTree": "Arbre de fichiers",
     "noFileTreeAvailable": "Aucun arbre de fichiers disponible.",
-    "fileIndexUnavailable": "Cet instantané contient des fichiers, mais son index de fichiers n’est pas disponible; ils ne peuvent donc pas être affichés ici.",
+    "fileIndexBuilding": "Préparation de la liste des fichiers de cet instantané. Cela peut prendre quelques minutes pour les sauvegardes volumineuses.",
+    "fileIndexUnavailable": "La liste des fichiers de cet instantané n’est pas disponible pour le moment. Vous pouvez tout de même restaurer l’instantané complet.",
+    "fileIndexIntegrityFailed": "Cet instantané a échoué à la vérification d’intégrité; ses fichiers ne peuvent donc pas être affichés.",
+    "fileIndexDeviceLocal": "Cet instantané est stocké sur l’appareil et Breeze ne peut pas encore y lire sa liste de fichiers.",
+    "fileIndexRetry": "Réessayer",
+    "searchPlaceholder": "Rechercher des fichiers dans cet instantané",
+    "searchEmpty": "Aucun fichier ne correspond",
+    "searchTimeout": "La recherche a pris trop de temps. Réessayez.",
+    "browseTimeout": "L'affichage de ce dossier a pris trop de temps. Réessayez.",
+    "searchLoadMore": "Charger plus",
+    "searchRestoreFile": "Restaurer ce fichier",
+    "searchMinLength": "Saisissez au moins 2 caractères",
+    "searchLoading": "Recherche en cours…",
     "path": "Chemin :",
     "useTheRestoreWorkflowToRecoverOrExport": "Utilisez le flux de restauration pour récupérer ou exporter des fichiers à partir de cet instantané.",
     "select": "Sélectionner",
+    "folderFileCount_one": "{{count}} fichier",
+    "folderFileCount_other": "{{count}} fichiers",
+    "selectFolder": "Sélectionner le dossier {{name}}",
+    "confirmLargeFolderSelection": "Cette sélection couvre environ {{count}} fichiers et la restauration peut prendre du temps. Continuer?",
     "name": "Nom",
     "size2": "Taille",
-    "modified": "Modifié"
+    "modified": "Modifié",
+    "noSnapshotsYetFilesAppearHere": "Aucun instantané pour le moment. Les fichiers apparaîtront ici une fois la première sauvegarde terminée."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Vérifiez et confirmez",
@@ -661,6 +737,7 @@
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
     "vmRestoreWizard": "Assistant de restauration VM",
     "restoreABackupAsAHyperVVirtual": "Restaurez une sauvegarde sous forme de machine virtuelle Hyper-V ou par démarrage instantané.",
+    "restoreABackupAsAHyperVVirtualMachine": "Restaurez une sauvegarde sous forme de machine virtuelle Hyper-V.",
     "selectBackupSnapshot": "Sélectionner l’instantané de sauvegarde",
     "chooseTheSnapshotToRestoreAsAVirtual": "Choisissez l’instantané à restaurer en tant que machine virtuelle.",
     "noSnapshotsAvailable": "Aucune capture d’écran disponible.",
@@ -710,7 +787,8 @@
     "rebuildErrorSnapshotNotFound": "Cet instantané n’existe plus. Actualisez la page et choisissez un autre instantané.",
     "rebuildErrorHostNotFound": "L’hôte de reconstruction sélectionné n’existe plus. Choisissez un autre hôte.",
     "enterAVmNameToContinue": "Saisissez un nom de VM pour continuer.",
-    "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration."
+    "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration.",
+    "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané."
   },
   "vaultConfigDialog": {
     "device": "Appareil",
@@ -720,7 +798,9 @@
     "vaultType": "Type de voûte",
     "retentionCount": "Nombre de rétentions",
     "numberOfSnapshotsToKeepInTheVault": "Nombre d’instantanés à conserver dans le coffre (1 à 100).",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "failedToSave": "Impossible d'enregistrer le coffre. Veuillez réessayer.",
+    "deviceConfigNotSent": "Coffre enregistré, mais sa configuration n'a pas pu être envoyée à l'appareil : {{error}}"
   },
   "vaultDashboard": {
     "loadingVaults": "Chargement des coffres...",
@@ -742,7 +822,12 @@
     "actions": "Actions",
     "sync": "Synchroniser",
     "edit": "Modifier",
-    "deactivate": "Désactiver"
+    "deactivate": "Désactiver",
+    "inactive": "Inactif",
+    "syncStarted": "Synchronisation du coffre démarrée",
+    "failedToSync": "Impossible de démarrer la synchronisation du coffre. Veuillez réessayer.",
+    "failedToDeactivate": "Impossible de désactiver le coffre. Veuillez réessayer.",
+    "deviceConfigNotSent": "Coffre enregistré, mais sa configuration n'a pas pu être envoyée à l'appareil : {{error}}"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Chargement de la récupération après sinistre...",
@@ -779,7 +864,8 @@
     "executeErrorInvalidSourceReference": "Démarrage impossible : un groupe de récupération référence une source de récupération dont l'identifiant est invalide. Modifiez le groupe et sélectionnez de nouveau sa source.",
     "executeErrorInvalidStepConfig": "Démarrage impossible : un groupe de récupération a une configuration d'étape invalide. Modifiez le groupe et corrigez ses paramètres.",
     "executeErrorResourceNotFound": "Démarrage impossible : un instantané référencé par ce plan n'existe plus. Modifiez le groupe concerné et choisissez un instantané actuel.",
-    "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes."
+    "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes.",
+    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",
@@ -965,6 +1051,14 @@
     "hypervConsistencyLabel": "Cohérence",
     "hypervConsistencyApp": "Cohérent au niveau applicatif (VSS)",
     "hypervConsistencyCrash": "Cohérent après incident",
+    "hypervMethodLabel": "Méthode de sauvegarde",
+    "hypervMethodExport": "Exportation (copie d'abord la VM en local)",
+    "hypervMethodCheckpoint": "Point de contrôle (aucune copie locale)",
+    "hypervMethodHelp": "Le point de contrôle crée un point de contrôle de production et envoie les disques de la VM depuis leur emplacement actuel. Certaines VM ne peuvent pas l'utiliser (disques directs ou partagés, Hyper-V Replica) ; ces sauvegardes échouent en indiquant la raison.",
+    "hypervMethodOffNote": "La méthode du point de contrôle est sélectionnée, mais le serveur l'a désactivée pour cette organisation. Le paramètre est conservé, et les sauvegardes Hyper-V utilisent la méthode d'exportation tant qu'elle n'est pas activée.",
+    "hypervMethodCheckFailedNote": "Impossible de vérifier si la méthode du point de contrôle est disponible. Le paramètre enregistré est conservé ; rouvrez cette page pour vérifier à nouveau.",
+    "hypervConsistencyCheckpointNote": "La méthode du point de contrôle essaie toujours d'abord un point de contrôle cohérent avec les applications.",
+    "hypervConsistencyExportHelp": "Cohérent au niveau applicatif met l'invité au repos via son service d'intégration de sauvegarde (cliché instantané de volume sous Windows, hv_vss_daemon sous Linux) et copie la VM sans sa mémoire. Si l'invité ne peut pas être mis au repos, ou si la VM est enregistrée ou en pause, la sauvegarde échoue en indiquant la raison au lieu de passer à un autre mode. Cohérent après incident enregistre une VM en cours d'exécution pendant la copie, puis la redémarre.",
     "hypervExcludeVmsLabel": "Exclure des VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Aucune VM exclue.",
@@ -993,6 +1087,8 @@
     "codeExpires": "Expire à {{time}}",
     "overdueNotice": "Aucune confirmation pour l'instant — consultez la console de récupération.",
     "fileIndexPreparing": "Préparation de l'index des fichiers pour les références entre instantanés…",
+    "snapshotsLoadFailed": "Impossible de charger les instantanés. Rechargez la page pour réessayer.",
+    "noSnapshots": "Aucun instantané restaurable en bare-metal pour l'instant. Une sauvegarde complète de la machine marquée restaurable en bare-metal est requise.",
     "statusFailed": "Échec de la récupération",
     "statusRefused": "Récupération refusée",
     "status": {
@@ -1002,7 +1098,8 @@
       "restoring": "Restauration en cours",
       "validated": "Validée",
       "rebooted": "Redémarrée",
-      "checked_in": "Confirmée"
+      "checked_in": "Confirmée",
+      "completed": "Terminé"
     }
   },
   "backupHealth": {
@@ -1013,11 +1110,14 @@
     "statusTitle": "Statut",
     "recencyTitle": "Dernière sauvegarde réussie",
     "coverage": "{{covered}} des {{total}} postes ont une sauvegarde récente",
+    "definition": "« Récente » signifie une sauvegarde réussie au cours des 48 dernières heures. L’état d’un appareil reflète sa dernière exécution : il peut avoir une sauvegarde récente et afficher tout de même Critique si cette exécution a échoué.",
     "providerOnly": "{{value}} postes connus du seul fournisseur",
     "m365Accounts": "{{value}} comptes Microsoft 365",
     "status": {
       "no_backups": "Aucune sauvegarde",
       "completed": "Terminée",
+      "overdue": "Aucune sauvegarde récente",
+      "firstBackupRunning": "Première sauvegarde en cours",
       "completed_with_errors": "Terminée avec des erreurs",
       "in_progress": "En cours",
       "unsuccessful": "Sans succès",
@@ -1027,7 +1127,8 @@
       "over_quota": "Quota dépassé",
       "no_selection": "Aucune sélection",
       "not_started": "Non démarrée",
-      "unknown": "Inconnu"
+      "unknown": "Inconnu",
+      "paused": "En pause"
     },
     "recency": {
       "never": "Jamais",
@@ -1060,7 +1161,23 @@
       "used": "Utilisé",
       "history": "28 derniers jours",
       "errors": "Erreurs",
+      "verifiedBootable": "Démarrage vérifié",
+      "lastTestRestore": "Dernier test de restauration",
       "agent": "Agent"
+    },
+    "verifiedBootable": {
+      "passed": "Réussi",
+      "failed": "Échec",
+      "never_run": "Jamais exécuté",
+      "not_applicable": "s.o."
+    },
+    "testRestore": {
+      "passed": "Réussi",
+      "failed": "Échoué",
+      "partial": "Partiel",
+      "pending": "En attente",
+      "running": "En cours",
+      "never": "Jamais"
     },
     "dataSource": {
       "files": "Fichiers et dossiers",
@@ -1069,13 +1186,19 @@
       "hyperv": "Hyper-V",
       "vmware": "VMware",
       "bare_metal": "Bare metal",
+      "image": "Image disque",
+      "m365_mail": "Messagerie Microsoft 365",
       "m365_sharepoint": "SharePoint",
       "m365_exchange": "Exchange",
       "m365_onedrive": "OneDrive",
       "m365_teams": "Teams",
+      "gws_mail": "Messagerie Google Workspace",
+      "gws_drive": "Google Drive",
+      "gws_shared_drive": "Disques partagés Google",
       "other": "Autre"
     },
     "noObservation": "Aucune observation",
+    "overdueLast": "Dernière : {{date}}",
     "openDevice": "Ouvrir l'appareil",
     "empty": "Aucun appareil ne correspond à ces filtres.",
     "loadMore": "Charger plus",
@@ -1085,13 +1208,19 @@
       "customer": "Client du fournisseur",
       "lastSuccess": "Dernière sauvegarde réussie",
       "lastSession": "Dernière session",
+      "bootCheck": "Dernier test de démarrage",
       "unlink": "Dissocier",
       "unlinkConfirm": "Dissocier cet appareil du fournisseur de l'appareil Breeze ? Il reste dans le produit de sauvegarde et peut être réassocié.",
       "unlinkedToast": "Appareil du fournisseur dissocié",
       "errorUnlink": "Impossible de dissocier l'appareil du fournisseur",
       "error": "Impossible de charger l'état de la sauvegarde externe",
       "alsoCheck": "Vérifiez aussi les connexions de sauvegarde tierces dans Intégrations."
-    }
+    },
+    "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",
+    "saas": "SaaS",
+    "saasAccounts": "{{value}} comptes SaaS",
+    "workloadBackup": "Sauvegarde de {{workload}}",
+    "sourceProvider": "Fournisseurs de sauvegarde"
   },
   "restoreResultNotices": {
     "systemStateRequiresRebuildTitle": "L'état du système est appliqué par une reconstruction bare-metal",
@@ -1112,11 +1241,13 @@
     "introProducerOnly": "Cette sauvegarde a été stockée à un emplacement où seul l'appareil d'origine peut vérifier son intégrité. La restaurer sur un autre appareil nécessite votre confirmation.",
     "twoFactor": "Confirmez avec l'authentification à deux facteurs pour continuer.",
     "confirmOnly": "Confirmez pour continuer. La restauration est consignée dans le journal d'audit.",
-    "typedIntro": "Cette sauvegarde a été créée avant l'existence des contrôles d'intégrité. Saisissez le nom de l'appareil pour confirmer. La restauration est consignée dans le journal d'audit.",
-    "typedLabel": "Saisissez {{phrase}} pour confirmer",
     "code": "Code d'authentification",
     "passkey": "On vous demandera d'utiliser votre clé d'accès.",
-    "noFactor": "Configurez l'authentification à deux facteurs dans votre profil, puis réessayez.",
+    "enrollIntro": "La confirmation de cette restauration nécessite un second facteur, et votre compte n'en a pas encore. Configurez une application d'authentification ou une clé d'accès dans votre profil, puis réessayez.",
+    "enrollIntroSmsOnly": "La confirmation de cette restauration nécessite une application d'authentification ou une clé d'accès. Votre compte n'a que des codes par message texte; ajoutez-en une dans votre profil.",
+    "enrollLink": "Configurer l'authentification à deux facteurs",
+    "enrollStillRequired": "Votre compte n'a toujours pas de second facteur. Configurez-en un, puis réessayez.",
+    "enrollStillRequiredSmsOnly": "Votre compte n'a toujours pas d'application d'authentification ni de clé d'accès.",
     "confirm": "Confirmer et restaurer",
     "cancel": "Annuler",
     "failed": "La vérification n'a pas été acceptée. Réessayez.",
@@ -1127,5 +1258,131 @@
     "checking": "Vérification en cours",
     "unverified": "Non vérifiée",
     "failed": "Échec de la vérification d'intégrité"
+  },
+  "reparseSkipNotice": {
+    "summary_one": "{{count}} point d'analyse ignoré : les jonctions et les points de montage ne sont ni suivis ni restaurés. C'est normal, ce n'est pas une erreur.",
+    "summary_other": "{{count}} points d'analyse ignorés : les jonctions et les points de montage ne sont ni suivis ni restaurés. C'est normal, ce n'est pas une erreur.",
+    "showDetails": "Afficher les chemins ignorés"
+  },
+  "failureCategory": {
+    "device_offline": {
+      "label": "Appareil hors ligne",
+      "hint": "L’appareil a perdu sa connexion à Breeze pendant la sauvegarde. Laissez-le allumé et en ligne pendant toute la fenêtre de sauvegarde."
+    },
+    "timeout": {
+      "label": "Bloquée ou délai dépassé",
+      "hint": "La sauvegarde a cessé de progresser ou a dépassé sa limite de temps. Les très grandes sauvegardes peuvent nécessiter plus d’une fenêtre. Vérifiez la charge de l’appareil et la taille de la sélection de sauvegarde."
+    },
+    "storage": {
+      "label": "Problème de stockage",
+      "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Testez la configuration du stockage et vérifiez ses identifiants et l’espace libre."
+    },
+    "staging_volume_low": {
+      "label": "Lecteur de préparation presque plein",
+      "hint": "L’hôte Hyper-V a manqué d’espace pour la copie temporaire qu’il crée de chaque VM avant le téléversement. Libérez de l’espace sur le volume indiqué dans le message, ou déplacez le dossier de préparation vers un volume disposant de plus d’espace (voir la documentation des sauvegardes Hyper-V)."
+    },
+    "agent": {
+      "label": "Problème d’agent",
+      "hint": "Le composant de sauvegarde de l’appareil s’est arrêté de façon inattendue. Mettez à jour l’agent et relancez la sauvegarde. Si le problème persiste, consultez les journaux de l’agent sur l’appareil."
+    },
+    "configuration": {
+      "label": "Problème de configuration",
+      "hint": "Il n’y avait rien de valide à sauvegarder, ou la configuration de sauvegarde a changé pendant le démarrage de la tâche. Vérifiez le profil de sauvegarde de l’appareil."
+    },
+    "source_access": {
+      "label": "Fichiers illisibles",
+      "hint": "Certains fichiers étaient verrouillés, en cours d’utilisation ou illisibles par l’agent. Vérifiez les fichiers listés ci-dessous et l’état de VSS."
+    },
+    "cancelled": {
+      "label": "Annulée",
+      "hint": "Arrêtée par un utilisateur, ou par Breeze, avant la fin."
+    },
+    "skipped": {
+      "label": "Ignorée",
+      "hint": "Une sauvegarde précédente de cette sélection était encore en cours, donc cette exécution planifiée a été ignorée. Rien n’a échoué."
+    },
+    "unknown": {
+      "label": "Autre erreur",
+      "hint": "Breeze ne reconnaît pas encore cette erreur. Le message complet est affiché ci-dessous."
+    },
+    "troubleshootingLink": "Guide de dépannage"
+  },
+  "failureCause": {
+    "storage_access_denied": {
+      "hint": "La destination de sauvegarde a refusé la requête. Vérifiez que la clé d’accès est valide et permet l’écriture, la politique du compartiment et l’état du compte de stockage, puis lancez « Tester la connexion »."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Le fournisseur de stockage a refusé la requête parce qu’un plafond ou un quota du compte a été atteint. Augmentez le plafond ou libérez de l’espace chez le fournisseur. Les plafonds quotidiens se réinitialisent automatiquement."
+    },
+    "storage_not_found": {
+      "hint": "La destination de sauvegarde indique que le compartiment ou ses objets sont introuvables. Vérifiez que le compartiment existe toujours et qu’aucune règle de cycle de vie ne supprime les données de sauvegarde."
+    },
+    "storage_clock_skew": {
+      "hint": "La destination de sauvegarde a rejeté l’heure de la requête, ce qui indique couramment une horloge très décalée. Vérifiez la date et l’heure de l’appareil."
+    },
+    "storage_operation_failed": {
+      "hint": "Breeze n’a pas pu terminer une opération de stockage avec la destination. C’est habituellement temporaire ou lié à une incompatibilité du fournisseur. Si le problème persiste, communiquez avec le soutien."
+    },
+    "storage_session_expired": {
+      "hint": "La session de téléversement a pris fin avant la fin de l’exécution. La prochaine exécution reprend là où celle-ci s’est arrêtée."
+    },
+    "helper_stopped": {
+      "hint": "Le processus de sauvegarde sur l’appareil a été arrêté en cours d’exécution, couramment parce que l’appareil est passé en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la fenêtre de sauvegarde."
+    },
+    "agent_restarted": {
+      "label": "Interrompue par un redémarrage de l’agent",
+      "hint": "L’agent a été mis à jour ou redémarré pendant cette sauvegarde, donc l’exécution s’est arrêtée. L’appareil n’a aucun problème. La prochaine exécution reprend là où celle-ci s’est arrêtée."
+    },
+    "run_cancelled_on_device": {
+      "hint": "L’exécution a été interrompue sur l’appareil, couramment par un redémarrage ou un arrêt."
+    },
+    "never_started": {
+      "hint": "L’appareil n’a jamais démarré cette exécution, habituellement parce qu’une autre sauvegarde était encore en cours ou que l’agent redémarrait."
+    },
+    "no_agent_signal": {
+      "hint": "Breeze n’a plus eu de nouvelles de l’appareil pendant l’exécution."
+    },
+    "destination": {
+      "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
+      "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
+    }
+  },
+  "fullRunReason": {
+    "no_prior_snapshot": "Première sauvegarde pour cet appareil et cette destination",
+    "base_expired": "La sauvegarde précédente avait expiré selon la rétention",
+    "storage_identity_changed": "La destination de sauvegarde a changé",
+    "backup_type_mismatch": "La sauvegarde précédente était d'un autre type",
+    "base_job_not_completed": "Aucune sauvegarde antérieure ne s'est terminée avec succès",
+    "base_retired": "La sauvegarde précédente a été supprimée par la rétention",
+    "base_retired_race": "La sauvegarde précédente a été supprimée par la rétention",
+    "base_deleted_race": "La sauvegarde précédente a été supprimée par la rétention",
+    "no_verified_base": "Aucune sauvegarde antérieure n'a réussi la vérification d'intégrité",
+    "key_root_changed": "Le dossier de destination (préfixe) a changé",
+    "base_key_root_unreadable": "L'emplacement de stockage de la sauvegarde précédente n'a pas pu être lu",
+    "invalid_destination_prefix": "Le préfixe de destination n'est pas valide",
+    "nothing_reused": "Une sauvegarde antérieure était disponible, mais aucun fichier inchangé n'a pu être réutilisé",
+    "unrecorded": "Raison non enregistrée (cette sauvegarde a eu lieu avant que Breeze ne la consigne)"
+  },
+  "jobDataSummary": {
+    "uploadedAndReused": "{{uploaded}} téléversés · {{reused}} réutilisés",
+    "processedBeforeStopped": "{{processed}} traités avant l'arrêt",
+    "full": "Complète",
+    "heading": "Ce que cette exécution a stocké",
+    "protected": "Protégés",
+    "uploadedThisRun": "Téléversés pendant cette exécution",
+    "reusedFromEarlier": "Réutilisés à partir de sauvegardes antérieures",
+    "backupType": "Type de sauvegarde",
+    "incremental": "Incrémentielle",
+    "fullWithReason": "Complète : {{reason}}",
+    "explainer": "Seuls les fichiers nouveaux ou modifiés sont téléversés. Les fichiers inchangés sont réutilisés à partir des sauvegardes antérieures de cet appareil vers la même destination.",
+    "learnMore": "Fonctionnement des sauvegardes incrémentielles",
+    "resumedAt": "Cette exécution a repris une sauvegarde interrompue le {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "Le nettoyage de rétention est bloqué par la détention juridique de cet instantané.",
+    "policyLegalHold": "Le nettoyage de rétention est bloqué par une détention juridique définie dans une politique qui s’applique à cet appareil. Libérer la détention de cet instantané seul ne la lève pas.",
+    "immutable": "Le nettoyage de rétention est bloqué par la fenêtre d’immuabilité de cet instantané.",
+    "lastRestorePoint": "La rétention conserve cet instantané après son expiration, car c’est le dernier point de restauration de cet appareil et de cette configuration.",
+    "unknown": "Le nettoyage de rétention est actuellement bloqué pour cet instantané."
   }
 }

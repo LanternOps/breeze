@@ -17,7 +17,7 @@ import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createHmac, randomUUID } from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import {
   ssoProviders,
@@ -99,6 +99,8 @@ async function seedOrgProvider(
       defaultRoleId: opts.defaultRoleId ?? null,
       defaultRoleConfiguredBy: opts.defaultRoleConfiguredBy ?? null,
       createdBy: opts.createdBy ?? null,
+      // As the create route records it; the column default stays 'shared'.
+      redirectUriMode: 'per_provider',
     })
     .returning();
   if (!row) throw new Error('failed to seed org provider');
@@ -123,6 +125,7 @@ async function seedPartnerProvider(partnerId: string) {
       userInfoUrl: `${ISSUER}/userinfo`,
       jwksUrl: `${ISSUER}/jwks`,
       autoProvision: false,
+      redirectUriMode: 'per_provider',
     })
     .returning();
   if (!row) throw new Error('failed to seed partner provider');
@@ -230,13 +233,29 @@ function idClaims(sub: string, email: string, nonce: string, emailVerified?: boo
   return claims as any;
 }
 
+/**
+ * Callback URL for a sign-in in flight: the provider's own address, which is
+ * where a provider created after per-provider addresses returns. Falls back to
+ * the shared address when no session row exists (already consumed or never
+ * created), which the callback refuses the same way either address.
+ */
+async function callbackUrl(state: string): Promise<string> {
+  const [row] = await getTestDb()
+    .select({ providerId: ssoSessions.providerId })
+    .from(ssoSessions)
+    .where(eq(ssoSessions.state, state))
+    .limit(1);
+  const query = `code=idp-auth-code&state=${state}`;
+  return row ? `/sso/callback/${row.providerId}?${query}` : `/sso/callback?${query}`;
+}
+
 function setCallbackMocks(sub: string, email: string, nonce: string, emailVerified?: boolean) {
   vi.mocked(verifyIdTokenSignature).mockResolvedValue(idClaims(sub, email, nonce, emailVerified));
   vi.mocked(getUserInfo).mockResolvedValue({ sub, email, name: 'Test User' } as any);
 }
 
 async function callback(app: Hono, state: string, cookie: string) {
-  return app.request(`/sso/callback?code=idp-auth-code&state=${state}`, { headers: { cookie } });
+  return app.request(await callbackUrl(state), { headers: { cookie } });
 }
 
 async function familyCountFor(userId: string): Promise<number> {
@@ -323,6 +342,66 @@ describe('SSO hardening — real-DB (SR2-10 … SR2-12)', () => {
     // The session was atomically claimed (deleted) up-front — not retryable.
     const rows = await getTestDb().select({ id: ssoSessions.id }).from(ssoSessions).where(eq(ssoSessions.state, state));
     expect(rows).toEqual([]);
+  });
+
+  describe('callback address per provider', () => {
+    async function seedLinkedLogin(label: string, redirectUriMode?: 'shared' | 'per_provider') {
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const role = await createRole({ scope: 'organization', orgId: org.id });
+      const user = await seedPasswordlessUser({ partnerId: partner.id, orgId: org.id, email: `${label}-${randomUUID()}@${EMAIL_DOMAIN}` });
+      await assignUserToOrganization(user.id, org.id, role.id);
+      let provider = await seedOrgProvider(org.id, { status: 'active' });
+      if (redirectUriMode) {
+        [provider] = await getTestDb().update(ssoProviders).set({ redirectUriMode }).where(eq(ssoProviders.id, provider.id)).returning() as [typeof provider];
+      }
+      const sub = `sub-${randomUUID()}`;
+      await getTestDb().insert(userSsoIdentities).values({ userId: user.id, providerId: provider.id, externalId: sub, email: user.email });
+      const session = await seedLoginSession(provider.id, provider.configVersion);
+      setCallbackMocks(sub, user.email, session.nonce, true);
+      return { user, provider, ...session };
+    }
+
+    it('a row written without a mode keeps the shared address, and the database refuses unknown modes', async () => {
+      const [column] = await getTestDb().execute<{ column_default: string | null }>(sql`
+        SELECT column_default FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'sso_providers' AND column_name = 'redirect_uri_mode'`);
+      expect(column?.column_default).toMatch(/^'shared'/);
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const provider = await seedOrgProvider(org.id);
+      await expect(
+        getTestDb().update(ssoProviders).set({ redirectUriMode: 'other' as 'shared' }).where(eq(ssoProviders.id, provider.id)),
+      ).rejects.toThrow();
+    });
+
+    it('a new provider never completes a sign-in on the shared address', async () => {
+      const { user, state, cookie } = await seedLinkedLogin('addr-new');
+      const res = await app.request(`/sso/callback?code=idp-auth-code&state=${state}`, { headers: { cookie } });
+      expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+      expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      expect(await familyCountFor(user.id)).toBe(0);
+    });
+
+    it("a sign-in returning on another provider's address is refused before the code is exchanged", async () => {
+      const first = await seedLinkedLogin('addr-a');
+      const other = await seedLinkedLogin('addr-b');
+      const res = await app.request(`/sso/callback/${other.provider.id}?code=idp-auth-code&state=${first.state}`, {
+        headers: { cookie: first.cookie },
+      });
+      expect(res.headers.get('location')).toBe('/login?error=invalid_callback');
+      expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+      expect(await familyCountFor(first.user.id)).toBe(0);
+    });
+
+    it('a provider still on the shared address completes there', async () => {
+      const { state, cookie } = await seedLinkedLogin('addr-shared', 'shared');
+      const res = await app.request(`/sso/callback?code=idp-auth-code&state=${state}`, { headers: { cookie } });
+      expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
+      expect(exchangeCodeForTokens).toHaveBeenCalledWith(expect.objectContaining({
+        redirectUri: expect.stringMatching(/\/api\/v1\/sso\/callback$/),
+      }));
+    });
   });
 
   it('#3 logout (revoked initiating family) invalidates a pending link → session_invalid, no identity', async () => {
@@ -818,7 +897,10 @@ describe('SSO hardening — real-DB (SR2-10 … SR2-12)', () => {
       expect(res.status).toBe(400);
       const body = await res.json() as { code?: string; error?: string };
       expect(body.code).toBe('oidc_discovery_failed');
-      expect(body.error).toContain('OIDC discovery failed: 404');
+      // #12853: the reason follows the issuer once, without the doubled prefix.
+      expect(body.error).toContain('OIDC discovery failed for issuer');
+      expect(body.error).toContain('": 404.');
+      expect(body.error).not.toContain('OIDC discovery failed: ');
 
       const after = await providerRow(provider.id);
       expect(after).toEqual(before);

@@ -11,10 +11,14 @@ import {
   withAuthDbAccessContext,
   type AuthContext
 } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { db } from '../db';
+import { PSA_MAPPING_CREATE_STATES } from '../db/schema/integrations';
 import { devices, organizationExternalLinks, organizations, psaConnections as psaConnectionsTable, psaTicketMappings } from '../db/schema';
 import { userRateLimit } from '../middleware/userRateLimit';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
+import { captureException } from '../services/sentry';
+import { outboundFailureMessage } from '../services/outboundFailureMessage';
 import { writeRouteAudit } from '../services/auditEvents';
 import { MAX_IMPORT_ROWS, commitOrgImport, previewOrgImport } from '../services/orgImport';
 import { writeOrgImportAudits } from '../services/orgImport/audit';
@@ -37,6 +41,9 @@ import {
 } from '../services/partnerWideAccess';
 import { createPSAProvider } from '../services/psa';
 import { psaTicketMappingOrgCondition } from '../services/psa/ticketScope';
+import { resumeTicketingConnection } from '../services/psaAlertTicketing/pause';
+import { openPsaMappingCondition } from '../services/psaAlertTicketing/states';
+import { psaAlertTicketingRoutes, psaTicketMappingActionRoutes } from './psaAlertTicketing';
 import {
   PsaConfigError,
   decryptCredentials,
@@ -47,8 +54,7 @@ import {
 } from '../services/psa/credentials';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const psaRoutes = new Hono();
 
 type PsaProvider = PsaProviderId;
@@ -105,6 +111,12 @@ const updateConnectionSchema = z.object({
 const listTicketsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional()
+});
+
+const ledgerListTicketsSchema = listTicketsSchema.extend({
+  connectionId: z.string().uuid().optional(),
+  createState: z.string().transform(value => value.split(',')).pipe(z.array(z.enum(PSA_MAPPING_CREATE_STATES)).min(1)).optional(),
+  includeCounts: z.enum(['true', 'false']).optional(),
 });
 
 function getPagination(query: { page?: string; limit?: string }) {
@@ -372,6 +384,16 @@ function mapTicketRow(row: {
   lastSyncAt: Date | null;
   updatedAt: Date;
   createdAt: Date;
+  createState?: string;
+  closeState?: string;
+  noteState?: string;
+  lastError?: string | null;
+  lastErrorClass?: string | null;
+  externalTicketNumber?: string | null;
+  source?: string;
+  attempts?: number;
+  nextAttemptAt?: Date | null;
+  createAnywayUsed?: boolean;
 }) {
   const syncedAt = row.lastSyncAt ?? row.updatedAt ?? row.createdAt;
 
@@ -381,6 +403,14 @@ function mapTicketRow(row: {
     title: row.externalTicketId ? `Ticket ${row.externalTicketId}` : `Ticket ${row.id.slice(0, 8)}`,
     status: row.status ?? undefined,
     syncedAt,
+    ...(row.createState !== undefined ? {
+      connectionId: row.connectionId, alertId: row.alertId,
+      createState: row.createState, closeState: row.closeState, noteState: row.noteState,
+      lastError: row.lastError, lastErrorClass: row.lastErrorClass,
+      externalTicketNumber: row.externalTicketNumber, externalTicketUrl: row.externalTicketUrl,
+      source: row.source, attempts: row.attempts, nextAttemptAt: row.nextAttemptAt,
+      createAnywayUsed: row.createAnywayUsed ?? false,
+    } : {}),
     raw: {
       externalTicketId: row.externalTicketId,
       externalTicketUrl: row.externalTicketUrl,
@@ -418,6 +448,7 @@ async function getConnectionById(
       credentials: psaConnectionsTable.credentials,
       settings: psaConnectionsTable.settings,
       syncSettings: psaConnectionsTable.syncSettings,
+      alertTicketing: psaConnectionsTable.alertTicketing,
       createdAt: psaConnectionsTable.createdAt,
       updatedAt: psaConnectionsTable.updatedAt,
       lastSyncAt: psaConnectionsTable.lastSyncAt
@@ -430,6 +461,10 @@ async function getConnectionById(
 }
 
 psaRoutes.use('*', authMiddleware);
+
+// Alert → PSA ticket config (#10499 W2-A): /connections/:id/alert-ticketing[/options].
+psaRoutes.route('/connections', psaAlertTicketingRoutes);
+psaRoutes.route('/', psaTicketMappingActionRoutes);
 
 psaRoutes.get(
   '/connections',
@@ -560,8 +595,11 @@ psaRoutes.post(
       if (!orgId) {
         return c.json({ error: 'orgId is required for an organization-owned connection' }, 400);
       }
-      // canAccessOrg is true for system scope: the holding org is never a target.
-      if (await isHoldingOrg(orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a target: canAccessOrg is true for the
+      // holding org under system scope, and the Quick Support org is in every
+      // partner member's accessible set.
+      const managedOrg = await managedOrgRefusal(orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
       owner = { orgId, partnerId: null };
     }
 
@@ -703,6 +741,10 @@ psaRoutes.patch(
     if (partnerWideWriteBlocked(existing, auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
+    if (existing.orgId) {
+      const managedOrg = await managedOrgRefusal(existing.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
+    }
 
     const updates: Record<string, unknown> = {
       updatedAt: new Date()
@@ -843,6 +885,29 @@ psaRoutes.delete(
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
 
+    // Lock the connection before counting its open alert-ticket mappings
+    // (#10499 W2-A). A mapping insert's FK check takes KEY SHARE on this row,
+    // so a concurrent admission waits for this transaction and then fails its
+    // FK check instead of slipping a mapping in between the count and delete.
+    await db
+      .select({ id: psaConnectionsTable.id })
+      .from(psaConnectionsTable)
+      .where(eq(psaConnectionsTable.id, connectionId))
+      .for('update');
+    const [open] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(psaTicketMappings)
+      .where(and(eq(psaTicketMappings.connectionId, connectionId), openPsaMappingCondition()));
+    const openMappings = Number(open?.count ?? 0);
+    if (openMappings > 0) {
+      return c.json({
+        error: `This connection has ${openMappings} alert ticket(s) mid-operation in the PSA. Wait for them to finish or resolve them before deleting the connection.`,
+        code: 'psa_connection_has_open_alert_tickets',
+        openMappings
+      }, 409);
+    }
+
+    // Terminal and idle mappings go with the connection.
     await db.delete(psaTicketMappings).where(eq(psaTicketMappings.connectionId, connectionId));
     await db.delete(psaConnectionsTable).where(eq(psaConnectionsTable.id, connectionId));
 
@@ -917,9 +982,10 @@ psaRoutes.post(
     try {
       result = await providerClient.testConnection();
     } catch (error) {
+      console.warn('[psa] connection test failed', { connectionId: existing.id, error });
       result = {
         success: false,
-        message: error instanceof Error ? error.message : 'Connection test failed'
+        message: error instanceof Error ? outboundFailureMessage(error) : 'Connection test failed'
       };
     }
 
@@ -961,8 +1027,24 @@ psaRoutes.post(
       });
     }
 
+    let warning: string | undefined;
+    // Org-owned and unconfigured connections have no alert ticketing to resume.
+    if (existing.orgId === null && ownerPartnerId(existing) && existing.alertTicketing != null) {
+      try {
+        await resumeTicketingConnection(existing.id, () => writeRouteAudit(c, {
+          orgId: null, action: 'psa.alert_ticketing.resume', resourceType: 'psa_connection', resourceId: existing.id,
+          details: { reason: 'successful_connection_test', ...auditOwnerFields(existing) },
+        }));
+      } catch (error) {
+        console.error('[psa] Failed to resume alert ticketing', { connectionId: existing.id, message: error instanceof Error ? error.message : String(error) });
+        captureException(error, undefined, { psa_connection_id: existing.id });
+        warning = 'Credentials verified, but alert ticketing could not be resumed. Retry the connection test.';
+      }
+    }
+
     return c.json({
       success: true,
+      ...(warning ? { warning } : {}),
       message: result.message || 'Credentials verified'
     });
   }
@@ -970,6 +1052,8 @@ psaRoutes.post(
 
 psaRoutes.post(
   '/connections/:id/sync',
+  // Announced for removal. Per route: /psa also serves live endpoints.
+  deprecatedRoute('psa-connection-sync-endpoint'),
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
   requireMfa(),
@@ -1004,8 +1088,14 @@ psaRoutes.post(
     if (partnerWideWriteBlocked(existing, auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
-
     const body = await c.req.json<{ status: string }>();
+
+    // On a Breeze-managed org a connection may still be paused (switched
+    // off), as an SSO provider may be set inactive; it may not be switched on.
+    if (existing.orgId && body.status !== 'paused') {
+      const managedOrg = await managedOrgRefusal(existing.orgId);
+      if (managedOrg) return c.json(managedOrg, 409);
+    }
 
     await db
       .update(psaConnectionsTable)
@@ -1033,7 +1123,7 @@ psaRoutes.get(
   '/tickets',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
-  zValidator('query', listTicketsSchema),
+  zValidator('query', ledgerListTicketsSchema),
   async (c) => {
     const auth = c.get('auth');
     const perms = c.get('permissions') as UserPermissions | undefined;
@@ -1060,6 +1150,9 @@ psaRoutes.get(
       )!);
     }
 
+    if (query.connectionId) conditions.push(eq(psaTicketMappings.connectionId, query.connectionId));
+    const countsWhere = conditions.length > 0 ? and(...conditions) : undefined;
+    if (query.createState) conditions.push(inArray(psaTicketMappings.createState, query.createState));
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const rowsQuery = db
@@ -1069,6 +1162,16 @@ psaRoutes.get(
         externalTicketId: psaTicketMappings.externalTicketId,
         externalTicketUrl: psaTicketMappings.externalTicketUrl,
         status: psaTicketMappings.status,
+        createState: psaTicketMappings.createState,
+        closeState: psaTicketMappings.closeState,
+        noteState: psaTicketMappings.noteState,
+        lastError: psaTicketMappings.lastError,
+        lastErrorClass: psaTicketMappings.lastErrorClass,
+        externalTicketNumber: psaTicketMappings.externalTicketNumber,
+        source: psaTicketMappings.source,
+        attempts: psaTicketMappings.attempts,
+        nextAttemptAt: psaTicketMappings.nextAttemptAt,
+        createAnywayUsed: sql<boolean>`coalesce(${psaTicketMappings.createSnapshot}->>'createAnywayUsed', 'false') = 'true'`,
         alertId: psaTicketMappings.alertId,
         deviceId: psaTicketMappings.deviceId,
         lastSyncAt: psaTicketMappings.lastSyncAt,
@@ -1090,9 +1193,19 @@ psaRoutes.get(
       ? countQuery.leftJoin(devices, eq(psaTicketMappings.deviceId, devices.id)).where(whereClause)
       : countQuery.where(whereClause));
 
+    let counts: Record<string, number> | undefined;
+    if (query.includeCounts === 'true') {
+      const grouped = db.select({ state: psaTicketMappings.createState, count: sql<number>`count(*)` }).from(psaTicketMappings);
+      const stateCounts = await (perms?.allowedSiteIds
+        ? grouped.leftJoin(devices, eq(psaTicketMappings.deviceId, devices.id)).where(countsWhere)
+        : grouped.where(countsWhere)).groupBy(psaTicketMappings.createState);
+      counts = Object.fromEntries(stateCounts.map(row => [row.state, Number(row.count)]));
+    }
+    const total = Number(countRows[0]?.count ?? 0);
     return c.json({
       data: rows.map(mapTicketRow),
-      pagination: { page, limit, total: Number(countRows[0]?.count ?? 0) }
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      ...(counts ? { counts } : {}),
     });
   }
 );

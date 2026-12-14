@@ -15,6 +15,7 @@ import {
   Activity,
   Sparkles,
   BookOpen,
+  MessageSquareReply,
   Menu,
   LifeBuoy,
   CreditCard,
@@ -35,6 +36,9 @@ import {
 } from '../../stores/auth';
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
+import { useJwtClaims } from '../../lib/authScope';
+import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useHelpStore } from '../../stores/helpStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -82,6 +86,11 @@ export default function Header() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutFailure, setLogoutFailure] = useState<{ message: string } | null>(null);
   const features = useFeaturesStore((s) => s.features);
+  // The billing portal opens for partner and system sessions only (the route
+  // refuses organization scope), so the menu offers it to those alone.
+  const jwt = useJwtClaims();
+  const offerBillingPortal = features.billing === true && jwt.status === 'resolved'
+    && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'system');
   const loadFeatures = useFeaturesStore((s) => s.load);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const themeRef = useRef<HTMLDivElement>(null);
@@ -94,16 +103,26 @@ export default function Header() {
   const logoutFlowStartedRef = useRef(false);
 
   const { user, isAuthenticated } = useAuthStore();
+  const [logoutUser, setLogoutUser] = useState<typeof user>(null);
+  const displayUser = user ?? logoutUser;
+  useEffect(() => {
+    if (logoutFailure && !user) setLogoutUser(null);
+  }, [logoutFailure, user]);
   // Resolve the avatar through fetchWithAuth so internal /api/v1/users/<id>/avatar
   // paths return a blob: URL that <img> can render. External URLs pass through.
-  const resolvedAvatarUrl = useAvatarBlobUrl(user?.avatarUrl ?? null);
+  const resolvedAvatarUrl = useAvatarBlobUrl(displayUser?.avatarUrl ?? null);
   const { isOpen: isAiOpen, toggle: toggleAi } = useAiStore();
   // #6396: POST /ai/sessions requires ai_sessions:use — don't show a button
   // that can only 403 for roles without it (UX only; the route re-checks).
   const { can } = usePermissions();
   const canUseAi = can('ai_sessions', 'use');
+  const replyOpen = useDockStore(s => s.active === 'ticketReply');
+  const carried = useTicketSessionStore(s => s.carried);
+  const claimed = useTicketSessionStore(s => s.claimed);
+  const unread = useTicketSessionStore(s => s.unread);
+  const pageTicketId = useTicketSessionStore(s => s.pageTicketId);
   const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
-  const { toggleMobileMenu } = useUiStore();
+  const { isMobileMenuOpen, toggleMobileMenu } = useUiStore();
 
   // Mark as mounted after hydration to avoid SSR/client mismatch
   useEffect(() => {
@@ -251,6 +270,7 @@ export default function Header() {
   }, [theme]);
 
   const handleSignOut = async () => {
+    if (user) setLogoutUser(user);
     setIsLoggingOut(true);
     setLogoutFailure(null);
     let bearer = logoutBearerRef.current;
@@ -346,7 +366,7 @@ export default function Header() {
   const getUserInitials = () => {
     // Guard against whitespace-only names: split() would yield empty strings
     // and indexing [0][0] would throw.
-    const parts = user?.name?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const parts = displayUser?.name?.trim().split(/\s+/).filter(Boolean) ?? [];
     if (parts.length === 0) return '?';
     if (parts.length >= 2) {
       return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
@@ -383,16 +403,20 @@ export default function Header() {
       <div className={`flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-150 sm:gap-4 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
         {/* Hamburger menu — visible only on mobile (< 768px) */}
         <button
+          type="button"
+          data-testid="mobile-menu-toggle"
           className="rounded-md p-2 hover:bg-muted transition-colors md:hidden"
           onClick={toggleMobileMenu}
           title={t('layout.header.menu')}
           aria-label={t('layout.header.openMenu')}
+          aria-expanded={Boolean(isMobileMenuOpen)}
+          aria-controls={isMobileMenuOpen ? 'mobile-nav-drawer' : undefined}
         >
-          <Menu className="h-5 w-5 text-muted-foreground" />
+          <Menu className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
         </button>
 
-        {/* Organization Switcher */}
-        <div data-tour="org-switcher">
+        {/* Organization Switcher — min-w-0 lets the org name truncate, not drop, on a phone (#9028) */}
+        <div data-tour="org-switcher" className="min-w-0">
           <OrgSwitcher />
         </div>
 
@@ -435,6 +459,32 @@ export default function Header() {
             <BookOpen className="h-5 w-5" />
             {isHelpOpen && (
               <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
+          </button>
+        )}
+
+        {mounted && isAuthenticated && carried && (
+          <button
+            type="button"
+            data-testid="ticket-reply-toggle"
+            onClick={() => {
+              if (pageTicketId && pageTicketId !== carried.ticketId) {
+                void navigateTo('/tickets/' + encodeURIComponent(carried.ticketId));
+              } else if (replyOpen) releaseDock('ticketReply');
+              else claimDock('ticketReply');
+            }}
+            className="relative rounded-md p-2 hover:bg-muted transition-colors"
+            title={t('layout.header.ticketReply')}
+            aria-label={t('layout.header.ticketReply')}
+            aria-pressed={replyOpen}
+          >
+            <MessageSquareReply className="h-5 w-5" />
+            {claimed === carried.ticketId && (
+              <span data-testid="ticket-reply-live-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-success" />
+            )}
+            {/* Both can show: a reply that arrives while live and another tool is open. */}
+            {unread > 0 && (
+              <span data-testid="ticket-reply-unread-dot" className="absolute bottom-1 right-1 h-2 w-2 rounded-full bg-primary" />
             )}
           </button>
         )}
@@ -525,16 +575,17 @@ export default function Header() {
             aria-label={t('layout.header.accountMenu')}
             aria-expanded={showUserMenu}
             aria-haspopup="true"
+            data-testid="account-menu-button"
           >
             {mounted && resolvedAvatarUrl ? (
               <img
                 src={resolvedAvatarUrl}
-                alt={user?.name ?? t('layout.header.userAvatar')}
+                alt={displayUser?.name ?? t('layout.header.userAvatar')}
                 className="h-8 w-8 rounded-full object-cover"
               />
             ) : (
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
-                {mounted && isAuthenticated ? getUserInitials() : <User className="h-4 w-4" />}
+                {mounted && (isAuthenticated || displayUser) ? getUserInitials() : <User className="h-4 w-4" />}
               </div>
             )}
             <ChevronDown className={`hidden h-4 w-4 transition-transform sm:block ${showUserMenu ? 'rotate-180' : ''}`} />
@@ -548,24 +599,24 @@ export default function Header() {
                   {resolvedAvatarUrl ? (
                     <img
                       src={resolvedAvatarUrl}
-                      alt={user?.name ?? t('layout.header.userAvatar')}
+                      alt={displayUser?.name ?? t('layout.header.userAvatar')}
                       className="h-10 w-10 rounded-full object-cover"
                     />
                   ) : (
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-medium text-primary-foreground">
-                      {isAuthenticated ? getUserInitials() : '?'}
+                      {isAuthenticated || displayUser ? getUserInitials() : '?'}
                     </div>
                   )}
                   <div className="flex-1 overflow-hidden">
                     <p className="truncate text-sm font-medium">
-                      {user?.name || t('layout.header.guest')}
+                      {displayUser?.name || t('layout.header.guest')}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {user?.email || t('layout.header.notSignedIn')}
+                      {displayUser?.email || t('layout.header.notSignedIn')}
                     </p>
                   </div>
                 </div>
-                {user?.mfaEnabled && (
+                {displayUser?.mfaEnabled && (
                   <div className="mt-2 flex items-center gap-1.5 text-xs text-emerald-600">
                     <Shield className="h-3 w-3" />
                     <span>{t('layout.header.mfaEnabled')}</span>
@@ -635,12 +686,12 @@ export default function Header() {
               </div>
 
               {/* Billing & support */}
-              {(features.billing || features.support) && (
+              {(offerBillingPortal || features.support) && (
                 <div className="border-t p-1">
                   <p className="px-3 pb-1 pt-1.5 chart-legend-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {t('layout.header.billingSupport')}
                   </p>
-                  {features.billing && (
+                  {offerBillingPortal && (
                     <button
                       type="button"
                       className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted disabled:opacity-50"
@@ -688,6 +739,7 @@ export default function Header() {
                   type="button"
                   onClick={handleSignOut}
                   disabled={isLoggingOut}
+                  data-testid="account-menu-sign-out"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <LogOut className="h-4 w-4" />

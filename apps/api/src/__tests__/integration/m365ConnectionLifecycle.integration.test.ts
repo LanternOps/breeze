@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { canonicalGrantKey, M365_PERMISSION_PROFILES } from '@breeze/shared/m365';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { m365Connections, m365ConsentSessions } from '../../db/schema';
+import { m365Connections, m365ConsentSessions, users } from '../../db/schema';
 import { consumeConsentSession } from '../../services/m365ControlPlane/consentSessionService';
 import {
   applyUpgradeFinalizationResult,
@@ -50,6 +50,7 @@ vi.mock('../../services/m365ControlPlane/runtimeConfig', () => ({
     onboardingOrgIds: '*',
   })),
   isM365CustomerGraphReadOnboardingEnabledForOrg: () => true,
+  m365CustomerGraphReadOnboardingAvailability: () => 'enabled',
 }));
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -357,13 +358,17 @@ describe('customer Graph-read upgrade consent integration', () => {
 
     // Drizzle wraps the driver error as "Failed query: …" and hangs the real
     // PostgresError off `cause`, so assert on the constraint name there rather
-    // than on the outer message.
+    // than on the outer message. Every other column is a well-formed
+    // identity-first admin_consent row, so the purpose CHECK is the only one
+    // that can fire.
     const rejection = await withSystemDbAccessContext(() => db.execute(sql`
       INSERT INTO m365_consent_sessions
-        (state_hash, phase, purpose, connection_id, org_id, profile, consent_attempt_id, user_id, expires_at)
+        (state_hash, phase, purpose, connection_id, org_id, profile, consent_attempt_id, user_id, expires_at,
+         verified_tenant_id, verified_admin_object_id, identity_verified_at)
       VALUES (
         ${'f'.repeat(64)}, 'admin_consent', 'sideways', ${conn!.id}, ${fixture.orgId},
-        'customer-graph-read', ${conn!.consentAttemptId}, ${fixture.actorId}, now() + interval '10 minutes'
+        'customer-graph-read', ${conn!.consentAttemptId}, ${fixture.actorId}, now() + interval '10 minutes',
+        ${fixture.tenantId}, '55555555-5555-4555-8555-555555555555', now()
       )
     `)).then(() => null, (error: unknown) => error);
     expect(rejection).not.toBeNull();
@@ -381,6 +386,10 @@ describe('customer Graph-read upgrade consent integration', () => {
     });
     const conn = await currentConnection(fixture.orgId);
     const manifest = M365_PERMISSION_PROFILES['customer-graph-read'];
+    // The binding re-checks the initiator's authority; this case is about the
+    // promotion, so the initiator is one who always qualifies.
+    await withSystemDbAccessContext(() => db.update(users).set({ isPlatformAdmin: true })
+      .where(eq(users.id, fixture.actorId)));
 
     const applied = await applyUpgradeFinalizationResult({
       id: conn!.id,
@@ -388,14 +397,14 @@ describe('customer Graph-read upgrade consent integration', () => {
       profile: 'customer-graph-read',
       consentAttemptId: conn!.consentAttemptId!,
       status: 'active',
-    }, { verifiedTenantId: fixture.tenantId, result: {
+    }, { verifiedTenantId: fixture.tenantId, actorId: fixture.actorId, result: {
       success: true,
       tenantId: fixture.tenantId,
       applicationId: '55555555-5555-4555-8555-555555555555',
       organizationDisplayName: 'Contoso',
       manifestVersion: manifest.version,
       verifiedAt: '2026-09-08T10:00:00.000Z',
-      grantReconciliation: 'complete',
+      grantReconciliation: 'complete', grantReconciliationMode: 'exact',
       grantsVerifiedAt: '2026-09-08T10:00:01.000Z',
       // The DB CHECK breeze_m365_observed_grants_are_canonical requires
       // (resourceApplicationId, appRoleId) order; the manifest is listed
@@ -427,7 +436,7 @@ describe('customer Graph-read upgrade consent integration', () => {
       profile: 'customer-graph-read',
       consentAttemptId: conn!.consentAttemptId!,
       status: 'active',
-    }, { verifiedTenantId: fixture.tenantId, result: { success: false, errorCode: 'organization_probe_failed' } });
+    }, { verifiedTenantId: fixture.tenantId, actorId: fixture.actorId, result: { success: false, errorCode: 'organization_probe_failed' } });
 
     expect(applied.failureCode).toBe('organization_probe_failed');
     const after = await currentConnection(fixture.orgId);

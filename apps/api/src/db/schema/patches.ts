@@ -100,7 +100,9 @@ export const patchComplianceReportStatusEnum = pgEnum('patch_compliance_report_s
   'pending',
   'running',
   'completed',
-  'failed'
+  'failed',
+  // The report file was removed by the retention job (jobs/patchReportRetention.ts).
+  'expired'
 ]);
 
 export const patchComplianceReportFormatEnum = pgEnum('patch_compliance_report_format', [
@@ -139,6 +141,13 @@ export const patches = pgTable('patches', {
   detectScript: text('detect_script'),
   metadata: jsonb('metadata'),
   cveIds: text('cve_ids').array(),
+  // The curated third-party catalog entry this row's key names, set from the
+  // key alone (routes/agents/patches.ts, the 2027-02-14-140000 migration).
+  // Only for such a row are the shared title and vendor authoritative; for any
+  // other row each device's own report wins (services/patchReportedAttributes.ts).
+  // FK patches_curated_catalog_id_fk (ON DELETE SET NULL) lives in the migration:
+  // thirdPartyCatalog.ts imports this file.
+  curatedCatalogId: uuid('curated_catalog_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -168,6 +177,13 @@ export const patchPolicies = pgTable('patch_policies', {
   categories: text('categories').array().notNull().default([]),
   excludeCategories: text('exclude_categories').array().notNull().default([]),
   categoryRules: jsonb('category_rules').notNull().default([]),
+  // Per-app block/pin rules (#8184), validated by ringAppRulesSchema.
+  // CHECK patch_policies_app_rules_array_chk (array) lives in the migration.
+  appRules: jsonb('app_rules').notNull().default([]),
+  // Windows feature-release policy (block | allow | pin), validated by
+  // ringFeatureUpdatesSchema. CHECK patch_policies_feature_updates_object_chk
+  // (object) lives in the migration. Default block = pre-control behaviour.
+  featureUpdates: jsonb('feature_updates').notNull().default({ mode: 'block' }),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
@@ -223,7 +239,42 @@ export const devicePatches = pgTable('device_patches', {
   // COALESCE(patches.severity/.category, this row's reported_* value) — see
   // services/patchSeverityOverlay.ts.
   reportedSeverity: patchSeverityEnum('reported_severity'),
+  // Where reported_severity came from, as the agent reported it (#9387):
+  // 'vendor' (the vendor's own rating, e.g. Windows Update's MSRC severity) or
+  // 'derived' (inferred agent-side from the update's classification/title
+  // because the vendor published none). NULL when the agent sent no
+  // provenance (older agents, non-Windows providers) or the severity is
+  // unknown. Always written together with reported_severity so the pair can
+  // never disagree. Constrained by device_patches_reported_severity_source_chk.
+  reportedSeveritySource: varchar('reported_severity_source', { length: 16 }),
   reportedCategory: text('reported_category'),
+  // What this device says the update is (#11073): driver, firmware, quality,
+  // feature, definition or other. Per device on purpose: it decides what Breeze
+  // patch jobs leave to a vendor lane, so it can never live on the shared row.
+  // NULL (older agents, other providers) is never left to a lane. Constrained by
+  // device_patches_reported_update_type_chk.
+  reportedUpdateType: varchar('reported_update_type', { length: 16 }),
+  // The vendor lane whose own update this is (#11073): dell, surface, hp or lenovo.
+  // A lane only delivers its vendor's updates, so NULL (an Intel driver on a Surface,
+  // say) is never left to one. Constrained by device_patches_reported_update_owner_chk.
+  reportedUpdateOwner: varchar('reported_update_owner', { length: 16 }),
+  // This device's own report of whether the update needs a restart, and of the
+  // update's description. Per device on purpose: the shared `patches` row is
+  // read by every tenant, so one device's report must not change what another
+  // tenant sees or what another tenant's patch job does. NULL = this device has
+  // not reported a value (older agents, or a row not re-reported since the
+  // column was added); readers then fall back to the shared value. See
+  // services/patchReportedAttributes.ts.
+  reportedRequiresReboot: boolean('reported_requires_reboot'),
+  reportedDescription: text('reported_description'),
+  // This device's own report of what the update is: its title, vendor,
+  // package id (the selector a per-device install sends back to this device
+  // only) and release date (the anchor of this device's deferral window).
+  // Same rule as above: never written to the shared row; NULL = not reported.
+  reportedTitle: varchar('reported_title', { length: 500 }),
+  reportedVendor: varchar('reported_vendor', { length: 255 }),
+  reportedPackageId: varchar('reported_package_id', { length: 256 }),
+  reportedReleaseDate: date('reported_release_date'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -233,7 +284,12 @@ export const devicePatches = pgTable('device_patches', {
   pendingIdx: index('idx_device_patches_pending').on(table.deviceId).where(sql`status = 'pending'`),
   orgInstalledAtIdx: index('device_patches_org_installed_at_idx')
     .on(table.orgId, table.installedAt)
-    .where(sql`${table.status} = 'installed'`)
+    .where(sql`${table.status} = 'installed'`),
+  // The newest category reported for a patch (GET /patches,
+  // catalogEffectivePatchCategorySql).
+  reportedCategoryLatestIdx: index('idx_device_patches_reported_category_latest')
+    .on(table.patchId, table.lastCheckedAt.desc().nullsLast(), table.id.desc())
+    .where(sql`reported_category IS NOT NULL`)
 }));
 
 export const patchJobs = pgTable('patch_jobs', {
@@ -299,7 +355,10 @@ export const patchJobResults = pgTable('patch_job_results', {
   // #4223: latest attempt per (device, patch) for the patch list / device
   // patches install-failure overlay (services/patchInstallFailures.ts).
   devicePatchCreatedIdx: index('idx_patch_job_results_device_patch_created')
-    .on(table.deviceId, table.patchId, table.createdAt)
+    .on(table.deviceId, table.patchId, table.createdAt),
+  // #4342 W5 retention (2027-01-23-130000, built CONCURRENTLY): the age scan
+  // over every status (jobs/historyRetention/patchAndPosture.ts).
+  createdIdx: index('patch_job_results_created_idx').on(table.createdAt)
 }));
 
 export const patchRollbacks = pgTable('patch_rollbacks', {
@@ -314,23 +373,6 @@ export const patchRollbacks = pgTable('patch_rollbacks', {
   output: text('output'),
   errorMessage: text('error_message'),
   initiatedBy: uuid('initiated_by').references(() => users.id, { onDelete: 'set null' }),
-  createdAt: timestamp('created_at').defaultNow().notNull()
-});
-
-export const patchComplianceSnapshots = pgTable('patch_compliance_snapshots', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  orgId: uuid('org_id').notNull().references(() => organizations.id),
-  ringId: uuid('ring_id').references(() => patchPolicies.id),
-  snapshotDate: date('snapshot_date').notNull(),
-  totalDevices: integer('total_devices').notNull().default(0),
-  compliantDevices: integer('compliant_devices').notNull().default(0),
-  nonCompliantDevices: integer('non_compliant_devices').notNull().default(0),
-  criticalMissing: integer('critical_missing').notNull().default(0),
-  importantMissing: integer('important_missing').notNull().default(0),
-  patchesPendingApproval: integer('patches_pending_approval').notNull().default(0),
-  patchesInstalled24h: integer('patches_installed_24h').notNull().default(0),
-  failedInstalls24h: integer('failed_installs_24h').notNull().default(0),
-  detailsByCategory: jsonb('details_by_category').notNull().default({}),
   createdAt: timestamp('created_at').defaultNow().notNull()
 });
 

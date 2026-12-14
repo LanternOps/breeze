@@ -61,13 +61,155 @@ Re-runs reuse `$AGENTSIM_STORE`; only missing indices enroll. After
 `pnpm wt-stack down && up` the stored tokens are stale: each agent gets one 401,
 re-enrolls under a fresh hostname, and carries on (`agents.reenrolled`).
 
+## Admission-control acceptance (W08)
+
+Spec W1c: under a storm, p95 heartbeat ≤ 1 s and the pool never below 80 % of
+max — measured as *usable* pool (whenever requests wait, at least 80 % of
+`DB_POOL_MAX` backends exist and none is stuck). Heartbeat latency comes from
+the simulator (client side), never from the API's own histogram.
+
+```bash
+export AGENT_ENROLL_RATE_LIMIT=5000 BREEZE_ADMISSION_MODE=enforce
+export METRICS_SCRAPE_TOKEN="$(openssl rand -hex 24)"     # lab-only, shell only
+pnpm wt-stack up
+mkdir -p load-tests/agentsim/.state
+( umask 077; load-tests/agentsim/lab-setup.sh > load-tests/agentsim/.state/lab.env )
+# run.sh and admission-watch.sh source .state/lab.env themselves (incl. AGENTSIM_STORE),
+# so every terminal sees the same env and only one enrollment key is minted.
+ulimit -n 16384   # in terminal A, before run.sh
+PROJECT="$(jq -r .project .breeze-stack.json)"
+svc() { docker ps --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | head -n1; }
+
+# terminal A — 400 agents, cold start, 25-minute window
+load-tests/agentsim/run.sh --agents 400 --ramp 20 --warmup 2m --duration 25m --start cold
+# terminal B — sampler
+load-tests/agentsim/admission-watch.sh watch
+# terminal C — the storm schedule (minutes from the window opening)
+sleep 300; docker update --cpus 0.75 "$(svc api)"     # t+5: overload (one slow core)
+sleep 180; docker restart "$(svc caddy)"              # t+8: drop every agent socket at once
+sleep 240; docker restart "$(svc api)"                # t+12: kill the API (cold start, all agents redial)
+sleep 360; docker update --cpus 0 "$(svc api)"        # t+18: lift the throttle (0 = unlimited)
+```
+
+Gates (the enforce run must pass all; the observe control run is expected to fail at least one):
+
+| Gate | How |
+|---|---|
+| heartbeat p95 ≤ 1 s | `jq '.routes[] | select(.route=="POST /agents/:id/heartbeat") | .latencyMs.p95' reports/<run>.json` |
+| heartbeats never refused or lost | same object: `.statusTotal` has no 503 and `.transportErrors == 0` |
+| usable pool, no stuck backends, gap < 180 s | `admission-watch.sh summarize reports/admission-<UTC>.csv 30` exits 0 |
+| WS pacing | `.ws.connectFailures > 0` during the storms, and the CSV `ws_tokens` column never stuck at 0 after t+20 |
+| recovery | CSV `level` back to 0, and `db_wait_s` < 0.075, within 2 min of t+18 |
+
+Run it twice: once as above, and once with `BREEZE_ADMISSION_MODE=observe` as
+the control. The observe run is expected to FAIL at least one gate. If it
+does not, the storm was too gentle to prove anything; raise `--agents` or
+lower `--cpus` and repeat both.
+
+W06 replaces the manual schedule above with `storm.sh storm-suite` (next
+section). Note that the schedule's `docker restart "$(svc api)"` is a graceful
+restart (SIGTERM plus a grace period), which W06 calls `rolling-deploy`, not
+`api-kill`.
+
+## Storm scenarios (W06)
+
+`storm.sh` runs the simulator with a committed fault schedule
+(`storms/<name>.json`) and writes one report that answers, per fault: how fast
+agent sockets came back (reconnect curve), heartbeat p95/p99 before, during and
+after, how fast the DB pool got its usable size back, and how many agent
+requests were lost for good (error budget). The simulator runs each fault at a
+fixed offset from the steady-window open, on the same clock as its
+measurements.
+
+```bash
+export AGENT_ENROLL_RATE_LIMIT=5000 BREEZE_ADMISSION_MODE=enforce
+export METRICS_SCRAPE_TOKEN="$(openssl rand -hex 24)"     # lab-only; the simulator reads it from env
+export BREEZE_WT_CADDY_PORT=18080                         # any free port; required for socket-drop / storm-suite (see below)
+pnpm wt-stack up
+mkdir -p load-tests/agentsim/.state
+( umask 077; load-tests/agentsim/lab-setup.sh > load-tests/agentsim/.state/lab.env )
+ulimit -n 16384
+
+load-tests/agentsim/storm.sh --dry-run storm-suite      # resolved docker commands and offsets
+load-tests/agentsim/storm.sh api-kill --agents 50 --ramp 10 --warmup 1m --duration 10m --start cold
+load-tests/agentsim/storm.sh storm-suite --agents 400 --ramp 20 --warmup 2m --duration 32m --start cold \
+  --gate-heartbeat-p95 1s --gate-pool-min-ratio 0.8 --gate-pool-recovery 30s --gate-max-gap 180s
+```
+
+`storm.sh` resolves this worktree's `api` and `caddy` containers from compose
+labels into `STORM_API` / `STORM_CADDY` (`STORM_CPUS` defaults to 0.5), runs
+`admission-watch.sh watch` alongside for the psql-only columns (set
+`STORM_WATCH=0` to skip it), and prints its W08 summary at the end. It exits 3
+when a gate failed. A scenario's `exec` actions may only run `docker`, expand
+only `${STORM_*}` variables (an unset or empty one is refused at load time), and
+never go through a shell.
+
+**Pin caddy's port for `socket-drop` / `storm-suite`.** `wt-stack` publishes caddy
+on a random host port, and `docker restart` re-allocates it, so after the
+restart the simulator, the scrape loop and `admission-watch.sh` would all talk
+to a dead port for the rest of the run (#8718). Set `BREEZE_WT_CADDY_PORT=<free
+port>` when running `pnpm wt-stack up` (the descriptor then carries
+`caddyPortPinned: true`). `storm.sh` exits 2 for a scenario that restarts caddy
+on an unpinned stack (`--dry-run` prints the same warning and still prints the
+plan). If a run still shows `pool.okSamples` 0 after a caddy event, `storm.sh`
+prints a one-line diagnosis pointing here; it does not change the verdict.
+
+| Scenario | Lever | Honest about |
+|---|---|---|
+| `api-kill` | `docker kill --signal KILL`, hold 5 s, `docker start` | Unannounced: no shutdown phases, in-flight requests reset. If the restart policy restarts the container first, the end action is a no-op |
+| `rolling-deploy` | `docker stop --time 30`, `docker start` | One API instance: planned downtime, the baseline curve. W5c extends it per `api-N` |
+| `socket-drop` | `docker restart` of the proxy | Server side: every socket and keep-alive cut at once, in-flight HTTP too |
+| `socket-drop-client` | internal `drop-sockets` | Client side: only the socket path |
+| `slow-loop` | `docker update --cpus $STORM_CPUS` for 5 min | CPU starvation, not a blocked loop (no lag-injection hook exists) |
+| `stall` | `docker pause` 20 s, `docker unpause` | A frozen process: the W1e acceptance lever |
+| `storm-suite` | All of the above except `socket-drop-client`, one run | Planned end 28 min after the window opens; use `--duration 32m` |
+
+`slow-loop` (3 m + 5 m hold + 3 m recovery) does not fit a 10-minute run;
+use `--duration 14m`. The simulator refuses a scenario that does not fit.
+
+### Report sections
+
+All additive on `breeze.agentsim.report/v1`, omitted in plain runs. Every time
+point is seconds from run start; latency is milliseconds.
+
+| Section | What it holds |
+|---|---|
+| `timeline.buckets[]` | One per second: live sockets (`wsLive`, sockets whose read loop is running), connects, connect failures, logical heartbeats and losses, 503/429/transport attempts, longest heartbeat gap |
+| `pool.samples[]` | `/metrics/scrape` every 5 s: permits, effective permits, in use, waiting, abandoned, wedged, loop lag, admission level. A failed scrape is `{"ok": false, "error": …}`, never zeros |
+| `storm.steps[]` | Every action run, planned vs actual time, `ok` and output. `storm.stepsFailed` counts the failed ones |
+| `storm.events[].reconnect` | `baseline` (mean live sockets over the 60 s before the start), `trough`, `t50S`/`t90S`/`t99S` (seconds from the event end until live ≥ 50/90/99 % of baseline; null if never), `peakConnectsPerSecond`, `reconnectSpanS` and `peakToMean` (how the reconnects spread) |
+| `storm.events[].heartbeat` | p50/p95/p99/max per phase (`pre`, `storm`, `recovery`) with each phase's transport-error count next to it (latency cannot see a request that got no response), and `maxGapS` |
+| `storm.events[].errors` | Logical requests (after the agent's own retries) that still failed, over start → end + recovery; `lostPct`. `crawl-config` 404 and 503 count as success; a 401 is a failure |
+| `storm.events[].pool` | `minEffectiveRatio`, `maxWaiting`, `maxWedged`, `longestScrapeGapS`, and `recoveryS`: seconds from the end until the first sample with `effective == permits` and nothing wedged (null if never) |
+| `storm.gates[]`, `storm.pass` | One result per set gate per event (`value: null` when its data was never observed, which fails). `pass` is also false when a step failed, an event never ran, or an event is `truncated` (the run ended inside its recovery window): a fault that never fired is not a pass |
+
+### Gates
+
+Thresholds belong to the waves that own the behaviour (W04/W08/W09); the
+simulator has no defaults, and a gate with no flag is not evaluated. The
+values below are the program's current figures, given as examples:
+
+| Flag | Fails when |
+|---|---|
+| `--gate-heartbeat-p95 1s` | the larger of the storm and recovery phase p95 is above it, or neither phase saw a heartbeat |
+| `--gate-pool-min-ratio 0.8` | effective/permits dropped below it, or no pool sample was ok |
+| `--gate-pool-recovery 30s` | the pool was not back to max this long after the end (or never) |
+| `--gate-max-gap 180s` | an agent went this long without a successful heartbeat |
+| `--gate-lost-pct 1` | more than this percent of requests were lost after retries |
+
+`--legacy-retry-fraction 0.25` makes the first quarter of the agents ignore
+`Retry-After` (agents older than v0.64.3), for the W08 old-agent rollout gate.
+
+If `/metrics/scrape` is not reachable through the stack's base URL, pass
+`--scrape-url` with the API origin.
+
 ## What is modelled
 
 | Stream | Cadence | Source in the agent |
 |---|---|---|
 | `POST /agents/:id/heartbeat` | 60 s, first beat at a random point in the first interval | `internal/config` `DefaultHeartbeatIntervalSeconds`, `heartbeat.go Start()` |
 | `GET /agents/:id/unifi-collectors` | 30 s | `internal/unifi/collector.go` |
-| `GET /api/v1/workspace/agent/crawl-config` | ~60 s ±10 %; 6 h after a 404 | `internal/workspaceindex` |
+| `GET /api/v1/workspace/agent/:id/crawl-config` (reported as `GET /workspace/agent/crawl-config`) | ~60 s ±10 %; 6 h after a 404; 30–60 min (or its `Retry-After`) after a 503 or 403 | `internal/workspaceindex` |
 | `POST /agents/:id/process-sample` | 180 s | `config.Default().ProcessSampleIntervalSeconds` |
 | `PUT security/status`, `PUT sessions` | tick-gated, 5 min | `heartbeat.go Start()` |
 | `PUT software, disks, network, connections, registry-state, config-state` | tick-gated, 15 min, concurrent | `sendInventory()` |
@@ -75,10 +217,22 @@ re-enrolls under a fresh hostname, and carries on (`agents.reenrolled`).
 | Agent WebSocket | control ping 54 s; pong to every app ping; reconnect as `reconnectLoop` | `internal/websocket/client.go` |
 | Command results | over the socket; `POST /commands/:id/result` without one | `heartbeat.go processCommand` |
 
-With the workspace module off (the wt-stack default) `crawl-config` answers
-`401` to an agent token, not `404`. The real agent only backs off on `404`, so
-it keeps polling every ~60 s and so does the simulator: the stream stays in the
-model (5.21 req/agent-min) and its 401s are exempt in `check-acceptance.sh`.
+`crawl-config` follows the real agent's back-off (the simulator calls
+`workspaceindex.ConfigPollBackoff`, so the waits cannot drift). A healthy stack
+answers it one of three ways, and `check-acceptance.sh` accepts exactly these:
+
+| Status | Stack state | Source |
+|---|---|---|
+| `404` | Workspace module not loaded (the wt-stack default): the extension gateway does not match the route and the API catch-all answers | `apps/api/src/extensions/gateway.ts` `dispatchAlias` falls through |
+| `200` | Module loaded and enabled (also with the crawl kill switch on: `enabled: false`) | `ee/workspace/src/routes/agent.ts` `/crawl-config` |
+| `503` | Module loaded but disabled | `apps/api/src/extensions/gateway.ts` `extensionDisabled` |
+
+The 404 and 503 answers take the stream out of the model (4.21 req/agent-min
+instead of 5.21), and both count as success in the report. A `401` is a failure:
+since #12690 the agent sends its ID in the path, so a 401 means a bad token, not
+a module that is off. A `403` (a device waiting in its partner's holding org)
+is also rejected: the agent backs off from it, but a healthy simulated agent
+should not be parked.
 
 Not modelled: daily hardware/patch/reliability uploads, `time-status`,
 `hardware-health`, `changes` (only when there are change records),
@@ -94,7 +248,7 @@ starts every stream at a random phase, which is the steady state.
 
 `run.sh --help` lists them. The ones that matter: `--agents`, `--ramp`
 (agents/s), `--duration`, `--warmup` (after the ramp, before the window opens),
-`--cadence name=dur,...` (`0` disables), `--start warm|cold`, `--ws=false`,
+`--cadence-profile current|legacy` (default `current`: a v0.123+ agent waits the `pollIntervalSeconds` the server returns after a `crawl-config` 200, polls `unifi-collectors` every 15 min ±25 % when it has no collectors, and wakes on the heartbeat's `unifi_collectors_assigned` hint; `legacy`: the older fixed 60 s `crawl-config` and 30 s `unifi-collectors`; the report's expected rate follows the profile), `--cadence name=dur,...` (`0` disables; applied on top of the profile), `--start warm|cold`, `--ws=false`,
 `--retries`, `--commands-per-minute`. Secrets come from the environment
 (`AGENTSIM_ENROLLMENT_KEY`, `BREEZE_AGENT_ENROLLMENT_SECRET`,
 `AGENTSIM_ADMIN_PASSWORD`), never from committed files.
@@ -107,6 +261,46 @@ rate derived from the agent's cadences, latency p50/p95/p99/max per route,
 status counts (steady window and whole run), WS connects/reconnects/failures,
 and command round trips. Full field list:
 `docs/superpowers/plans/platform-ci/2026-10-07-scaling-w0a-agent-simulator.md`.
+
+## Reconnect and drain (W09)
+
+Each simulated WebSocket session paces its redials with the agent's own
+`ReconnectPacer` (`agent/internal/websocket`), not a hand-kept mirror: a
+start-dial wait of U(0, 10 s), the dial-failure backoff with `Retry-After`, and
+after an established socket ends the first-reconnect window (30 s after a stable
+server close) or a drain hint. `drop-sockets` models a client-side network drop
+(no close frame, an abnormal close). `drain-sockets` (internal action,
+`withinMs` required) stands in for a draining API instance: it gives every live
+session a drain hint of `withinMs`, then closes each socket as a server going
+away (reported to the pacer as close code 1001; no close frame is sent). The drain sender is the API's (W5c); the simulator
+replaces it, so this measures the agent side only.
+
+```bash
+load-tests/agentsim/storm.sh drain-120 --agents 400 --ramp 20 --warmup 2m --duration 12m --start cold --pre-w09-fraction 0
+load-tests/agentsim/storm.sh drain-120 --agents 400 --ramp 20 --warmup 2m --duration 12m --start cold --pre-w09-fraction 0.5
+load-tests/agentsim/storm.sh api-kill  --agents 400 --ramp 20 --warmup 2m --duration 15m --start cold --pre-w09-fraction 0
+load-tests/agentsim/storm.sh api-kill  --agents 400 --ramp 20 --warmup 2m --duration 15m --start cold --pre-w09-fraction 0.5
+```
+
+`--pre-w09-fraction F` makes the first `round(F x agents)` agents behave like the
+#9145 agent: no start jitter, U(1 s, 5 s) after a server close, drain hints
+ignored, `Retry-After` honoured. The cohort is by agent index, like
+`--legacy-retry-fraction`, so the two can overlap (a legacy-retry agent ignores
+`Retry-After` on the socket upgrade too). The report records the cohort as
+`agents.preW09` and `config.preW09Fraction`.
+
+W09 acceptance reads, per event in the storm report's reconnect curve
+(`reconnectCurve` in `storm_report.go`): `reconnectSpanS` (first to 99th-percentile
+reconnect after the event end; within [108, 132] for `drain-120` with
+`--pre-w09-fraction 0`), `peakToMean` (peak per-bucket connects over the mean across
+that span; buckets are 1 s, so a uniform spread of a few hundred agents reads about
+1.5 to 2.5 from Poisson noise alone: compare it between the two fractions rather than
+against a fixed ceiling), `peakConnectsPerSecond`, and `t90S` (seconds from the event
+end until 90 % of the pre-event live sockets are back).
+
+Not modelled: agents older than #9145, which redial at once after any close.
+Their share of the fleet shrinks with every promote, and W08 admission control
+covers them.
 
 ## Tear down
 

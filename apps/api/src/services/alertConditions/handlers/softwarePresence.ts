@@ -11,6 +11,7 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { softwareInventory } from '../../../db/schema';
+import { compareVersions } from '../../softwareVersionCompare';
 import type { ConditionHandler } from '../registry';
 import type { ConditionResult } from '../types';
 
@@ -22,41 +23,15 @@ export interface SoftwarePresenceCondition {
   version?: string;
 }
 
-/**
- * Compare two dotted version strings numerically, segment by segment
- * (missing trailing segments count as 0). Deliberately NOT a lexicographic
- * string comparison: '10.10' < '10.2' lexicographically but is numerically
- * greater, which would make a 'version_below' check breach on a device that
- * is actually up to date.
- *
- * Returns -1/0/1, or `null` if either version has a non-numeric segment —
- * callers must not guess in that case.
- */
-function compareVersions(a: string, b: string): -1 | 0 | 1 | null {
-  const aParts = a.split('.');
-  const bParts = b.split('.');
-  const len = Math.max(aParts.length, bParts.length);
-
-  for (let i = 0; i < len; i++) {
-    const aRaw = aParts[i] ?? '0';
-    const bRaw = bParts[i] ?? '0';
-    if (!/^\d+$/.test(aRaw) || !/^\d+$/.test(bRaw)) {
-      return null;
-    }
-    const aNum = Number.parseInt(aRaw, 10);
-    const bNum = Number.parseInt(bRaw, 10);
-    if (aNum !== bNum) {
-      return aNum < bNum ? -1 : 1;
-    }
-  }
-  return 0;
-}
-
 export const softwarePresenceHandler: ConditionHandler = {
   type: 'software_presence',
 
   async evaluate(condition: unknown, deviceId: string): Promise<ConditionResult> {
     const cond = condition as SoftwarePresenceCondition;
+    // The kind templates reference {{name}} and interpolation leaves unknown
+    // tokens literal, so without this every alert title read
+    // "{{name}} on <device>". Same gap #7966 closed for service/process.
+    const templateValues = { name: cond.name };
 
     const [latest] = await db
       .select({ name: softwareInventory.name, version: softwareInventory.version })
@@ -76,6 +51,7 @@ export const softwarePresenceHandler: ConditionHandler = {
       const passed = !latest;
       return {
         passed,
+        templateValues,
         description: passed ? `${cond.name} is not installed` : `${cond.name} is installed`,
       };
     }
@@ -87,6 +63,7 @@ export const softwarePresenceHandler: ConditionHandler = {
       const passed = !!latest;
       return {
         passed,
+        templateValues,
         description: passed ? `${cond.name} is installed` : `${cond.name} is not installed`,
       };
     }
@@ -94,17 +71,18 @@ export const softwarePresenceHandler: ConditionHandler = {
     // presence === 'version_below'
     if (!latest || !latest.version) {
       // Nothing installed (or no version recorded) is not "below" anything.
-      return { passed: false, description: `${cond.name} is not installed` };
+      return { passed: false, templateValues, description: `${cond.name} is not installed` };
     }
 
     const comparison = compareVersions(latest.version, cond.version as string);
     if (comparison === null) {
-      return { passed: false, description: `Version ${latest.version} not comparable` };
+      return { passed: false, templateValues, description: `Version ${latest.version} not comparable` };
     }
 
     const passed = comparison < 0;
     return {
       passed,
+      templateValues,
       description: passed
         ? `${cond.name} version ${latest.version} is below ${cond.version}`
         : `${cond.name} version ${latest.version} is not below ${cond.version}`,

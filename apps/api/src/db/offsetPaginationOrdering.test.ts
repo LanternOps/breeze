@@ -107,6 +107,12 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
       'the offset is applied in a separate statement (`cursorMode ? rowsQuery : rowsQuery.offset(offset)`); the ordering is resolveSearchOrder(), which ends every branch in asc/desc(deviceEventLogs.id)',
   },
   {
+    file: 'services/dnsSecurityEventsPage.ts',
+    orderByContains: 'pageQuery.offset(opts.offset)',
+    reason:
+      'legacy offset paging is applied in a separate statement (`!opts.cursor && opts.offset ? pageQuery.offset(opts.offset) : pageQuery`); pageQuery orders by desc(dnsSecurityEvents.timestamp), desc(dnsSecurityEvents.id) — the same key the keyset cursor uses',
+  },
+  {
     file: 'services/reliabilityScoring.ts',
     orderByContains: 'deviceReliability.deviceId',
     reason: 'device_reliability has no id column; device_id is its primary key',
@@ -127,6 +133,12 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
     file: 'routes/cisHardening.ts',
     orderByContains: 'rankedResults.resultId',
     reason: 'cis_baseline_results.id, aliased to resultId inside the window-function subquery',
+  },
+  {
+    file: 'services/portal/softwareInventoryReadModel.ts',
+    orderByContains: '...SUMMARY_GROUP_ORDER',
+    reason:
+      'W04 (#7734): the organization summary groups by name/version/vendor and orders by that complete tuple, uniquely identifying each aggregate row, including NULL groups. The per-device query uses softwareInventory.id. The complete grouping/order tuple is pinned by softwareInventoryReadModel.ordering.test.ts; real-Postgres page walks are covered by portalSoftwareInventory.integration.test.ts.',
   },
   {
     file: 'services/portal/networkVisibilityReadModel.ts',

@@ -49,9 +49,11 @@
       "securityCheckToast": "Início remoto indisponível: a verificação de segurança falhou. Fale com seu administrador.",
       "securityPolicy": "Início remoto bloqueado pela política de segurança",
       "server": "Falha no início remoto: erro do servidor. Fale com seu administrador.",
-      "vncTunnelFailed": "O túnel VNC não pôde ser aberto"
+      "vncTunnelFailed": "O túnel VNC não pôde ser aberto",
+      "providerUnavailable": "Essa ferramenta remota não está mais disponível para este dispositivo. Atualize a página e tente novamente."
     },
     "fallback": {
+      "linuxLimitation": "O visualizador para Linux ainda não consegue abrir uma área de trabalho remota em um dispositivo cujo agente é executado como serviço, o que inclui todos os dispositivos Windows.",
       "linuxFirstRun": "No Linux, torne o arquivo baixado executável (chmod +x) e execute-o uma vez. Isso registra o visualizador, e as sessões passam a abrir automaticamente.",
       "linuxFuse": "Se ele encerrar sem abrir nenhuma janela, é porque falta o FUSE 2: instale libfuse2t64 (Debian 13 / Ubuntu 24.04+) ou libfuse2 em versões anteriores, ou execute-o com --appimage-extract-and-run.",
       "title": "O visualizador não abriu?",
@@ -61,7 +63,7 @@
     "launcherSkip": {
       "configError": "Não foi possível resolver a ferramenta remota configurada pelo parceiro (erro de configuração). Voltando para a área de trabalho remota integrada.",
       "emptyUrlTemplate": "A ferramenta remota configurada pelo parceiro não tem um modelo de URL definido. Voltando para a área de trabalho remota integrada.",
-      "missingIdentifier": "Este dispositivo não possui o identificador individual exigido pela ferramenta remota configurada pelo parceiro (por exemplo, o ID do RustDesk). Usando a área de trabalho remota integrada. Defina o identificador em Configurações do Dispositivo → Campos Personalizados.",
+      "missingIdentifier": "Este dispositivo não possui o identificador individual exigido pela ferramenta remota configurada pelo parceiro (por exemplo, o ID do RustDesk). Usando a área de trabalho remota integrada. Defina o identificador na aba Detalhes do dispositivo → Campos Personalizados.",
       "providerDisabled": "A ferramenta remota configurada pelo parceiro está desativada para este dispositivo. Usando a área de trabalho remota integrada."
     },
     "launching": "Iniciando...",
@@ -103,12 +105,21 @@
       "manualInstall": "O acesso à tela de início de sessão só é compatível com instalações gerenciadas",
       "missingEntitlement": "O acesso à tela de início de sessão ficará bloqueado até que a autorização exigida pela Apple seja aprovada",
       "missingPermission": "Ainda faltam permissões do macOS necessárias para o acesso não assistido à área de trabalho",
-      "noDisplaySession": "Nenhuma sessão gráfica ativa — faça login via RDP ou pelo console primeiro",
+      "noDisplaySession": "Nenhuma sessão gráfica ativa — entre primeiro em uma sessão da área de trabalho no console do dispositivo",
+      "remoteAccessPermission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador para adicioná-la à sua função.",
       "unsupportedOs": "O macOS bloqueia a entrada remota de teclado e mouse na tela de início de sessão, então a Área de Trabalho Remota não consegue controlar este Mac nessa tela. Ative o Retransmissor VNC na política de configuração do dispositivo para conectar na tela de início de sessão.",
       "virtualDisplay": "Não há uma tela capturável disponível neste Mac. Ative o Retransmissor VNC para conectar pelo Compartilhamento de Tela do macOS.",
-      "waylandUnsupported": "Esta é uma área de trabalho Wayland — a área de trabalho remota requer um agente mais recente",
+      "waylandUnsupported": "A área de trabalho remota ainda não é compatível com sessões Wayland",
       "x11AuthFailed": "Não foi possível autenticar no servidor de exibição (autoridade X)",
       "x11ConnectFailed": "Não foi possível conectar ao servidor de exibição deste dispositivo"
+    },
+    "opensNewWindow": "(abre em uma nova janela)",
+    "split": {
+      "builtInViewer": "Visualizador integrado",
+      "connectWith": "Conectar com {{name}}",
+      "connectWithBuiltIn": "Conectar com o visualizador integrado",
+      "menuLabel": "Escolha como conectar",
+      "opensInBrowser": "Abre em uma nova aba do navegador"
     }
   },
   "connectVncButton": {
@@ -138,7 +149,7 @@
     "headingSingle": "Excluir {{name}}?",
     "itemCount": "Quantidade de itens",
     "moveToTrash": "Mover para a lixeira",
-    "recycleBinNotice": "Aviso sobre a lixeira",
+    "recycleBinNotice": "Itens movidos para a lixeira podem ser recuperados. A exclusão permanente não pode ser desfeita.",
     "totalSize": "Total: {{size}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} itens"
@@ -152,7 +163,7 @@
     "dateRange": "Intervalo de datas",
     "detailsTitle": "Detalhes do evento",
     "eventCount": "Quantidade de eventos",
-    "eventIdPlaceholder": "ID do evento",
+    "eventIdPlaceholder": "ex.: 7036",
     "eventLogs": "Logs de Eventos",
     "eventsTitle": "{{name}} Eventos",
     "fields": {
@@ -180,9 +191,9 @@
     },
     "logTitle": "Log {{name}}",
     "lookupEventId": "Consultar ID do evento",
-    "noEvents": "Nenhum evento",
-    "noHandler": "Nenhum manipulador disponível",
-    "noMatches": "Nenhuma correspondência",
+    "noEvents": "Nenhum log de eventos disponível.",
+    "noHandler": "Nenhum log de eventos disponível. Conecte um manipulador de consultas para buscar eventos deste dispositivo.",
+    "noMatches": "Nenhum evento encontrado. Tente ajustar os filtros.",
     "page": "Página {{current}} de {{total}}",
     "ranges": {
       "allTime": "Todo o período",
@@ -192,7 +203,7 @@
       "lastHour": "Última hora"
     },
     "recordId": "ID do registro: {{id}}",
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Pesquisar eventos...",
     "showing": "Mostrando {{start}} para {{end}} de {{total}}",
     "time": {
       "daysAgo": "há {{count}} d",
@@ -208,6 +219,7 @@
       "copy": "Copiar",
       "delete": "Excluir",
       "download": "Baixar",
+      "mkdir": "Nova pasta",
       "move": "Mover",
       "purge": "Excluir permanentemente",
       "restore": "Restaurar",
@@ -231,9 +243,10 @@
       "minutesAgo": "há {{count}} min"
     },
     "title": "Atividade de arquivos",
-    "unverifiedHint": "O resultado ainda não foi verificado"
+    "unverifiedHint": "O dispositivo não respondeu a tempo — atualize para verificar"
   },
   "fileManager": {
+    "absolutePathHint": "Digite o caminho absoluto da pasta",
     "activeCount": "{{count}} ativo(s)",
     "activity": "Atividade",
     "cancelled": "Cancelado",
@@ -249,6 +262,7 @@
     "emptyDirectory": "Esta pasta está vazia",
     "errors": {
       "copy": "Falha ao copiar",
+      "createFolder": "Falha ao criar a pasta",
       "delete": "Falha ao excluir",
       "download": "Falha ao baixar",
       "downloadTooLarge": "Muito grande para baixar ({{size}}). O navegador de arquivos transfere arquivos de até {{max}}.",
@@ -258,11 +272,22 @@
       "upload": "Falha ao enviar",
       "uploadTimeout": "O envio expirou após 2 minutos. O arquivo ainda pode ser gravado no dispositivo — atualize para verificar."
     },
+    "folderPath": "Caminho da pasta",
     "freeOf": "{{free}} livres de {{total}}",
     "goUp": "Subir",
     "home": "Início",
     "modified": "Modificado",
     "moveTo": "Mover para...",
+    "newFolder": {
+      "action": "Nova pasta",
+      "title": "Nova pasta",
+      "nameLabel": "Nome da pasta",
+      "location": "Será criada em {{path}}",
+      "created": "Pasta {{name}} criada",
+      "invalidName": "O nome da pasta não pode conter separadores de caminho nem caracteres não permitidos pelo sistema de arquivos deste dispositivo.",
+      "nameExists": "Já existe um arquivo ou uma pasta com este nome aqui."
+    },
+    "openFolder": "Abrir pasta",
     "selectedCount": "Quantidade selecionada",
     "size": "Tamanho",
     "title": "Gerenciador de Arquivos",
@@ -305,7 +330,7 @@
     "noMatches": "Nenhuma correspondência",
     "processMemory": "Memória dos processos",
     "processes": "Processos",
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Pesquisar por nome ou PID...",
     "showing": "Mostrando {{shown}} de {{total}} processos",
     "status": {
       "idle": "Ocioso",
@@ -317,15 +342,24 @@
     "title": "Gerenciador de Processos",
     "totalCpu": "CPU total",
     "pid": "PID",
-    "cpu": "CPU"
+    "cpu": "CPU",
+    "monitorThis": "Monitorar isto"
   },
   "proxyTunnelPage": {
     "errors": {
+      "closeFailed": "Não foi possível fechar o túnel",
+      "invalidProxyUrl": "O servidor retornou um endereço de proxy inválido.",
       "invalidTicket": "Este link é inválido ou expirou.",
       "obtainTicket": "Falha ao obter o tíquete do túnel",
+      "popupBlocked": "Seu navegador bloqueou a nova aba. Permita pop-ups para este site e tente novamente.",
       "prepareConnection": "Falha ao preparar a conexão do proxy",
       "tlsUntrusted": "Este dispositivo apresentou um certificado não confiável ou autoassinado.",
       "tunnelFailed": "O túnel não pôde ser aberto"
+    },
+    "cookieBlocked": {
+      "title": "Este navegador bloqueou a sessão de proxy incorporada.",
+      "body": "Abra o dispositivo em uma nova aba para continuar.",
+      "storageBody": "Ele bloqueia o armazenamento do site em páginas incorporadas, de que a página do dispositivo precisa. Uma nova aba funciona."
     },
     "openInNewTab": "Abrir em nova aba",
     "preparingConnection": "Preparando conexão...",
@@ -358,11 +392,11 @@
     "device": "Dispositivo: {{id}}",
     "editValue": "Editar valor",
     "enterDecimalValue": "Informe o valor decimal",
-    "enterHexBytes": "Informe os bytes hexadecimais",
+    "enterHexBytes": "Insira bytes hexadecimais separados por espaços (ex.: 00 01 02 03)",
     "enterHexValue": "Informe o valor hexadecimal",
     "enterKeyName": "Informe o nome da chave",
     "enterStringValue": "Informe o valor da string",
-    "enterStrings": "Informe as strings",
+    "enterStrings": "Insira cada string em uma nova linha",
     "enterValueName": "Informe o nome do valor",
     "errors": {
       "createKey": "Falha ao criar a chave do registro",
@@ -394,7 +428,7 @@
     "noValues": "Nenhum valor nesta chave",
     "parentPath": "Caminho pai",
     "root": "Raiz",
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Pesquisar valores...",
     "title": "Editor do Registro",
     "value": "Valor",
     "valueCount": "Quantidade de valores",
@@ -423,18 +457,18 @@
         "title": "Iniciar sessão de terminal"
       }
     },
-    "noOnlineDevices": "Nenhum dispositivo online",
-    "noSearchMatches": "Nenhum resultado para a pesquisa",
+    "noOnlineDevices": "Nenhum dispositivo online disponível.",
+    "noSearchMatches": "Nenhum dispositivo corresponde à sua pesquisa.",
     "openDeviceList": "Abrir lista de dispositivos",
     "os": "SO",
-    "searchPlaceholder": "Pesquisar..."
+    "searchPlaceholder": "Pesquisar dispositivos online..."
   },
   "remoteFilesPage": {
     "breadcrumbs": {
       "devices": "Dispositivos",
       "fileManager": "Gerenciador de Arquivos"
     },
-    "deviceNotFoundDescription": "Não foi possível encontrar o dispositivo solicitado.",
+    "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
     "deviceNotFoundTitle": "Dispositivo não encontrado",
     "deviceOfflineDescription": "O dispositivo está {{status}}. O acesso remoto a arquivos só fica disponível quando ele está online.",
     "deviceOfflineTitle": "Dispositivo offline",
@@ -458,6 +492,7 @@
       "connection": "Erro de conexão",
       "createSession": "Falha ao criar a sessão",
       "createTicket": "Falha ao criar o tíquete de conexão",
+      "endSession": "Falha ao encerrar a sessão",
       "failed": "Falha na conexão",
       "initialize": "Falha ao inicializar o terminal",
       "invalidTicket": "Resposta de tíquete de conexão inválida",
@@ -477,7 +512,7 @@
     "welcome": "Bem-vindo"
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "Não foi possível encontrar o dispositivo solicitado.",
+    "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
     "deviceNotFoundTitle": "Dispositivo não encontrado",
     "errorTitle": "Erro no terminal remoto",
     "errors": {
@@ -535,7 +570,7 @@
       "start": "Iniciar",
       "stop": "Parar"
     },
-    "adjustSearch": "Ajustar pesquisa",
+    "adjustSearch": "Tente ajustar sua pesquisa",
     "arguments": "Argumentos",
     "author": "Autor",
     "deviceId": "ID do dispositivo: {{id}}",
@@ -604,11 +639,13 @@
       "stop": "Parar"
     },
     "actionBlocked": "Ação bloqueada",
-    "adjustHint": "Ajuste os filtros para encontrar serviços",
-    "agentRestartConfirm": "Confirmar reinicialização do agente",
-    "agentStopBlocked": "Não é possível parar o serviço do agente",
+    "adjustHint": "Tente ajustar a pesquisa ou os filtros.",
+    "agentRestartConfirm": "Reiniciar o agente do Breeze desconectará brevemente este dispositivo do Breeze. Continuar?",
+    "agentStopBlocked": "O agente do Breeze não pode ser parado daqui: isso interromperia o gerenciamento remoto deste dispositivo.",
     "allStatus": "Todos os status",
+    "cannotStartMasked": "Unidades mascaradas não podem ser iniciadas. Remova primeiro o mascaramento da unidade no dispositivo.",
     "cannotStopAgent": "Não é possível parar o agente",
+    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use Reiniciar.",
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",
     "dependencies": "Dependências",
@@ -623,7 +660,7 @@
     "page": "Página {{current}} de {{total}}",
     "refreshHint": "Atualizar a lista de serviços",
     "restartService": "Reiniciar serviço",
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Pesquisar serviços...",
     "serviceConfirm": "Tem certeza de que deseja {{action}} o serviço {{service}}?",
     "showing": "Mostrando {{start}} para {{end}} de {{total}}",
     "startService": "Iniciar serviço",
@@ -635,8 +672,7 @@
     "stopService": "Parar serviço",
     "summary": "{{shown}} de {{total}} serviços em {{device}}",
     "title": "Gerenciador de Serviços",
-    "windowsOnlyDescription": "O Gerenciador de Serviços está disponível apenas para dispositivos Windows. {{device}} executa {{os}}.",
-    "windowsOnlyTitle": "Disponível apenas no Windows"
+    "monitorThis": "Monitorar isto"
   },
   "sessionHistory": {
     "columns": {
@@ -658,7 +694,7 @@
     },
     "noSessions": "Nenhuma sessão",
     "page": "Página {{current}} de {{total}}",
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Pesquisar por dispositivo ou usuário...",
     "showing": "Mostrando {{start}} para {{end}} de {{total}}",
     "stats": {
       "averageDuration": "Duração média",
@@ -683,7 +719,22 @@
       "terminal": "Terminal"
     },
     "viewDetails": "Ver detalhes",
-    "yesterdayAt": "Ontem {{time}}"
+    "yesterdayAt": "Ontem {{time}}",
+    "endReasons": {
+      "endedByUser": "Encerrada pelo usuário",
+      "operatorEnded": "Encerrada por um técnico",
+      "viewerClosed": "Visualizador fechado",
+      "connectionLost": "Conexão com o visualizador perdida",
+      "peerDisconnected": "Conexão encerrada",
+      "neverConnected": "Nunca conectou",
+      "superseded": "Substituída por uma sessão mais recente",
+      "captureFailed": "Captura de tela interrompida",
+      "startFailed": "Falha ao iniciar",
+      "consentDenied": "Consentimento recusado",
+      "accessRevoked": "Acesso revogado",
+      "maxDuration": "Duração máxima da sessão atingida",
+      "deviceRemoved": "Dispositivo removido ou reinstalado"
+    }
   },
   "sessionHistoryPage": {
     "detailsTitle": "Detalhes da sessão",
@@ -700,7 +751,8 @@
       "started": "Iniciada",
       "userId": "ID do usuário",
       "os": "SO",
-      "email": "E-mail"
+      "email": "E-mail",
+      "error": "Erro"
     },
     "sections": {
       "recording": "Gravação",
@@ -724,7 +776,7 @@
     "deletePermanently": "Excluir permanentemente",
     "deleteSelected": "Excluir permanentemente ({{count}})",
     "empty": "Vazio",
-    "emptyConfirm": "Tem certeza de que deseja esvaziar a lixeira?",
+    "emptyConfirm": "Esvaziar toda a lixeira? Todos os itens serão excluídos permanentemente. Isso não pode ser desfeito.",
     "emptyTrash": "Esvaziar lixeira",
     "errors": {
       "empty": "Falha ao esvaziar a lixeira",
@@ -743,13 +795,13 @@
   "vncViewer": {
     "connect": "Conectar",
     "credentials": {
-      "macDescription": "Credenciais do Mac",
+      "macDescription": "O Mac está usando a autenticação do Apple Remote Desktop. Insira uma conta de usuário do macOS com acesso ao Compartilhamento de Tela (o nome de login e a senha do usuário).",
       "macLoginRequired": "O login do Mac é obrigatório",
       "macPassword": "Senha do Mac",
-      "macUsername": "Nome de usuário do Mac",
+      "macUsername": "Nome de usuário do macOS",
       "password": "Senha",
       "passwordRequired": "A senha é obrigatória",
-      "vncDescription": "Credenciais VNC"
+      "vncDescription": "Insira a senha definida em System Settings > General > Sharing > Screen Sharing > Computer Settings."
     },
     "disconnect": "Desconectar",
     "errors": {
@@ -771,7 +823,7 @@
       "error": "Erro",
       "passwordRequired": "Senha obrigatória"
     },
-    "syncClipboard": "Sincronizar área de transferência",
+    "syncClipboard": "Sincronizar a área de transferência com o remoto",
     "tunnel": "Túnel {{id}}"
   },
   "vncViewerPage": {
@@ -800,18 +852,24 @@
     },
     "code": {
       "heading": "Passe este código para a pessoa que você está atendendo",
-      "shownOnce": "Copie este código agora. O Breeze armazena apenas um hash dele, portanto, ao sair ou recarregar esta página, ele não poderá ser recuperado — você teria que iniciar uma nova sessão.",
+      "visibleWhilePending": "O código permanece aqui até que a pessoa o use ou ele expire. Ele funciona apenas uma vez.",
       "expires": "Expira às {{time}}",
+      "expiresIn": "Expira em {{time}}",
+      "expired": "Este código expirou. Gere um novo código para continuar usando esta sessão.",
       "instructions": "Envie o link, peça para executar o cliente baixado e digitar o código.",
       "copyCode": "Copiar código",
       "copyLink": "Copiar link de download",
       "copiedCode": "Código copiado para a área de transferência",
       "copiedLink": "Link de download copiado para a área de transferência",
-      "copyFailed": "Não foi possível copiar para a área de transferência"
+      "copyFailed": "Não foi possível copiar para a área de transferência",
+      "newCode": "Novo código",
+      "newCodeSubmitting": "Gerando código…",
+      "newCodeSuccess": "Novo código gerado. O código anterior não funciona mais.",
+      "newCodeError": "Não foi possível gerar um novo código"
     },
     "detail": {
       "heading": "Detalhes da sessão",
-      "noCode": "O código de uso único foi exibido apenas quando esta sessão foi criada e não pode ser recuperado. Inicie uma nova sessão se a pessoa precisar de outro código.",
+      "noCode": "Nenhum código é exibido para esta sessão. Gere um novo código se a pessoa ainda precisar de um.",
       "attribution": "Referência",
       "close": "Fechar os detalhes da sessão"
     },
