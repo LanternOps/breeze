@@ -85,8 +85,10 @@ let onEvaluated: ((event: SeenEvent) => Promise<void>) | null = null;
 
 beforeAll(() => {
   _resetEventSubscriberRegistryForTests();
+  // Registered under the bridge's id (ids are a closed set); it only records
+  // what the scan published. The real bridge is not registered here.
   registerEventSubscriber({
-    id: 'compliance-scan-batches-probe',
+    id: 'policy-alert-bridge',
     eventTypes: ['policy.evaluated', 'policy.violation', 'policy.compliant'],
     handler: async (event) => {
       const payload = event.payload as { deviceId: string; configPolicyComplianceRuleId: string; status: string };
