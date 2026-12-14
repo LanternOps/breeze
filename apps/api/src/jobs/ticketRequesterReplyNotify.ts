@@ -5,6 +5,7 @@ import { db } from '../db';
 import { ticketComments } from '../db/schema';
 import { buildTicketPush } from '../services/expoPush';
 import { PERMISSIONS } from '../services/permissions';
+import { requesterReplyDedupePrefix } from '../services/requesterReplyNotifications';
 import type { TicketEvent } from '../services/ticketEvents';
 import {
   assertSamePartner, isEligibleTicketRecipient, loadTicketPushPrefs, loadUserCandidate, type PendingPush,
@@ -14,10 +15,6 @@ import { resolveUsersWithPermissionForOrg } from '../services/usersWithPermissio
 import { getOrgName, getTicket, resolveCurrentTicketPartner } from './ticketNotificationLookups';
 
 export const REQUESTER_REPLY_FALLBACK_CAP = 25;
-
-export function requesterReplyDedupePrefix(ticketId: string): string {
-  return `ticket:${ticketId}:reply:`;
-}
 
 async function lastStaffUser(ticketId: string) {
   const [row] = await db.select({ userId: ticketComments.userId }).from(ticketComments)
@@ -58,10 +55,13 @@ export async function collectRequesterReplyNotifications(
 ): Promise<{ pushes: PendingPush[] }> {
   const pushes: PendingPush[] = [];
   const ticket = await getTicket(event.ticketId);
-  if (!ticket) throw new Error(`Ticket not found (likely uncommitted): ${event.ticketId}`);
+  if (!ticket) throw new Error(`Ticket not found for requester reply: ${event.ticketId}`);
   if (ticket.deletedAt) return { pushes };
   const partnerId = await resolveCurrentTicketPartner(ticket, event.partnerId);
-  if (!partnerId) return { pushes };
+  if (!partnerId) {
+    console.warn('[TicketRequesterReplyNotify] No partner for ticket', { ticketId: ticket.id, orgId: ticket.orgId });
+    return { pushes };
+  }
 
   const { id: ticketId, orgId, deviceId, internalNumber } = ticket;
   const { commentId, liveUserId, previousTicketId } = event.payload;

@@ -145,6 +145,7 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
 
   it('drains invalid channels but retries a failed reply enqueue', async () => {
     const event_type = 'ticket.requester_replied';
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const bad = claimedRow({ event_type, payload: { channel: 'console' } });
     const good = claimedRow({ id: 2, event_type, payload: { channel: 'email', commentId: 3 } });
     expect(requesterReplyNotificationFromOutboxRow(claimedRow())).toBeNull();
@@ -155,7 +156,14 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
     enqueueTicketEventMock.mockRejectedValueOnce(new Error('queue unavailable'));
     const chain = makeUpdateChain();
     updateMock.mockReturnValue(chain);
-    await publishOutboxRows();
+    try {
+      await publishOutboxRows();
+      const message = '[TicketOutboxPublisher] Invalid outbox row 1 (ticket.requester_replied)';
+      expect(log).toHaveBeenNthCalledWith(1, message);
+      expect(captureException).toHaveBeenNthCalledWith(1, new Error(message));
+    } finally {
+      log.mockRestore();
+    }
     expect(enqueueTicketEventMock).toHaveBeenCalledTimes(1);
     expect(chain.where).toHaveBeenCalledWith({ markedPublishedIds: [1] });
   });

@@ -34,6 +34,7 @@ vi.mock('../../db', async original => ({
 const id = crypto.randomUUID();
 const other = crypto.randomUUID();
 const userId = crypto.randomUUID();
+const colleague = crypto.randomUUID();
 const orgId = crypto.randomUUID();
 const auth: AuthContext = {
   principal: { kind: 'user_session' }, user: { id: userId, name: 'Pat', email: 'pat@example.com', isPlatformAdmin: false },
@@ -56,6 +57,8 @@ beforeEach(() => {
   auth.principal = { kind: 'user_session' };
   lookup.mockResolvedValue({ id, orgId } as typeof tickets.$inferSelect);
   store = new DatabaseSync(':memory:');
+  store.function('split_part', (value, delimiter, field) =>
+    value == null ? null : String(value).split(String(delimiter))[Number(field) - 1] ?? '');
   store.exec(`
     CREATE TABLE tickets (id, status, submitted_by, requester_contact_id);
     CREATE TABLE ticket_comments (id integer primary key, ticket_id, created_at, is_public, deleted_at,
@@ -70,7 +73,7 @@ beforeEach(() => {
   notice.run(userId, 0, `ticket:${id}:reply:b:${userId}`);
   notice.run(userId, 1, `ticket:${other}:reply:c:${userId}`);
   notice.run(userId, 0, `ticket:${other}:assigned`);
-  const colleague = crypto.randomUUID();
+  notice.run(userId, 0, null);
   for (const target of [id, other]) notice.run(colleague, 0, `ticket:${target}:reply:d:${colleague}`);
 });
 afterEach(() => store.close());
@@ -83,9 +86,11 @@ it('filters unread replies by caller and ticket and groups the whole page in one
   expect(await unreadReplyCounts(userId, [id, other])).toEqual(new Map([[id, 2]]));
   expect(statements).toHaveLength(1);
   expect(statements[0]).toMatch(/group by/i);
+  expect(statements[0]).not.toContain('"tickets"');
   for (const value of [true, false]) {
     const rows = await db.select({ id: tickets.id }).from(tickets).where(unreadRepliesCondition(userId, value));
     expect(rows).toEqual([{ id: value ? id : other }]);
+    expect(statements.at(-1)).toMatch(/in \(select split_part\(/i);
   }
 });
 
@@ -124,6 +129,8 @@ it('marks only this caller’s replies for the visible ticket and is idempotent'
   expect(await response.json()).toEqual({ marked: 2 });
   expect(lookup).toHaveBeenCalledWith(auth, id);
   expect(store.prepare('select id from user_notifications where read_at is not null').all()).toEqual([{ id: 1 }, { id: 2 }]);
+  expect(store.prepare('select read from user_notifications where user_id = ? and dedupe_key = ?')
+    .all(colleague, `ticket:${id}:reply:d:${colleague}`)).toEqual([{ read: 0 }]);
   expect(await (await send()).json()).toEqual({ marked: 0 });
 });
 

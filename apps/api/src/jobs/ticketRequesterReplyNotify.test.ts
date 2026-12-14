@@ -73,6 +73,8 @@ beforeEach(() => {
     }
     expect(sql).toMatch(/"is_public" = \$\d/);
     expect(params).toContain(true);
+    expect(sql).toMatch(/"comment_type" = \$\d/);
+    expect(params).toContain('comment');
     expect(sql).toContain('"deleted_at" is null');
     expect(sql).toContain('"user_id" is not null');
     expect(sql).toMatch(/order by .*"created_at" desc/);
@@ -144,10 +146,25 @@ it('caps the sorted eligible managers at 25 and never pushes', async () => {
 
 it('retries a missing ticket and ignores a deleted one', async () => {
   current = null;
-  await expect(collect()).rejects.toThrow('Ticket not found');
+  await expect(collect()).rejects.toThrow('Ticket not found for requester reply: new');
   current = { ...ticket, deleted_at: new Date().toISOString() };
   expect((await collect()).pushes).toEqual([]);
   expect(recipients()).toEqual([]);
+});
+
+it('warns when the partner cannot be resolved unless the ticket was deleted', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    current = { ...ticket, partner_id: null, deleted_at: new Date().toISOString() };
+    expect(await collect()).toEqual({ pushes: [] });
+    expect(warn).not.toHaveBeenCalled();
+    current = { ...ticket, partner_id: null };
+    expect(await collect()).toEqual({ pushes: [] });
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { ticketId: 'new', orgId: 'org' });
+    expect(recipients()).toEqual([]);
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it('preserves the ticket label for long or blank author names', async () => {

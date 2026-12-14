@@ -30,11 +30,19 @@ vi.mock('../db', () => ({
 import { db } from '../db';
 import {
   admitPush, assertSamePartner, isAuthorisedForTicket, isEligibleTicketRecipient,
-  resolvePushJobs, __resetApnsWarnForTests,
+  loadTicketPushPrefs, resolvePushJobs, __resetApnsWarnForTests,
 } from './ticketPush';
 import { buildTicketPush } from './expoPush';
 
 const spec = buildTicketPush({ ticketId: 't-1', reason: 'assigned', internalNumber: 'T-1', orgName: 'Acme' });
+
+it('selects replies_enabled and preserves a stored reply opt-out', async () => {
+  m.selectRows.mockResolvedValueOnce([{ assignedEnabled: true, repliesEnabled: false, slaScope: 'any' }]);
+  expect(await loadTicketPushPrefs('u-1')).toMatchObject({ repliesEnabled: false });
+  expect(db.select).toHaveBeenLastCalledWith(expect.objectContaining({
+    repliesEnabled: expect.objectContaining({ name: 'replies_enabled' }),
+  }));
+});
 
 describe('assertSamePartner', () => {
   beforeEach(() => { m.captureException.mockClear(); });

@@ -1,7 +1,7 @@
-import { aliasedTable, and, count, eq, inArray, not, sql } from 'drizzle-orm';
+import { aliasedTable, and, count, eq, inArray, isNotNull, not, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets, userNotifications } from '../../db/schema';
-import { requesterReplyDedupePrefix } from '../../jobs/ticketRequesterReplyNotify';
+import { requesterReplyDedupePrefix } from '../../services/requesterReplyNotifications';
 import { commentAuthorRoleSql } from '../../services/ticketCommentProvenance';
 import { escapeLike } from '../../utils/sql';
 
@@ -9,26 +9,29 @@ import { escapeLike } from '../../utils/sql';
 // whose canonical text contains no LIKE wildcards.
 const [beforeId, afterId] = escapeLike(requesterReplyDedupePrefix('{id}')).split('{id}');
 
-function unreadForTicket(userId: string) {
+// A function, not a module constant: route tests mock the schema without this table.
+const replyTicketId = () => sql<string>`split_part(${userNotifications.dedupeKey}, ':', 2)`;
+
+function unreadReplies(userId: string) {
   return and(
     eq(userNotifications.userId, userId),
     eq(userNotifications.read, false),
-    sql`${userNotifications.dedupeKey} like (${beforeId} || cast(${tickets.id} as text) || ${afterId + '%'})`,
+    isNotNull(userNotifications.dedupeKey),
+    sql`${userNotifications.dedupeKey} like (${beforeId} || '%' || ${afterId} || '%')`,
   );
 }
 
 export function unreadRepliesCondition(userId: string, unread: boolean) {
-  const hasUnread = sql`exists (select 1 from ${userNotifications} where ${unreadForTicket(userId)})`;
-  return unread ? hasUnread : not(hasUnread);
+  const ids = sql`(select ${replyTicketId()} from ${userNotifications} where ${unreadReplies(userId)})`;
+  return sql`cast(${tickets.id} as text) ${unread ? sql`in` : sql`not in`} ${ids}`;
 }
 
 export async function unreadReplyCounts(userId: string, ticketIds: string[]) {
   if (!ticketIds.length) return new Map<string, number>();
-  const rows = await db.select({ id: tickets.id, unread: count() })
-    .from(tickets)
-    .innerJoin(userNotifications, unreadForTicket(userId))
-    .where(inArray(tickets.id, ticketIds))
-    .groupBy(tickets.id);
+  const rows = await db.select({ id: replyTicketId(), unread: count() })
+    .from(userNotifications)
+    .where(and(unreadReplies(userId), inArray(replyTicketId(), ticketIds)))
+    .groupBy(replyTicketId());
   return new Map(rows.map(row => [row.id, row.unread]));
 }
 

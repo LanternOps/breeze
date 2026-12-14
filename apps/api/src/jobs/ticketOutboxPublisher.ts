@@ -280,7 +280,13 @@ async function publishClaimedRows(rows: ClaimedOutboxRow[]): Promise<number[]> {
       // key suppresses the second notification.
       await queueAssigneeNotification(row);
       const reply = requesterReplyNotificationFromOutboxRow(row);
-      if (reply) await enqueueTicketEvent(reply);
+      if (reply) {
+        await enqueueTicketEvent(reply);
+      } else if (row.event_type === 'ticket.requester_replied') {
+        const message = `[TicketOutboxPublisher] Invalid outbox row ${row.id} (${row.event_type})`;
+        console.error(message);
+        captureException(new Error(message));
+      }
       if (!busType) {
         // No eventBus mapping for this outbox event type (ticket.restored) —
         // the row still drains cleanly; there is simply nothing to publish.
