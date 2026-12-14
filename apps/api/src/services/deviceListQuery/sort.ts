@@ -11,7 +11,7 @@
  * device's value through one lateral join (`CUSTOM_SORT_ALIAS`).
  *
  * Text orders naturally under the `public.natural_sort` ICU collation (migration
- * `2027-02-17-140000-natural-sort-collation.sql`): digit runs by value
+ * `2027-02-18-110000-natural-sort-collation.sql`): digit runs by value
  * (`host-2` before `host-10`), case and accents folded, as the old browser list
  * compared every text column (`Intl.Collator(undefined, { numeric: true,
  * sensitivity: 'base' })`; the server uses the root locale, one order for
