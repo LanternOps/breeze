@@ -280,3 +280,38 @@ func TestProgressAfterPartialSegment(t *testing.T) {
 		t.Fatal(frames)
 	}
 }
+
+func TestMultiPassMergeDone(t *testing.T) {
+	o := fixture(t)
+	o.segmentSize = 1
+	const count = 2*maxRuns + 1
+	wantDone := make(map[string]bool)
+	var want, all []string
+	for i := range count {
+		// Reverse filename order relative to size, one run per file.
+		name := fmt.Sprintf("%03d", count-i)
+		put(t, o.Roots[0], name, string(make([]byte, i+1)))
+		path := "path_0/" + name
+		all = append(all, path)
+		if i%3 == 0 {
+			wantDone[path] = true
+		} else {
+			want = append(want, path)
+		}
+	}
+
+	o.Done = func(path string) bool { return wantDone[path] }
+	visited := collect(t, o, want...)
+	// Infer the skipped set from the complete merged inventory.
+	o.Done = nil
+	gotDone := make(map[string]bool)
+	for _, r := range collect(t, o, all...) {
+		gotDone[r.Path] = true
+	}
+	for _, r := range visited {
+		delete(gotDone, r.Path)
+	}
+	if !reflect.DeepEqual(gotDone, wantDone) {
+		t.Fatalf("done set = %v, want %v", gotDone, wantDone)
+	}
+}

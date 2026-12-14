@@ -53,21 +53,47 @@ func TestCollectInventory(t *testing.T) {
 
 func TestCollectInventoryCleanup(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state")
-	mgr := NewBackupManager(BackupConfig{Paths: []string{t.TempDir()}})
-	req := &inventoryRequest{ctx: t.Context(), stateDir: state, layout: "one", filter: "F", visit: func(seedinventory.Record) error { return nil }}
-	if e := mgr.collectInventory(req); e != nil {
-		t.Fatal(e)
+	root := t.TempDir()
+	createTempFile(t, root, "base", "x")
+	mgr := NewBackupManager(BackupConfig{Paths: []string{root}})
+	one := inventoryRequest{ctx: t.Context(), stateDir: state, layout: "one", filter: "F", visit: func(seedinventory.Record) error { return nil }}
+	two := one
+	two.layout = "two"
+
+	// Nest opens inside visits so both layout locks are held deterministically.
+	overlapped := false
+	active := one
+	active.visit = func(seedinventory.Record) error {
+		nested := two
+		nested.visit = func(seedinventory.Record) error {
+			overlapped = true
+			if err := mgr.collectInventory(&one); !errors.Is(err, ErrLockBusy) {
+				t.Fatalf("reopening active layout: %v", err)
+			}
+			return nil
+		}
+		return mgr.collectInventory(&nested)
 	}
-	old, e := filepath.Glob(filepath.Join(state, "inventory-*"))
-	if e != nil || len(old) != 1 {
-		t.Fatal(old, e)
+	if err := mgr.collectInventory(&active); err != nil {
+		t.Errorf("overlapping layouts: %v", err)
+	} else if !overlapped {
+		t.Fatal("second layout never visited a record")
 	}
-	req.layout = "two"
-	if e := mgr.collectInventory(req); e != nil {
-		t.Fatal(e)
+
+	createTempFile(t, root, "later", "x")
+	if err := mgr.collectInventory(&two); err != nil {
+		t.Fatal(err)
 	}
-	if _, e := os.Lstat(old[0]); !errors.Is(e, os.ErrNotExist) {
-		t.Fatal("old inventory remains", e)
+	var paths []string
+	one.visit = func(r seedinventory.Record) error {
+		paths = append(paths, r.Path)
+		return nil
+	}
+	if err := mgr.collectInventory(&one); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || paths[0] != "path_0/base" {
+		t.Fatalf("expected original inventory, got %v", paths)
 	}
 }
 
@@ -103,11 +129,18 @@ func TestCollectInventoryRemoval(t *testing.T) {
 	if e := os.Symlink(target, dirs[0]); e != nil {
 		t.Skip(e)
 	}
-	req.layout = "two"
-	if e := mgr.collectInventory(req); !errors.Is(e, ErrUntrustedStateDir) {
-		t.Fatal(e)
+	createTempFile(t, target, "segments", "untouched")
+	if err := RemoveInventory(state, "one"); !errors.Is(err, ErrUntrustedStateDir) {
+		t.Fatal(err)
 	}
-	if e := RemoveInventory(state, "one"); !errors.Is(e, ErrUntrustedStateDir) {
-		t.Fatal(e)
+	if err := mgr.collectInventory(req); !errors.Is(err, ErrUntrustedStateDir) {
+		t.Fatal(err)
+	}
+	req.layout = "two"
+	if err := mgr.collectInventory(req); err != nil {
+		t.Errorf("opening sibling layout: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "segments")); err != nil || string(data) != "untouched" {
+		t.Fatalf("symlink target changed: %q, %v", data, err)
 	}
 }

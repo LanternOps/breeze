@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
@@ -24,6 +23,19 @@ func lockInventoryState(state string) (func(), error) {
 	return AcquireFileLock(filepath.Join(state, "inventory.lock"))
 }
 
+// Hold the state lock only until the layout lock protects this directory.
+func lockInventoryLayout(state, dir string) (func(), error) {
+	unlock, err := lockInventoryState(state)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if _, err := TrustedStateDir(dir); err != nil {
+		return nil, err
+	}
+	return AcquireFileLock(filepath.Join(dir, "inventory.lock"))
+}
+
 // RemoveInventory drops the layout cache after a series ends.
 func RemoveInventory(state, layout string) error {
 	release, err := lockInventoryState(state)
@@ -32,22 +44,6 @@ func RemoveInventory(state, layout string) error {
 	}
 	defer release()
 	return removeInventoryDir(inventoryDir(state, layout))
-}
-
-func pruneInventories(state, current string) error {
-	entries, err := os.ReadDir(state)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), "inventory-") || entry.Name() == filepath.Base(current) {
-			continue
-		}
-		if err := removeInventoryDir(filepath.Join(state, entry.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func removeInventoryDir(dir string) error {

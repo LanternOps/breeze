@@ -1841,16 +1841,8 @@ type inventoryRequest struct {
 }
 
 func (m *BackupManager) collectInventory(req *inventoryRequest) error {
-	unlock, err := lockInventoryState(req.stateDir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	dir := inventoryDir(req.stateDir, req.layout)
-	if _, err := TrustedStateDir(dir); err != nil {
-		return err
-	}
-	release, err := AcquireFileLock(filepath.Join(dir, "inventory.lock"))
+	release, err := lockInventoryLayout(req.stateDir, dir)
 	if err != nil {
 		return err
 	}
@@ -1859,9 +1851,6 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		if _, err := LstatRegularOrMissing(filepath.Join(dir, name)); err != nil {
 			return err
 		}
-	}
-	if err := pruneInventories(req.stateDir, dir); err != nil {
-		return err
 	}
 	roots, _ := rewritePathsForVSS(m.config.Paths, req.shadows, noStagingIdx)
 	for i, root := range roots {
