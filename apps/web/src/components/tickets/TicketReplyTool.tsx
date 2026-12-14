@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
+import { useDockStore } from '@/stores/dockStore';
 import { useTicketSessionStore, type CarriedTicket } from '@/stores/ticketSessionStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
@@ -55,6 +56,22 @@ function Reply({ carried }: { carried: CarriedTicket }) {
     return null;
   }
   const ended = terminalMessage();
+
+  // A conversation opens on its newest message and follows new ones, unless
+  // the technician scrolled up to read earlier ones.
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const commentCount = ticket?.comments?.length ?? 0;
+  // A hidden slot has no layout: pin again when the dock shows this tool.
+  const shown = useDockStore(s => s.active === 'ticketReply');
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [commentCount, !!ticket, shown]);
+  const onThreadScroll = () => {
+    const el = scroller.current;
+    if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-sm">
@@ -117,7 +134,7 @@ function Reply({ carried }: { carried: CarriedTicket }) {
       ) : (ticket?.assist || joined || end) && <LiveLine id={id} canJoin={!!ticket?.assist} />}
       {ticket && (
         <>
-          <div className="min-h-24 flex-1 overflow-y-auto break-words">
+          <div ref={scroller} onScroll={onThreadScroll} data-testid="ticket-reply-thread" className="min-h-24 flex-1 overflow-y-auto break-words">
             <TicketConversation
               compact
               // The dock's ended line already links to the continuation.

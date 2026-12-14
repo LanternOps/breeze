@@ -227,3 +227,24 @@ it('shows the restored upload notice and sends the replacement attachment throug
     method: 'POST', body: JSON.stringify({ content: 'Attached', isPublic: true, attachmentIds: ['file1'] }),
   }));
 });
+
+it('opens on the newest message and follows new ones only while at the bottom', async () => {
+  const at = (scroller: HTMLElement, top: number) => {
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 200 });
+    scroller.scrollTop = top;
+  };
+  const message = (id: string) => ({ id, commentType: 'comment', isPublic: true, content: id, createdAt: '2026-12-13T12:00:00Z' });
+  act(() => useTicketSessionStore.setState({ thread: { ...state().thread, ticket: { ...state().thread.ticket!, comments: [message('m1')] } } as never }));
+  render(<TicketReplyTool />);
+  const scroller = screen.getByTestId('ticket-reply-thread');
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  at(scroller, 800);
+  act(() => useTicketSessionStore.setState({ thread: { ...state().thread, ticket: { ...state().thread.ticket!, comments: [message('m1'), message('m2')] } } as never }));
+  expect(scroller.scrollTop).toBe(1000);
+  // Reading earlier messages: a new one does not pull the view down.
+  at(scroller, 100);
+  fireEvent.scroll(scroller);
+  act(() => useTicketSessionStore.setState({ thread: { ...state().thread, ticket: { ...state().thread.ticket!, comments: [message('m1'), message('m2'), message('m3')] } } as never }));
+  expect(scroller.scrollTop).toBe(100);
+});

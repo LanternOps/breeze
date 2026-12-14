@@ -328,4 +328,14 @@ describe('ticket session races and read failures', () => {
     runLogoutHooks();
     expect(deletes()).toEqual([]);
   });
+
+  it('keeps the creation state empty so a server-rendered island hydrates, then restores', async () => {
+    sessionStorage.setItem(storageKey, JSON.stringify({ userId: 'u1', carried: t1, attachments: [], interrupted: [] }));
+    vi.resetModules();
+    const fresh = await import('./ticketSessionStore');
+    // zustand hands getInitialState() to React as the server snapshot.
+    expect(fresh.useTicketSessionStore.getInitialState().carried).toBeNull();
+    expect(fresh.useTicketSessionStore.getState().carried).toEqual(t1);
+    fresh.resetTicketSessionStoreForTests();
+  });
 });

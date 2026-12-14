@@ -131,7 +131,7 @@ describe('Header terminal logout UX', () => {
     Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
   });
 
-  it('toggles a carried reply, giving live priority over unread', () => {
+  it('toggles a carried reply, showing live and unread together', () => {
     const { rerender } = render(<Header />);
     expect(screen.queryByTestId('ticket-reply-toggle')).toBeNull();
     reply.carried = { ticketId: 't1' };
@@ -152,7 +152,8 @@ describe('Header terminal logout UX', () => {
     reply.claimed = 't1';
     rerender(<Header />);
     expect(screen.getByTestId('ticket-reply-live-dot')).toHaveClass('bg-success');
-    expect(screen.queryByTestId('ticket-reply-unread-dot')).toBeNull();
+    // Live and unread at once: a reply arriving while another tool is shown still shows.
+    expect(screen.getByTestId('ticket-reply-unread-dot')).toHaveClass('bg-primary');
     fireEvent.click(toggle);
     expect(dock.release).toHaveBeenCalledWith('ticketReply');
     authState.isAuthenticated = false;

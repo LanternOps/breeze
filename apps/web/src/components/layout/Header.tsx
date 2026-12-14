@@ -479,10 +479,12 @@ export default function Header() {
             aria-pressed={replyOpen}
           >
             <MessageSquareReply className="h-5 w-5" />
-            {claimed === carried.ticketId ? (
+            {claimed === carried.ticketId && (
               <span data-testid="ticket-reply-live-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-success" />
-            ) : unread > 0 && (
-              <span data-testid="ticket-reply-unread-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary" />
+            )}
+            {/* Both can show: a reply that arrives while live and another tool is open. */}
+            {unread > 0 && (
+              <span data-testid="ticket-reply-unread-dot" className="absolute bottom-1 right-1 h-2 w-2 rounded-full bg-primary" />
             )}
           </button>
         )}

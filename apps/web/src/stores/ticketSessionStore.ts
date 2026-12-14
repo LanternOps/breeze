@@ -191,8 +191,11 @@ function terminalReason(ticket: TicketDetail): AssistLiveEnd | null {
   return ticket.status === 'closed' ? 'ticket_closed' : null;
 }
 
+// Created empty, restored just below: zustand gives React getInitialState() as
+// the server snapshot, and DockShell is server-rendered without sessionStorage.
+// A restored reply in the creation state would not match the server HTML.
 export const useTicketSessionStore = create<Session>((set, get) => ({
-  ...initialState(true),
+  ...initialState(false),
 
   carry(ticket, opts) {
     const same = get().carried?.ticketId === ticket.ticketId;
@@ -396,6 +399,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
 }));
 
 const { getState, setState } = useTicketSessionStore;
+setState(initialState(true));
 
 async function reloadPage(reload: () => void) {
   try { await reload(); } catch { /* The registered page owns its read error. */ }
