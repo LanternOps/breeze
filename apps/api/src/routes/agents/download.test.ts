@@ -2467,7 +2467,9 @@ describe('install scripts wait and retry when a download route answers 503 (busy
     expect(() => execFileSync('bash', ['-n'], { input: script })).not.toThrow();
   });
 
-  describe.skipIf(!hasPwsh)('install.ps1 Save-BreezeDownload, executed', () => {
+  // Each case starts its own pwsh, which compiles the stub classes. About 0.2 s
+  // warm, but the first start on a loaded CI runner has passed 5 s (#14003).
+  describe.skipIf(!hasPwsh)('install.ps1 Save-BreezeDownload, executed', { timeout: 30_000 }, () => {
     const fn = () => extractPowerShellFunction(generateWindowsInstallScript('https://rmm.example.com'), 'Save-BreezeDownload');
 
     it.each(['pwsh7', 'ps51'] as const)('waits the Retry-After and succeeds once the server has room (%s error shape)', (shape) => {
