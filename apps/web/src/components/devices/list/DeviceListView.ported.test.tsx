@@ -22,7 +22,7 @@ import {
   REMOVED_ONLY_BULK_ACTIONS,
 } from '../bulkActionGating';
 import { DEVICE_ACTION_IDS, gatingActionId, type DeviceActionId } from './deviceActions';
-import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { DeviceListView, type DeviceListViewProps, type DeviceRowsHandler } from './DeviceListView';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../stores/auth')>()),
@@ -151,7 +151,7 @@ function serve(rows: DeviceSummary[], total = rows.length) {
 
 /** One `vi.fn()` per action id, so every action is offered. */
 function allHandlers() {
-  const handlers = {} as Record<DeviceActionId, ReturnType<typeof vi.fn>>;
+  const handlers = {} as Record<DeviceActionId, ReturnType<typeof vi.fn<DeviceRowsHandler>>>;
   for (const id of DEVICE_ACTION_IDS) handlers[id] = vi.fn();
   return handlers;
 }
