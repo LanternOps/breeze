@@ -202,12 +202,14 @@ describe('printer readings at SNMP poll ingest (#13018 W01b)', () => {
     }
   });
 
-  it('two results for one enrollment at the same moment both succeed', async () => {
+  // One pending poll stores one result, so two concurrent printer writers meet only at recordPrinterPoll.
+  it('two printer writes for one enrollment at the same moment both succeed', async () => {
     const errors = vi.spyOn(console, 'error');
     const pollA = printerPoll({ levels: { '1.1': 400, '1.2': 80 }, capacities: { '1.1': 1000, '1.2': 100 }, lifeCount: 1000 });
     const pollB = printerPoll({ levels: { '1.2': 79, '1.1': 399 }, capacities: { '1.2': 100, '1.1': 1000 }, lifeCount: 1001 });
-    const results = await Promise.all([run(pollA, T('2026-12-03T10:00:00Z')), run(pollB, T('2026-12-03T10:00:00Z'))]);
-    expect(results).toEqual([{ metricsWritten: 5 }, { metricsWritten: 5 }]);
+    const write = (poll: SnmpMetricResult[]) => recordPrinterPoll({ snmpDeviceId, orgId, observedAt: T('2026-12-03T10:00:00Z'),
+      rows: poll.map((m) => ({ oid: m.oid, baseOid: m.baseOid!, instance: m.instance!, value: String(m.value), error: null })) });
+    expect(await Promise.all([write(pollA), write(pollB)])).toEqual(['written', 'written']);
     expect(await count('network_printers')).toBe(1);
     expect(await count('network_printer_daily_readings')).toBe(1);
     expect(await count('network_printer_supplies')).toBe(2);
