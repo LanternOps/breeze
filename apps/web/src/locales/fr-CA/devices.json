@@ -5852,7 +5852,8 @@
         "notAdmitted_other": "{{count}} non admis",
         "notDismissed_one": "{{count}} non rejeté",
         "notDismissed_other": "{{count}} non rejetés"
-      }
+      },
+      "partial": "Certains appareils ont été traités avant l'échec : {{summary}}."
     },
     "review": {
       "column": "Admission",

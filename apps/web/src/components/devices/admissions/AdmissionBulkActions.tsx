@@ -5,8 +5,9 @@
 // change which devices the group's jobs run on, so they ask first.
 //
 // The POST needs devices:write and devices:execute, an interactive session and,
-// where the deployment requires it, MFA. A refusal for the session or MFA keeps
-// the actions visible but disabled, with the server's reason under them.
+// where the deployment requires it, MFA. A 403 that is not about one device
+// (session, MFA, permission, site) keeps the actions visible but disabled, with
+// the server's reason under them.
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_GROUP_ADMISSION_DEVICE_IDS, type GroupAdmissionAction, type GroupAdmissionOutcome, type GroupAdmissionState } from '@breeze/shared';
@@ -14,7 +15,7 @@ import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
-import { decideAdmissions, type AdmissionDecisionResult } from './admissionApi';
+import { PartialAdmissionDecisionError, decideAdmissions, type AdmissionDecisionResult } from './admissionApi';
 
 export interface AdmissionBulkActionsProps {
   groupId: string;
@@ -55,7 +56,11 @@ const OUTCOME_KEY: Record<Exclude<GroupAdmissionOutcome, 'ok'>, string> = {
   not_dismissed: 'notDismissed',
 };
 
-/** The coded 403s that say this session may not decide, whatever it selects. */
+/**
+ * 403s that disable the actions for this session: MFA_REQUIRED and any 403
+ * without a code (the interactive-session refusal carries none). The server's
+ * message is shown as the reason.
+ */
 function isSessionRefusal(err: ActionError): boolean {
   return err.status === 403 && (err.code === undefined || err.code === 'MFA_REQUIRED');
 }
@@ -118,6 +123,10 @@ export function AdmissionBulkActions({
       // A decision over 1,000 devices is sent in batches, each committed on its
       // own: after a failed later batch the list no longer shows what was saved.
       const batched = deviceIds.length > MAX_GROUP_ADMISSION_DEVICE_IDS;
+      if (err instanceof PartialAdmissionDecisionError) {
+        // runAction toasted the failed batch; say what the saved batches did.
+        showToast({ type: 'warning', message: t('admissions.bulk.partial', { summary: summarize(action, err.committed.outcomes) }) });
+      }
       if (err instanceof ActionError) {
         // runAction has toasted the server's coded copy, which says why.
         if (err.status === 409 && (err.code === 'GROUP_REVISION_CHANGED' || err.code === 'GROUP_NOT_REVIEWED')) {

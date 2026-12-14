@@ -6,7 +6,7 @@ vi.mock('@/stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWi
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
-import { decideAdmissions, fetchAdmissionPage, fetchAllAdmissions, summarizeOutcomes } from './admissionApi';
+import { PartialAdmissionDecisionError, decideAdmissions, fetchAdmissionPage, fetchAllAdmissions, summarizeOutcomes } from './admissionApi';
 
 const GROUP = '11111111-1111-4111-8111-111111111111';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -102,6 +102,33 @@ describe('decideAdmissions', () => {
     expect(JSON.parse(fetchWithAuth.mock.calls[0][1].body).deviceIds).toHaveLength(1000);
     expect(JSON.parse(fetchWithAuth.mock.calls[1][1].body).deviceIds).toHaveLength(500);
     expect(out.outcomes.ok).toBe(1500);
+  });
+
+  it('keeps the outcomes of the batches saved before a later batch fails', async () => {
+    const ids = Array.from({ length: 1500 }, (_, i) => `d${i}`);
+    fetchWithAuth
+      .mockResolvedValueOnce(json(200, { results: ids.slice(0, 1000).map((deviceId) => ({ deviceId, outcome: 'ok' })), groupRevision: 4 }))
+      .mockResolvedValueOnce(json(500, { error: 'boom' }));
+    const err = await decideAdmissions(GROUP, { action: 'admit', deviceIds: ids, groupRevision: 4 }, { errorFallback: 'x' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PartialAdmissionDecisionError);
+    expect(err).toBeInstanceOf(ActionError);
+    expect((err as PartialAdmissionDecisionError).status).toBe(500);
+    expect((err as PartialAdmissionDecisionError).committed.outcomes.ok).toBe(1000);
+  });
+
+  it('a failure of the first batch is a plain ActionError', async () => {
+    fetchWithAuth.mockResolvedValueOnce(json(500, { error: 'boom' }));
+    const err = await decideAdmissions(GROUP, { action: 'admit', deviceIds: ['a'], groupRevision: 4 }, { errorFallback: 'x' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ActionError);
+    expect(err).not.toBeInstanceOf(PartialAdmissionDecisionError);
+  });
+
+  it('treats a success answer without per-device results as a failure', async () => {
+    fetchWithAuth.mockResolvedValueOnce(json(200, { ok: true }));
+    await expect(decideAdmissions(GROUP, { action: 'admit', deviceIds: ['a'], groupRevision: 4 }, { errorFallback: 'x' }))
+      .rejects.toBeInstanceOf(ActionError);
   });
 
   it('throws an ActionError carrying the code on a 409 revision change, after the error toast', async () => {

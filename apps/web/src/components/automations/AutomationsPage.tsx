@@ -171,12 +171,9 @@ export default function AutomationsPage() {
       }
       const data = await response.json();
       const rows = data.data ?? data.automations ?? [];
-      // Monitor-managed automations (#5287) are compiled artifacts of their
-      // monitor, not Jobs an operator manages here — hide them from the list.
-      // (Non-monitor-managed automations still show, including agent-managed
-      // ones, which render read-only inline instead of being hidden — #3824.)
       // The target lives in `conditions`; remember the single device group an
       // automation targets so its run history can link to that group's review list.
+      // Partner-wide automations are skipped: their groups have no web review list yet.
       const groups = new Map<string, string>();
       if (Array.isArray(rows)) {
         for (const row of rows) {
@@ -189,6 +186,10 @@ export default function AutomationsPage() {
         }
       }
       targetGroupByAutomation.current = groups;
+      // Monitor-managed automations (#5287) are compiled artifacts of their
+      // monitor, not Jobs an operator manages here — hide them from the list.
+      // (Non-monitor-managed automations still show, including agent-managed
+      // ones, which render read-only inline instead of being hidden — #3824.)
       setAutomations(
         Array.isArray(rows)
           ? rows.map((row: unknown) => toListAutomation(row, stableT)).filter((automation) => !automation.managedByMonitorId)

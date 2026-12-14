@@ -32,7 +32,7 @@ export function AdmissionReviewBar({ review, filter, onFilter }: {
         {GROUP_ADMISSION_STATES.map((state) => (
           <button key={state} type="button" data-testid={`admission-filter-${state}`} aria-pressed={filter === state}
             className={chipClass(filter === state)} onClick={() => onFilter(state)}>
-            {admissionStateLabel(t, state)}{!review.loading && <> <span className="tabular-nums">{review.counts[COUNT_KEY[state]]}</span></>}
+            {admissionStateLabel(t, state)}{review.hasData && !review.loading && <> <span className="tabular-nums">{review.counts[COUNT_KEY[state]]}</span></>}
           </button>
         ))}
         {review.loading && <span className="text-xs text-muted-foreground" role="status">{t('admissions.review.loading')}</span>}

@@ -5852,7 +5852,8 @@
         "notAdmitted_other": "{{count}} kabul edilmemiş",
         "notDismissed_one": "{{count}} reddedilmemiş",
         "notDismissed_other": "{{count}} reddedilmemiş"
-      }
+      },
+      "partial": "Hatadan önce bazı cihazlar için karar verildi: {{summary}}."
     },
     "review": {
       "column": "Kabul",

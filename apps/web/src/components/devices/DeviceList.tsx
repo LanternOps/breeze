@@ -1254,6 +1254,9 @@ export default function DeviceList({
     reviewKnown: review.verdictKnown,
   });
   const rowFilterIds = review.active && admissionFilter ? review.idsByState[admissionFilter] : serverFilterIds;
+  // An admission filter whose sets have not loaded (or failed to) says so in the
+  // table instead of reading as "no matches".
+  const reviewPending = review.active && admissionFilter !== null && !review.hasData;
 
   // Reset to page 1 whenever a list-local narrowing changes (device search,
   // the VPN facet, the server-resolved id set). The page-level class segment
@@ -3665,7 +3668,13 @@ export default function DeviceList({
                   }
                   className="px-3 py-6 text-center text-sm text-muted-foreground"
                 >
-                  {devices.length > 0 ? (
+                  {reviewPending ? (
+                    <p data-testid="admission-review-pending" role={review.error ? "alert" : "status"}>
+                      {review.error
+                        ? t("admissions.review.error", { message: review.error })
+                        : t("admissions.review.loading")}
+                    </p>
+                  ) : devices.length > 0 ? (
                     // Rows exist; the filters (search, VPN, advanced group) or
                     // the hidden-removed rule excluded all of them (#9036 c).
                     // The removed case has its own "show" hint on the count line.

@@ -275,6 +275,59 @@ describe('DeviceGroupFormDialog removal offer after narrowing a reviewed rule', 
     expect(mockFetch.mock.calls.some(([url]) => String(url).includes('/admissions'))).toBe(false);
   });
 
+  it('says how many were removed when some no longer qualify, and still finishes the save', async () => {
+    serve([response({ data: narrowed })], (url, init) => {
+      if (url.includes('/admissions?')) return response(removalPage);
+      if (url.endsWith('/admissions') && init?.method === 'POST') {
+        return response({ results: [{ deviceId: 'd1', outcome: 'ok' }, { deviceId: 'd2', outcome: 'not_admitted' }, { deviceId: 'd3', outcome: 'ok' }], groupRevision: 9 });
+      }
+      return undefined;
+    });
+    const onSaved = await openAndSave(orgGroup);
+    await userEvent.click(await screen.findByTestId('review-removal-confirm'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Removed 2 of 3') }));
+  });
+
+  it('finishes the save and says the devices stay admitted when the review list cannot be read', async () => {
+    serve([response({ data: narrowed })], (url) => (url.includes('/admissions?') ? response({ error: 'boom' }, 500) : undefined));
+    const onSaved = await openAndSave(orgGroup);
+    await userEvent.click(await screen.findByTestId('review-removal-confirm'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Could not remove the devices. They stay admitted.' }));
+    expect(mockFetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('says so when no admitted device is proposed for removal any more, and sends nothing', async () => {
+    serve([response({ data: narrowed })], (url) => (url.includes('/admissions?') ? response({ ...removalPage, data: [] }) : undefined));
+    const onSaved = await openAndSave(orgGroup);
+    await userEvent.click(await screen.findByTestId('review-removal-confirm'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+    expect(mockFetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('reports the devices removed before a later batch failed', async () => {
+    const many = Array.from({ length: 1500 }, (_, i) => `d${i}`);
+    let posts = 0;
+    serve([response({ data: narrowed })], (url, init) => {
+      if (url.includes('/admissions?')) {
+        return response({ ...removalPage, data: many.map((id) => ({ id })), counts: { ...removalPage.counts, removalProposed: 1500 } });
+      }
+      if (url.endsWith('/admissions') && init?.method === 'POST') {
+        posts += 1;
+        if (posts > 1) return response({ error: 'boom' }, 500);
+        const body = JSON.parse(String(init.body)) as { deviceIds: string[] };
+        return response({ results: body.deviceIds.map((deviceId) => ({ deviceId, outcome: 'ok' })), groupRevision: 9 });
+      }
+      return undefined;
+    });
+    const onSaved = await openAndSave(orgGroup);
+    await userEvent.click(await screen.findByTestId('review-removal-confirm'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Removed 1000 of 1500') }));
+  });
+
   it('is not offered without devices:execute', async () => {
     signIn([['devices', 'read'], ['devices', 'write']]);
     serveNarrowing();

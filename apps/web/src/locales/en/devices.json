@@ -5852,7 +5852,8 @@
         "notAdmitted_other": "{{count}} not admitted",
         "notDismissed_one": "{{count}} not dismissed",
         "notDismissed_other": "{{count}} not dismissed"
-      }
+      },
+      "partial": "Some devices were decided before the failure: {{summary}}."
     },
     "review": {
       "column": "Admission",

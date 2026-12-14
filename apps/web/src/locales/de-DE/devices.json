@@ -5852,7 +5852,8 @@
         "notAdmitted_other": "{{count}} nicht zugelassen",
         "notDismissed_one": "{{count}} nicht verworfen",
         "notDismissed_other": "{{count}} nicht verworfen"
-      }
+      },
+      "partial": "Einige Geräte wurden vor dem Fehler entschieden: {{summary}}."
     },
     "review": {
       "column": "Aufnahme",

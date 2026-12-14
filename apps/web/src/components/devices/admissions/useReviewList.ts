@@ -21,9 +21,12 @@ export interface ReviewList {
   /** A reviewed group is chosen: the Admission column, filter and bulk actions show. */
   active: boolean;
   groupId: string | null;
-  /** A group is chosen, and the server has answered whether it is reviewed. */
+  /** A group is referenced by the list filter (the server may not have answered yet). */
   groupChosen: boolean;
+  /** The server has answered whether the chosen group is reviewed. */
   verdictKnown: boolean;
+  /** The review list has loaded at least once for this group (counts and sets are real). */
+  hasData: boolean;
   groupName: string;
   /** The device-reported fields that make the group reviewed. */
   fields: string[];
@@ -109,6 +112,7 @@ export function useReviewList(
     counts: data?.counts ?? EMPTY_ADMISSION_COUNTS,
     groupRevision: data?.groupRevision ?? 0,
     truncated: data?.truncated ?? false,
+    hasData: data !== null,
     loading: active && !(mine?.done ?? false),
     error: active ? mine?.error ?? null : null,
     reload,

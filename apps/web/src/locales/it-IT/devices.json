@@ -5852,7 +5852,8 @@
         "notAdmitted_other": "{{count}} non ammessi",
         "notDismissed_one": "{{count}} non scartato",
         "notDismissed_other": "{{count}} non scartati"
-      }
+      },
+      "partial": "Alcuni dispositivi sono stati decisi prima dell'errore: {{summary}}."
     },
     "review": {
       "column": "Ammissione",

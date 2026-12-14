@@ -20,7 +20,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { ActionError } from '@/lib/runAction';
 import { reviewListHref } from './admissionHash';
-import { decideAdmissions, fetchAllAdmissions } from './admissionApi';
+import { PartialAdmissionDecisionError, decideAdmissions, fetchAllAdmissions } from './admissionApi';
 
 export const REVIEW_CHANGE_CONFIRMATION_REQUIRED = ERROR_CODES.GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED;
 
@@ -220,6 +220,8 @@ export function ReviewRemovalOffer({ offer, onDone }: ReviewRemovalOfferProps) {
   const remove = async (groupId: string) => {
     const errorFallback = t('deviceGroupForm.reviewChange.removal.failed');
     setRemoving(true);
+    // How many the removal was for, once the review list is read.
+    let removalTotal: number | null = null;
     try {
       const list = await fetchAllAdmissions(groupId, { state: 'removal_proposed' });
       const deviceIds = list?.devices.map((device) => device.id) ?? [];
@@ -227,19 +229,30 @@ export function ReviewRemovalOffer({ offer, onDone }: ReviewRemovalOfferProps) {
         showToast({ type: 'info', message: t('deviceGroupForm.reviewChange.removal.nothingLeft') });
         return;
       }
+      removalTotal = list.truncated ? Math.max(list.counts.removalProposed, deviceIds.length) : deviceIds.length;
+      const total = removalTotal;
       const decided = await decideAdmissions(
         groupId,
         { action: 'remove', deviceIds, groupRevision: list.groupRevision },
         { errorFallback },
       );
       const removed = decided.outcomes.ok;
-      const total = list.truncated ? Math.max(list.counts.removalProposed, deviceIds.length) : deviceIds.length;
       showToast(removed === total
         ? { type: 'success', message: t('deviceGroupForm.reviewChange.removal.removed', { count: removed }) }
         : { type: 'warning', message: t('deviceGroupForm.reviewChange.removal.partial', { removed, total }) });
     } catch (err) {
+      if (err instanceof PartialAdmissionDecisionError) {
+        // runAction toasted the failed batch; the batches before it were saved.
+        showToast({
+          type: 'warning',
+          message: t('deviceGroupForm.reviewChange.removal.partial', { removed: err.committed.outcomes.ok, total: removalTotal ?? err.committed.results.length }),
+        });
+      }
       // runAction already toasted a refused decision; a failed read is not an ActionError.
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
+      if (!(err instanceof ActionError)) {
+        console.warn('[ReviewRemovalOffer] removal failed', err);
+        showToast({ type: 'error', message: errorFallback });
+      }
     } finally {
       setRemoving(false);
       onDone();

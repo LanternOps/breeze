@@ -58,30 +58,33 @@ const REVIEW = {
   groupRevision: 4,
 };
 
+const OTHER_GROUP = '33333333-3333-4333-8333-333333333333';
 let source: 'admissions' | 'members' = 'admissions';
+let admissionsAnswer: () => Promise<Response> = async () => json(200, REVIEW);
 function stubFetch() {
-  h.fetchWithAuth.mockImplementation(async (url: string) => {
+  h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/groups/execution-verdicts') {
-      return json(200, { data: [{ groupId: GROUP, execution: source === 'admissions'
-        ? { source, fields: ['hostname'], memberCount: 1, admitted: 1, proposed: 1, removalProposed: 1 }
-        : { source, memberCount: 1 } }] });
+      const { groupIds } = JSON.parse(String(init?.body)) as { groupIds: string[] };
+      return json(200, { data: groupIds.map((groupId) => ({ groupId, execution: groupId === GROUP && source === 'admissions'
+        ? { source: 'admissions', fields: ['hostname'], memberCount: 1, admitted: 1, proposed: 1, removalProposed: 1 }
+        : { source: 'members', memberCount: 1 } })) });
     }
-    if (url.startsWith(`/groups/${GROUP}/admissions`)) return json(200, REVIEW);
+    if (url.startsWith(`/groups/${GROUP}/admissions`)) return admissionsAnswer();
     return json(404, {});
   });
 }
 const admissionCalls = () => h.fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/admissions'));
 
-const renderList = (advancedFilter: FilterConditionGroup | null = groupReference(GROUP)) =>
-  render(
-    <DeviceList
-      devices={devices}
-      pageSize={50}
-      advancedFilter={advancedFilter}
-      serverFilterIds={advancedFilter ? new Set([id(1)]) : null}
-      groups={[{ id: GROUP, name: 'Finance laptops', type: 'dynamic', deviceCount: 1 }]}
-    />,
-  );
+const listElement = (advancedFilter: FilterConditionGroup | null) => (
+  <DeviceList
+    devices={devices}
+    pageSize={50}
+    advancedFilter={advancedFilter}
+    serverFilterIds={advancedFilter ? new Set([id(1)]) : null}
+    groups={[{ id: GROUP, name: 'Finance laptops', type: 'dynamic', deviceCount: 1 }]}
+  />
+);
+const renderList = (advancedFilter: FilterConditionGroup | null = groupReference(GROUP)) => render(listElement(advancedFilter));
 
 const rowIds = () => screen.queryAllByTestId(/^admission-cell-/).map((el) => el.getAttribute('data-testid'));
 
@@ -89,6 +92,7 @@ beforeEach(() => {
   h.granted.clear();
   h.fetchWithAuth.mockReset();
   source = 'admissions';
+  admissionsAnswer = async () => json(200, REVIEW);
   window.history.replaceState(null, '', '/devices');
   stubFetch();
 });
@@ -180,4 +184,52 @@ describe('DeviceList review list of a reviewed group', () => {
     expect(h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/groups'))).toHaveLength(0);
     expect(screen.queryByTestId('admission-filter-all')).toBeNull();
   });
+  it('shows a partner-wide group as its plain members, with no review list', async () => {
+    admissionsAnswer = async () => json(400, { error: 'read-only', code: 'PARTNER_GROUP_READ_ONLY' });
+    renderList();
+    await waitFor(() => expect(admissionCalls()).toHaveLength(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
+    expect(screen.getByText('admitted-box')).toBeTruthy();
+  });
+
+  it('drops an admission filter in the hash when the chosen group is not reviewed', async () => {
+    window.history.replaceState(null, '', '/devices#admission=proposed');
+    source = 'members';
+    renderList();
+    await waitFor(() => expect(window.location.hash).not.toContain('admission='));
+    expect(screen.getByText('admitted-box')).toBeTruthy();
+    expect(admissionCalls()).toHaveLength(0);
+  });
+
+  it('starts the next reviewed group on all members after leaving a filtered one', async () => {
+    const view = renderList();
+    fireEvent.click(await screen.findByTestId('admission-filter-proposed'));
+    expect(await screen.findByText('proposed-box')).toBeTruthy();
+    view.rerender(listElement(groupReference(OTHER_GROUP)));
+    await waitFor(() => expect(screen.queryByTestId('admission-review-bar')).toBeNull());
+    view.rerender(listElement(groupReference(GROUP)));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-all')).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByText('admitted-box')).toBeTruthy();
+    expect(screen.queryByText('proposed-box')).toBeNull();
+  });
+
+  it('says the review list is loading instead of showing no matches', async () => {
+    window.history.replaceState(null, '', '/devices#admission=proposed');
+    admissionsAnswer = () => new Promise<Response>(() => {});
+    renderList();
+    expect(await screen.findByTestId('admission-review-pending')).toBeTruthy();
+    expect(screen.queryByTestId('device-list-no-matches')).toBeNull();
+  });
+
+  it('says the review list could not be loaded instead of showing no matches', async () => {
+    window.history.replaceState(null, '', '/devices#admission=proposed');
+    admissionsAnswer = async () => json(500, { error: 'boom' });
+    renderList();
+    await waitFor(() => expect(screen.getByTestId('admission-review-pending')).toHaveTextContent(/boom/));
+    expect(screen.queryByTestId('device-list-no-matches')).toBeNull();
+    expect(screen.getByTestId('admission-filter-proposed')).not.toHaveTextContent(/\d/);
+  });
+
 });

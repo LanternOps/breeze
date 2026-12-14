@@ -23,7 +23,7 @@ import {
   type GroupAdmissionState,
 } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
-import { runAction } from '@/lib/runAction';
+import { ActionError, runAction } from '@/lib/runAction';
 
 /** The largest page the list route serves. */
 export const ADMISSION_PAGE_LIMIT = 200;
@@ -133,18 +133,35 @@ interface DecisionResponse {
   groupRevision: number;
 }
 
+/** Throws on an answer without per-device results: runAction then reports the decision as failed. */
 function parseDecision(data: unknown): DecisionResponse {
   const body = (data ?? {}) as Partial<DecisionResponse>;
+  if (!Array.isArray(body.results)) throw new Error('The answer has no per-device results');
   return {
-    results: Array.isArray(body.results) ? body.results : [],
+    results: body.results,
     groupRevision: typeof body.groupRevision === 'number' ? body.groupRevision : 0,
   };
 }
 
 /**
- * Sends a decision in batches of 1,000 ids (the route's cap). A batch that
- * fails throws its `ActionError` (already toasted); batches sent before it are
- * committed, as the server answers each request on its own.
+ * A later batch of a decision failed after earlier batches were saved. It is
+ * the failed batch's `ActionError` (already toasted), carrying what the saved
+ * batches decided.
+ */
+export class PartialAdmissionDecisionError extends ActionError {
+  committed: AdmissionDecisionResult;
+  constructor(cause: ActionError, committed: AdmissionDecisionResult) {
+    super(cause.message, cause.status, cause.code, cause.body);
+    this.name = 'PartialAdmissionDecisionError';
+    this.committed = committed;
+  }
+}
+
+/**
+ * Sends a decision in batches of 1,000 ids (the route's cap). Each batch is
+ * saved on its own. A failed first batch throws its `ActionError` (already
+ * toasted); a failed later batch throws `PartialAdmissionDecisionError` with
+ * the outcomes of the batches saved before it.
  */
 export async function decideAdmissions(
   groupId: string,
@@ -155,15 +172,23 @@ export async function decideAdmissions(
   let groupRevision = decision.groupRevision;
   for (let i = 0; i < decision.deviceIds.length; i += MAX_GROUP_ADMISSION_DEVICE_IDS) {
     const deviceIds = decision.deviceIds.slice(i, i + MAX_GROUP_ADMISSION_DEVICE_IDS);
-    const answer = await runAction<DecisionResponse>({
-      request: () => fetchWithAuth(`/groups/${encodeURIComponent(groupId)}/admissions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: decision.action, deviceIds, groupRevision }),
-      }),
-      errorFallback: opts.errorFallback,
-      parseSuccess: parseDecision,
-    });
+    let answer: DecisionResponse;
+    try {
+      answer = await runAction<DecisionResponse>({
+        request: () => fetchWithAuth(`/groups/${encodeURIComponent(groupId)}/admissions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: decision.action, deviceIds, groupRevision }),
+        }),
+        errorFallback: opts.errorFallback,
+        parseSuccess: parseDecision,
+      });
+    } catch (err) {
+      if (results.length > 0 && err instanceof ActionError) {
+        throw new PartialAdmissionDecisionError(err, { results, outcomes: summarizeOutcomes(results), groupRevision });
+      }
+      throw err;
+    }
     results.push(...answer.results);
     if (answer.groupRevision > 0) groupRevision = answer.groupRevision;
   }

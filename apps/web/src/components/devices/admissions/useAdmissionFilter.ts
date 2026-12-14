@@ -21,8 +21,12 @@ export function useAdmissionFilter(
     if (groupChosen) hadGroup.current = true;
     // Before any group is seen the hash may simply be ahead of the filter.
     const gone = groupChosen ? reviewKnown && !active : hadGroup.current;
-    if (gone && state !== null) writeAdmissionStateToHash(null);
-  }, [groupChosen, active, reviewKnown, state]);
+    if (gone && state !== null) {
+      // The hash write goes through replaceUrl, which useHashState does not hear.
+      setState(null);
+      writeAdmissionStateToHash(null);
+    }
+  }, [groupChosen, active, reviewKnown, state, setState]);
 
   const set = useCallback((next: GroupAdmissionState | null) => {
     setState(next);

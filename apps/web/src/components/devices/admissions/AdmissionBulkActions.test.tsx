@@ -249,4 +249,34 @@ describe('AdmissionBulkActions', () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
     expect(props.onDecided).not.toHaveBeenCalled();
   });
+  it('says how many were decided before a later batch failed', async () => {
+    const many = ids('d', 1500);
+    fetchWithAuth
+      .mockResolvedValueOnce(json(200, { results: many.slice(0, 1000).map((deviceId) => ({ deviceId, outcome: 'ok' })), groupRevision: 7 }))
+      .mockResolvedValueOnce(json(500, { error: 'boom' }));
+    renderBar({ selected: rows(many, 'proposed') });
+    await userEvent.click(screen.getByTestId('admission-bulk-dismiss'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: expect.stringContaining('1000 dismissed'),
+    })));
+  });
+
+  it('reloads the list on 409 GROUP_NOT_REVIEWED', async () => {
+    fetchWithAuth.mockResolvedValueOnce(json(409, { error: 'not reviewed', code: 'GROUP_NOT_REVIEWED' }));
+    const props = renderBar({ selected: rows(['p-1'], 'proposed') });
+    await userEvent.click(screen.getByTestId('admission-bulk-dismiss'));
+    await waitFor(() => expect(props.onRevisionChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('a failed small decision neither reloads the list nor disables the actions', async () => {
+    fetchWithAuth.mockResolvedValueOnce(json(500, { error: 'boom' }));
+    const props = renderBar({ selected: rows(['p-1'], 'proposed') });
+    await userEvent.click(screen.getByTestId('admission-bulk-dismiss'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(props.onRevisionChanged).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('admission-bulk-dismiss')).not.toBeDisabled());
+    expect(screen.queryByTestId('admission-bulk-blocked-reason')).toBeNull();
+  });
+
 });
