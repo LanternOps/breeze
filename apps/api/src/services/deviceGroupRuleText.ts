@@ -188,10 +188,10 @@ export const ENTER_REVIEW_TEXT = 'Jobs on this group will run on 0 devices until
 
 /**
  * The groups an update's `confirmReviewChange` moves into review: the saved
- * group, then each group whose rule refers to it, by id. The save refuses
- * any review change it would make that is not confirmed here at the group's
- * current revision, so no group moves into review unnamed. The input schema
- * refuses a confirmation of leaving review.
+ * group as "the group", then each group whose rule refers to it by quoted
+ * id. The save refuses any review change it would make that the request does
+ * not confirm at the group's current revision, so no group moves into review
+ * unnamed. The input schema refuses a confirmation of leaving review.
  */
 function reviewClause(action: 'create' | 'update', input: Record<string, unknown>): string {
   if (action !== 'update' || !Array.isArray(input.confirmReviewChange)) return '';

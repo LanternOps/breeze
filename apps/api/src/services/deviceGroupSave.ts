@@ -111,7 +111,11 @@ export interface GroupSaveRefusal {
 }
 
 export type GroupSaveResult =
-  | { ok: true; group: DeviceGroupRow; deviceCount: number; addedDeviceIds: string[] }
+  | {
+    ok: true; group: DeviceGroupRow; deviceCount: number; addedDeviceIds: string[];
+    /** An org group update: the groups the confirmed save moved into or out of review. */
+    reviewChanges?: Array<{ groupId: string; direction: 'enter' | 'exit' }>;
+  }
   | { ok: false; refusal: GroupSaveRefusal };
 
 type Check = () => GroupSaveRefusal | null | Promise<GroupSaveRefusal | null>;
@@ -814,7 +818,10 @@ export async function updateOrgDeviceGroup(
     review: checks.review,
   });
   if (!applied.ok) return applied;
-  return { ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [] };
+  return {
+    ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [],
+    reviewChanges: applied.reviewChanges.map(({ groupId, direction }) => ({ groupId, direction })),
+  };
 }
 
 // ---------------------------------------------------------------------------

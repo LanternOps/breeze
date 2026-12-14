@@ -10,7 +10,10 @@ import './setup';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
-import { HAS_DB, groupRow, runTool, setup, unique, type Fixture } from './deviceGroupSaveFixtures';
+import { inArray } from 'drizzle-orm';
+import { HAS_DB, groupRow, memberOf, runTool, seedDevice, setup, toolAuth, unique, type Fixture } from './deviceGroupSaveFixtures';
+import { createOrganization, createSite } from './db-utils';
+import type { AuthContext } from '../../middleware/auth';
 import { getTestDb } from './setup';
 
 const KIOSK_RULE = (prefix: string) => ({ operator: 'AND' as const, conditions: [{ field: 'hostname', operator: 'startsWith', value: prefix }] });
@@ -29,8 +32,8 @@ async function admissions(groupId: string): Promise<Array<{ device_id: string; s
   `));
 }
 
-async function createGroup(f: Fixture, filterConditions: unknown): Promise<string> {
-  const created = await runTool(f.auth, { action: 'create', name: unique('Review'), type: 'dynamic', siteId: f.env.site.id, filterConditions });
+async function createGroup(f: Fixture, filterConditions: unknown, auth: AuthContext = f.auth, siteId: string = f.env.site.id): Promise<string> {
+  const created = await runTool(auth, { action: 'create', name: unique('Review'), type: 'dynamic', siteId, filterConditions });
   expect(created.success, JSON.stringify(created)).toBe(true);
   return created.groupId as string;
 }
@@ -101,5 +104,58 @@ describe.runIf(HAS_DB)('manage_groups and reviewed groups (#13824 A5)', () => {
     expect(after.filterConditions).toEqual(before.filterConditions);
     expect(after.filterRevision).toBe(before.filterRevision);
     expect(await admissions(groupId)).toEqual([{ device_id: f.web1, state: 'admitted' }]);
+  });
+
+  it('a stale confirmation saves nothing and says to send the update again without it', async () => {
+    const groupId = await createGroup(f, WINDOWS_RULE);
+    const first = await runTool(f.auth, { action: 'update', groupId, filterConditions: KIOSK_RULE('web-') });
+    expect(first.code).toBe(ERROR_CODES.GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED);
+    await getTestDb().execute(sql`UPDATE device_groups SET filter_revision = filter_revision + 1 WHERE id = ${groupId}::uuid`);
+
+    const stale = await runTool(f.auth, { action: 'update', groupId, filterConditions: KIOSK_RULE('web-'), confirmReviewChange: first.confirmReviewChange });
+    expect(stale.code, JSON.stringify(stale)).toBe(ERROR_CODES.GROUP_REVISION_CHANGED);
+    expect(stale.next).toMatch(/no confirmReviewChange/);
+    expect((await groupRow(groupId))!.filterConditions).toEqual(WINDOWS_RULE);
+  });
+
+  it('a group whose rule refers to the saved group moves into review only when its own entry is confirmed', async () => {
+    const inner = await createGroup(f, WINDOWS_RULE);
+    const outer = await createGroup(f, { operator: 'AND', conditions: [memberOf(inner).conditions[0]] });
+
+    const first = await runTool(f.auth, { action: 'update', groupId: inner, filterConditions: KIOSK_RULE('web-') });
+    expect(first.code).toBe(ERROR_CODES.GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED);
+    const listed = first.confirmReviewChange as Array<{ groupId: string; direction: string; revision: number }>;
+    expect(listed.map((c) => [c.groupId, c.direction]).sort()).toEqual([[inner, 'enter'], [outer, 'enter']].sort());
+
+    const innerOnly = await runTool(f.auth, { action: 'update', groupId: inner, filterConditions: KIOSK_RULE('web-'), confirmReviewChange: listed.filter((c) => c.groupId === inner) });
+    expect(innerOnly.code).toBe(ERROR_CODES.GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED);
+    expect((await groupRow(inner))!.filterConditions).toEqual(WINDOWS_RULE);
+
+    const both = await runTool(f.auth, { action: 'update', groupId: inner, filterConditions: KIOSK_RULE('web-'), confirmReviewChange: listed });
+    expect(both.success, JSON.stringify(both)).toBe(true);
+    expect([...both.enteredReview].sort()).toEqual([inner, outer].sort());
+    expect((await runTool(f.auth, { action: 'review_state', groupId: outer })).counts).toBeDefined();
+  });
+
+  it('review_state follows the group read access: another organization\'s group and an org-wide group for a site-restricted caller are not found', async () => {
+    const other = await createOrganization({ partnerId: f.env.partner.id });
+    const otherSite = await createSite({ orgId: other.id });
+    await seedDevice(other.id, otherSite.id, `web-${unique('x').slice(-8)}`);
+    const otherAuth = toolAuth(f.env, {
+      orgId: other.id, accessibleOrgIds: [other.id],
+      orgCondition: (col: any) => inArray(col, [other.id]), canAccessOrg: (id: string) => id === other.id,
+    } as Partial<AuthContext>);
+    const foreign = await createGroup(f, KIOSK_RULE('web-'), otherAuth, otherSite.id);
+    const denied = await runTool(f.auth, { action: 'review_state', groupId: foreign });
+    expect(denied).toEqual({ error: 'Group not found or access denied' });
+
+    const orgWide = await runTool(f.auth, { action: 'create', name: unique('Org wide'), type: 'dynamic', filterConditions: KIOSK_RULE('web-') });
+    expect(orgWide.success, JSON.stringify(orgWide)).toBe(true);
+    const siteRestricted = toolAuth(f.env, { allowedSiteIds: [f.env.site.id], canAccessSite: (s?: string | null) => s === f.env.site.id } as Partial<AuthContext>);
+    expect(await runTool(siteRestricted, { action: 'review_state', groupId: orgWide.groupId })).toEqual({ error: 'Group not found or access denied' });
+
+    const siteGroup = await createGroup(f, KIOSK_RULE('web-'));
+    const inSite = await runTool(siteRestricted, { action: 'review_state', groupId: siteGroup });
+    expect(inSite.counts.proposed).toBe(2);
   });
 });

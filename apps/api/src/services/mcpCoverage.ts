@@ -595,7 +595,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'google.ts': { exempt: 'vendor_console_admin' },
   'groups.ts': { tools: ['manage_groups'] },
   // GET /groups/:id/admissions is manage_groups review_state (#13824 A5). POST
-  // (admit, dismiss, remove, undismiss, keep) is a person's, with MFA: no tool
+  // (admit, dismiss, remove, undismiss, keep) is a signed-in person's: no tool
   // reaches it (aiToolsAdmissionWrite.contract.test.ts).
   'groupsAdmissions.ts': { tools: ['manage_groups'] },
   'groupsExecution.ts': { exempt: 'internal_plumbing', note: 'POST /groups/execution-verdicts, mounted by groups.ts: what an execution feature does with a group, for the web target pickers before a save (#13824 A0a). The assistant reads a group\'s execution summary through manage_groups get and its review list through review_state.' },

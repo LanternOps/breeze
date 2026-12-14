@@ -2,15 +2,16 @@
  * Contract (#13824 A5, spec §8 ruling 5): no AI or MCP tool admits,
  * dismisses, removes, undismisses or keeps a device in a reviewed group.
  * Those are a person's decisions, made through `POST /groups/:id/admissions`
- * (`routes/groupsAdmissions.ts`: an interactive session, MFA, `devices:write`
- * and `devices:execute`), which writes through `decideGroupAdmissions`
+ * (`routes/groupsAdmissions.ts`: an interactive session, MFA where the
+ * deployment requires it, `devices:write` and `devices:execute`), which writes
+ * through `decideGroupAdmissions`
  * (`services/groupAdmissions.ts`).
  *
  * The suite reads source, not a list someone keeps: it builds the static
  * import graph (relative `import`, `export … from` and `import()`) from every
  * module that registers or executes an assistant tool, the MCP server route,
  * the chat SDK tool bridge, the intent release worker and Wisp, and checks
- * that from that graph:
+ * that:
  *
  *  1. the admission route module is not reachable;
  *  2. no module but `groupAdmissions.ts` names `decideGroupAdmissions`, and
@@ -18,7 +19,9 @@
  *  3. the only statements that create or change an admission row are in
  *     `writeDecisions`, which only `decideGroupAdmissions` calls;
  *  4. every statement that deletes admission rows is in a file listed in
- *     `ADMISSION_DELETES` with what ends them, none of them a tool's choice.
+ *     `ADMISSION_DELETES` with what ends them. None is a tool's decision about
+ *     a device: an assistant-confirmed move into review clears the group's
+ *     admissions for a fresh set, and only a person confirms leaving review.
  *
  * The graph walk and the scans are pure functions over source text, tested
  * on fixtures at the bottom, so the fixtures drive the code that runs
@@ -228,6 +231,42 @@ describe('no AI or MCP tool reaches an admission write (#13824 A5)', () => {
   });
 });
 
+const COMPUTED_IMPORT_RE = /\bimport\(\s*(?!['"])[^)\s]/g;
+
+/** Offsets of `import(` calls in `source` whose specifier is not a string literal (the walk cannot follow them). */
+export function computedImports(source: string): number[] {
+  return [...blankComments(source).replace(/typeof\s+import\(/g, 'typeof _mport(').matchAll(COMPUTED_IMPORT_RE)].map((m) => m.index!);
+}
+
+/** The files of `reachable` that name the Drizzle admission table. */
+export function filesNamingAdmissionTable(reachable: Iterable<string>, read: (file: string) => string): string[] {
+  return [...reachable].filter((file) => /\bdeviceGroupAdmissions\b/.test(blankComments(read(file))));
+}
+
+/**
+ * The tool-reachable files that name the Drizzle admission table, and why.
+ * A new one (an alias such as `const t = deviceGroupAdmissions` would hide a
+ * write from the statement scan) must be added here with a reason.
+ */
+const ADMISSION_TABLE_READERS: Readonly<Record<string, string>> = {
+  'db/schema/devices.ts': 'the table definition',
+  'services/executionGroupMemberRows.ts': 'reads admitted rows for the execution member reader',
+};
+
+describe('the walk sees every reach (#13824 A5)', () => {
+  const reachable = reachableModules(toolEntryModules(), readSource, resolveFromDisk);
+
+  it('no tool-reachable module loads a module through a computed import() the walk cannot follow', () => {
+    const computed = [...reachable.keys()].flatMap((file) => computedImports(readSource(file)).map((index) => `${relative(SRC, file)}@${index}`));
+    expect(computed).toEqual([]);
+  });
+
+  it('only the listed tool-reachable files name the Drizzle admission table', () => {
+    expect(filesNamingAdmissionTable(reachable.keys(), readSource).map((file) => relative(SRC, file)).sort())
+      .toEqual(Object.keys(ADMISSION_TABLE_READERS).sort());
+  });
+});
+
 // ----------------------------------------------------------- fixtures
 
 describe('admission write scan fixtures', () => {
@@ -265,6 +304,26 @@ describe('admission write scan fixtures', () => {
     ].join('\n');
     expect(admissionCreatesOrChanges(source)).toHaveLength(3);
     expect(admissionDeletes(source)).toHaveLength(2);
+  });
+
+  it('reports a write in a module a tool reaches through a re-export, and none in one it does not reach', () => {
+    const graph: Record<string, string> = {
+      '/y/tool.ts': "export * from './barrel';",
+      '/y/barrel.ts': "export { write } from './writer';",
+      '/y/writer.ts': 'export const write = () => db.insert(deviceGroupAdmissions).values({});',
+      '/y/elsewhere.ts': 'sql`UPDATE device_group_admissions SET kept_at = now()`;',
+    };
+    const reached = reachableModules(['/y/tool.ts'], (f) => graph[f] ?? '', (from, spec) => {
+      const target = join(dirname(from), `${spec}.ts`);
+      return target in graph ? target : null;
+    });
+    const writers = [...reached.keys()].filter((file) => admissionCreatesOrChanges(graph[file] ?? '').length > 0);
+    expect(writers).toEqual(['/y/writer.ts']);
+    expect(filesNamingAdmissionTable(reached.keys(), (f) => graph[f] ?? '')).toEqual(['/y/writer.ts']);
+  });
+
+  it('finds an import() whose specifier is computed, not a literal one or a type query', () => {
+    expect(computedImports("const a = await import('./a');\nconst b = await import(path);\nconst c = await import(`./${name}`);\ntype T = typeof import('./t');")).toHaveLength(2);
   });
 
   it('finds a function body and its call sites, not its declaration', () => {

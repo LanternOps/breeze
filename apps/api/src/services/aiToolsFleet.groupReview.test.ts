@@ -126,7 +126,14 @@ describe('manage_groups review_state', () => {
     listMock.mockResolvedValueOnce({ data: [], nextCursor: null, counts: COUNTS });
     const body = JSON.parse(await handler()({ action: 'review_state', groupId: GROUP_ID }, auth()));
     expect(body.note).toMatch(/run only on the admitted devices/);
-    expect(body.note).toMatch(/A person admits, dismisses and removes devices in the Devices list/);
+    expect(body.note).toMatch(/A person signed in to the dashboard admits, dismisses and removes devices in the Devices list/);
+  });
+
+  it('pages at most 40 rows, the most the assistant\'s output keeps of a list', async () => {
+    groupLookupReturns(kioskGroup());
+    listMock.mockResolvedValue({ data: [], nextCursor: null, counts: COUNTS });
+    await handler()({ action: 'review_state', groupId: GROUP_ID, limit: 200 }, auth());
+    expect(listMock).toHaveBeenLastCalledWith(expect.anything(), { state: undefined, cursor: undefined, limit: 40 }, { allowedSiteIds: null });
   });
 
   it('reads with the caller\'s site ceiling', async () => {
@@ -159,6 +166,7 @@ describe('manage_groups review_state', () => {
     const partnerAuth = auth({ scope: 'partner', partnerOrgAccess: 'all' } as Partial<AuthContext>);
     const body = JSON.parse(await handler()({ action: 'review_state', groupId: GROUP_ID }, partnerAuth));
     expect(body.code).toBe(ERROR_CODES.PARTNER_GROUP_READ_ONLY);
+    expect(body.error).toBe('The review list of a partner-wide device group cannot be read here.');
     expect(listMock).not.toHaveBeenCalled();
   });
 
@@ -182,10 +190,12 @@ describe('manage_groups update and review changes', () => {
 
   it('passes the confirmations of entering review it was approved with, never as a person', async () => {
     groupLookupReturns(kioskGroup({ filterConditions: null }));
-    updateMock.mockResolvedValueOnce({ ok: true, deviceCount: 0 });
+    updateMock.mockResolvedValueOnce({ ok: true, deviceCount: 0, reviewChanges: [{ groupId: GROUP_ID, direction: 'enter' }, { groupId: OUTER_ID, direction: 'enter' }] });
     const confirm = [{ groupId: GROUP_ID, direction: 'enter', revision: 7 }, { groupId: OUTER_ID, direction: 'enter', revision: 2 }];
     const body = JSON.parse(await handler()({ action: 'update', groupId: GROUP_ID, filterConditions: RULE, confirmReviewChange: confirm }, auth()));
     expect(body.success).toBe(true);
+    expect(body.enteredReview).toEqual([GROUP_ID, OUTER_ID]);
+    expect(body.reviewNote).toMatch(/run on 0 devices until a person admits members/);
     expect(updateMock).toHaveBeenCalledTimes(1);
     const review = updateMock.mock.calls[0]![2].review;
     expect(review.confirm).toEqual(confirm);
@@ -231,11 +241,27 @@ describe('manage_groups update and review changes', () => {
     expect(body.next).toMatch(/confirmReviewChange/);
   });
 
-  it('passes every other refusal through unchanged', async () => {
+  it('a stale confirmation says to send the update again without it', async () => {
     groupLookupReturns(kioskGroup());
     const refusal = { error: 'A device group changed', code: ERROR_CODES.GROUP_REVISION_CHANGED, groupId: GROUP_ID, currentRevision: 8 };
     updateMock.mockResolvedValueOnce({ ok: false, refusal: { status: 409, body: refusal } });
     const body = JSON.parse(await handler()({ action: 'update', groupId: GROUP_ID, filterConditions: RULE, confirmReviewChange: [{ groupId: GROUP_ID, direction: 'enter', revision: 7 }] }, auth()));
+    expect(body).toMatchObject(refusal);
+    expect(body.next).toMatch(/no confirmReviewChange/);
+  });
+
+  it('an update that changes no group\'s review state says nothing about review', async () => {
+    groupLookupReturns(kioskGroup());
+    updateMock.mockResolvedValueOnce({ ok: true, deviceCount: 3, reviewChanges: [] });
+    const body = JSON.parse(await handler()({ action: 'update', groupId: GROUP_ID, name: 'Renamed' }, auth()));
+    expect(body).toEqual({ success: true, message: 'Group "Kiosks" updated', deviceCount: 3 });
+  });
+
+  it('passes every other refusal through unchanged', async () => {
+    groupLookupReturns(kioskGroup());
+    const refusal = { error: 'Too many referenced groups', code: ERROR_CODES.GROUP_REFERENCE_LIMIT };
+    updateMock.mockResolvedValueOnce({ ok: false, refusal: { status: 400, body: refusal } });
+    const body = JSON.parse(await handler()({ action: 'update', groupId: GROUP_ID, filterConditions: RULE }, auth()));
     expect(body).toEqual(refusal);
   });
 });

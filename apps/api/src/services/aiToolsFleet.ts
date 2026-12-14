@@ -9,10 +9,10 @@
 import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
 import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from './groupExecutionSummary';
 import type { GroupAdmissionState } from '@breeze/shared';
-import { assistantReviewConfirmations, assistantReviewRefusal, readGroupReviewState } from './aiToolsGroupReview';
+import { assistantReviewConfirmations, assistantReviewRefusal, enteredReviewNote, PARTNER_GROUP_REVIEW_NOT_HERE_BODY, readGroupReviewState } from './aiToolsGroupReview';
 import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { FilterConditionGroup } from './filterEngine';
-import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY, PARTNER_GROUP_READ_ONLY_BODY } from './deviceGroupOwnership';
+import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { reportRunOwnerColumns } from './reportRunOwner';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -1984,8 +1984,12 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
             description: 'Organization UUID that will own the new group (create only). Required unless you can access exactly one organization.',
           },
           admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], description: 'review_state filter' },
-          cursor: { type: 'string', description: 'review_state: previous nextCursor' },
-          confirmReviewChange: { type: 'array', items: { type: 'object' }, description: 'update: the confirmReviewChange a 409 answer gave (enter only)' },
+          cursor: { type: 'string', description: 'review_state: previous nextCursor (limit max 40)' },
+          confirmReviewChange: {
+            type: 'array',
+            items: { type: 'object', properties: { groupId: { type: 'string' }, direction: { type: 'string', enum: ['enter'] }, revision: { type: 'number' } }, required: ['groupId', 'direction', 'revision'] },
+            description: 'update: the confirmReviewChange a 409 answer gave',
+          },
         },
         required: ['action'],
       },
@@ -2198,8 +2202,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (deviceSiteDenied(auth, group.siteId)) return JSON.stringify({ error: 'Group not found or access denied' });
         // Exact-device axis (#6096): the review list and its counts are group-wide.
         if (auth.allowedDeviceIds) return JSON.stringify({ error: DEVICE_SCOPE_FLEET_DENIED_MESSAGE });
-        // Partner-wide groups are reviewed in a later wave; the review route answers them the same way.
-        if (group.orgId === null) return JSON.stringify(PARTNER_GROUP_READ_ONLY_BODY);
+        // The review route answers a partner-wide group with the same code (PARTNER_GROUP_READ_ONLY).
+        if (group.orgId === null) return JSON.stringify(PARTNER_GROUP_REVIEW_NOT_HERE_BODY);
 
         return JSON.stringify(await readGroupReviewState({ ...group, orgId: group.orgId }, {
           admissionState: input.admissionState as GroupAdmissionState | undefined,
@@ -2304,7 +2308,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           },
         });
         if (!saved.ok) return JSON.stringify(assistantReviewRefusal(saved.refusal.body));
-        return JSON.stringify({ success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount });
+        return JSON.stringify({
+          success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount, ...enteredReviewNote(saved.reviewChanges),
+        });
       }
 
       if (action === 'delete') {
