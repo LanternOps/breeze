@@ -190,7 +190,7 @@ async function seed() {
     for (const deviceId of Object.values(d)) {
       await db.insert(softwareComplianceStatus).values({
         deviceId, policyId: sp!.id, status: 'violation', lastChecked: new Date(),
-        violations: [{ type: 'unauthorized', software: { name: 'Remote Tool', version: '1.0' } }],
+        violations: [{ type: 'unauthorized', severity: 'medium', detectedAt: new Date().toISOString(), software: { name: 'Remote Tool', version: '1.0' } }],
         serviceWatches: [{ name: 'RemoteToolSvc' }],
       });
     }
