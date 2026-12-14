@@ -331,7 +331,7 @@ Preview the target set without queuing anything:
 GET /software-policies/:id/remediate/preview
 ```
 
-The preview only counts devices holding at least one `unauthorized` violation (the only kind remediation uninstalls). It returns `deviceIds` (at most 500), `deviceCount`, `uninstallCount`, a `software` tally, `sampleDevices`, and `totalTargetDevices` with `capped: true` when more devices qualify than one request can carry.
+The preview only counts devices holding at least one `unauthorized` violation (the only kind remediation uninstalls) that the policy covers now: a device that has left the policy (unassigned, moved, out of its group, or won by another software policy) keeps its last compliance row but is not selected. Manual remediation selects the same way, including for the device ids you send. It returns `deviceIds` (at most 500), `deviceCount`, `uninstallCount`, a `software` tally, `sampleDevices`, and `totalTargetDevices` with `capped: true` when more devices qualify than one request can carry.
 
 Trigger remediation manually for a specific policy:
 
