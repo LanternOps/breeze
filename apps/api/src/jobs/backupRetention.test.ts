@@ -55,7 +55,7 @@ const mockDb = {
   delete: vi.fn(() => chainable([])),
   // Raw statements: the device row's key-share lock each retirement takes
   // first (same order as device purge). Returns no rows.
-  execute: vi.fn(async () => []),
+  execute: vi.fn(async (): Promise<unknown[]> => []),
   update: vi.fn((table: unknown) => ({
     set: (payload: Record<string, unknown>) => {
       updateCalls.push({ table, payload });
@@ -759,6 +759,66 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     expect(insertedRows).toEqual([]);
     // Resolved for the row's own device, with the hold-carrying rows locked.
     expect(findPolicyBackupLegalHoldMock).toHaveBeenCalledWith('org-1', { deviceId: 'device-1', lockForShare: true });
+  });
+
+  it.each(['pending', 'running', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'])(
+    'preserves ordinary keeper selection for %s', async (jobStatus) => {
+      const row = expiredRow('ordinary', { jobStatus, coverageKind: null });
+      selectQueue.push([row], [row], []);
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 0, skippedLastRestorable: 1 });
+      expect(selectQueue).toEqual([]);
+    },
+  );
+
+  it.each([
+    { coverageKind: 'seed_checkpoint', jobStatus: 'completed' },
+    { coverageKind: null, jobStatus: 'checkpointed' },
+  ])('does not spend a version slot on $coverageKind / $jobStatus', async (seed) => {
+    const retention = { maxVersions: 1 };
+    selectQueue.push([], [expiredRow('seed', { ...seed, retention }), expiredRow('ordinary', { retention })]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ prunedByMaxVersions: 0 });
+    expect(mockDb.select).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['dropped', { seedDroppedAt: new Date() }, [], 1],
+    ['pending', { seedPromotedAt: null }, [], 0],
+    ['open base', {}, [{ base: 'old', pending: null, closedAt: null }], 0],
+    ['orphan after retentionDays', { seedSeriesId: null }, [], 1],
+  ] as const)('applies checkpoint retention to a %s row', async (_label, overrides, series, deleted) => {
+    const row = expiredRow('old', {
+      orgId: 'org-1', coverageKind: 'seed_checkpoint', seedSeriesId: 'series', seedOrdinal: 1, jobId: 'job',
+      seedPromotedAt: new Date(), captureEndedAt: new Date(0), fileIndexStatus: 'complete', ...overrides,
+    });
+    selectQueue.push([row], [], [row]);
+    if (series.length) selectQueue.push([...series]);
+    if ('seedSeriesId' in overrides) selectQueue.push([], [{ policyId: 'p' }], [{ gfsConfig: { retentionDays: 1 } }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted, failed: 0, skippedPinned: 0 });
+    expect(insertedRows).toHaveLength(deleted);
+  });
+
+  it.each([
+    ['matching drops', 'complete', 'complete', 2, 1],
+    ['unexplained loss', 'complete', 'complete', 3, 0],
+    ['incomplete predecessor', 'none', 'complete', 2, 0],
+    ['incomplete successor', 'complete', 'none', 2, 0],
+  ] as const)('checks both indexes before release — %s', async (_label, before, after, missing, deleted) => {
+    const row = expiredRow('old', {
+      orgId: 'org-1', coverageKind: 'seed_checkpoint', seedSeriesId: 'series', seedOrdinal: 1, jobId: 'job',
+      seedPromotedAt: new Date(), fileIndexStatus: before,
+    });
+    selectQueue.push([row], [], [row], [{ base: 'next', pending: null, closedAt: null }], [{
+      id: 'next', fileIndexStatus: after, seedPromotedAt: new Date(),
+      seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 1 },
+    }]);
+    mockDb.execute.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ missing }]);
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted, failed: 0, skippedPinned: 0 });
+      expect(insertedRows).toHaveLength(deleted);
+    } finally {
+      mockDb.execute.mockReset();
+    }
   });
 
   it('never nominates the newest restorable snapshot of a group, even once it has expired', async () => {

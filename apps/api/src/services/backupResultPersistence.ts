@@ -1335,6 +1335,8 @@ async function applyBackupCommandResult(params: {
     configId: backupJobs.configId,
     backupType: backupJobs.backupType,
     backupMode: backupJobs.backupMode,
+    seedSliceKind: backupJobs.seedSliceKind,
+    seedSeriesId: backupJobs.seedSeriesId,
     baseSnapshotId: backupJobs.baseSnapshotId,
     publishLeaseExpiresAt: backupJobs.publishLeaseExpiresAt,
     storageIdentity: backupJobs.storageIdentity,
@@ -1343,7 +1345,7 @@ async function applyBackupCommandResult(params: {
 
   type MainUpdateRow = Pick<
     typeof backupJobs.$inferSelect,
-    'id' | 'orgId' | 'configId' | 'backupType' | 'backupMode' | 'baseSnapshotId' | 'publishLeaseExpiresAt' | 'storageIdentity' | 'createdAt'
+    'id' | 'orgId' | 'configId' | 'backupType' | 'backupMode' | 'seedSliceKind' | 'seedSeriesId' | 'baseSnapshotId' | 'publishLeaseExpiresAt' | 'storageIdentity' | 'createdAt'
   >;
   let updatedJob: MainUpdateRow | undefined;
 
@@ -2031,6 +2033,11 @@ async function applyBackupCommandResult(params: {
 
     try {
       await withDbTransactionIfHeld(async () => {
+        // First publication can precede the promotion step that writes
+        // coverage. Only a server-stamped slice may claim this exemption.
+        if (snapshot.coverageKind === 'seed_checkpoint' ||
+            ((updatedJob.seedSeriesId || updatedJob.seedSliceKind) &&
+              'seedCoverageKind' in result && result.seedCoverageKind === 'seed_checkpoint')) return;
         const tags = await applyGfsTagsToSnapshot(snapshot.id, timestamp, jobId);
         const gfsConfig = await resolveGfsConfigForJob(jobId);
         const expiresAt = computeExpiresAt(timestamp, tags, gfsConfig);

@@ -32,6 +32,7 @@ import {
   resolveBackupBaseLeaseMs,
   resolveBackupOrphanManifestMaxAgeMs,
 } from '../services/backupGcKnobs';
+import { canReleaseCheckpoint } from '../services/backupSeedRetention';
 import { backupHelperSupportsServerBase } from '../services/backupHelperCapabilities';
 import {
   GC_SUPPORTED_KEY_LAYOUTS,
@@ -260,7 +261,7 @@ export type RetentionCleanupResult = {
 };
 
 type DeleteSnapshotOutcome =
-  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable';
+  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable' | 'seedRetained';
 
 /**
  * Whether the snapshot row can still be restored, by the restore gate's own
@@ -392,13 +393,28 @@ async function deleteSnapshotRow(params: {
   const [locked] = await db
     .select({
       id: backupSnapshots.id,
+      orgId: backupSnapshots.orgId,
+      deviceId: backupSnapshots.deviceId,
+      configId: backupSnapshots.configId,
+      jobId: backupSnapshots.jobId,
+      featureLinkId: backupJobs.featureLinkId,
+      backupMode: backupJobs.backupMode,
+      jobStatus: backupJobs.status,
+      coverageKind: backupSnapshots.coverageKind,
+      seedSeriesId: backupSnapshots.seedSeriesId,
+      seedOrdinal: backupSnapshots.seedOrdinal,
+      seedPromotedAt: backupSnapshots.seedPromotedAt,
+      seedDroppedAt: backupSnapshots.seedDroppedAt,
+      captureEndedAt: backupSnapshots.captureEndedAt,
+      fileIndexStatus: backupSnapshots.fileIndexStatus,
       legalHold: backupSnapshots.legalHold,
       isImmutable: backupSnapshots.isImmutable,
       immutableUntil: backupSnapshots.immutableUntil,
     })
     .from(backupSnapshots)
+    .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
     .where(eq(backupSnapshots.id, params.id))
-    .for('update');
+    .for('update', { of: backupSnapshots });
 
   if (!locked) {
     // Already gone (concurrent delete/adoption) -- nothing to do.
@@ -423,7 +439,9 @@ async function deleteSnapshotRow(params: {
     return 'legalHold';
   }
 
-  if (!(await retirementLeavesRestorableSnapshot(params.id, params.keeperId))) return 'lastRestorable';
+  if (usesSeedRetention(locked)) {
+    if (locked.orgId !== params.orgId || !(await canReleaseCheckpoint(locked, now, resolveGfsConfigForJob))) return 'seedRetained';
+  } else if (!(await retirementLeavesRestorableSnapshot(params.id, params.keeperId))) return 'lastRestorable';
 
   if (!params.storageIdentity) return 'unresolved';
   const storageIdentity = params.storageIdentity;
@@ -597,6 +615,7 @@ async function tryDeleteSnapshotRow(snap: {
 function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnapshotOutcome | 'failed'): void {
   switch (outcome) {
     case 'deleted': result.deleted++; break;
+    case 'seedRetained': break; // Not due for retirement. Only real pins count below.
     case 'pinned': result.skippedPinned++; break;
     case 'chainBase': result.skippedChainBase++; break;
     case 'legalHold': result.skippedLegalHold++; break;
@@ -720,6 +739,10 @@ function selectRetentionRows(orgId: string, deviceIds?: readonly string[], narro
       backupType: backupSnapshots.backupType,
       integrityStatus: backupSnapshots.integrityStatus,
       expiresAt: backupSnapshots.expiresAt,
+      coverageKind: backupSnapshots.coverageKind,
+      jobStatus: backupJobs.status,
+      seedPromotedAt: backupSnapshots.seedPromotedAt,
+      seedDroppedAt: backupSnapshots.seedDroppedAt,
       retention: configPolicyBackupSettings.retention,
       attestation: attestationJoinColumns(),
     })
@@ -743,12 +766,23 @@ function selectRetentionRows(orgId: string, deviceIds?: readonly string[], narro
     );
 }
 
+function usesSeedRetention(row: {
+  coverageKind: string | null;
+  jobStatus: string;
+  seedPromotedAt: Date | null;
+  seedDroppedAt: Date | null;
+}): boolean {
+  return row.coverageKind === 'seed_checkpoint' || row.jobStatus === 'checkpointed' ||
+    (row.coverageKind === 'selection_complete' && (!row.seedPromotedAt || !!row.seedDroppedAt));
+}
+
 function groupRetentionRows(
   rows: Awaited<ReturnType<typeof selectRetentionRows>>,
   cutoff: Date,
 ): Map<string, RetentionGroup> {
   const groups = new Map<string, RetentionGroup>();
   for (const row of rows) {
+    if (usesSeedRetention(row)) continue;
     const refused = restoreGateRefusesSnapshot(evaluateRestoreIntegrity(row, joinedAttestation(row.attestation)));
     const groupKey = retentionGroupKey(row.deviceId, row.configId);
     let group = groups.get(groupKey);
@@ -924,6 +958,8 @@ export async function cleanupExpiredSnapshots(
   // snapshot-in-time read is fine here since every candidate is
   // independently re-verified (legal hold, immutability, storage identity,
   // every pin) with FOR UPDATE inside its own per-row commit below.
+  // Seed checkpoints have no expiry. Enumerate them here so release uses
+  // the same locked retirement, hold and pin checks as ordinary expiry.
   const expired = await withSystemDbAccessContext(() =>
     db
       .select({
@@ -937,10 +973,16 @@ export async function cleanupExpiredSnapshots(
         backupType: backupSnapshots.backupType,
       })
       .from(backupSnapshots)
+      .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
       .where(
         and(
           eq(backupSnapshots.orgId, orgId),
-          lt(backupSnapshots.expiresAt, cutoff)
+          or(
+            lt(backupSnapshots.expiresAt, cutoff),
+            eq(backupSnapshots.coverageKind, 'seed_checkpoint'),
+            eq(backupJobs.status, 'checkpointed'),
+            isNotNull(backupSnapshots.seedDroppedAt),
+          )
         )
       )
   );
