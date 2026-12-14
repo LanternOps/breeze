@@ -179,6 +179,7 @@
   "requests.form.cancel": "İptal",
   "requests.thread.back": "Tüm talepler",
   "requests.thread.sent": "Bu talebi gönderdiniz · {time} · {number}",
+  "requests.thread.startedBy": "{name} bu talebi başlattı · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "BT ekibiniz",
