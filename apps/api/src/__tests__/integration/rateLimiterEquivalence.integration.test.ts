@@ -277,7 +277,7 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
       expect(timedOut.new).toEqual(timedOut.main);
       expect(timedOut.main).toEqual({ allowed: false, remaining: 0, resetAt: T0 + 60_000, entryCount: null });
       expect(slowOk.new).toEqual(slowOk.main);
-      expect(slowOk.main.map((o) => o.allowed)).toEqual([true, false]);
+      expect(slowOk.main!.map((o) => o.allowed)).toEqual([true, false]);
       // Real seconds pass between the two runs, so the TTLs are compared as
       // "one window, minus the time since", not to the second.
       for (const name of ['slow-timeout', 'slow-ok']) {
