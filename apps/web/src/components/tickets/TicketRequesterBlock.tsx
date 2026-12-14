@@ -152,9 +152,9 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
             aria-label={t('ticketWorkbench.requester.label')}
           >
             <option value="">{t('common:states.unknown')}</option>
-            {reqSel === initialSelection && reqSel && reqSel !== MANUAL_REQUESTER &&
-              !requesters.some((option) => option.id === reqSel) && (
-              <option value={reqSel}>{ticket.submitterName || ticket.submitterEmail || reqSel}</option>
+            {initialSelection && initialSelection !== MANUAL_REQUESTER &&
+              !requesters.some((option) => option.id === initialSelection) && (
+              <option value={initialSelection}>{ticket.submitterName || ticket.submitterEmail || initialSelection}</option>
             )}
             <TicketRequesterOptions options={requesters} />
             <option value={MANUAL_REQUESTER}>{t('ticketWorkbench.requester.someoneElse')}</option>

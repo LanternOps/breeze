@@ -77,6 +77,10 @@ describe('TicketRequesterBlock requester contact trust', () => {
       renderBlock(null, vi.fn(), onSave);
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
       expect(screen.getByTestId('ticket-workbench-requester-select')).toHaveValue('contact:contact-1');
+      await screen.findByRole('option', { name: 'Contact Two (two@example.com)' });
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-2' } });
+      expect(screen.getByRole('option', { name: 'Pat' })).toHaveValue('contact:contact-1');
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-1' } });
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
       expect(onSave).not.toHaveBeenCalled();
     });
