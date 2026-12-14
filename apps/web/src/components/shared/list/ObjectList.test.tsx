@@ -4,9 +4,11 @@ import type { FilterConditionGroup } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
+vi.mock('../Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
@@ -243,13 +245,24 @@ describe('ObjectList: loading, states and paging', () => {
     expect(screen.getByText('Add your first fruit')).toBeInTheDocument();
   });
 
-  it('a 403 draws AccessDenied', async () => {
+  it('a 403 draws AccessDenied alone: no toolbar, chips or Columns, and tells the page (#14049)', async () => {
     const { source, calls } = serverSource();
-    renderList({ source });
+    const onForbiddenChange = vi.fn();
+    renderList({
+      source,
+      onForbiddenChange,
+      toolbar: <button type="button">Filters</button>,
+      presetChip: { label: 'Ripe only' },
+    });
+    expect(onForbiddenChange).not.toHaveBeenCalledWith(true);
     await act(async () => {
       calls[0]!.reject({ kind: 'forbidden', message: 'No access' } satisfies ListLoadError);
     });
     expect(screen.getByTestId('fruit-list-state-forbidden')).toHaveTextContent('No access');
+    expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
+    expect(screen.queryByTestId('fruit-list-preset')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-columns-trigger')).toBeNull();
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
   });
 
   it('an error shows the server message and Retry reloads; the toolbar stays', async () => {
@@ -643,5 +656,127 @@ describe('ObjectList: action contract members', () => {
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     expect(within(table()).queryByTestId('fruit-list-menu-f0')).toBeNull();
     expect(screen.queryByTestId('fruit-list-cards-card-actions-f0')).toBeNull();
+  });
+});
+
+describe('ObjectList: a sort the server refuses (#14049)', () => {
+  const PREFS_KEY = 'breeze.list.u1.fruit';
+  const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
+  const refused: ListLoadError = { kind: 'invalid', message: 'Sort key kind is not valid', refused: 'sort' };
+  const storeSort = (sort: { key: string; dir: 'asc' | 'desc' }) =>
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort }),
+    );
+
+  it('saves a clicked sort only once its page has loaded', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls[1]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    expect(savedSort()).toBeUndefined();
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'asc' });
+  });
+
+  it('never saves a clicked sort the server refuses, and shows the list in its default order', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    await act(async () => {
+      calls[1]!.reject(refused);
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query.sort).toBeNull();
+    expect(window.location.hash).not.toContain('sort=');
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: "This list can't be sorted that way here, so it is shown in its default order.",
+    });
+    await settle(calls[2]!, { rows: fruits(3), total: 3 });
+    expect(table()).toBeInTheDocument();
+    expect(savedSort()).toBeUndefined();
+  });
+
+  it('a saved sort the server refuses falls back to the default order once and is cleared', async () => {
+    storeSort({ key: 'kind', dir: 'desc' });
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    expect(savedSort()).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(table()).toBeInTheDocument();
+  });
+
+  it('a sort in the URL the server refuses falls back once; a refusal without a sort shows the error, no loop', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    await act(async () => {
+      calls[1]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+  });
+
+  it('a refusal shown for one sort never reverts the next sort the user picks', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    // Fallen back once; choosing the refused sort again shows the error (no second fallback).
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    await act(async () => {
+      calls[2]!.reject(refused);
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+    // A different sort, chosen while that error is on screen, is loaded, not reverted.
+    window.history.replaceState(null, '', '/fruit#sort=name.asc');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'asc' }));
+    expect(window.location.hash).toContain('sort=name.asc');
+  });
+
+  it('a refused URL sort leaves a different saved sort alone', async () => {
+    storeSort({ key: 'name', dir: 'desc' });
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(savedSort()).toEqual({ key: 'name', dir: 'desc' });
+    // The URL loses the refused sort; the list then reads with the saved one.
+    await waitFor(() => expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'desc' }));
+  });
+
+  it('Columns → Reset to defaults clears a saved sort', async () => {
+    storeSort({ key: 'kind', dir: 'desc' });
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(savedSort()).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
+    expect(calls.at(-1)!.query.sort).toBeNull();
   });
 });

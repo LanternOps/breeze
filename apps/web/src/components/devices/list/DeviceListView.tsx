@@ -151,12 +151,17 @@ export interface DeviceListViewProps {
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
   defaultColumns?: readonly string[];
+  /** The list is, or stops being, a permission denial (the page drops its own actions meanwhile). */
+  onAccessDenied?: (denied: boolean) => void;
   testId?: string;
 }
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const LEGACY_LIST_IDS: ReadonlySet<string> = new Set([DEVICES_LIST_ID, ORG_DEVICES_LIST_ID]);
+
+/** Filter fields an org-pinned list leaves out: every row is that organization's. */
+const ORG_SCOPED_HIDDEN_FIELDS: readonly string[] = ['orgId'];
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
@@ -178,13 +183,16 @@ export function withClassSort(query: DeviceListQuery): DeviceListQuery {
   return rest;
 }
 
-/** Columns the class cannot sort by lose their sort control and say why. */
+/**
+ * Columns the class cannot sort by lose their sort control and say why. The
+ * test is the shared list of keys each class accepts, which the API's sort
+ * maps are typed by (agents: every key but the asset-only columns).
+ */
 function columnsForClass(
   columns: ListColumn<DeviceRow>[],
   cls: DeviceListClass,
   reason: string,
 ): ListColumn<DeviceRow>[] {
-  if (cls === 'agent') return columns;
   return columns.map((col) =>
     col.sortKey && !deviceListSortKeyAllowed(cls, col.sortKey)
       ? { ...col, sortKey: undefined, sortDisabledReason: reason }
@@ -252,6 +260,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     gridCard,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
+    onAccessDenied,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -497,10 +506,10 @@ export function DeviceListView(props: DeviceListViewProps) {
         const status =
           typeof event.payload.status === 'string' ? event.payload.status : event.type === 'device.online' ? 'online' : 'offline';
         if (onPage) {
-          setLivePatches((prev) => ({
-            ...prev,
-            [deviceId]: { ...prev[deviceId], status, lastSeenAt: new Date().toISOString() },
-          }));
+          // Coming online is a heartbeat now; going offline is the absence of
+          // one, so Last Seen keeps the last heartbeat (#14049).
+          const seen: LivePatch = event.type === 'device.online' ? { lastSeenAt: new Date().toISOString() } : {};
+          setLivePatches((prev) => ({ ...prev, [deviceId]: { ...prev[deviceId], status, ...seen } }));
         }
         if (statusMovesRows(shown?.query)) setListChanged(true);
         return;
@@ -623,13 +632,20 @@ export function DeviceListView(props: DeviceListViewProps) {
           onChange={(next) => api.setClass(next)}
         />
       )}
-      <DeviceFilterToolbar
-        value={api.filter}
-        onChange={api.setFilter}
-        listFilters={{ search: api.search }}
-        onListFiltersChange={(next) => api.setSearch(next.search)}
-        {...toolbarOptions}
-      />
+      {/* A shrinkable flex item (min-w-0): the filter bar's own minimum is the sum of
+          its quick chips, which would push it past the list's edge (#14049). The basis
+          fits the search box and the bar's controls; with less room on the row it wraps
+          to a line of its own, and the chip strip scrolls. */}
+      <div className="min-w-0 grow basis-xl" data-testid={`${testId}-filters`}>
+        <DeviceFilterToolbar
+          value={api.filter}
+          onChange={api.setFilter}
+          listFilters={{ search: api.search }}
+          onListFiltersChange={(next) => api.setSearch(next.search)}
+          hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
+          {...toolbarOptions}
+        />
+      </div>
       {preset && (
         <a
           href={openInDevicesHref(preset.filter, api.filter, api.search)}
@@ -678,6 +694,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       presetChip={preset ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
       onMatchingPreflight={onMatchingPreflight}
+      onForbiddenChange={onAccessDenied}
       liveRow={liveRow}
       renderBody={
         gridCard

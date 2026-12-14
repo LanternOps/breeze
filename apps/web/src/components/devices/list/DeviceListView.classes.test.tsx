@@ -6,7 +6,7 @@ import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
-import { serveDeviceList, summary } from './deviceListTestKit';
+import { json, serveDeviceList, summary } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../stores/auth')>()),
@@ -147,5 +147,43 @@ describe('DeviceListView: device classes', () => {
     await findRow('host-1');
     expect(server.queries[0]!.sort).toEqual({ key: 'os', dir: 'asc' });
     expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
+  });
+
+  it('on agents, an asset-only column (Type, Asset tag, Location, Source) cannot be sorted and says why (#14049)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.devices',
+      JSON.stringify({
+        v: 1,
+        pageSize: 50,
+        columns: ['hostname', 'type', 'assetTag', 'location', 'source', 'os'].map((id) => ({ id, visible: true })),
+      }),
+    );
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 5, classCounts: COUNTS }));
+    renderView();
+    await findRow('host-1');
+    for (const id of ['type', 'assetTag', 'location', 'source']) {
+      expect(screen.queryByTestId(`${LIST}-table-sort-${id}`), id).toBeNull();
+      expect(screen.getByTestId(`${LIST}-table-sort-disabled-${id}`)).toHaveAttribute('title', expect.stringMatching(/\S/));
+    }
+    expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
+  });
+
+  it('a saved sort the server refuses falls back to the default order, is cleared, and the list shows (#14049)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.devices',
+      JSON.stringify({ v: 1, pageSize: 50, columns: [{ id: 'hostname', visible: true }], sort: { key: 'custom.gone', dir: 'asc' } }),
+    );
+    const server = serveDeviceList(fetchMock, (q) =>
+      q.sort
+        ? json({ error: 'Unknown sort key: custom.gone', code: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }, 400)
+        : { rows: [summary(1)], total: 1, classCounts: COUNTS },
+    );
+    renderView();
+    await findRow('host-1');
+    expect(server.queries[0]!.sort).toEqual({ key: 'custom.gone', dir: 'asc' });
+    expect(server.queries.at(-1)!.sort).toBeUndefined();
+    expect(server.queries.filter((q) => q.sort)).toHaveLength(1);
+    expect(JSON.parse(window.localStorage.getItem('breeze.list.u1.devices')!).sort).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
   });
 });

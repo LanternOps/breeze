@@ -349,6 +349,20 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub').getAttribute('data-context')).toBe(JSON.stringify({ scope: 'all' }));
   });
 
+  it('while the new list reports access denied, the page drops its Refresh, Import and Add actions (#14049)', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
+    act(() => listView.props!.onAccessDenied!(true));
+    expect(screen.queryByTestId('devices-page-import-rmm')).toBeNull();
+    expect(screen.queryByTestId('devices-page-refresh')).toBeNull();
+    expect(screen.queryByTestId('devices-page-add-menu-trigger')).toBeNull();
+    expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
+    act(() => listView.props!.onAccessDenied!(false));
+    expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
+  });
+
   it('passes the organization scope when one organization is selected', async () => {
     orgStoreState.currentOrgId = 'org-1';
     orgStoreState.allOrgs = false;

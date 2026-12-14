@@ -3077,7 +3077,8 @@
       "label": "Ordina per",
       "none": "Ordine predefinito",
       "optionAsc": "{{column}}, crescente",
-      "optionDesc": "{{column}}, decrescente"
+      "optionDesc": "{{column}}, decrescente",
+      "refused": "L'elenco non può essere ordinato così qui, quindi viene mostrato nell'ordine predefinito."
     },
     "preset": {
       "locked": "Questo filtro fa parte dell'elenco e non può essere rimosso."
