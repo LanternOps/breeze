@@ -157,6 +157,28 @@ async function seed() {
   // Vendor updates (protective) on the reviewed group.
   await link(onGroup, 'oem_updates', {});
 
+  // A partner-wide reviewed group (no organization, no site, hostname rule) and partner-owned PAM and helper on it.
+  const pd: Record<'P' | 'A' | 'N' | 'X', string> = {
+    P: await device('pos-pp', site2), A: await device('pos-pa', site2), N: await device('office-pn', site2), X: await device('pos-px', site2),
+  };
+  const [partnerGroup] = await db.execute<{ id: string }>(sql`
+    INSERT INTO device_groups (org_id, partner_id, name, type, site_id, filter_conditions, filter_fields_used, filter_revision, evaluated_revision)
+    VALUES (NULL, ${partnerId}::uuid, ${`remaining-partner-${randomUUID().slice(0, 8)}`}, 'dynamic', NULL,
+      ${JSON.stringify(all(cond('hostname', 'contains', 'pos')))}::jsonb, '{hostname}'::text[], 1, 1)
+    RETURNING id
+  `);
+  const pgReviewed = partnerGroup!.id;
+  for (const deviceId of [pd.P, pd.A, pd.X]) await member(pgReviewed, deviceId, 'dynamic_rule');
+  await decide(pgReviewed, pd.A, 'admitted');
+  await decide(pgReviewed, pd.N, 'admitted', true);
+  await decide(pgReviewed, pd.X, 'dismissed');
+  const [partnerPolicy] = await db.insert(configurationPolicies)
+    .values({ orgId: null, partnerId, name: `remaining-partner-${randomUUID().slice(0, 8)}`, status: 'active' })
+    .returning({ id: configurationPolicies.id });
+  await db.insert(configPolicyAssignments).values({ configPolicyId: partnerPolicy!.id, level: 'device_group', targetId: pgReviewed, priority: priority++ });
+  await link(partnerPolicy!.id, 'pam', { uacInterceptionEnabled: true });
+  await link(partnerPolicy!.id, 'helper', { enabled: true });
+
   // Monitors. One that runs a script on the device, one whose alert runs a response, one that only detects.
   const monitor = async (label: string, kind: 'script' | 'cpu', responses: Array<Record<string, unknown>> = []) => {
     const [row] = await db.insert(monitorDefinitions).values({
@@ -182,6 +204,13 @@ async function seed() {
   // The refused group's policy attaches all three.
   const onCycle = await policy('device_group', gCycle);
   await attach(onCycle, Object.values(monitors));
+  // Replace inheritance: a script monitor attached by a replacing policy on the reviewed group and by
+  // a replacing policy on the organization. The closest replacing policy shadows the farther one.
+  const replaced = await monitor('replaced', 'script');
+  for (const [level, targetId] of [['device_group', gReviewed], ['organization', orgId]] as const) {
+    const featureLinkId = await link(await policy(level, targetId), 'monitors', { inheritance: 'replace' });
+    await db.insert(configPolicyMonitors).values({ featureLinkId, monitorId: replaced });
+  }
 
   // Software policies (they install and remove software), on the reviewed, the ordinary and the refused group.
   const software = async (groupId: string) => {
@@ -202,16 +231,18 @@ async function seed() {
   };
   const softwareIds = { reviewed: await software(gReviewed), ordinary: await software(gStatic), refused: await software(gCycle) };
 
-  return { partnerId, orgId, d, cycleOnly, gReviewed, gStatic, gCycle, monitors, softwareIds, onGroup };
+  return { partnerId, orgId, d, pd, cycleOnly, gReviewed, gStatic, gCycle, pgReviewed, monitors, replaced, softwareIds, onGroup };
 }
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
-const orgContext = (orgId: string): DbAccessContext => ({
+// As the agent heartbeat's context: the device's org, and its partner for partner-wide rows.
+const orgContext = (orgId: string, partnerId?: string): DbAccessContext => ({
   scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: null,
+  ...(partnerId ? { currentPartnerId: partnerId } : {}),
 });
 const asSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
-const inOrg = <T>(f: Fixture, fn: () => Promise<T>) => runOutsideDbContext(() => withDbAccessContext(orgContext(f.orgId), fn));
+const inOrg = <T>(f: Fixture, fn: () => Promise<T>) => runOutsideDbContext(() => withDbAccessContext(orgContext(f.orgId, f.partnerId), fn));
 
 function symbols(devices: Record<string, string>, ids: Iterable<string>): string[] {
   const byId = new Map(Object.entries(devices).map(([symbol, id]) => [id.toLowerCase(), symbol]));
@@ -399,6 +430,49 @@ describe('the remaining paths that act on a group\'s devices reach the admitted 
     // A pre-filter: every device a group policy can reach (stored members and admitted devices in effect).
     expect(watched).toContain('N');
     expect(watched).toContain('A');
+  });
+});
+
+describe('heartbeat execution-gated features through a partner-wide reviewed group (#13950)', () => {
+  const pam = (opts?: DevicePolicySetOpts) => async (id: string) =>
+    (await inOrg(f, () => buildPamConfigUpdate(id, { ...opts, orgId: f.orgId, skipCacheWrite: true }))).uacInterceptionEnabled;
+  it('PAM and helper reach exactly the admitted devices in effect, from the beat\'s policy set and without one', async () => {
+    expect(await deviceScope(f.pd, async (id) => pam(await beatOptions(f, id))(id))).toEqual(['A', 'N']);
+    expect(await deviceScope(f.pd, pam())).toEqual(['A', 'N']);
+    expect(await deviceScope(f.pd, async (id) => (await inOrg(f, () => resolveDeviceHelperSettings(id, undefined)))?.enabled === true)).toEqual(['A', 'N']);
+    expect(await deviceScope(f.pd, async (id) => {
+      const opts = await beatOptions(f, id);
+      return (await inOrg(f, () => resolveDeviceHelperSettings(id, opts)))?.enabled === true;
+    })).toEqual(['A', 'N']);
+  });
+  it('the beat\'s hierarchy names the partner group for a device admitted to it that the rule no longer matches', async () => {
+    const hierarchy = await inOrg(f, () => loadDeviceHierarchy(f.pd.N));
+    expect(hierarchy?.groupIds).toEqual([]);
+    expect(hierarchy?.admittedGroupIds).toEqual([f.pgReviewed]);
+  });
+});
+
+describe('monitors with replace inheritance (#13950)', () => {
+  it('a device held back from the group\'s replacing policy takes the acting monitor from the next replacing policy', async () => {
+    const levels = Object.fromEntries(await Promise.all(Object.entries(f.d).map(async ([symbol, id]) => [symbol, await monitorLevel(id, f.replaced)] as const)));
+    expect(levels).toEqual({ P: 'organization', A: 'device_group', N: 'device_group', X: 'organization', S: 'organization' });
+  });
+});
+
+describe('the heartbeat with reviewed groups not running (#13950)', () => {
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  it('loads no admitted group and gives a reviewed group\'s PAM and helper to no device, read either way', async () => {
+    expect((await inOrg(f, () => loadDeviceHierarchy(f.d.N)))?.admittedGroupIds).toEqual([]);
+    for (const read of [
+      async (id: string) => {
+        const opts = await beatOptions(f, id);
+        return (await inOrg(f, () => buildPamConfigUpdate(id, { ...opts, orgId: f.orgId, skipCacheWrite: true }))).uacInterceptionEnabled;
+      },
+      async (id: string) => (await inOrg(f, () => buildPamConfigUpdate(id, { orgId: f.orgId, skipCacheWrite: true }))).uacInterceptionEnabled,
+      async (id: string) => (await inOrg(f, () => resolveDeviceHelperSettings(id, undefined)))?.enabled === true,
+    ]) {
+      expect(await deviceScope(f.d, read)).toEqual([]);
+    }
   });
 });
 

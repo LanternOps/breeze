@@ -200,7 +200,7 @@ describe('queryRemediationPreview — live Postgres (#3616)', () => {
     expect(preview.totalTargetDevices).toBe(2);
   });
 
-  it('selects no device the policy no longer covers, whatever its compliance row says (#13950)', async () => {
+  it('selects only devices the policy covers, whatever their compliance rows say (#13950)', async () => {
     const f = await seed();
 
     const preview = await withDbAccessContext(orgContext(f.orgAId, f.partnerId), () =>

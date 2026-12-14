@@ -3443,8 +3443,8 @@ const REACHED_THROUGH_ADMISSION: Record<string, string> = {
   'A3c.heartbeat.helper.set': 'pos-a1 and office-a3 are admitted to gHost: gHost\'s helper policy applies to them',
   'A3c.heartbeat.helper.read': 'as A3c.heartbeat.helper.set, read without the beat\'s policy set',
   'A3c.monitors.script': 'pos-a1 is admitted to gHost: gHost\'s script monitor runs on it; its unadmitted members fall to the organization\'s',
-  'A3c.remediation:swSite': 'office-a3 is admitted to gHost: gHost\'s software policy covers it now, so swSite\'s remediation no longer selects it',
-  'A3c.remediation:swStatic': 'pos-a1 is admitted to gHost: gHost\'s software policy covers it now, so swStatic\'s remediation no longer selects it',
+  'A3c.remediation:swSite': 'office-a3 is admitted to gHost: gHost\'s software policy covers it, so swSite\'s remediation does not select it',
+  'A3c.remediation:swStatic': 'pos-a1 is admitted to gHost: gHost\'s software policy covers it, so swStatic\'s remediation does not select it',
 };
 
 /**

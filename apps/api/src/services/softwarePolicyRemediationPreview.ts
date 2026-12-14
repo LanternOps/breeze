@@ -15,15 +15,11 @@
  * Per-device dedupe mirrors the worker's normalizeSoftwareKey — trimmed,
  * lower-cased (name, version) — so the preview count is the command count.
  *
- * Coverage (#13824 A3c). A compliance row records what the policy found on a
- * device when it last evaluated it; the device may have left the policy since
- * (unassigned, moved, removed from a group, no longer admitted to a reviewed
- * group, or won by another software policy). The preview and the manual
- * remediation select only devices the policy covers now
- * (`resolveSoftwarePolicyCoverage`, the compliance worker's own device set),
- * checked when the selection is made, so an uninstall never reaches a device
- * on the strength of a row the policy no longer stands behind. The rows stay
- * for history; the next compliance pass is not waited for.
+ * Coverage (#13824 A3c). The preview and the manual remediation select only
+ * devices the policy covers when the selection is made
+ * (`resolveSoftwarePolicyCoverage`, the compliance worker's own device set: the
+ * policy's assignments, a group's execution members, the winning software
+ * policy per device). The compliance rows are kept as history.
  */
 
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';

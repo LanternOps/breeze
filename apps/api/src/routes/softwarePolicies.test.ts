@@ -344,10 +344,10 @@ describe('POST /:id/remediate — site scope', () => {
     app.route('/software-policies', softwarePoliciesRoutes);
   });
 
-  it('drops an explicitly named device the policy no longer covers before scheduling', async () => {
+  it('schedules only the explicitly named devices the policy covers, and counts the rest as notCovered', async () => {
     setAuth();
     mockPolicyLookup();
-    // Both devices are in the caller's org, but the policy covers only one now.
+    // Both devices are in the caller's org; the policy covers one of them.
     mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }, { id: DEVICE_DENIED }]);
     remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
       (restrictTo ?? []).filter((id) => id === DEVICE_ALLOWED));
@@ -362,6 +362,7 @@ describe('POST /:id/remediate — site scope', () => {
     expect(remediationCoveredDeviceIds).toHaveBeenCalledWith(POLICY_ID, [DEVICE_ALLOWED, DEVICE_DENIED]);
     expect(vi.mocked(scheduleSoftwareRemediation)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(scheduleSoftwareRemediation).mock.calls[0]![1]).toEqual([DEVICE_ALLOWED]);
+    expect(await res.json()).toMatchObject({ deviceIds: [DEVICE_ALLOWED], notCovered: 1 });
   });
 
   it('denies the batch when an explicit deviceId is outside the caller site allowlist (403)', async () => {

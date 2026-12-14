@@ -1029,6 +1029,8 @@ softwarePoliciesRoutes.post(
     }
 
     let targetDeviceIds = parsed.data.deviceIds ?? [];
+    /** Named devices in the caller's scope that the policy does not cover when this runs. */
+    let notCovered = 0;
 
     // Site is an app-layer-only authz axis (RLS does not defend it). A
     // site-restricted org user must not remediate devices in sites outside
@@ -1059,8 +1061,9 @@ softwarePoliciesRoutes.post(
         .select({ id: devices.id })
         .from(devices)
         .where(and(...deviceConditions));
-      // Only devices the policy covers now (the preview selected the same way).
+      // Only devices the policy covers when this runs (the preview selected the same way).
       targetDeviceIds = await remediationCoveredDeviceIds(policy.id, allowedDevices.map((device) => device.id));
+      notCovered = allowedDevices.length - targetDeviceIds.length;
     } else {
       // Legacy empty-body path: the server resolves the set on its own. The
       // web UI no longer uses it (#3616) — it previews via GET
@@ -1086,7 +1089,7 @@ softwarePoliciesRoutes.post(
     }
 
     if (targetDeviceIds.length === 0) {
-      return c.json({ message: 'No matching violating devices found for remediation', queued: 0 });
+      return c.json({ message: 'No matching violating devices found for remediation', queued: 0, notCovered });
     }
 
     let queued: number;
@@ -1132,6 +1135,7 @@ softwarePoliciesRoutes.post(
       actorId: auth.user.id,
       details: {
         requestedCount: targetDeviceIds.length,
+        notCovered,
         queued,
       },
     }).catch((err) => {
@@ -1146,6 +1150,7 @@ softwarePoliciesRoutes.post(
       resourceName: policy.name,
       details: {
         requestedCount: targetDeviceIds.length,
+        notCovered,
         queued,
       },
     });
@@ -1154,6 +1159,7 @@ softwarePoliciesRoutes.post(
       message: `Remediation scheduled for ${queued} device(s)`,
       queued,
       deviceIds: targetDeviceIds,
+      notCovered,
     });
   }
 );

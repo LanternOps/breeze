@@ -11,7 +11,7 @@
  * and the groups it is admitted to (an admitted device the rule no longer
  * matches has no membership row). Only groups that hold a candidate are
  * judged (`executionGroupsForDevice`, the device's own rows), so a device with
- * no such group assignment costs no statement.
+ * no such group assignment costs no judgement statement.
  */
 import { withDbTransactionIfHeld } from '../db';
 import { isExecutionGatedFeatureType, type ConfigFeatureType } from './configFeatureTypes';
@@ -99,7 +99,11 @@ function gatedGroupTargets(set: DevicePolicySet): string[] {
 function setExecutionGroups(set: DevicePolicySet): Promise<Set<string>> {
   let groups = executionGroupsOfSet.get(set);
   if (!groups) {
-    groups = executionGroupKeys(set.deviceId, gatedGroupTargets(set));
+    // A failed judgement is forgotten, so the next feature of the beat judges again.
+    groups = executionGroupKeys(set.deviceId, gatedGroupTargets(set)).catch((err: unknown) => {
+      executionGroupsOfSet.delete(set);
+      throw err;
+    });
     executionGroupsOfSet.set(set, groups);
   }
   return groups;

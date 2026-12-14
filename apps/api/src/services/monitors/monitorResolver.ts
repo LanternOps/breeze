@@ -40,8 +40,8 @@ import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
  * a stored member of, a reviewed group a person admitted it to. For it, a
  * stored member of a reviewed group no person admitted, or of a refused group,
  * falls to the next assignment that applies. A monitor that only detects
- * keeps every group the device is a stored member of, and the groups it is
- * admitted to, as the protective features read them.
+ * keeps the group assignments of every group the device is a stored member
+ * of and of every group it is admitted to, whether or not it executes in them.
  */
 
 export type AssignmentLevel = 'partner' | 'organization' | 'site' | 'device_group' | 'device';

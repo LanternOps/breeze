@@ -19,7 +19,8 @@
  *   - every other resolver uses the raw partner.
  * `groupIds` is every membership row, unfiltered: the protective resolvers
  * match their group assignments on it. `admittedGroupIds` is the groups a
- * person admitted the device to (in effect, while reviewed groups run): an
+ * person admitted the device to (admissions in effect; none are read while
+ * reviewed groups do not run): an
  * admitted device the rule no longer matches has no membership row. The
  * execution-gated resolvers take their candidate groups from both and keep a
  * group's assignment only where the device executes in it
