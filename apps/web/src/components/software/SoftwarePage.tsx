@@ -4,7 +4,7 @@ import SoftwareInventory from "./SoftwareInventory";
 import ComplianceDashboard from "./ComplianceDashboard";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
-import { useHashTab } from "@/lib/useHashState";
+import { useHashState } from "@/lib/useHashState";
 type Tab = "inventory" | "policies";
 
 const VALID_TABS: Tab[] = ["inventory", "policies"];
@@ -24,7 +24,12 @@ export default function SoftwarePage({
   // reading it in the useState initializer caused a hydration mismatch on
   // deep links to a non-default tab (#2421). The hook also syncs back/forward
   // + external hash changes.
-  const [tab, setTab] = useHashTab<Tab>(VALID_TABS, defaultTab);
+  // Only the leading token names the tab: `#inventory&app=<name>` is the
+  // inventory with an application drawer open.
+  const [tab, setTab] = useHashState<Tab>(defaultTab, (hash) => {
+    const lead = hash.split("&")[0] as Tab;
+    return VALID_TABS.includes(lead) ? lead : undefined;
+  });
   const [prefill, setPrefill] = useState<Prefill | null>(null);
 
   // Reflect the tab in the URL hash so it's deep-linkable and the contextual

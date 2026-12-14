@@ -115,7 +115,19 @@ export interface DeviceListViewProps {
   label?: string;
   context: DeviceListContext;
   /** A locked filter: ANDed with the user's filter and shown as a chip. */
-  preset?: { filter: FilterConditionGroup; label: string };
+  preset?: {
+    filter: FilterConditionGroup;
+    label: string;
+    /**
+     * The filter "Open in Devices" carries when the preset's own field exists only
+     * with a projection the Devices page does not read (a catalog equivalent).
+     */
+    openInDevicesFilter?: FilterConditionGroup;
+  };
+  /** Projections read with each page (`software`); the preset's and the extra columns' fields need them. */
+  include?: DeviceListQuery['include'];
+  /** Columns the page adds to the standard set, after the standard ones. */
+  extraColumns?: ListColumn<DeviceRow>[];
   /** One handler per action the page supports; an action without one is left out. */
   handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>>;
   /**
@@ -251,6 +263,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     messagingEnabled,
     emptyState,
     includeDecommissioned = false,
+    include,
+    extraColumns,
     toolbarOptions,
     toolbarEnd,
     effectiveAgentVersionByOrgId,
@@ -324,7 +338,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
-        return withClassSort(toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned }));
+        return withClassSort(toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned, include }));
       },
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
@@ -349,7 +363,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned],
+    [context, presetFilter, includeDecommissioned, include],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -363,13 +377,13 @@ export function DeviceListView(props: DeviceListViewProps) {
   const orgScoped = context.scope === 'org';
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
-    const forClass = columnsForClass(deviceColumns, listClass, sortNotForClass);
+    const forClass = columnsForClass(extraColumns ? [...deviceColumns, ...extraColumns] : deviceColumns, listClass, sortNotForClass);
     // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
     if (!orgScoped) return forClass;
     return forClass.map((col) =>
       col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
     );
-  }, [deviceColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
+  }, [deviceColumns, extraColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
   const startChat = useStartChat();
@@ -648,7 +662,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       </div>
       {preset && (
         <a
-          href={openInDevicesHref(preset.filter, api.filter, api.search)}
+          href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
           data-testid={`${testId}-open-in-devices`}
         >

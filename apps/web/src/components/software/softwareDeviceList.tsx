@@ -1,0 +1,111 @@
+/**
+ * What the Software Inventory drawer gives the shared device list: the
+ * application's `software` projection, the locked "installed" preset, the
+ * Version column and the hash keys of the drawer's open state.
+ * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W4b.
+ */
+import type { DeviceListSoftwareProjection, FilterConditionGroup } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import type { ListColumn } from '../shared/list/types';
+import type { DeviceRow } from '../../lib/deviceList/types';
+import type { DeviceAction } from '../devices/list/deviceActions';
+
+/** Preference key of the drawer's list. */
+export const SOFTWARE_APP_DEVICES_LIST_ID = 'software.app-devices';
+
+/** The sort key and column id of the application's version on a device. */
+export const SOFTWARE_VERSION_COLUMN_ID = 'software.app.version';
+
+export const SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS: readonly string[] = [
+  'hostname',
+  'organization',
+  'status',
+  SOFTWARE_VERSION_COLUMN_ID,
+  'lastSeen',
+];
+
+/** Page actions the drawer adds to the standard set. Mass uninstall (#8959) fills this slot. */
+export const SOFTWARE_APP_DEVICES_PAGE_ACTIONS: DeviceAction[] = [];
+
+/** The projection request for one application; an absent vendor matches only installations that report none. */
+export function softwareInclude(name: string, vendor: string | null | undefined) {
+  return [{ name: 'software', args: { name, vendor: vendor ?? '' } }];
+}
+
+/**
+ * The drawer's locked filter and the filter "Open in Devices" carries. The
+ * Devices page does not read the projection, so the link uses the catalog's
+ * software fields for the same application.
+ */
+export function softwareInstalledPreset(name: string, vendor: string | null | undefined) {
+  const filter: FilterConditionGroup = {
+    operator: 'AND',
+    conditions: [{ field: 'software.app.installed', operator: 'equals', value: true }],
+  };
+  const catalog: FilterConditionGroup['conditions'] = [{ field: 'software.installed', operator: 'equals', value: name }];
+  if (vendor) catalog.push({ field: 'software.vendor', operator: 'equals', value: vendor });
+  return {
+    filter,
+    label: i18n.t('policies:software.deviceDrawer.devicesWith', { name }),
+    openInDevicesFilter: { operator: 'AND', conditions: catalog } as FilterConditionGroup,
+  };
+}
+
+/** The versions of the application on the device, highest first. */
+export function softwareVersions(row: DeviceRow): string[] {
+  const software = row.projections?.software as DeviceListSoftwareProjection | undefined;
+  return Array.isArray(software?.versions) ? software.versions : [];
+}
+
+export function softwareVersionColumn(): ListColumn<DeviceRow> {
+  return {
+    id: SOFTWARE_VERSION_COLUMN_ID,
+    label: i18n.t('policies:software.deviceDrawer.version'),
+    sortKey: SOFTWARE_VERSION_COLUMN_ID,
+    defaultVisible: true,
+    card: 'field',
+    testId: 'device-col-software-app-version',
+    cell: (row) => {
+      const versions = softwareVersions(row);
+      return (
+        <span className="text-muted-foreground">{versions.length > 0 ? versions.join(', ') : '-'}</span>
+      );
+    },
+    exportValue: (row) => softwareVersions(row).join(', ') || null,
+  };
+}
+
+/** The drawer's open state in the page hash: `#inventory&app=<name>&vendor=<vendor>`. */
+export interface DrawerHashState {
+  name: string;
+  vendor: string | null;
+}
+
+const TABS = ['inventory', 'policies'] as const;
+
+export function readDrawerHash(hash: string): DrawerHashState | null {
+  const { params } = parseHashGrammar(hash, TABS);
+  const name = params.app?.join(',') ?? '';
+  if (!name) return null;
+  return { name, vendor: params.vendor?.join(',') || null };
+}
+
+/** The hash with the drawer opened on `state` (or closed on null); every other key stays. */
+export function writeDrawerHash(currentHash: string, state: DrawerHashState | null): string {
+  return writeHashKeys(
+    currentHash,
+    { app: state ? [state.name] : null, vendor: state?.vendor ? [state.vendor] : null },
+    TABS,
+  );
+}
+
+/** The drawer's list keys (`devices.` prefix) go with it when it closes. */
+const LIST_KEYS = ['filters', 'group', 'q', 'sort', 'page', 'size', 'class'].map((k) => `devices.${k}`);
+
+/** The hash with the drawer and its list's keys removed; every other key stays. */
+export function closeDrawerHash(currentHash: string): string {
+  const owned: Record<string, string[] | null> = { app: null, vendor: null };
+  for (const key of LIST_KEYS) owned[key] = null;
+  return writeHashKeys(currentHash, owned, TABS);
+}

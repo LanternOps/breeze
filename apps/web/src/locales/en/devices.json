@@ -5732,6 +5732,10 @@
       },
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",
       "groupHidden": "Selected by a device group whose rule may use values devices report about themselves.",
+      "projectionFields": {
+        "softwareInstalled": "Application installed",
+        "softwareVersion": "Application version"
+      },
       "requestFailed": "The matching devices could not be loaded. Try again."
     },
     "export": {

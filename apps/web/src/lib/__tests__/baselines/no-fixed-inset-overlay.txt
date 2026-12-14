@@ -77,6 +77,5 @@ components/settings/TicketChecklistTemplatesPage.tsx
 components/settings/UserInviteForm.tsx
 components/settings/UsersPage.tsx
 components/software/ComplianceDashboard.tsx
-components/software/DeviceDrawer.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

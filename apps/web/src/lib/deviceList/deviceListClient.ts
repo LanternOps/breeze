@@ -16,6 +16,8 @@ export interface DeviceListQueryOptions {
   preset?: FilterConditionGroup | null;
   includeDecommissioned?: boolean;
   siteIds?: string[];
+  /** Projections the page reads with its rows (`software`); a preset or column that needs one names it. */
+  include?: DeviceListQuery['include'];
 }
 
 const CLASSES: readonly string[] = ['agent', 'network', 'manual', 'all'];
@@ -74,6 +76,7 @@ export function toDeviceListQuery(
   }
   if (state.includeTotal === false) query.includeTotal = false;
   if (opts.includeDecommissioned) query.includeDecommissioned = true;
+  if (opts.include?.length) query.include = opts.include;
 
   const fields: NonNullable<DeviceListQuery['fields']> = [];
   if (state.columns?.includes('diskUsage')) fields.push('disks');
