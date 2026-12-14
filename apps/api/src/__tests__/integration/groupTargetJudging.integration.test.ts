@@ -12,7 +12,8 @@
  * underneath) and the config-policy assignment expansion.
  */
 import './setup';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { sql } from 'drizzle-orm';
 
 import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -140,6 +141,11 @@ beforeEach(async () => {
 });
 
 describe('a group that references another group is judged on the referenced group\'s rules', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('one hop: refused, with the referenced group named as the cause in the audit row', async () => {
     const a = await hostnameGroup();
     const b = await referencing('equals', a);
@@ -262,6 +268,11 @@ describe('a group that references another group is judged on the referenced grou
 });
 
 describe('a group is judged on its current rules', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it.each([['empty', []], ['stale', ['osType']]] as Array<[string, string[]]>)(
     'refused when its rules use a refused field and the stored field list is %s', async (_label, fieldsUsed) => {
       const g = await seedGroup({ filter: all(cond('hostname', 'contains', 'pos')), fieldsUsed, members: ruleMembers(d1, d2) });

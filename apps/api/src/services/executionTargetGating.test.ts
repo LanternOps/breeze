@@ -22,6 +22,7 @@ import {
   warningsForRefusedExecutionGroups,
   resetRefusedExecutionGroupAuditThrottle,
   claimRefusalAuditWindow,
+  isMissingRequestedGroup,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 
@@ -382,6 +383,15 @@ describe('warningsForRefusedExecutionGroups', () => {
   it('tells how to fix a reference that cannot be resolved', () => {
     const [warning] = warningsForRefusedExecutionGroups([{ id: 'outer', refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: 'inner' }]);
     expect(warning).toContain('remove the reference, or point it at a group of the same organization');
+  });
+
+  it('words a group whose rules changed while its members were read as unavailable for this attempt, not as missing', () => {
+    const changed = { id: 'g1', refusedFields: ['changed_while_read'], reason: 'unavailable' as const, causeGroupId: 'g1' };
+    const [warning] = warningsForRefusedExecutionGroups([changed]);
+    expect(warning).toBe('Device group g1 was excluded from this execution target because its rules changed while its members were being read; it runs again at the next attempt.');
+    // A group that is gone is "not found"; one that changed is a refusal the caller reports.
+    expect(isMissingRequestedGroup(changed)).toBe(false);
+    expect(isMissingRequestedGroup({ ...changed, refusedFields: ['unresolvable'] })).toBe(true);
   });
 
   it('returns an empty array for no refused groups', () => {

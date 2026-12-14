@@ -89,7 +89,7 @@ beforeEach(() => {
 describe('resolveAutomationAssignmentForDevice through the shared member reader', () => {
   it('automation: a group candidate needs an execution group (capability-granting); the next candidate wins and the refusal is audited', async () => {
     queueResolution(['g-host'], [candidate('device_group', 'g-host', 'p-group'), candidate('organization', 'org-1', 'p-org')], [{ id: 'a-org' }]);
-    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['g-host'], executionGroupIds: [], refusedGroups: [refusal('g-host')] });
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['g-host'], executionGroupIds: [], refusedGroups: [refusal('g-host')], notAdmittedGroupIds: [] });
 
     const resolved = await resolveAutomationAssignmentForDevice('dev-1');
 
@@ -105,7 +105,7 @@ describe('resolveAutomationAssignmentForDevice through the shared member reader'
 
   it('a group candidate that is an execution group wins', async () => {
     queueResolution(['g-ok'], [candidate('device_group', 'g-ok', 'p-group'), candidate('organization', 'org-1', 'p-org')]);
-    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['g-ok'], executionGroupIds: ['g-ok'], refusedGroups: [] });
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['g-ok'], executionGroupIds: ['g-ok'], refusedGroups: [], notAdmittedGroupIds: [] });
 
     expect((await resolveAutomationAssignmentForDevice('dev-1'))?.configPolicyId).toBe('p-group');
     expect(auditRefusedExecutionGroups).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ describe('resolveAutomationAssignmentForDevice through the shared member reader'
 
   it('a group candidate the reader no longer finds for the device (left the group meanwhile) does not win', async () => {
     queueResolution(['g-left'], [candidate('device_group', 'g-left', 'p-group'), candidate('organization', 'org-1', 'p-org')]);
-    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] });
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: [] });
 
     expect((await resolveAutomationAssignmentForDevice('dev-1'))?.configPolicyId).toBe('p-org');
   });
@@ -128,7 +128,7 @@ describe('resolveAutomationAssignmentForDevice through the shared member reader'
   it('a group the device was admitted to is a candidate though it has no stored row (reviewed groups on)', async () => {
     vi.mocked(admittedGroupIdsForDevice).mockResolvedValueOnce(['g-admitted']);
     queueResolution([], [candidate('device_group', 'g-admitted', 'p-admitted'), candidate('organization', 'org-1', 'p-org')]);
-    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: ['g-admitted'], refusedGroups: [] });
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: [], executionGroupIds: ['g-admitted'], refusedGroups: [], notAdmittedGroupIds: [] });
 
     expect((await resolveAutomationAssignmentForDevice('dev-1'))?.configPolicyId).toBe('p-admitted');
     expect(admittedGroupIdsForDevice).toHaveBeenCalledWith('dev-1', db);
@@ -139,7 +139,7 @@ describe('resolveAutomationAssignmentForDevice through the shared member reader'
   it('passes the pass\'s scan to the reader', async () => {
     const scan = createExecutionTargetScan();
     queueResolution(['g-ok'], [candidate('device_group', 'g-ok', 'p-group')]);
-    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['g-ok'], executionGroupIds: ['g-ok'], refusedGroups: [] });
+    vi.mocked(executionGroupsForDevice).mockResolvedValueOnce({ storedGroupIds: ['g-ok'], executionGroupIds: ['g-ok'], refusedGroups: [], notAdmittedGroupIds: [] });
 
     await resolveAutomationsForDeviceWithPolicy('dev-1', db, { scan });
 

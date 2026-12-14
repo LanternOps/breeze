@@ -1,4 +1,8 @@
 /**
+ * Reviewed groups run by default since #13824 A3a; the first two tests turn
+ * them off (the test switch) to pin the answer of an install that has not
+ * reached that release, and the third runs with the default.
+ *
  * Admissions are dark while reviewed groups do not run (#13824 waves A2a, A2b):
  * no execution path acts on them. Every resolver answers the same devices, and
  * the same refusals, with admission rows present as with none, for reviewed
@@ -12,7 +16,7 @@
  */
 import './setup';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { resolveScriptRunTargets } from '../../services/scriptRunTargets';
@@ -26,7 +30,7 @@ import { computePolicyPrecedence } from '../../services/configPolicyPrecedence';
 import { resolveEffectiveConfig } from '../../services/configurationPolicy';
 import { __resolveTargetDevices } from '../../services/policyEvaluationService';
 import { isDeviceInMaintenance } from '../../services/maintenanceService';
-import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
+import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../services/executionGroupMembers';
 import { configPolicyAssignments, configPolicyAutomations, configPolicyFeatureLinks, configurationPolicies } from '../../db/schema';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -167,7 +171,10 @@ async function resolveEverything(f: Fixture) {
 }
 
 describe('device group admissions change no execution path (dark)', () => {
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('every resolver answers the same with admission rows present as with none', async () => {
+    __setReviewedGroupsExecuteForTest(false);
     const f = await seed();
     const [present] = await getTestDb().execute<{ count: number }>(sql`
       SELECT count(*)::int AS count FROM device_group_admissions WHERE org_id = ${f.orgId}::uuid
@@ -180,6 +187,7 @@ describe('device group admissions change no execution path (dark)', () => {
   }, 60_000);
 
   it('a reviewed group stays refused for an admitted device, and an admission adds no member', async () => {
+    __setReviewedGroupsExecuteForTest(false);
     const f = await seed();
     const answers = await resolveEverything(f);
     expect(answers['scriptRun:hostname']).toMatchObject({ ok: false, code: 'NO_TARGETS' });
@@ -198,10 +206,10 @@ describe('device group admissions change no execution path (dark)', () => {
     expect(answers['remediation:bySite']).toEqual(sorted(f.devices));
   }, 60_000);
 
-  it('with reviewed groups on (test switch), the moved device-scope callers act on the admission only', async () => {
+  it('with reviewed groups on (the default), the moved device-scope callers act on the admission only', async () => {
     const f = await seed();
-    __setReviewedGroupsExecuteForTest(true);
-    try {
+    expect(reviewedGroupsExecute()).toBe(true);
+    {
       const answers = await resolveEverything(f);
       const [d1, d2, d3] = f.devices;
       // d1 is admitted to the hostname group; d2 was dismissed; d3 is not a member.
@@ -213,8 +221,6 @@ describe('device group admissions change no execution path (dark)', () => {
       expect(answers[`automation:${d3}`]).toBe(f.policies.orgPolicy);
       expect(answers[`maintenance:${d1}`]).toBe(true);
       expect(answers[`maintenance:${d2}`]).toBe(false);
-    } finally {
-      __setReviewedGroupsExecuteForTest(null);
     }
   }, 60_000);
 });

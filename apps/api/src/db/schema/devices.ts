@@ -811,6 +811,10 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedRevision: integer('evaluated_revision').notNull().default(0),
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
+  // The filter revision whose review state a save settled (#13824 C7): a
+  // partner-wide group's evaluation narrows its stored field list in a way
+  // that changes whether it is reviewed only for this revision. NULL: none.
+  reviewSettledRevision: integer('review_settled_revision'),
   // When an evaluation of this org group last failed; cleared by the next
   // evaluation that stamps the group (#13430).
   evaluationFailedAt: timestamp('evaluation_failed_at'),

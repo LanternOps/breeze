@@ -54,6 +54,7 @@ import {
   type AutomationTargetValidationResult,
 } from '../services/automationTargetValidation';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
+import { canAccessAutomation } from '../services/automationAccess';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import {
   canManagePartnerWidePolicies,
@@ -352,23 +353,6 @@ async function enforceAutomationSiteScope(
   };
 }
 
-// Dual-ownership (#2133): an automation is org-owned (orgId set) or
-// partner-wide (orgId NULL, partnerId set).
-
-// Access to a LOADED automation row: org-owned keeps the org check; partner-
-// wide rows are visible to system scope and the owning partner's own tokens.
-// Org tokens never see partner-wide automations (RLS is stricter than the app
-// layer — org contexts never pass breeze_has_partner_access).
-function canAccessAutomation(
-  auth: AuthContext,
-  automation: { orgId: string | null; partnerId: string | null },
-): boolean {
-  if (automation.orgId !== null) {
-    return auth.canAccessOrg(automation.orgId);
-  }
-  if (auth.scope === 'system') return true;
-  return auth.scope === 'partner' && !!auth.partnerId && automation.partnerId === auth.partnerId;
-}
 
 /**
  * Tool Catalog W06 (#5221, Decision 9): a switched Job is frozen. Its flow is

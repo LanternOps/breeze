@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, isNull, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { confirmReviewChangeSchema, type ReviewChangeOptions } from '../services/deviceGroupReviewChange';
 import { evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import {
@@ -40,7 +41,9 @@ import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
 import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
 import { groupsExecutionRoutes } from './groupsExecution';
-import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds } from '@breeze/shared';
+import { groupsAdmissionsRoutes } from './groupsAdmissions';
+import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds, type GroupExecutionSummary } from '@breeze/shared';
+import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from '../services/groupExecutionSummary';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
 export const groupRoutes = new Hono<GroupRouteEnv>();
@@ -107,6 +110,12 @@ type DeviceGroup = {
   updatedAt: string;
   deviceIds?: string[];
   policy?: { id: string; name: string };
+  /**
+   * What an execution feature does with the group (#13824, C1): on the list,
+   * the read and the save answer; null for a redacted group. Absent on the
+   * create and delete answers.
+   */
+  execution?: GroupExecutionSummary | null;
 };
 
 type GroupMembership = {
@@ -281,7 +290,7 @@ const requireReadableGroup = createMiddleware<GroupRouteEnv>(async (c, next) => 
 function orgReadRow(row: OrgSessionPartnerGroupRow): typeof deviceGroups.$inferSelect {
   return { ...row, orgId: null, siteId: null, parentId: null, rules: null, description: null, createdBy: null,
     filterConditions: null, filterFieldsUsed: [], filterRevision: 1,
-    evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0, evaluationFailedAt: null, fanOutOwedAt: null };
+    evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0, evaluationFailedAt: null, fanOutOwedAt: null, reviewSettledRevision: null };
 }
 
 async function getGroupForReadView(groupId: string, auth: AuthContext) {
@@ -329,7 +338,8 @@ function mapGroupRow(
   deviceCount: number,
   redact: boolean,
   deviceIds?: string[],
-  policy?: { id: string; name: string } | null
+  policy?: { id: string; name: string } | null,
+  execution?: Map<string, GroupExecutionSummary>,
 ): DeviceGroup {
   const result: DeviceGroup = {
     id: group.id,
@@ -354,7 +364,19 @@ function mapGroupRow(
   if (deviceIds) {
     result.deviceIds = deviceIds;
   }
+  if (execution) {
+    result.execution = redact ? null : execution.get(group.id.toLowerCase()) ?? UNAVAILABLE_EXECUTION;
+  }
   return result;
+}
+
+/** The execution summary of each group the caller sees unredacted (one judge call). */
+async function executionFor(
+  groups: ReadonlyArray<typeof deviceGroups.$inferSelect>,
+  auth: AuthContext,
+  perms: UserPermissions | undefined,
+): Promise<Map<string, GroupExecutionSummary>> {
+  return summarizeGroupExecution(groups.filter((group) => !redactPartnerGroup(group, auth)).map((group) => group.id), auth, perms);
 }
 
 // GET / - List groups for the org
@@ -547,6 +569,7 @@ groupRoutes.get(
       }
     }
 
+    const execution = await executionFor(results, auth, perms);
     const data = results.map((group) =>
       mapGroupRow(
         group,
@@ -554,7 +577,8 @@ groupRoutes.get(
         countMap.get(group.id) ?? 0,
         redactPartnerGroup(group, auth),
         membershipMap?.get(group.id),
-        groupPolicyMap.get(group.id)
+        groupPolicyMap.get(group.id),
+        execution,
       )
     );
 
@@ -576,6 +600,10 @@ groupRoutes.get(
 // group (feature #13824 A0a). Mounted here so this router's authMiddleware runs
 // first; before `/:id`.
 groupRoutes.route('/', groupsExecutionRoutes);
+
+// GET|POST /:id/admissions - a reviewed group's review list and a person's
+// decisions about its members (feature #13824 A3a).
+groupRoutes.route('/', groupsAdmissionsRoutes);
 
 // GET /:id - Get single group
 groupRoutes.get(
@@ -627,7 +655,8 @@ groupRoutes.get(
         deviceCount,
         redactPartnerGroup(group, auth),
         undefined,
-        assignedPolicy ? { id: assignedPolicy.policyId, name: assignedPolicy.policyName } : null
+        assignedPolicy ? { id: assignedPolicy.policyId, name: assignedPolicy.policyName } : null,
+        await executionFor([group], auth, perms),
       ),
     });
   }
@@ -809,6 +838,15 @@ groupRoutes.patch(
         code: ERROR_CODES.GROUP_CHANGED,
       }, 409);
     }
+    // Review changes the save causes are confirmed per group (#13824 C7).
+    const confirmation = confirmReviewChangeSchema.safeParse(body.body);
+    if (!confirmation.success) return c.json(formatZodError(confirmation.error), 400);
+    const review: ReviewChangeOptions = {
+      confirm: confirmation.data.confirmReviewChange ?? [],
+      interactive: isInteractiveUserSession(auth),
+      actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+      consumerReader: { auth, permissions: async () => perms },
+    };
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
@@ -816,11 +854,11 @@ groupRoutes.patch(
         name: payload.name,
         description: payload.description,
         filterConditions: payload.filterConditions ?? undefined,
-      }, { scope: auth.scope, partnerId: auth.partnerId }, expectedUpdatedAt);
+      }, { scope: auth.scope, partnerId: auth.partnerId }, expectedUpdatedAt, review);
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const updated = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.update', resourceType: 'device_group', resourceId: id, resourceName: updated.name, details: { changedFields: Object.keys(payload) } });
-      return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false) });
+      return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false, undefined, undefined, await executionFor([updated], auth, perms)) });
     }
 
     const orgGroup = { ...group, orgId: group.orgId };
@@ -857,6 +895,7 @@ groupRoutes.patch(
       },
       groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
       expectedUpdatedAt,
+      review,
     });
     if (!saved.ok) return refusalResponse(c, saved.refusal);
     const updated = saved.group;
@@ -872,7 +911,9 @@ groupRoutes.patch(
       }
     });
 
-    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth)) });
+    // The save answer carries the summary, so a narrowed rule's admitted devices
+    // it no longer matches show as `removalProposed`.
+    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth), undefined, undefined, await executionFor([updated], auth, perms)) });
   }
 );
 
