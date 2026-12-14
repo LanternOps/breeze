@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AssistLiveEnd } from '../../lib/assistLiveSession';
 import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSessionStore';
 import type { TicketDetail } from './ticketConfig';
@@ -27,6 +27,9 @@ export interface AssistLive {
   /** While joined: the technician this join took over from, if any. */
   tookOverFrom: string | null;
   heldBy: string | null;
+  /** This user is live on the ticket from another tab or device (the ticket's
+   *  presence says `self` and this client holds no claim). */
+  selfElsewhere: boolean;
   elsewhere: { id: string; number: string } | null;
   elsewhereUnknown?: boolean;
   carried: boolean;
@@ -39,7 +42,7 @@ export interface AssistLive {
 
 /** The session owns the claim and timers. The page registers reloadFeed via
  * useTicketOnScreen and reloads the full ticket after a refused join. */
-export function useAssistLive({ ticketId, ticket, reloadTicket }: {
+export function useAssistLive({ ticketId, ticket, reloadFeed, reloadTicket }: {
   ticketId: string;
   ticket: AssistLiveTicket | null;
   reloadFeed: () => Promise<unknown> | unknown;
@@ -51,11 +54,16 @@ export function useAssistLive({ ticketId, ticket, reloadTicket }: {
   const carried = useTicketSessionStore(s => s.carried?.ticketId === ticketId);
   const live = useTicketSessionStore(s => s.live.ticketId === ticketId ? s.live : null);
   const joining = live?.phase === 'joining';
-  const reload = useRef<{ ticketId: string; reloadTicket?: () => void } | null>(null);
+  const reload = useRef<{ ticketId: string; reloadFeed: () => Promise<unknown> | unknown; reloadTicket?: () => void } | null>(null);
   useLayoutEffect(() => {
-    reload.current = { ticketId, reloadTicket };
+    reload.current = { ticketId, reloadFeed, reloadTicket };
     return () => { reload.current = null; };
-  }, [ticketId, reloadTicket]);
+  }, [ticketId, reloadFeed, reloadTicket]);
+  // The ticket's presence was last read while this client held the claim, so
+  // its `self` names the claim being left, not another tab or device (#14036).
+  // Ignore it from Leave live until the read after the release.
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  const selfElsewhere = Boolean(current?.assist?.live?.self) && !joined && leavingId !== ticketId;
 
   // End a closed or detached request immediately, without waiting for renewal.
   useEffect(() => {
@@ -86,6 +94,7 @@ export function useAssistLive({ ticketId, ticket, reloadTicket }: {
     error: live?.end ?? null,
     takenBy: live?.end === 'presence_taken' ? live.holderName : null,
     heldBy: live?.phase === 'held' ? live.holderName : null,
+    selfElsewhere,
     tookOverFrom: live?.tookOverFrom ?? null,
     elsewhere: live?.elsewhere ?? null,
     elsewhereUnknown: live?.phase === 'elsewhere' && !live.elsewhere,
@@ -94,7 +103,16 @@ export function useAssistLive({ ticketId, ticket, reloadTicket }: {
     switchHere: () => join({ switchTicket: true }),
     leave: async () => {
       const session = useTicketSessionStore.getState();
-      if (session.claimed === ticketId) await session.leave();
+      if (session.claimed !== ticketId) return;
+      setLeavingId(ticketId);
+      try {
+        // Resolves once the DELETE has answered: the read after it shows the
+        // released claim, or this user's presence still there if it failed.
+        await session.leave();
+        if (reload.current?.ticketId === ticketId) await reload.current.reloadFeed();
+      } finally {
+        setLeavingId(id => (id === ticketId ? null : id));
+      }
     },
     keepOpen: () => {
       if (current) useTicketSessionStore.getState().carry(carriedFromTicket(current), { open: true });

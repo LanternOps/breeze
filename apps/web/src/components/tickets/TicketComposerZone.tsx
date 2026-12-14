@@ -91,7 +91,7 @@ export default function TicketComposerZone({
   const elsewhere = live?.elsewhere || live?.elsewhereUnknown;
   const presence = ticket.assist?.live;
   const holder = live?.heldBy ?? live?.takenBy ?? (presence && !presence.self ? presence.name : null);
-  const continueHere = presence?.self || live?.error === 'presence_moved';
+  const continueHere = live?.selfElsewhere || live?.error === 'presence_moved';
 
   function liveAction(state: AssistLive) {
     if (state.joined) return { label: t('ticketWorkbench.assistLive.leave'), run: state.leave };

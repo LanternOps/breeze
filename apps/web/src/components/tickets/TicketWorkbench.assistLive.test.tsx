@@ -243,6 +243,57 @@ describe('TicketWorkbench Join live', () => {
     expect(useTicketSessionStore.getState().claimed).toBeNull();
   });
 
+  it.each([
+    { released: true, label: 'Join live' },
+    { released: false, label: 'Continue live here' },
+  ])('after Leave live, offers $label from a fresh read when the release is $released (#14036)', async ({ released, label }) => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    // While joined, the 3 s reads see this user's own presence on the ticket.
+    detail = { ...detail, assist: { ...assist, live: { name: 'Test Agent', self: true } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Leave live');
+
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/assist-presence') && init?.method === 'DELETE') {
+        if (!released) return makeJsonResponse({ error: 'unavailable' }, false, 503);
+        detail = { ...detail, assist: { ...assist, live: null } };
+      }
+      return base(input, init);
+    });
+    const readsBefore = gets(`/tickets/${detail.id}`);
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(useTicketSessionStore.getState().claimed).toBeNull();
+    expect(gets(`/tickets/${detail.id}`)).toBe(readsBefore + 1);
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent(label);
+  });
+
+  it('never shows "Continue live here" for the claim being left while the release is in flight (#14036)', async () => {
+    grantWrite();
+    await renderWorkbench();
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    detail = { ...detail, assist: { ...assist, live: { name: 'Test Agent', self: true } } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+
+    let release: () => void = () => {};
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/assist-presence') && init?.method === 'DELETE') {
+        await new Promise<void>((resolve) => { release = resolve; });
+        detail = { ...detail, assist: { ...assist, live: null } };
+      }
+      return base(input, init);
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId('ticket-assist-live-toggle')); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
+  });
+
   it('uploads and sends once through the session with the completed attachment', async () => {
     grantWrite();
     await renderWorkbench();
